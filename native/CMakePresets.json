@@ -1,0 +1,55 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "LCD_WERROR": "ON" }
+    },
+    {
+      "name": "default",
+      "displayName": "The system's own compiler (any platform)",
+      "inherits": "base",
+      "cacheVariables": { "LCD_WERROR": "OFF" }
+    },
+    { "name": "gcc", "inherits": "base", "cacheVariables": { "CMAKE_CXX_COMPILER": "g++" } },
+    { "name": "clang", "inherits": "base", "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" } },
+    {
+      "name": "asan",
+      "displayName": "Clang, memory and undefined-behaviour checks",
+      "inherits": "clang",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "LCD_SANITIZE": "address,undefined" }
+    },
+    {
+      "name": "tsan",
+      "displayName": "Clang, data-race checks",
+      "inherits": "clang",
+      "cacheVariables": { "LCD_SANITIZE": "thread" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "default", "configurePreset": "default" },
+    { "name": "gcc", "configurePreset": "gcc" },
+    { "name": "clang", "configurePreset": "clang" },
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "tsan", "configurePreset": "tsan" }
+  ],
+  "testPresets": [
+    { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },
+    { "name": "default", "inherits": "base", "configurePreset": "default" },
+    { "name": "gcc", "inherits": "base", "configurePreset": "gcc" },
+    { "name": "clang", "inherits": "base", "configurePreset": "clang" },
+    { "name": "asan", "inherits": "base", "configurePreset": "asan" },
+    { "name": "tsan", "inherits": "base", "configurePreset": "tsan" }
+  ],
+  "workflowPresets": [
+    { "name": "default", "steps": [{ "type": "configure", "name": "default" }, { "type": "build", "name": "default" }, { "type": "test", "name": "default" }] },
+    { "name": "gcc", "steps": [{ "type": "configure", "name": "gcc" }, { "type": "build", "name": "gcc" }, { "type": "test", "name": "gcc" }] },
+    { "name": "clang", "steps": [{ "type": "configure", "name": "clang" }, { "type": "build", "name": "clang" }, { "type": "test", "name": "clang" }] },
+    { "name": "asan", "steps": [{ "type": "configure", "name": "asan" }, { "type": "build", "name": "asan" }, { "type": "test", "name": "asan" }] },
+    { "name": "tsan", "steps": [{ "type": "configure", "name": "tsan" }, { "type": "build", "name": "tsan" }, { "type": "test", "name": "tsan" }] }
+  ]
+}
