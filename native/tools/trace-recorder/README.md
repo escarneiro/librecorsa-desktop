@@ -25,6 +25,21 @@ changes, or Node does (its maths is part of the result).
 
 All drive the 1958 Bonneville from `test-content/`.
 
+## Comparing two traces
+
+```sh
+npx tsx native/tools/trace-recorder/compare.ts native/traces/launch.lctrace port.lctrace
+npx tsx native/tools/trace-recorder/compare.ts --only wheel.LF. native/traces/launch.lctrace port.lctrace
+```
+
+Lists the fields that differ, earliest first: the row, both values, how far apart they are (and in ulp, the steps between
+neighbouring doubles), and the largest difference later on. `--only` takes the start of a field's name and may be
+repeated; `--limit` is how many fields to list (20). It exits with 0 when the values are the same, 1 when not, and 2 when
+the two can't be compared.
+
+Fields that only one trace has are listed but don't count as a difference, so a port that records only part of the car
+can be compared. Read that list: a misspelt field ends up there too.
+
 ## File layout
 
 Little-endian, no padding beyond what is listed.

@@ -134,7 +134,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | [x] | **0.2** Trace recorder in [`native/tools/trace-recorder/`](tools/trace-recorder/README.md): runs the web physics and writes every 2 ms step. Scripted manoeuvres run the bare vehicle on flat ground, so the physics can be checked before the track is ported; the lap runs the whole car on the Test Pad | M | Files for a drop, launch, braking, steady corner and a full lap |
 | [x] | **0.3** Check determinism: `record.ts --check` records everything again and compares | S | Files are identical. They are, also with scenarios run alone and with V8's optimiser or JIT off |
 | [x] | **0.4** `core/jsmath`: V8's math code plus JavaScript's `hypot` and `round` | M | Zero differing bits on 200,000 inputs per function. Reached for all 21 functions, with no tolerance; the unit tests check it without Node |
-| [ ] | **0.5** Trace comparer: first tick, field and size of a difference | S | Finds a deliberate error in a copied trace |
+| [x] | **0.5** Trace comparer, [`compare.ts`](tools/trace-recorder/README.md#comparing-two-traces): first step, field and size of a difference. In TypeScript, on the recorder's file code; the C++ side has to write the same format, from step 3.6 on | S | Finds a deliberate error in a copied trace, down to one bit |
 
 ### Milestone 1: the three libraries together
 
