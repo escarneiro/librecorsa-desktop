@@ -1,0 +1,224 @@
+# Native desktop port: plan
+
+A port of the browser game to a native application in C++ with **Qt 6** (window, menus, HUD), **Vulkan** (3D) and
+**SDL3** (wheels, pads, force feedback, audio). Linux first, with nothing that blocks Windows and macOS.
+
+Baseline: commit `0497b3c3`, scanned 15 December 2026. Line counts below are from that commit. Dependency totals follow
+value imports from the entry file, so they are approximate.
+
+Status marks: `[ ]` to do, `[~]` in progress, `[x]` done. Update this file in the commit that finishes a step.
+
+## 1. The short version
+
+- **This is a rewrite guided by the web code, not a conversion.** `src/` holds about 390,000 lines of TypeScript. A
+  good part of that is website, browser workarounds and admin pages we don't need, but the rest is still large.
+- **The physics can be ported safely.** The game already runs it in a Web Worker behind a plain-data interface, with no
+  page or DOM involved. It also runs from a terminal, so the web version can produce reference results to test against.
+- **The renderer is the biggest job and the least mechanical one.** There is no shortcut from Three.js to Vulkan. The
+  existing WebGPU path is the one to follow, because its passes map much more directly to Vulkan than the WebGL path's.
+- **We go for a thin, drivable slice first:** one car, one flat track, the G29 with force feedback, a basic HUD. Every
+  other feature is added to something that already works.
+
+## 2. What is in the codebase
+
+| Area | Where | Size | What happens to it |
+| :-- | :-- | --: | :-- |
+| Simulation worker and everything it imports | `src/lib/sim/runtime/sim-worker.ts` | 85,000 lines, 181 files | Port to C++ |
+| of which the rigid-body car alone | `sim/f12026-car/VehiclePhysics.ts` | 22,000 lines, 36 files | Port first |
+| Rendering | `src/lib/render/` | 124,000 lines | Rewrite for Vulkan |
+| of which the WebGPU path | `src/lib/render/webgpu/` | 48,000 lines (33,000 are clouds) | The reference for ours |
+| HUD | `src/components/hud/` | 44,000 lines, 15 layouts | Rewrite in QML, a few layouts at a time |
+| Menus, settings, career, UI kit | `src/components/` | 34,000 lines | Rewrite in QML |
+| Frame loop and session | `src/lib/drive-session.ts` | 9,900 lines in one file | Split up, don't copy |
+| Input | `src/lib/input/` | 14,000 lines | Keep bindings and force shaping; SDL3 replaces device access |
+| Networking | `src/lib/net/` | 9,100 lines | Port late |
+| Translations | `src/i18n/messages/` | JSON per language | Reuse the files as they are |
+| Verify suites | `scripts/verify/` | over 300 | Source of test cases |
+
+**Not ported:** the site's pages, admin, press and stats, the service worker and install prompts, browser notices, touch
+controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (the server stays as it is).
+
+**Useful facts found in the scan**
+
+- The physics takes little from Three.js: mostly `Vector3`, some `Quaternion`, `Matrix4`, `Box3`, and mesh buffers as input.
+- Its ground test is the project's own XZ triangle grid, not a library, so no physics engine is needed.
+- Physics is a fixed 2 ms step with four sub-steps. A worker tick is 4 ms.
+- Models are GLB with `EXT_meshopt_compression`, `KHR_mesh_quantization`, WebP and KTX2/Basis textures. Sound banks
+  are Ogg Vorbis and WAV.
+- Force shaping (`input/ffb-shaper.ts`) has no browser dependency and can be ported directly.
+- Atmosphere, clouds and post effects build on MIT and zlib licensed libraries, so their shaders can be adapted with credit.
+
+## 3. Checked on this machine
+
+| Check | Result |
+| :-- | :-- |
+| Toolchain | Qt 6.12, SDL 3.4.20, Vulkan 1.4 headers, GCC 16, CMake, Ninja, `glslangValidator`, validation layer: present |
+| GPU | Radeon RX 6600 with RADV, Vulkan 1.4 |
+| Wheel | Logitech G29 connected (SDL3 and force feedback not tried yet) |
+| Headless physics | `verify-test-pad` passes using only files in the repository: the LC25 laps the Test Pad in 41.566 s |
+| C++ math against JavaScript | **Not identical.** `sin`, `exp`, `atan2`, `hypot` and others differ in the last one or two bits for 3 to 34 % of inputs; `pow` matched |
+
+**Not checked yet**
+
+- Whether the same run gives bit-identical results twice. The repository's `drive-fingerprint.ts` relies on it. Step 0.3.
+- Whether compiling V8's own math code (derived from fdlibm) removes the differences above. Step 0.4.
+- Qt Quick drawn over our own Vulkan renderer on Wayland. Step 1.3.
+
+## 4. Decisions
+
+| # | Decision | Why |
+| :-- | :-- | :-- |
+| 1 | C++20 for everything, physics included (confirmed 15 December 2026); CMake presets, Ninja. All native code in `native/` | The web game stays untouched and keeps working as the reference |
+| 2 | **Qt owns the window and events. SDL3 never opens a window**: it does joysticks, haptics and audio only | Two libraries both owning windows and events is the classic way this combination fails |
+| 3 | Our own Vulkan 1.3 renderer on a `QWindow`. QML is drawn to a texture with `QQuickRenderControl` and laid over the 3D | We keep control of frame pacing, HDR, triple screens and VR. The fallback is our scene drawn under a normal `QQuickWindow`; step 1.3 decides |
+| 4 | The simulation is a plain C++ library with no Qt, SDL or Vulkan | Tests run from a terminal, as the web version's do |
+| 5 | Physics in `double`, on its own thread, with a project math header in place of `std::sin` and friends | JavaScript numbers are doubles, and results must not change with compiler or system |
+| 6 | Port physics against recorded traces from the web version | Finds the exact function and step where we differ |
+| 7 | GLSL compiled to SPIR-V at build time | The tool is already installed, and the reference shaders convert to GLSL |
+| 8 | Own audio mixer on an SDL3 audio stream | The game's sound is a graph of gains, filters and loops; it is easier to match than to bend an engine to it |
+| 9 | Use the existing data formats unchanged: `track_data.json`, `mod.json`, sound manifests, message files | Content and mods work in both versions |
+
+**Alternative rejected:** keep the TypeScript simulation and run it in an embedded JavaScript engine. It would drive
+sooner, but leaves two languages and a garbage collector in the real-time path.
+
+## 5. Structure
+
+```
+native/
+  PLAN.md
+  CMakeLists.txt, CMakePresets.json
+  core/       math, JSON, files, logging               (no Qt, SDL or Vulkan)
+  sim/        physics, cars, AI, race rules            (no Qt, SDL or Vulkan)
+  content/    GLB, textures, tracks, mods, sounds
+  render/     Vulkan renderer and shaders/
+  audio/      mixer and car sound, on SDL3
+  input/      devices, bindings, force feedback, on SDL3
+  app/        Qt program, session, qml/
+  tests/      unit and trace tests
+  tools/      trace recorder (TypeScript), trace viewer
+```
+
+| Thread | Work |
+| :-- | :-- |
+| Main | Qt events, QML, session logic |
+| Simulation | 250 Hz tick of two 2 ms steps; wheel input read and force sent here |
+| Render | Vulkan recording and present, from the last two simulation states |
+| Audio | SDL3 callback; no locks or allocation |
+| Workers | Loading and decoding |
+
+## 6. Constraints to settle
+
+1. **Most cars and circuits are not available to us.** The hosted models are encrypted and only official builds get the
+   key. We won't extract it. Development uses the **Test Pad** (CC0) and the **1958 Bonneville** (CC BY-NC-SA, marked as a
+   test fixture), both in `test-content/`. The LC26 and LC25 are published unencrypted and can be fetched for
+   development. RISE Motordrome is all rights reserved. Shipping any of these in our app needs its own permission check.
+2. **The name.** The intended public name is **librecorsa-desktop**. [TRADEMARK.md](../TRADEMARK.md) allows it for this
+   repository while it is a development fork. Offering builds to players under it needs the owner's written permission
+   (contact@alpyalay.org), because the policy covers changed versions and names close to LibreCorsa. **No public build
+   until that permission is in writing, or the port has another name.** The logos need the same permission.
+3. **The licence.** The code is AGPL-3.0-or-later, so this port is too. Qt, SDL3 and the Vulkan libraries are compatible.
+4. **Online.** Don't connect to librecorsa.org's boards or races without the owner's agreement: a physics difference would
+   put unfair laps on them. Develop against a local copy of the server.
+5. **The web game keeps moving.** We port from the baseline commit, and take upstream physics changes in deliberate batches
+   by moving the baseline and recording the traces again.
+
+## 7. The steps
+
+Each step is one sitting and one commit, and ends with something you can run. Size is relative: S, M, L.
+
+### Milestone 0: reference and skeleton
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [x] | **0.1** `native/` skeleton: CMake, presets, warnings, sanitizer build, test runner, `.gitignore` | S | `ctest` runs one passing test with GCC and Clang |
+| [ ] | **0.2** Trace recorder in `native/tools/`: runs the web physics on the Test Pad with scripted inputs and writes every tick | M | Files for launch, braking, steady corner and a full lap |
+| [ ] | **0.3** Check determinism: record everything twice | S | Files are identical, or the cause is known and seeded |
+| [ ] | **0.4** `core/jsmath`: V8's math code plus JavaScript's `hypot` and `round` | M | Zero differing bits on 200,000 inputs per function, or a written tolerance |
+| [ ] | **0.5** Trace comparer: first tick, field and size of a difference | S | Finds a deliberate error in a copied trace |
+
+### Milestone 1: the three libraries together
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **1.1** Qt window with a Vulkan swapchain, clear colour and resize | M | No validation messages on Wayland and X11 |
+| [ ] | **1.2** Triangle, depth, shader build, GPU timings | S | Timings printed |
+| [ ] | **1.3** QML over the 3D, with mouse and keyboard. **Decides decision 3** | M | A button works over a moving scene; result written here |
+| [ ] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen |
+| [ ] | **1.5** SDL3 audio stream playing a generated tone | S | No dropouts while resizing the window |
+| [ ] | **1.6** G29 constant force test, with a force limit and a stop key | M | The wheel pulls both ways; achievable update rate measured |
+
+### Milestone 2: see the car
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **2.1** GLB loader: meshopt, quantization, WebP | M | The Bonneville's 50 meshes and 37 materials load |
+| [ ] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot |
+| [ ] | **2.3** `track_data.json` and track geometry (`track-data.ts`) | M | Samples and projections match the web version |
+| [ ] | **2.4** Test Pad road mesh, kerbs and grass from track data | M | The whole lap can be flown over |
+| [ ] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras | M | The car drives a lap nobody has ported physics for yet |
+
+### Milestone 3: physics
+
+Can run alongside milestone 2. Each step has its own trace or function test.
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **3.1** Vector, quaternion and matrix types with Three.js's order of operations | S | Match on random inputs |
+| [ ] | **3.2** Tyres: `ac-tyre`, `brush-tyre`, `tyre-slip`, `ContactPatch`, thermal | M | Curves match `docs/physics/*.csv` and web output |
+| [ ] | **3.3** Suspension, strut, brakes, hydraulics, steering torque, aero frame | M | Function tests match |
+| [ ] | **3.4** Ground and wall queries (`TrackColliderQuery`, `track-colliders`) | L | Same hits as the web on random rays |
+| [ ] | **3.5** Car configuration types and the Scirocco, the Bonneville's base; then its `physics.json` patch | M | Loaded values equal the web's |
+| [ ] | **3.6** `VehiclePhysics`, part 1: body, springs, wheels at rest | L | Settling trace matches |
+| [ ] | **3.7** `VehiclePhysics`, part 2: tyre forces, drivetrain, brakes | L | Launch and braking traces match |
+| [ ] | **3.8** `VehiclePhysics`, part 3: heat, wear, damage, the rest | L | Full-lap trace matches |
+| [ ] | **3.9** `F12026CarSim`: assists, gearbox, laps | L | Test Pad lap trace matches |
+| [ ] | **3.10** Simulation thread and state hand-over | M | One hour of simulated driving with no missed ticks or sanitizer reports |
+
+### Milestone 4: first drive
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **4.1** Keyboard and gamepad driving, with the web's steering filters | M | The Bonneville laps the Test Pad |
+| [ ] | **4.2** G29: axis mapping, rotation range, paddles | M | A lap on the wheel |
+| [ ] | **4.3** Force feedback: `ffb-shaper` on the simulation thread | M | Feels right to you; zero force on pause, crash and exit |
+| [ ] | **4.4** Engine loops, wind and tyre sound | M | Pitch and load follow the car |
+| [ ] | **4.5** Basic HUD: speed, gear, revs, lap time, delta | M | Readable at speed |
+| [ ] | **4.6** Pause, restart, quit, saved settings in the system's config folder | S | Settings survive a restart |
+
+**This is the first real checkpoint: a native sim you can drive.** Review the plan here before going wider.
+
+### Later milestones
+
+Split into steps of the same size when we reach them.
+
+| Milestone | Contents | Needs |
+| :-- | :-- | :-- |
+| **5. Game shell** | Design tokens and QML parts from `docs/DESIGN.md`, title menu, settings, car and circuit browsers, garage, translations, controller navigation | 4 |
+| **6. Real content** | Mod packages, GLB circuits with colliders, KTX2, other cars one config at a time, liveries | 4 |
+| **7. Graphics** | Shadows, HDR and tone mapping, anti-aliasing, reflections, physical sky, rain, night, particles, mirrors, clouds last | 2, 6 |
+| **8. Racing** | AI drivers, start, flags, penalties, pit stops, weather, qualifying, results | 4, 6 |
+| **9. Laps and replay** | Ghosts, telemetry analysis, replay, TV cameras, career, UDP telemetry | 8 |
+| **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
+| **11. Online** | Protocol 5 wire format, rooms over WebRTC, boards, accounts | 8, constraint 4 |
+| **12. Hardware** | Triple screens, HDR output, DualSense, other wheel brands, OpenXR | 7 |
+| **Packaging** | Linux package as soon as milestone 4 ends; Windows and macOS builds in CI from milestone 1 so portability doesn't rot | 4, constraint 2 |
+
+## 8. Risks
+
+| Risk | What we do about it |
+| :-- | :-- |
+| Small numeric differences grow into different laps | Compare short traces and single functions first; `jsmath`; no fused multiply-add in `sim/` (`-ffp-contract=off`) |
+| Qt Quick over custom Vulkan stutters or fails on Wayland | Tested in step 1.3, before anything depends on it; a fallback is named |
+| The renderer never feels finished | Milestone 7 comes after a drivable game; each effect is separate and can be switched off |
+| Wheel hurts someone or gets stuck | Force limit, ramp-in and stop key exist before the physics drives it |
+| Linux force feedback updates slower than 500 Hz | Measure in 1.6; average the samples to the rate the driver takes |
+| macOS lacks native Vulkan | Use MoltenVK; keep to features it supports and check in CI |
+| HUD scope: 15 layouts | Port one well, then go by use |
+
+## 9. How we work
+
+1. One step at a time, in order within a milestone. Say "do step 0.1" to start.
+2. Read the TypeScript for that step first, including its header comment and its `verify-*.ts` suite.
+3. Port behaviour before improving it. Fixes that change results go in separate commits.
+4. A step is done when its check passes and has been run, not when the code compiles.
+5. Record decisions and surprises in this file.
