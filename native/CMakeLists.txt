@@ -10,6 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(cmake/CompileOptions.cmake)
 include(CTest)
 
+add_subdirectory(third_party)
 add_subdirectory(core)
 if(BUILD_TESTING)
     add_subdirectory(tests)

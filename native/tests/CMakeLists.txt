@@ -1,4 +1,5 @@
 add_executable(lcd_tests
+    jsmath_test.cpp
     main.cpp
     strict_fp_test.cpp)
 # SYSTEM: our warnings are not for other people's code

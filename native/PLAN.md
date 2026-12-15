@@ -56,12 +56,12 @@ controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (
 | GPU | Radeon RX 6600 with RADV, Vulkan 1.4 |
 | Wheel | Logitech G29 connected (SDL3 and force feedback not tried yet) |
 | Headless physics | `verify-test-pad` passes using only files in the repository: the LC25 laps the Test Pad in 41.566 s |
-| C++ math against JavaScript | **Not identical.** `sin`, `exp`, `atan2`, `hypot` and others differ in the last one or two bits for 3 to 34 % of inputs; `pow` matched |
+| C++ math against JavaScript | The standard library's is **not identical**: `sin`, `exp`, `atan2`, `hypot` and others differ in the last one or two bits for 3 to 34 % of inputs. V8's own code, compiled here, is identical (step 0.4) |
+| `pow` | V8 calls the system's, and so do we: identical here with glibc, not checked on Windows or macOS |
 | Determinism (step 0.3) | Bare vehicle and autopilot lap: bit-identical on every run, with no random numbers or clock reads. Checked on this computer with Node 26.12 only |
 
 **Not checked yet**
 
-- Whether compiling V8's own math code (derived from fdlibm) removes the differences above. Step 0.4.
 - Qt Quick drawn over our own Vulkan renderer on Wayland. Step 1.3.
 
 ## 4. Decisions
@@ -133,7 +133,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | [x] | **0.1** `native/` skeleton: CMake, presets, warnings, sanitizer build, test runner, `.gitignore` | S | `ctest` runs one passing test with GCC and Clang |
 | [x] | **0.2** Trace recorder in [`native/tools/trace-recorder/`](tools/trace-recorder/README.md): runs the web physics and writes every 2 ms step. Scripted manoeuvres run the bare vehicle on flat ground, so the physics can be checked before the track is ported; the lap runs the whole car on the Test Pad | M | Files for a drop, launch, braking, steady corner and a full lap |
 | [x] | **0.3** Check determinism: `record.ts --check` records everything again and compares | S | Files are identical. They are, also with scenarios run alone and with V8's optimiser or JIT off |
-| [ ] | **0.4** `core/jsmath`: V8's math code plus JavaScript's `hypot` and `round` | M | Zero differing bits on 200,000 inputs per function, or a written tolerance |
+| [x] | **0.4** `core/jsmath`: V8's math code plus JavaScript's `hypot` and `round` | M | Zero differing bits on 200,000 inputs per function. Reached for all 21 functions, with no tolerance; the unit tests check it without Node |
 | [ ] | **0.5** Trace comparer: first tick, field and size of a difference | S | Finds a deliberate error in a copied trace |
 
 ### Milestone 1: the three libraries together
