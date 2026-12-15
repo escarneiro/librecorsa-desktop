@@ -1,0 +1,82 @@
+#include "app/qml_overlay.hpp"
+
+#include "app/scene_controls.hpp"
+
+#include <QCoreApplication>
+#include <QQmlComponent>
+#include <QQuickGraphicsDevice>
+#include <QQuickRenderTarget>
+
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
+
+namespace lcd {
+
+QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, SceneControls& scene)
+    : window_(window), renderer_(renderer), engine_(std::make_unique<QQmlEngine>()),
+      control_(std::make_unique<Control>(window)), quick_(std::make_unique<QQuickWindow>(control_.get())) {
+    QQmlComponent component(engine_.get(), QUrl("qrc:/qml/Main.qml"));
+    std::unique_ptr<QObject> made(
+        component.createWithInitialProperties({{"scene", QVariant::fromValue(&scene)}}));
+    root_.reset(qobject_cast<QQuickItem*>(made.get()));
+    if (!root_)
+        throw std::runtime_error("Main.qml: " + component.errorString().toStdString());
+    static_cast<void>(made.release());
+    root_->setParentItem(quick_->contentItem());
+
+    quick_->setColor(Qt::transparent);
+    quick_->setVulkanInstance(window.vulkanInstance());
+    const Device& device = renderer.device();
+    quick_->setGraphicsDevice(QQuickGraphicsDevice::fromDeviceObjects(
+        device.physical(), device.handle(), static_cast<int>(device.queueFamily())));
+    if (!control_->initialize())
+        throw std::runtime_error("Qt Quick can't draw with this graphics card");
+    const auto changed = [this] { changed_ = true; };
+    QObject::connect(control_.get(), &QQuickRenderControl::renderRequested, control_.get(), changed);
+    QObject::connect(control_.get(), &QQuickRenderControl::sceneChanged, control_.get(), changed);
+}
+
+QmlOverlay::~QmlOverlay() {
+    // The window before its control: the other way round, what it made to draw into our image is never freed
+    root_.reset();
+    quick_.reset();
+    control_.reset();
+}
+
+void QmlOverlay::update() {
+    const Attachment& picture = renderer_.overlay().picture();
+    if (version_ != renderer_.overlay().version()) {
+        version_ = renderer_.overlay().version();
+        changed_ = true;
+        const QSize pixels(static_cast<int>(picture.extent().width),
+                           static_cast<int>(picture.extent().height));
+        auto target = QQuickRenderTarget::fromVulkanImage(picture.image(), VK_IMAGE_LAYOUT_UNDEFINED,
+                                                          Overlay::kFormat, pixels);
+        target.setDevicePixelRatio(window_.devicePixelRatio());
+        quick_->setRenderTarget(target);
+        quick_->setGeometry(QRect(QPoint(), window_.size()));
+        quick_->contentItem()->setSize(window_.size());
+        root_->setSize(window_.size());
+    }
+    if (!changed_)
+        return;
+    const auto start = std::chrono::steady_clock::now();
+    // Before drawing: an animation asks for the next picture while this one is drawn
+    changed_ = false;
+    control_->polishItems();
+    control_->beginFrame();
+    control_->sync();
+    control_->render();
+    control_->endFrame();
+    timesDrawn_++;
+    worstMs_ =
+        std::max(worstMs_,
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+}
+
+bool QmlOverlay::deliver(QEvent* event) {
+    return QCoreApplication::sendEvent(quick_.get(), event) && event->isAccepted();
+}
+
+} // namespace lcd

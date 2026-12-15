@@ -59,10 +59,12 @@ controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (
 | C++ math against JavaScript | The standard library's is **not identical**: `sin`, `exp`, `atan2`, `hypot` and others differ in the last one or two bits for 3 to 34 % of inputs. V8's own code, compiled here, is identical (step 0.4) |
 | `pow` | V8 calls the system's, and so do we: identical here with glibc, not checked on Windows or macOS |
 | Determinism (step 0.3) | Bare vehicle and autopilot lap: bit-identical on every run, with no random numbers or clock reads. Checked on this computer with Node 26.12 only |
+| Qt Quick over our renderer (step 1.3) | Works on Wayland and X11, on our device and queue. Drawing the test panel takes 0.4 ms of the main thread (1 ms at most), and only happens when it changes. Not tried: real screens scaled by fractions, text entry with an input method, touch |
 
 **Not checked yet**
 
-- Qt Quick drawn over our own Vulkan renderer on Wayland. Step 1.3.
+- SDL3 beside Qt: the G29's axes (step 1.4), sound (1.5) and force feedback (1.6).
+- Building and running on Windows and macOS.
 
 ## 4. Decisions
 
@@ -70,7 +72,7 @@ controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (
 | :-- | :-- | :-- |
 | 1 | C++20 for everything, physics included (confirmed 15 December 2026); CMake presets, Ninja. All native code in `native/` | The web game stays untouched and keeps working as the reference |
 | 2 | **Qt owns the window and events. SDL3 never opens a window**: it does joysticks, haptics and audio only | Two libraries both owning windows and events is the classic way this combination fails |
-| 3 | Our own Vulkan 1.3 renderer on a `QWindow`. QML is drawn to a texture with `QQuickRenderControl` and laid over the 3D | We keep control of frame pacing, HDR, triple screens and VR. The fallback is our scene drawn under a normal `QQuickWindow`; step 1.3 decides |
+| 3 | Our own Vulkan 1.3 renderer on a `QWindow`. QML is drawn to a texture with `QQuickRenderControl` and laid over the 3D | We keep control of frame pacing, HDR, triple screens and VR. **Confirmed in step 1.3**; the fallback, our scene drawn under a normal `QQuickWindow`, is not needed |
 | 4 | The simulation is a plain C++ library with no Qt, SDL or Vulkan | Tests run from a terminal, as the web version's do |
 | 5 | Physics in `double`, on its own thread, with a project math header in place of `std::sin` and friends | JavaScript numbers are doubles, and results must not change with compiler or system |
 | 6 | Port physics against recorded traces from the web version | Finds the exact function and step where we differ |
@@ -142,7 +144,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | :-- | :-- | :-: | :-- |
 | [x] | **1.1** Qt window with a Vulkan swapchain, clear colour and resize | M | No validation messages on Wayland and X11 (through XWayland), synchronisation checks included: `--self-test` |
 | [x] | **1.2** Triangle, depth, shader build, GPU timings | S | Timings printed: `--timings` |
-| [ ] | **1.3** QML over the 3D, with mouse and keyboard. **Decides decision 3** | M | A button works over a moving scene; result written here |
+| [x] | **1.3** QML over the 3D, with mouse and keyboard. **Decides decision 3** | M | A button works over a moving scene. It does: decision 3 stands. The interface gets each event first, the scene those it doesn't take |
 | [ ] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen |
 | [ ] | **1.5** SDL3 audio stream playing a generated tone | S | No dropouts while resizing the window |
 | [ ] | **1.6** G29 constant force test, with a force limit and a stop key | M | The wheel pulls both ways; achievable update rate measured |
@@ -207,9 +209,9 @@ Split into steps of the same size when we reach them.
 
 | Risk | What we do about it |
 | :-- | :-- |
-| The compositor may not hold us to the screen's rate. KWin 6.8.2 with Mesa 26.2.5 takes about 260 frames/s on 60 and 75 Hz screens though we ask for FIFO, and does the same with `vkcube` | Never take time from the frame count; add our own frame limiter with the first moving scene (step 1.3) |
+| The compositor may not hold us to the screen's rate. KWin 6.8.2 with Mesa 26.2.5 takes about 260 frames/s on 60 and 75 Hz screens though we ask for FIFO, and does the same with `vkcube` | Never take time from the frame count. Our own limiter (`app/frame_limiter.hpp`) holds us just above the screen's rate |
 | Small numeric differences grow into different laps | Compare short traces and single functions first; `jsmath`; no fused multiply-add in `sim/` (`-ffp-contract=off`) |
-| Qt Quick over custom Vulkan stutters or fails on Wayland | Tested in step 1.3, before anything depends on it; a fallback is named |
+| Qt Quick over custom Vulkan stutters or fails on Wayland | It didn't, in step 1.3. Each drawing waits for the graphics card, so move it off the main thread if a full interface gets slow |
 | The renderer never feels finished | Milestone 7 comes after a drivable game; each effect is separate and can be switched off |
 | Wheel hurts someone or gets stuck | Force limit, ramp-in and stop key exist before the physics drives it |
 | Linux force feedback updates slower than 500 Hz | Measure in 1.6; average the samples to the rate the driver takes |

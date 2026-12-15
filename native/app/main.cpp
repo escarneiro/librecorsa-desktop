@@ -5,15 +5,19 @@
 
 #include <QCommandLineParser>
 #include <QGuiApplication>
+#include <QQuickWindow>
 #include <QVulkanInstance>
 
 #include <clocale>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 
 namespace {
 
 constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
+/// Qt 6.12 makes its textures so, and drivers don't mind. Nothing of ours uses the layout this is about.
+constexpr const char* kQtsOwnMistake = "VUID-VkImageCreateInfo-initialLayout-12478";
 
 int fail(const QString& why) {
     std::fprintf(stderr, "%s\n", qPrintable(why));
@@ -29,6 +33,9 @@ int main(int argc, char** argv) {
     std::setlocale(LC_NUMERIC, "C");
     QGuiApplication::setApplicationName("librecorsa-desktop");
     QGuiApplication::setApplicationVersion(LCD_VERSION);
+
+    // The interface is drawn with our Vulkan device
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
 
     QCommandLineParser options;
     const QCommandLineOption validate(
@@ -62,10 +69,12 @@ int main(int argc, char** argv) {
                 type & (QVulkanInstance::ValidationMessage | QVulkanInstance::PerformanceMessage);
             const bool serious =
                 severity & (QVulkanInstance::WarningSeverity | QVulkanInstance::ErrorSeverity);
-            if (ours && serious) {
+            const auto* message = static_cast<const VkDebugUtilsMessengerCallbackDataEXT*>(data);
+            const bool known = message->pMessageIdName != nullptr &&
+                               std::strcmp(message->pMessageIdName, kQtsOwnMistake) == 0;
+            if (ours && serious && !known) {
                 validationMessages++;
-                std::fprintf(stderr, "Vulkan: %s\n",
-                             static_cast<const VkDebugUtilsMessengerCallbackDataEXT*>(data)->pMessage);
+                std::fprintf(stderr, "Vulkan: %s\n", message->pMessage);
             }
             // Handled: Qt would print it again, and everything else the loader says
             return true;
@@ -74,26 +83,34 @@ int main(int argc, char** argv) {
     if (!instance.create())
         return fail(QString("No Vulkan here (error %1)").arg(instance.errorCode()));
 
-    lcd::RenderWindow window(instance);
-    window.setTitle("librecorsa-desktop");
-    window.resize(1280, 720);
-    window.onError = [](const QString& why) {
-        fail(why);
-        QGuiApplication::exit(1);
-    };
-    lcd::FrameTimings second;
-    if (options.isSet(timings))
+    int exitCode = 0;
+    {
+        lcd::RenderWindow window(instance);
+        window.setTitle("librecorsa-desktop");
+        window.resize(1280, 720);
+        window.onError = [](const QString& why) {
+            fail(why);
+            QGuiApplication::exit(1);
+        };
+        lcd::FrameTimings second;
         window.onFrame = [&] {
             second.add(window.renderer()->gpuMilliseconds());
-            if (second.seconds() >= 1.0) {
+            if (second.seconds() < 1.0)
+                return;
+            window.scene().setStatus(QString("%1 frames/s").arg(second.framesPerSecond(), 0, 'f', 0));
+            if (options.isSet(timings))
                 second.print();
-                second = {};
-            }
+            second = {};
         };
-    // Prints its own timings at the end
-    std::optional<lcd::SelfTest> test;
-    if (options.isSet(selfTest))
-        test.emplace(window, validationMessages);
-    window.show();
-    return QGuiApplication::exec();
+        // Prints its own timings at the end
+        std::optional<lcd::SelfTest> test;
+        if (options.isSet(selfTest))
+            test.emplace(window, validationMessages);
+        window.show();
+        exitCode = QGuiApplication::exec();
+    }
+    // The renderer is gone by now, and validation has seen whether it cleaned up
+    if (exitCode == 0 && validationMessages > 0)
+        return fail("FAIL: Vulkan's validation complained while closing");
+    return exitCode;
 }

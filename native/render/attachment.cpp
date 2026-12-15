@@ -1,12 +1,12 @@
-#include "render/depth_buffer.hpp"
+#include "render/attachment.hpp"
 
 namespace lcd {
 
-DepthBuffer::~DepthBuffer() {
+Attachment::~Attachment() {
     destroy();
 }
 
-void DepthBuffer::destroy() {
+void Attachment::destroy() {
     vkDestroyImageView(device_.handle(), view_, nullptr);
     vkDestroyImage(device_.handle(), image_, nullptr);
     vkFreeMemory(device_.handle(), memory_, nullptr);
@@ -16,21 +16,21 @@ void DepthBuffer::destroy() {
     extent_ = {};
 }
 
-void DepthBuffer::resize(VkExtent2D extent) {
+bool Attachment::resize(VkExtent2D extent) {
     if (extent.width == extent_.width && extent.height == extent_.height)
-        return;
+        return false;
     destroy();
 
     VkImageCreateInfo image{};
     image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image.imageType = VK_IMAGE_TYPE_2D;
-    image.format = kFormat;
+    image.format = format_;
     image.extent = {extent.width, extent.height, 1};
     image.mipLevels = 1;
     image.arrayLayers = 1;
     image.samples = VK_SAMPLE_COUNT_1_BIT;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    image.usage = usage_;
     image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     check(vkCreateImage(device_.handle(), &image, nullptr, &image_), "vkCreateImage");
@@ -48,10 +48,11 @@ void DepthBuffer::resize(VkExtent2D extent) {
     view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     view.image = image_;
     view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = kFormat;
-    view.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+    view.format = format_;
+    view.subresourceRange = {aspect_, 0, 1, 0, 1};
     check(vkCreateImageView(device_.handle(), &view, nullptr, &view_), "vkCreateImageView");
     extent_ = extent;
+    return true;
 }
 
 } // namespace lcd

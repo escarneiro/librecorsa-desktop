@@ -1,12 +1,19 @@
 # app: the Qt program
-find_package(Qt6 6.5 REQUIRED COMPONENTS Gui)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Quick QuickControls2)
 
 add_executable(librecorsa-desktop
+    frame_limiter.hpp
     frame_timings.hpp
     main.cpp
+    qml_overlay.cpp
+    qml_overlay.hpp
     render_window.cpp
     render_window.hpp
+    scene_controls.cpp
+    scene_controls.hpp
     self_test.cpp
     self_test.hpp)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_core lcd_render Qt6::Gui)
+set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_core lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VERSION}" QT_NO_CAST_TO_ASCII)
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml)

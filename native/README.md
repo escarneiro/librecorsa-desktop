@@ -4,8 +4,9 @@ The native port, in development. [PLAN.md](PLAN.md) has the design, the steps an
 
 ## Building
 
-Needs CMake 3.25 or newer, Ninja, a C++20 compiler, Qt 6.5 or newer, the Vulkan headers and loader, and `glslangValidator`. Without Qt and
-Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need neither, and their tests. From this folder:
+Needs CMake 3.25 or newer, Ninja, a C++20 compiler, Qt 6.5 or newer (with Qt Quick and its Controls), the Vulkan
+headers and loader, and `glslangValidator`. Without Qt and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the
+parts that need neither, and their tests. From this folder:
 
 ```sh
 cmake --workflow --preset default   # configure, build and test
@@ -26,11 +27,11 @@ Each builds in `build/<preset>/`. Run `gcc`, `clang` and `asan` before committin
 build/default/app/librecorsa-desktop
 ```
 
-It needs a graphics card with Vulkan 1.3, and shows two triangles for now. `--timings` prints the frame rate and how long
+It needs a graphics card with Vulkan 1.3, and shows two triangles under a small panel for now. `--timings` prints the frame rate and how long
 the graphics card takes for a frame, every second.
 
-`--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it resizes, closes and reopens the
-window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
+`--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
+and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
 self-test on each window system there is:
 
 ```sh
@@ -38,5 +39,5 @@ QT_QPA_PLATFORM=wayland build/gcc/app/librecorsa-desktop --self-test
 QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
 ```
 
-Under `asan` it ends with a report of some 300 leaked bytes in an "unknown module". Those are from system libraries that
-were unloaded before the check, not from our code.
+Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
+unloaded before the check. Look for `lcd::` in it: that would be ours.

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "render/depth_buffer.hpp"
+#include "render/attachment.hpp"
 #include "render/gpu_timer.hpp"
+#include "render/overlay.hpp"
 #include "render/swapchain.hpp"
 #include "render/triangle.hpp"
 
@@ -10,7 +11,12 @@
 
 namespace lcd {
 
-/// Draws to one window. Has to be destroyed before the window's surface is.
+/// What the picture shows
+struct SceneState {
+    float angle = 0.0F;
+};
+
+/// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
 class Renderer {
 public:
     Renderer(VkInstance instance, VkSurfaceKHR surface);
@@ -18,14 +24,26 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    /// Draws and presents one frame, for a window of this many pixels.
-    /// @returns false when nothing was shown: the window has no area, or its size changed meanwhile. Call
-    /// again later.
-    bool drawFrame(VkExtent2D windowSize);
+    /// The window has a new surface
+    void attach(VkSurfaceKHR surface);
+    /// The window's surface is about to go
+    void detach();
+    bool attached() const { return swapchain_.has_value(); }
+
+    /// Makes ready to draw for a window of this many pixels. To be called before every frame: the window's
+    /// images also need making again for other reasons.
+    /// @returns false when there is nothing to draw to: no surface, or one without area
+    bool resize(VkExtent2D windowSize);
+
+    /// Draws and presents one frame.
+    /// @param withOverlay shows overlay(), which has to have been drawn since its version last changed
+    /// @returns false when nothing was shown, as the window changed meanwhile. Start again with resize().
+    bool drawFrame(const SceneState& scene, bool withOverlay);
 
     const Device& device() const { return device_; }
-    /// The size last drawn at
-    VkExtent2D extent() const { return swapchain_.extent(); }
+    const Overlay& overlay() const { return overlay_; }
+    /// The picture's size in pixels
+    VkExtent2D extent() const { return depth_.extent(); }
     /// How long the card took for the latest frame it has finished, if it can tell
     std::optional<double> gpuMilliseconds() const { return gpuMs_; }
 
@@ -44,12 +62,15 @@ private:
 
     void createFrame(Frame& frame) const;
     void destroyFrames();
-    void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer) const;
+    void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
+                const SceneState& scene, bool withOverlay) const;
 
     Device device_;
-    Swapchain swapchain_;
-    DepthBuffer depth_;
+    std::optional<Swapchain> swapchain_;
+    VkFormat colourFormat_;
+    Attachment depth_;
     Triangle triangle_;
+    Overlay overlay_;
     std::array<GpuTimer, kFramesInFlight> timers_;
     std::optional<double> gpuMs_;
     std::array<Frame, kFramesInFlight> frames_{};

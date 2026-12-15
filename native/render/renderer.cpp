@@ -1,6 +1,10 @@
 #include "render/renderer.hpp"
 
+#include "render/barrier.hpp"
+#include "render/depth.hpp"
+
 #include <limits>
+#include <stdexcept>
 
 namespace lcd {
 
@@ -9,33 +13,6 @@ namespace {
 constexpr std::uint64_t kForever = std::numeric_limits<std::uint64_t>::max();
 /// Linear, not sRGB
 constexpr VkClearColorValue kBackground{{0.01F, 0.03F, 0.08F, 1.0F}};
-
-struct ImageUse {
-    VkImageLayout layout;
-    VkPipelineStageFlags2 stage;
-    VkAccessFlags2 access;
-};
-
-void transition(VkCommandBuffer commands, VkImage image, VkImageAspectFlags aspect, const ImageUse& from,
-                const ImageUse& to) {
-    VkImageMemoryBarrier2 barrier{};
-    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-    barrier.srcStageMask = from.stage;
-    barrier.srcAccessMask = from.access;
-    barrier.dstStageMask = to.stage;
-    barrier.dstAccessMask = to.access;
-    barrier.oldLayout = from.layout;
-    barrier.newLayout = to.layout;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = image;
-    barrier.subresourceRange = {aspect, 0, 1, 0, 1};
-    VkDependencyInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    info.imageMemoryBarrierCount = 1;
-    info.pImageMemoryBarriers = &barrier;
-    vkCmdPipelineBarrier2(commands, &info);
-}
 
 VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
     VkSemaphoreSubmitInfo info{};
@@ -48,8 +25,11 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 } // namespace
 
 Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface)
-    : device_(instance, surface), swapchain_(device_, surface), depth_(device_),
-      triangle_(device_, swapchain_.format()), timers_{GpuTimer(device_), GpuTimer(device_)} {
+    : device_(instance, surface), swapchain_(std::in_place, device_, surface),
+      colourFormat_(swapchain_->format()),
+      depth_(device_, depth::kFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT),
+      triangle_(device_, colourFormat_), overlay_(device_, colourFormat_),
+      timers_{GpuTimer(device_), GpuTimer(device_)} {
     try {
         for (Frame& f : frames_)
             createFrame(f);
@@ -93,15 +73,36 @@ void Renderer::destroyFrames() {
     }
 }
 
-bool Renderer::drawFrame(VkExtent2D windowSize) {
-    if (stale_ || windowSize.width != madeFor_.width || windowSize.height != madeFor_.height) {
-        stale_ = !swapchain_.create(windowSize);
-        if (stale_)
-            return false;
-        // Making the swapchain waited for the card, so the old one is free
-        depth_.resize(swapchain_.extent());
-        madeFor_ = windowSize;
-    }
+void Renderer::attach(VkSurfaceKHR surface) {
+    swapchain_.emplace(device_, surface);
+    stale_ = true;
+    // Everything that draws was made for the first one's format
+    if (swapchain_->format() != colourFormat_)
+        throw std::runtime_error("The window now takes another image format");
+}
+
+void Renderer::detach() {
+    swapchain_.reset();
+}
+
+bool Renderer::resize(VkExtent2D windowSize) {
+    if (!swapchain_)
+        return false;
+    if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height)
+        return true;
+    stale_ = !swapchain_->create(windowSize);
+    if (stale_)
+        return false;
+    // Making the swapchain waited for the card, so the old images are free
+    depth_.resize(swapchain_->extent());
+    overlay_.resize(swapchain_->extent());
+    madeFor_ = windowSize;
+    return true;
+}
+
+bool Renderer::drawFrame(const SceneState& scene, bool withOverlay) {
+    if (!swapchain_ || stale_)
+        return false;
 
     const Frame& frame = frames_[frame_];
     check(vkWaitForFences(device_.handle(), 1, &frame.done, VK_TRUE, kForever), "vkWaitForFences");
@@ -109,7 +110,7 @@ bool Renderer::drawFrame(VkExtent2D windowSize) {
     if (const auto ms = timer.milliseconds())
         gpuMs_ = ms;
     std::uint32_t index = 0;
-    const VkResult acquired = vkAcquireNextImageKHR(device_.handle(), swapchain_.handle(), kForever,
+    const VkResult acquired = vkAcquireNextImageKHR(device_.handle(), swapchain_->handle(), kForever,
                                                     frame.acquired, VK_NULL_HANDLE, &index);
     if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
         stale_ = true;
@@ -119,8 +120,8 @@ bool Renderer::drawFrame(VkExtent2D windowSize) {
     // Only now that there will be work to signal it again
     check(vkResetFences(device_.handle(), 1, &frame.done), "vkResetFences");
     check(vkResetCommandPool(device_.handle(), frame.pool, 0), "vkResetCommandPool");
-    const Swapchain::Image& target = swapchain_.image(index);
-    record(frame.commands, target, timer);
+    const Swapchain::Image& target = swapchain_->image(index);
+    record(frame.commands, target, timer, scene, withOverlay);
 
     const VkSemaphoreSubmitInfo wait = atColourOutput(frame.acquired);
     const VkSemaphoreSubmitInfo signal = atColourOutput(target.drawn);
@@ -138,7 +139,7 @@ bool Renderer::drawFrame(VkExtent2D windowSize) {
     check(vkQueueSubmit2(device_.queue(), 1, &submit, frame.done), "vkQueueSubmit2");
     frame_ = (frame_ + 1) % kFramesInFlight;
 
-    const VkSwapchainKHR swapchain = swapchain_.handle();
+    const VkSwapchainKHR swapchain = swapchain_->handle();
     VkPresentInfoKHR present{};
     present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
     present.waitSemaphoreCount = 1;
@@ -155,16 +156,14 @@ bool Renderer::drawFrame(VkExtent2D windowSize) {
     return true;
 }
 
-void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer) const {
+void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
+                      const SceneState& scene, bool withOverlay) const {
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
     timer.begin(commands);
 
-    constexpr ImageUse drawing{VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
     // The old contents don't matter. The stage is the one that waits for the image to be free.
     constexpr ImageUse unused{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                               VK_ACCESS_2_NONE};
@@ -181,8 +180,10 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
                                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                                         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
 
-    transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, drawing);
+    transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, kColourTarget);
     transition(commands, depth_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, depthBefore, depthDrawing);
+    if (withOverlay)
+        overlay_.beginReading(commands);
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     colour.imageView = target.view;
@@ -190,30 +191,34 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     colour.clearValue.color = kBackground;
-    VkRenderingAttachmentInfo depth{};
-    depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    depth.imageView = depth_.view();
-    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    depth.clearValue.depthStencil.depth = DepthBuffer::kFarthest;
+    VkRenderingAttachmentInfo depthTarget{};
+    depthTarget.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depthTarget.imageView = depth_.view();
+    depthTarget.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depthTarget.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depthTarget.clearValue.depthStencil.depth = depth::kFarthest;
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea.extent = swapchain_.extent();
+    rendering.renderArea.extent = swapchain_->extent();
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &colour;
-    rendering.pDepthAttachment = &depth;
+    rendering.pDepthAttachment = &depthTarget;
     vkCmdBeginRendering(commands, &rendering);
-    const VkExtent2D size = swapchain_.extent();
+    const VkExtent2D size = swapchain_->extent();
     const VkViewport viewport{0.0F, 0.0F, static_cast<float>(size.width), static_cast<float>(size.height),
                               0.0F, 1.0F};
     vkCmdSetViewport(commands, 0, 1, &viewport);
     const VkRect2D scissor{{0, 0}, size};
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    triangle_.draw(commands);
+    triangle_.draw(commands, scene.angle, size);
+    if (withOverlay)
+        overlay_.draw(commands);
     vkCmdEndRendering(commands);
-    transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, drawing, presenting);
+    if (withOverlay)
+        overlay_.endReading(commands);
+    transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, presenting);
     timer.end(commands);
     check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 }

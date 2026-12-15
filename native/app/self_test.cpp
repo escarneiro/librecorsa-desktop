@@ -1,6 +1,8 @@
 #include "app/self_test.hpp"
 
 #include <QGuiApplication>
+#include <QKeyEvent>
+#include <QMouseEvent>
 
 #include <array>
 #include <cstdio>
@@ -33,6 +35,8 @@ void SelfTest::frameShown() {
     constexpr int dragFrames = 60;
     constexpr int sizesEnd = dragFrames + kFramesPerSize * static_cast<int>(kSizes.size());
     const int n = frames_++;
+    if (n == 5)
+        inputProblem_ = tryInput();
     if (n < dragFrames) {
         window_.resize(700 + 5 * n, 400 + 3 * n);
     } else if (n < sizesEnd) {
@@ -49,12 +53,62 @@ void SelfTest::frameShown() {
     }
 }
 
+const char* SelfTest::tryInput() {
+    const auto mouse = [&](QEvent::Type type, QPointF at) {
+        const bool down = type != QEvent::MouseButtonRelease;
+        QMouseEvent event(type, at, window_.mapToGlobal(at),
+                          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          down ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &event);
+    };
+    const auto key = [&](Qt::Key which) {
+        for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent event(type, which, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        }
+    };
+    SceneControls& scene = window_.scene();
+    const auto* button = window_.overlay()->root()->findChild<QQuickItem*>("spinButton");
+    if (button == nullptr)
+        return "the interface has no button";
+    const QPointF onButton = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+
+    mouse(QEvent::MouseButtonPress, onButton);
+    mouse(QEvent::MouseButtonRelease, onButton);
+    if (scene.spinning())
+        return "clicking the button did nothing";
+    const float still = scene.state().angle;
+    mouse(QEvent::MouseButtonPress, onButton);
+    mouse(QEvent::MouseMove, QPointF(600, 350));
+    mouse(QEvent::MouseButtonRelease, QPointF(600, 350));
+    if (scene.spinning())
+        return "letting go outside the button pressed it";
+    if (scene.state().angle != still)
+        return "the scene got the button's mouse events";
+    mouse(QEvent::MouseButtonPress, QPointF(600, 350));
+    mouse(QEvent::MouseMove, QPointF(650, 350));
+    mouse(QEvent::MouseButtonRelease, QPointF(650, 350));
+    const float dragged = scene.state().angle;
+    if (dragged == still)
+        return "dragging the scene did nothing";
+    key(Qt::Key_Left);
+    if (scene.state().angle == dragged)
+        return "the scene didn't get the arrow key";
+    // Without the keyboard, as when another window is in front, Qt gives keys to nothing in the interface
+    QFocusEvent focus(QEvent::FocusIn);
+    QCoreApplication::sendEvent(&window_, &focus);
+    key(Qt::Key_Space);
+    return scene.spinning() ? nullptr : "the space bar didn't press the button";
+}
+
 void SelfTest::finish(const char* problem) {
     window_.onFrame = nullptr;
     deadline_.stop();
     // A window manager may refuse some sizes, so not all of them are asked for
     if (problem == nullptr && sizes_.size() < 10)
         problem = "the window hardly changed size";
+    if (problem == nullptr)
+        problem = inputProblem_;
     if (problem == nullptr && validationMessages_ > 0)
         problem = "Vulkan's validation complained";
     if (problem == nullptr && timings_.measured() == 0)
@@ -65,6 +119,10 @@ void SelfTest::finish(const char* problem) {
                 card.c_str(), frames_, sizes_.size(), validationMessages_, problem == nullptr ? "" : ": ",
                 problem == nullptr ? "" : problem);
     timings_.print();
+    if (window_.overlay() != nullptr)
+        std::printf("interface drawn %d times, %.2f ms at most\n", window_.overlay()->timesDrawn(),
+                    window_.overlay()->worstMs());
+    std::fflush(stdout);
     QGuiApplication::exit(problem == nullptr ? 0 : 1);
 }
 
