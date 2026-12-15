@@ -140,7 +140,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **1.1** Qt window with a Vulkan swapchain, clear colour and resize | M | No validation messages on Wayland and X11 |
+| [x] | **1.1** Qt window with a Vulkan swapchain, clear colour and resize | M | No validation messages on Wayland and X11 (through XWayland), synchronisation checks included: `--self-test` |
 | [ ] | **1.2** Triangle, depth, shader build, GPU timings | S | Timings printed |
 | [ ] | **1.3** QML over the 3D, with mouse and keyboard. **Decides decision 3** | M | A button works over a moving scene; result written here |
 | [ ] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen |

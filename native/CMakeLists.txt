@@ -7,11 +7,17 @@ endif()
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(LCD_BUILD_APP "Build the program, which needs Qt and Vulkan" ON)
+
 include(cmake/CompileOptions.cmake)
 include(CTest)
 
 add_subdirectory(third_party)
 add_subdirectory(core)
+if(LCD_BUILD_APP)
+    add_subdirectory(render)
+    add_subdirectory(app)
+endif()
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
