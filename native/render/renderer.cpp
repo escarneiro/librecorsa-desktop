@@ -16,7 +16,8 @@ struct ImageUse {
     VkAccessFlags2 access;
 };
 
-void transition(VkCommandBuffer commands, VkImage image, const ImageUse& from, const ImageUse& to) {
+void transition(VkCommandBuffer commands, VkImage image, VkImageAspectFlags aspect, const ImageUse& from,
+                const ImageUse& to) {
     VkImageMemoryBarrier2 barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
     barrier.srcStageMask = from.stage;
@@ -28,7 +29,7 @@ void transition(VkCommandBuffer commands, VkImage image, const ImageUse& from, c
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    barrier.subresourceRange = {aspect, 0, 1, 0, 1};
     VkDependencyInfo info{};
     info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     info.imageMemoryBarrierCount = 1;
@@ -47,7 +48,8 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 } // namespace
 
 Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface)
-    : device_(instance, surface), swapchain_(device_, surface) {
+    : device_(instance, surface), swapchain_(device_, surface), depth_(device_),
+      triangle_(device_, swapchain_.format()), timers_{GpuTimer(device_), GpuTimer(device_)} {
     try {
         for (Frame& f : frames_)
             createFrame(f);
@@ -96,11 +98,16 @@ bool Renderer::drawFrame(VkExtent2D windowSize) {
         stale_ = !swapchain_.create(windowSize);
         if (stale_)
             return false;
+        // Making the swapchain waited for the card, so the old one is free
+        depth_.resize(swapchain_.extent());
         madeFor_ = windowSize;
     }
 
     const Frame& frame = frames_[frame_];
     check(vkWaitForFences(device_.handle(), 1, &frame.done, VK_TRUE, kForever), "vkWaitForFences");
+    GpuTimer& timer = timers_[frame_];
+    if (const auto ms = timer.milliseconds())
+        gpuMs_ = ms;
     std::uint32_t index = 0;
     const VkResult acquired = vkAcquireNextImageKHR(device_.handle(), swapchain_.handle(), kForever,
                                                     frame.acquired, VK_NULL_HANDLE, &index);
@@ -113,7 +120,7 @@ bool Renderer::drawFrame(VkExtent2D windowSize) {
     check(vkResetFences(device_.handle(), 1, &frame.done), "vkResetFences");
     check(vkResetCommandPool(device_.handle(), frame.pool, 0), "vkResetCommandPool");
     const Swapchain::Image& target = swapchain_.image(index);
-    record(frame.commands, target);
+    record(frame.commands, target, timer);
 
     const VkSemaphoreSubmitInfo wait = atColourOutput(frame.acquired);
     const VkSemaphoreSubmitInfo signal = atColourOutput(target.drawn);
@@ -148,11 +155,12 @@ bool Renderer::drawFrame(VkExtent2D windowSize) {
     return true;
 }
 
-void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target) const {
+void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer) const {
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
+    timer.begin(commands);
 
     constexpr ImageUse drawing{VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -164,7 +172,17 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target) 
     constexpr ImageUse presenting{VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
 
-    transition(commands, target.image, unused, drawing);
+    // Both frames in flight share the one depth buffer: this waits until the other has finished with it
+    constexpr VkPipelineStageFlags2 depthStages =
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    constexpr ImageUse depthBefore{VK_IMAGE_LAYOUT_UNDEFINED, depthStages,
+                                   VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+    constexpr ImageUse depthDrawing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depthStages,
+                                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+
+    transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, drawing);
+    transition(commands, depth_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, depthBefore, depthDrawing);
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     colour.imageView = target.view;
@@ -172,15 +190,31 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target) 
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     colour.clearValue.color = kBackground;
+    VkRenderingAttachmentInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth.imageView = depth_.view();
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.clearValue.depthStencil.depth = DepthBuffer::kFarthest;
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     rendering.renderArea.extent = swapchain_.extent();
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &colour;
+    rendering.pDepthAttachment = &depth;
     vkCmdBeginRendering(commands, &rendering);
+    const VkExtent2D size = swapchain_.extent();
+    const VkViewport viewport{0.0F, 0.0F, static_cast<float>(size.width), static_cast<float>(size.height),
+                              0.0F, 1.0F};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, size};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+    triangle_.draw(commands);
     vkCmdEndRendering(commands);
-    transition(commands, target.image, drawing, presenting);
+    transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, drawing, presenting);
+    timer.end(commands);
     check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 }
 

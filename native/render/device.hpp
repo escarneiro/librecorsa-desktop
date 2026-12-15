@@ -22,6 +22,10 @@ public:
     std::uint32_t queueFamily() const { return queueFamily_; }
     const std::string& name() const { return name_; }
 
+    /// A kind of memory out of `allowed` (VkMemoryRequirements::memoryTypeBits) with these properties.
+    /// @throws std::runtime_error when there is none
+    std::uint32_t memoryType(std::uint32_t allowed, VkMemoryPropertyFlags properties) const;
+
     /// Returns when the card has finished everything it was given
     void waitIdle() const;
 

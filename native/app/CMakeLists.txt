@@ -2,6 +2,7 @@
 find_package(Qt6 6.5 REQUIRED COMPONENTS Gui)
 
 add_executable(librecorsa-desktop
+    frame_timings.hpp
     main.cpp
     render_window.cpp
     render_window.hpp

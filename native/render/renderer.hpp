@@ -1,8 +1,12 @@
 #pragma once
 
+#include "render/depth_buffer.hpp"
+#include "render/gpu_timer.hpp"
 #include "render/swapchain.hpp"
+#include "render/triangle.hpp"
 
 #include <array>
+#include <optional>
 
 namespace lcd {
 
@@ -22,6 +26,8 @@ public:
     const Device& device() const { return device_; }
     /// The size last drawn at
     VkExtent2D extent() const { return swapchain_.extent(); }
+    /// How long the card took for the latest frame it has finished, if it can tell
+    std::optional<double> gpuMilliseconds() const { return gpuMs_; }
 
 private:
     /// Frames the CPU may prepare while the card still draws earlier ones
@@ -38,10 +44,14 @@ private:
 
     void createFrame(Frame& frame) const;
     void destroyFrames();
-    void record(VkCommandBuffer commands, const Swapchain::Image& target) const;
+    void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer) const;
 
     Device device_;
     Swapchain swapchain_;
+    DepthBuffer depth_;
+    Triangle triangle_;
+    std::array<GpuTimer, kFramesInFlight> timers_;
+    std::optional<double> gpuMs_;
     std::array<Frame, kFramesInFlight> frames_{};
     std::size_t frame_ = 0;
     /// The window size the swapchain was made for

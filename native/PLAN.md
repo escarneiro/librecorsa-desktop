@@ -141,7 +141,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **1.1** Qt window with a Vulkan swapchain, clear colour and resize | M | No validation messages on Wayland and X11 (through XWayland), synchronisation checks included: `--self-test` |
-| [ ] | **1.2** Triangle, depth, shader build, GPU timings | S | Timings printed |
+| [x] | **1.2** Triangle, depth, shader build, GPU timings | S | Timings printed: `--timings` |
 | [ ] | **1.3** QML over the 3D, with mouse and keyboard. **Decides decision 3** | M | A button works over a moving scene; result written here |
 | [ ] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen |
 | [ ] | **1.5** SDL3 audio stream playing a generated tone | S | No dropouts while resizing the window |
@@ -207,6 +207,7 @@ Split into steps of the same size when we reach them.
 
 | Risk | What we do about it |
 | :-- | :-- |
+| The compositor may not hold us to the screen's rate. KWin 6.8.2 with Mesa 26.2.5 takes about 260 frames/s on 60 and 75 Hz screens though we ask for FIFO, and does the same with `vkcube` | Never take time from the frame count; add our own frame limiter with the first moving scene (step 1.3) |
 | Small numeric differences grow into different laps | Compare short traces and single functions first; `jsmath`; no fused multiply-add in `sim/` (`-ffp-contract=off`) |
 | Qt Quick over custom Vulkan stutters or fails on Wayland | Tested in step 1.3, before anything depends on it; a fallback is named |
 | The renderer never feels finished | Milestone 7 comes after a drivable game; each effect is separate and can be switched off |

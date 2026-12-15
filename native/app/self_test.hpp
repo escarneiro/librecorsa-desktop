@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 
 #include <QTimer>
@@ -24,6 +25,7 @@ private:
     const int& validationMessages_;
     QTimer deadline_;
     int frames_ = 0;
+    FrameTimings timings_;
     std::set<std::pair<std::uint32_t, std::uint32_t>> sizes_;
 };
 

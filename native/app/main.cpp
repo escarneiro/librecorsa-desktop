@@ -1,3 +1,4 @@
+#include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
 #include "core/strict_fp.hpp"
@@ -6,6 +7,7 @@
 #include <QGuiApplication>
 #include <QVulkanInstance>
 
+#include <clocale>
 #include <cstdio>
 #include <optional>
 
@@ -22,6 +24,9 @@ int fail(const QString& why) {
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
+    // Qt has taken the system's locale, where C functions may write and expect "0,5". Our files and output
+    // have "0.5".
+    std::setlocale(LC_NUMERIC, "C");
     QGuiApplication::setApplicationName("librecorsa-desktop");
     QGuiApplication::setApplicationVersion(LCD_VERSION);
 
@@ -30,7 +35,9 @@ int main(int argc, char** argv) {
         "validate", "Check our use of Vulkan while running (slow; needs its validation layer).");
     const QCommandLineOption selfTest("self-test",
                                       "Resize and reopen the window, with --validate, then exit.");
-    options.addOptions({validate, selfTest});
+    const QCommandLineOption timings("timings",
+                                     "Print the frame rate and the graphics card's time every second.");
+    options.addOptions({validate, selfTest, timings});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -74,6 +81,16 @@ int main(int argc, char** argv) {
         fail(why);
         QGuiApplication::exit(1);
     };
+    lcd::FrameTimings second;
+    if (options.isSet(timings))
+        window.onFrame = [&] {
+            second.add(window.renderer()->gpuMilliseconds());
+            if (second.seconds() >= 1.0) {
+                second.print();
+                second = {};
+            }
+        };
+    // Prints its own timings at the end
     std::optional<lcd::SelfTest> test;
     if (options.isSet(selfTest))
         test.emplace(window, validationMessages);

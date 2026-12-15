@@ -26,6 +26,7 @@ SelfTest::SelfTest(RenderWindow& window, const int& validationMessages)
 
 void SelfTest::frameShown() {
     const VkExtent2D drawn = window_.renderer()->extent();
+    timings_.add(window_.renderer()->gpuMilliseconds());
     sizes_.emplace(drawn.width, drawn.height);
     // A new size on every frame for a while, as when a person drags the window's edge, then each size for a
     // moment
@@ -56,12 +57,14 @@ void SelfTest::finish(const char* problem) {
         problem = "the window hardly changed size";
     if (problem == nullptr && validationMessages_ > 0)
         problem = "Vulkan's validation complained";
+    if (problem == nullptr && timings_.measured() == 0)
+        problem = "the graphics card gave no timings";
     const std::string card = window_.renderer() != nullptr ? window_.renderer()->device().name() : "no card";
     std::printf("%s on %s, %s: %d frames, %zu sizes, %d validation messages%s%s\n",
                 problem == nullptr ? "PASS" : "FAIL", qPrintable(QGuiApplication::platformName()),
                 card.c_str(), frames_, sizes_.size(), validationMessages_, problem == nullptr ? "" : ": ",
                 problem == nullptr ? "" : problem);
-    std::fflush(stdout);
+    timings_.print();
     QGuiApplication::exit(problem == nullptr ? 0 : 1);
 }
 
