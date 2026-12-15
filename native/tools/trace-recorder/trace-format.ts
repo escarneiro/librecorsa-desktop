@@ -95,3 +95,23 @@ export function columnOf({ header, data }: Trace, name: string): Float64Array {
   if (at < 0) throw new Error(`No column ${name}`);
   return Float64Array.from({ length: header.rows }, (_, r) => data[header.constants.length + r * header.columns.length + at]);
 }
+
+/** Where two traces of one scenario first part, in words */
+export function firstDifference(a: Trace, b: Trace): string {
+  const names = (t: Trace): string => [...t.header.constants, ...t.header.columns].map((c) => c.name).sort().join();
+  if (names(a) !== names(b)) return "they record different fields";
+  const rows = Math.min(a.header.rows, b.header.rows);
+  let first = { row: rows, name: "", was: 0, now: 0 };
+  for (const { name } of [...a.header.columns, ...b.header.columns]) {
+    const [x, y] = [columnOf(a, name), columnOf(b, name)];
+    const row = x.findIndex((v, i) => i < first.row && !Object.is(v, y[i]));
+    if (row >= 0) first = { row, name, was: x[row], now: y[row] };
+  }
+  for (const { name } of a.header.constants) {
+    const [was, now] = [columnOf(a, name)[0], columnOf(b, name)[0]];
+    if (first.row > 0 && !Object.is(was, now)) first = { row: 0, name, was, now };
+  }
+  if (first.name) return `row ${first.row} (${(first.row * a.header.tickS).toFixed(3)} s), ${first.name}: ${first.was} then, ${first.now} now`;
+  if (a.header.rows !== b.header.rows) return `${a.header.rows} rows then, ${b.header.rows} now`;
+  return "the same values, but another header (Node or physics version, column order)";
+}

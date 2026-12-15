@@ -57,10 +57,10 @@ controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (
 | Wheel | Logitech G29 connected (SDL3 and force feedback not tried yet) |
 | Headless physics | `verify-test-pad` passes using only files in the repository: the LC25 laps the Test Pad in 41.566 s |
 | C++ math against JavaScript | **Not identical.** `sin`, `exp`, `atan2`, `hypot` and others differ in the last one or two bits for 3 to 34 % of inputs; `pow` matched |
+| Determinism (step 0.3) | Bare vehicle and autopilot lap: bit-identical on every run, with no random numbers or clock reads. Checked on this computer with Node 26.12 only |
 
 **Not checked yet**
 
-- Whether the same run gives bit-identical results twice. The repository's `drive-fingerprint.ts` relies on it. Step 0.3.
 - Whether compiling V8's own math code (derived from fdlibm) removes the differences above. Step 0.4.
 - Qt Quick drawn over our own Vulkan renderer on Wayland. Step 1.3.
 
@@ -132,7 +132,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | :-- | :-- | :-: | :-- |
 | [x] | **0.1** `native/` skeleton: CMake, presets, warnings, sanitizer build, test runner, `.gitignore` | S | `ctest` runs one passing test with GCC and Clang |
 | [x] | **0.2** Trace recorder in [`native/tools/trace-recorder/`](tools/trace-recorder/README.md): runs the web physics and writes every 2 ms step. Scripted manoeuvres run the bare vehicle on flat ground, so the physics can be checked before the track is ported; the lap runs the whole car on the Test Pad | M | Files for a drop, launch, braking, steady corner and a full lap |
-| [ ] | **0.3** Check determinism: record everything twice | S | Files are identical, or the cause is known and seeded |
+| [x] | **0.3** Check determinism: `record.ts --check` records everything again and compares | S | Files are identical. They are, also with scenarios run alone and with V8's optimiser or JIT off |
 | [ ] | **0.4** `core/jsmath`: V8's math code plus JavaScript's `hypot` and `round` | M | Zero differing bits on 200,000 inputs per function, or a written tolerance |
 | [ ] | **0.5** Trace comparer: first tick, field and size of a difference | S | Finds a deliberate error in a copied trace |
 

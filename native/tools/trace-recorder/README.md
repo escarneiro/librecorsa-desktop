@@ -6,7 +6,11 @@ after `npm ci`:
 ```sh
 npx tsx native/tools/trace-recorder/record.ts                 # all of them, into native/traces/
 npx tsx native/tools/trace-recorder/record.ts launch corner   # some of them
+npx tsx native/tools/trace-recorder/record.ts --check         # record again, compare with the files, write nothing
 ```
+
+`--check` compares byte for byte and names the first step and value that differ. Recording is deterministic, so a
+difference means that the physics, the recorder or Node changed.
 
 `native/traces/` is not in git: the files are about 250 MB and take seconds to make. Record again after the web physics
 changes, or Node does (its maths is part of the result).
