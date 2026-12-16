@@ -1,5 +1,11 @@
 # sim: physics, cars and circuits. No Qt, SDL or Vulkan here.
 add_library(lcd_sim STATIC
+    aero_frame.cpp
+    aero_frame.hpp
+    brake_disc.cpp
+    brake_disc.hpp
+    brake_pressure.cpp
+    brake_pressure.hpp
     brush_tyre.cpp
     brush_tyre.hpp
     car_pose.hpp
@@ -8,6 +14,14 @@ add_library(lcd_sim STATIC
     contact_patch.cpp
     contact_patch.hpp
     ground.hpp
+    slip_control.cpp
+    slip_control.hpp
+    steering_torque.cpp
+    steering_torque.hpp
+    suspension.cpp
+    suspension.hpp
+    suspension_flex.cpp
+    suspension_flex.hpp
     track.cpp
     track.hpp
     track_data.cpp

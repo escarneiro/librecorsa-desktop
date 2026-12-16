@@ -63,6 +63,12 @@ inline Vector3 normalized(const Vector3& v) {
     return v / (size > 0.0 ? size : 1.0);
 }
 
+/// `v` turned about `axis`, one long, by the angle with this cosine and sine (Rodrigues). Not Three.js's: in
+/// the order of the web version's suspension and steering.
+inline Vector3 turned(const Vector3& v, const Vector3& axis, double cosine, double sine) {
+    return v * cosine + cross(axis, v) * sine + axis * dot(axis, v) * (1.0 - cosine);
+}
+
 inline Vector3 lerp(const Vector3& a, const Vector3& b, double t) {
     return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
 }
