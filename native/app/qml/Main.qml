@@ -11,6 +11,8 @@ Item {
     required property QtObject input
     // SoundTest (sound_test.hpp)
     required property QtObject sound
+    // ForceTest (force_test.hpp)
+    required property QtObject force
 
     Rectangle {
         x: 24
@@ -57,6 +59,20 @@ Item {
                     textFormat: Text.PlainText
                     text: root.sound.status
                 }
+            }
+            Button {
+                objectName: "forceButton"
+                enabled: root.force.available || root.force.running
+                text: root.force.running ? "STOP (any key or click)" : "Test force feedback"
+                // While it runs, the window itself takes every key and click
+                onClicked: root.force.start()
+            }
+            Text {
+                visible: text !== ""
+                color: root.force.running ? "#ffc04d" : "#c0c8d0"
+                font.pixelSize: root.force.running ? 16 : 13
+                textFormat: Text.PlainText
+                text: root.force.status
             }
             Text {
                 visible: root.input.devices.length === 0

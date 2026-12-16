@@ -17,6 +17,7 @@ if(LCD_BUILD_APP)
     add_test(NAME audio COMMAND lcd_audio_tests)
 
     add_executable(lcd_input_tests
+        force_test.cpp
         input_test.cpp
         main.cpp)
     target_include_directories(lcd_input_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

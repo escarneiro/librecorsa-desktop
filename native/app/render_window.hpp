@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/force_test.hpp"
 #include "app/frame_limiter.hpp"
 #include "app/input_status.hpp"
 #include "app/qml_overlay.hpp"
@@ -49,6 +50,8 @@ private:
     SceneControls scene_;
     InputStatus input_;
     SoundTest sound_;
+    /// After the input: it uses its devices
+    ForceTest force_{input_};
     std::unique_ptr<Renderer> renderer_;
     std::unique_ptr<QmlOverlay> overlay_;
     FrameLimiter limiter_;

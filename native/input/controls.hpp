@@ -23,4 +23,7 @@ struct DriverControls {
 /// @returns nothing for other devices, whose axes could be anything
 std::optional<DriverControls> readControls(const InputDevice& device);
 
+/// Whether the steering readControls() gives is real, rather than taken as centred for want of news
+bool steeringHeard(const InputDevice& device);
+
 } // namespace lcd

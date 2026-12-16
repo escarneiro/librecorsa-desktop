@@ -11,6 +11,7 @@
 
 namespace lcd {
 
+class ForceTest;
 class InputStatus;
 class SceneControls;
 class SoundTest;
@@ -22,7 +23,7 @@ public:
     /// @param window that shows it and whose events it is given
     /// @throws std::runtime_error with QML's messages, when it doesn't load
     QmlOverlay(QWindow& window, const Renderer& renderer, SceneControls& scene, InputStatus& input,
-               SoundTest& sound);
+               SoundTest& sound, ForceTest& force);
     ~QmlOverlay();
     QmlOverlay(const QmlOverlay&) = delete;
     QmlOverlay& operator=(const QmlOverlay&) = delete;

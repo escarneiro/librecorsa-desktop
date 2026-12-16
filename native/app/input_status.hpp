@@ -20,6 +20,7 @@ public:
     /// Reads the devices. Tells the interface only what changed, as each change draws it again.
     void update();
 
+    const std::vector<InputDevice>& all() const { return input_.all(); }
     QVariantList devices() const { return devices_; }
     QVariantList states() const { return states_; }
 

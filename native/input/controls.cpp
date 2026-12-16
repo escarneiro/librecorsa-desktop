@@ -49,17 +49,27 @@ DriverControls readGamepad(const InputDevice& device) {
     return {value(GamepadAxis::LeftX), std::max(0.0, -pedals), std::max(0.0, pedals), std::nullopt};
 }
 
+const WheelLayout* layoutOf(const InputDevice& device) {
+    const auto found = std::ranges::find_if(kWheels, [&](const WheelLayout& w) {
+        return w.vendor == device.vendor && w.product == device.product;
+    });
+    return found != kWheels.end() ? &*found : nullptr;
+}
+
 } // namespace
 
 std::optional<DriverControls> readControls(const InputDevice& device) {
-    const auto wheel = std::ranges::find_if(kWheels, [&](const WheelLayout& w) {
-        return w.vendor == device.vendor && w.product == device.product;
-    });
-    if (wheel != kWheels.end())
-        return readWheel(device, *wheel);
+    if (const WheelLayout* layout = layoutOf(device))
+        return readWheel(device, *layout);
     if (device.gamepad)
         return readGamepad(device);
     return std::nullopt;
+}
+
+bool steeringHeard(const InputDevice& device) {
+    const WheelLayout* layout = layoutOf(device);
+    const std::size_t axis = layout != nullptr ? layout->steer : static_cast<std::size_t>(GamepadAxis::LeftX);
+    return axis < device.axes.size() && device.axes[axis].heard;
 }
 
 } // namespace lcd

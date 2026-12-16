@@ -65,7 +65,7 @@ controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (
 
 **Not checked yet**
 
-- SDL3 beside Qt: force feedback (step 1.6).
+- SDL3 beside Qt: force feedback on the real wheel (step 1.6; works with a pretend one).
 - Building and running on Windows and macOS.
 
 ## 4. Decisions

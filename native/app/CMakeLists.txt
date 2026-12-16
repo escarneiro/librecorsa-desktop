@@ -2,6 +2,8 @@
 find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Quick QuickControls2)
 
 add_executable(librecorsa-desktop
+    force_test.cpp
+    force_test.hpp
     frame_limiter.hpp
     frame_timings.hpp
     input_status.cpp
