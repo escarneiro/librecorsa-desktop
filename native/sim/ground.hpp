@@ -1,13 +1,12 @@
 #pragma once
 
 #include "core/vector3.hpp"
+#include "sim/surface.hpp"
 
 #include <cstddef>
 #include <span>
 
 namespace lcd {
-
-enum class Surface { Road, Kerb, Sausage, Runoff, PitLane, Grass, Gravel };
 
 /// The ground at one place
 struct GroundHit {
@@ -15,8 +14,11 @@ struct GroundHit {
     /// One metre long, out of the ground
     Vector3 normal{0.0, 1.0, 0.0};
     Surface surface = Surface::Road;
-    /// Times the tyres'
+    /// Times the tyres'. Not always that of its traits: a circuit may say otherwise of one stretch.
     double grip = 1.0;
+    SurfaceTraits traits = kUsualSurfaces[Surface::Road];
+    /// Which of the ground's layers names the surface, if it has any (`MeshGround`)
+    std::size_t layer = 0;
 };
 
 struct GroundPoint {
@@ -45,6 +47,26 @@ public:
 
     /// Without texture or edges, so that one place tells all of what is under a tyre
     virtual bool smooth() const { return false; }
+};
+
+/// Level ground without end, for tests and the garage
+class FlatGround : public Ground {
+public:
+    explicit FlatGround(double height = 0.0, Surface surface = Surface::Road)
+        : FlatGround(height, surface, kUsualSurfaces[surface].grip) {}
+    FlatGround(double height, Surface surface, double grip)
+        : hit_{.height = height, .surface = surface, .grip = grip, .traits = kUsualSurfaces[surface]} {}
+
+    bool at(GroundPoint /*place*/, double from, GroundHit& hit) override {
+        if (hit_.height > from)
+            return false;
+        hit = hit_;
+        return true;
+    }
+    bool smooth() const override { return true; }
+
+private:
+    GroundHit hit_;
 };
 
 } // namespace lcd

@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -94,6 +95,45 @@ template <typename Read> auto list(const Json& from, const char* name, Read read
     return out;
 }
 
+/// The usual ones with the circuit's changes. What isn't a known field with the right kind of value is
+/// ignored, as the web version does.
+SurfaceTable surfaceTable(const Json& about) {
+    SurfaceTable out = kUsualSurfaces;
+    const auto changes = about.find("surfaceTable");
+    if (changes == about.end() || !changes->is_object())
+        return out;
+    constexpr std::array<std::pair<const char*, Surface>, kSurfaces> kinds{{
+        {"road", Surface::Road},
+        {"kerb", Surface::Kerb},
+        {"sausage", Surface::Sausage},
+        {"runoff", Surface::Runoff},
+        {"pitlane", Surface::PitLane},
+        {"grass", Surface::Grass},
+        {"gravel", Surface::Gravel},
+    }};
+    constexpr std::array<std::pair<const char*, double SurfaceTraits::*>, 8> fields{{
+        {"friction", &SurfaceTraits::grip},
+        {"wetFriction", &SurfaceTraits::wetGrip},
+        {"rollingResistance", &SurfaceTraits::drag},
+        {"bumpHeightM", &SurfaceTraits::bumpHeight},
+        {"bumpLengthM", &SurfaceTraits::bumpLength},
+        {"bumpRise", &SurfaceTraits::bumpRise},
+        {"vibration", &SurfaceTraits::rumble},
+        {"maxRiseM", &SurfaceTraits::highest},
+    }};
+    for (const auto& [kindName, kind] : kinds) {
+        const auto change = changes->find(kindName);
+        if (change == changes->end() || !change->is_object())
+            continue;
+        for (const auto& [fieldName, field] : fields)
+            if (const auto value = change->find(fieldName); value != change->end() && value->is_number())
+                out[kind].*field = value->get<double>();
+        if (const auto value = change->find("validTrack"); value != change->end() && value->is_boolean())
+            out[kind].onTrack = value->get<bool>();
+    }
+    return out;
+}
+
 void check(const TrackData& track) {
     if (!(track.length >= Track::kShortestLap && track.length <= kLongestLap))
         throw std::runtime_error("the lap isn't between 250 m and 200 km long");
@@ -117,6 +157,7 @@ TrackData parseTrack(std::string_view json, std::string id) {
         out.name = about.at("name").get<std::string>();
         out.length = number(about, "lengthMeters");
         out.baseAltitude = about.value("baseAltitudeM", 0.0);
+        out.surfaces = surfaceTable(about);
         if (const auto run = about.find("pointToPoint"); run != about.end())
             out.pointToPoint =
                 PointToPoint{number(*run, "finishS"), number(*run, "endS"), number(*run, "startS")};

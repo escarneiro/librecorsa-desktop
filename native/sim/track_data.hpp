@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/vector3.hpp"
+#include "sim/surface.hpp"
 
 #include <array>
 #include <cstddef>
@@ -108,6 +109,8 @@ struct TrackData {
     double length = 0.0;
     /// Metres above the sea at y = 0, for the air's density
     double baseAltitude = 0.0;
+    /// The usual ones, but for what the circuit says of its own
+    SurfaceTable surfaces = kUsualSurfaces;
     std::optional<PointToPoint> pointToPoint;
     std::vector<TrackDataSample> samples;
     /// With the corrections of `correctDrsZones` made

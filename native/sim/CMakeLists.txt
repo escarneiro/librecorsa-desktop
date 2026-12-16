@@ -9,11 +9,15 @@ add_library(lcd_sim STATIC
     brush_tyre.cpp
     brush_tyre.hpp
     car_pose.hpp
+    cell_grid.cpp
+    cell_grid.hpp
     chase_camera.cpp
     chase_camera.hpp
     contact_patch.cpp
     contact_patch.hpp
     ground.hpp
+    mesh_ground.cpp
+    mesh_ground.hpp
     slip_control.cpp
     slip_control.hpp
     steering_torque.cpp
@@ -22,10 +26,14 @@ add_library(lcd_sim STATIC
     suspension.hpp
     suspension_flex.cpp
     suspension_flex.hpp
+    surface.cpp
+    surface.hpp
     track.cpp
     track.hpp
     track_data.cpp
     track_data.hpp
+    track_ground.cpp
+    track_ground.hpp
     tyre.cpp
     tyre.hpp
     tyre_data.hpp
@@ -38,6 +46,8 @@ add_library(lcd_sim STATIC
     tyre_slip.hpp
     tyre_wear.cpp
     tyre_wear.hpp
+    walls.cpp
+    walls.hpp
     wet_tyre.cpp
     wet_tyre.hpp)
 target_link_libraries(lcd_sim PUBLIC lcd_core lcd_options)
