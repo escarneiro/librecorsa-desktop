@@ -30,7 +30,7 @@ struct SuspensionPoints {
 };
 
 /// How a wheel stands, for its travel and the rack's place
-struct WheelPose {
+struct WheelStance {
     // Of the kingpin (rad)
     double inclination = 0.0;
     double caster = 0.0;
@@ -67,7 +67,7 @@ public:
 
     /// `travel` is up from rest (m), held within 160 mm. `steer` is what the steering asks for (rad, positive
     /// to the left), and `radius` the loaded tyre's (m).
-    WheelPose at(double travel, double steer, bool left, double radius) const;
+    WheelStance at(double travel, double steer, bool left, double radius) const;
 
     /// What the rack moves for each radian asked for (m)
     double rackTravel() const { return rackTravel_; }

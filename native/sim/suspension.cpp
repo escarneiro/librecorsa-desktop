@@ -287,14 +287,14 @@ Suspension::Row Suspension::rowAt(double travel) const {
     return between(rows_[index], rows_[index + 1], place - static_cast<double>(index));
 }
 
-WheelPose Suspension::at(double travel, double steer, bool left, double radius) const {
+WheelStance Suspension::at(double travel, double steer, bool left, double radius) const {
     const double z = js::max(kLowest, js::min(kHighest, std::isfinite(travel) ? travel : 0.0));
     const double r = js::max(0.1, std::isfinite(radius) ? radius : 0.33);
     const Row row = rowAt(z);
     const Vector3& ball = row.upright.lowerBall;
     const Vector3 kingpin = row.upperBall - ball;
 
-    WheelPose pose;
+    WheelStance pose;
     pose.inclination = row.inclination;
     pose.caster = row.caster;
     pose.springLeverage = js::max(0.85, js::min(1.28, 1.0 + points_.leverageGrowth * z));

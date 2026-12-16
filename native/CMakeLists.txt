@@ -10,6 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(LCD_BUILD_APP "Build the program, which needs Qt, SDL and Vulkan" ON)
 
 include(cmake/CompileOptions.cmake)
+include(cmake/Embed.cmake)
 include(CTest)
 
 add_subdirectory(third_party)

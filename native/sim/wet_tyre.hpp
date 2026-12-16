@@ -7,6 +7,8 @@ namespace lcd {
 
 /// How a tyre copes with water. The defaults are a slick's.
 struct WetTraits {
+    /// Of a slick's grip on a dry road. The tyre's friction has it already.
+    double dryGrip = 1.0;
     /// Grip on a fully wet road without standing water, of its own in the dry
     double wetGrip = 0.54;
     /// Water that the tread clears at 200 km/h

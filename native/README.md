@@ -47,7 +47,8 @@ build/default/app/librecorsa-desktop
 ```
 
 It needs a graphics card with Vulkan 1.3, and shows a car under a small panel for now: drag to look around it, and zoom
-with the mouse wheel. `--car FILE` shows another GLB model, and `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
+with the mouse wheel. `--car FILE` shows another GLB model (inside a mod, next to its `mod.json`, with the body at the height
+its `physics.json` asks for), and `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
 panel, for pictures to compare; `--at 800` with it looks at the road 800 m round the lap. `--track FILE` shows another
 circuit's `track_data.json`, and "Fly round the lap" in the panel follows the road.
 "Play the recorded lap" shows the web version's car driving the Test Pad, from a trace that
@@ -69,3 +70,11 @@ QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
 
 Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
 unloaded before the check. Look for `lcd::` in it: that would be ours.
+
+The game's own cars are data files in `content/cars`, built into the program. They are written from the web version, so
+don't edit them; after a change there, from the repository's root:
+
+```sh
+npx tsx native/tools/export-car.ts vw-scirocco-gtx
+npx tsx native/tools/car-reference.ts > native/tests/car_reference.json
+```

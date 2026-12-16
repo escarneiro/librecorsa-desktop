@@ -42,6 +42,7 @@ if(LCD_BUILD_APP)
 endif()
 
 add_executable(lcd_content_tests
+    car_test.cpp
     drive_test.cpp
     ground_test.cpp
     main.cpp
@@ -49,6 +50,7 @@ add_executable(lcd_content_tests
     track_scenery_test.cpp
     track_test.cpp)
 target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-target_link_libraries(lcd_content_tests PRIVATE lcd_content)
+find_package(nlohmann_json REQUIRED CONFIG)
+target_link_libraries(lcd_content_tests PRIVATE lcd_content nlohmann_json::nlohmann_json)
 target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME content COMMAND lcd_content_tests)

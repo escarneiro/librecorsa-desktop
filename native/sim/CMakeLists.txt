@@ -8,6 +8,7 @@ add_library(lcd_sim STATIC
     brake_pressure.hpp
     brush_tyre.cpp
     brush_tyre.hpp
+    car_data.hpp
     car_pose.hpp
     cell_grid.cpp
     cell_grid.hpp

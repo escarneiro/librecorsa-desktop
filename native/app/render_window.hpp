@@ -22,7 +22,9 @@ class RenderWindow : public QWindow {
 public:
     /// @param car, track what to show: the car at the circuit's start
     /// @param recording a drive to play there, as in SceneControls
-    RenderWindow(QVulkanInstance& instance, Model car, Track track, std::filesystem::path recording);
+    /// @param bodyDrop as in CarRig
+    RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop, Track track,
+                 std::filesystem::path recording);
     ~RenderWindow() override;
 
     /// After each frame shown
@@ -50,9 +52,9 @@ private:
     void scheduleFrame();
 
     Model car_;
+    CarRig rig_;
     Track track_;
     Model scenery_;
-    CarRig rig_{car_};
     SceneControls scene_;
     InputStatus input_;
     SoundTest sound_;

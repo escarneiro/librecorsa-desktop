@@ -172,6 +172,22 @@ TEST_CASE("a car at rest is as its model has it") {
     CHECK(rig.driversEye()->fieldOfViewDeg == 60.0);
 }
 
+TEST_CASE("a body is lowered on its wheels, with the driver") {
+    const lcd::Model model = lcd::loadModel(kCar);
+    const lcd::CarRig rig(model, 0.1);
+    const auto posed = rig.pose(rig.atRest({}, 0.0), {});
+    const auto still = model.worldMatrices();
+    const auto lowered = [&](const char* name) {
+        return still[nodeOf(model, name)][13] - posed[nodeOf(model, name)][13];
+    };
+    for (const char* name : {"WHEEL_LF", "WHEEL_LF_TYRE", "WHEEL_RR_RIM", "HUB_LR"})
+        CHECK(lowered(name) == about(0.0));
+    for (const char* name : {"BODY", "STEER"})
+        CHECK(lowered(name) == about(0.1));
+    REQUIRE(rig.driversEye());
+    CHECK(rig.driversEye()->position.y == about(1.055));
+}
+
 TEST_CASE("a car's wheels and steering wheel move the right way") {
     const lcd::Model model = lcd::loadModel(kCar);
     const lcd::CarRig rig(model);

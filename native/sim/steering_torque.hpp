@@ -58,7 +58,7 @@ struct KingpinLoads {
     double steer = 0.0;
     /// Of the loaded tyre (m)
     double radius = 0.0;
-    // As in `WheelPose`
+    // As in `WheelStance`
     double inclination = 0.0;
     double caster = 0.0;
     double trail = 0.0;

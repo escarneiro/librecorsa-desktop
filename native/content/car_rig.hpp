@@ -12,7 +12,8 @@ namespace lcd {
 /// of them, or with none, is drawn with those parts still.
 class CarRig {
 public:
-    explicit CarRig(const Model& model);
+    /// @param bodyDrop how far the body, and all on it but the wheels, sits lower than in the model
+    explicit CarRig(const Model& model, double bodyDrop = 0.0);
 
     /// From each node's space to the world
     /// @param shape has the place of the axles
@@ -22,7 +23,7 @@ public:
 
     /// Where the driver's eyes are, and which way they look
     struct Eye {
-        /// In the model
+        /// In the model, with its body as low as it sits
         Vector3 position;
         /// + looks up
         double pitch;
@@ -43,6 +44,9 @@ private:
     std::array<Corner, kWheels> corners_;
     std::optional<std::size_t> steeringWheel_;
     std::optional<Eye> eye_;
+    double bodyDrop_ = 0.0;
+    /// For each node, whether it is a wheel, a hub or a part of one
+    std::vector<bool> onWheel_;
 };
 
 } // namespace lcd

@@ -60,7 +60,7 @@ bool same(double a, double b) {
 Results poseOf(const lcd::Suspension& s, Inputs& in, std::uint32_t i) {
     const double travel = i % 2 == 0 ? in.around(-0.09, 0.09) : in.around(-0.2, 0.2);
     const double steer = i % 3 == 0 ? 0.0 : in.around(-0.6, 0.6);
-    const lcd::WheelPose p = s.at(travel, steer, i % 4 < 2, in.around(0.1, 0.4));
+    const lcd::WheelStance p = s.at(travel, steer, i % 4 < 2, in.around(0.1, 0.4));
     return {p.inclination, p.caster,         p.camber,           p.steer,        p.scrub,
             p.trail,       p.springLeverage, p.steeringLeverage, p.patchInwards, p.patchForwards,
             p.hubInwards,  p.hubForwards,    p.steeringDrop};
@@ -366,7 +366,7 @@ TEST_CASE("the chassis functions give the web version's results to the last bit"
 
 TEST_CASE("at rest a wheel stands as its data says") {
     for (const lcd::Suspension& suspension : suspensions()) {
-        const lcd::WheelPose pose = suspension.at(0.0, 0.0, true, 0.33);
+        const lcd::WheelStance pose = suspension.at(0.0, 0.0, true, 0.33);
         CHECK(pose.camber == doctest::Approx(0.0));
         CHECK(pose.steer == doctest::Approx(0.0));
         CHECK(pose.springLeverage == 1.0);

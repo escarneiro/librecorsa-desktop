@@ -1,7 +1,9 @@
+#include "content/body_floor.hpp"
 #include "content/model.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -15,6 +17,16 @@ struct PartReference {
     std::size_t mesh, part, vertices, indices;
     std::uint64_t positions, uvs, indexHash;
     double normalSums[6];
+};
+struct FloorReference {
+    double floor, gap;
+};
+/// More than any
+constexpr double kNoGap = 1e9;
+struct ShapeReference {
+    /// x, y and z of five triangles' corners
+    float places[45];
+    double gap;
 };
 struct NodeReference {
     const char* name;
@@ -268,4 +280,57 @@ TEST_CASE("damaged files are refused or read, and never worse") {
     }
     CHECK(refused > tries / 2);
     CHECK(refused < tries);
+}
+
+TEST_CASE("the Bonneville's floor is as far from its physics' as in the web version") {
+    lcd::Model model = lcd::loadModel(kBonneville);
+    for (const FloorReference& r : kFloors) {
+        lcd::CarData car;
+        car.chassis.gravityHeight = r.floor + 0.39;
+        car.aero.floorHeight = -0.39;
+        const auto gap = lcd::floorGap(model, car);
+        REQUIRE(gap);
+        CHECK(std::abs(*gap - r.gap) < 1e-9);
+    }
+    // Nothing to measure
+    CHECK_FALSE(lcd::floorGap({}, {}));
+    for (lcd::Node& node : model.nodes)
+        if (node.name == "BODY")
+            node.name = "SHELL";
+    CHECK_FALSE(lcd::floorGap(model, {}));
+}
+
+TEST_CASE("the floor of any shape is the web version's") {
+    lcd::Model model;
+    model.nodes.resize(3);
+    for (lcd::Node& node : model.nodes)
+        node.local = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    model.nodes[0].name = "BODY";
+    model.nodes[0].mesh = 0;
+    model.nodes[1].name = "WHEEL_LF";
+    model.nodes[1].local[14] = 1.0;
+    model.nodes[2].name = "WHEEL_LR";
+    model.nodes[2].local[14] = -1.0;
+    model.meshes.resize(1);
+    int measured = 0;
+    for (const ShapeReference& shape : kShapes) {
+        lcd::MeshPart part;
+        for (std::uint32_t i = 0; i < 15; i++) {
+            lcd::Vertex corner{};
+            std::copy_n(shape.places + i * 3UL, 3, corner.position.begin());
+            part.vertices.push_back(corner);
+            part.indices.push_back(i);
+        }
+        model.meshes[0].parts = {part};
+        lcd::CarData car;
+        car.aero.floorHeight = 0.0;
+        car.chassis.gravityHeight = 0.0;
+        const auto gap = lcd::floorGap(model, car);
+        REQUIRE(gap.has_value() == (shape.gap != kNoGap));
+        if (!gap)
+            continue;
+        CHECK(std::abs(*gap - shape.gap) < 1e-12);
+        measured++;
+    }
+    CHECK(measured > 25);
 }

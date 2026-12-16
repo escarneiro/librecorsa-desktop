@@ -1,0 +1,387 @@
+#pragma once
+
+#include "core/curve.hpp"
+#include "sim/brake_disc.hpp"
+#include "sim/steering_torque.hpp"
+#include "sim/suspension.hpp"
+#include "sim/suspension_flex.hpp"
+#include "sim/tyre_data.hpp"
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <vector>
+
+/// What a car's files say about it: the web's `CarPhysicsConfig` and the part of `CarSimProfile` that drives.
+/// `content/car_file.hpp` fills it. Metres, kg, N, Nm and seconds; y is up, and forwards is positive. Engine
+/// speeds are rpm, as in the files.
+///
+/// For later, with the first car that has it: turbo, hybrid drive, electric and four-wheel drive, map of
+/// drag and downforce for ride heights, DRS, plank, cooling that costs drag, locking by the brakes.
+namespace lcd {
+
+struct FuelTank {
+    // From the centre of mass of the car without fuel
+    double up = 0.0;
+    double forwards = 0.0;
+};
+
+/// The body between the axles twisting like a spring
+struct BodyTwist {
+    /// Nm/degree
+    double stiffness = 0.0;
+    /// Nms/degree
+    double damping = 0.0;
+    /// Of the body's roll inertia
+    double frontShare = 0.46;
+    /// Degrees
+    double most = 2.5;
+};
+
+/// Half of an outline around the body, seen from above
+struct BodyPlanPoint {
+    double halfWidth = 0.0;
+    /// From halfway between the axles
+    double forwards = 0.0;
+};
+using BodyPlan = std::vector<BodyPlanPoint>;
+
+struct ChassisData {
+    /// With the driver, without fuel
+    double mass = 0.0;
+    /// The front axle's share of the weight on the springs
+    double frontWeight = 0.0;
+    double wheelbase = 0.0;
+    /// Of the centre of mass over the ground, at rest
+    double gravityHeight = 0.0;
+    // kg m²
+    double pitchInertia = 0.0;
+    double rollInertia = 0.0;
+    double yawInertia = 0.0;
+    FuelTank fuelTank;
+    /// Empty: its outline comes from the axles, tyres and wings
+    BodyPlan plan;
+    /// Missing: it doesn't twist
+    std::optional<BodyTwist> twist = std::nullopt;
+
+    /// Of the road wheels at full lock (degrees)
+    double steeringLock = 0.0;
+    /// Of the steering wheel, for each degree of the road wheels
+    double steeringRatio = 12.6;
+    /// Of a front wheel, for its own side force (degrees/kN)
+    double steeringFlex = 0.0;
+    std::optional<PowerSteering> powerSteering = std::nullopt;
+    // For the force feedback only
+    double steeringTrail = 0.012;
+    /// The torque that a steering wheel plays with all it has
+    double fullTorque = 600.0;
+};
+
+struct BumpStop {
+    /// From rest to where it touches
+    double gap = 0.0;
+    /// N/m
+    double rate = 0.0;
+    /// And more for each metre it is pressed
+    double rateGrowth = 0.0;
+    /// Taken off `gap`
+    double packers = 0.0;
+    /// Ns/m, and more for each metre
+    double damping = 2400.0;
+    double dampingGrowth = 60000.0;
+    // What is left of its force and damping on the way back
+    double forceBack = 0.55;
+    double dampingBack = 0.15;
+    /// A second one, farther up, without damping
+    struct Hard {
+        double gap = 0.0;
+        double rate = 0.0;
+    };
+    std::optional<Hard> hard = std::nullopt;
+};
+
+/// Ns/m at the wheel, softer or harder past a speed (m/s)
+struct Damper {
+    double slowBump = 0.0;
+    double fastBump = 0.0;
+    double slowRebound = 0.0;
+    double fastRebound = 0.0;
+    double bumpKnee = 0.0;
+    double reboundKnee = 0.0;
+};
+
+/// A spring that both wheels of an axle press together
+struct HeaveSpring {
+    double rate = 0.0;
+    double rateGrowth = 0.0;
+    /// From rest to where it starts
+    double gap = 0.0;
+    double packerGap = 0.0;
+    double packerRate = 0.0;
+    Damper damper;
+};
+
+struct AxleData {
+    /// Between the middles of its tyres
+    double track = 0.0;
+    /// Wheel, tyre, hub and brake of one side
+    double hubMass = 0.0;
+    /// Of one wheel, spinning (kg m²)
+    double wheelInertia = 0.0;
+    /// At rest (degrees): negative with the tops inwards
+    double camber = 0.0;
+    SuspensionPoints links;
+    SuspensionFlex flex;
+
+    /// At the wheel (N/m)
+    double springRate = 0.0;
+    /// A softer spring in line with that one, until it has given way by `helperTravel`. None when 0.
+    double helperRate = 0.0;
+    double helperTravel = 0.0;
+    BumpStop bumpStop;
+    /// Down from rest. Negative: the wheel rests on its stop, and the springs don't hold all of the car.
+    double droopTravel = 0.0;
+    /// Anti-roll bar (N/m)
+    double rollBar = 0.0;
+    /// None on a suspension that can't have one
+    std::optional<HeaveSpring> heave = std::nullopt;
+    Damper damper;
+    // For one kind of movement of the car
+    Damper rollDamper;
+    Damper pitchDamper;
+};
+
+struct EngineData {
+    /// rpm against kW
+    CurvePoints power;
+    /// rpm against Nm that it brakes with, without throttle
+    CurvePoints overrun;
+    /// Pedal against throttle
+    CurvePoints throttle;
+    /// Gear against share of the torque
+    std::optional<CurvePoints> torqueForGear = std::nullopt;
+    double idle = 0.0;
+    /// kg m²
+    double inertia = 0.0;
+    /// How long the limiter cuts it
+    double limiterCut = 0.0;
+    /// The share of a change in the air's density that its torque follows
+    double airShare = 0.0;
+};
+
+struct GearboxData {
+    std::vector<double> ratios;
+    double reverse = 0.0;
+    double finalDrive = 0.0;
+    /// Of the torque that reaches the wheels
+    double efficiency = 1.0;
+
+    double upTime = 0.0;
+    double downTime = 0.0;
+    /// Of the torque, while it shifts
+    double shiftTorque = 0.0;
+    /// Shifting up: how long the engine is cut, and how long no gear is in. Missing on a gearbox that does
+    /// without.
+    std::optional<double> upCut = std::nullopt;
+    std::optional<double> upNeutral = std::nullopt;
+    /// Cut by the driver's foot, not by the ignition
+    bool upCutByPedal = false;
+
+    /// Seconds from the driver's pull
+    struct DownShift {
+        double neutralUntil = 0.0;
+        double clutchFrom = 0.0;
+        double clutchUntil = 0.0;
+        /// The throttle that speeds the engine up for the lower gear
+        struct Blip {
+            double throttle = 0.0;
+            double rise = 0.0;
+        };
+        std::optional<Blip> blip = std::nullopt;
+        /// How far above the limiter it may land
+        double overrun = -200.0;
+    };
+    std::optional<DownShift> down = std::nullopt;
+
+    double limiter = 0.0;
+    // For shifting by itself
+    double shiftUp = 0.0;
+    double shiftDown = 0.0;
+    std::optional<double> shiftDownBraking = std::nullopt;
+    /// Up by the engine's speed while the wheels spin
+    bool upWhileSpinning = false;
+};
+
+struct ClutchData {
+    double most = 0.0;
+    // When it works by itself
+    double bites = 0.0;
+    double closes = 0.0;
+    /// What it holds the engine at to start off with full throttle
+    std::optional<double> launch = std::nullopt;
+    /// Opens before the engine stalls
+    bool antiStall = false;
+};
+
+/// With ramps and plates
+struct DifferentialData {
+    /// Friction of each plate's face under power and without
+    double power = 0.0;
+    double coast = 0.0;
+    /// Nm
+    double preload = 0.0;
+    double faces = 0.0;
+    // Degrees
+    double powerRamp = 0.0;
+    double coastRamp = 0.0;
+    /// Of one shaft (Nm/rad and Nms/rad)
+    struct Shafts {
+        double stiffness = 0.0;
+        double damping = 0.0;
+    };
+    /// Missing: they don't twist
+    std::optional<Shafts> shafts = std::nullopt;
+};
+
+struct BrakeData {
+    /// At full pedal, for one front and one rear wheel
+    double most = 0.0;
+    double frontShare = 0.0;
+    /// Of that share, for one step of the driver's adjustment
+    double shareStep = 0.0;
+    BrakeMigration migration;
+    /// The rear brakes give way to what the engine brakes
+    bool byWire = true;
+    /// Of each rear wheel; 0 without a handbrake
+    double handbrake = 0.0;
+    BrakeKind kind;
+    // °C
+    double startTemperature = 380.0;
+    /// When it comes cold out of the garage
+    std::optional<double> garageTemperature = std::nullopt;
+    // New (mm)
+    double frontThickness = 0.0;
+    double rearThickness = 0.0;
+    // Cooling air
+    double ducts = 1.0;
+    /// Of the rear's, against the front's
+    double rearDucts = 1.0;
+};
+
+struct WingData {
+    enum class Place { Front, Floor, Rear };
+    /// The ride height it feels
+    enum class Height { Front, Rear, Middle };
+
+    Place place = Place::Front;
+    Height height = Height::Front;
+    /// m²
+    double area = 0.0;
+    /// From the centre of mass
+    double forwards = 0.0;
+    /// Degrees
+    double angle = 0.0;
+    // Degrees against coefficients. Lift is downwards.
+    CurvePoints lift;
+    CurvePoints drag;
+    // Ride height against their factors
+    CurvePoints liftForHeight;
+    CurvePoints dragForHeight;
+};
+
+struct AeroData {
+    // Of the body: coefficient times area (m²). Lift is downwards.
+    double frontLift = 0.0;
+    double rearLift = 0.0;
+    double drag = 0.0;
+    /// Where all of the drag acts, over the centre of mass
+    std::optional<double> dragHeight = std::nullopt;
+    std::vector<WingData> wings;
+    // Of the floor over the ground, at rest
+    double frontHeight = 0.0;
+    double rearHeight = 0.0;
+    /// From the centre of mass
+    double floorHeight = 0.0;
+    /// Times what another car's wake takes off the drag
+    double tow = 1.0;
+    /// The air's that the engine's data is for (kg/m³)
+    double airDensity = 0.0;
+    // From the side, when the data has them: as in `SideAirData`
+    std::optional<double> sideArea = std::nullopt;
+    std::optional<double> sideForwards = std::nullopt;
+};
+
+/// Tyres to choose from
+enum class CompoundSlot { Soft, Medium, Hard, Intermediate, Wet };
+inline constexpr std::size_t kCompoundSlots = 5;
+
+struct Compound {
+    std::string name;
+    /// For little space: S, M, H…
+    std::string shortName;
+    TyreData front;
+    TyreData rear;
+};
+
+/// ABS and traction control, also on a car that has none, for drivers who want them
+struct ElectronicsData {
+    // Slip ratios for the levels 12 to 1
+    std::vector<double> abs;
+    std::vector<double> traction;
+    // Times a second that they change their mind
+    double absRate = 0.0;
+    double tractionRate = 0.0;
+    /// Traction control lets through less in a bend
+    struct Tightening {
+        double gain = 0.14;
+        double exponent = 1.3;
+        /// The least left of the slip
+        double least = 0.42;
+    };
+    Tightening tightening;
+    /// It closes the throttle, as road cars do, and doesn't cut the ignition
+    bool roadTraction = false;
+};
+
+/// Where the driver aids' dials stand. 0 is off.
+struct AidLevels {
+    int traction = 0;
+    /// How deep it cuts
+    int tractionCut = 0;
+    int abs = 0;
+};
+
+struct CarData {
+    std::string name;
+    /// The axle that the engine drives
+    bool frontWheelDrive = false;
+    ChassisData chassis;
+    AxleData front;
+    AxleData rear;
+    EngineData engine;
+    GearboxData gearbox;
+    ClutchData clutch;
+    DifferentialData differential;
+    BrakeData brakes;
+    AeroData aero;
+    std::vector<Compound> compounds;
+    /// For each CompoundSlot, which of `compounds`
+    std::array<std::size_t, kCompoundSlots> fitted{};
+
+    /// Fuel burnt at full throttle: litres a second for each 1000 rpm. Missing: `fuelFlow`
+    std::optional<double> fuelPerSpeed = std::nullopt;
+    /// kg/s
+    double fuelFlow = 0.0278;
+    ElectronicsData electronics;
+    // For the web's presets of the driver aids
+    AidLevels pro;
+    AidLevels semiPro;
+    AidLevels assisted;
+
+    const Compound& compound(CompoundSlot slot) const {
+        return compounds[fitted[static_cast<std::size_t>(slot)]];
+    }
+};
+
+} // namespace lcd

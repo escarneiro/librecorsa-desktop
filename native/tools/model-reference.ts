@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { bodyFloorClearance } from "../../src/lib/render/body-floor";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 
 const FILE = "test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/bonneville-58.glb";
@@ -94,6 +95,34 @@ async function main(): Promise<void> {
     for (let i = 0; i < data.length; i++) sums[i % 4] += data[i];
     const exact = image.mimeType === "image/png";
     lines.push(`    {${info.width}, ${info.height}, ${list(sums.map((s) => s / (data.length / 4)))}, ${exact ? fnv(data) : "0"}},`);
+  }
+  lines.push("};");
+
+  // Where the car's physics have their floor, the Bonneville's first, and how far the model's is above it
+  const body = gltf.scene.getObjectByName("BODY")!;
+  const toCar = new THREE.Matrix4();
+  lines.push("", "constexpr FloorReference kFloors[] = {");
+  for (const y of [0.562109 - 0.39, 0, 0.3]) {
+    const gap = bodyFloorClearance(body, toCar, 1.5494, -1.5494, { frontAxleZ: 1, rearAxleZ: -1, frontY: y, rearY: y });
+    lines.push(`    {${num(y)}, ${num(gap!)}},`);
+  }
+  lines.push("};");
+
+  // Made-up bodies of a few big triangles, more and less level, the axles at 1 and -1
+  let state = 4711;
+  const random = () => ((state = (Math.imul(state, 48271) >>> 0) % 2147483647) / 2147483647);
+  lines.push("", "constexpr ShapeReference kShapes[] = {");
+  for (let i = 0; i < 64; i++) {
+    const places = Array.from({ length: 5 * 9 }, (_, k) => Math.fround(k % 3 === 1 ? random() * (i % 3) * 0.25 : (random() - 0.5) * (0.4 + (i % 4))));
+    // The last are one triangle about as steep as still counts
+    if (i >= 60) {
+      const level = [0.89, 0.899, 0.901, 0.91][i - 60];
+      const rise = Math.sqrt(1 / level ** 2 - 1);
+      places.fill(0).splice(0, 9, ...[0, 0, 0, 0, 0, 0.8, 0.8, 0.8 * rise, 0].map(Math.fround));
+    }
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(places), 3)));
+    const gap = bodyFloorClearance(mesh, toCar, 1, -1, { frontAxleZ: 1, rearAxleZ: -1, frontY: 0, rearY: 0 });
+    lines.push(`    {{${places.map((n) => `${num(n)}F`).join(", ")}}, ${gap === null ? "kNoGap" : num(gap)}},`);
   }
   lines.push("};");
   console.log(lines.join("\n"));

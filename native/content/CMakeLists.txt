@@ -8,6 +8,12 @@ add_library(lcd_stb_image STATIC stb_image.cpp)
 target_include_directories(lcd_stb_image SYSTEM PUBLIC ${LCD_STB_DIR})
 
 add_library(lcd_content STATIC
+    body_floor.cpp
+    body_floor.hpp
+    car_file.cpp
+    car_file.hpp
+    car_patch.cpp
+    car_patch.hpp
     car_rig.cpp
     car_rig.hpp
     image.cpp
@@ -26,3 +32,4 @@ target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
     PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json)
+lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)

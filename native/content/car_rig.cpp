@@ -13,8 +13,9 @@ namespace {
 using Json = nlohmann::json;
 
 constexpr double kPerDegree = std::numbers::pi / 180.0;
-/// Each way. The web version's for the car whose physics the Bonneville has (device-input.ts); it belongs in
-/// the car's file, which step 3.5 reads.
+/// Each way. The steering wheel on the screen turns like the player's own, which the web version limits to
+/// what each of the game's cars has (device-input.ts). This is the Scirocco's, whose physics the Bonneville
+/// changes. Step 4.2 brings the others.
 constexpr double kSteeringLock = 450.0 * kPerDegree;
 constexpr std::array<const char*, kWheels> kSides{"LF", "RF", "LR", "RR"};
 
@@ -66,7 +67,7 @@ std::optional<CarRig::Eye> eyeIn(const std::string& extras) {
 
 } // namespace
 
-CarRig::CarRig(const Model& model) {
+CarRig::CarRig(const Model& model, double bodyDrop) : bodyDrop_(bodyDrop) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, std::nullopt, {}});
         if (!eye_)
@@ -83,6 +84,15 @@ CarRig::CarRig(const Model& model) {
         }
     }
     steeringWheel_ = find(model, "STEER");
+    if (eye_)
+        eye_->position.y -= bodyDrop;
+    for (std::size_t i = 0; i < model.nodes.size(); i++) {
+        std::optional<std::size_t> at = i;
+        while (at &&
+               std::ranges::none_of(corners_, [&](const Corner& c) { return c.wheel == at || c.hub == at; }))
+            at = model.nodes[*at].parent;
+        onWheel_.push_back(at.has_value());
+    }
 }
 
 CarPose CarRig::atRest(const Vector3& position, double yaw) const {
@@ -120,9 +130,10 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape) cons
         local = multiply(local, turnedZ(car.steering * kSteeringLock));
     }
     const Matrix place = multiply(placement(car.position, car.orientation), moved(forward));
+    const Matrix bodyPlace = multiply(place, moved({0.0, -bodyDrop_, 0.0}));
     std::vector<Matrix> out = posed.worldMatrices();
-    for (Matrix& node : out)
-        node = multiply(place, node);
+    for (std::size_t i = 0; i < out.size(); i++)
+        out[i] = multiply(onWheel_[i] ? place : bodyPlace, out[i]);
     return out;
 }
 

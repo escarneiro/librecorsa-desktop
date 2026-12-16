@@ -1,6 +1,8 @@
 #include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
+#include "content/body_floor.hpp"
+#include "content/car_file.hpp"
 #include "content/track_file.hpp"
 #include "core/strict_fp.hpp"
 
@@ -14,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -100,10 +103,15 @@ int main(int argc, char** argv) {
         return fail("--drive takes a view and a number, such as chase,30, and no --view");
 
     lcd::Model car;
+    double bodyDrop = 0.0;
     std::optional<lcd::Track> track;
     try {
         track.emplace(lcd::loadTrack(options.value(trackFile).toStdString()));
-        car = lcd::loadModel(options.value(carFile).toStdString());
+        const std::filesystem::path model = options.value(carFile).toStdString();
+        car = lcd::loadModel(model);
+        // A model on its own is shown as it is
+        if (const auto data = lcd::carOfModel(model))
+            bodyDrop = lcd::floorGap(car, *data).value_or(0.0);
     } catch (const std::exception& e) {
         return fail(QString::fromUtf8(e.what()));
     }
@@ -141,7 +149,7 @@ int main(int argc, char** argv) {
 
     int exitCode = 0;
     {
-        lcd::RenderWindow window(instance, std::move(car), std::move(*track),
+        lcd::RenderWindow window(instance, std::move(car), bodyDrop, std::move(*track),
                                  options.value(recording).toStdString());
         window.setTitle("librecorsa-desktop");
         window.resize(1280, 720);
