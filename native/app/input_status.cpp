@@ -23,6 +23,14 @@ QList<Bar> barsOf(const InputDevice& device) {
                 {"Brake", false, controls->brake}};
         if (controls->clutch)
             bars.append({"Clutch", false, *controls->clutch});
+        if (device.gamepad) {
+            // Shown though they do nothing yet, so that all of the gamepad can be tried
+            const auto trigger = [&](GamepadAxis axis) {
+                return device.axes[static_cast<std::size_t>(axis)].value;
+            };
+            bars.append({"L2 / LT", false, trigger(GamepadAxis::LeftTrigger)});
+            bars.append({"R2 / RT", false, trigger(GamepadAxis::RightTrigger)});
+        }
         return bars;
     }
     for (std::size_t i = 0; i < device.axes.size(); i++)
