@@ -15,9 +15,11 @@
 #include "sim/suspension_flex.hpp"
 #include "sim/tyre.hpp"
 #include "sim/tyre_load.hpp"
+#include "sim/walls.hpp"
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -258,6 +260,23 @@ struct SteeringPull {
     double mean = 0.0;
 };
 
+/// Of the car with barriers. Speeds are those into the barrier (m/s).
+struct WallContact {
+    bool now = false;
+    /// The hardest of hits since it began to touch
+    double hardest = 0.0;
+    // Anywhere in the last step
+    bool inStep = false;
+    double hardestInStep = 0.0;
+};
+
+struct WallImpact {
+    /// m/s
+    double speed = 0.0;
+    /// On the car, from its centre: x to its left, z forward
+    GroundPoint place;
+};
+
 /// All that changes as the car drives. A copy of it is the car at one moment.
 struct VehicleState {
     /// Of the centre of mass
@@ -273,6 +292,7 @@ struct VehicleState {
     Drivetrain drive;
     AirForces air;
     SteeringPull steering;
+    WallContact walls;
     // Felt by the driver, in g: forwards and to the left
     double longitudinalG = 0.0;
     double lateralG = 0.0;
@@ -386,6 +406,8 @@ public:
     /// psi
     void setColdPressure(std::size_t wheel, double pressure);
     void setGround(Ground& ground) { ground_ = &ground; }
+    /// Barriers, which have to live as long; none with nullptr
+    void setWalls(const Walls* walls) { walls_ = walls; }
     void setRoughness(const RoadRoughness* roughness) { roughness_ = roughness; }
 
     double speed() const { return length(state_.velocity); }
@@ -402,6 +424,8 @@ public:
     Surroundings surroundings;
     /// Tyres lose grip for good when overheated
     bool racing = false;
+    /// Called from `step` at the start of each hit, and when one gets a lot harder
+    std::function<void(const WallImpact&)> onWallImpact;
     void refit();
 
 private:
@@ -523,6 +547,14 @@ private:
     // vehicle_air.cpp
     void pushAir(double time);
 
+    // vehicle_walls.cpp
+    void makeOutline(const Compound& compound);
+    void touchWalls(double time, const Vector3& before, const Quaternion& turnedBefore);
+    double hitWall(const Vector3& arm, GroundPoint normal);
+    void knock(const Vector3& impulse, const Vector3& arm);
+    Vector3 turnedBy(const Vector3& impulse) const;
+    double easeAlong(const Vector3& arm, const Vector3& direction) const;
+
     // vehicle_heat.cpp
     void resetTyres();
     bool tyresAreSane() const;
@@ -537,6 +569,7 @@ private:
     CarData car_;
     Ground* ground_;
     const RoadRoughness* roughness_ = nullptr;
+    const Walls* walls_ = nullptr;
 
     // ---- Made from the car's data
     std::array<Tyre, 2> tyres_;
@@ -554,6 +587,10 @@ private:
         Curve dragForHeight;
     };
     std::vector<Wing> wings_;
+    /// Where barriers touch the car, from its centre, and which of them go round it in order
+    std::vector<Vector3> outline_;
+    std::vector<std::size_t> outlineOrder_;
+    double outlineRadius_ = 0.0;
     double toFront_;
     double toRear_;
     double lock_;

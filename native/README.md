@@ -77,4 +77,9 @@ don't edit them; after a change there, from the repository's root:
 ```sh
 npx tsx native/tools/export-car.ts vw-scirocco-gtx
 npx tsx native/tools/car-reference.ts > native/tests/car_reference.json
+npx tsx native/tools/vehicle-reference.ts > native/tests/vehicle_reference.json
 ```
+
+`vehicle_reference.json` has 97 drives for the car's physics, with the hash of every value in every step. After a
+change to the web version's physics, record it again, and the [traces](tools/trace-recorder/README.md) too: the tests
+skip those that aren't there, with a message. To see which value differs first in a drive, add `--traces "its name"`.

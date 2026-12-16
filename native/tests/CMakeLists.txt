@@ -49,6 +49,8 @@ add_executable(lcd_content_tests
     model_test.cpp
     track_scenery_test.cpp
     track_test.cpp
+    vehicle_fields.hpp
+    vehicle_test.cpp
     vehicle_trace_test.cpp)
 target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)

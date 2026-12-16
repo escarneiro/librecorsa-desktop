@@ -167,6 +167,7 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
     state_.air.wings.resize(wings_.size());
     state_.drive.engineSpeed = car_.engine.idle * kFromRpm;
     surroundings.airDensity = car_.aero.airDensity;
+    makeOutline(car_.compounds.at(compound));
     resetTyres();
     computeStatics();
 }
@@ -291,6 +292,7 @@ void Vehicle::clearMovement() {
     state_.air = AirForces{};
     state_.air.wings.resize(wings_.size());
     state_.steering = SteeringPull{};
+    state_.walls.now = false;
     frontRoll_ = 0.0;
     rearRoll_ = 0.0;
     engineWork_ = 0.0;
@@ -406,6 +408,8 @@ void Vehicle::step(const DriverInput& given) {
     askedRate_ = std::isfinite(lastAsked_) ? (asked - lastAsked_) / kVehicleStep : 0.0;
     lastAsked_ = asked;
     shift(input);
+    state_.walls.inStep = false;
+    state_.walls.hardestInStep = 0.0;
 
     const Vector3 before = state_.velocity;
     for (int i = 0; i < kParts; i++)
@@ -751,6 +755,8 @@ void Vehicle::move(double time) {
     state_.velocity.x += (force.x / mass_) * time;
     state_.velocity.z += (force.z / mass_) * time;
     state_.velocity.y += (force.y / sprung) * time;
+    const Vector3 before = state_.position;
+    const Quaternion turnedBefore = state_.orientation;
     state_.position += state_.velocity * time;
 
     // Turning is worked out about the car's own axes, with the wheels as gyroscopes
@@ -779,6 +785,8 @@ void Vehicle::move(double time) {
     q = normalized(Quaternion{q.x + change.x, q.y + change.y, q.z + change.z, q.w + change.w});
     for (VehicleWheel& wheel : state_.wheels)
         wheel.rotation = std::fmod(wheel.rotation + wheel.spin * time, 2.0 * std::numbers::pi);
+    if (!held_)
+        touchWalls(time, before, turnedBefore);
 }
 
 } // namespace lcd

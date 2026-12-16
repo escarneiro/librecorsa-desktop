@@ -30,7 +30,7 @@ const AIR_DENSITY = 1.225;
 const readJson = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
 
 /** The 1958 Bonneville's physics, put together as the game does for a mod car */
-function bonnevilleProfile(): CarSimProfile {
+export function bonnevilleProfile(): CarSimProfile {
   const valid = validateModManifest(readJson(path.join(CAR_DIR, "mod.json")), modDefinitions());
   if (!valid.ok) throw new Error(`mod.json: ${valid.errors.join("; ")}`);
   const car = valid.manifest.cars?.[0];
@@ -55,7 +55,7 @@ const WHEEL_RULE: ReadRule = {
 /** Telemetry that isn't a copy of a field read elsewhere */
 const TELEMETRY = ["lonG", "latG", "clutchEngagement", "clutchSlip", "downforceN", "dragN", "aeroHeightFront", "aeroHeightRear", "AERO_BALANCE", "LSD_LOCKING_TORQUE", "ffbTorqueNorm"] as const;
 
-function readVehicle(reader: StateReader, v: VehiclePhysics, lastInputs: () => VehicleInputs | null): void {
+export function readVehicle(reader: StateReader, v: VehiclePhysics, lastInputs: () => VehicleInputs | null): void {
   const input = (name: keyof VehicleInputs) => reader.value(`input.${name}`, () => lastInputs()?.[name]);
   for (const name of ["throttle", "brake", "steer", "ignitionCut", "clutch", "handbrake", "shiftUp", "shiftDown", "neutral", "selectGear", "drs"] as const) input(name);
   for (let i = 0; i < 4; i++) reader.value(`input.brakeWheelScale[${i}]`, () => lastInputs()?.brakeWheelScale?.[i]);

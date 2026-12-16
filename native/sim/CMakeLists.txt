@@ -65,6 +65,7 @@ add_library(lcd_sim STATIC
     vehicle_heat.cpp
     vehicle_parts.hpp
     vehicle_tyres.cpp
+    vehicle_walls.cpp
     walls.cpp
     walls.hpp
     wet_tyre.cpp
