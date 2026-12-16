@@ -18,17 +18,10 @@ struct Reference {
 class Inputs {
 public:
     double at(std::uint32_t i) {
-        constexpr double pi = std::numbers::pi;
-        constexpr double inf = std::numeric_limits<double>::infinity();
-        constexpr double nan = std::numeric_limits<double>::quiet_NaN();
-        constexpr double biggest = std::numeric_limits<double>::max();
-        constexpr double special[] = {0.0,    -0.0,    1.0,  -1.0,     0.5,     -0.5,    2.0,      -2.0,
-                                      inf,    -inf,    nan,  5e-324,   -5e-324, biggest, -biggest, pi,
-                                      pi / 2, -pi / 4, 1e22, 709.7827, -745.14, 3.0,     10.0,     0.1};
         const std::uint32_t hi = next();
         const std::uint32_t lo = next();
         if (i % 16 == 15)
-            return special[hi % std::size(special)];
+            return special(hi);
         if (i % 4 == 0)
             return fromWords(hi, lo);
         if (i % 4 == 1)
@@ -36,8 +29,28 @@ public:
         const double unit = hi / 4294967296.0 - 0.5;
         return i % 4 == 2 ? unit * 20.0 : unit * 2.0;
     }
+    double within(double low, double high) {
+        const std::uint32_t hi = next();
+        next();
+        return low + (hi / 4294967296.0) * (high - low);
+    }
+    double around(double low, double high) {
+        const std::uint32_t hi = next();
+        const std::uint32_t lo = next();
+        return lo % 64 == 0 ? special(hi) : low + (hi / 4294967296.0) * (high - low);
+    }
 
 private:
+    static double special(std::uint32_t pick) {
+        constexpr double pi = std::numbers::pi;
+        constexpr double inf = std::numeric_limits<double>::infinity();
+        constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+        constexpr double biggest = std::numeric_limits<double>::max();
+        constexpr double values[] = {0.0,    -0.0,    1.0,  -1.0,     0.5,     -0.5,    2.0,      -2.0,
+                                     inf,    -inf,    nan,  5e-324,   -5e-324, biggest, -biggest, pi,
+                                     pi / 2, -pi / 4, 1e22, 709.7827, -745.14, 3.0,     10.0,     0.1};
+        return values[pick % std::size(values)];
+    }
     static double fromWords(std::uint32_t hi, std::uint32_t lo) {
         return std::bit_cast<double>((std::uint64_t{hi} << 32) | lo);
     }

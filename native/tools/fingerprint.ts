@@ -31,6 +31,20 @@ export function inputAt(i: number): number {
   return i % 4 === 2 ? unit * 20 : unit * 2;
 }
 
+/** One from `low` to `high` */
+export function within(low: number, high: number): number {
+  const hi = next();
+  next();
+  return low + (hi / 4294967296) * (high - low);
+}
+
+/** The same, but now and then a special value */
+export function around(low: number, high: number): number {
+  const hi = next();
+  const lo = next();
+  return lo % 64 === 0 ? SPECIAL[hi % SPECIAL.length] : low + (hi / 4294967296) * (high - low);
+}
+
 /** Prints C++: how many times each function was called, and the fingerprint of its results */
 export function printFingerprints(tool: string, count: number, functions: Record<string, (i: number) => number | readonly number[]>): void {
   console.log(`// Made by tools/${tool} with Node ${process.versions.node}, V8 ${process.versions.v8}: don't edit`);

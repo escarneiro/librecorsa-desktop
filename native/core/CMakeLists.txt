@@ -1,5 +1,7 @@
 # core: the base every other part uses. No Qt, SDL or Vulkan here.
 add_library(lcd_core STATIC
+    curve.cpp
+    curve.hpp
     jsmath.cpp
     jsmath.hpp
     matrix.cpp

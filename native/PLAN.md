@@ -158,7 +158,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | [x] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot. It is: with the web's live reflections, shadows and after-effects off, its average colour is within 2 of 255 from four sides, in about 1.2 ms of the graphics card. HDR, GT7 tone mapping, 4x edge smoothing and sky reflections came along from milestone 7 |
 | [x] | **2.3** `track_data.json` and track geometry (`track-data.ts`). The samples' planned speeds come with step 3.9, the first to use them; the surface table with 3.4 and the pit lane with milestone 8 | M | Samples and projections match the web version. They do, to the last bit, on the flat Test Pad and on a made-up hilly, banked circuit |
 | [x] | **2.4** Test Pad road mesh, kerbs and grass from track data. Also its barriers, boards, bridges and the haze; the asphalt's grain and rubbered line are left for milestone 7, the start lights for milestone 8 | M | The whole lap can be flown over. It can, and every triangle is the web version's |
-| [x] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras. Left for later: the body's fit to the physics' floor (11 mm higher on the Bonneville) and the steering wheel's lock from the car's file with step 3.2, the cameras' shake with milestone 4, blurred rims, flattened tyres and the driver's figure with milestone 7 | M | The car drives a lap nobody has ported physics for yet. It does, and the chase camera is the web version's to 1e-9 |
+| [x] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras. Left for later: the body's fit to the physics' floor (11 mm higher on the Bonneville) and the steering wheel's lock from the car's file with step 3.5, the cameras' shake with milestone 4, blurred rims, flattened tyres and the driver's figure with milestone 7 | M | The car drives a lap nobody has ported physics for yet. It does, and the chase camera is the web version's to 1e-9 |
 
 ### Milestone 3: physics
 
@@ -167,10 +167,10 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **3.1** Vector, quaternion and matrix types with Three.js's order of operations (only what the physics uses) | S | Match on random inputs: 28 operations, 100,000 inputs each, to the last bit |
-| [ ] | **3.2** Tyres: `ac-tyre`, `brush-tyre`, `tyre-slip`, `ContactPatch`, thermal | M | Curves match `docs/physics/*.csv` and web output |
+| [x] | **3.2** Tyres: brush and Magic Formula forces, slip, contact patch, load across the tread, water, wear, flat spots, and what heat does to grip. Left out: `ac-tyre.ts`'s own tyre, which only the LC26's old engine uses (the game keeps that to compare with). The flow of heat through the tyre is part of `VehiclePhysics` and comes with step 3.8 | M | Web output matches to the last bit: 48 functions, 100,000 inputs each, on 15 tyres. The curves of `docs/physics/*.csv` are older than the web version's present tyres, which miss them by up to 7 %, so the curves are compared with what its code gives now |
 | [ ] | **3.3** Suspension, strut, brakes, hydraulics, steering torque, aero frame | M | Function tests match |
 | [ ] | **3.4** Ground and wall queries (`TrackColliderQuery`, `track-colliders`) and the surface table (`track-surfaces.ts`) | L | Same hits as the web on random rays |
-| [ ] | **3.5** Car configuration types and the Scirocco, the Bonneville's base; then its `physics.json` patch | M | Loaded values equal the web's |
+| [ ] | **3.5** Car configuration types and the Scirocco, the Bonneville's base; then its `physics.json` patch. Merges what a compound's data changes for the rear axle (`sim/tyre_data.hpp`) | M | Loaded values equal the web's |
 | [ ] | **3.6** `VehiclePhysics`, part 1: body, springs, wheels at rest | L | Settling trace matches |
 | [ ] | **3.7** `VehiclePhysics`, part 2: tyre forces, drivetrain, brakes | L | Launch and braking traces match |
 | [ ] | **3.8** `VehiclePhysics`, part 3: heat, wear, damage, the rest | L | Full-lap trace matches |

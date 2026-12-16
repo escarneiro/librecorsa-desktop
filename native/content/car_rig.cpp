@@ -14,7 +14,7 @@ using Json = nlohmann::json;
 
 constexpr double kPerDegree = std::numbers::pi / 180.0;
 /// Each way. The web version's for the car whose physics the Bonneville has (device-input.ts); it belongs in
-/// the car's file, which step 3.2 reads.
+/// the car's file, which step 3.5 reads.
 constexpr double kSteeringLock = 450.0 * kPerDegree;
 constexpr std::array<const char*, kWheels> kSides{"LF", "RF", "LR", "RR"};
 
