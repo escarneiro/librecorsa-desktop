@@ -1,0 +1,568 @@
+#pragma once
+
+#include "core/quaternion.hpp"
+#include "core/vector3.hpp"
+#include "sim/aero_frame.hpp"
+#include "sim/brake_disc.hpp"
+#include "sim/brake_pressure.hpp"
+#include "sim/car_data.hpp"
+#include "sim/ground.hpp"
+#include "sim/kerb_hits.hpp"
+#include "sim/road_texture.hpp"
+#include "sim/suspension.hpp"
+#include "sim/suspension_flex.hpp"
+#include "sim/tyre.hpp"
+#include "sim/tyre_load.hpp"
+
+#include <array>
+#include <cstddef>
+#include <limits>
+#include <optional>
+#include <vector>
+
+/// A car driving (the web's `VehiclePhysics.ts`). Metres, kg, N, Nm, rad and seconds in the world's axes: y
+/// is up, and the car's own are x to its left, y up and z forward. Wheels are front left, front right, rear
+/// left, rear right.
+namespace lcd {
+
+/// Of simulated time, for each `Vehicle::step`
+inline constexpr double kVehicleStep = 0.002;
+
+struct DriverInput {
+    // Pedals, from 0 to 1
+    double throttle = 0.0;
+    double brake = 0.0;
+    double clutch = 0.0;
+    double handbrake = 0.0;
+    /// From -1, full lock to the left, to 1
+    double steer = 0.0;
+    /// The share of the engine's sparks that traction control leaves
+    double ignition = 1.0;
+    /// The share of each wheel's brake that the ABS leaves
+    std::array<double, 4> brakes{1.0, 1.0, 1.0, 1.0};
+};
+
+/// Heat in one tyre (°C). The strips go from the inner one to the outer.
+struct TyreHeat {
+    Strips surface{};
+    /// Of the outermost skin, over the surface's
+    Strips flash{};
+    Strips bulk{};
+    Strips carcass{};
+    // Means of the strips: by load, by load, and of the bulk and the carcass together
+    double meanSurface = 0.0;
+    double meanFlash = 0.0;
+    double core = 0.0;
+    double rim = 0.0;
+    double gas = 0.0;
+};
+
+/// From 0, as new, to 1
+struct TyreWear {
+    Strips strips{};
+    double mean = 0.0;
+    /// Round the tread, in equal parts
+    std::array<float, 16> around{};
+    double flatSpot = 0.0;
+    double graining = 0.0;
+    double blistering = 0.0;
+    double dirt = 0.0;
+    /// Degree-seconds over the best temperatures
+    Strips overheated{};
+    // The grip left
+    Strips wornGrip{1.0, 1.0, 1.0};
+    Strips overheatedGrip{1.0, 1.0, 1.0};
+};
+
+struct VehicleWheel {
+    bool front = false;
+    bool left = false;
+    /// Where the suspension holds the body, from its centre of mass
+    Vector3 mount;
+    /// From the wheel's centre up to there, at rest
+    double restLength = 0.0;
+    /// How far the car's weight presses the spring
+    double preload = 0.0;
+
+    Vector3 mountPlace;
+    Vector3 mountSpeed;
+    /// Under the tyre, when `grounded`
+    GroundHit ground;
+    bool grounded = false;
+    /// The height the tyre stands on, which climbs a step in the road bit by bit. NaN in the air.
+    double contactHeight = std::numeric_limits<double>::quiet_NaN();
+    // Of the wheel's centre
+    double hubHeight = 0.0;
+    double hubSpeed = 0.0;
+
+    /// Up from rest
+    double travel = 0.0;
+    double travelSpeed = 0.0;
+    /// Of springs, dampers and bars together
+    double springForce = 0.0;
+    /// Until the bump stop
+    double stopGap = 0.0;
+
+    /// How far the road presses the tyre in
+    double deflection = 0.0;
+    double loadedRadius = 0.0;
+    double rollingRadius = 0.0;
+    double patchHalfLength = 0.0;
+    /// N/m
+    double tyreRate = 0.0;
+    double load = 0.0;
+    KerbHits kerb;
+    // The road's force on the tyre, forwards and to the left of where the wheel points
+    double forceAlong = 0.0;
+    double forceSideways = 0.0;
+    /// About the road's normal, and the same as the steering feels it
+    double aligning = 0.0;
+    double aligningAtRack = 0.0;
+    /// From turning the wheel on the spot
+    double twisting = 0.0;
+    double twist = 0.0;
+    /// What the wheel steers by itself, without the driver. NaN before the first step.
+    double ownSteer = std::numeric_limits<double>::quiet_NaN();
+    /// About the wheel's direction
+    double tipping = 0.0;
+    /// On the steering, from the spinning wheel
+    double gyro = 0.0;
+
+    /// rad/s
+    double spin = 0.0;
+    double rotation = 0.0;
+    /// Positive to the left
+    double steer = 0.0;
+    /// Inwards at the front, from the links and damage
+    double toe = 0.0;
+    /// Given way to the side force by the steering, and by the links
+    double steeringFlex = 0.0;
+    FlexedWheel flex;
+    // As `WheelStance`'s
+    double trail = 0.0;
+    double scrub = 0.0;
+    /// Positive with the top to the car's left
+    double camber = 0.0;
+
+    // Slip, which follows the wheel's movement with a lag
+    double slipRatio = 0.0;
+    double sideSlip = 0.0;
+    double slipAngle = 0.0;
+    /// Both together: 1 where the tyre gives the most force
+    double slip = 0.0;
+    // Where that is now
+    double peakSlipAngle = 0.0;
+    double peakBraking = 0.1;
+    double peakDriving = 0.1;
+    /// The share used of the most force
+    double gripUsed = 0.0;
+    double corneringStiffness = 0.0;
+    double frictionY = 0.0;
+    double frictionX = 0.0;
+    /// Everything that isn't load, camber or slip
+    double grip = 1.0;
+    double heatGrip = 1.0;
+    /// From heat, pressure and wear
+    double conditionGrip = 1.0;
+    // Of the contact patch over the ground
+    double speedAlong = 0.0;
+    double speedSideways = 0.0;
+    /// The tread's over the ground, along the wheel
+    double sliding = 0.0;
+
+    Strips stripLoads{1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0};
+    TyreHeat heat;
+    TyreWear wear;
+    /// The radius missing at a flat spot
+    double radiusLoss = 0.0;
+    // psi
+    double coldPressure = 0.0;
+    double pressure = 0.0;
+
+    BrakeDisc disc;
+    /// From 0 to 1
+    double brakeLine = 0.0;
+    double discTorque = 0.0;
+    /// With the handbrake and the tyre's rolling resistance
+    double brakeTorque = 0.0;
+    double driveTorque = 0.0;
+};
+
+/// The engine, gearbox and what is between them and the wheels
+struct Drivetrain {
+    /// 0 is neutral, -1 reverse
+    int gear = 1;
+    /// rad/s
+    double engineSpeed = 0.0;
+    /// The throttle plate, from 0 to 1
+    double plate = 0.0;
+    /// 1 when closed
+    double clutch = 1.0;
+    /// 1 when the engine turns faster than the gearbox by its idle speed or more
+    double clutchSlip = 0.0;
+    /// The most that the differential holds the wheels together with
+    double locking = 0.0;
+    // Of the half shafts: their mean, and half of what they differ by
+    double shaftTwist = 0.0;
+    double shaftTwistDifference = 0.0;
+    /// The front's share of the brakes now
+    double brakeShare = 0.0;
+    /// W, as means over the step
+    double enginePower = 0.0;
+    double shaftPower = 0.0;
+
+    // Seconds left
+    double shifting = 0.0;
+    double limiting = 0.0;
+    // And since then
+    double sinceUp = std::numeric_limits<double>::infinity();
+    double sinceDown = std::numeric_limits<double>::infinity();
+};
+
+/// Forces of the air
+struct AirForces {
+    /// Of the floor over the road, at the axles
+    double frontHeight = 0.0;
+    double rearHeight = 0.0;
+    double downforce = 0.0;
+    /// The front axle's part
+    double frontDownforce = 0.0;
+    double drag = 0.0;
+    /// Degrees that the air comes from the side
+    double yaw = 0.0;
+    // Coefficient times area (m²), following what the wings ask for with a lag
+    bool lagging = false;
+    std::vector<double> wings;
+    double frontBody = 0.0;
+    double rearBody = 0.0;
+    double lateDrag = 0.0;
+};
+
+/// What the front wheels do to the driver's hands, as shares of `ChassisData::fullTorque`, -1 to 1
+struct SteeringPull {
+    double now = 0.0;
+    /// Over the last step
+    double mean = 0.0;
+};
+
+/// All that changes as the car drives. A copy of it is the car at one moment.
+struct VehicleState {
+    /// Of the centre of mass
+    Vector3 position;
+    Quaternion orientation;
+    Vector3 velocity;
+    /// rad/s
+    Vector3 turning;
+    /// The body between the axles
+    double bodyTwist = 0.0;
+    double bodyTwistSpeed = 0.0;
+    std::array<VehicleWheel, 4> wheels;
+    Drivetrain drive;
+    AirForces air;
+    SteeringPull steering;
+    // Felt by the driver, in g: forwards and to the left
+    double longitudinalG = 0.0;
+    double lateralG = 0.0;
+    // All on the body in the last part of the step
+    Vector3 force;
+    Vector3 torque;
+    /// Those but for gravity, for each kg
+    Vector3 push;
+};
+
+/// What the driver or the garage may change on a car
+struct VehicleSetup {
+    /// More height than the car's data has
+    double rideHeight = 0.0;
+    // Of each wheel, on top of what the links give
+    double frontToe = 0.0;
+    double rearToe = 0.0;
+    /// Steps of `BrakeData::shareStep`
+    double brakeShareSteps = 0.0;
+    // 1 as usual
+    double frontDucts = 1.0;
+    double rearDucts = 1.0;
+    double engineBraking = 1.0;
+    /// From 1 to 5, where the throttle gets softer and the engine weaker
+    int engineMap = 1;
+    /// The differential's dials, from 1 to 12: without throttle, and with
+    double coastLock = 4.0;
+    double powerLock = 6.0;
+    bool automaticClutch = true;
+    bool automaticGearbox = true;
+    /// Warm before the start. Missing: as the tyres' kind has it
+    std::optional<bool> blankets = std::nullopt;
+    /// Cars without blankets start with cold tyres and brakes
+    bool coldStart = false;
+};
+
+/// How much of the physics counts. All of it is the usual.
+struct Realism {
+    double tyreWear = 1.0;
+    /// Of what the tyres lose by heat
+    double tyreHeat = 1.0;
+    /// Of what they lose in the wet
+    double wet = 1.0;
+};
+
+/// Factors on what a hit has spoiled
+struct VehicleDamage {
+    std::array<double, 4> grip{1.0, 1.0, 1.0, 1.0};
+    /// rad, added
+    std::array<double, 4> toe{};
+    double power = 1.0;
+    double drag = 1.0;
+    double frontDownforce = 1.0;
+    double rearDownforce = 1.0;
+};
+
+/// The air and the road
+struct Surroundings {
+    /// kg/m³
+    double airDensity = 1.225;
+    // °C
+    double air = 27.0;
+    double road = 41.0;
+    /// m/s
+    Vector3 wind;
+    /// On the road (mm): under each wheel, or everywhere when those are all 0
+    std::array<double, 4> waterUnder{};
+    double water = 0.0;
+    /// From 0 to 1, for a road that is damp without standing water
+    double wetness = 0.0;
+    // Of the rubber laid on the road, under each wheel: the grip, and the loose rubber, from 0 to 1
+    std::array<double, 4> roadGrip{1.0, 1.0, 1.0, 1.0};
+    std::array<double, 4> marbles{};
+    // Behind another car
+    double wakeDrag = 1.0;
+    double wakeFrontDownforce = 1.0;
+    double wakeRearDownforce = 1.0;
+    /// From 0 to 1
+    double spray = 0.0;
+};
+
+/// Not ported yet: cars with a turbo, hybrid or electric drive, moving wings or four driven wheels
+/// (`car_file` refuses them), the simpler physics of the computer drivers' cars, and driving along a pit lane
+/// without physics.
+class Vehicle {
+public:
+    /// @param ground has to live as long as the vehicle, or until `setGround`
+    /// @param compound one of `car.compounds`
+    Vehicle(CarData car, Ground& ground, std::size_t compound);
+
+    /// Puts the car on the ground, at rest on its brakes or rolling, with its suspension settled. Takes the
+    /// time of a second of driving or so.
+    /// @param heading rad, 0 towards +z and positive to the left
+    /// @param keepTyres with their heat and wear, and the brakes' heat
+    void place(GroundPoint where, double heading, double speed = 0.0, bool keepTyres = false);
+    /// Drives on by `kVehicleStep`
+    void step(const DriverInput& input);
+
+    const CarData& car() const { return car_; }
+    const VehicleState& state() const { return state_; }
+    /// For tests and for what moves a car without driving it
+    VehicleState& state() { return state_; }
+    const Tyre& tyre(bool front) const { return tyres_[front ? 0 : 1]; }
+
+    double mass() const { return mass_; }
+    double fuel() const { return fuel_; }
+    /// kg. Takes effect on the car's height when it is next placed.
+    void setFuel(double mass);
+    /// New tyres
+    void fitTyres(std::size_t compound);
+    /// psi
+    void setColdPressure(std::size_t wheel, double pressure);
+    void setGround(Ground& ground) { ground_ = &ground; }
+    void setRoughness(const RoadRoughness* roughness) { roughness_ = roughness; }
+
+    double speed() const { return length(state_.velocity); }
+    double engineRpm() const;
+    /// A wheel's load, at rest on level ground
+    double restingLoad(bool front) const;
+    /// No numbers that mean the physics has blown up
+    bool isSane() const;
+
+    // May change between steps. `refit` after changing the ride height.
+    VehicleSetup setup;
+    Realism realism;
+    VehicleDamage damage;
+    Surroundings surroundings;
+    /// Tyres lose grip for good when overheated
+    bool racing = false;
+    void refit();
+
+private:
+    /// The body's, in the world
+    struct Axes {
+        Vector3 left;
+        Vector3 up;
+        Vector3 forward;
+    };
+    /// One wheel in one part of a step
+    struct Footing {
+        WheelStance stance;
+        /// Of the tyre, without load
+        double radius = 0.0;
+        // Directions, one long: out of the road, and the wheel's along it
+        Vector3 normal;
+        Vector3 forward;
+        Vector3 left;
+        /// The contact patch's middle
+        Vector3 patch;
+        /// What the driver asks of this wheel's steering
+        double asked = 0.0;
+        double wetness = 0.0;
+        double water = 0.0;
+        // What the tyre gives: along and to the left, less the water's
+        double along = 0.0;
+        double sideways = 0.0;
+        double waterDrag = 0.0;
+    };
+    struct Friction {
+        double x = 0.0;
+        double y = 0.0;
+        /// Without load, camber and slip
+        double base = 0.0;
+    };
+    /// Of a tyre for small slips, sideways and along
+    struct Stiffness {
+        double y = 0.0;
+        double x = 0.0;
+    };
+    struct Engine {
+        double torque = 0.0;
+        /// Of the crankshaft when its torque was worked out, 50 rad/s at least
+        double speed = 0.0;
+    };
+    using PerWheel = std::array<double, 4>;
+
+    // vehicle.cpp
+    void findAxes();
+    void computeStatics();
+    double staticPitchSine() const;
+    void clearMovement();
+    struct Slope {
+        double grade = 0.0;
+        double bank = 0.0;
+    };
+    Slope slopeAt(GroundPoint where, double heading, double height);
+    void part(double time, const DriverInput& input);
+    void placeMounts(double time);
+    bool findGround(VehicleWheel& wheel);
+    void climb(VehicleWheel& wheel, double time) const;
+    void pressSprings(double time, const std::array<WheelStance, 4>& stances);
+    void pressSprings(const AxleData& axle, VehicleWheel& left, VehicleWheel& right, double leftLeverage,
+                      double rightLeverage, double pitching, double time, double heaveGap) const;
+    void pushHub(VehicleWheel& wheel, const Footing& on, const Vector3& force, double time);
+    void twistBody(double time);
+    void move(double time);
+    void addForce(const Vector3& force, const Vector3& point);
+    double rollMoment(const Vector3& force, const Vector3& point) const;
+    void addRoll(const VehicleWheel& wheel, double moment);
+    double axleTwist(bool front) const;
+    double sprungMass() const;
+    const AxleData& axle(const VehicleWheel& wheel) const { return wheel.front ? car_.front : car_.rear; }
+    const Tyre& tyre(const VehicleWheel& wheel) const { return tyres_[wheel.front ? 0 : 1]; }
+    WheelGround groundUnderWheel(const VehicleWheel& wheel) const;
+    void touchFloor();
+    void finishStep(const Vector3& before);
+
+    // vehicle_tyres.cpp
+    double tyreRate(const VehicleWheel& wheel) const;
+    void pressTyre(VehicleWheel& wheel, Footing& on, double time);
+    void pointWheel(VehicleWheel& wheel, Footing& on, double time);
+    void slipTyre(VehicleWheel& wheel, const Footing& on, double time) const;
+    Friction frictionOf(VehicleWheel& wheel, const Footing& on, std::size_t index);
+    void gripTyre(VehicleWheel& wheel, Footing& on, std::size_t index, double time);
+    void twistTyre(VehicleWheel& wheel, const Footing& on, Stiffness stiffness, double time) const;
+    /// What the wheel does to the steering (Nm)
+    double steeringTorque(VehicleWheel& wheel, const Footing& on) const;
+    double waterUnder(std::size_t wheel) const;
+    double wetnessUnder(std::size_t wheel) const;
+
+    // vehicle_drive.cpp
+    void drive(double time, const DriverInput& input, const PerWheel& roadTorque);
+    double closeClutch(const DriverInput& input, double rpm) const;
+    Engine runEngine(double time, const DriverInput& input, double rpm, double& clutch);
+    void brake(double time, const DriverInput& input, double engineBraking);
+    void turnWheels(double time, const Engine& engine, double clutch, const PerWheel& roadTorque);
+    /// Turns of the engine for one of the wheels: negative in reverse, 0 in neutral
+    double ratio() const;
+    double roadRpm(int gear, double speed) const;
+    int gearForSpeed(double speed) const;
+    std::array<std::size_t, 2> driven() const;
+    /// Their mean (rad/s)
+    double drivenSpin() const;
+
+    // vehicle_air.cpp
+    void pushAir(double time);
+
+    // vehicle_heat.cpp
+    void resetTyres();
+    bool tyresAreSane() const;
+    void heat();
+    struct TyreWork;
+    void heatTyre(VehicleWheel& wheel, const TyreWork& work) const;
+    double wearTyre(VehicleWheel& wheel, const TyreWork& work) const;
+    void grindFlat(VehicleWheel& wheel, const TyreWork& work) const;
+    void roughenTyre(VehicleWheel& wheel, const TyreWork& work, double marbles) const;
+    void heatBrake(VehicleWheel& wheel, const TyreWork& work, double speed) const;
+
+    CarData car_;
+    Ground* ground_;
+    const RoadRoughness* roughness_ = nullptr;
+
+    // ---- Made from the car's data
+    std::array<Tyre, 2> tyres_;
+    std::array<Suspension, 2> suspensions_;
+    BrakeLags brakeLags_;
+    SideAir sideAir_;
+    Curve power_;
+    Curve overrun_;
+    Curve throttle_;
+    std::optional<Curve> torqueForGear_;
+    struct Wing {
+        Curve lift;
+        Curve drag;
+        Curve liftForHeight;
+        Curve dragForHeight;
+    };
+    std::vector<Wing> wings_;
+    double toFront_;
+    double toRear_;
+    double lock_;
+    // Of the body's twist: Nm/rad, Nms/rad, and the most (rad)
+    double twistStiffness_ = 0.0;
+    double twistDamping_ = 0.0;
+    double twistFrontShare_ = 0.46;
+    double twistMost_ = 0.0;
+    /// Degrees, nose down
+    double staticRake_;
+
+    // ---- With the fuel
+    double fuel_ = 0.0;
+    double mass_;
+    /// kg m², about the car's own axes
+    Vector3 inertia_;
+    /// From rest to where each axle's heave spring starts
+    std::array<double, 2> heaveGap_{};
+
+    // ---- Now
+    VehicleState state_;
+    Axes axes_;
+    /// While `place` lets the suspension settle
+    bool held_ = false;
+    /// Asked of the steering in the step before. NaN without one
+    double lastAsked_ = std::numeric_limits<double>::quiet_NaN();
+    double askedRate_ = 0.0;
+    // About the car's length, on each end of the body
+    double frontRoll_ = 0.0;
+    double rearRoll_ = 0.0;
+    // Over the parts of a step
+    double steeringSum_ = 0.0;
+    double engineWork_ = 0.0;
+    double shaftWork_ = 0.0;
+    int parts_ = 0;
+};
+
+} // namespace lcd

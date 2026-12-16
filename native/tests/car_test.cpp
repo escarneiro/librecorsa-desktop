@@ -122,7 +122,7 @@ void addDamper(Values& out, const std::string& name, const lcd::Damper& d) {
 
 void addAxle(Values& out, const std::string& name, const lcd::AxleData& a) {
     out.add(name + ".track", {a.track});
-    out.add(name + ".hub", {a.hubMass, a.wheelInertia, a.camber});
+    out.add(name + ".hub", {a.hubMass, a.wheelInertia, a.camber, a.camberGain});
     out.add(name + ".carTopFront", a.links.upperFront);
     out.add(name + ".carTopRear", a.links.upperRear);
     out.add(name + ".carBottomFront", a.links.lowerFront);

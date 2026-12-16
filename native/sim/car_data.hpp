@@ -131,6 +131,9 @@ struct AxleData {
     double wheelInertia = 0.0;
     /// At rest (degrees): negative with the tops inwards
     double camber = 0.0;
+    /// With each metre the wheel goes up (degrees). Only for the steering's gyroscopic torque: what the wheel
+    /// does comes from `links`.
+    double camberGain = 0.0;
     SuspensionPoints links;
     SuspensionFlex flex;
 

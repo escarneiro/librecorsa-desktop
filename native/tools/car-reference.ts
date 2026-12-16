@@ -50,7 +50,7 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
     add(name, d.slow_bump, d.fast_bump, d.slow_rebound, d.fast_rebound, knee, rebound);
   const axle = (name: string, s: AxleSuspensionData, d: DamperControllerData, front: boolean) => {
     add(`${name}.track`, front ? ch.trackWidthFront : ch.trackWidthRear);
-    add(`${name}.hub`, front ? ch.unsprungMassFront : ch.unsprungMassRear, front ? ch.wheelInertiaFront : ch.wheelInertiaRear, s.staticCamber);
+    add(`${name}.hub`, front ? ch.unsprungMassFront : ch.unsprungMassRear, front ? ch.wheelInertiaFront : ch.wheelInertiaRear, s.staticCamber, s.camberGainKinematic);
     const links = buildDoubleWishboneHardpoints(s.hardpoints, front, s.actuation, { geometry, rockerProgressivityPerM: s.rockerProgressivityPerM, isStrut: s.type === "SuspensionType_Strut" });
     for (const key of ["carTopFront", "carTopRear", "carBottomFront", "carBottomRear", "tyreTop", "tyreBottom", "carSteer", "tyreSteer"] as const) add(`${name}.${key}`, ...links[key]);
     add(`${name}.links`, links.isStrut, links.rockerProgressivityPerM);

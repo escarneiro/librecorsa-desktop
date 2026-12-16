@@ -9,6 +9,8 @@ add_library(lcd_sim STATIC
     brush_tyre.cpp
     brush_tyre.hpp
     car_data.hpp
+    car_outline.cpp
+    car_outline.hpp
     car_pose.hpp
     cell_grid.cpp
     cell_grid.hpp
@@ -17,8 +19,12 @@ add_library(lcd_sim STATIC
     contact_patch.cpp
     contact_patch.hpp
     ground.hpp
+    kerb_hits.cpp
+    kerb_hits.hpp
     mesh_ground.cpp
     mesh_ground.hpp
+    road_texture.cpp
+    road_texture.hpp
     slip_control.cpp
     slip_control.hpp
     steering_torque.cpp
@@ -47,6 +53,13 @@ add_library(lcd_sim STATIC
     tyre_slip.hpp
     tyre_wear.cpp
     tyre_wear.hpp
+    vehicle.cpp
+    vehicle.hpp
+    vehicle_air.cpp
+    vehicle_drive.cpp
+    vehicle_heat.cpp
+    vehicle_parts.hpp
+    vehicle_tyres.cpp
     walls.cpp
     walls.hpp
     wet_tyre.cpp

@@ -431,9 +431,10 @@ AxleData axle(Fields& chassisFrom, Fields& suspensions, bool front) {
     out.wheelInertia = chassisFrom.number(front ? "wheelInertiaFront" : "wheelInertiaRear");
 
     Fields from = suspensions.inside(front ? "front" : "rear");
-    // The first two are what the links give, for people to read. The third is for the garage.
-    from.leaveOut({"camberGainKinematic", "rollCentreHeight", "allowNoArb"});
+    // The first is what the links give, for people to read. The second is for the garage.
+    from.leaveOut({"rollCentreHeight", "allowNoArb"});
     out.camber = from.number("staticCamber");
+    out.camberGain = from.number("camberGainKinematic");
     const auto kind = from.word<SuspensionKind>(
         "type", {{"SuspensionType_DoubleWishbone", SuspensionKind::Wishbones},
                  {"SuspensionType_DoubleWishboneCoilover", SuspensionKind::Wishbones},
