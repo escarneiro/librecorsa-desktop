@@ -11,6 +11,7 @@ namespace {
 
 /// Has to be enabled where the driver lists it (MoltenVK)
 constexpr const char* kPortabilitySubset = "VK_KHR_portability_subset";
+constexpr float kAnisotropy = 8.0F;
 
 bool hasExtension(VkPhysicalDevice card, std::string_view name) {
     const auto extensions =
@@ -44,7 +45,8 @@ bool hasFeatures(VkPhysicalDevice card) {
     features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     features.pNext = &v13;
     vkGetPhysicalDeviceFeatures2(card, &features);
-    return v13.dynamicRendering == VK_TRUE && v13.synchronization2 == VK_TRUE;
+    return v13.dynamicRendering == VK_TRUE && v13.synchronization2 == VK_TRUE &&
+           v13.shaderDemoteToHelperInvocation == VK_TRUE;
 }
 
 int preference(VkPhysicalDeviceType type) {
@@ -95,14 +97,27 @@ Device::Device(VkInstance instance, VkSurfaceKHR surface) {
     v13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     v13.synchronization2 = VK_TRUE;
     v13.dynamicRendering = VK_TRUE;
+    // What "discard" in a shader becomes
+    v13.shaderDemoteToHelperInvocation = VK_TRUE;
 
     std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     if (hasExtension(physical_, kPortabilitySubset))
         extensions.push_back(kPortabilitySubset);
 
+    VkPhysicalDeviceFeatures has{};
+    vkGetPhysicalDeviceFeatures(physical_, &has);
+    VkPhysicalDeviceFeatures wanted{};
+    if (has.samplerAnisotropy == VK_TRUE) {
+        wanted.samplerAnisotropy = VK_TRUE;
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physical_, &properties);
+        anisotropy_ = std::min(kAnisotropy, properties.limits.maxSamplerAnisotropy);
+    }
+
     VkDeviceCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     info.pNext = &v13;
+    info.pEnabledFeatures = &wanted;
     info.queueCreateInfoCount = 1;
     info.pQueueCreateInfos = &queue;
     info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());

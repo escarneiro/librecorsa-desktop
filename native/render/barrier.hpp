@@ -19,7 +19,10 @@ constexpr ImageUse kColourTarget{
 constexpr ImageUse kShaderRead{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
 
-/// Ends one use of an image and starts another, which waits for the first
+/// Ends one use of some of an image's levels and starts another, which waits for the first
+void transition(VkCommandBuffer commands, VkImage image, const VkImageSubresourceRange& range,
+                const ImageUse& from, const ImageUse& to);
+/// The same for an image with a single level
 void transition(VkCommandBuffer commands, VkImage image, VkImageAspectFlags aspect, const ImageUse& from,
                 const ImageUse& to);
 

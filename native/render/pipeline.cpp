@@ -44,13 +44,21 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     const std::array stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT),
                             fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
 
-    VkPipelineVertexInputStateCreateInfo noVertices{};
-    noVertices.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    const bool hasVertices = options.vertexBytes > 0;
+    const VkVertexInputBindingDescription binding{0, options.vertexBytes, VK_VERTEX_INPUT_RATE_VERTEX};
+    VkPipelineVertexInputStateCreateInfo vertices{};
+    vertices.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertices.vertexBindingDescriptionCount = hasVertices ? 1 : 0;
+    vertices.pVertexBindingDescriptions = &binding;
+    vertices.vertexAttributeDescriptionCount = static_cast<std::uint32_t>(options.vertexAttributes.size());
+    vertices.pVertexAttributeDescriptions = options.vertexAttributes.data();
     VkPipelineInputAssemblyStateCreateInfo assembly{};
     assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     // Set while drawing, so that a new window size needs no new pipeline
-    constexpr std::array dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    std::vector<VkDynamicState> dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    if (hasVertices)
+        dynamicStates.insert(dynamicStates.end(), {VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE});
     VkPipelineDynamicStateCreateInfo dynamic{};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
     dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamicStates.size());
@@ -69,8 +77,8 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo depthTest{};
     depthTest.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depthTest.depthTestEnable = options.depth ? VK_TRUE : VK_FALSE;
-    depthTest.depthWriteEnable = options.depth ? VK_TRUE : VK_FALSE;
+    depthTest.depthTestEnable = options.depthTest ? VK_TRUE : VK_FALSE;
+    depthTest.depthWriteEnable = options.depthWrite ? VK_TRUE : VK_FALSE;
     depthTest.depthCompareOp = depth::kNearer;
     VkPipelineColorBlendAttachmentState target{};
     target.blendEnable = options.blend ? VK_TRUE : VK_FALSE;
@@ -92,11 +100,11 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
 
     VkPipelineLayoutCreateInfo layout{};
     layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    const VkPushConstantRange constants{VK_SHADER_STAGE_VERTEX_BIT, 0, options.pushConstantBytes};
+    const VkPushConstantRange constants{options.pushConstantStages, 0, options.pushConstantBytes};
     layout.pushConstantRangeCount = options.pushConstantBytes > 0 ? 1 : 0;
     layout.pPushConstantRanges = &constants;
-    layout.setLayoutCount = options.descriptors != VK_NULL_HANDLE ? 1 : 0;
-    layout.pSetLayouts = &options.descriptors;
+    layout.setLayoutCount = static_cast<std::uint32_t>(options.descriptors.size());
+    layout.pSetLayouts = options.descriptors.data();
     check(vkCreatePipelineLayout(device_.handle(), &layout, nullptr, &layout_), "vkCreatePipelineLayout");
 
     VkGraphicsPipelineCreateInfo info{};
@@ -104,7 +112,7 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     info.pNext = &targets;
     info.stageCount = static_cast<std::uint32_t>(stages.size());
     info.pStages = stages.data();
-    info.pVertexInputState = &noVertices;
+    info.pVertexInputState = &vertices;
     info.pInputAssemblyState = &assembly;
     info.pViewportState = &viewport;
     info.pRasterizationState = &raster;

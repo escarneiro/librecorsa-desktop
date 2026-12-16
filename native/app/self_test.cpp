@@ -3,6 +3,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QWheelEvent>
 
 #include <array>
 #include <cstdio>
@@ -77,22 +78,28 @@ const char* SelfTest::tryInput() {
     mouse(QEvent::MouseButtonRelease, onButton);
     if (scene.spinning())
         return "clicking the button did nothing";
-    const float still = scene.state().angle;
+    const float still = scene.state().camera.yaw;
     mouse(QEvent::MouseButtonPress, onButton);
     mouse(QEvent::MouseMove, QPointF(600, 350));
     mouse(QEvent::MouseButtonRelease, QPointF(600, 350));
     if (scene.spinning())
         return "letting go outside the button pressed it";
-    if (scene.state().angle != still)
+    if (scene.state().camera.yaw != still)
         return "the scene got the button's mouse events";
     mouse(QEvent::MouseButtonPress, QPointF(600, 350));
     mouse(QEvent::MouseMove, QPointF(650, 350));
     mouse(QEvent::MouseButtonRelease, QPointF(650, 350));
-    const float dragged = scene.state().angle;
+    const float dragged = scene.state().camera.yaw;
     if (dragged == still)
         return "dragging the scene did nothing";
+    QWheelEvent wheel(QPointF(600, 350), window_.mapToGlobal(QPointF(600, 350)), QPoint(), QPoint(0, 120),
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    const float distance = scene.state().camera.distance;
+    QCoreApplication::sendEvent(&window_, &wheel);
+    if (scene.state().camera.distance >= distance)
+        return "the mouse wheel didn't zoom";
     key(Qt::Key_Left);
-    if (scene.state().angle == dragged)
+    if (scene.state().camera.yaw == dragged)
         return "the scene didn't get the arrow key";
     // Without the keyboard, as when another window is in front, Qt gives keys to nothing in the interface
     QFocusEvent focus(QEvent::FocusIn);

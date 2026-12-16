@@ -12,7 +12,7 @@ namespace {
 
 constexpr std::uint64_t kForever = std::numeric_limits<std::uint64_t>::max();
 /// Linear, not sRGB
-constexpr VkClearColorValue kBackground{{0.01F, 0.03F, 0.08F, 1.0F}};
+constexpr VkClearColorValue kBackground{{0.25F, 0.42F, 0.66F, 1.0F}};
 
 VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
     VkSemaphoreSubmitInfo info{};
@@ -24,11 +24,11 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 
 } // namespace
 
-Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface)
+Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       depth_(device_, depth::kFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT),
-      triangle_(device_, colourFormat_), overlay_(device_, colourFormat_),
+      car_(device_, colourFormat_, car, kFramesInFlight), overlay_(device_, colourFormat_),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
     try {
         for (Frame& f : frames_)
@@ -157,7 +157,7 @@ bool Renderer::drawFrame(const SceneState& scene, bool withOverlay) {
 }
 
 void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
-                      const SceneState& scene, bool withOverlay) const {
+                      const SceneState& scene, bool withOverlay) {
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -212,7 +212,7 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     vkCmdSetViewport(commands, 0, 1, &viewport);
     const VkRect2D scissor{{0, 0}, size};
     vkCmdSetScissor(commands, 0, 1, &scissor);
-    triangle_.draw(commands, scene.angle, size);
+    car_.draw(commands, frame_, scene.camera, size);
     if (withOverlay)
         overlay_.draw(commands);
     vkCmdEndRendering(commands);

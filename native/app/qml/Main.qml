@@ -42,7 +42,7 @@ Item {
             Text {
                 color: "#c0c8d0"
                 font.pixelSize: 13
-                text: "Drag the scene, or turn it with the left and right arrow keys"
+                text: "Drag to look around the car, or use the arrow keys. The mouse wheel zooms."
             }
             Row {
                 spacing: 12

@@ -12,16 +12,23 @@ struct PipelineOptions {
     std::span<const std::uint32_t> vertex;
     std::span<const std::uint32_t> fragment;
     VkFormat colourFormat = VK_FORMAT_UNDEFINED;
-    /// Tests and writes depth (depth.hpp). Without it, what is drawn covers all before it.
-    bool depth = false;
+    /// Size of a vertex in the vertex buffer, and what is in it. 0 for shaders that make their own.
+    std::uint32_t vertexBytes = 0;
+    std::span<const VkVertexInputAttributeDescription> vertexAttributes;
+    /// Leaves out what is behind what was drawn before (depth.hpp)
+    bool depthTest = false;
+    /// Hides what is drawn later and lies behind
+    bool depthWrite = false;
     /// Blends colours that were already multiplied by their alpha, rather than replacing what is there
     bool blend = false;
-    /// Size of the vertex shader's push constants
     std::uint32_t pushConstantBytes = 0;
-    VkDescriptorSetLayout descriptors = VK_NULL_HANDLE;
+    VkShaderStageFlags pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT;
+    /// For set 0, 1 and so on
+    std::span<const VkDescriptorSetLayout> descriptors;
 };
 
-/// How to draw one kind of thing: shaders and fixed settings. Triangles without vertex buffers, for now.
+/// How to draw one kind of thing: shaders and fixed settings. With vertex buffers, vkCmdSetCullMode and
+/// vkCmdSetFrontFace have to be called before drawing; without, both sides of a triangle are drawn.
 class Pipeline {
 public:
     Pipeline(const Device& device, const PipelineOptions& options);

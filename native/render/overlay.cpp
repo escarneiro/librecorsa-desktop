@@ -45,7 +45,7 @@ Overlay::Overlay(const Device& device, VkFormat colourFormat)
     options.fragment = overlay_frag;
     options.colourFormat = colourFormat;
     options.blend = true;
-    options.descriptors = layout_;
+    options.descriptors = std::span(&layout_, 1);
     pipeline_.emplace(device_, options);
 }
 

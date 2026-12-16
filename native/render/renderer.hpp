@@ -2,9 +2,9 @@
 
 #include "render/attachment.hpp"
 #include "render/gpu_timer.hpp"
+#include "render/model_view.hpp"
 #include "render/overlay.hpp"
 #include "render/swapchain.hpp"
-#include "render/triangle.hpp"
 
 #include <array>
 #include <optional>
@@ -13,13 +13,14 @@ namespace lcd {
 
 /// What the picture shows
 struct SceneState {
-    float angle = 0.0F;
+    OrbitCamera camera;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
 class Renderer {
 public:
-    Renderer(VkInstance instance, VkSurfaceKHR surface);
+    /// @param car what to show; not needed afterwards
+    Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -63,13 +64,13 @@ private:
     void createFrame(Frame& frame) const;
     void destroyFrames();
     void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
-                const SceneState& scene, bool withOverlay) const;
+                const SceneState& scene, bool withOverlay);
 
     Device device_;
     std::optional<Swapchain> swapchain_;
     VkFormat colourFormat_;
     Attachment depth_;
-    Triangle triangle_;
+    ModelView car_;
     Overlay overlay_;
     std::array<GpuTimer, kFramesInFlight> timers_;
     std::optional<double> gpuMs_;

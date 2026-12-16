@@ -21,6 +21,8 @@ public:
     VkQueue queue() const { return queue_; }
     std::uint32_t queueFamily() const { return queueFamily_; }
     const std::string& name() const { return name_; }
+    /// How many samples a slanted texture may take (VkSamplerCreateInfo::maxAnisotropy); 1 when it can't
+    float anisotropy() const { return anisotropy_; }
 
     /// A kind of memory out of `allowed` (VkMemoryRequirements::memoryTypeBits) with these properties.
     /// @throws std::runtime_error when there is none
@@ -35,6 +37,7 @@ private:
     VkQueue queue_ = VK_NULL_HANDLE;
     std::uint32_t queueFamily_ = 0;
     std::string name_;
+    float anisotropy_ = 1.0F;
 };
 
 } // namespace lcd

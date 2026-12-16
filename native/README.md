@@ -46,12 +46,12 @@ Each builds in `build/<preset>/`. Run `gcc`, `clang` and `asan` before committin
 build/default/app/librecorsa-desktop
 ```
 
-It needs a graphics card with Vulkan 1.3, and shows two triangles under a small panel for now. The panel has live bars
-for each controller plugged in: wheels (so far the Logitech G29), gamepads, where the left stick steers and the right
-one is the throttle (up) and the brake (down), and the plain axes of anything else. "Play tone" plays a quiet test tone
-and counts gaps in the sound; `--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then
-left, after three seconds; any key or click stops it. `--timings` prints the frame rate and how long the graphics card
-takes for a frame, every second.
+It needs a graphics card with Vulkan 1.3, and shows a car under a small panel for now: drag to look around it, and zoom
+with the mouse wheel. `--car FILE` shows another GLB model. The panel has live bars for each controller plugged in:
+wheels (so far the Logitech G29), gamepads, where the left stick steers and the right one is the throttle (up) and the
+brake (down), and the plain axes of anything else. "Play tone" plays a quiet test tone and counts gaps in the sound;
+`--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then left, after three seconds; any
+key or click stops it. `--timings` prints the frame rate and how long the graphics card takes for a frame, every second.
 
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the

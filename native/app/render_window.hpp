@@ -20,7 +20,8 @@ namespace lcd {
 /// the scene.
 class RenderWindow : public QWindow {
 public:
-    explicit RenderWindow(QVulkanInstance& instance);
+    /// @param car what to show
+    RenderWindow(QVulkanInstance& instance, Model car);
     ~RenderWindow() override;
 
     /// After each frame shown
@@ -47,6 +48,7 @@ private:
     /// Draws again when it is time to
     void scheduleFrame();
 
+    Model car_;
     SceneControls scene_;
     InputStatus input_;
     SoundTest sound_;

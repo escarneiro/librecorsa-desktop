@@ -3,6 +3,7 @@
 #include "render/renderer.hpp"
 
 #include <QObject>
+#include <QPointF>
 
 #include <chrono>
 
@@ -10,13 +11,15 @@ class QEvent;
 
 namespace lcd {
 
-/// The moving scene, as the interface (Main.qml), the mouse and the keyboard control it
+/// The camera around the car, as the interface (Main.qml), the mouse and the keyboard control it
 class SceneControls : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool spinning READ spinning WRITE setSpinning NOTIFY spinningChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
 
 public:
+    SceneControls();
+
     bool spinning() const { return spinning_; }
     void setSpinning(bool spinning);
     QString status() const { return status_; }
@@ -36,10 +39,12 @@ private:
 
     bool spinning_ = true;
     QString status_;
-    double angle_ = 0.0;
+    double yaw_;
+    double pitch_;
+    double distance_;
     Clock::time_point since_ = Clock::now();
     bool dragging_ = false;
-    double dragX_ = 0.0;
+    QPointF dragFrom_;
 };
 
 } // namespace lcd

@@ -11,7 +11,9 @@
 #include <clocale>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <optional>
+#include <utility>
 
 namespace {
 
@@ -45,13 +47,21 @@ int main(int argc, char** argv) {
     const QCommandLineOption timings("timings",
                                      "Print the frame rate and the graphics card's time every second.");
     const QCommandLineOption tone("tone", "Play a quiet test tone from the start.");
-    options.addOptions({validate, selfTest, timings, tone});
+    const QCommandLineOption carFile("car", "The model to show: a GLB file.", "file", LCD_DEFAULT_CAR);
+    options.addOptions({validate, selfTest, timings, tone, carFile});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
 
     if (const char* problem = lcd::strictFpProblem())
         return fail(QString("This build's arithmetic is wrong for the physics: ") + problem);
+
+    lcd::Model car;
+    try {
+        car = lcd::loadModel(options.value(carFile).toStdString());
+    } catch (const std::exception& e) {
+        return fail(QString::fromUtf8(e.what()));
+    }
 
     // Outlives the window, whose surface belongs to it
     QVulkanInstance instance;
@@ -86,7 +96,7 @@ int main(int argc, char** argv) {
 
     int exitCode = 0;
     {
-        lcd::RenderWindow window(instance);
+        lcd::RenderWindow window(instance, std::move(car));
         window.setTitle("librecorsa-desktop");
         window.resize(1280, 720);
         window.onError = [](const QString& why) {

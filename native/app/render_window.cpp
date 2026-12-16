@@ -6,6 +6,7 @@
 
 #include <exception>
 #include <stdexcept>
+#include <utility>
 
 namespace lcd {
 
@@ -17,7 +18,7 @@ constexpr double kUsualScreenRate = 60.0;
 
 } // namespace
 
-RenderWindow::RenderWindow(QVulkanInstance& instance) {
+RenderWindow::RenderWindow(QVulkanInstance& instance, Model car) : car_(std::move(car)) {
     setSurfaceType(QSurface::VulkanSurface);
     setVulkanInstance(&instance);
     nextFrame_.setSingleShot(true);
@@ -107,7 +108,7 @@ bool RenderWindow::tryDrawFrame() {
         if (renderer_)
             renderer_->attach(surface);
         else
-            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface);
+            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_);
     }
     if (!overlay_) {
         overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, scene_, input_, sound_, force_);

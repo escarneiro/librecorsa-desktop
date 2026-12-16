@@ -155,7 +155,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **2.1** GLB loader: meshopt, quantization, JPEG and PNG. WebP comes with the first content that uses it: the Bonneville doesn't | M | The Bonneville's 50 meshes and 37 materials load. They do, in 60 ms, and match what Three.js makes of the file; normals to within a rounding step |
-| [ ] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot |
+| [ ] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot. First part done: shape, textures, glass and camera, in 0.4 ms of the graphics card. To come: materials, sun and sky, edge smoothing, the comparison |
 | [ ] | **2.3** `track_data.json` and track geometry (`track-data.ts`) | M | Samples and projections match the web version |
 | [ ] | **2.4** Test Pad road mesh, kerbs and grass from track data | M | The whole lap can be flown over |
 | [ ] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras | M | The car drives a lap nobody has ported physics for yet |
