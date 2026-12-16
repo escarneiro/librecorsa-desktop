@@ -14,8 +14,10 @@ add_executable(librecorsa-desktop
     scene_controls.cpp
     scene_controls.hpp
     self_test.cpp
-    self_test.hpp)
+    self_test.hpp
+    sound_test.cpp
+    sound_test.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_core lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_core lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VERSION}" QT_NO_CAST_TO_ASCII)
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml)

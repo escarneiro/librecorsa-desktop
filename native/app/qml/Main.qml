@@ -9,6 +9,8 @@ Item {
     required property QtObject scene
     // InputStatus (input_status.hpp)
     required property QtObject input
+    // SoundTest (sound_test.hpp)
+    required property QtObject sound
 
     Rectangle {
         x: 24
@@ -39,6 +41,22 @@ Item {
                 color: "#c0c8d0"
                 font.pixelSize: 13
                 text: "Drag the scene, or turn it with the left and right arrow keys"
+            }
+            Row {
+                spacing: 12
+
+                Button {
+                    objectName: "toneButton"
+                    text: root.sound.playing ? "Stop tone" : "Play tone"
+                    onClicked: root.sound.playing = !root.sound.playing
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: "#c0c8d0"
+                    font.pixelSize: 13
+                    textFormat: Text.PlainText
+                    text: root.sound.status
+                }
             }
             Text {
                 visible: root.input.devices.length === 0

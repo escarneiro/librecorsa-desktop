@@ -113,6 +113,8 @@ void SelfTest::finish(const char* problem) {
         problem = "Vulkan's validation complained";
     if (problem == nullptr && timings_.measured() == 0)
         problem = "the graphics card gave no timings";
+    if (problem == nullptr && window_.sound().gaps() > 0)
+        problem = "the sound had gaps";
     const std::string card = window_.renderer() != nullptr ? window_.renderer()->device().name() : "no card";
     std::printf("%s on %s, %s: %d frames, %zu sizes, %d validation messages%s%s\n",
                 problem == nullptr ? "PASS" : "FAIL", qPrintable(QGuiApplication::platformName()),
@@ -122,6 +124,8 @@ void SelfTest::finish(const char* problem) {
     if (window_.overlay() != nullptr)
         std::printf("interface drawn %d times, %.2f ms at most\n", window_.overlay()->timesDrawn(),
                     window_.overlay()->worstMs());
+    if (window_.sound().playing())
+        std::printf("%d gaps in the sound\n", window_.sound().gaps());
     std::fflush(stdout);
     QGuiApplication::exit(problem == nullptr ? 0 : 1);
 }

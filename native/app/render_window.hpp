@@ -4,6 +4,7 @@
 #include "app/input_status.hpp"
 #include "app/qml_overlay.hpp"
 #include "app/scene_controls.hpp"
+#include "app/sound_test.hpp"
 #include "render/renderer.hpp"
 
 #include <QTimer>
@@ -27,6 +28,7 @@ public:
     std::function<void(const QString&)> onError;
 
     SceneControls& scene() { return scene_; }
+    SoundTest& sound() { return sound_; }
     /// Nullptr until the first frame
     const Renderer* renderer() const { return renderer_.get(); }
     const QmlOverlay* overlay() const { return overlay_.get(); }
@@ -46,6 +48,7 @@ private:
 
     SceneControls scene_;
     InputStatus input_;
+    SoundTest sound_;
     std::unique_ptr<Renderer> renderer_;
     std::unique_ptr<QmlOverlay> overlay_;
     FrameLimiter limiter_;

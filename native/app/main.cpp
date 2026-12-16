@@ -44,7 +44,8 @@ int main(int argc, char** argv) {
                                       "Resize and reopen the window, with --validate, then exit.");
     const QCommandLineOption timings("timings",
                                      "Print the frame rate and the graphics card's time every second.");
-    options.addOptions({validate, selfTest, timings});
+    const QCommandLineOption tone("tone", "Play a quiet test tone from the start.");
+    options.addOptions({validate, selfTest, timings, tone});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -106,6 +107,11 @@ int main(int argc, char** argv) {
         std::optional<lcd::SelfTest> test;
         if (options.isSet(selfTest))
             test.emplace(window, validationMessages);
+        if (options.isSet(tone)) {
+            window.sound().setPlaying(true);
+            if (!window.sound().playing())
+                return fail(window.sound().status());
+        }
         window.show();
         exitCode = QGuiApplication::exec();
     }

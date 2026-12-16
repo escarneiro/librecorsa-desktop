@@ -2,6 +2,7 @@
 
 #include "app/input_status.hpp"
 #include "app/scene_controls.hpp"
+#include "app/sound_test.hpp"
 
 #include <QCoreApplication>
 #include <QQmlComponent>
@@ -14,12 +15,15 @@
 
 namespace lcd {
 
-QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, SceneControls& scene, InputStatus& input)
+QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, SceneControls& scene, InputStatus& input,
+                       SoundTest& sound)
     : window_(window), renderer_(renderer), engine_(std::make_unique<QQmlEngine>()),
       control_(std::make_unique<Control>(window)), quick_(std::make_unique<QQuickWindow>(control_.get())) {
     QQmlComponent component(engine_.get(), QUrl("qrc:/qml/Main.qml"));
-    std::unique_ptr<QObject> made(component.createWithInitialProperties(
-        {{"scene", QVariant::fromValue(&scene)}, {"input", QVariant::fromValue(&input)}}));
+    std::unique_ptr<QObject> made(
+        component.createWithInitialProperties({{"scene", QVariant::fromValue(&scene)},
+                                               {"input", QVariant::fromValue(&input)},
+                                               {"sound", QVariant::fromValue(&sound)}}));
     root_.reset(qobject_cast<QQuickItem*>(made.get()));
     if (!root_)
         throw std::runtime_error("Main.qml: " + component.errorString().toStdString());
