@@ -54,7 +54,7 @@ controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (
 | :-- | :-- |
 | Toolchain | Qt 6.12, SDL 3.4.20, Vulkan 1.4 headers, GCC 16, CMake, Ninja, `glslangValidator`, validation layer: present |
 | GPU | Radeon RX 6600 with RADV, Vulkan 1.4 |
-| Wheel | Logitech G29, read by SDL3 without its video: steering is axis 0, clutch 1, throttle 2, brake 3, and released pedals are at the top of their range. Until an axis first moves, Linux reports a false 0, which we ignore. Force feedback not tried yet |
+| Wheel | Logitech G29, read by SDL3 without its video: steering is axis 0, clutch 1, throttle 2, brake 3, and released pedals are at the top of their range. Until an axis first moves, Linux reports a false 0, which we ignore. Force feedback works through SDL3 and the `hid_logitech_new` driver at 500 forces a second, the most its USB connection takes; a positive level pulls left. How many reach the motor is not measured |
 | Sound | SDL3 plays through PipeWire beside Qt, asking for 512 samples (11 ms) at a time, on its own thread. The delay from pedal to ear is not measured |
 | Gamepad | DualShock 4 over Bluetooth, read by SDL3 directly. SDL also offers its rumble, light bar, gyro and touchpad; not tried yet |
 | Headless physics | `verify-test-pad` passes using only files in the repository: the LC25 laps the Test Pad in 41.566 s |
@@ -65,7 +65,6 @@ controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (
 
 **Not checked yet**
 
-- SDL3 beside Qt: force feedback on the real wheel (step 1.6; works with a pretend one).
 - Building and running on Windows and macOS.
 
 ## 4. Decisions
@@ -149,7 +148,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | [x] | **1.3** QML over the 3D, with mouse and keyboard. **Decides decision 3** | M | A button works over a moving scene. It does: decision 3 stands. The interface gets each event first, the scene those it doesn't take |
 | [x] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen. They do, tried by hand. Gamepads are read as well, all in SDL's one layout |
 | [x] | **1.5** SDL3 audio stream playing a generated tone | S | No dropouts while resizing the window. None in 9 s of recorded output, through 100 window sizes with every core busy |
-| [ ] | **1.6** G29 constant force test, with a force limit and a stop key | M | The wheel pulls both ways; achievable update rate measured |
+| [x] | **1.6** G29 constant force test, with a force limit and a stop key | M | The wheel pulls both ways; achievable update rate measured. It does, tried by hand: 500 forces a second handed to the driver, 2.2 ms apart at most |
 
 ### Milestone 2: see the car
 
