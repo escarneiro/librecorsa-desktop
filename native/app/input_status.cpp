@@ -2,50 +2,61 @@
 
 #include "input/controls.hpp"
 
+#include <QStringList>
+#include <QVariantMap>
+
 namespace lcd {
+
+namespace {
+
+struct Bar {
+    QString name;
+    bool centred;
+    double value;
+};
+
+QList<Bar> barsOf(const InputDevice& device) {
+    QList<Bar> bars;
+    if (const auto controls = readControls(device)) {
+        bars = {{"Steering", true, controls->steer},
+                {"Throttle", false, controls->throttle},
+                {"Brake", false, controls->brake}};
+        if (controls->clutch)
+            bars.append({"Clutch", false, *controls->clutch});
+        return bars;
+    }
+    for (std::size_t i = 0; i < device.axes.size(); i++)
+        bars.append({QString("Axis %1").arg(i), true, device.axes[i].heard ? device.axes[i].value : 0.0});
+    return bars;
+}
+
+} // namespace
 
 void InputStatus::update() {
     const bool cameOrWent = input_.poll();
-    const InputDevice* device = chooseDevice(input_.all());
-    const WheelLayout* layout = device != nullptr ? layoutOf(*device) : nullptr;
-
-    QList<double> values;
-    QString buttons;
-    if (layout != nullptr) {
-        const DriverControls c = readControls(*device, *layout);
-        values = {c.steer, c.throttle, c.brake, c.clutch};
-    } else if (device != nullptr) {
-        for (const InputAxis& axis : device->axes)
-            values.append(axis.heard ? axis.value : 0.0);
-    }
-    if (device != nullptr)
-        for (std::size_t i = 0; i < device->buttons.size(); i++)
-            if (device->buttons[i])
-                buttons += QString(" %1").arg(i);
-
-    if (cameOrWent) {
-        devices_.clear();
-        for (const InputDevice& d : input_.all())
-            devices_.append(QString::fromStdString(d.name));
-        barNames_.clear();
-        barCentred_.clear();
-        if (layout != nullptr) {
-            barNames_ = {"Steering", "Throttle", "Brake", "Clutch"};
-            barCentred_ = {true, false, false, false};
-        } else {
-            for (qsizetype i = 0; i < values.size(); i++) {
-                barNames_.append(QString("Axis %1").arg(i));
-                barCentred_.append(true);
-            }
+    QVariantList devices;
+    QVariantList states;
+    for (const InputDevice& device : input_.all()) {
+        QVariantList bars;
+        QVariantList values;
+        for (const Bar& bar : barsOf(device)) {
+            bars.append(QVariantMap{{"name", bar.name}, {"centred", bar.centred}});
+            values.append(bar.value);
         }
-        barValues_ = values;
-        emit devicesChanged();
-        emit valuesChanged();
+        QStringList held;
+        for (std::size_t i = 0; i < device.buttons.size(); i++)
+            if (device.buttons[i])
+                held.append(QString::fromStdString(device.buttonNames[i]));
+        devices.append(QVariantMap{{"name", QString::fromStdString(device.name)}, {"bars", bars}});
+        states.append(QVariantMap{{"values", values}, {"buttons", held.join(", ")}});
     }
-    if (values != barValues_ || buttons != buttons_) {
-        barValues_ = values;
-        buttons_ = buttons;
-        emit valuesChanged();
+    if (cameOrWent) {
+        devices_ = devices;
+        emit devicesChanged();
+    }
+    if (states != states_) {
+        states_ = states;
+        emit statesChanged();
     }
 }
 

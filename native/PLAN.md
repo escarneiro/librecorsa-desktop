@@ -55,6 +55,7 @@ controls, the `android/`, `apple/` and `launcher/` wrappers, and `cloudflare/` (
 | Toolchain | Qt 6.12, SDL 3.4.20, Vulkan 1.4 headers, GCC 16, CMake, Ninja, `glslangValidator`, validation layer: present |
 | GPU | Radeon RX 6600 with RADV, Vulkan 1.4 |
 | Wheel | Logitech G29, read by SDL3 without its video: steering is axis 0, clutch 1, throttle 2, brake 3, and released pedals are at the top of their range. Until an axis first moves, Linux reports a false 0, which we ignore. Force feedback not tried yet |
+| Gamepad | DualShock 4 over Bluetooth, read by SDL3 directly. SDL also offers its rumble, light bar, gyro and touchpad; not tried yet |
 | Headless physics | `verify-test-pad` passes using only files in the repository: the LC25 laps the Test Pad in 41.566 s |
 | C++ math against JavaScript | The standard library's is **not identical**: `sin`, `exp`, `atan2`, `hypot` and others differ in the last one or two bits for 3 to 34 % of inputs. V8's own code, compiled here, is identical (step 0.4) |
 | `pow` | V8 calls the system's, and so do we: identical here with glibc, not checked on Windows or macOS |
@@ -145,7 +146,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | [x] | **1.1** Qt window with a Vulkan swapchain, clear colour and resize | M | No validation messages on Wayland and X11 (through XWayland), synchronisation checks included: `--self-test` |
 | [x] | **1.2** Triangle, depth, shader build, GPU timings | S | Timings printed: `--timings` |
 | [x] | **1.3** QML over the 3D, with mouse and keyboard. **Decides decision 3** | M | A button works over a moving scene. It does: decision 3 stands. The interface gets each event first, the scene those it doesn't take |
-| [x] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen. They do, tried by hand |
+| [x] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen. They do, tried by hand. Gamepads are read as well, all in SDL's one layout |
 | [ ] | **1.5** SDL3 audio stream playing a generated tone | S | No dropouts while resizing the window |
 | [ ] | **1.6** G29 constant force test, with a force limit and a stop key | M | The wheel pulls both ways; achievable update rate measured |
 
@@ -180,7 +181,7 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **4.1** Keyboard and gamepad driving, with the web's steering filters | M | The Bonneville laps the Test Pad |
+| [ ] | **4.1** Keyboard and gamepad driving (DualShock 4 at hand), with the web's steering filters, stick dead zone and curve | M | The Bonneville laps the Test Pad |
 | [ ] | **4.2** G29: axis mapping, rotation range, paddles | M | A lap on the wheel |
 | [ ] | **4.3** Force feedback: `ffb-shaper` on the simulation thread | M | Feels right to you; zero force on pause, crash and exit |
 | [ ] | **4.4** Engine loops, wind and tyre sound | M | Pitch and load follow the car |
@@ -202,7 +203,7 @@ Split into steps of the same size when we reach them.
 | **9. Laps and replay** | Ghosts, telemetry analysis, replay, TV cameras, career, UDP telemetry | 8 |
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
 | **11. Online** | Protocol 5 wire format, rooms over WebRTC, boards, accounts | 8, constraint 4 |
-| **12. Hardware** | Triple screens, HDR output, DualSense, other wheel brands, OpenXR | 7 |
+| **12. Hardware** | Triple screens, HDR output, DualShock 4 and DualSense extras (rumble, light bar, gyro steering, touchpad, DualSense triggers), other wheel brands, OpenXR | 7 |
 | **Packaging** | Linux package as soon as milestone 4 ends; Windows and macOS builds in CI from milestone 1 so portability doesn't rot | 4, constraint 2 |
 
 ## 8. Risks

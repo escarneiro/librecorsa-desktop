@@ -28,7 +28,8 @@ build/default/app/librecorsa-desktop
 ```
 
 It needs a graphics card with Vulkan 1.3, and shows two triangles under a small panel for now. The
-panel has live bars for a wheel and its pedals (so far the Logitech G29), or for the axes of another controller. `--timings` prints the frame rate and how long
+panel has live bars for each controller plugged in: wheels (so far the Logitech G29), gamepads, where the left stick
+steers and the triggers are the pedals, and the plain axes of anything else. `--timings` prints the frame rate and how long
 the graphics card takes for a frame, every second.
 
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes

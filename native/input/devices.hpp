@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+struct SDL_Gamepad;
 struct SDL_Joystick;
 
 namespace lcd {
@@ -17,14 +18,22 @@ struct InputAxis {
     bool heard = false;
 };
 
+/// The axes of every gamepad, in this order. Sticks: -1 left or up; triggers: 0 to 1.
+enum class GamepadAxis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger };
+
 struct InputDevice {
     /// Not used again when a device is unplugged and comes back
     std::uint32_t id = 0;
     std::string name;
     std::uint16_t vendor = 0;
     std::uint16_t product = 0;
+    /// A DualShock, an Xbox controller or the like: its axes are those of GamepadAxis, whatever the make. The
+    /// axes and buttons of other devices are numbered as their driver does.
+    bool gamepad = false;
     std::vector<InputAxis> axes;
     std::vector<bool> buttons;
+    /// What each button is called: as printed on a gamepad's where that is known, else a number
+    std::vector<std::string> buttonNames;
 };
 
 /// The wheels, pedals and gamepads plugged in. Only one may exist at a time, and one thread has to do all
@@ -45,7 +54,17 @@ public:
     const std::vector<InputDevice>& all() const { return devices_; }
 
 private:
-    std::map<std::uint32_t, SDL_Joystick*> open_;
+    /// One of the two
+    struct Handle {
+        SDL_Gamepad* gamepad = nullptr;
+        SDL_Joystick* joystick = nullptr;
+    };
+    static Handle open(std::uint32_t id);
+    static void close(const Handle& handle);
+    static InputDevice describe(std::uint32_t id, const Handle& handle);
+    static void read(const Handle& handle, InputDevice& device);
+
+    std::map<std::uint32_t, Handle> open_;
     std::vector<InputDevice> devices_;
 };
 

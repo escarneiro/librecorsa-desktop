@@ -18,15 +18,15 @@ lcd::InputDevice g29(double steer, double clutch, double throttle, double brake)
 /// A joystick made by SDL, so that the test needs none plugged in
 class VirtualJoystick {
 public:
-    VirtualJoystick() {
+    VirtualJoystick(SDL_JoystickType type, Uint16 axes, Uint16 buttons, const char* name) {
         SDL_VirtualJoystickDesc description;
         SDL_INIT_INTERFACE(&description);
-        description.type = SDL_JOYSTICK_TYPE_WHEEL;
+        description.type = type;
         description.vendor_id = 0x1234;
         description.product_id = 0x5678;
-        description.naxes = 2;
-        description.nbuttons = 3;
-        description.name = "Test wheel";
+        description.naxes = axes;
+        description.nbuttons = buttons;
+        description.name = name;
         id_ = SDL_AttachVirtualJoystick(&description);
         REQUIRE(id_ != 0);
         joystick_ = SDL_OpenJoystick(id_);
@@ -51,8 +51,8 @@ private:
 };
 
 /// Other devices may be plugged into the computer that runs this
-const lcd::InputDevice* testWheel(const lcd::InputDevices& devices) {
-    const auto found = std::ranges::find(devices.all(), "Test wheel", &lcd::InputDevice::name);
+const lcd::InputDevice* named(const lcd::InputDevices& devices, const char* name) {
+    const auto found = std::ranges::find(devices.all(), name, &lcd::InputDevice::name);
     return found != devices.all().end() ? &*found : nullptr;
 }
 
@@ -60,9 +60,7 @@ const lcd::InputDevice* testWheel(const lcd::InputDevices& devices) {
 
 TEST_CASE("a G29's axes are read as steering and pedals") {
     const lcd::InputDevice wheel = g29(-0.5, 1.0, -1.0, 0.0);
-    const lcd::WheelLayout* layout = lcd::layoutOf(wheel);
-    REQUIRE(layout != nullptr);
-    const lcd::DriverControls c = lcd::readControls(wheel, *layout);
+    const lcd::DriverControls c = lcd::readControls(wheel).value();
     CHECK(c.steer == -0.5);
     CHECK(c.clutch == 0.0);
     CHECK(c.throttle == 1.0);
@@ -73,37 +71,47 @@ TEST_CASE("axes that were never heard are at rest") {
     lcd::InputDevice wheel = g29(-1.0, -1.0, -1.0, -1.0);
     for (lcd::InputAxis& a : wheel.axes)
         a.heard = false;
-    const lcd::DriverControls c = lcd::readControls(wheel, *lcd::layoutOf(wheel));
+    const lcd::DriverControls c = lcd::readControls(wheel).value();
     CHECK(c.steer == 0.0);
     CHECK(c.throttle == 0.0);
     CHECK(c.brake == 0.0);
     CHECK(c.clutch == 0.0);
     wheel.axes.clear();
-    CHECK(lcd::readControls(wheel, *lcd::layoutOf(wheel)).throttle == 0.0);
+    CHECK(lcd::readControls(wheel)->throttle == 0.0);
 }
 
-TEST_CASE("a known wheel is chosen before other devices") {
+TEST_CASE("a gamepad steers with the left stick and has its pedals on the triggers") {
     lcd::InputDevice pad;
-    pad.name = "pad";
-    const std::vector<lcd::InputDevice> both{pad, g29(0, 1, 1, 1)};
-    CHECK(lcd::chooseDevice(both) == &both[1]);
-    CHECK(lcd::chooseDevice({both.data(), 1}) == both.data());
-    CHECK(lcd::chooseDevice({}) == nullptr);
+    pad.gamepad = true;
+    pad.axes = {{-0.25, true}, {0.9, true}, {0.8, true}, {0.7, true}, {0.5, true}, {1.0, true}};
+    const lcd::DriverControls c = lcd::readControls(pad).value();
+    CHECK(c.steer == -0.25);
+    CHECK(c.brake == 0.5);
+    CHECK(c.throttle == 1.0);
+    CHECK_FALSE(c.clutch.has_value());
+}
+
+TEST_CASE("an unknown device's axes are not guessed at") {
+    lcd::InputDevice device;
+    device.axes.resize(4);
+    CHECK_FALSE(lcd::readControls(device).has_value());
 }
 
 TEST_CASE("devices are read, and noticed as they come and go, without SDL's video") {
     lcd::InputDevices devices;
     devices.poll();
     CHECK_FALSE(devices.poll());
-    VirtualJoystick wheel;
+    VirtualJoystick wheel(SDL_JOYSTICK_TYPE_WHEEL, 2, 3, "Test wheel");
     wheel.axis(0, SDL_JOYSTICK_AXIS_MIN);
     wheel.axis(1, SDL_JOYSTICK_AXIS_MAX);
     CHECK(devices.poll());
-    const lcd::InputDevice* found = testWheel(devices);
+    const lcd::InputDevice* found = named(devices, "Test wheel");
     REQUIRE(found != nullptr);
     CHECK(found->vendor == 0x1234);
     REQUIRE(found->axes.size() == 2);
     REQUIRE(found->buttons.size() == 3);
+    CHECK_FALSE(found->gamepad);
+    CHECK(found->buttonNames[2] == "2");
     devices.poll();
     CHECK_FALSE(found->axes[0].heard);
     CHECK(found->axes[1].heard);
@@ -114,7 +122,7 @@ TEST_CASE("devices are read, and noticed as they come and go, without SDL's vide
     // SDL takes a virtual joystick's changes over at one update and shows them at the next
     devices.poll();
     CHECK_FALSE(devices.poll());
-    found = testWheel(devices);
+    found = named(devices, "Test wheel");
     CHECK(found->axes[0].heard);
     CHECK(found->axes[0].value == 0.0);
     CHECK(found->buttons[2]);
@@ -123,11 +131,36 @@ TEST_CASE("devices are read, and noticed as they come and go, without SDL's vide
     wheel.axis(0, SDL_JOYSTICK_AXIS_MIN);
     devices.poll();
     devices.poll();
-    CHECK(testWheel(devices)->axes[0].heard);
-    CHECK(testWheel(devices)->axes[0].value == -1.0);
+    CHECK(named(devices, "Test wheel")->axes[0].heard);
+    CHECK(named(devices, "Test wheel")->axes[0].value == -1.0);
 
     wheel.unplug();
     CHECK(devices.poll());
-    CHECK(testWheel(devices) == nullptr);
+    CHECK(named(devices, "Test wheel") == nullptr);
     CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
+}
+
+TEST_CASE("a gamepad is read in the same way whatever its make") {
+    lcd::InputDevices devices;
+    VirtualJoystick pad(SDL_JOYSTICK_TYPE_GAMEPAD, SDL_GAMEPAD_AXIS_COUNT, SDL_GAMEPAD_BUTTON_COUNT,
+                        "Test pad");
+    // Opens it. SDL takes the triggers as released then, until they change.
+    devices.poll();
+    devices.poll();
+    pad.axis(SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX);
+    pad.axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+    pad.axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MAX);
+    pad.button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+    devices.poll();
+    devices.poll();
+    const lcd::InputDevice* found = named(devices, "Test pad");
+    REQUIRE(found != nullptr);
+    CHECK(found->gamepad);
+    REQUIRE(found->buttons.size() == SDL_GAMEPAD_BUTTON_COUNT);
+    CHECK(found->buttons[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER]);
+    CHECK(found->buttonNames[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] == "leftshoulder");
+    const lcd::DriverControls c = lcd::readControls(*found).value();
+    CHECK(c.steer == 1.0);
+    CHECK(c.throttle == 1.0);
+    CHECK(c.brake == 0.0);
 }

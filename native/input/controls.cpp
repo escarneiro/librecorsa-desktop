@@ -2,10 +2,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 
 namespace lcd {
 
 namespace {
+
+/// Which axis of a wheel is what, as SDL counts them
+struct WheelLayout {
+    std::uint16_t vendor;
+    std::uint16_t product;
+    std::size_t steer;
+    std::size_t throttle;
+    std::size_t brake;
+    std::size_t clutch;
+    /// An axis' value with the pedal released; the other end is fully down
+    double pedalRest;
+};
 
 /// Tried with the wheel itself, on Linux. Its driver there orders the axes; other systems may do so
 /// differently.
@@ -14,36 +27,38 @@ constexpr std::array kWheels{
     WheelLayout{0x046d, 0xc24f, 0, 2, 3, 1, 1.0},
 };
 
-double pedal(const InputDevice& device, std::size_t axis, double rest) {
-    if (axis >= device.axes.size() || !device.axes[axis].heard)
-        return 0.0;
-    return std::clamp((rest - device.axes[axis].value) / (2.0 * rest), 0.0, 1.0);
+double heardValue(const InputDevice& device, std::size_t axis, double otherwise) {
+    return axis < device.axes.size() && device.axes[axis].heard ? device.axes[axis].value : otherwise;
+}
+
+DriverControls readWheel(const InputDevice& device, const WheelLayout& layout) {
+    const auto pedal = [&](std::size_t axis) {
+        const double rest = layout.pedalRest;
+        return std::clamp((rest - heardValue(device, axis, rest)) / (2.0 * rest), 0.0, 1.0);
+    };
+    return {heardValue(device, layout.steer, 0.0), pedal(layout.throttle), pedal(layout.brake),
+            pedal(layout.clutch)};
+}
+
+DriverControls readGamepad(const InputDevice& device) {
+    const auto value = [&](GamepadAxis axis) {
+        return heardValue(device, static_cast<std::size_t>(axis), 0.0);
+    };
+    return {value(GamepadAxis::LeftX), std::clamp(value(GamepadAxis::RightTrigger), 0.0, 1.0),
+            std::clamp(value(GamepadAxis::LeftTrigger), 0.0, 1.0), std::nullopt};
 }
 
 } // namespace
 
-const WheelLayout* layoutOf(const InputDevice& device) {
-    const auto found = std::ranges::find_if(kWheels, [&](const WheelLayout& w) {
+std::optional<DriverControls> readControls(const InputDevice& device) {
+    const auto wheel = std::ranges::find_if(kWheels, [&](const WheelLayout& w) {
         return w.vendor == device.vendor && w.product == device.product;
     });
-    return found != kWheels.end() ? &*found : nullptr;
-}
-
-DriverControls readControls(const InputDevice& device, const WheelLayout& layout) {
-    DriverControls controls;
-    if (layout.steer < device.axes.size() && device.axes[layout.steer].heard)
-        controls.steer = device.axes[layout.steer].value;
-    controls.throttle = pedal(device, layout.throttle, layout.pedalRest);
-    controls.brake = pedal(device, layout.brake, layout.pedalRest);
-    controls.clutch = pedal(device, layout.clutch, layout.pedalRest);
-    return controls;
-}
-
-const InputDevice* chooseDevice(std::span<const InputDevice> devices) {
-    for (const InputDevice& d : devices)
-        if (layoutOf(d) != nullptr)
-            return &d;
-    return devices.empty() ? nullptr : &devices.front();
+    if (wheel != kWheels.end())
+        return readWheel(device, *wheel);
+    if (device.gamepad)
+        return readGamepad(device);
+    return std::nullopt;
 }
 
 } // namespace lcd
