@@ -401,9 +401,11 @@ bool Vehicle::isSane() const {
 
 void Vehicle::step(const DriverInput& given) {
     const DriverInput input = checked(given);
+    readShifts(input);
     const double asked = -input.steer * lock_;
     askedRate_ = std::isfinite(lastAsked_) ? (asked - lastAsked_) / kVehicleStep : 0.0;
     lastAsked_ = asked;
+    shift(input);
 
     const Vector3 before = state_.velocity;
     for (int i = 0; i < kParts; i++)
@@ -415,6 +417,10 @@ void Vehicle::step(const DriverInput& given) {
     engineWork_ = 0.0;
     shaftWork_ = 0.0;
     parts_ = 0;
+    drive.shifting = js::max(0.0, drive.shifting - kVehicleStep);
+    drive.own.left = js::max(0.0, drive.own.left - kVehicleStep);
+    drive.sinceUp += kVehicleStep;
+    drive.sinceDown += kVehicleStep;
     drive.limiting = js::max(0.0, drive.limiting - kVehicleStep);
     state_.steering.mean = steeringSum_ / kParts;
     steeringSum_ = 0.0;

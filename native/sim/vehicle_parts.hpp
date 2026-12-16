@@ -36,6 +36,8 @@ inline DriverInput checked(DriverInput input) {
     for (double& value : input.brakes)
         hold(value, 0.0);
     hold(input.steer, -1.0);
+    if (input.select != 1 && input.select != -1)
+        input.select = 0;
     return input;
 }
 

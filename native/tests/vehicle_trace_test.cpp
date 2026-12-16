@@ -267,21 +267,21 @@ const Fields& fields() {
 
 /// What varies in a recording and isn't compared, with why not
 bool isLeftOut(std::string_view name) {
-    constexpr auto kCopies = std::to_array<std::string_view>({
-        // Copies of fields that are compared
-        "vehicle.modelPosition.", "vehicle.prevVelocity.", "vehicle.wallPrev", "vehicle.lastCmdSteerRad",
-        "vehicle.cmdSteerRateRadS", "vehicle.lastIceDriveNm", "vehicle.lastMotorDriveNm", "vehicle.iceArbPlate",
-        "telemetry.clutch", "telemetry.downforceN", "telemetry.dragN", "telemetry.aeroHeight",
-        "telemetry.AERO_BALANCE", "telemetry.LSD_LOCKING_TORQUE",
-        // Sums over the parts of a step, and since the steering was last read
-        "vehicle.stepIcePowerSumW", "vehicle.stepShaftPowerSumW", "vehicle.stepPowerSamples", "vehicle.ffbS",
-        // A clock and caches for the computer drivers' cars
-        "vehicle.aiStepTick", "vehicle.rearKinKey",
-        // For parts that aren't ported: the driver's display, hybrid drive and moving wings
-        "vehicle.diffActivePhase", "vehicle.lastStepTimeS", "vehicle.trackProgress", "vehicle.lapFromLine",
-        "vehicle.flapsLowGrip", "vehicle.pitEvPrevKmh",
-        // What the recorder and the whole car add
-        "input.", "sim."});
+    constexpr auto kCopies = std::to_array<std::string_view>(
+        {// Copies of fields that are compared
+         "vehicle.modelPosition.", "vehicle.prevVelocity.", "vehicle.wallPrev", "vehicle.lastCmdSteerRad",
+         "vehicle.cmdSteerRateRadS", "vehicle.lastIceDriveNm", "vehicle.lastMotorDriveNm",
+         "vehicle.iceArbPlate", "telemetry.clutch", "telemetry.downforceN", "telemetry.dragN",
+         "telemetry.aeroHeight", "telemetry.AERO_BALANCE", "telemetry.LSD_LOCKING_TORQUE",
+         // Sums over the parts of a step, and since the steering was last read
+         "vehicle.stepIcePowerSumW", "vehicle.stepShaftPowerSumW", "vehicle.stepPowerSamples", "vehicle.ffbS",
+         // A clock and caches for the computer drivers' cars
+         "vehicle.aiStepTick", "vehicle.rearKinKey",
+         // For parts that aren't ported: the driver's display, hybrid drive and moving wings
+         "vehicle.diffActivePhase", "vehicle.lastStepTimeS", "vehicle.trackProgress", "vehicle.lapFromLine",
+         "vehicle.flapsLowGrip", "vehicle.pitEvPrevKmh",
+         // What the recorder and the whole car add
+         "input.", "sim."});
     return std::ranges::any_of(kCopies, [&](std::string_view start) { return name.starts_with(start); }) ||
            // Where the ground was last looked up, which is always now
            name.find(".groundRef") != std::string_view::npos;
@@ -317,9 +317,9 @@ void follow(Trace& trace, Vehicle& vehicle, const std::function<void(Trace&, Veh
     REQUIRE(compared.size() > 450);
 
     std::map<std::string, std::size_t> inputs;
-    for (const std::string name : {"throttle", "brake", "steer", "ignitionCut", "clutch", "handbrake",
-                                   "brakeWheelScale[0]", "brakeWheelScale[1]", "brakeWheelScale[2]",
-                                   "brakeWheelScale[3]"})
+    for (const std::string name :
+         {"throttle", "brake", "steer", "ignitionCut", "clutch", "handbrake", "brakeWheelScale[0]",
+          "brakeWheelScale[1]", "brakeWheelScale[2]", "brakeWheelScale[3]"})
         inputs[name] = trace.at("input." + name);
     const auto input = [&](const std::string& name, double usual) {
         const double value = trace.row[inputs.at(name)];
@@ -378,8 +378,7 @@ bool isThere(const std::string& name) {
 
 lcd::CarData bonneville() {
     const std::optional<lcd::CarData> car = lcd::carOfModel(
-        kRepository /
-        "test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/bonneville-58.glb");
+        kRepository / "test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/bonneville-58.glb");
     REQUIRE(car);
     return *car;
 }
@@ -401,4 +400,16 @@ void followOnFlat(const std::string& name, double kmh,
 
 TEST_CASE("a car let go over the ground settles as in the web version") {
     followOnFlat("drop", 0.0, [](Trace&, Vehicle& v) { v.state().position.y += 0.05; });
+}
+
+TEST_CASE("a car drives off, brakes and corners as in the web version") {
+    SUBCASE("from a standstill, with all its gears") {
+        followOnFlat("launch", 0.0);
+    }
+    SUBCASE("to a halt") {
+        followOnFlat("braking", 120.0);
+    }
+    SUBCASE("round a bend") {
+        followOnFlat("corner", 70.0);
+    }
 }

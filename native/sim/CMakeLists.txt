@@ -2,6 +2,8 @@
 add_library(lcd_sim STATIC
     aero_frame.cpp
     aero_frame.hpp
+    auto_gearbox.cpp
+    auto_gearbox.hpp
     brake_disc.cpp
     brake_disc.hpp
     brake_pressure.cpp
@@ -27,6 +29,8 @@ add_library(lcd_sim STATIC
     road_texture.hpp
     slip_control.cpp
     slip_control.hpp
+    stall.cpp
+    stall.hpp
     steering_torque.cpp
     steering_torque.hpp
     suspension.cpp
@@ -57,6 +61,7 @@ add_library(lcd_sim STATIC
     vehicle.hpp
     vehicle_air.cpp
     vehicle_drive.cpp
+    vehicle_gears.cpp
     vehicle_heat.cpp
     vehicle_parts.hpp
     vehicle_tyres.cpp

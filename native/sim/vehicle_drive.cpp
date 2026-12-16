@@ -78,16 +78,30 @@ int Vehicle::gearForSpeed(double speed) const {
 void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadTorque) {
     Drivetrain& out = state_.drive;
     const double rpm = engineRpm();
+    const double speed = js::max(50.0, out.engineSpeed);
+    const double idle = car_.engine.idle * kFromRpm;
+    if (!ownClutch())
+        out.engineSpeed = endStall(out.stall, out.engineSpeed, idle);
     double clutch = closeClutch(input, rpm);
+    if (ownClutch())
+        out.engineSpeed = stepStall(out.stall,
+                                    {.time = time,
+                                     .inGear = out.gear != 0,
+                                     .clutch = clutch,
+                                     .pedal = input.clutch,
+                                     .throttle = input.throttle,
+                                     .byWheels = drivenSpin() * ratio(),
+                                     .idle = idle,
+                                     .dies = stallRpm(car_.engine.idle) * kFromRpm},
+                                    out.engineSpeed);
     if (rpm >= car_.gearbox.limiter)
         out.limiting = car_.engine.limiterCut;
-    const Engine engine = runEngine(time, input, rpm, clutch);
+    const Engine engine = runEngine(input, rpm, speed, clutch);
     out.clutch = clutch;
-    out.clutchSlip = out.gear != 0 && clutch > 0.02 && clutch < 0.99
-                         ? std::clamp(std::abs(out.engineSpeed - drivenSpin() * ratio()) /
-                                          js::max(50.0, car_.engine.idle * kFromRpm),
-                                      0.0, 1.0)
-                         : 0.0;
+    out.clutchSlip =
+        out.gear != 0 && clutch > 0.02 && clutch < 0.99
+            ? std::clamp(std::abs(out.engineSpeed - drivenSpin() * ratio()) / js::max(50.0, idle), 0.0, 1.0)
+            : 0.0;
     const double efficiency = car_.gearbox.efficiency;
     engineWork_ += js::max(0.0, engine.torque * engine.speed);
     shaftWork_ += js::max(0.0, engine.torque * engine.speed * efficiency * clutch);
@@ -103,56 +117,121 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
 
 /// How far the clutch is closed, from 0 to 1
 double Vehicle::closeClutch(const DriverInput& input, double rpm) const {
-    const int gear = state_.drive.gear;
-    if (gear == 0)
+    const Drivetrain& drive = state_.drive;
+    const std::optional<double>& neutral = car_.gearbox.upNeutral;
+    if (drive.gear == 0 || (neutral && drive.sinceUp < *neutral))
         return 0.0;
+    if (!ownClutch())
+        return js::min(closeClutchByItself(input, rpm), std::clamp(1.0 - input.clutch, 0.0, 1.0));
+
+    double closed = pedalClutch(input.clutch);
     const double idle = car_.engine.idle;
-    const double forwardRpm = drivenSpin() * ratio() * kToRpm;
-    const double wheelRpm = std::abs(drivenSpin() * ratio()) * kToRpm;
+    const double byWheels = drivenSpin() * ratio() * kToRpm;
+    if (car_.clutch.antiStall && byWheels < idle) {
+        const double dies = stallRpm(idle);
+        closed *= js::max(
+            smoothStep(byWheels, 0.7 * idle, idle),
+            js::min(std::clamp(input.throttle / 0.05, 0.0, 1.0), smoothStep(rpm, dies, 0.5 * (dies + idle))));
+    }
+    return closed;
+}
+
+double Vehicle::closeClutchByItself(const DriverInput& input, double rpm) const {
+    const double idle = car_.engine.idle;
+    const double byWheels = drivenSpin() * ratio() * kToRpm;
     const ClutchData& data = car_.clutch;
     double bites = data.bites;
-    if (data.launch && std::abs(gear) == 1)
+    if (data.launch && std::abs(state_.drive.gear) == 1)
         bites +=
             std::clamp((input.throttle - 0.2) / 0.6, 0.0, 1.0) * js::max(0.0, *data.launch - data.closes);
     const double closes = bites + (data.closes - data.bites);
     const double t = std::clamp((rpm - bites) / (closes - bites), 0.0, 1.0);
-    double closed = wheelRpm >= closes ? 1.0 : t * t * (3.0 - 2.0 * t);
+    const double closed = std::abs(drivenSpin() * ratio()) * kToRpm >= closes ? 1.0 : t * t * (3.0 - 2.0 * t);
+    if (byWheels >= idle)
+        return closed;
     // Open at a standstill until the driver wants to go
-    if (forwardRpm < idle)
-        closed *=
-            js::max(std::clamp(input.throttle / 0.05, 0.0, 1.0), smoothStep(forwardRpm, 0.7 * idle, idle));
-    return js::min(closed, std::clamp(1.0 - input.clutch, 0.0, 1.0));
+    return closed *
+           js::max(std::clamp(input.throttle / 0.05, 0.0, 1.0), smoothStep(byWheels, 0.7 * idle, idle));
 }
 
-Vehicle::Engine Vehicle::runEngine(double /*time*/, const DriverInput& input, double rpm,
-                                   double& /*clutch*/) {
+/// Still between the gears, on a gearbox that opens its clutch for it
+bool Vehicle::shiftingDown() const {
+    const Drivetrain& drive = state_.drive;
+    return car_.gearbox.down && drive.sinceDown < car_.gearbox.down->clutchUntil &&
+           drive.sinceDown < drive.sinceUp;
+}
+
+/// The throttle plate, from 0 to 1
+double Vehicle::openThrottle(const DriverInput& input, double rpm, double speed, bool shiftingDown) {
     const EngineData& data = car_.engine;
     Drivetrain& out = state_.drive;
-    const double speed = js::max(50.0, out.engineSpeed);
-
     const int map = std::clamp(setup.engineMap, 1, 5);
     const double wetMap = map >= 4 ? (map - 3) * 0.35 : 0.0;
     const double lowGear = out.gear >= 1 && out.gear <= 4 ? (5 - out.gear) * 0.065 * wetMap : 0.0;
     const double exponent = (map >= 3 ? 1.0 + (map - 2) * 0.12 : 1.0) + lowGear;
-    const double pedal = exponent > 1.0 ? js::pow(input.throttle, exponent) : input.throttle;
-    double plate = throttle_.at(pedal);
+    double plate = throttle_.at(exponent > 1.0 ? js::pow(input.throttle, exponent) : input.throttle);
+
+    if (shiftingDown && car_.gearbox.down->blip && !out.stall.stalled &&
+        out.sinceDown < js::max(car_.gearbox.down->neutralUntil, car_.gearbox.down->clutchFrom)) {
+        // To the speed that the lower gear asks for, less what the plate open now still adds
+        const double wanted = js::min(std::abs(drivenSpin() * ratio()) * kToRpm, car_.gearbox.limiter);
+        const double empties = 60.0 / js::max(rpm, data.idle);
+        const double gains =
+            ((out.plate * power_.at(rpm) * 1000.0) / speed / data.inertia) * empties * kToRpm;
+        const GearboxData::DownShift::Blip& blip = *car_.gearbox.down->blip;
+        if (rpm + gains < wanted)
+            plate = js::max(plate, blip.throttle * js::min(1.0, out.sinceDown / js::max(1e-6, blip.rise)));
+    }
+    if (out.stall.stalled) {
+        out.plate = 0.0;
+        return 0.0;
+    }
     out.plate = plate;
-    plate = js::max(out.plate, std::clamp((data.idle + 200.0 - rpm) / 800.0, 0.0, 0.15));
-    if (out.limiting > 0.0)
+    const double running = ownClutch() ? smoothStep(rpm, stallRpm(data.idle), data.idle * 0.75) : 1.0;
+    return js::max(plate, std::clamp((data.idle + 200.0 - rpm) / 800.0, 0.0, 0.15) * running);
+}
+
+/// @param clutch opened further while shifting down
+Vehicle::Engine Vehicle::runEngine(const DriverInput& input, double rpm, double speed, double& clutch) {
+    const EngineData& data = car_.engine;
+    const GearboxData& gearbox = car_.gearbox;
+    Drivetrain& out = state_.drive;
+    const bool stalled = out.stall.stalled;
+    const bool down = shiftingDown();
+    const bool upCut = gearbox.upCut && out.sinceUp < *gearbox.upCut;
+    double plate = openThrottle(input, rpm, speed, down);
+    if (out.limiting > 0.0 || (upCut && gearbox.upCutByPedal))
         plate = 0.0;
-    const double cut = std::clamp(1.0 - input.ignition, 0.0, 1.0);
+    const double cut = upCut ? 1.0 : std::clamp(1.0 - input.ignition, 0.0, 1.0);
 
     const double air = data.airShare != 0.0
                            ? 1.0 + data.airShare * (surroundings.airDensity / car_.aero.airDensity - 1.0)
                            : 1.0;
     const double forGear = torqueForGear_ && out.gear > 0 ? torqueForGear_->at(out.gear) : 1.0;
-    const double most =
-        (forGear * power_.at(rpm) * kMapTorque[static_cast<std::size_t>(map) - 1] * air * 1000.0) / speed;
+    const double map = kMapTorque[static_cast<std::size_t>(std::clamp(setup.engineMap, 1, 5)) - 1];
+    const double dies = stallRpm(data.idle);
+    const double labouring = stalled                     ? 0.0
+                             : ownClutch() && rpm < dies ? std::clamp(rpm / dies, 0.0, 1.0)
+                                                         : 1.0;
+    const double most = (labouring * forGear * power_.at(rpm) * map * air * 1000.0) / speed;
     const double burning = plate * most * (1.0 - cut);
-    const double overrun = (1.0 - plate) * overrun_.at(rpm) * setup.engineBraking;
-    double torque = burning - overrun;
+    const double stopping = stalled ? std::clamp(out.engineSpeed / 30.0, 0.0, 1.0) : 1.0;
+    double torque = burning - (1.0 - plate) * overrun_.at(rpm) * setup.engineBraking * stopping;
+    if (out.shifting > 0.0 && torque > 0.0 && !down)
+        torque *= gearbox.shiftTorque;
     if (torque > 0.0)
         torque *= damage.power;
+
+    if (out.gear != 0 && down) {
+        const double byWheels = std::abs(drivenSpin() * ratio()) * kToRpm;
+        const double from = js::max(gearbox.down->neutralUntil, gearbox.down->clutchFrom);
+        const double until = gearbox.down->clutchUntil;
+        if (out.sinceDown >= from && std::abs(rpm - byWheels) < 0.02 * js::max(rpm, byWheels))
+            out.sinceDown = until;
+        else
+            clutch = js::min(
+                clutch, out.sinceDown < from ? 0.0 : (out.sinceDown - from) / js::max(1e-6, until - from));
+    }
     return {.torque = torque, .speed = speed};
 }
 

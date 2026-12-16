@@ -3,12 +3,14 @@
 #include "core/quaternion.hpp"
 #include "core/vector3.hpp"
 #include "sim/aero_frame.hpp"
+#include "sim/auto_gearbox.hpp"
 #include "sim/brake_disc.hpp"
 #include "sim/brake_pressure.hpp"
 #include "sim/car_data.hpp"
 #include "sim/ground.hpp"
 #include "sim/kerb_hits.hpp"
 #include "sim/road_texture.hpp"
+#include "sim/stall.hpp"
 #include "sim/suspension.hpp"
 #include "sim/suspension_flex.hpp"
 #include "sim/tyre.hpp"
@@ -40,6 +42,13 @@ struct DriverInput {
     double ignition = 1.0;
     /// The share of each wheel's brake that the ABS leaves
     std::array<double, 4> brakes{1.0, 1.0, 1.0, 1.0};
+
+    // The gearbox. Each does its work once, when it turns true, or to another gear
+    bool shiftUp = false;
+    bool shiftDown = false;
+    bool neutral = false;
+    /// First gear (1) or reverse (-1) from any other; 0 for none
+    int select = 0;
 };
 
 /// Heat in one tyre (°C). The strips go from the inner one to the outer.
@@ -217,6 +226,10 @@ struct Drivetrain {
     // And since then
     double sinceUp = std::numeric_limits<double>::infinity();
     double sinceDown = std::numeric_limits<double>::infinity();
+    /// The way to shift when this shift is done, as `OwnShift::direction`
+    int waiting = 0;
+    OwnShift own;
+    Stall stall;
 };
 
 /// Forces of the air
@@ -480,10 +493,23 @@ private:
     double waterUnder(std::size_t wheel) const;
     double wetnessUnder(std::size_t wheel) const;
 
+    // vehicle_gears.cpp
+    void readShifts(const DriverInput& input);
+    void shift(const DriverInput& input);
+    void shiftByItself(const DriverInput& input);
+    void pull(int direction);
+    void putInNeutral();
+    bool shiftTo(int gear);
+
     // vehicle_drive.cpp
     void drive(double time, const DriverInput& input, const PerWheel& roadTorque);
+    /// Whether the driver works the clutch
+    bool ownClutch() const { return !setup.automaticClutch && !setup.automaticGearbox; }
     double closeClutch(const DriverInput& input, double rpm) const;
-    Engine runEngine(double time, const DriverInput& input, double rpm, double& clutch);
+    double closeClutchByItself(const DriverInput& input, double rpm) const;
+    double openThrottle(const DriverInput& input, double rpm, double speed, bool shiftingDown);
+    bool shiftingDown() const;
+    Engine runEngine(const DriverInput& input, double rpm, double speed, double& clutch);
     void brake(double time, const DriverInput& input, double engineBraking);
     void turnWheels(double time, const Engine& engine, double clutch, const PerWheel& roadTorque);
     /// Turns of the engine for one of the wheels: negative in reverse, 0 in neutral
@@ -555,6 +581,13 @@ private:
     /// Asked of the steering in the step before. NaN without one
     double lastAsked_ = std::numeric_limits<double>::quiet_NaN();
     double askedRate_ = 0.0;
+    struct Shifts {
+        bool up = false;
+        bool down = false;
+        bool neutral = false;
+        int select = 0;
+    };
+    Shifts shiftsBefore_;
     // About the car's length, on each end of the body
     double frontRoll_ = 0.0;
     double rearRoll_ = 0.0;
