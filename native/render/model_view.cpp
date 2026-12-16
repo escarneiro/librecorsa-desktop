@@ -272,8 +272,9 @@ void ModelView::createPipelines() {
     seeThrough_.emplace(device_, options);
 }
 
-void ModelView::prepare(std::size_t frame, const OrbitCamera& camera, const Daylight& daylight,
-                        float aspect) {
+void ModelView::prepare(std::size_t frame, const Mat4& place, const OrbitCamera& camera,
+                        const Daylight& daylight, float aspect) {
+    place_ = place;
     const OrbitCamera::Axes axes = camera.axes();
     const Vec3 eye = camera.position();
     const FrameConstants constants{
@@ -282,9 +283,10 @@ void ModelView::prepare(std::size_t frame, const OrbitCamera& camera, const Dayl
 
     // The farthest first, as each is laid over what is there
     const auto distance = [&](const Part& part) {
+        const Vec3 centre = transform(place_, part.centre);
         float sum = 0.0F;
         for (std::size_t i = 0; i < 3; i++)
-            sum += (part.centre[i] - eye[i]) * (part.centre[i] - eye[i]);
+            sum += (centre[i] - eye[i]) * (centre[i] - eye[i]);
         return sum;
     };
     std::ranges::stable_sort(seeThroughParts_, std::ranges::greater{}, distance);
@@ -314,7 +316,7 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
                           part.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
                                 &look.textures, 0, nullptr);
-        const PartConstants constants{part.world, part.material};
+        const PartConstants constants{multiply(place_, part.world), part.material};
         vkCmdPushConstants(commands, pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                            &constants);

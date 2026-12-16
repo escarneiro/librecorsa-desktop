@@ -25,6 +25,7 @@ Daylight goldenHour() {
     out.sun = light(1.0F, 0.83077F, 0.672443F, 5.0F);
     out.fromAbove = light(0.455825F, 0.686515F, 1.139908F, 0.13F);
     out.fromBelow = light(0.154983F, 0.140837F, 0.051493F, 0.13F);
+    out.haze = {0.806952F, 0.564712F, 0.351533F, 0.00035F};
     out.exposure = 1.15F;
     return out;
 }

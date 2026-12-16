@@ -17,13 +17,15 @@ namespace lcd {
 /// What the picture shows
 struct SceneState {
     OrbitCamera camera;
+    /// Where the car is in the world
+    Mat4 car;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
 class Renderer {
 public:
-    /// @param car what to show; not needed afterwards
-    Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car);
+    /// @param car, track what to show; not needed afterwards. The track is in the world's coordinates.
+    Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const Model& track);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -82,6 +84,7 @@ private:
     Environment environment_;
     Sky sky_;
     ModelView car_;
+    ModelView track_;
     ToneMap toneMap_;
     Overlay overlay_;
     std::array<GpuTimer, kFramesInFlight> timers_;

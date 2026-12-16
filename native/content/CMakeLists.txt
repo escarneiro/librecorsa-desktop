@@ -15,7 +15,9 @@ add_library(lcd_content STATIC
     model_buffers.cpp
     model_buffers.hpp
     track_file.cpp
-    track_file.hpp)
+    track_file.hpp
+    track_scenery.cpp
+    track_scenery.hpp)
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim

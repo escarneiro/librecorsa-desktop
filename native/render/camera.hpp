@@ -34,4 +34,7 @@ struct OrbitCamera {
 
 Mat4 multiply(const Mat4& a, const Mat4& b);
 
+/// Puts a thing that faces +z somewhere, turned by `yaw`: 0 keeps it, a quarter turn faces it to +x
+Mat4 placement(const Vec3& at, float yaw);
+
 } // namespace lcd

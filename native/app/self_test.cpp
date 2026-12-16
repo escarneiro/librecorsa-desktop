@@ -3,6 +3,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QThread>
 #include <QWheelEvent>
 
 #include <array>
@@ -105,7 +106,18 @@ const char* SelfTest::tryInput() {
     QFocusEvent focus(QEvent::FocusIn);
     QCoreApplication::sendEvent(&window_, &focus);
     key(Qt::Key_Space);
-    return scene.spinning() ? nullptr : "the space bar didn't press the button";
+    if (!scene.spinning())
+        return "the space bar didn't press the button";
+
+    const Vec3 atCar = scene.state().camera.target;
+    scene.setFlying(true);
+    QThread::msleep(20);
+    const Vec3 start = scene.state().camera.target;
+    QThread::msleep(20);
+    if (start == atCar || scene.state().camera.target == start)
+        return "the camera doesn't fly";
+    scene.setFlying(false);
+    return scene.state().camera.target == atCar ? nullptr : "the camera didn't come back to the car";
 }
 
 void SelfTest::finish(const char* problem) {

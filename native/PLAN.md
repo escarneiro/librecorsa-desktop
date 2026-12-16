@@ -157,7 +157,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | [x] | **2.1** GLB loader: meshopt, quantization, JPEG and PNG. WebP comes with the first content that uses it: the Bonneville doesn't | M | The Bonneville's 50 meshes and 37 materials load. They do, in 60 ms, and match what Three.js makes of the file; normals to within a rounding step |
 | [x] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot. It is: with the web's live reflections, shadows and after-effects off, its average colour is within 2 of 255 from four sides, in about 1.2 ms of the graphics card. HDR, GT7 tone mapping, 4x edge smoothing and sky reflections came along from milestone 7 |
 | [x] | **2.3** `track_data.json` and track geometry (`track-data.ts`). The samples' planned speeds come with step 3.9, the first to use them; the surface table with 3.4 and the pit lane with milestone 8 | M | Samples and projections match the web version. They do, to the last bit, on the flat Test Pad and on a made-up hilly, banked circuit |
-| [ ] | **2.4** Test Pad road mesh, kerbs and grass from track data | M | The whole lap can be flown over |
+| [x] | **2.4** Test Pad road mesh, kerbs and grass from track data. Also its barriers, boards, bridges and the haze; the asphalt's grain and rubbered line are left for milestone 7, the start lights for milestone 8 | M | The whole lap can be flown over. It can, and every triangle is the web version's |
 | [ ] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras | M | The car drives a lap nobody has ported physics for yet |
 
 ### Milestone 3: physics

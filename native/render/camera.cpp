@@ -55,4 +55,10 @@ Mat4 multiply(const Mat4& a, const Mat4& b) {
     return out;
 }
 
+Mat4 placement(const Vec3& at, float yaw) {
+    const float c = std::cos(yaw);
+    const float s = std::sin(yaw);
+    return {c, 0.0F, -s, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, s, 0.0F, c, 0.0F, at[0], at[1], at[2], 1.0F};
+}
+
 } // namespace lcd

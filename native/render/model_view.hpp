@@ -24,7 +24,9 @@ public:
 
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
-    void prepare(std::size_t frame, const OrbitCamera& camera, const Daylight& daylight, float aspect);
+    /// @param place where the model is in the world
+    void prepare(std::size_t frame, const Mat4& place, const OrbitCamera& camera, const Daylight& daylight,
+                 float aspect);
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set
     void drawSolid(VkCommandBuffer commands, std::size_t frame) const;
     /// What can be seen through, once everything solid and the sky are there
@@ -37,6 +39,7 @@ private:
         std::uint32_t indexCount;
         std::int32_t firstVertex;
         std::uint32_t material;
+        /// In the model
         Mat4 world;
         Vec3 centre;
         bool mirrored;
@@ -74,6 +77,8 @@ private:
     std::optional<Pipeline> solid_;
     std::optional<Pipeline> seeThrough_;
 
+    /// Where the frame being drawn has the model
+    Mat4 place_{};
     std::vector<Part> solidParts_;
     std::vector<Part> seeThroughParts_;
 };

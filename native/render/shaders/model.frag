@@ -159,6 +159,10 @@ void main() {
         light = light * (1.0 - m.clearcoat * fresnel(f0c, 1.0, nvC)) + coat * m.clearcoat;
     }
 
+    // Through the air between, by how far into the picture it is
+    float hazy = dot(back.xyz, eye.xyz - place) * daylight.haze.a;
+    light = mix(daylight.haze.rgb, light, exp(-hazy * hazy));
+
     float alpha = mix(1.0, colour.a, m.blend);
     outColour = vec4(light * alpha, alpha);
 }

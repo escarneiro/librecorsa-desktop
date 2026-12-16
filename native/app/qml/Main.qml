@@ -40,10 +40,15 @@ Item {
                 text: root.scene.spinning ? "Stop" : "Spin"
                 onClicked: root.scene.spinning = !root.scene.spinning
             }
+            Button {
+                objectName: "flyButton"
+                text: root.scene.flying ? "Back to the car" : "Fly round the lap"
+                onClicked: root.scene.flying = !root.scene.flying
+            }
             Text {
                 color: "#c0c8d0"
                 font.pixelSize: 13
-                text: "Drag to look around the car, or use the arrow keys. The mouse wheel zooms."
+                text: "Drag to look around, or use the arrow keys. The mouse wheel zooms."
             }
             Row {
                 spacing: 12

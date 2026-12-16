@@ -1,6 +1,7 @@
 #include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
+#include "content/track_file.hpp"
 #include "core/strict_fp.hpp"
 
 #include <QCommandLineParser>
@@ -50,12 +51,16 @@ int main(int argc, char** argv) {
                                      "Print the frame rate and the graphics card's time every second.");
     const QCommandLineOption tone("tone", "Play a quiet test tone from the start.");
     const QCommandLineOption carFile("car", "The model to show: a GLB file.", "file", LCD_DEFAULT_CAR);
+    const QCommandLineOption trackFile("track", "The circuit to show: a track_data.json file.", "file",
+                                       LCD_DEFAULT_TRACK);
+    const QCommandLineOption at("at", "With --view: look at the road this many metres round the lap instead.",
+                                "metres");
     const QCommandLineOption view(
         "view",
         "For pictures: look at the car from here and hide the panel. Two angles in radians "
         "and metres away, such as 0.65,0.2,8.",
         "yaw,pitch,distance");
-    options.addOptions({validate, selfTest, timings, tone, carFile, view});
+    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -73,8 +78,18 @@ int main(int argc, char** argv) {
     if (options.isSet(view) && from.size() != 3)
         return fail("--view takes three numbers, such as 0.65,0.2,8");
 
+    std::optional<double> metres;
+    if (options.isSet(at)) {
+        bool good = false;
+        metres = options.value(at).toDouble(&good);
+        if (!good || !std::isfinite(*metres) || !options.isSet(view))
+            return fail("--at takes a number of metres, and needs --view");
+    }
+
     lcd::Model car;
+    std::optional<lcd::Track> track;
     try {
+        track.emplace(lcd::loadTrack(options.value(trackFile).toStdString()));
         car = lcd::loadModel(options.value(carFile).toStdString());
     } catch (const std::exception& e) {
         return fail(QString::fromUtf8(e.what()));
@@ -113,7 +128,7 @@ int main(int argc, char** argv) {
 
     int exitCode = 0;
     {
-        lcd::RenderWindow window(instance, std::move(car));
+        lcd::RenderWindow window(instance, std::move(car), std::move(*track));
         window.setTitle("librecorsa-desktop");
         window.resize(1280, 720);
         window.onError = [](const QString& why) {
@@ -135,7 +150,7 @@ int main(int argc, char** argv) {
         if (options.isSet(selfTest))
             test.emplace(window, validationMessages);
         if (options.isSet(view))
-            window.scene().takePictureFrom(from[0], from[1], from[2]);
+            window.scene().takePictureFrom(from[0], from[1], from[2], metres);
         if (options.isSet(tone)) {
             window.sound().setPlaying(true);
             if (!window.sound().playing())

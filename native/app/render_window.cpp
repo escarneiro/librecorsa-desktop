@@ -1,5 +1,7 @@
 #include "app/render_window.hpp"
 
+#include "app/track_painter.hpp"
+
 #include <QPlatformSurfaceEvent>
 #include <QScreen>
 #include <QVulkanInstance>
@@ -18,7 +20,9 @@ constexpr double kUsualScreenRate = 60.0;
 
 } // namespace
 
-RenderWindow::RenderWindow(QVulkanInstance& instance, Model car) : car_(std::move(car)) {
+RenderWindow::RenderWindow(QVulkanInstance& instance, Model car, Track track)
+    : car_(std::move(car)), track_(std::move(track)),
+      scenery_(makeTrackScenery(track_, paintTrackPictures())) {
     setSurfaceType(QSurface::VulkanSurface);
     setVulkanInstance(&instance);
     nextFrame_.setSingleShot(true);
@@ -108,7 +112,7 @@ bool RenderWindow::tryDrawFrame() {
         if (renderer_)
             renderer_->attach(surface);
         else
-            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_);
+            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_, scenery_);
     }
     if (!overlay_) {
         overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, scene_, input_, sound_, force_);

@@ -4,8 +4,8 @@
 
 namespace lcd {
 
-/// The light outdoors, as daylight.glsl has it. Directions are in the world, colours linear; the fourth
-/// number of each is not used.
+/// The light outdoors, as daylight.glsl has it. Directions are in the world, colours linear. The fourth
+/// number is only used where it says so.
 struct Daylight {
     std::array<float, 4> toSun;
     /// On a surface that faces the sun
@@ -13,6 +13,8 @@ struct Daylight {
     /// A little more on what faces up and what faces down, besides what comes from the picture of the sky
     std::array<float, 4> fromAbove;
     std::array<float, 4> fromBelow;
+    /// What far things fade into, and how quickly: in the fourth number, its strength per metre
+    std::array<float, 4> haze;
     /// How bright the picture is made
     float exposure;
     std::array<float, 3> unused;

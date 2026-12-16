@@ -20,6 +20,14 @@ inline Vector3 operator-(const Vector3& a, const Vector3& b) {
     return {a.x - b.x, a.y - b.y, a.z - b.z};
 }
 
+inline Vector3 operator+(const Vector3& a, const Vector3& b) {
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+
+inline Vector3 operator*(const Vector3& v, double by) {
+    return {v.x * by, v.y * by, v.z * by};
+}
+
 inline double length(const Vector3& v) {
     return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
 }

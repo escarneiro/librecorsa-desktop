@@ -18,10 +18,13 @@ add_executable(librecorsa-desktop
     self_test.cpp
     self_test.hpp
     sound_test.cpp
-    sound_test.hpp)
+    sound_test.hpp
+    track_painter.cpp
+    track_painter.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
 target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_core lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VERSION}" QT_NO_CAST_TO_ASCII
     # Where the repository is on this computer: for development only, until the program has its own content folder
-    LCD_DEFAULT_CAR="${PROJECT_SOURCE_DIR}/../test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/bonneville-58.glb")
+    LCD_DEFAULT_CAR="${PROJECT_SOURCE_DIR}/../test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/bonneville-58.glb"
+    LCD_DEFAULT_TRACK="${PROJECT_SOURCE_DIR}/../test-content/tracks/test_pad/track_data.json")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml)

@@ -56,7 +56,7 @@ void beginRendering(VkCommandBuffer commands, VkExtent2D size, const VkRendering
 
 } // namespace
 
-Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car)
+Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const Model& track)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -66,7 +66,8 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car)
       scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
              VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(goldenHour()), environment_(device_, daylight_), sky_(device_),
-      car_(device_, environment_, car, kFramesInFlight), toneMap_(device_, colourFormat_),
+      car_(device_, environment_, car, kFramesInFlight),
+      track_(device_, environment_, track, kFramesInFlight), toneMap_(device_, colourFormat_),
       overlay_(device_, colourFormat_), timers_{GpuTimer(device_), GpuTimer(device_)} {
     try {
         for (Frame& f : frames_)
@@ -227,7 +228,8 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
 void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const VkExtent2D size = extent();
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
-    car_.prepare(frame_, scene.camera, daylight_, aspect);
+    car_.prepare(frame_, scene.car, scene.camera, daylight_, aspect);
+    track_.prepare(frame_, placement({0.0F, 0.0F, 0.0F}, 0.0F), scene.camera, daylight_, aspect);
 
     transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
@@ -239,7 +241,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
     colour.resolveImageView = scene_.view();
     colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    // The sky covers whatever the car doesn't
+    // The sky covers whatever the car and the track don't
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingAttachmentInfo depthTarget{};
@@ -250,8 +252,11 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depthTarget.clearValue.depthStencil.depth = depth::kFarthest;
     beginRendering(commands, size, colour, &depthTarget);
+    // The nearest first, so that less is drawn only to be covered
     car_.drawSolid(commands, frame_);
+    track_.drawSolid(commands, frame_);
     sky_.draw(commands, scene.camera, daylight_, aspect);
+    track_.drawSeeThrough(commands, frame_);
     car_.drawSeeThrough(commands, frame_);
     vkCmdEndRendering(commands);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
