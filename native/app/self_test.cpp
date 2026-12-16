@@ -79,28 +79,28 @@ const char* SelfTest::tryInput() {
     mouse(QEvent::MouseButtonRelease, onButton);
     if (scene.spinning())
         return "clicking the button did nothing";
-    const float still = scene.state().camera.yaw;
+    const double still = scene.view().yaw;
     mouse(QEvent::MouseButtonPress, onButton);
     mouse(QEvent::MouseMove, QPointF(600, 350));
     mouse(QEvent::MouseButtonRelease, QPointF(600, 350));
     if (scene.spinning())
         return "letting go outside the button pressed it";
-    if (scene.state().camera.yaw != still)
+    if (scene.view().yaw != still)
         return "the scene got the button's mouse events";
     mouse(QEvent::MouseButtonPress, QPointF(600, 350));
     mouse(QEvent::MouseMove, QPointF(650, 350));
     mouse(QEvent::MouseButtonRelease, QPointF(650, 350));
-    const float dragged = scene.state().camera.yaw;
+    const double dragged = scene.view().yaw;
     if (dragged == still)
         return "dragging the scene did nothing";
     QWheelEvent wheel(QPointF(600, 350), window_.mapToGlobal(QPointF(600, 350)), QPoint(), QPoint(0, 120),
                       Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-    const float distance = scene.state().camera.distance;
+    const double distance = scene.view().distance;
     QCoreApplication::sendEvent(&window_, &wheel);
-    if (scene.state().camera.distance >= distance)
+    if (scene.view().distance >= distance)
         return "the mouse wheel didn't zoom";
     key(Qt::Key_Left);
-    if (scene.state().camera.yaw == dragged)
+    if (scene.view().yaw == dragged)
         return "the scene didn't get the arrow key";
     // Without the keyboard, as when another window is in front, Qt gives keys to nothing in the interface
     QFocusEvent focus(QEvent::FocusIn);
@@ -109,15 +109,28 @@ const char* SelfTest::tryInput() {
     if (!scene.spinning())
         return "the space bar didn't press the button";
 
-    const Vec3 atCar = scene.state().camera.target;
+    scene.setSpinning(false);
+    const Vec3 atCar = scene.state().camera.position;
     scene.setFlying(true);
     QThread::msleep(20);
-    const Vec3 start = scene.state().camera.target;
+    const Vec3 start = scene.state().camera.position;
     QThread::msleep(20);
-    if (start == atCar || scene.state().camera.target == start)
+    if (start == atCar || scene.state().camera.position == start)
         return "the camera doesn't fly";
     scene.setFlying(false);
-    return scene.state().camera.target == atCar ? nullptr : "the camera didn't come back to the car";
+    if (scene.state().camera.position != atCar)
+        return "the camera didn't come back to the car";
+    // Recordings are made with a tool: a computer may have none
+    scene.setDriving(true);
+    for (int i = 0; scene.driving() && i < 3; i++) {
+        const Vec3 before = scene.state().camera.position;
+        QThread::msleep(20);
+        if (scene.state().camera.position == before)
+            return "the recorded lap stands still";
+        scene.changeSeat();
+    }
+    // Goes on while the window changes
+    return nullptr;
 }
 
 void SelfTest::finish(const char* problem) {

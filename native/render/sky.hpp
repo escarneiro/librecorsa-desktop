@@ -13,8 +13,7 @@ public:
 
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set: after what is
     /// solid, which it stays behind, and before what can be seen through
-    void draw(VkCommandBuffer commands, const OrbitCamera& camera, const Daylight& daylight,
-              float aspect) const;
+    void draw(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight, float aspect) const;
 
 private:
     Pipeline pipeline_;

@@ -16,6 +16,8 @@ namespace lcd {
 /// Column by column, as glTF, Three.js and Vulkan's shaders have them. The last column is the position.
 using Matrix = std::array<double, 16>;
 
+Matrix multiply(const Matrix& a, const Matrix& b);
+
 struct Vertex {
     std::array<float, 3> position;
     std::array<float, 3> normal;

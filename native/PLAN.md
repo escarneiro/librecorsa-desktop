@@ -158,7 +158,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | [x] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot. It is: with the web's live reflections, shadows and after-effects off, its average colour is within 2 of 255 from four sides, in about 1.2 ms of the graphics card. HDR, GT7 tone mapping, 4x edge smoothing and sky reflections came along from milestone 7 |
 | [x] | **2.3** `track_data.json` and track geometry (`track-data.ts`). The samples' planned speeds come with step 3.9, the first to use them; the surface table with 3.4 and the pit lane with milestone 8 | M | Samples and projections match the web version. They do, to the last bit, on the flat Test Pad and on a made-up hilly, banked circuit |
 | [x] | **2.4** Test Pad road mesh, kerbs and grass from track data. Also its barriers, boards, bridges and the haze; the asphalt's grain and rubbered line are left for milestone 7, the start lights for milestone 8 | M | The whole lap can be flown over. It can, and every triangle is the web version's |
-| [ ] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras | M | The car drives a lap nobody has ported physics for yet |
+| [x] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras. Left for later: the body's fit to the physics' floor (11 mm higher on the Bonneville) and the steering wheel's lock from the car's file with step 3.2, the cameras' shake with milestone 4, blurred rims, flattened tyres and the driver's figure with milestone 7 | M | The car drives a lap nobody has ported physics for yet. It does, and the chase camera is the web version's to 1e-9 |
 
 ### Milestone 3: physics
 

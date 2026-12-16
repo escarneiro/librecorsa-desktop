@@ -39,9 +39,8 @@ PipelineOptions options() {
 
 Sky::Sky(const Device& device) : pipeline_(device, options()) {}
 
-void Sky::draw(VkCommandBuffer commands, const OrbitCamera& camera, const Daylight& daylight,
-               float aspect) const {
-    const OrbitCamera::Axes axes = camera.axes();
+void Sky::draw(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight, float aspect) const {
+    const Camera::Axes& axes = camera.axes;
     const float edge = std::tan(camera.fieldOfView / 2.0F);
     const View view{scaled(axes.right, edge * aspect), scaled(axes.up, edge), scaled(axes.back, 1.0F),
                     daylight};

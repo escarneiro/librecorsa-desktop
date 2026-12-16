@@ -36,6 +36,10 @@ inline double distance(const Vector3& a, const Vector3& b) {
     return length(a - b);
 }
 
+inline double dot(const Vector3& a, const Vector3& b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
 /// A zero vector stays zero
 inline Vector3 normalized(const Vector3& v) {
     const double size = length(v);

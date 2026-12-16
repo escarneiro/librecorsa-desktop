@@ -14,29 +14,48 @@ float dot(const Vec3& a, const Vec3& b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+Vec3 cross(const Vec3& a, const Vec3& b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+
+Vec3 normalized(const Vec3& v) {
+    const float size = std::sqrt(dot(v, v));
+    return {v[0] / size, v[1] / size, v[2] / size};
+}
+
 } // namespace
 
-OrbitCamera::Axes OrbitCamera::axes() const {
-    const Vec3 back{std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
-    const Vec3 right{std::cos(yaw), 0.0F, -std::sin(yaw)};
-    const Vec3 up{back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2],
-                  back[0] * right[1] - back[1] * right[0]};
-    return {right, up, back};
+Camera cameraAt(const Vec3& position, const Vec3& lookAt, const Vec3& up, float fieldOfView) {
+    const Vec3 back = normalized({position[0] - lookAt[0], position[1] - lookAt[1], position[2] - lookAt[2]});
+    const Vec3 right = normalized(cross(up, back));
+    return {position, {right, cross(back, right), back}, fieldOfView};
 }
 
-Vec3 OrbitCamera::position() const {
+Camera OrbitCamera::camera() const {
     const float level = distance * std::cos(pitch);
-    return {target[0] + level * std::sin(yaw), target[1] + distance * std::sin(pitch),
-            target[2] + level * std::cos(yaw)};
+    const Vec3 position{target[0] + level * std::sin(yaw), target[1] + distance * std::sin(pitch),
+                        target[2] + level * std::cos(yaw)};
+    return cameraAt(position, target, {0.0F, 1.0F, 0.0F}, fieldOfView);
 }
 
-Mat4 OrbitCamera::viewProjection(float aspect) const {
-    const auto [right, up, back] = axes();
-    const Vec3 eye = position();
-    const Mat4 view{right[0],         up[0],         back[0],         0.0F, //
-                    right[1],         up[1],         back[1],         0.0F, //
-                    right[2],         up[2],         back[2],         0.0F, //
-                    -dot(right, eye), -dot(up, eye), -dot(back, eye), 1.0F};
+Mat4 Camera::viewProjection(float aspect) const {
+    const auto& [right, up, back] = axes;
+    const Mat4 view{right[0],
+                    up[0],
+                    back[0],
+                    0.0F, //
+                    right[1],
+                    up[1],
+                    back[1],
+                    0.0F, //
+                    right[2],
+                    up[2],
+                    back[2],
+                    0.0F, //
+                    -dot(right, position),
+                    -dot(up, position),
+                    -dot(back, position),
+                    1.0F};
     // Vulkan's y points down. Depth becomes kNear / distance.
     const float scale = 1.0F / std::tan(fieldOfView / 2.0F);
     const Mat4 projection{scale / aspect, 0.0F,   0.0F,  0.0F,  //
@@ -55,10 +74,11 @@ Mat4 multiply(const Mat4& a, const Mat4& b) {
     return out;
 }
 
-Mat4 placement(const Vec3& at, float yaw) {
-    const float c = std::cos(yaw);
-    const float s = std::sin(yaw);
-    return {c, 0.0F, -s, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, s, 0.0F, c, 0.0F, at[0], at[1], at[2], 1.0F};
+Mat4 single(const std::array<double, 16>& m) {
+    Mat4 out{};
+    for (std::size_t i = 0; i < out.size(); i++)
+        out[i] = static_cast<float>(m[i]);
+    return out;
 }
 
 } // namespace lcd

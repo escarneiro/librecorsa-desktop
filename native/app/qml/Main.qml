@@ -45,6 +45,29 @@ Item {
                 text: root.scene.flying ? "Back to the car" : "Fly round the lap"
                 onClicked: root.scene.flying = !root.scene.flying
             }
+            Row {
+                spacing: 12
+
+                Button {
+                    objectName: "driveButton"
+                    text: root.scene.driving ? "Stop the recorded lap" : "Play the recorded lap"
+                    onClicked: root.scene.driving = !root.scene.driving
+                }
+                Button {
+                    visible: root.scene.driving
+                    text: "View: " + root.scene.seat + " (C)"
+                    onClicked: root.scene.changeSeat()
+                }
+            }
+            Text {
+                visible: text !== ""
+                width: 420
+                wrapMode: Text.Wrap
+                color: "#ffc04d"
+                font.pixelSize: 13
+                textFormat: Text.PlainText
+                text: root.scene.problem
+            }
             Text {
                 color: "#c0c8d0"
                 font.pixelSize: 13

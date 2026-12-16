@@ -1,5 +1,8 @@
 # sim: physics, cars and circuits. No Qt, SDL or Vulkan here.
 add_library(lcd_sim STATIC
+    car_pose.hpp
+    chase_camera.cpp
+    chase_camera.hpp
     track.cpp
     track.hpp
     track_data.cpp

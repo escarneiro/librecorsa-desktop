@@ -10,6 +10,7 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace lcd {
@@ -24,9 +25,9 @@ public:
 
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
-    /// @param place where the model is in the world
-    void prepare(std::size_t frame, const Mat4& place, const OrbitCamera& camera, const Daylight& daylight,
-                 float aspect);
+    /// @param nodes from each of the model's nodes to the world, or none to leave them as the model has them
+    void prepare(std::size_t frame, std::span<const Mat4> nodes, const Camera& camera,
+                 const Daylight& daylight, float aspect);
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set
     void drawSolid(VkCommandBuffer commands, std::size_t frame) const;
     /// What can be seen through, once everything solid and the sky are there
@@ -39,8 +40,9 @@ private:
         std::uint32_t indexCount;
         std::int32_t firstVertex;
         std::uint32_t material;
-        /// In the model
-        Mat4 world;
+        /// In Model::nodes
+        std::size_t node;
+        /// In the node's space
         Vec3 centre;
         bool mirrored;
     };
@@ -77,8 +79,9 @@ private:
     std::optional<Pipeline> solid_;
     std::optional<Pipeline> seeThrough_;
 
-    /// Where the frame being drawn has the model
-    Mat4 place_{};
+    /// Where the model has its nodes, and where the frame being drawn has them
+    std::vector<Mat4> rest_;
+    std::vector<Mat4> nodes_;
     std::vector<Part> solidParts_;
     std::vector<Part> seeThroughParts_;
 };

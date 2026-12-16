@@ -113,15 +113,6 @@ Matrix localMatrix(const Json& node) {
             1.0};
 }
 
-Matrix multiply(const Matrix& a, const Matrix& b) {
-    Matrix out{};
-    for (std::size_t column = 0; column < 4; column++)
-        for (std::size_t row = 0; row < 4; row++)
-            for (std::size_t i = 0; i < 4; i++)
-                out[column * 4 + row] += a[i * 4 + row] * b[column * 4 + i];
-    return out;
-}
-
 class Reader {
 public:
     explicit Reader(std::span<const std::byte> file)
@@ -328,6 +319,15 @@ private:
 };
 
 } // namespace
+
+Matrix multiply(const Matrix& a, const Matrix& b) {
+    Matrix out{};
+    for (std::size_t column = 0; column < 4; column++)
+        for (std::size_t row = 0; row < 4; row++)
+            for (std::size_t i = 0; i < 4; i++)
+                out[column * 4 + row] += a[i * 4 + row] * b[column * 4 + i];
+    return out;
+}
 
 std::vector<Matrix> Model::worldMatrices() const {
     std::vector<std::optional<Matrix>> known(nodes.size());

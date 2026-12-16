@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 
 namespace lcd {
@@ -164,15 +165,14 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
                      Buffer::Memory::Card);
     upload.fill(*indices_, std::as_bytes(std::span(indices)));
 
-    const std::vector<Matrix> world = model.worldMatrices();
+    for (const Matrix& world : model.worldMatrices())
+        rest_.push_back(single(world));
     for (std::size_t n = 0; n < model.nodes.size(); n++) {
         if (!model.nodes[n].mesh)
             continue;
         for (Part part : meshes[*model.nodes[n].mesh]) {
-            std::ranges::transform(world[n], part.world.begin(),
-                                   [](double v) { return static_cast<float>(v); });
-            part.centre = transform(part.world, part.centre);
-            part.mirrored = mirrors(part.world);
+            part.node = n;
+            part.mirrored = mirrors(rest_[n]);
             const bool blend = part.material < model.materials.size() &&
                                model.materials[part.material].alphaMode == AlphaMode::Blend;
             (blend ? seeThroughParts_ : solidParts_).push_back(part);
@@ -272,18 +272,21 @@ void ModelView::createPipelines() {
     seeThrough_.emplace(device_, options);
 }
 
-void ModelView::prepare(std::size_t frame, const Mat4& place, const OrbitCamera& camera,
+void ModelView::prepare(std::size_t frame, std::span<const Mat4> nodes, const Camera& camera,
                         const Daylight& daylight, float aspect) {
-    place_ = place;
-    const OrbitCamera::Axes axes = camera.axes();
-    const Vec3 eye = camera.position();
+    if (!nodes.empty() && nodes.size() != rest_.size())
+        throw std::logic_error("These aren't the model's nodes");
+    const std::span<const Mat4> from = nodes.empty() ? std::span<const Mat4>(rest_) : nodes;
+    nodes_.assign(from.begin(), from.end());
+    const Camera::Axes& axes = camera.axes;
+    const Vec3 eye = camera.position;
     const FrameConstants constants{
         camera.viewProjection(aspect), four(axes.right), four(axes.up), four(axes.back), four(eye), daylight};
     frameConstants_[frame]->write(std::as_bytes(std::span(&constants, 1)));
 
     // The farthest first, as each is laid over what is there
     const auto distance = [&](const Part& part) {
-        const Vec3 centre = transform(place_, part.centre);
+        const Vec3 centre = transform(nodes_[part.node], part.centre);
         float sum = 0.0F;
         for (std::size_t i = 0; i < 3; i++)
             sum += (centre[i] - eye[i]) * (centre[i] - eye[i]);
@@ -316,7 +319,7 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
                           part.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
                                 &look.textures, 0, nullptr);
-        const PartConstants constants{multiply(place_, part.world), part.material};
+        const PartConstants constants{nodes_[part.node], part.material};
         vkCmdPushConstants(commands, pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                            &constants);

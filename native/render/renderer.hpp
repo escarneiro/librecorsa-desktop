@@ -11,14 +11,15 @@
 
 #include <array>
 #include <optional>
+#include <vector>
 
 namespace lcd {
 
 /// What the picture shows
 struct SceneState {
-    OrbitCamera camera;
-    /// Where the car is in the world
-    Mat4 car;
+    Camera camera;
+    /// From each of the car model's nodes to the world
+    std::vector<Mat4> car;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.

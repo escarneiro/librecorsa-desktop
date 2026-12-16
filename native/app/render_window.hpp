@@ -21,7 +21,8 @@ namespace lcd {
 class RenderWindow : public QWindow {
 public:
     /// @param car, track what to show: the car at the circuit's start
-    RenderWindow(QVulkanInstance& instance, Model car, Track track);
+    /// @param recording a drive to play there, as in SceneControls
+    RenderWindow(QVulkanInstance& instance, Model car, Track track, std::filesystem::path recording);
     ~RenderWindow() override;
 
     /// After each frame shown
@@ -51,7 +52,8 @@ private:
     Model car_;
     Track track_;
     Model scenery_;
-    SceneControls scene_{track_};
+    CarRig rig_{car_};
+    SceneControls scene_;
     InputStatus input_;
     SoundTest sound_;
     /// After the input: it uses its devices

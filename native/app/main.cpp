@@ -60,7 +60,13 @@ int main(int argc, char** argv) {
         "For pictures: look at the car from here and hide the panel. Two angles in radians "
         "and metres away, such as 0.65,0.2,8.",
         "yaw,pitch,distance");
-    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at});
+    const QCommandLineOption recording("recording", "The drive to play: a trace of a lap.", "file",
+                                       LCD_DEFAULT_RECORDING);
+    const QCommandLineOption drive("drive",
+                                   "For pictures: the recorded drive from here (chase, cockpit or around), "
+                                   "this many seconds in, such as chase,30.",
+                                   "view,seconds");
+    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -85,6 +91,13 @@ int main(int argc, char** argv) {
         if (!good || !std::isfinite(*metres) || !options.isSet(view))
             return fail("--at takes a number of metres, and needs --view");
     }
+
+    const QStringList moment = options.value(drive).split(',');
+    const QStringList seats{"chase", "cockpit", "around"}; // As SceneControls::Seat
+    bool momentIsGood = moment.size() == 2 && seats.contains(moment[0]);
+    const double seconds = momentIsGood ? moment[1].toDouble(&momentIsGood) : 0.0;
+    if (options.isSet(drive) && !(momentIsGood && std::isfinite(seconds) && !options.isSet(view)))
+        return fail("--drive takes a view and a number, such as chase,30, and no --view");
 
     lcd::Model car;
     std::optional<lcd::Track> track;
@@ -128,7 +141,8 @@ int main(int argc, char** argv) {
 
     int exitCode = 0;
     {
-        lcd::RenderWindow window(instance, std::move(car), std::move(*track));
+        lcd::RenderWindow window(instance, std::move(car), std::move(*track),
+                                 options.value(recording).toStdString());
         window.setTitle("librecorsa-desktop");
         window.resize(1280, 720);
         window.onError = [](const QString& why) {
@@ -151,6 +165,10 @@ int main(int argc, char** argv) {
             test.emplace(window, validationMessages);
         if (options.isSet(view))
             window.scene().takePictureFrom(from[0], from[1], from[2], metres);
+        if (options.isSet(drive) &&
+            !window.scene().takePictureAt(seconds,
+                                          static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))
+            return fail(window.scene().problem());
         if (options.isSet(tone)) {
             window.sound().setPlaying(true);
             if (!window.sound().playing())

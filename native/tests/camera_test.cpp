@@ -11,7 +11,7 @@ namespace {
 
 /// Where a point of the world is on the picture: x to the right and y down, both -1 to 1, and its depth
 lcd::Vec3 seen(const lcd::OrbitCamera& camera, const lcd::Vec3& p, float aspect = 2.0F) {
-    const lcd::Mat4 m = camera.viewProjection(aspect);
+    const lcd::Mat4 m = camera.camera().viewProjection(aspect);
     std::array<float, 4> clip{};
     for (std::size_t row = 0; row < 4; row++)
         clip[row] = m[row] * p[0] + m[4 + row] * p[1] + m[8 + row] * p[2] + m[12 + row];
@@ -28,7 +28,7 @@ TEST_CASE("the camera looks at its target from where it is said to be") {
     lcd::OrbitCamera camera;
     camera.target = {1.0F, 2.0F, 3.0F};
     camera.distance = 5.0F;
-    CHECK(camera.position()[2] == about(8.0));
+    CHECK(camera.camera().position[2] == about(8.0));
     for (const float yaw : {0.0F, 1.0F, -2.5F})
         for (const float pitch : {-0.3F, 0.0F, 1.2F}) {
             camera.yaw = yaw;
@@ -39,9 +39,9 @@ TEST_CASE("the camera looks at its target from where it is said to be") {
         }
     camera.yaw = static_cast<float>(std::numbers::pi / 2.0);
     camera.pitch = 0.0F;
-    CHECK(camera.position()[0] == about(6.0));
+    CHECK(camera.camera().position[0] == about(6.0));
     camera.pitch = 0.5F;
-    CHECK(camera.position()[1] > 2.0F);
+    CHECK(camera.camera().position[1] > 2.0F);
 }
 
 TEST_CASE("right is right, up is up, and nothing is mirrored") {
@@ -75,7 +75,7 @@ TEST_CASE("the camera's axes are the picture's") {
     camera.distance = 5.0F;
     camera.yaw = 2.2F;
     camera.pitch = 0.4F;
-    const auto [right, up, back] = camera.axes();
+    const auto [right, up, back] = camera.camera().axes;
     const auto along = [&](const lcd::Vec3& axis, float metres) {
         return lcd::Vec3{camera.target[0] + axis[0] * metres, camera.target[1] + axis[1] * metres,
                          camera.target[2] + axis[2] * metres};
@@ -89,7 +89,15 @@ TEST_CASE("the camera's axes are the picture's") {
     CHECK(atTop[1] == about(-1.0));
     const lcd::Vec3 eye = along(back, 5.0F);
     for (std::size_t i = 0; i < 3; i++)
-        CHECK(eye[i] == about(camera.position()[i]));
+        CHECK(eye[i] == about(camera.camera().position[i]));
+}
+
+TEST_CASE("a camera may lean") {
+    // A quarter turn clockwise: what is up in the world is at the picture's left
+    const lcd::Camera camera = lcd::cameraAt({0.0F, 0.0F, 5.0F}, {}, {1.0F, 0.0F, 0.0F}, 0.6F);
+    CHECK(camera.axes.up[0] == about(1.0));
+    CHECK(camera.axes.right[1] == about(-1.0));
+    CHECK(camera.axes.back[2] == about(1.0));
 }
 
 TEST_CASE("the evening sun is 14 degrees up") {

@@ -33,6 +33,7 @@ if(LCD_BUILD_APP)
 endif()
 
 add_executable(lcd_content_tests
+    drive_test.cpp
     main.cpp
     model_test.cpp
     track_scenery_test.cpp

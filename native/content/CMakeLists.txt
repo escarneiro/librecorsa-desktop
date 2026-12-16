@@ -8,12 +8,16 @@ add_library(lcd_stb_image STATIC stb_image.cpp)
 target_include_directories(lcd_stb_image SYSTEM PUBLIC ${LCD_STB_DIR})
 
 add_library(lcd_content STATIC
+    car_rig.cpp
+    car_rig.hpp
     image.cpp
     image.hpp
     model.cpp
     model.hpp
     model_buffers.cpp
     model_buffers.hpp
+    recorded_drive.cpp
+    recorded_drive.hpp
     track_file.cpp
     track_file.hpp
     track_scenery.cpp
