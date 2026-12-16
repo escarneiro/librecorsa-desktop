@@ -1,0 +1,20 @@
+# content: cars, tracks and what else the game reads from files. No Qt, SDL or Vulkan here.
+find_package(meshoptimizer REQUIRED CONFIG)
+find_package(nlohmann_json REQUIRED CONFIG)
+find_path(LCD_STB_DIR stb_image.h PATH_SUFFIXES stb REQUIRED DOC "Folder of stb_image.h")
+
+# Apart, as our warnings are not for other people's code
+add_library(lcd_stb_image STATIC stb_image.cpp)
+target_include_directories(lcd_stb_image SYSTEM PUBLIC ${LCD_STB_DIR})
+
+add_library(lcd_content STATIC
+    image.cpp
+    image.hpp
+    model.cpp
+    model.hpp
+    model_buffers.cpp
+    model_buffers.hpp)
+target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(lcd_content
+    PUBLIC lcd_options
+    PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json)

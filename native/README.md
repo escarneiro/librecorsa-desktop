@@ -4,9 +4,28 @@ The native port, in development. [PLAN.md](PLAN.md) has the design, the steps an
 
 ## Building
 
-Needs CMake 3.25 or newer, Ninja, a C++20 compiler, Qt 6.5 or newer (with Qt Quick and its Controls), SDL 3,
-the Vulkan headers and loader, and `glslangValidator`. Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the
-parts that need neither, and their tests. From this folder:
+Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
+
+| Library | Used for | Licence | openSUSE package |
+| :-- | :-- | :-- | :-- |
+| [Qt](https://www.qt.io) 6.5 or newer, with Qt Quick and its Controls | Window and interface | LGPL 3 | `qt6-gui-devel`, `qt6-quick-devel`, `qt6-quickcontrols2-devel` |
+| [SDL](https://libsdl.org) 3 | Wheels, gamepads, force feedback, sound | zlib | `SDL3-devel` |
+| Vulkan headers and loader | 3D | Apache 2.0 | `vulkan-devel` |
+| `glslangValidator` | Compiling the shaders, only while building | Mostly BSD | `glslang-devel` |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) | Unpacking compressed 3D models | MIT | `meshoptimizer-devel` |
+| [nlohmann/json](https://github.com/nlohmann/json) 3 | Reading JSON | MIT | `nlohmann_json-devel` |
+| [stb_image](https://github.com/nothings/stb) | Reading JPEG and PNG pictures | Public domain or MIT | `stb-devel` |
+
+On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
+
+```sh
+sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
+    SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
+    meshoptimizer-devel nlohmann_json-devel stb-devel
+```
+
+Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
+their tests. From this folder:
 
 ```sh
 cmake --workflow --preset default   # configure, build and test

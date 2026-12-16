@@ -24,3 +24,11 @@ if(LCD_BUILD_APP)
     target_link_libraries(lcd_input_tests PRIVATE lcd_input SDL3::SDL3)
     add_test(NAME input COMMAND lcd_input_tests)
 endif()
+
+add_executable(lcd_content_tests
+    main.cpp
+    model_test.cpp)
+target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_content_tests PRIVATE lcd_content)
+target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+add_test(NAME content COMMAND lcd_content_tests)

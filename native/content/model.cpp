@@ -1,0 +1,368 @@
+#include "content/model.hpp"
+
+#include "content/model_buffers.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <numeric>
+#include <ranges>
+#include <stdexcept>
+#include <utility>
+
+namespace lcd {
+
+namespace {
+
+using glb::Buffers;
+using glb::child;
+using glb::fail;
+using glb::Json;
+using glb::list;
+using glb::need;
+using glb::number;
+using glb::place;
+
+/// Quantization needs no work of its own: accessors of every number type are read anyway
+constexpr std::array<const char*, 4> kKnownExtensions{"EXT_meshopt_compression", "KHR_mesh_quantization",
+                                                      "KHR_materials_clearcoat", "KHR_materials_specular"};
+
+constexpr Matrix kIdentity{1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+
+struct Chunks {
+    Json document;
+    std::span<const std::byte> binary;
+};
+
+/// A GLB is a 12-byte header and then chunks, each with its length and kind in front: JSON first, then the
+/// data
+Chunks split(std::span<const std::byte> file) {
+    constexpr std::uint32_t glTF = 0x46546C67;
+    constexpr std::uint32_t json = 0x4E4F534A;
+    constexpr std::uint32_t binary = 0x004E4942;
+    const auto word = [&](std::size_t at) {
+        std::uint32_t value = 0;
+        for (std::size_t i = 0; i < 4; i++)
+            value |= std::to_integer<std::uint32_t>(file[at + i]) << (8 * i);
+        return value;
+    };
+    if (file.size() < 12 || word(0) != glTF)
+        fail("it isn't a GLB file");
+    if (word(4) != 2)
+        fail("it is glTF " + std::to_string(word(4)) + ", not 2");
+    Chunks chunks;
+    for (std::size_t at = 12; file.size() - at >= 8;) {
+        const std::size_t length = word(at);
+        const std::uint32_t kind = word(at + 4);
+        at += 8;
+        if (length > file.size() - at)
+            fail("it is cut short");
+        const std::span<const std::byte> content = file.subspan(at, length);
+        at += length;
+        if (kind == json && chunks.document.is_null()) {
+            const auto* text = reinterpret_cast<const char*>(content.data());
+            chunks.document = Json::parse(text, text + content.size());
+        } else if (kind == binary && chunks.binary.empty()) {
+            chunks.binary = content;
+        }
+    }
+    if (!chunks.document.is_object())
+        fail("it has no description");
+    return chunks;
+}
+
+template <std::size_t N>
+std::array<double, N> numbers(const Json& object, const char* key, std::array<double, N> otherwise) {
+    const Json& values = list(object, key);
+    if (!object.contains(key))
+        return otherwise;
+    if (values.size() != N)
+        fail(std::string(key) + " has the wrong length");
+    std::array<double, N> out;
+    std::ranges::transform(values, out.begin(), [](const Json& v) { return v.get<double>(); });
+    return out;
+}
+
+/// As Three.js does it (Matrix4.compose)
+Matrix localMatrix(const Json& node) {
+    if (node.contains("matrix"))
+        return numbers<16>(node, "matrix", kIdentity);
+    const auto [tx, ty, tz] = numbers<3>(node, "translation", {0.0, 0.0, 0.0});
+    const auto [x, y, z, w] = numbers<4>(node, "rotation", {0.0, 0.0, 0.0, 1.0});
+    const auto [sx, sy, sz] = numbers<3>(node, "scale", {1.0, 1.0, 1.0});
+    const double x2 = x + x, y2 = y + y, z2 = z + z;
+    const double xx = x * x2, xy = x * y2, xz = x * z2;
+    const double yy = y * y2, yz = y * z2, zz = z * z2;
+    const double wx = w * x2, wy = w * y2, wz = w * z2;
+    return {(1.0 - (yy + zz)) * sx,
+            (xy + wz) * sx,
+            (xz - wy) * sx,
+            0.0, //
+            (xy - wz) * sy,
+            (1.0 - (xx + zz)) * sy,
+            (yz + wx) * sy,
+            0.0, //
+            (xz + wy) * sz,
+            (yz - wx) * sz,
+            (1.0 - (xx + yy)) * sz,
+            0.0, //
+            tx,
+            ty,
+            tz,
+            1.0};
+}
+
+Matrix multiply(const Matrix& a, const Matrix& b) {
+    Matrix out{};
+    for (std::size_t column = 0; column < 4; column++)
+        for (std::size_t row = 0; row < 4; row++)
+            for (std::size_t i = 0; i < 4; i++)
+                out[column * 4 + row] += a[i * 4 + row] * b[column * 4 + i];
+    return out;
+}
+
+class Reader {
+public:
+    explicit Reader(std::span<const std::byte> file)
+        : chunks_(split(file)), buffers_(chunks_.document, chunks_.binary) {}
+
+    Model read() {
+        readExtensions();
+        for (const Json& image : list(document(), "images"))
+            model_.images.push_back(readImage(image));
+        for (const Json& texture : list(document(), "textures"))
+            model_.textures.push_back(readTexture(texture));
+        for (const Json& material : list(document(), "materials"))
+            model_.materials.push_back(readMaterial(material));
+        for (const Json& mesh : list(document(), "meshes"))
+            model_.meshes.push_back(readMesh(mesh));
+        readNodes();
+        return std::move(model_);
+    }
+
+private:
+    const Json& document() const { return chunks_.document; }
+
+    void readExtensions() {
+        const auto unknown = [](const std::string& name) {
+            return std::ranges::find(kKnownExtensions, name) == kKnownExtensions.end();
+        };
+        for (const Json& name : list(document(), "extensionsRequired"))
+            if (unknown(name.get<std::string>()))
+                fail("it needs " + name.get<std::string>() + ", which is not supported yet");
+        for (const Json& name : list(document(), "extensionsUsed"))
+            if (unknown(name.get<std::string>()))
+                model_.ignoredExtensions.push_back(name.get<std::string>());
+    }
+
+    Image readImage(const Json& image) {
+        const auto view = place(image, "bufferView", list(document(), "bufferViews").size());
+        if (!view)
+            fail("a picture is in another file");
+        return decodeImage(buffers_.view(*view));
+    }
+
+    Texture readTexture(const Json& texture) {
+        constexpr std::size_t nearest = 9728;
+        constexpr std::size_t linear = 9729;
+        constexpr std::size_t linearMipmapLinear = 9987;
+        const auto wrap = [](std::size_t mode) {
+            switch (mode) {
+            case 10497:
+                return Wrap::Repeat;
+            case 33648:
+                return Wrap::Mirror;
+            case 33071:
+                return Wrap::Clamp;
+            default:
+                fail("unknown texture wrapping");
+            }
+        };
+        Texture out;
+        const auto image = place(texture, "source", model_.images.size());
+        if (!image)
+            fail("a texture without a picture");
+        out.image = *image;
+        const Json& samplers = list(document(), "samplers");
+        if (const auto which = place(texture, "sampler", samplers.size())) {
+            const Json& sampler = samplers[*which];
+            const std::size_t smaller = number(sampler, "minFilter").value_or(linearMipmapLinear);
+            out.wrapU = wrap(number(sampler, "wrapS").value_or(10497));
+            out.wrapV = wrap(number(sampler, "wrapT").value_or(10497));
+            out.smooth = number(sampler, "magFilter").value_or(linear) != nearest;
+            out.mipmaps = smaller != nearest && smaller != linear;
+        }
+        return out;
+    }
+
+    /// @param key of the object in `owner` that names a texture
+    std::optional<std::size_t> textureIn(const Json& owner, const char* key) const {
+        const Json& use = child(owner, key);
+        if (use.empty())
+            return std::nullopt;
+        if (number(use, "texCoord").value_or(0) != 0)
+            fail("a second set of texture coordinates is not supported");
+        need(use, "index");
+        return place(use, "index", model_.textures.size());
+    }
+
+    Material readMaterial(const Json& from) const {
+        const Json& pbr = child(from, "pbrMetallicRoughness");
+        const Json& extensions = child(from, "extensions");
+        const Json& specular = child(extensions, "KHR_materials_specular");
+        const Json& clearcoat = child(extensions, "KHR_materials_clearcoat");
+        Material m;
+        m.name = from.value("name", "");
+        m.baseColor = numbers(pbr, "baseColorFactor", m.baseColor);
+        m.metallic = pbr.value("metallicFactor", m.metallic);
+        m.roughness = pbr.value("roughnessFactor", m.roughness);
+        m.emissive = numbers(from, "emissiveFactor", m.emissive);
+        m.normalScale = child(from, "normalTexture").value("scale", m.normalScale);
+        m.occlusionStrength = child(from, "occlusionTexture").value("strength", m.occlusionStrength);
+        m.specular = specular.value("specularFactor", m.specular);
+        m.specularColor = numbers(specular, "specularColorFactor", m.specularColor);
+        m.clearcoat = clearcoat.value("clearcoatFactor", m.clearcoat);
+        m.clearcoatRoughness = clearcoat.value("clearcoatRoughnessFactor", m.clearcoatRoughness);
+        const std::string alpha = from.value("alphaMode", "OPAQUE");
+        if (alpha == "MASK")
+            m.alphaMode = AlphaMode::Mask;
+        else if (alpha == "BLEND")
+            m.alphaMode = AlphaMode::Blend;
+        else if (alpha != "OPAQUE")
+            fail("unknown transparency \"" + alpha + "\"");
+        m.alphaCutoff = from.value("alphaCutoff", m.alphaCutoff);
+        m.doubleSided = from.value("doubleSided", m.doubleSided);
+        m.baseColorTexture = textureIn(pbr, "baseColorTexture");
+        m.metallicRoughnessTexture = textureIn(pbr, "metallicRoughnessTexture");
+        m.normalTexture = textureIn(from, "normalTexture");
+        m.occlusionTexture = textureIn(from, "occlusionTexture");
+        m.emissiveTexture = textureIn(from, "emissiveTexture");
+        return m;
+    }
+
+    Mesh readMesh(const Json& from) {
+        Mesh mesh;
+        mesh.name = from.value("name", "");
+        for (const Json& part : list(from, "primitives"))
+            mesh.parts.push_back(readPart(part));
+        return mesh;
+    }
+
+    MeshPart readPart(const Json& from) {
+        constexpr std::size_t triangles = 4;
+        if (number(from, "mode").value_or(triangles) != triangles)
+            fail("a mesh isn't made of plain triangles");
+        const std::size_t accessors = list(document(), "accessors").size();
+        const Json& attributes = child(from, "attributes");
+        const auto position = place(attributes, "POSITION", accessors);
+        const auto normal = place(attributes, "NORMAL", accessors);
+        if (!position || !normal)
+            fail("a mesh without positions or normals");
+        const std::vector<float> positions = buffers_.floats(*position, 3);
+        const std::vector<float> normals = buffers_.floats(*normal, 3);
+        const std::size_t count = positions.size() / 3;
+        std::vector<float> uvs(count * 2, 0.0F);
+        if (const auto uv = place(attributes, "TEXCOORD_0", accessors))
+            uvs = buffers_.floats(*uv, 2);
+        if (normals.size() != count * 3 || uvs.size() != count * 2)
+            fail("a mesh whose lists don't match");
+
+        MeshPart part;
+        part.vertices.resize(count);
+        for (std::size_t i = 0; i < count; i++)
+            part.vertices[i] = {{positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]},
+                                {normals[3 * i], normals[3 * i + 1], normals[3 * i + 2]},
+                                {uvs[2 * i], uvs[2 * i + 1]}};
+        if (const auto indices = place(from, "indices", accessors)) {
+            part.indices = buffers_.indices(*indices);
+        } else {
+            part.indices.resize(count);
+            std::iota(part.indices.begin(), part.indices.end(), 0U);
+        }
+        if (part.indices.size() % 3 != 0 ||
+            std::ranges::any_of(part.indices, [&](std::uint32_t i) { return i >= count; }))
+            fail("a mesh with impossible triangles");
+        part.material = place(from, "material", model_.materials.size());
+        return part;
+    }
+
+    void readNodes() {
+        const Json& nodes = list(document(), "nodes");
+        for (const Json& from : nodes) {
+            Node node;
+            node.name = from.value("name", "");
+            node.local = localMatrix(from);
+            node.mesh = place(from, "mesh", model_.meshes.size());
+            if (from.contains("extras"))
+                node.extras = from["extras"].dump();
+            model_.nodes.push_back(std::move(node));
+        }
+        for (std::size_t i = 0; i < nodes.size(); i++)
+            for (const Json& c : list(nodes[i], "children")) {
+                if (!c.is_number_unsigned() || c.get<std::size_t>() >= nodes.size())
+                    fail("a node with an impossible child");
+                auto& parent = model_.nodes[c.get<std::size_t>()].parent;
+                if (parent)
+                    fail("a node with two parents");
+                parent = i;
+            }
+        // With one parent each, a way up longer than there are nodes goes in a circle. Marking what is known
+        // to end keeps this quick for long chains.
+        std::vector<bool> ends(nodes.size(), false);
+        for (std::size_t i = 0; i < nodes.size(); i++) {
+            std::vector<std::size_t> way;
+            for (std::optional<std::size_t> at = i; at && !ends[*at]; at = model_.nodes[*at].parent) {
+                if (way.size() > nodes.size())
+                    fail("nodes that contain themselves");
+                way.push_back(*at);
+            }
+            for (const std::size_t n : way)
+                ends[n] = true;
+        }
+    }
+
+    Chunks chunks_;
+    Buffers buffers_;
+    Model model_;
+};
+
+} // namespace
+
+std::vector<Matrix> Model::worldMatrices() const {
+    std::vector<std::optional<Matrix>> known(nodes.size());
+    std::vector<Matrix> world;
+    world.reserve(nodes.size());
+    for (std::size_t i = 0; i < nodes.size(); i++) {
+        // Up to the first ancestor that is known, and back down
+        std::vector<std::size_t> way;
+        for (std::optional<std::size_t> at = i; at && !known[*at]; at = nodes[*at].parent)
+            way.push_back(*at);
+        for (const std::size_t n : std::views::reverse(way))
+            known[n] = nodes[n].parent ? multiply(*known[*nodes[n].parent], nodes[n].local) : nodes[n].local;
+        world.push_back(*known[i]);
+    }
+    return world;
+}
+
+Model parseModel(std::span<const std::byte> glb) {
+    try {
+        return Reader(glb).read();
+    } catch (const Json::exception& e) {
+        fail(e.what());
+    }
+}
+
+Model loadModel(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+    if (size < 0)
+        throw std::runtime_error("Can't open " + file.string());
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    in.seekg(0);
+    if (!in.read(reinterpret_cast<char*>(bytes.data()), size))
+        throw std::runtime_error("Can't read " + file.string());
+    return parseModel(bytes);
+}
+
+} // namespace lcd

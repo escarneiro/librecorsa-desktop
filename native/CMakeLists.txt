@@ -14,6 +14,7 @@ include(CTest)
 
 add_subdirectory(third_party)
 add_subdirectory(core)
+add_subdirectory(content)
 if(LCD_BUILD_APP)
     # Here, for audio/, input/ and their tests
     find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3)

@@ -154,7 +154,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **2.1** GLB loader: meshopt, quantization, WebP | M | The Bonneville's 50 meshes and 37 materials load |
+| [x] | **2.1** GLB loader: meshopt, quantization, JPEG and PNG. WebP comes with the first content that uses it: the Bonneville doesn't | M | The Bonneville's 50 meshes and 37 materials load. They do, in 60 ms, and match what Three.js makes of the file; normals to within a rounding step |
 | [ ] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot |
 | [ ] | **2.3** `track_data.json` and track geometry (`track-data.ts`) | M | Samples and projections match the web version |
 | [ ] | **2.4** Test Pad road mesh, kerbs and grass from track data | M | The whole lap can be flown over |
