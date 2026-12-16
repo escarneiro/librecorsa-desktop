@@ -13,8 +13,10 @@ add_library(lcd_content STATIC
     model.cpp
     model.hpp
     model_buffers.cpp
-    model_buffers.hpp)
+    model_buffers.hpp
+    track_file.cpp
+    track_file.hpp)
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
-    PUBLIC lcd_options
+    PUBLIC lcd_options lcd_sim
     PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json)

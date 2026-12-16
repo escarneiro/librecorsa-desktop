@@ -156,7 +156,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | :-- | :-- | :-: | :-- |
 | [x] | **2.1** GLB loader: meshopt, quantization, JPEG and PNG. WebP comes with the first content that uses it: the Bonneville doesn't | M | The Bonneville's 50 meshes and 37 materials load. They do, in 60 ms, and match what Three.js makes of the file; normals to within a rounding step |
 | [x] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot. It is: with the web's live reflections, shadows and after-effects off, its average colour is within 2 of 255 from four sides, in about 1.2 ms of the graphics card. HDR, GT7 tone mapping, 4x edge smoothing and sky reflections came along from milestone 7 |
-| [ ] | **2.3** `track_data.json` and track geometry (`track-data.ts`) | M | Samples and projections match the web version |
+| [x] | **2.3** `track_data.json` and track geometry (`track-data.ts`). The samples' planned speeds come with step 3.9, the first to use them; the surface table with 3.4 and the pit lane with milestone 8 | M | Samples and projections match the web version. They do, to the last bit, on the flat Test Pad and on a made-up hilly, banked circuit |
 | [ ] | **2.4** Test Pad road mesh, kerbs and grass from track data | M | The whole lap can be flown over |
 | [ ] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras | M | The car drives a lap nobody has ported physics for yet |
 
@@ -169,12 +169,12 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 | [ ] | **3.1** Vector, quaternion and matrix types with Three.js's order of operations | S | Match on random inputs |
 | [ ] | **3.2** Tyres: `ac-tyre`, `brush-tyre`, `tyre-slip`, `ContactPatch`, thermal | M | Curves match `docs/physics/*.csv` and web output |
 | [ ] | **3.3** Suspension, strut, brakes, hydraulics, steering torque, aero frame | M | Function tests match |
-| [ ] | **3.4** Ground and wall queries (`TrackColliderQuery`, `track-colliders`) | L | Same hits as the web on random rays |
+| [ ] | **3.4** Ground and wall queries (`TrackColliderQuery`, `track-colliders`) and the surface table (`track-surfaces.ts`) | L | Same hits as the web on random rays |
 | [ ] | **3.5** Car configuration types and the Scirocco, the Bonneville's base; then its `physics.json` patch | M | Loaded values equal the web's |
 | [ ] | **3.6** `VehiclePhysics`, part 1: body, springs, wheels at rest | L | Settling trace matches |
 | [ ] | **3.7** `VehiclePhysics`, part 2: tyre forces, drivetrain, brakes | L | Launch and braking traces match |
 | [ ] | **3.8** `VehiclePhysics`, part 3: heat, wear, damage, the rest | L | Full-lap trace matches |
-| [ ] | **3.9** `F12026CarSim`: assists, gearbox, laps | L | Test Pad lap trace matches |
+| [ ] | **3.9** `F12026CarSim`: assists, gearbox, laps; the track's planned speeds (`speed-profile.ts`, with the LC26's aerodynamics) | L | Test Pad lap trace matches |
 | [ ] | **3.10** Simulation thread and state hand-over | M | One hour of simulated driving with no missed ticks or sanitizer reports |
 
 ### Milestone 4: first drive

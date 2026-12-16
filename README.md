@@ -42,7 +42,7 @@
 > [!NOTE]
 > **This repository is librecorsa-desktop, an unofficial desktop version of [LibreCorsa](https://github.com/librecorsa/librecorsa).** It is a fork that ports the browser game to a native application in C++ with Qt 6, Vulkan and SDL3, for Linux first and then other systems. It is not made, approved or sponsored by LibreCorsa's author.
 >
-> The port is in development and there is nothing to download yet: see the [porting plan](native/PLAN.md). The rest of this page is the original project's README. Its links, downloads and "I" refer to the official LibreCorsa, whose own desktop app is a separate program.
+> The port is in development and there is nothing to download yet: see the [porting plan](https://github.com/escarneiro/librecorsa-desktop/blob/feat/native-port/native/PLAN.md), on the branch `feat/native-port` where the work is done. The rest of this page is the original project's README. Its links, downloads and "I" refer to the official LibreCorsa, whose own desktop app is a separate program.
 
 <p align="center">
   <a href="https://librecorsa.org/media/librecorsa-trailer.mp4"><img src="docs/media/trailer-poster.jpg" alt="Watch the 40-second LibreCorsa trailer" width="100%" /></a>
