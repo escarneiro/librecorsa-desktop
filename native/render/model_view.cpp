@@ -1,5 +1,7 @@
 #include "render/model_view.hpp"
 
+#include "render/scene_format.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <limits>
@@ -16,15 +18,29 @@ namespace {
 
 struct FrameConstants {
     Mat4 viewProjection;
+    std::array<float, 4> right;
+    std::array<float, 4> up;
+    std::array<float, 4> back;
+    std::array<float, 4> eye;
+    Daylight daylight;
 };
 
 struct MaterialConstants {
     std::array<float, 4> baseColour;
+    std::array<float, 4> emissive;
+    /// A non-metal's reflection: its colour, and how much of it
+    std::array<float, 4> specular;
+    float metallic;
+    float roughness;
+    float clearcoat;
+    float clearcoatRoughness;
+    /// 0 for materials without a normal map
+    float normalScale;
+    float occlusionStrength;
     /// Less alpha than this is a hole; negative for materials without any
     float alphaCutoff;
     /// Whether alpha shows what is behind
     float blend;
-    std::array<float, 2> unused;
 };
 
 struct PartConstants {
@@ -40,10 +56,40 @@ constexpr std::array<VkVertexInputAttributeDescription, 3> kVertexAttributes{{
 
 constexpr VkBufferUsageFlags kFilled = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
+/// The textures of a material, in the order of model.frag's bindings
+constexpr std::size_t kTextures = 5;
+
+std::array<std::optional<std::size_t>, kTextures> texturesOf(const Material& m) {
+    return {m.baseColorTexture, m.metallicRoughnessTexture, m.normalTexture, m.occlusionTexture,
+            m.emissiveTexture};
+}
+
+/// Whether each of them is a picture or numbers
+constexpr std::array<TextureImage::Holds, kTextures> kHolds{
+    TextureImage::Holds::Colour, TextureImage::Holds::Data, TextureImage::Holds::Data,
+    TextureImage::Holds::Data, TextureImage::Holds::Colour};
+
+std::array<float, 4> four(const std::array<double, 3>& v, double last) {
+    return {static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2]),
+            static_cast<float>(last)};
+}
+
+std::array<float, 4> four(const Vec3& v) {
+    return {v[0], v[1], v[2], 0.0F};
+}
+
 MaterialConstants constantsOf(const Material& m) {
     MaterialConstants out{};
     std::ranges::transform(m.baseColor, out.baseColour.begin(),
                            [](double v) { return static_cast<float>(v); });
+    out.emissive = four(m.emissive, 0.0);
+    out.specular = four(m.specularColor, m.specular);
+    out.metallic = static_cast<float>(m.metallic);
+    out.roughness = static_cast<float>(m.roughness);
+    out.clearcoat = static_cast<float>(std::clamp(m.clearcoat, 0.0, 1.0));
+    out.clearcoatRoughness = static_cast<float>(m.clearcoatRoughness);
+    out.normalScale = m.normalTexture ? static_cast<float>(m.normalScale) : 0.0F;
+    out.occlusionStrength = static_cast<float>(m.occlusionStrength);
     out.alphaCutoff = m.alphaMode == AlphaMode::Mask ? static_cast<float>(m.alphaCutoff) : -1.0F;
     out.blend = m.alphaMode == AlphaMode::Blend ? 1.0F : 0.0F;
     return out;
@@ -75,35 +121,17 @@ bool mirrors(const Mat4& m) {
     return determinant < 0.0F;
 }
 
-VkDescriptorSetLayout createLayout(const Device& device,
-                                   std::span<const VkDescriptorSetLayoutBinding> bindings) {
-    VkDescriptorSetLayoutCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    info.bindingCount = static_cast<std::uint32_t>(bindings.size());
-    info.pBindings = bindings.data();
-    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
-    check(vkCreateDescriptorSetLayout(device.handle(), &info, nullptr, &layout),
-          "vkCreateDescriptorSetLayout");
-    return layout;
-}
-
 } // namespace
 
-ModelView::ModelView(const Device& device, VkFormat colourFormat, const Model& model,
+ModelView::ModelView(const Device& device, const Environment& environment, const Model& model,
                      std::size_t framesInFlight)
     : device_(device) {
     Upload upload(device_);
     loadGeometry(upload, model);
     loadMaterials(upload, model);
     upload.finish();
-    createDescriptors(model, framesInFlight);
-    createPipelines(colourFormat);
-}
-
-ModelView::~ModelView() {
-    vkDestroyDescriptorPool(device_.handle(), pool_, nullptr);
-    vkDestroyDescriptorSetLayout(device_.handle(), textureLayout_, nullptr);
-    vkDestroyDescriptorSetLayout(device_.handle(), frameLayout_, nullptr);
+    createDescriptors(environment, model, framesInFlight);
+    createPipelines();
 }
 
 void ModelView::loadGeometry(Upload& upload, const Model& model) {
@@ -155,12 +183,18 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
 void ModelView::loadMaterials(Upload& upload, const Model& model) {
     std::vector<MaterialConstants> constants;
     textures_.resize(model.textures.size());
+    dataTextures_.resize(model.textures.size());
     for (const Material& m : model.materials) {
         constants.push_back(constantsOf(m));
-        if (m.baseColorTexture && !textures_[*m.baseColorTexture]) {
-            const Texture& texture = model.textures[*m.baseColorTexture];
-            textures_[*m.baseColorTexture] = std::make_unique<TextureImage>(
-                device_, upload, model.images[texture.image], texture, TextureImage::Holds::Colour);
+        const auto used = texturesOf(m);
+        for (std::size_t i = 0; i < kTextures; i++) {
+            if (!used[i])
+                continue;
+            auto& made = (kHolds[i] == TextureImage::Holds::Colour ? textures_ : dataTextures_)[*used[i]];
+            const Texture& texture = model.textures[*used[i]];
+            if (!made)
+                made = std::make_unique<TextureImage>(device_, upload, model.images[texture.image], texture,
+                                                      kHolds[i]);
         }
     }
     constants.push_back(constantsOf(Material{}));
@@ -171,76 +205,59 @@ void ModelView::loadMaterials(Upload& upload, const Model& model) {
                    TextureImage::Holds::Colour);
 }
 
-void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight) {
-    constexpr VkShaderStageFlags both = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-    const std::array frameBindings{
-        VkDescriptorSetLayoutBinding{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, both, nullptr},
-        VkDescriptorSetLayoutBinding{1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
-                                     nullptr}};
-    const std::array textureBindings{VkDescriptorSetLayoutBinding{
-        0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
-    frameLayout_ = createLayout(device_, frameBindings);
-    textureLayout_ = createLayout(device_, textureBindings);
-
+void ModelView::createDescriptors(const Environment& environment, const Model& model,
+                                  std::size_t framesInFlight) {
+    constexpr VkShaderStageFlags fragment = VK_SHADER_STAGE_FRAGMENT_BIT;
+    constexpr VkDescriptorType uniform = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    constexpr VkDescriptorType storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    constexpr VkDescriptorType texture = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     const auto frames = static_cast<std::uint32_t>(framesInFlight);
     const auto looks = static_cast<std::uint32_t>(model.materials.size() + 1);
-    const std::array sizes{VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames},
-                           VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, frames},
-                           VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, looks}};
-    VkDescriptorPoolCreateInfo pool{};
-    pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool.maxSets = frames + looks;
-    pool.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
-    pool.pPoolSizes = sizes.data();
-    check(vkCreateDescriptorPool(device_.handle(), &pool, nullptr, &pool_), "vkCreateDescriptorPool");
+    const std::array sizes{
+        VkDescriptorPoolSize{uniform, frames}, VkDescriptorPoolSize{storage, frames},
+        VkDescriptorPoolSize{texture, frames * 2 + looks * static_cast<std::uint32_t>(kTextures)}};
+    descriptors_.emplace(device_, frames + looks, sizes);
 
-    const auto allocate = [&](VkDescriptorSetLayout layout) {
-        VkDescriptorSetAllocateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        info.descriptorPool = pool_;
-        info.descriptorSetCount = 1;
-        info.pSetLayouts = &layout;
-        VkDescriptorSet set = VK_NULL_HANDLE;
-        check(vkAllocateDescriptorSets(device_.handle(), &info, &set), "vkAllocateDescriptorSets");
-        return set;
-    };
-    const auto write = [&](VkDescriptorSet set, std::uint32_t binding, VkDescriptorType type,
-                           const VkDescriptorBufferInfo* buffer, const VkDescriptorImageInfo* image) {
-        VkWriteDescriptorSet info{};
-        info.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        info.dstSet = set;
-        info.dstBinding = binding;
-        info.descriptorCount = 1;
-        info.descriptorType = type;
-        info.pBufferInfo = buffer;
-        info.pImageInfo = image;
-        vkUpdateDescriptorSets(device_.handle(), 1, &info, 0, nullptr);
-    };
+    const std::array frameBindings{
+        VkDescriptorSetLayoutBinding{0, uniform, 1, VK_SHADER_STAGE_VERTEX_BIT | fragment, nullptr},
+        VkDescriptorSetLayoutBinding{1, storage, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{2, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{3, texture, 1, fragment, nullptr}};
+    frameLayout_ = descriptors_->layout(frameBindings);
+    std::array<VkDescriptorSetLayoutBinding, kTextures> textureBindings{};
+    for (std::uint32_t i = 0; i < kTextures; i++)
+        textureBindings[i] = {i, texture, 1, fragment, nullptr};
+    textureLayout_ = descriptors_->layout(textureBindings);
 
-    const VkDescriptorBufferInfo materials{materials_->handle(), 0, VK_WHOLE_SIZE};
     for (std::size_t i = 0; i < framesInFlight; i++) {
         frameConstants_.push_back(std::make_unique<Buffer>(
             device_, sizeof(FrameConstants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Buffer::Memory::Shared));
-        const VkDescriptorBufferInfo constants{frameConstants_.back()->handle(), 0, VK_WHOLE_SIZE};
-        frameSets_.push_back(allocate(frameLayout_));
-        write(frameSets_.back(), 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &constants, nullptr);
-        write(frameSets_.back(), 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &materials, nullptr);
+        const VkDescriptorSet set = frameSets_.emplace_back(descriptors_->allocate(frameLayout_));
+        descriptors_->write(set, 0, uniform,
+                            VkDescriptorBufferInfo{frameConstants_.back()->handle(), 0, VK_WHOLE_SIZE});
+        descriptors_->write(set, 1, storage, VkDescriptorBufferInfo{materials_->handle(), 0, VK_WHOLE_SIZE});
+        descriptors_->write(set, 2, texture, environment.surroundings());
+        descriptors_->write(set, 3, texture, environment.reflectionTable());
     }
     for (std::size_t i = 0; i <= model.materials.size(); i++) {
         const Material m = i < model.materials.size() ? model.materials[i] : Material{};
-        const VkDescriptorImageInfo base =
-            (m.baseColorTexture ? *textures_[*m.baseColorTexture] : *white_).descriptor();
-        looks_.push_back({allocate(textureLayout_), m.doubleSided});
-        write(looks_.back().textures, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, nullptr, &base);
+        const VkDescriptorSet set = descriptors_->allocate(textureLayout_);
+        const auto used = texturesOf(m);
+        for (std::uint32_t t = 0; t < kTextures; t++) {
+            const auto& from = kHolds[t] == TextureImage::Holds::Colour ? textures_ : dataTextures_;
+            descriptors_->write(set, t, texture, (used[t] ? *from[*used[t]] : *white_).descriptor());
+        }
+        looks_.push_back({set, m.doubleSided});
     }
 }
 
-void ModelView::createPipelines(VkFormat colourFormat) {
+void ModelView::createPipelines() {
     const std::array layouts{frameLayout_, textureLayout_};
     PipelineOptions options;
     options.vertex = model_vert;
     options.fragment = model_frag;
-    options.colourFormat = colourFormat;
+    options.colourFormat = kSceneFormat;
+    options.samples = kSceneSamples;
     options.vertexBytes = sizeof(Vertex);
     options.vertexAttributes = kVertexAttributes;
     options.depthTest = true;
@@ -255,25 +272,15 @@ void ModelView::createPipelines(VkFormat colourFormat) {
     seeThrough_.emplace(device_, options);
 }
 
-void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const OrbitCamera& camera,
-                     VkExtent2D size) {
+void ModelView::prepare(std::size_t frame, const OrbitCamera& camera, const Daylight& daylight,
+                        float aspect) {
+    const OrbitCamera::Axes axes = camera.axes();
+    const Vec3 eye = camera.position();
     const FrameConstants constants{
-        camera.viewProjection(static_cast<float>(size.width) / static_cast<float>(size.height))};
+        camera.viewProjection(aspect), four(axes.right), four(axes.up), four(axes.back), four(eye), daylight};
     frameConstants_[frame]->write(std::as_bytes(std::span(&constants, 1)));
 
-    const VkBuffer vertices = vertices_->handle();
-    constexpr VkDeviceSize start = 0;
-    vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &start);
-    vkCmdBindIndexBuffer(commands, indices_->handle(), 0, VK_INDEX_TYPE_UINT32);
-    // Both pipelines have the same layout, so this holds for both
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, solid_->layout(), 0, 1,
-                            &frameSets_[frame], 0, nullptr);
-
-    solid_->bind(commands);
-    for (const Part& part : solidParts_)
-        drawPart(commands, *solid_, part);
     // The farthest first, as each is laid over what is there
-    const Vec3 eye = camera.position();
     const auto distance = [&](const Part& part) {
         float sum = 0.0F;
         for (std::size_t i = 0; i < 3; i++)
@@ -281,21 +288,38 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const OrbitCam
         return sum;
     };
     std::ranges::stable_sort(seeThroughParts_, std::ranges::greater{}, distance);
-    seeThrough_->bind(commands);
-    for (const Part& part : seeThroughParts_)
-        drawPart(commands, *seeThrough_, part);
 }
 
-void ModelView::drawPart(VkCommandBuffer commands, const Pipeline& pipeline, const Part& part) const {
-    const Look& look = looks_[part.material];
-    vkCmdSetCullMode(commands, look.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
-    vkCmdSetFrontFace(commands, part.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
-                            &look.textures, 0, nullptr);
-    const PartConstants constants{part.world, part.material};
-    vkCmdPushConstants(commands, pipeline.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof constants, &constants);
-    vkCmdDrawIndexed(commands, part.indexCount, 1, part.firstIndex, part.firstVertex, 0);
+void ModelView::drawSolid(VkCommandBuffer commands, std::size_t frame) const {
+    draw(commands, frame, *solid_, solidParts_);
+}
+
+void ModelView::drawSeeThrough(VkCommandBuffer commands, std::size_t frame) const {
+    draw(commands, frame, *seeThrough_, seeThroughParts_);
+}
+
+void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline,
+                     const std::vector<Part>& parts) const {
+    const VkBuffer vertices = vertices_->handle();
+    constexpr VkDeviceSize start = 0;
+    pipeline.bind(commands);
+    vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &start);
+    vkCmdBindIndexBuffer(commands, indices_->handle(), 0, VK_INDEX_TYPE_UINT32);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1,
+                            &frameSets_[frame], 0, nullptr);
+    for (const Part& part : parts) {
+        const Look& look = looks_[part.material];
+        vkCmdSetCullMode(commands, look.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
+        vkCmdSetFrontFace(commands,
+                          part.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
+                                &look.textures, 0, nullptr);
+        const PartConstants constants{part.world, part.material};
+        vkCmdPushConstants(commands, pipeline.layout(),
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
+                           &constants);
+        vkCmdDrawIndexed(commands, part.indexCount, 1, part.firstIndex, part.firstVertex, 0);
+    }
 }
 
 } // namespace lcd

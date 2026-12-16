@@ -15,6 +15,7 @@ Item {
     required property QtObject force
 
     Rectangle {
+        visible: !root.scene.forPictures
         x: 24
         y: 24
         width: column.width + 32

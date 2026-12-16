@@ -22,17 +22,18 @@ bool hasExtension(VkPhysicalDevice card, std::string_view name) {
     return std::ranges::any_of(extensions, [&](const auto& e) { return name == e.extensionName; });
 }
 
-/// A queue family that can both draw and present to the surface
+/// A queue family that can draw, compute and present to the surface
 std::optional<std::uint32_t> queueFamilyFor(VkPhysicalDevice card, VkSurfaceKHR surface) {
     const auto families =
         listOf<VkQueueFamilyProperties>([&](std::uint32_t* count, VkQueueFamilyProperties* out) {
             vkGetPhysicalDeviceQueueFamilyProperties(card, count, out);
         });
+    constexpr VkQueueFlags wanted = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
     for (std::uint32_t i = 0; i < families.size(); i++) {
         VkBool32 presents = VK_FALSE;
         check(vkGetPhysicalDeviceSurfaceSupportKHR(card, i, surface, &presents),
               "vkGetPhysicalDeviceSurfaceSupportKHR");
-        if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0 && presents == VK_TRUE)
+        if ((families[i].queueFlags & wanted) == wanted && presents == VK_TRUE)
             return i;
     }
     return std::nullopt;

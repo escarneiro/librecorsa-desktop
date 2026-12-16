@@ -6,7 +6,7 @@
 
 namespace lcd {
 
-/// The graphics card in use: the logical device and the one queue that draws and presents
+/// The graphics card in use: the logical device and the one queue that draws, computes and presents
 class Device {
 public:
     /// Takes the best card that can draw to `surface`.

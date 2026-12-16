@@ -2,6 +2,7 @@
 
 #include "render/device.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -12,6 +13,9 @@ struct PipelineOptions {
     std::span<const std::uint32_t> vertex;
     std::span<const std::uint32_t> fragment;
     VkFormat colourFormat = VK_FORMAT_UNDEFINED;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+    /// Whether there is a depth image (depth.hpp) beside the colours, used or not
+    bool hasDepth = true;
     /// Size of a vertex in the vertex buffer, and what is in it. 0 for shaders that make their own.
     std::uint32_t vertexBytes = 0;
     std::span<const VkVertexInputAttributeDescription> vertexAttributes;
@@ -40,6 +44,27 @@ public:
     void bind(VkCommandBuffer commands) const {
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
     }
+
+private:
+    const Device& device_;
+    VkPipelineLayout layout_ = VK_NULL_HANDLE;
+    VkPipeline pipeline_ = VK_NULL_HANDLE;
+};
+
+/// A compute shader with one set of descriptors
+class ComputePipeline {
+public:
+    /// @param shader SPIR-V, from lcd_add_shaders
+    ComputePipeline(const Device& device, std::span<const std::uint32_t> shader,
+                    VkDescriptorSetLayout descriptors, std::uint32_t pushConstantBytes);
+    ~ComputePipeline();
+    ComputePipeline(const ComputePipeline&) = delete;
+    ComputePipeline& operator=(const ComputePipeline&) = delete;
+
+    /// @param constants as many bytes as it was made for
+    /// @param groups how many groups of pixels to make, across and down
+    void run(VkCommandBuffer commands, VkDescriptorSet descriptors, std::span<const std::byte> constants,
+             std::uint32_t groups) const;
 
 private:
     const Device& device_;

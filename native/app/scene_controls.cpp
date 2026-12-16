@@ -44,6 +44,15 @@ void SceneControls::setStatus(const QString& status) {
     emit statusChanged();
 }
 
+void SceneControls::takePictureFrom(double yaw, double pitch, double distance) {
+    yaw_ = yaw;
+    pitch_ = std::clamp(pitch, kLowest, kHighest);
+    distance_ = std::clamp(distance, kNearest, kFarthest);
+    setSpinning(false);
+    forPictures_ = true;
+    emit forPicturesChanged();
+}
+
 SceneState SceneControls::state() {
     const auto now = Clock::now();
     if (spinning_)

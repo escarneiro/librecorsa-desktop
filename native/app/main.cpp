@@ -9,11 +9,13 @@
 #include <QVulkanInstance>
 
 #include <clocale>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -48,13 +50,28 @@ int main(int argc, char** argv) {
                                      "Print the frame rate and the graphics card's time every second.");
     const QCommandLineOption tone("tone", "Play a quiet test tone from the start.");
     const QCommandLineOption carFile("car", "The model to show: a GLB file.", "file", LCD_DEFAULT_CAR);
-    options.addOptions({validate, selfTest, timings, tone, carFile});
+    const QCommandLineOption view(
+        "view",
+        "For pictures: look at the car from here and hide the panel. Two angles in radians "
+        "and metres away, such as 0.65,0.2,8.",
+        "yaw,pitch,distance");
+    options.addOptions({validate, selfTest, timings, tone, carFile, view});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
 
     if (const char* problem = lcd::strictFpProblem())
         return fail(QString("This build's arithmetic is wrong for the physics: ") + problem);
+
+    std::vector<double> from;
+    for (const QString& number : options.value(view).split(',', Qt::SkipEmptyParts)) {
+        bool good = false;
+        from.push_back(number.toDouble(&good));
+        if (!good || !std::isfinite(from.back()))
+            from.assign(4, 0.0); // Not three
+    }
+    if (options.isSet(view) && from.size() != 3)
+        return fail("--view takes three numbers, such as 0.65,0.2,8");
 
     lcd::Model car;
     try {
@@ -117,6 +134,8 @@ int main(int argc, char** argv) {
         std::optional<lcd::SelfTest> test;
         if (options.isSet(selfTest))
             test.emplace(window, validationMessages);
+        if (options.isSet(view))
+            window.scene().takePictureFrom(from[0], from[1], from[2]);
         if (options.isSet(tone)) {
             window.sound().setPlaying(true);
             if (!window.sound().playing())

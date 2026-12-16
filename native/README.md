@@ -47,7 +47,8 @@ build/default/app/librecorsa-desktop
 ```
 
 It needs a graphics card with Vulkan 1.3, and shows a car under a small panel for now: drag to look around it, and zoom
-with the mouse wheel. `--car FILE` shows another GLB model. The panel has live bars for each controller plugged in:
+with the mouse wheel. `--car FILE` shows another GLB model, and `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
+panel, for pictures to compare. The panel has live bars for each controller plugged in:
 wheels (so far the Logitech G29), gamepads, where the left stick steers and the right one is the throttle (up) and the
 brake (down), and the plain axes of anything else. "Play tone" plays a quiet test tone and counts gaps in the sound;
 `--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then left, after three seconds; any

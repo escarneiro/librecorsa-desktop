@@ -11,9 +11,17 @@ add_library(lcd_render STATIC
     buffer.hpp
     camera.cpp
     camera.hpp
+    computed_image.cpp
+    computed_image.hpp
+    daylight.cpp
+    daylight.hpp
     depth.hpp
+    descriptors.cpp
+    descriptors.hpp
     device.cpp
     device.hpp
+    environment.cpp
+    environment.hpp
     gpu_timer.cpp
     gpu_timer.hpp
     model_view.cpp
@@ -24,10 +32,15 @@ add_library(lcd_render STATIC
     pipeline.hpp
     renderer.cpp
     renderer.hpp
+    scene_format.hpp
+    sky.cpp
+    sky.hpp
     swapchain.cpp
     swapchain.hpp
     texture_image.cpp
     texture_image.hpp
+    tone_map.cpp
+    tone_map.hpp
     upload.cpp
     upload.hpp
     vulkan.cpp
@@ -35,7 +48,12 @@ add_library(lcd_render STATIC
 target_include_directories(lcd_render PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_render PUBLIC lcd_content lcd_options Vulkan::Vulkan)
 lcd_add_shaders(lcd_render
+    shaders/filter_cube.comp
     shaders/model.frag
     shaders/model.vert
     shaders/overlay.frag
-    shaders/overlay.vert)
+    shaders/picture.vert
+    shaders/reflection_table.comp
+    shaders/sky.frag
+    shaders/sky_cube.comp
+    shaders/tone_map.frag)

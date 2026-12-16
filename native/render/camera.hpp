@@ -19,6 +19,13 @@ struct OrbitCamera {
     /// From the picture's bottom to its top
     float fieldOfView = 0.6F;
 
+    /// Its own directions in the world, each one metre long. It looks along -back.
+    struct Axes {
+        Vec3 right;
+        Vec3 up;
+        Vec3 back;
+    };
+    Axes axes() const;
     Vec3 position() const;
     /// From the world to Vulkan's clip space, with depth as in depth.hpp and nothing too far to be seen
     /// @param aspect the picture's width over its height

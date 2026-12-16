@@ -28,7 +28,7 @@ bool Attachment::resize(VkExtent2D extent) {
     image.extent = {extent.width, extent.height, 1};
     image.mipLevels = 1;
     image.arrayLayers = 1;
-    image.samples = VK_SAMPLE_COUNT_1_BIT;
+    image.samples = samples_;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
     image.usage = usage_;
     image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;

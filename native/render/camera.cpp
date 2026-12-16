@@ -16,6 +16,14 @@ float dot(const Vec3& a, const Vec3& b) {
 
 } // namespace
 
+OrbitCamera::Axes OrbitCamera::axes() const {
+    const Vec3 back{std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
+    const Vec3 right{std::cos(yaw), 0.0F, -std::sin(yaw)};
+    const Vec3 up{back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2],
+                  back[0] * right[1] - back[1] * right[0]};
+    return {right, up, back};
+}
+
 Vec3 OrbitCamera::position() const {
     const float level = distance * std::cos(pitch);
     return {target[0] + level * std::sin(yaw), target[1] + distance * std::sin(pitch),
@@ -23,11 +31,7 @@ Vec3 OrbitCamera::position() const {
 }
 
 Mat4 OrbitCamera::viewProjection(float aspect) const {
-    // The camera's own axes: it looks along -back
-    const Vec3 back{std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
-    const Vec3 right{std::cos(yaw), 0.0F, -std::sin(yaw)};
-    const Vec3 up{back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2],
-                  back[0] * right[1] - back[1] * right[0]};
+    const auto [right, up, back] = axes();
     const Vec3 eye = position();
     const Mat4 view{right[0],         up[0],         back[0],         0.0F, //
                     right[1],         up[1],         back[1],         0.0F, //

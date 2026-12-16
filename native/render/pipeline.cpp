@@ -36,6 +36,19 @@ private:
     VkShaderModule module_ = VK_NULL_HANDLE;
 };
 
+VkPipelineLayout createLayout(const Device& device, std::span<const VkDescriptorSetLayout> descriptors,
+                              const VkPushConstantRange& constants) {
+    VkPipelineLayoutCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    info.pushConstantRangeCount = constants.size > 0 ? 1 : 0;
+    info.pPushConstantRanges = &constants;
+    info.setLayoutCount = static_cast<std::uint32_t>(descriptors.size());
+    info.pSetLayouts = descriptors.data();
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    check(vkCreatePipelineLayout(device.handle(), &info, nullptr, &layout), "vkCreatePipelineLayout");
+    return layout;
+}
+
 } // namespace
 
 Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : device_(device) {
@@ -74,7 +87,7 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     raster.lineWidth = 1.0F;
     VkPipelineMultisampleStateCreateInfo samples{};
     samples.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    samples.rasterizationSamples = options.samples;
     VkPipelineDepthStencilStateCreateInfo depthTest{};
     depthTest.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depthTest.depthTestEnable = options.depthTest ? VK_TRUE : VK_FALSE;
@@ -96,16 +109,10 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     targets.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     targets.colorAttachmentCount = 1;
     targets.pColorAttachmentFormats = &options.colourFormat;
-    targets.depthAttachmentFormat = depth::kFormat;
+    targets.depthAttachmentFormat = options.hasDepth ? depth::kFormat : VK_FORMAT_UNDEFINED;
 
-    VkPipelineLayoutCreateInfo layout{};
-    layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    const VkPushConstantRange constants{options.pushConstantStages, 0, options.pushConstantBytes};
-    layout.pushConstantRangeCount = options.pushConstantBytes > 0 ? 1 : 0;
-    layout.pPushConstantRanges = &constants;
-    layout.setLayoutCount = static_cast<std::uint32_t>(options.descriptors.size());
-    layout.pSetLayouts = options.descriptors.data();
-    check(vkCreatePipelineLayout(device_.handle(), &layout, nullptr, &layout_), "vkCreatePipelineLayout");
+    layout_ = createLayout(device_, options.descriptors,
+                           {options.pushConstantStages, 0, options.pushConstantBytes});
 
     VkGraphicsPipelineCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
@@ -131,6 +138,39 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
 Pipeline::~Pipeline() {
     vkDestroyPipeline(device_.handle(), pipeline_, nullptr);
     vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
+}
+
+ComputePipeline::ComputePipeline(const Device& device, std::span<const std::uint32_t> shader,
+                                 VkDescriptorSetLayout descriptors, std::uint32_t pushConstantBytes)
+    : device_(device) {
+    const ShaderModule module(device, shader);
+    layout_ = createLayout(device_, std::span(&descriptors, 1),
+                           {VK_SHADER_STAGE_COMPUTE_BIT, 0, pushConstantBytes});
+    VkComputePipelineCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    info.stage = module.stage(VK_SHADER_STAGE_COMPUTE_BIT);
+    info.layout = layout_;
+    const VkResult made =
+        vkCreateComputePipelines(device_.handle(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline_);
+    if (made < 0)
+        vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
+    check(made, "vkCreateComputePipelines");
+}
+
+ComputePipeline::~ComputePipeline() {
+    vkDestroyPipeline(device_.handle(), pipeline_, nullptr);
+    vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
+}
+
+void ComputePipeline::run(VkCommandBuffer commands, VkDescriptorSet descriptors,
+                          std::span<const std::byte> constants, std::uint32_t groups) const {
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &descriptors, 0,
+                            nullptr);
+    if (!constants.empty())
+        vkCmdPushConstants(commands, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                           static_cast<std::uint32_t>(constants.size()), constants.data());
+    vkCmdDispatch(commands, groups, groups, 1);
 }
 
 } // namespace lcd

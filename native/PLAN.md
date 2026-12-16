@@ -155,7 +155,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **2.1** GLB loader: meshopt, quantization, JPEG and PNG. WebP comes with the first content that uses it: the Bonneville doesn't | M | The Bonneville's 50 meshes and 37 materials load. They do, in 60 ms, and match what Three.js makes of the file; normals to within a rounding step |
-| [ ] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot. First part done: shape, textures, glass and camera, in 0.4 ms of the graphics card. To come: materials, sun and sky, edge smoothing, the comparison |
+| [x] | **2.2** Scene drawing: PBR materials, sun, sky colour, orbit camera | L | The car is recognisable beside a web screenshot. It is: with the web's live reflections, shadows and after-effects off, its average colour is within 2 of 255 from four sides, in about 1.2 ms of the graphics card. HDR, GT7 tone mapping, 4x edge smoothing and sky reflections came along from milestone 7 |
 | [ ] | **2.3** `track_data.json` and track geometry (`track-data.ts`) | M | Samples and projections match the web version |
 | [ ] | **2.4** Test Pad road mesh, kerbs and grass from track data | M | The whole lap can be flown over |
 | [ ] | **2.5** Play a recorded trace: car, wheels, chase and cockpit cameras | M | The car drives a lap nobody has ported physics for yet |
@@ -198,7 +198,7 @@ Split into steps of the same size when we reach them.
 | :-- | :-- | :-- |
 | **5. Game shell** | Design tokens and QML parts from `docs/DESIGN.md`, title menu, settings, car and circuit browsers, garage, translations, controller navigation | 4 |
 | **6. Real content** | Mod packages, GLB circuits with colliders, KTX2, other cars one config at a time, liveries | 4 |
-| **7. Graphics** | Shadows, HDR and tone mapping, anti-aliasing, reflections, physical sky, rain, night, particles, mirrors, clouds last | 2, 6 |
+| **7. Graphics** | Shadows, live reflections of the surroundings, glare, paint flake and glass at grazing angles, time of day, physical sky, rain, night, particles, mirrors, clouds last | 2, 6 |
 | **8. Racing** | AI drivers, start, flags, penalties, pit stops, weather, qualifying, results | 4, 6 |
 | **9. Laps and replay** | Ghosts, telemetry analysis, replay, TV cameras, career, UDP telemetry | 8 |
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |

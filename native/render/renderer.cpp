@@ -2,6 +2,7 @@
 
 #include "render/barrier.hpp"
 #include "render/depth.hpp"
+#include "render/scene_format.hpp"
 
 #include <limits>
 #include <stdexcept>
@@ -11,8 +12,20 @@ namespace lcd {
 namespace {
 
 constexpr std::uint64_t kForever = std::numeric_limits<std::uint64_t>::max();
-/// Linear, not sRGB
-constexpr VkClearColorValue kBackground{{0.25F, 0.42F, 0.66F, 1.0F}};
+
+// Both frames in flight share the images of the scene, whose old contents don't matter: each waits only until
+// the other has finished with them
+constexpr ImageUse kSamplesBefore{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+constexpr ImageUse kSceneBefore{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                VK_ACCESS_2_NONE};
+constexpr VkPipelineStageFlags2 kDepthStages =
+    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+constexpr ImageUse kDepthBefore{VK_IMAGE_LAYOUT_UNDEFINED, kDepthStages,
+                                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+constexpr ImageUse kDepthDrawing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, kDepthStages,
+                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
 
 VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
     VkSemaphoreSubmitInfo info{};
@@ -22,14 +35,39 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
     return info;
 }
 
+/// Starts drawing to all of these images, which have this size
+/// @param depth may be null
+void beginRendering(VkCommandBuffer commands, VkExtent2D size, const VkRenderingAttachmentInfo& colour,
+                    const VkRenderingAttachmentInfo* depth) {
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea.extent = size;
+    rendering.layerCount = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments = &colour;
+    rendering.pDepthAttachment = depth;
+    vkCmdBeginRendering(commands, &rendering);
+    const VkViewport viewport{0.0F, 0.0F, static_cast<float>(size.width), static_cast<float>(size.height),
+                              0.0F, 1.0F};
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, size};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+}
+
 } // namespace
 
 Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
-      depth_(device_, depth::kFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT),
-      car_(device_, colourFormat_, car, kFramesInFlight), overlay_(device_, colourFormat_),
-      timers_{GpuTimer(device_), GpuTimer(device_)} {
+      samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+               kSceneSamples),
+      depth_(device_, depth::kFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
+             kSceneSamples),
+      scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+             VK_IMAGE_ASPECT_COLOR_BIT),
+      daylight_(goldenHour()), environment_(device_, daylight_), sky_(device_),
+      car_(device_, environment_, car, kFramesInFlight), toneMap_(device_, colourFormat_),
+      overlay_(device_, colourFormat_), timers_{GpuTimer(device_), GpuTimer(device_)} {
     try {
         for (Frame& f : frames_)
             createFrame(f);
@@ -94,7 +132,10 @@ bool Renderer::resize(VkExtent2D windowSize) {
     if (stale_)
         return false;
     // Making the swapchain waited for the card, so the old images are free
+    samples_.resize(swapchain_->extent());
     depth_.resize(swapchain_->extent());
+    if (scene_.resize(swapchain_->extent()))
+        toneMap_.read(scene_);
     overlay_.resize(swapchain_->extent());
     madeFor_ = windowSize;
     return true;
@@ -171,26 +212,36 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     constexpr ImageUse presenting{VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
 
-    // Both frames in flight share the one depth buffer: this waits until the other has finished with it
-    constexpr VkPipelineStageFlags2 depthStages =
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    constexpr ImageUse depthBefore{VK_IMAGE_LAYOUT_UNDEFINED, depthStages,
-                                   VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
-    constexpr ImageUse depthDrawing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depthStages,
-                                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
-
+    drawScene(commands, scene);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, kColourTarget);
-    transition(commands, depth_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, depthBefore, depthDrawing);
     if (withOverlay)
         overlay_.beginReading(commands);
+    drawPicture(commands, target, withOverlay);
+    if (withOverlay)
+        overlay_.endReading(commands);
+    transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, presenting);
+    timer.end(commands);
+    check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
+}
+
+void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
+    const VkExtent2D size = extent();
+    const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
+    car_.prepare(frame_, scene.camera, daylight_, aspect);
+
+    transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
+    transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
+    transition(commands, depth_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, kDepthBefore, kDepthDrawing);
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    colour.imageView = target.view;
+    colour.imageView = samples_.view();
     colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    colour.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    colour.clearValue.color = kBackground;
+    colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+    colour.resolveImageView = scene_.view();
+    colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    // The sky covers whatever the car doesn't
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingAttachmentInfo depthTarget{};
     depthTarget.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     depthTarget.imageView = depth_.view();
@@ -198,29 +249,26 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     depthTarget.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depthTarget.clearValue.depthStencil.depth = depth::kFarthest;
-    VkRenderingInfo rendering{};
-    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea.extent = swapchain_->extent();
-    rendering.layerCount = 1;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachments = &colour;
-    rendering.pDepthAttachment = &depthTarget;
-    vkCmdBeginRendering(commands, &rendering);
-    const VkExtent2D size = swapchain_->extent();
-    const VkViewport viewport{0.0F, 0.0F, static_cast<float>(size.width), static_cast<float>(size.height),
-                              0.0F, 1.0F};
-    vkCmdSetViewport(commands, 0, 1, &viewport);
-    const VkRect2D scissor{{0, 0}, size};
-    vkCmdSetScissor(commands, 0, 1, &scissor);
-    car_.draw(commands, frame_, scene.camera, size);
+    beginRendering(commands, size, colour, &depthTarget);
+    car_.drawSolid(commands, frame_);
+    sky_.draw(commands, scene.camera, daylight_, aspect);
+    car_.drawSeeThrough(commands, frame_);
+    vkCmdEndRendering(commands);
+    transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
+}
+
+void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& target, bool withOverlay) const {
+    VkRenderingAttachmentInfo colour{};
+    colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colour.imageView = target.view;
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    beginRendering(commands, extent(), colour, nullptr);
+    toneMap_.draw(commands, daylight_.exposure);
     if (withOverlay)
         overlay_.draw(commands);
     vkCmdEndRendering(commands);
-    if (withOverlay)
-        overlay_.endReading(commands);
-    transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, presenting);
-    timer.end(commands);
-    check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 }
 
 } // namespace lcd

@@ -1,11 +1,26 @@
 // What model.vert and model.frag share with model_view.cpp
+#include "daylight.glsl"
 
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProjection;
+    // The camera's axes and place
+    vec4 right;
+    vec4 up;
+    vec4 back;
+    vec4 eye;
+    Daylight daylight;
 };
 
 struct Material {
     vec4 baseColour;
+    vec4 emissive;
+    vec4 specular; // A non-metal's reflection: its colour, and how much of it
+    float metallic;
+    float roughness;
+    float clearcoat;
+    float clearcoatRoughness;
+    float normalScale; // 0 for materials without a normal map
+    float occlusionStrength;
     float alphaCutoff; // Less alpha than this is a hole; negative for materials without any
     float blend;       // 1 if alpha shows what is behind, 0 if it means nothing
 };

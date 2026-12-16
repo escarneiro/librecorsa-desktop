@@ -7,7 +7,7 @@ namespace lcd {
 namespace {
 
 #include "shaders/overlay.frag.h"
-#include "shaders/overlay.vert.h"
+#include "shaders/picture.vert.h"
 
 } // namespace
 
@@ -41,9 +41,10 @@ Overlay::Overlay(const Device& device, VkFormat colourFormat)
     check(vkAllocateDescriptorSets(device_.handle(), &set, &descriptors_), "vkAllocateDescriptorSets");
 
     PipelineOptions options;
-    options.vertex = overlay_vert;
+    options.vertex = picture_vert;
     options.fragment = overlay_frag;
     options.colourFormat = colourFormat;
+    options.hasDepth = false;
     options.blend = true;
     options.descriptors = std::span(&layout_, 1);
     pipeline_.emplace(device_, options);

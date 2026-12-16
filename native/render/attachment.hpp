@@ -7,8 +7,9 @@ namespace lcd {
 /// An image on the card that is drawn to, of the window's size
 class Attachment {
 public:
-    Attachment(const Device& device, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect)
-        : device_(device), format_(format), usage_(usage), aspect_(aspect) {}
+    Attachment(const Device& device, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect,
+               VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT)
+        : device_(device), format_(format), usage_(usage), aspect_(aspect), samples_(samples) {}
     ~Attachment();
     Attachment(const Attachment&) = delete;
     Attachment& operator=(const Attachment&) = delete;
@@ -28,6 +29,7 @@ private:
     VkFormat format_;
     VkImageUsageFlags usage_;
     VkImageAspectFlags aspect_;
+    VkSampleCountFlagBits samples_;
     VkImage image_ = VK_NULL_HANDLE;
     VkDeviceMemory memory_ = VK_NULL_HANDLE;
     VkImageView view_ = VK_NULL_HANDLE;

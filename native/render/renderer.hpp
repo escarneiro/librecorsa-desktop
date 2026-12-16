@@ -1,10 +1,13 @@
 #pragma once
 
 #include "render/attachment.hpp"
+#include "render/environment.hpp"
 #include "render/gpu_timer.hpp"
 #include "render/model_view.hpp"
 #include "render/overlay.hpp"
+#include "render/sky.hpp"
 #include "render/swapchain.hpp"
+#include "render/tone_map.hpp"
 
 #include <array>
 #include <optional>
@@ -65,12 +68,21 @@ private:
     void destroyFrames();
     void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
                 const SceneState& scene, bool withOverlay);
+    void drawScene(VkCommandBuffer commands, const SceneState& scene);
+    void drawPicture(VkCommandBuffer commands, const Swapchain::Image& target, bool withOverlay) const;
 
     Device device_;
     std::optional<Swapchain> swapchain_;
     VkFormat colourFormat_;
+    /// The scene with several samples for each pixel, and then with one
+    Attachment samples_;
     Attachment depth_;
+    Attachment scene_;
+    Daylight daylight_;
+    Environment environment_;
+    Sky sky_;
     ModelView car_;
+    ToneMap toneMap_;
     Overlay overlay_;
     std::array<GpuTimer, kFramesInFlight> timers_;
     std::optional<double> gpuMs_;

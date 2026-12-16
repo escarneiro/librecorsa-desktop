@@ -1,4 +1,5 @@
 #include "render/camera.hpp"
+#include "render/daylight.hpp"
 
 #include <doctest/doctest.h>
 
@@ -66,4 +67,37 @@ TEST_CASE("the picture's edge is at the field of view, and near is deeper than f
     CHECK(near > middle);
     CHECK(middle > far);
     CHECK(far > 0.0F);
+}
+
+TEST_CASE("the camera's axes are the picture's") {
+    lcd::OrbitCamera camera;
+    camera.target = {1.0F, 2.0F, 3.0F};
+    camera.distance = 5.0F;
+    camera.yaw = 2.2F;
+    camera.pitch = 0.4F;
+    const auto [right, up, back] = camera.axes();
+    const auto along = [&](const lcd::Vec3& axis, float metres) {
+        return lcd::Vec3{camera.target[0] + axis[0] * metres, camera.target[1] + axis[1] * metres,
+                         camera.target[2] + axis[2] * metres};
+    };
+    const float edge = 5.0F * std::tan(camera.fieldOfView / 2.0F);
+    const lcd::Vec3 atRight = seen(camera, along(right, 2.0F * edge));
+    CHECK(atRight[0] == about(1.0));
+    CHECK(atRight[1] == about(0.0));
+    const lcd::Vec3 atTop = seen(camera, along(up, edge));
+    CHECK(atTop[0] == about(0.0));
+    CHECK(atTop[1] == about(-1.0));
+    const lcd::Vec3 eye = along(back, 5.0F);
+    for (std::size_t i = 0; i < 3; i++)
+        CHECK(eye[i] == about(camera.position()[i]));
+}
+
+TEST_CASE("the evening sun is 14 degrees up") {
+    const lcd::Daylight light = lcd::goldenHour();
+    const auto& s = light.toSun;
+    CHECK(s[0] * s[0] + s[1] * s[1] + s[2] * s[2] == about(1.0));
+    CHECK(s[1] == about(std::sin(14.0 * std::numbers::pi / 180.0)));
+    // The web version's, which it turns by 90 degrees for a car that points to +x
+    CHECK(s[0] == about(0.774913));
+    CHECK(s[2] == about(-0.583939));
 }
