@@ -7,3 +7,12 @@ target_include_directories(lcd_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_
 target_link_libraries(lcd_tests PRIVATE lcd_core)
 
 add_test(NAME unit COMMAND lcd_tests)
+
+if(LCD_BUILD_APP)
+    add_executable(lcd_input_tests
+        input_test.cpp
+        main.cpp)
+    target_include_directories(lcd_input_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+    target_link_libraries(lcd_input_tests PRIVATE lcd_input SDL3::SDL3)
+    add_test(NAME input COMMAND lcd_input_tests)
+endif()

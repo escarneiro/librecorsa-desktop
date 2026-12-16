@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/frame_limiter.hpp"
+#include "app/input_status.hpp"
 #include "app/qml_overlay.hpp"
 #include "app/scene_controls.hpp"
 #include "render/renderer.hpp"
@@ -44,6 +45,7 @@ private:
     void scheduleFrame();
 
     SceneControls scene_;
+    InputStatus input_;
     std::unique_ptr<Renderer> renderer_;
     std::unique_ptr<QmlOverlay> overlay_;
     FrameLimiter limiter_;

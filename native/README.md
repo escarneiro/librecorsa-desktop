@@ -4,8 +4,8 @@ The native port, in development. [PLAN.md](PLAN.md) has the design, the steps an
 
 ## Building
 
-Needs CMake 3.25 or newer, Ninja, a C++20 compiler, Qt 6.5 or newer (with Qt Quick and its Controls), the Vulkan
-headers and loader, and `glslangValidator`. Without Qt and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the
+Needs CMake 3.25 or newer, Ninja, a C++20 compiler, Qt 6.5 or newer (with Qt Quick and its Controls), SDL 3,
+the Vulkan headers and loader, and `glslangValidator`. Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the
 parts that need neither, and their tests. From this folder:
 
 ```sh
@@ -27,7 +27,8 @@ Each builds in `build/<preset>/`. Run `gcc`, `clang` and `asan` before committin
 build/default/app/librecorsa-desktop
 ```
 
-It needs a graphics card with Vulkan 1.3, and shows two triangles under a small panel for now. `--timings` prints the frame rate and how long
+It needs a graphics card with Vulkan 1.3, and shows two triangles under a small panel for now. The
+panel has live bars for a wheel and its pedals (so far the Logitech G29), or for the axes of another controller. `--timings` prints the frame rate and how long
 the graphics card takes for a frame, every second.
 
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes

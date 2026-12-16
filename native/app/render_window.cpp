@@ -88,7 +88,7 @@ bool RenderWindow::tryDrawFrame() {
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface);
     }
     if (!overlay_) {
-        overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, scene_);
+        overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, scene_, input_);
         // The window may have got the keyboard before there was anything to give it to
         if (isActive()) {
             QFocusEvent focus(QEvent::FocusIn);
@@ -100,6 +100,7 @@ bool RenderWindow::tryDrawFrame() {
     if (!renderer_->resize(
             {static_cast<std::uint32_t>(pixels.width()), static_cast<std::uint32_t>(pixels.height())}))
         return false;
+    input_.update();
     overlay_->update();
     return renderer_->drawFrame(scene_.state(), true);
 }

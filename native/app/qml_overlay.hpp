@@ -11,6 +11,7 @@
 
 namespace lcd {
 
+class InputStatus;
 class SceneControls;
 
 /// The interface, written in QML. Qt draws it into the renderer's overlay, on the renderer's own device and
@@ -19,7 +20,7 @@ class QmlOverlay {
 public:
     /// @param window that shows it and whose events it is given
     /// @throws std::runtime_error with QML's messages, when it doesn't load
-    QmlOverlay(QWindow& window, const Renderer& renderer, SceneControls& scene);
+    QmlOverlay(QWindow& window, const Renderer& renderer, SceneControls& scene, InputStatus& input);
     ~QmlOverlay();
     QmlOverlay(const QmlOverlay&) = delete;
     QmlOverlay& operator=(const QmlOverlay&) = delete;
