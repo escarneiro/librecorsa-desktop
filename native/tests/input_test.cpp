@@ -80,15 +80,20 @@ TEST_CASE("axes that were never heard are at rest") {
     CHECK(lcd::readControls(wheel)->throttle == 0.0);
 }
 
-TEST_CASE("a gamepad steers with the left stick and has its pedals on the triggers") {
+TEST_CASE("a gamepad steers with the left stick and has its pedals on the right one") {
     lcd::InputDevice pad;
     pad.gamepad = true;
-    pad.axes = {{-0.25, true}, {0.9, true}, {0.8, true}, {0.7, true}, {0.5, true}, {1.0, true}};
-    const lcd::DriverControls c = lcd::readControls(pad).value();
+    // The triggers, at the end, do nothing
+    pad.axes = {{-0.25, true}, {0.9, true}, {0.8, true}, {-0.75, true}, {0.5, true}, {1.0, true}};
+    lcd::DriverControls c = lcd::readControls(pad).value();
     CHECK(c.steer == -0.25);
-    CHECK(c.brake == 0.5);
-    CHECK(c.throttle == 1.0);
+    CHECK(c.throttle == 0.75);
+    CHECK(c.brake == 0.0);
     CHECK_FALSE(c.clutch.has_value());
+    pad.axes[static_cast<std::size_t>(lcd::GamepadAxis::RightY)].value = 1.0;
+    c = lcd::readControls(pad).value();
+    CHECK(c.throttle == 0.0);
+    CHECK(c.brake == 1.0);
 }
 
 TEST_CASE("an unknown device's axes are not guessed at") {
@@ -148,7 +153,7 @@ TEST_CASE("a gamepad is read in the same way whatever its make") {
     devices.poll();
     devices.poll();
     pad.axis(SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX);
-    pad.axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+    pad.axis(SDL_GAMEPAD_AXIS_RIGHTY, SDL_JOYSTICK_AXIS_MIN);
     pad.axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MAX);
     pad.button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
     devices.poll();
@@ -159,6 +164,8 @@ TEST_CASE("a gamepad is read in the same way whatever its make") {
     REQUIRE(found->buttons.size() == SDL_GAMEPAD_BUTTON_COUNT);
     CHECK(found->buttons[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER]);
     CHECK(found->buttonNames[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] == "leftshoulder");
+    CHECK(found->axes[SDL_GAMEPAD_AXIS_LEFT_TRIGGER].value == 0.0);
+    CHECK(found->axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER].value == 1.0);
     const lcd::DriverControls c = lcd::readControls(*found).value();
     CHECK(c.steer == 1.0);
     CHECK(c.throttle == 1.0);

@@ -181,7 +181,7 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **4.1** Keyboard and gamepad driving (DualShock 4 at hand), with the web's steering filters, stick dead zone and curve | M | The Bonneville laps the Test Pad |
+| [ ] | **4.1** Keyboard and gamepad driving (DualShock 4 at hand: left stick steers, right stick up is throttle and down is brake), with the web's steering filters, stick dead zone and curve | M | The Bonneville laps the Test Pad |
 | [ ] | **4.2** G29: axis mapping, rotation range, paddles | M | A lap on the wheel |
 | [ ] | **4.3** Force feedback: `ffb-shaper` on the simulation thread | M | Feels right to you; zero force on pause, crash and exit |
 | [ ] | **4.4** Engine loops, wind and tyre sound | M | Pitch and load follow the car |

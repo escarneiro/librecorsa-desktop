@@ -44,8 +44,9 @@ DriverControls readGamepad(const InputDevice& device) {
     const auto value = [&](GamepadAxis axis) {
         return heardValue(device, static_cast<std::size_t>(axis), 0.0);
     };
-    return {value(GamepadAxis::LeftX), std::clamp(value(GamepadAxis::RightTrigger), 0.0, 1.0),
-            std::clamp(value(GamepadAxis::LeftTrigger), 0.0, 1.0), std::nullopt};
+    // Up is negative
+    const double pedals = value(GamepadAxis::RightY);
+    return {value(GamepadAxis::LeftX), std::max(0.0, -pedals), std::max(0.0, pedals), std::nullopt};
 }
 
 } // namespace
