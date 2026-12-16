@@ -33,10 +33,6 @@ double smootherStep(double x) {
     return r * r * r * (r * (r * 6.0 - 15.0) + 10.0);
 }
 
-double lengthSquared(const Vector3& v) {
-    return v.x * v.x + v.y * v.y + v.z * v.z;
-}
-
 /// `v` without its height, 1 long; `otherwise` if nothing is left
 Vector3 levelled(const Vector3& v, const Vector3& otherwise) {
     const Vector3 flat{v.x, 0.0, v.z};
@@ -108,14 +104,14 @@ ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const 
     direction_ = levelled(lerp(direction_, wanted, blend(1.0 / 60.0, h)), levelForward);
     const double lag = js::atan2(cross(levelForward, direction_).y, dot(direction_, levelForward));
     if (std::abs(lag) > kMostLag)
-        direction_ = normalized(rotated(levelForward, kUp, js::sign(lag) * kMostLag));
+        direction_ = normalized(rotated(levelForward, aroundAxis(kUp, js::sign(lag) * kMostLag)));
 
     // Its own directions, leaning forward and back with the car but not to the sides
     Vector3 cameraUp = up + levelRight * -dot(up, levelRight);
     if (lengthSquared(cameraUp) < 1e-8)
         cameraUp = kUp;
     Vector3 cameraRight = acrossOr(direction_, cameraUp, levelRight);
-    Vector3 looking = normalized(rotated(direction_, cameraRight, pitch_));
+    Vector3 looking = normalized(rotated(direction_, aroundAxis(cameraRight, pitch_)));
     cameraRight = acrossOr(looking, cameraUp, levelRight);
 
     const double halfWheelbase = shape.wheelbase * 0.5;
@@ -135,11 +131,11 @@ ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const 
     out.position = car.position + looking * -boom + cameraUp * (height + shape.gravityHeight) +
                    up * (roll_ + heave) + right * sway;
     const double heavePitch = -js::atan(heave / js::max(0.5, boom + halfWheelbase));
-    looking = normalized(rotated(looking, cameraRight, heavePitch + kPitch));
+    looking = normalized(rotated(looking, aroundAxis(cameraRight, heavePitch + kPitch)));
     out.lookAt = out.position + looking * 15.0;
 
     // About one degree of tilt in corners, and some of the banking's
-    out.up = rotated(kUp, levelForward, -kPerDegree * js::sin(js::atan(2.0 * load_.x)));
+    out.up = rotated(kUp, aroundAxis(levelForward, -kPerDegree * js::sin(js::atan(2.0 * load_.x))));
     if (banked > 1e-4)
         out.up = lerp(out.up, up, banked * 0.35);
     out.up = normalized(out.up);

@@ -166,7 +166,7 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **3.1** Vector, quaternion and matrix types with Three.js's order of operations | S | Match on random inputs |
+| [x] | **3.1** Vector, quaternion and matrix types with Three.js's order of operations (only what the physics uses) | S | Match on random inputs: 28 operations, 100,000 inputs each, to the last bit |
 | [ ] | **3.2** Tyres: `ac-tyre`, `brush-tyre`, `tyre-slip`, `ContactPatch`, thermal | M | Curves match `docs/physics/*.csv` and web output |
 | [ ] | **3.3** Suspension, strut, brakes, hydraulics, steering torque, aero frame | M | Function tests match |
 | [ ] | **3.4** Ground and wall queries (`TrackColliderQuery`, `track-colliders`) and the surface table (`track-surfaces.ts`) | L | Same hits as the web on random rays |

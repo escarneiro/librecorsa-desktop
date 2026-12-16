@@ -38,11 +38,6 @@ std::size_t nodeOf(const lcd::Model& model, const char* name) {
                                     model.nodes.begin());
 }
 
-lcd::Vector3 transform(const lcd::Matrix& m, const lcd::Vector3& p) {
-    return {m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
-            m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]};
-}
-
 doctest::Approx about(double value) {
     return doctest::Approx(value).epsilon(1e-9).scale(1.0);
 }
@@ -202,19 +197,19 @@ TEST_CASE("a car's wheels and steering wheel move the right way") {
     CHECK(posed[wheel][14] < 49.5);
     const lcd::Vector3 centre{posed[wheel][12], posed[wheel][13], posed[wheel][14]};
     // Steered left, its front edge goes left; rolling forward, its top goes forward
-    const lcd::Vector3 front = transform(posed[wheel], {0.0, 0.0, 0.3}) - centre;
+    const lcd::Vector3 front = lcd::transformed({0.0, 0.0, 0.3}, posed[wheel]) - centre;
     CHECK(front.x > 0.25);
     CHECK(front.z < -0.05);
-    const lcd::Vector3 top = transform(posed[wheel], {0.0, 0.3, 0.0}) - centre;
+    const lcd::Vector3 top = lcd::transformed({0.0, 0.3, 0.0}, posed[wheel]) - centre;
     CHECK(top.x > 0.02);
     // The hub steers but doesn't roll: it leans with the car and no more
     const std::size_t hub = nodeOf(model, "HUB_LF");
-    const lcd::Vector3 hubTop =
-        transform(posed[hub], {0.0, 0.3, 0.0}) - lcd::Vector3{posed[hub][12], posed[hub][13], posed[hub][14]};
+    const lcd::Vector3 hubTop = lcd::transformed({0.0, 0.3, 0.0}, posed[hub]) -
+                                lcd::Vector3{posed[hub][12], posed[hub][13], posed[hub][14]};
     CHECK(hubTop.x < top.x - 0.02);
     // Steering right takes the steering wheel's top to the right, +z here
     const std::size_t steer = nodeOf(model, "STEER");
-    const lcd::Vector3 rim = transform(posed[steer], {0.0, 0.2, 0.0}) -
+    const lcd::Vector3 rim = lcd::transformed({0.0, 0.2, 0.0}, posed[steer]) -
                              lcd::Vector3{posed[steer][12], posed[steer][13], posed[steer][14]};
     CHECK(rim.z > 0.1);
 }

@@ -66,14 +66,6 @@ std::optional<CarRig::Eye> eyeIn(const std::string& extras) {
 
 } // namespace
 
-Matrix placement(const Vector3& position, const Quaternion& orientation) {
-    const Vector3 x = rotated({1.0, 0.0, 0.0}, orientation);
-    const Vector3 y = rotated({0.0, 1.0, 0.0}, orientation);
-    const Vector3 z = rotated({0.0, 0.0, 1.0}, orientation);
-    return {x.x, x.y, x.z, 0.0, y.x,        y.y,        y.z,        0.0,
-            z.x, z.y, z.z, 0.0, position.x, position.y, position.z, 1.0};
-}
-
 CarRig::CarRig(const Model& model) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, std::nullopt, {}});

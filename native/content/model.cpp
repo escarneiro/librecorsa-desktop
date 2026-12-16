@@ -84,33 +84,13 @@ std::array<double, N> numbers(const Json& object, const char* key, std::array<do
     return out;
 }
 
-/// As Three.js does it (Matrix4.compose)
 Matrix localMatrix(const Json& node) {
     if (node.contains("matrix"))
         return numbers<16>(node, "matrix", kIdentity);
     const auto [tx, ty, tz] = numbers<3>(node, "translation", {0.0, 0.0, 0.0});
     const auto [x, y, z, w] = numbers<4>(node, "rotation", {0.0, 0.0, 0.0, 1.0});
     const auto [sx, sy, sz] = numbers<3>(node, "scale", {1.0, 1.0, 1.0});
-    const double x2 = x + x, y2 = y + y, z2 = z + z;
-    const double xx = x * x2, xy = x * y2, xz = x * z2;
-    const double yy = y * y2, yz = y * z2, zz = z * z2;
-    const double wx = w * x2, wy = w * y2, wz = w * z2;
-    return {(1.0 - (yy + zz)) * sx,
-            (xy + wz) * sx,
-            (xz - wy) * sx,
-            0.0, //
-            (xy - wz) * sy,
-            (1.0 - (xx + zz)) * sy,
-            (yz + wx) * sy,
-            0.0, //
-            (xz + wy) * sz,
-            (yz - wx) * sz,
-            (1.0 - (xx + yy)) * sz,
-            0.0, //
-            tx,
-            ty,
-            tz,
-            1.0};
+    return placement({tx, ty, tz}, {x, y, z, w}, {sx, sy, sz});
 }
 
 class Reader {
@@ -319,15 +299,6 @@ private:
 };
 
 } // namespace
-
-Matrix multiply(const Matrix& a, const Matrix& b) {
-    Matrix out{};
-    for (std::size_t column = 0; column < 4; column++)
-        for (std::size_t row = 0; row < 4; row++)
-            for (std::size_t i = 0; i < 4; i++)
-                out[column * 4 + row] += a[i * 4 + row] * b[column * 4 + i];
-    return out;
-}
 
 std::vector<Matrix> Model::worldMatrices() const {
     std::vector<std::optional<Matrix>> known(nodes.size());

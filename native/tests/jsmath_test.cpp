@@ -1,11 +1,11 @@
 #include "core/jsmath.hpp"
+#include "fingerprint.hpp"
 
 #include <doctest/doctest.h>
 
 #include <bit>
 #include <cstdint>
-#include <iterator>
-#include <numbers>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -21,47 +21,7 @@ bool same(double a, double b) {
     return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
 }
 
-struct Reference {
-    const char* name;
-    std::uint32_t a;
-    std::uint32_t b;
-};
-
 #include "jsmath_reference.inc"
-
-/// The inputs of tools/jsmath-reference.ts, made the same way
-class Inputs {
-public:
-    double at(std::uint32_t i) {
-        constexpr double pi = std::numbers::pi;
-        constexpr double biggest = std::numeric_limits<double>::max();
-        constexpr double special[] = {0.0,    -0.0,    1.0,  -1.0,     0.5,     -0.5,    2.0,      -2.0,
-                                      kInf,   -kInf,   kNaN, 5e-324,   -5e-324, biggest, -biggest, pi,
-                                      pi / 2, -pi / 4, 1e22, 709.7827, -745.14, 3.0,     10.0,     0.1};
-        const std::uint32_t hi = next();
-        const std::uint32_t lo = next();
-        if (i % 16 == 15)
-            return special[hi % std::size(special)];
-        if (i % 4 == 0)
-            return fromWords(hi, lo);
-        if (i % 4 == 1)
-            return fromWords((hi & 0x800fffffu) | ((983u + ((hi >> 20) & 63u)) << 20), lo);
-        const double unit = hi / 4294967296.0 - 0.5;
-        return i % 4 == 2 ? unit * 20.0 : unit * 2.0;
-    }
-
-private:
-    static double fromWords(std::uint32_t hi, std::uint32_t lo) {
-        return std::bit_cast<double>((std::uint64_t{hi} << 32) | lo);
-    }
-    std::uint32_t next() {
-        state_ ^= state_ << 13;
-        state_ ^= state_ >> 17;
-        state_ ^= state_ << 5;
-        return state_;
-    }
-    std::uint32_t state_ = 0x9e3779b9u;
-};
 
 double resultAt(std::string_view name, Inputs& in, std::uint32_t i) {
     const double x = in.at(i);
@@ -127,20 +87,10 @@ TEST_CASE("every function gives JavaScript's results to the last bit") {
             continue;
 #endif
         Inputs in;
-        std::uint32_t a = 0x811c9dc5u;
-        std::uint32_t b = 0x1234567u;
-        for (std::uint32_t i = 0; i < kReferenceCount; i++) {
-            const double y = resultAt(r.name, in, i);
-            const std::uint64_t bits = std::isnan(y) ? 0x7ff8000000000000u : std::bit_cast<std::uint64_t>(y);
-            for (const std::uint32_t word :
-                 {static_cast<std::uint32_t>(bits >> 32), static_cast<std::uint32_t>(bits)}) {
-                a = (a ^ word) * 0x01000193u;
-                a ^= a >> 15;
-                b = (b ^ word) * 0x5bd1e995u;
-                b ^= b >> 13;
-            }
-        }
-        CHECK_MESSAGE((a == r.a && b == r.b), std::string(r.name));
+        Fingerprint results;
+        for (std::uint32_t i = 0; i < kReferenceCount; i++)
+            results.add(resultAt(r.name, in, i));
+        CHECK_MESSAGE(results.matches(r), std::string(r.name));
     }
 }
 

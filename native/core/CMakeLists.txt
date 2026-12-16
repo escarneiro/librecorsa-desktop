@@ -2,6 +2,9 @@
 add_library(lcd_core STATIC
     jsmath.cpp
     jsmath.hpp
+    matrix.cpp
+    matrix.hpp
+    quaternion.hpp
     strict_fp.cpp
     strict_fp.hpp
     vector3.hpp)

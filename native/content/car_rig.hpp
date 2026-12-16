@@ -45,7 +45,4 @@ private:
     std::optional<Eye> eye_;
 };
 
-/// From a thing's space to the world
-Matrix placement(const Vector3& position, const Quaternion& orientation);
-
 } // namespace lcd

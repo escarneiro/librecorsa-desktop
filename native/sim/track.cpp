@@ -1,5 +1,7 @@
 #include "sim/track.hpp"
 
+#include "core/quaternion.hpp"
+
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -12,23 +14,6 @@ namespace {
 /// From this many samples asked for, long circuits get more, to keep them this close
 constexpr std::size_t kGameSamples = 1200;
 constexpr double kMaxSpacing = 5.0;
-
-double clamp(double x, double low, double high) {
-    return js::max(low, js::min(high, x));
-}
-
-double mix(double a, double b, double t) {
-    return (1.0 - t) * a + t * b;
-}
-
-double smoothstep(double x, double low, double high) {
-    if (x <= low)
-        return 0.0;
-    if (x >= high)
-        return 1.0;
-    const double t = (x - low) / (high - low);
-    return t * t * (3.0 - 2.0 * t);
-}
 
 /// `x` within [0, size), also when it is negative
 double wrap(double x, double size) {
@@ -287,9 +272,9 @@ void Track::straightenStart() {
     for (TrackSample& sample : samples_) {
         if (sample.s > 230.0)
             break;
-        const double blend = sample.s < 15.0     ? smoothstep(sample.s, 0.0, 15.0)
+        const double blend = sample.s < 15.0     ? smoothStep(sample.s, 0.0, 15.0)
                              : sample.s <= 195.0 ? 1.0
-                                                 : 1.0 - smoothstep(sample.s, 195.0, 230.0);
+                                                 : 1.0 - smoothStep(sample.s, 195.0, 230.0);
         Vector3& at = sample.position;
         const double along = (at.x - start.x) * ux + (at.z - start.z) * uz;
         at.x = mix(at.x, start.x + along * ux, blend);
@@ -324,9 +309,9 @@ void Track::shape() {
         const Vector3 along = after - before;
         sample.slopeSin = clamp(along.y / js::max(0.01, lcd::length(along)), -0.28, 0.28);
         sample.tangent = normalized(along);
-        const Vector3 right = normalized({-sample.tangent.z, 0.0, sample.tangent.x});
+        const Vector3 right = normalized(Vector3{-sample.tangent.z, 0.0, sample.tangent.x});
         const Vector3 up = normalized(cross(right, sample.tangent));
-        sample.normal = normalized(rotated(up, sample.tangent, sample.banking));
+        sample.normal = normalized(rotated(up, aroundAxis(sample.tangent, sample.banking)));
         sample.binormal = normalized(cross(sample.tangent, sample.normal));
 
         const double line =

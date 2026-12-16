@@ -65,3 +65,29 @@ double hypot(double a, double b, double c);
 double hypot(double a, double b, double c, double d);
 
 } // namespace lcd::js
+
+namespace lcd {
+
+// Three.js's MathUtils
+
+/// `low` when they are the wrong way round, and NaN when any is (std::clamp does neither)
+inline double clamp(double x, double low, double high) {
+    return js::max(low, js::min(high, x));
+}
+
+/// From `a` at 0 to `b` at 1. Not in the same order as for vectors.
+inline double mix(double a, double b, double t) {
+    return (1.0 - t) * a + t * b;
+}
+
+/// From 0 at `low` to 1 at `high`, level at both
+inline double smoothStep(double x, double low, double high) {
+    if (x <= low)
+        return 0.0;
+    if (x >= high)
+        return 1.0;
+    const double t = (x - low) / (high - low);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+} // namespace lcd
