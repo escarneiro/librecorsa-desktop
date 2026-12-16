@@ -145,7 +145,7 @@ Each step is one sitting and one commit, and ends with something you can run. Si
 | [x] | **1.1** Qt window with a Vulkan swapchain, clear colour and resize | M | No validation messages on Wayland and X11 (through XWayland), synchronisation checks included: `--self-test` |
 | [x] | **1.2** Triangle, depth, shader build, GPU timings | S | Timings printed: `--timings` |
 | [x] | **1.3** QML over the 3D, with mouse and keyboard. **Decides decision 3** | M | A button works over a moving scene. It does: decision 3 stands. The interface gets each event first, the scene those it doesn't take |
-| [ ] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen. Built, and the bars show the wheel's true position; still to be seen moving by the person at the wheel |
+| [x] | **1.4** SDL3 without video: list devices, show live axes in QML | S | G29 wheel and pedals move bars on screen. They do, tried by hand |
 | [ ] | **1.5** SDL3 audio stream playing a generated tone | S | No dropouts while resizing the window |
 | [ ] | **1.6** G29 constant force test, with a force limit and a stop key | M | The wheel pulls both ways; achievable update rate measured |
 
