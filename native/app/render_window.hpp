@@ -23,8 +23,9 @@ public:
     /// @param car, track what to show: the car at the circuit's start
     /// @param recording a drive to play there, as in SceneControls
     /// @param bodyDrop as in CarRig
+    /// @param data as in SceneControls
     RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop, Track track,
-                 std::filesystem::path recording);
+                 std::filesystem::path recording, std::optional<CarData> data);
     ~RenderWindow() override;
 
     /// After each frame shown

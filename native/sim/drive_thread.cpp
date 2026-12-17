@@ -1,0 +1,165 @@
+#include "sim/drive_thread.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace lcd {
+
+namespace {
+
+/// Simulated seconds made up for at once. What is left of a longer stop is missed.
+constexpr double kMostAtOnce = 0.25;
+/// Away from a state's own moment (s)
+constexpr double kFarthestCarried = 0.05;
+/// Between looks at whether to go on
+constexpr auto kPausedWait = std::chrono::milliseconds(4);
+
+/// The newest input, with the gear changes of the one before, which no step has made yet
+PlayerInput following(const PlayerInput& before, PlayerInput now) {
+    now.shiftUp = now.shiftUp || before.shiftUp;
+    now.shiftDown = now.shiftDown || before.shiftDown;
+    now.neutral = now.neutral || before.neutral;
+    if (now.select == 0)
+        now.select = before.select;
+    return now;
+}
+
+void clearShifts(PlayerInput& input) {
+    input.shiftUp = input.shiftDown = input.neutral = false;
+    input.select = 0;
+}
+
+double seconds(DriveThread::Clock::duration time) {
+    return std::chrono::duration<double>(time).count();
+}
+
+} // namespace
+
+DriveThread::DriveThread(const CarData& car, const Track& track, double pace)
+    : pace_(pace), shape_(shapeOf(car)), car_(car, track) {
+    publish(Clock::now(), true);
+    thread_ = std::thread([this] { run(); });
+}
+
+DriveThread::~DriveThread() {
+    stopping_ = true;
+    thread_.join();
+}
+
+void DriveThread::set(const PlayerInput& input) {
+    const std::lock_guard lock(orders_);
+    given_ = following(given_, input);
+    givenAt_ = Clock::now();
+}
+
+void DriveThread::ask(std::function<void(DrivenCar&)> change) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back(std::move(change));
+}
+
+void DriveThread::setPaused(bool paused) {
+    paused_ = paused;
+}
+
+const DriveState& DriveThread::state() {
+    return published_.read().drive;
+}
+
+CarPose DriveThread::pose(Clock::time_point moment) {
+    const Published& newest = published_.read();
+    if (newest.waits)
+        return newest.drive.pose;
+    const double later = seconds(moment - newest.moment) * pace_;
+    return carriedOn(newest.drive, std::clamp(later, -kFarthestCarried, kFarthestCarried));
+}
+
+DriveStats DriveThread::stats() const {
+    const std::uint64_t made = made_;
+    return {.steps = made,
+            .missed = missed_,
+            .late = late_,
+            .longestDelayMs = longestDelayMs_,
+            .stepMs = made > 0 ? busySeconds_ * 1000.0 / static_cast<double>(made) : 0.0};
+}
+
+bool DriveThread::takeOrders() {
+    std::vector<std::function<void(DrivenCar&)>> asked;
+    bool driven = false;
+    {
+        const std::lock_guard lock(orders_);
+        asked.swap(asked_);
+        input_ = following(input_, given_);
+        clearShifts(given_);
+        driven = givenAt_ && seconds(Clock::now() - *givenAt_) < kQuietSeconds;
+    }
+    for (const auto& change : asked)
+        change(car_);
+    return driven;
+}
+
+void DriveThread::drive(std::uint64_t steps) {
+    for (std::uint64_t i = 0; i < steps; i++) {
+        car_.drive(kVehicleStep, input_);
+        steps_++;
+        clearShifts(input_);
+    }
+}
+
+void DriveThread::run() {
+    constexpr auto mostAtOnce = static_cast<std::uint64_t>(kMostAtOnce / kVehicleStep);
+    const auto after = [this](Clock::time_point start, std::uint64_t steps) {
+        const std::chrono::duration<double> time(static_cast<double>(steps) * kVehicleStep / pace_);
+        return start + std::chrono::duration_cast<Clock::duration>(time);
+    };
+    // The clock starts anew after each wait
+    Clock::time_point start;
+    std::uint64_t done = 0;
+    bool waits = true;
+    while (!stopping_) {
+        const bool goes = takeOrders() && !paused_;
+        const Clock::time_point now = Clock::now();
+        if (!goes) {
+            // Also for what was asked of a waiting car
+            publish(now, true);
+            waits = true;
+            std::this_thread::sleep_for(kPausedWait);
+            continue;
+        }
+        if (std::exchange(waits, false)) {
+            start = now;
+            done = 0;
+        }
+        const double delayMs = seconds(now - after(start, done + 1)) * 1000.0;
+        longestDelayMs_ = std::max(longestDelayMs_.load(), delayMs);
+        if (delayMs > kLateMs)
+            late_++;
+
+        const auto reached = static_cast<std::uint64_t>(seconds(now - start) * pace_ / kVehicleStep);
+        std::uint64_t due = reached > done ? reached - done : 0;
+        if (due > mostAtOnce) {
+            missed_ += due - mostAtOnce;
+            done += due - mostAtOnce;
+            due = mostAtOnce;
+        }
+        drive(due);
+        done += due;
+        if (due > 0) {
+            publish(after(start, done), false);
+            made_ = steps_;
+            busySeconds_ = busySeconds_ + seconds(Clock::now() - now);
+        }
+        std::this_thread::sleep_until(after(start, done + 1));
+    }
+}
+
+void DriveThread::publish(Clock::time_point moment, bool waits) {
+    Published& next = published_.next();
+    next.drive = stateOf(car_);
+    next.drive.steps = steps_;
+    next.moment = moment;
+    next.waits = waits;
+    published_.publish();
+}
+
+} // namespace lcd

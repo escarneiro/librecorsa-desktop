@@ -22,6 +22,10 @@ add_library(lcd_sim STATIC
     chase_camera.hpp
     contact_patch.cpp
     contact_patch.hpp
+    drive_state.cpp
+    drive_state.hpp
+    drive_thread.cpp
+    drive_thread.hpp
     driven_car.cpp
     driven_car.hpp
     driver_aids.cpp
@@ -83,4 +87,5 @@ add_library(lcd_sim STATIC
     walls.hpp
     wet_tyre.cpp
     wet_tyre.hpp)
-target_link_libraries(lcd_sim PUBLIC lcd_core lcd_options)
+find_package(Threads REQUIRED)
+target_link_libraries(lcd_sim PUBLIC lcd_core lcd_options Threads::Threads)

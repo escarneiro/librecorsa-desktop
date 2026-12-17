@@ -51,6 +51,14 @@ with the mouse wheel. `--car FILE` shows another GLB model (inside a mod, next t
 its `physics.json` asks for), and `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
 panel, for pictures to compare; `--at 800` with it looks at the road 800 m round the lap. `--track FILE` shows another
 circuit's `track_data.json`, and "Fly round the lap" in the panel follows the road.
+"Let the autopilot drive" starts the car's own physics, 500 steps a second on a thread of their own, with the
+autopilot at the wheel. `--autopilot` starts with it, and `--timings` then also shows how well the simulation keeps
+time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
+
+```
+LCD_DRIVE_SECONDS=3600 build/gcc/tests/lcd_content_tests -tc="a long drive*"
+```
+
 "Play the recorded lap" shows the web version's car driving the Test Pad, from a trace that
 [tools/trace-recorder](tools/trace-recorder/README.md) makes (`--recording FILE` for another one); C changes the view:
 chase, cockpit, around the car. `--drive chase,30` keeps it still 30 seconds in, for pictures. The panel has live bars for each controller plugged in:

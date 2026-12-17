@@ -54,10 +54,23 @@ Item {
                     onClicked: root.scene.driving = !root.scene.driving
                 }
                 Button {
-                    visible: root.scene.driving
+                    objectName: "autopilotButton"
+                    enabled: root.scene.canAutopilot
+                    text: root.scene.autopilot ? "Stop the autopilot" : "Let the autopilot drive"
+                    onClicked: root.scene.autopilot = !root.scene.autopilot
+                }
+                Button {
+                    visible: root.scene.driving || root.scene.autopilot
                     text: "View: " + root.scene.seat + " (C)"
                     onClicked: root.scene.changeSeat()
                 }
+            }
+            Text {
+                visible: text !== ""
+                color: "white"
+                font.pixelSize: 16
+                textFormat: Text.PlainText
+                text: root.scene.instruments
             }
             Text {
                 visible: text !== ""

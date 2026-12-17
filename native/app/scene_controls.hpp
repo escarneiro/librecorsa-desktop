@@ -4,6 +4,7 @@
 #include "content/recorded_drive.hpp"
 #include "render/renderer.hpp"
 #include "sim/chase_camera.hpp"
+#include "sim/drive_thread.hpp"
 #include "sim/track.hpp"
 
 #include <QObject>
@@ -11,19 +12,23 @@
 
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <optional>
 
 class QEvent;
 
 namespace lcd {
 
-/// The car on its place at the start or driving a recorded lap, and the camera around it, on it or flying
-/// along the lap, as the interface (Main.qml), the mouse and the keyboard control it
+/// The car on its place at the start, driven by the autopilot or along a recorded lap, and the camera around
+/// it, on it or flying along the lap, as the interface (Main.qml), the mouse and the keyboard control it
 class SceneControls : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool spinning READ spinning WRITE setSpinning NOTIFY spinningChanged)
     Q_PROPERTY(bool flying READ flying WRITE setFlying NOTIFY flyingChanged)
     Q_PROPERTY(bool driving READ driving WRITE setDriving NOTIFY drivingChanged)
+    Q_PROPERTY(bool canAutopilot READ canAutopilot CONSTANT)
+    Q_PROPERTY(bool autopilot READ autopilot WRITE setAutopilot NOTIFY autopilotChanged)
+    Q_PROPERTY(QString instruments READ instruments NOTIFY instrumentsChanged)
     Q_PROPERTY(QString seat READ seatName NOTIFY seatChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(bool forPictures READ forPictures NOTIFY forPicturesChanged)
@@ -35,7 +40,9 @@ public:
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
-    SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording);
+    /// @param data the car's physics. Without them it can't be driven.
+    SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording,
+                  std::optional<CarData> data);
 
     /// Where the camera is around its subject
     struct View {
@@ -53,6 +60,14 @@ public:
     /// The recorded lap, again and again
     bool driving() const { return driving_; }
     void setDriving(bool driving);
+    bool canAutopilot() const { return data_.has_value(); }
+    /// The car's own physics, driven by the autopilot from the grid. While no pictures are drawn it waits.
+    bool autopilot() const { return live_ != nullptr; }
+    void setAutopilot(bool drives);
+    /// How the simulation keeps time, while the car is driven
+    std::optional<DriveStats> driveStats() const;
+    /// Speed, gear and lap time of the driven car, or empty
+    QString instruments() const { return instruments_; }
     Seat seat() const { return seat_; }
     QString seatName() const;
     /// The next place to watch from
@@ -81,6 +96,8 @@ signals:
     void spinningChanged();
     void flyingChanged();
     void drivingChanged();
+    void autopilotChanged();
+    void instrumentsChanged();
     void seatChanged();
     void problemChanged();
     void statusChanged();
@@ -96,9 +113,12 @@ private:
 
     Subject roadAt(double metres) const;
     bool loadRecording();
+    /// Starts watching a car that drives, or goes back to the standing one
+    void watch(bool driven);
+    void readInstruments(const DriveState& car);
     /// The recording's car as it is now
     CarPose drivenPose() const;
-    Camera fromCockpit(const CarPose& car) const;
+    Camera fromCockpit(const CarPose& car, const CarShape& shape) const;
 
     const Track& track_;
     const CarRig& rig_;
@@ -107,6 +127,11 @@ private:
     std::filesystem::path recordingFile_;
     std::optional<RecordedDrive> recording_;
     bool driving_ = false;
+    std::optional<CarData> data_;
+    std::unique_ptr<DriveThread> live_;
+    QString instruments_;
+    /// Of the drive, when `instruments_` was last written
+    std::uint64_t instrumentsAt_ = 0;
     /// Seconds into the recording
     double driven_ = 0.0;
     bool paused_ = false;

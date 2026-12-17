@@ -45,8 +45,10 @@ double headingOf(const Vector3& way) {
 
 } // namespace
 
-SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording)
-    : track_(track), rig_(car), recordingFile_(std::move(recording)), view_{0.65, 0.2, 8.0} {
+SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording,
+                             std::optional<CarData> data)
+    : track_(track), rig_(car), recordingFile_(std::move(recording)), data_(std::move(data)),
+      view_{0.65, 0.2, 8.0} {
     // The first place on the grid, or the start line
     if (track.data().grid.empty()) {
         const TrackSample start = track.sampleAt(0.0);
@@ -72,8 +74,10 @@ void SceneControls::setSpinning(bool spinning) {
 void SceneControls::setFlying(bool flying) {
     if (flying == flying_)
         return;
-    if (flying)
+    if (flying) {
         setDriving(false);
+        setAutopilot(false);
+    }
     flying_ = flying;
     if (flying) {
         before_ = view_;
@@ -103,22 +107,71 @@ bool SceneControls::loadRecording() {
 void SceneControls::setDriving(bool driving) {
     if (driving == driving_ || (driving && !loadRecording()))
         return;
-    if (driving)
-        setFlying(false);
-    driving_ = driving;
     if (driving) {
+        setFlying(false);
+        setAutopilot(false);
+    }
+    driving_ = driving;
+    driven_ = 0.0;
+    watch(driving);
+    emit drivingChanged();
+}
+
+void SceneControls::watch(bool driven) {
+    if (driven) {
         before_ = view_;
         setSpinning(false);
-        driven_ = 0.0;
         chase_.reset();
-        // Reading it took a moment
+        // Reading a recording, or setting up the car, took a moment
         since_ = Clock::now();
         // From behind and above
         view_ = {std::numbers::pi, 0.2, 8.0};
     } else {
         view_ = before_;
     }
-    emit drivingChanged();
+}
+
+void SceneControls::setAutopilot(bool drives) {
+    if (drives == autopilot() || (drives && !data_))
+        return;
+    if (drives) {
+        setFlying(false);
+        setDriving(false);
+        live_ = std::make_unique<DriveThread>(*data_, track_);
+        live_->ask([](DrivenCar& car) { car.autopilotDrives = true; });
+    } else {
+        live_.reset();
+        instruments_.clear();
+        emit instrumentsChanged();
+    }
+    instrumentsAt_ = 0;
+    watch(drives);
+    emit autopilotChanged();
+}
+
+std::optional<DriveStats> SceneControls::driveStats() const {
+    return live_ ? std::optional(live_->stats()) : std::nullopt;
+}
+
+void SceneControls::readInstruments(const DriveState& car) {
+    // Ten times a second: each change draws the interface again
+    if (car.steps < instrumentsAt_ + static_cast<std::uint64_t>(0.1 / kVehicleStep))
+        return;
+    instrumentsAt_ = car.steps;
+    const auto time = [](double ms) {
+        const int seconds = static_cast<int>(ms / 1000.0);
+        return QString("%1:%2").arg(seconds / 60).arg(ms / 1000.0 - seconds / 60 * 60, 4, 'f', 1, QChar('0'));
+    };
+    const QString gear = car.gear == 0 ? "N" : car.gear < 0 ? "R" : QString::number(car.gear);
+    instruments_ = QString("%1 km/h, gear %2, %3 rpm, lap %4: %5")
+                       .arg(std::abs(car.place.forwards) * 3.6, 0, 'f', 0)
+                       .arg(gear)
+                       .arg(car.engineRpm, 0, 'f', 0)
+                       .arg(car.times.lap)
+                       .arg(time(car.times.now));
+    if (car.times.last)
+        instruments_ += QString(" (last %1)").arg(time(*car.times.last));
+    emit instrumentsChanged();
 }
 
 QString SceneControls::seatName() const {
@@ -177,9 +230,9 @@ CarPose SceneControls::drivenPose() const {
     return recording_->at(driven_);
 }
 
-Camera SceneControls::fromCockpit(const CarPose& car) const {
+Camera SceneControls::fromCockpit(const CarPose& car, const CarShape& shape) const {
     const CarRig::Eye& eye = *rig_.driversEye();
-    const Vector3 seat = eye.position + Vector3{0.0, 0.0, recording_->shape().middle};
+    const Vector3 seat = eye.position + Vector3{0.0, 0.0, shape.middle};
     const Vector3 position = car.position + rotated(seat, car.orientation);
     const Vector3 looking = rotated({0.0, std::sin(eye.pitch), std::cos(eye.pitch)}, car.orientation);
     return cameraAt(single(position), single(position + looking),
@@ -199,20 +252,31 @@ SceneState SceneControls::state() {
     if (driving_ && !paused_)
         driven_ = std::fmod(driven_ + seconds, recording_->length());
 
-    const CarPose car = driving_ ? drivenPose() : parked_;
-    const CarShape shape = driving_ ? recording_->shape() : CarShape{};
+    const bool driven = driving_ || live_;
+    CarPose car = parked_;
+    CarShape shape;
+    if (live_) {
+        // The autopilot needs no input, but has to know that somebody is there
+        live_->set({});
+        car = live_->pose(now);
+        shape = live_->shape();
+        readInstruments(live_->state());
+    } else if (driving_) {
+        car = drivenPose();
+        shape = recording_->shape();
+    }
     SceneState state;
     for (const Matrix& node : rig_.pose(car, shape))
         state.car.push_back(single(node));
 
-    if (driving_ && seat_ == Seat::Chase) {
+    if (driven && seat_ == Seat::Chase) {
         const ChaseCamera::View view = chase_.update(paused_ ? 0.0 : seconds, car, shape);
         state.camera = cameraAt(single(view.position), single(view.lookAt), single(view.up),
                                 static_cast<float>(view.fieldOfViewDeg * kPerDegree));
         return state;
     }
-    if (driving_ && seat_ == Seat::Cockpit) {
-        state.camera = fromCockpit(car);
+    if (driven && seat_ == Seat::Cockpit) {
+        state.camera = fromCockpit(car, shape);
         return state;
     }
     const bool road = flying_ || still_;

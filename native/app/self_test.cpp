@@ -129,6 +129,18 @@ const char* SelfTest::tryInput() {
             return "the recorded lap stands still";
         scene.changeSeat();
     }
+    scene.setAutopilot(true);
+    if (scene.autopilot()) {
+        if (scene.driving())
+            return "the recorded lap goes on beside the autopilot";
+        const Vec3 onGrid = scene.state().camera.position;
+        for (int i = 0; i < 150; i++) {
+            scene.state();
+            QThread::msleep(10);
+        }
+        if (scene.state().camera.position == onGrid)
+            return "the autopilot doesn't drive";
+    }
     // Goes on while the window changes
     return nullptr;
 }
@@ -147,6 +159,13 @@ void SelfTest::finish(const char* problem) {
         problem = "the graphics card gave no timings";
     if (problem == nullptr && window_.sound().gaps() > 0)
         problem = "the sound had gaps";
+    if (const auto kept = window_.scene().driveStats()) {
+        std::printf("simulation: %llu steps, %.1f us each, %llu missed, %.2f ms late at most\n",
+                    static_cast<unsigned long long>(kept->steps), kept->stepMs * 1000.0,
+                    static_cast<unsigned long long>(kept->missed), kept->longestDelayMs);
+        if (problem == nullptr && kept->missed > 0)
+            problem = "the simulation missed steps";
+    }
     const std::string card = window_.renderer() != nullptr ? window_.renderer()->device().name() : "no card";
     std::printf("%s on %s, %s: %d frames, %zu sizes, %d validation messages%s%s\n",
                 problem == nullptr ? "PASS" : "FAIL", qPrintable(QGuiApplication::platformName()),

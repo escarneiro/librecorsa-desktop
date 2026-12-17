@@ -69,7 +69,9 @@ int main(int argc, char** argv) {
                                    "For pictures: the recorded drive from here (chase, cockpit or around), "
                                    "this many seconds in, such as chase,30.",
                                    "view,seconds");
-    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive});
+    const QCommandLineOption autopilot("autopilot", "Let the autopilot drive from the start.");
+    options.addOptions(
+        {validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive, autopilot});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -104,14 +106,16 @@ int main(int argc, char** argv) {
 
     lcd::Model car;
     double bodyDrop = 0.0;
+    std::optional<lcd::CarData> carData;
     std::optional<lcd::Track> track;
     try {
         track.emplace(lcd::loadTrack(options.value(trackFile).toStdString()));
         const std::filesystem::path model = options.value(carFile).toStdString();
         car = lcd::loadModel(model);
         // A model on its own is shown as it is
-        if (const auto data = lcd::carOfModel(model))
-            bodyDrop = lcd::floorGap(car, *data).value_or(0.0);
+        carData = lcd::carOfModel(model);
+        if (carData)
+            bodyDrop = lcd::floorGap(car, *carData).value_or(0.0);
     } catch (const std::exception& e) {
         return fail(QString::fromUtf8(e.what()));
     }
@@ -150,7 +154,7 @@ int main(int argc, char** argv) {
     int exitCode = 0;
     {
         lcd::RenderWindow window(instance, std::move(car), bodyDrop, std::move(*track),
-                                 options.value(recording).toStdString());
+                                 options.value(recording).toStdString(), std::move(carData));
         window.setTitle("librecorsa-desktop");
         window.resize(1280, 720);
         window.onError = [](const QString& why) {
@@ -163,8 +167,13 @@ int main(int argc, char** argv) {
             if (second.seconds() < 1.0)
                 return;
             window.scene().setStatus(QString("%1 frames/s").arg(second.framesPerSecond(), 0, 'f', 0));
-            if (options.isSet(timings))
+            if (options.isSet(timings)) {
                 second.print();
+                if (const auto kept = window.scene().driveStats())
+                    std::printf("simulation: %.1f us a step, %llu missed, %.2f ms late at most\n",
+                                kept->stepMs * 1000.0, static_cast<unsigned long long>(kept->missed),
+                                kept->longestDelayMs);
+            }
             second = {};
         };
         // Prints its own timings at the end
@@ -177,6 +186,11 @@ int main(int argc, char** argv) {
             !window.scene().takePictureAt(seconds,
                                           static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))
             return fail(window.scene().problem());
+        if (options.isSet(autopilot)) {
+            window.scene().setAutopilot(true);
+            if (!window.scene().autopilot())
+                return fail("This car has no physics to drive it with");
+        }
         if (options.isSet(tone)) {
             window.sound().setPlaying(true);
             if (!window.sound().playing())

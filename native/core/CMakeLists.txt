@@ -4,6 +4,7 @@ add_library(lcd_core STATIC
     curve.hpp
     jsmath.cpp
     jsmath.hpp
+    latest.hpp
     matrix.cpp
     matrix.hpp
     quaternion.hpp

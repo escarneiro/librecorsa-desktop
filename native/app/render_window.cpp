@@ -21,9 +21,10 @@ constexpr double kUsualScreenRate = 60.0;
 } // namespace
 
 RenderWindow::RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop, Track track,
-                           std::filesystem::path recording)
+                           std::filesystem::path recording, std::optional<CarData> data)
     : car_(std::move(car)), rig_(car_, bodyDrop), track_(std::move(track)),
-      scenery_(makeTrackScenery(track_, paintTrackPictures())), scene_(track_, rig_, std::move(recording)) {
+      scenery_(makeTrackScenery(track_, paintTrackPictures())),
+      scene_(track_, rig_, std::move(recording), std::move(data)) {
     setSurfaceType(QSurface::VulkanSurface);
     setVulkanInstance(&instance);
     nextFrame_.setSingleShot(true);
