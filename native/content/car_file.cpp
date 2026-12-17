@@ -710,6 +710,11 @@ void tables(CarData& out, Fields& from) {
     out.wheelLock = from.number("wheelLockDeg", CarData{}.wheelLock);
     if (!(out.wheelLock > 0.0))
         throw std::runtime_error(from.where("wheelLockDeg") + " has to be more than 0");
+    if (from.has("revLightsRpm")) {
+        out.revLights = from.numbers<2>("revLightsRpm");
+        if (!(out.revLights[0] > 0.0 && out.revLights[1] > out.revLights[0]))
+            throw std::runtime_error(from.where("revLightsRpm") + " has to rise from more than 0");
+    }
     out.autopilot.limits = maybe(from, "limits", [](Fields& limits) {
         MeasuredLimits measured{limits.numbers("speedsMs"), limits.numbers("latG"), limits.numbers("brakeG")};
         if (measured.cornering.size() != measured.speeds.size() ||

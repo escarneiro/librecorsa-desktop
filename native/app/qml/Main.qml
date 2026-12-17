@@ -70,6 +70,17 @@ Item {
                     text: "View: " + root.scene.seat + " (C)"
                     onClicked: root.scene.changeSeat()
                 }
+                Button {
+                    objectName: "pauseButton"
+                    visible: root.scene.live
+                    text: root.scene.paused ? "Go on (P)" : "Pause (P)"
+                    onClicked: root.scene.paused = !root.scene.paused
+                }
+                Button {
+                    objectName: "forceFeedbackButton"
+                    text: root.scene.forceFeedback ? "Force feedback: on" : "Force feedback: off"
+                    onClicked: root.scene.forceFeedback = !root.scene.forceFeedback
+                }
             }
             Text {
                 visible: text !== ""
@@ -95,6 +106,7 @@ Item {
                       ? "Keys: W or ↑ throttle, S or ↓ brake, A D or ← → steer, F G half pedals, E Q gears, N neutral.\n"
                         + "Gamepad: left stick steers, right stick up throttle and down brake, ✕ and □ gears.\n"
                         + "Wheel: paddles change gear, both together neutral; the clutch counts once pressed.\n"
+                        + "Force feedback pulls the wheel while you drive with it, not with the autopilot. P pauses.\n"
                         + "Drag to look around; the mouse wheel zooms."
                       : "Drag to look around, or use the arrow keys. The mouse wheel zooms."
             }

@@ -141,6 +141,8 @@ public:
         PlayerInput input;
         /// The player has taken the controls: the autopilot should let go
         bool takesOver = false;
+        /// The wheel's rim (degrees, + to the right), for its force. Nothing without a wheel.
+        std::optional<double> rim;
     };
 
     /// @param gamepad, steeringWheel nothing without one

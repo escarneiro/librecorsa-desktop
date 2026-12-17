@@ -35,6 +35,8 @@ constexpr double kWheelClick = 120.0;
 constexpr double kPerDegree = std::numbers::pi / 180.0;
 /// Of time that the controls count for one frame (s): the car makes up for no more after a stop
 constexpr double kLongestFrame = 0.25;
+/// As the web version's bridge to a wheel: all of its force, from nothing to all in 12 ms at the most
+constexpr ForceLimits kDrivingForce{1.0, 85.0};
 
 Vec3 single(const Vector3& v) {
     return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
@@ -151,7 +153,10 @@ void SceneControls::setLive(bool live) {
         });
     } else {
         live_.reset();
+        stopFeeling();
         autopilot_ = false;
+        livePaused_ = false;
+        emit pausedChanged();
         instruments_.clear();
         emit instrumentsChanged();
     }
@@ -159,6 +164,57 @@ void SceneControls::setLive(bool live) {
     watch(live);
     emit liveChanged();
     emit autopilotChanged();
+}
+
+void SceneControls::setForceFeedback(bool on) {
+    if (on == forceFeedback_)
+        return;
+    forceFeedback_ = on;
+    if (!on)
+        stopFeeling();
+    emit forceFeedbackChanged();
+}
+
+void SceneControls::setPaused(bool paused) {
+    if (!live_ || paused == livePaused_)
+        return;
+    livePaused_ = paused;
+    live_->setPaused(paused);
+    emit pausedChanged();
+}
+
+void SceneControls::stopFeeling() {
+    if (live_)
+        live_->setForce(nullptr);
+    feel_.reset();
+}
+
+void SceneControls::feel() {
+    // The force is worked out on the drive's thread while the player's hands are on the wheel; here it is
+    // only whether there is one
+    const bool wanted = forceFeedback_ && live_ && wheel_ && !wheelBusy_;
+    if (feel_ && (!wanted || feel_->failed() || feelDevice_ != wheel_->device)) {
+        const bool lost = feel_->failed();
+        stopFeeling();
+        if (lost) {
+            problem_ = "The wheel stopped taking force";
+            emit problemChanged();
+            setForceFeedback(false);
+            return;
+        }
+    }
+    if (!wanted || feel_)
+        return;
+    try {
+        feel_ = std::make_unique<ForceFeedback>(wheel_->device, kDrivingForce);
+    } catch (const std::exception& e) {
+        problem_ = QString::fromUtf8(e.what());
+        emit problemChanged();
+        setForceFeedback(false);
+        return;
+    }
+    feelDevice_ = wheel_->device;
+    live_->setForce(feel_.get(), FfbSettings{});
 }
 
 void SceneControls::setAutopilot(bool drives) {
@@ -288,7 +344,8 @@ SceneState SceneControls::state() {
         const DrivingControls::Frame frame =
             controls_.frame(held_, pressed_, pad_, wheel_, live_->state(), std::min(seconds, kLongestFrame));
         pressed_ = {};
-        live_->set(frame.input);
+        live_->set(frame.input, frame.rim);
+        feel();
         if (frame.takesOver)
             setAutopilot(false);
         car = live_->pose(now);
@@ -371,6 +428,9 @@ void SceneControls::handle(QEvent* event) {
         switch (static_cast<QKeyEvent*>(event)->key()) {
         case Qt::Key_C:
             changeSeat();
+            break;
+        case Qt::Key_P:
+            setPaused(!paused());
             break;
         case Qt::Key_Left:
             turn(-kPerKey, 0.0);

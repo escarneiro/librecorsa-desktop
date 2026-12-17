@@ -65,7 +65,11 @@ dead zones. A wheel, when there is one, is the device and the gamepad is left al
 wheel 1:1, up to the car's own lock (900 degrees on the Scirocco and the Bonneville), at the rotation its driver is set
 to: on Linux read from the driver's `range` file, so a change in Oversteer or the like counts, else 900. The brake has
 the web version's curve, and the clutch pedal counts once it is pressed past half way, the car working its own until
-then. Force feedback comes with step 4.3. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
+then. With "Force feedback: on" (or `--ffb`) the wheel pulls as the web version's does for a belt or gear base, with
+its settings for one: the steering's pull, worked out after every 2 ms step of the car, through its curve, minimum force
+and damper, with the soft lock at the car's lock, the guard against a wall's knock, and the kerb, ABS, slide, rough
+ground and gear change felt as buzzes on top. It pulls only while you drive with the wheel, never for the autopilot, and
+lets go when the game is paused (P, or the panel's button), when the car stops getting frames, and on exit. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
 time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
 

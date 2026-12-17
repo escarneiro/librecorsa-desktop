@@ -37,7 +37,7 @@ ForceFeedback::ForceFeedback(std::uint32_t deviceId, ForceLimits limits) : limit
         if (ok)
             return;
         const std::string why = otherwise != nullptr ? otherwise : SDL_GetError();
-        release();
+        close();
         throw std::runtime_error("No force feedback: " + why);
     };
     joystick_ = SDL_OpenJoystick(deviceId);
@@ -54,10 +54,10 @@ ForceFeedback::ForceFeedback(std::uint32_t deviceId, ForceLimits limits) : limit
 
 ForceFeedback::~ForceFeedback() {
     stop();
-    release();
+    close();
 }
 
-void ForceFeedback::release() {
+void ForceFeedback::close() {
     // Takes the effect away too
     if (haptic_ != nullptr)
         SDL_CloseHaptic(haptic_);
@@ -66,9 +66,34 @@ void ForceFeedback::release() {
     SDL_QuitSubSystem(kSubsystems);
 }
 
-void ForceFeedback::set(double force) {
+void ForceFeedback::want(double force, const ForceCues& cues) {
     wanted_.store(force, std::memory_order_relaxed);
+    kerb_.store(cues.kerb, std::memory_order_relaxed);
+    kerbHz_.store(cues.kerbHz, std::memory_order_relaxed);
+    abs_.store(cues.abs, std::memory_order_relaxed);
+    rough_.store(cues.rough, std::memory_order_relaxed);
+    slide_.store(cues.slide, std::memory_order_relaxed);
+    shift_.store(cues.shift, std::memory_order_relaxed);
     wantedAt_.store(Clock::now().time_since_epoch().count(), std::memory_order_release);
+}
+
+void ForceFeedback::set(double force) {
+    want(force, {});
+}
+
+void ForceFeedback::play(const FfbShaped& force) {
+    // The step's own samples are what the wheel plays: the newest of them
+    const double now = force.sampleCount > 0 ? force.samples[force.sampleCount - 1] : force.force;
+    want(now, {.kerb = force.kerb,
+               .kerbHz = force.kerbHz,
+               .abs = force.abs,
+               .rough = force.rough,
+               .slide = force.slide,
+               .shift = force.shift});
+}
+
+void ForceFeedback::release() {
+    want(0.0, {});
 }
 
 void ForceFeedback::stop() {
@@ -98,8 +123,15 @@ void ForceFeedback::run() {
         const double dt = seconds(now - last);
         last = now;
         const Clock::time_point askedAt{Clock::duration(wantedAt_.load(std::memory_order_acquire))};
-        const double force =
-            limiter_.step(wanted_.load(std::memory_order_relaxed), seconds(now - askedAt), dt);
+        const ForceCues cues{.kerb = kerb_.load(std::memory_order_relaxed),
+                             .kerbHz = kerbHz_.load(std::memory_order_relaxed),
+                             .abs = abs_.load(std::memory_order_relaxed),
+                             .rough = rough_.load(std::memory_order_relaxed),
+                             .slide = slide_.load(std::memory_order_relaxed),
+                             .shift = shift_.load(std::memory_order_relaxed)};
+        const double wanted =
+            std::clamp(wanted_.load(std::memory_order_relaxed) + buzz_.at(seconds(now - start), cues), -1.0, 1.0);
+        const double force = limiter_.step(wanted, seconds(now - askedAt), dt);
         // After a long wait the command may have run out
         const bool late = dt * 1000.0 > kCommandMs / 2.0;
         if (!send(force, n % kRenewEvery == 0 || late)) {

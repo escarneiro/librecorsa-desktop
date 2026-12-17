@@ -336,6 +336,7 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
 
     const double time = kVehicleStep / kParts;
     const bool rolling = speed > 0.0;
+    steeringSum_ = 0.0;
     const DriverInput hold{.brake = rolling ? 0.0 : 1.0};
     if (rolling)
         state_.drive.gear = gearForSpeed(speed);
@@ -378,7 +379,10 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
             wheel.sideSlip = 0.0;
         }
     }
+    // Over all the parts that settled it, as the web version's force feedback takes it
+    state_.steering.settled = steeringSum_ / ((kHeldSteps + (rolling ? 0 : kFreeSteps)) * kParts);
     steeringSum_ = 0.0;
+    placed_ = true;
     lastAsked_ = std::numeric_limits<double>::quiet_NaN();
     askedRate_ = 0.0;
 }
@@ -428,6 +432,7 @@ void Vehicle::step(const DriverInput& given) {
     drive.limiting = js::max(0.0, drive.limiting - kVehicleStep);
     state_.steering.mean = steeringSum_ / kParts;
     steeringSum_ = 0.0;
+    placed_ = false;
     heat();
     finishStep(before);
 }

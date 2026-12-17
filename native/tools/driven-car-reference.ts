@@ -6,6 +6,9 @@
  *
  *   npx tsx native/tools/driven-car-reference.ts > native/tests/driven_car_reference.json
  *
+ * Drives in 2 ms frames, one step each as on the native drive's thread, also have the hash of the wheel's force as the
+ * web version works it out after each (`ffb-shaper.ts`), with the settings given in the file.
+ *
  * When a drive differs, `--traces "its name"` writes it as a trace to `native/traces/reference/` too. With that there, the
  * test names the values that differ and the first frame.
  */
@@ -18,6 +21,8 @@ import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 import { brakingGuideFor, circuitBrakingGuide } from "../../src/lib/sim/speed-profile";
 import { DEFAULT_DEVICE_ASSIST_TUNING, steeringAssistSettings, type DeviceAssistTuning } from "../../src/lib/sim/steering-assist";
 import { KB_STEER_RETURN_S, KB_STEER_RISE_S } from "../../src/lib/input/keyboard-steer";
+import { FfbShaper, type FfbShapeSettings } from "../../src/lib/input/ffb-shaper";
+import { revRangeFor } from "../../src/lib/sim/rev-range";
 import type { RacingLineId } from "../../src/types/f1";
 import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import { bonnevilleProfile } from "./trace-recorder/scenarios";
@@ -90,6 +95,17 @@ interface Drive {
 const EVEN = [1 / 60];
 const UNEVEN = [0.0166, 0.0171, 0.0031, 0.0009, 0.0333, 0.0166, 0.31, 0.0004, 0.0118];
 const STEPS = [0.002];
+/** The rim's degrees for a steer of 1 in drives with a wheel: 5 % past the lock of 900 degrees, into the soft lock */
+const RIM_PER_STEER = 472.5;
+const RIM_LOCK = 900;
+/** The force's settings, a drive's by its place in the list: the G29's defaults, then all on, then turned round */
+const FORCE_SETTINGS: FfbShapeSettings[] = [
+  { ffbGain: 1, ffbMinForce: 0.05, ffbCurve: 1, ffbFilterS: 0, ffbInvert: false, ffbCollisionGuard: true, ffbDownforceComp: 0, ffbDamping: 0.1, ffbKerb: 0.35, ffbAbs: 0.2, ffbSlip: 1, ffbShift: 0 },
+  { ffbGain: 1.7, ffbMinForce: 0.12, ffbCurve: 0.7, ffbFilterS: 0.012, ffbInvert: false, ffbCollisionGuard: true, ffbDownforceComp: 0.8, ffbDamping: 0.4, ffbKerb: 1, ffbAbs: 1, ffbSlip: 0.6, ffbShift: 0.8 },
+  { ffbGain: 0.6, ffbMinForce: 0, ffbCurve: 1.6, ffbFilterS: 0.03, ffbInvert: true, ffbCollisionGuard: false, ffbDownforceComp: 0.3, ffbDamping: 0, ffbKerb: 0.5, ffbAbs: 0, ffbSlip: 0, ffbShift: 1 },
+];
+/** The native cars' rev lights: a mod's are its base car's, as its steering wheel's lock is */
+const SHIFT_CAR = "vw-scirocco-gtx";
 const steady = (value: number): Course => [[0, value]];
 
 const DRIVES: Drive[] = [
@@ -213,6 +229,10 @@ DRIVES.push(
   { name: "keys with a slow ramp", car: "vw-scirocco-gtx", track: "pad", seconds: 16, frames: EVEN, assist: { keys: { steerRiseS: 0.6, steerReturnS: 0.05, selfSteerStrength: 0.3, dampingStrength: 0.3, speedSensitivity: 0.25, slipLimitMargin: 0.05, maxSelfSteerAngleDeg: 8 } }, inputs: { throttle: steady(0.9), keys: WEAVE } },
   { name: "a loose stick", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: EVEN, assist: { stick: { steeringRate: 0.75, selfSteerStrength: 0, dampingStrength: 1, speedSensitivity: 0, slipLimitMargin: 0.25, maxSelfSteerAngleDeg: 5 } }, inputs: { throttle: steady(1), stick: STICK_WEAVE } },
   { name: "a calm stick", car: "bonneville", track: "pad", seconds: 14, frames: UNEVEN, assist: { stick: { steeringRate: 0.35, selfSteerStrength: 1, dampingStrength: 0, speedSensitivity: 1, slipLimitMargin: -0.25, maxSelfSteerAngleDeg: 30 } }, inputs: { throttle: steady(1), stick: STICK_WEAVE } },
+  { name: "a wheel to the lock and back", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: STEPS, wheel: true, aids: { traction: 4, tractionCut: 4, abs: 4 }, inputs: { throttle: [[0, 0.3], [1, 1], [6, 1], [6.1, 0], [9, 0.8]], brake: [[6, 0], [6.1, 1], [8, 1], [8.1, 0]], steer: [[0, 0], [2, 0], [2.6, 1.08], [3.6, 1.08], [4.2, -1.1], [5, -0.2], [7, 0.4], [10, -0.6], [12, 0]] }, events: [{ at: 0.1, s: 400, speed: 35, lateral: 0, keepTyres: true }] },
+  { name: "a wheel off the road and over hills", car: "bonneville", track: "hilly", seconds: 16, frames: STEPS, wheel: true, inputs: { throttle: steady(0.9), brake: [[9, 0], [9.2, 0.8], [10, 0]], steer: [[0, 0], [3, 0.5], [5, -0.6], [8, 0.9], [11, -0.9], [14, 0.2]] }, shifts: [[4, "up"], [7, "up"], [12, "down"]], events: [{ at: 0.1, s: 1500, speed: 38, lateral: 9, keepTyres: true }, { at: 8, s: 3500, speed: 45, lateral: -6, keepTyres: true }] },
+  { name: "a wheel turned at a standstill", car: "bonneville", track: "pad", seconds: 12, frames: STEPS, wheel: true, inputs: { throttle: steady(0), steer: [[0, 0], [2, 0], [2.3, 1.1], [5, 1.1], [5.3, 0], [7, 0], [7.3, -1.1], [9, -1.1], [9.3, 0]] } },
+  { name: "a wheel on the odd car through a slide", car: "odd", track: "pad", seconds: 12, frames: STEPS, wheel: true, aids: { traction: 0, tractionCut: 1, abs: 0 }, water: 0.4, wetness: 0.8, inputs: { throttle: [[0, 1], [6, 1], [6.1, 0.3], [8, 1]], brake: [[9, 0], [9.1, 1], [10, 0]], steer: [[0, 0], [3, 0], [3.4, 0.7], [6, -0.8], [8, 0.3], [11, 0]] }, events: [{ at: 0.1, s: 500, speed: 45, lateral: 0, keepTyres: true }] },
   { name: "sliders out of their range", car: "vw-scirocco-gtx", track: "pad", seconds: 10, frames: EVEN, assist: { stick: { steeringRate: 0.5, selfSteerStrength: 7, dampingStrength: -2, speedSensitivity: NaN, slipLimitMargin: 1, maxSelfSteerAngleDeg: 90 }, keys: { steerRiseS: 0, steerReturnS: -1, selfSteerStrength: NaN, maxSelfSteerAngleDeg: 1 } }, inputs: { throttle: steady(1), stick: [[0, 0], [4, 0.6], [7, -0.6]], keys: [[0, 0], [8, 0], [8.1, 1]] } },
 );
 for (let i = 0; i < 24; i++) {
@@ -292,7 +312,7 @@ const tracesDir = path.join(ROOT, "native/traces/reference");
 if (traced) mkdirSync(tracesDir, { recursive: true });
 const orNothing = (x: number | null): number => x ?? NaN;
 
-function run(d: Drive) {
+function run(d: Drive, index: number) {
   const sim = new F12026CarSim(circuit(d.track, d.climb), null, CARS[d.car]);
   const own = sim as unknown as Insides;
   const v = sim.vehicle;
@@ -363,6 +383,11 @@ function run(d: Drive) {
     if (frames % CHUNK === 0) hashes.push(hash.text);
   };
   look();
+  // The wheel's force, after each step
+  const feel = d.frames === STEPS && !d.autopilot ? new FfbShaper() : null;
+  const force = feel ? { settings: FORCE_SETTINGS[index % FORCE_SETTINGS.length], hash: new Hash() } : null;
+  /** Frames in which each part of the force did something */
+  const felt = { kerb: 0, abs: 0, rough: 0, slide: 0, shift: 0, guard: 0, softLock: 0, most: 0 };
   let now = 0;
   const events = [...(d.events ?? [])];
   const shifts = [...(d.shifts ?? [])].sort((a, b) => a[0] - b[0]);
@@ -398,15 +423,29 @@ function run(d: Drive) {
     }
     const dt = d.frames[frames % d.frames.length];
     sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, ...steering, steerRim: d.wheel ?? false, ...shift });
+    if (feel && force) {
+      const rimDeg = d.wheel && has("steer") ? at("steer") * RIM_PER_STEER : null;
+      const out = feel.shape({ telemetry: { ...t, f12026: { ...t.f12026!, carId: SHIFT_CAR } }, wheel: force.settings, dtS: dt, rimDeg, carLockDeg: RIM_LOCK, hwDamper: false });
+      felt.kerb += Number(out.kerb > 0);
+      felt.abs += Number(out.abs > 0);
+      felt.rough += Number(out.rough > 0);
+      felt.slide += Number(out.slide > 0);
+      felt.shift += Number(out.shift > 0);
+      felt.guard += Number(out.collisionGuard > 0);
+      felt.softLock += Number(rimDeg !== null && Math.abs(rimDeg) > RIM_LOCK / 2);
+      felt.most = Math.max(felt.most, Math.abs(out.force));
+      for (const y of [out.force, out.shaped, ...(out.subframes ?? [NaN]), out.kerb, out.kerbHz, out.abs, out.rough, out.slide, out.shift, out.downforceMult, out.collisionGuard, out.gyroFactor]) force.hash.add(y);
+    }
     now += dt;
     frames++;
     look();
   }
   hashes.push(hash.text);
   if (keep) writeTrace(path.join(tracesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track, car: d.car, tickS: 0, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, []));
+  if (force) console.error(`${d.name}: force ${JSON.stringify(felt)}`);
   console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
   // The sliders as the assist got them; JSON has no NaN, so a broken one is written as null
-  return { ...d, ...(d.assist ? { assist } : {}), hashes, names: reader.columns.map((c) => c.name) };
+  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), names: reader.columns.map((c) => c.name) };
 }
 
 // ---- Laps timed on ways round that no car could drive
@@ -493,9 +532,9 @@ function guide(track: keyof typeof TRACKS, car: string | null, line: RacingLineI
 }
 
 // The short ones first: they show most mistakes
-const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map(run);
+const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map((d, i) => run(d, i));
 const names = drives[0].names;
 console.log(JSON.stringify({
-  chunk: CHUNK, names, cars: { odd: { ...ODD, tables: { startFuelKg: 22 } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
+  chunk: CHUNK, names, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
   guides: (["pad", "hilly"] as const).flatMap((track) => [...Object.keys(CARS), null].flatMap((car) => (["f1", "gt3", "road"] as const).map((line) => guide(track, car, line)))).concat((["pad", "hilly"] as const).flatMap((track) => [100, 180, 250].flatMap((count) => [...Object.keys(CARS), null].map((car) => guide(track, car, "gt3", count))))),
 }));

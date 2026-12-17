@@ -308,7 +308,7 @@ Made for this project. © 2026 Alp Yalay, all rights reserved ([its licence](doc
 
 ### Third-party code
 
-* **Keyboard and controller steering assist, keyboard pedal help** (`src/lib/sim/steering-assist.ts`, `src/lib/input/keyboard-pedals.ts`, the pedal slip margins in `src/lib/sim/tyre-slip.ts`, the grip-limit trigger feedback in `src/lib/sim/gamepad-haptics.ts`): adapted from [**AC-Advanced-Gamepad-Assist**](https://github.com/adam10603/AC-Advanced-Gamepad-Assist) (v1.5.5) by **Adam D.** (`@adam10603`), licensed under the MIT License:
+* **Keyboard and controller steering assist, keyboard pedal help** (`src/lib/sim/steering-assist.ts`, `src/lib/input/keyboard-pedals.ts`, the pedal slip margins in `src/lib/sim/tyre-slip.ts`, the grip-limit trigger feedback in `src/lib/sim/gamepad-haptics.ts`; ported to C++ in `native/sim/steering_assist.cpp` and `native/input/driving.cpp`): adapted from [**AC-Advanced-Gamepad-Assist**](https://github.com/adam10603/AC-Advanced-Gamepad-Assist) (v1.5.5) by **Adam D.** (`@adam10603`), licensed under the MIT License:
 
   > Copyright (c) 2023 Adam D.
   >
@@ -328,7 +328,7 @@ Made for this project. © 2026 Alp Yalay, all rights reserved ([its licence](doc
   >
   > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-* **Wheel force-feedback post-processing: downforce compensation, collision protection, slip and shift cues** (`src/lib/input/ffb-toolbox.ts`, wired in `src/lib/input/wheel-ffb.ts`): ideas adapted from [**Adam's FFB Toolbox**](https://github.com/adam10603/AC-Adams-FFB-Toolbox) (v1.1.9) by **Adam D.** (`@adam10603`), rewritten on LibreCorsa's own telemetry, licensed under the MIT License:
+* **Wheel force-feedback post-processing: downforce compensation, collision protection, slip and shift cues** (`src/lib/input/ffb-toolbox.ts`, wired in `src/lib/input/wheel-ffb.ts`; ported to C++ in `native/sim/ffb_toolbox.cpp` and `native/input/force_buzz.cpp`): ideas adapted from [**Adam's FFB Toolbox**](https://github.com/adam10603/AC-Adams-FFB-Toolbox) (v1.1.9) by **Adam D.** (`@adam10603`), rewritten on LibreCorsa's own telemetry, licensed under the MIT License:
 
   > Copyright (c) 2026 Adam
   >

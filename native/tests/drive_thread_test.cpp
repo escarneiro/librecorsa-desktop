@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include <functional>
 #include <numbers>
 #include <string>
+#include <optional>
 #include <thread>
 
 namespace {
@@ -314,4 +316,102 @@ TEST_CASE("a long drive misses no step") {
     CHECK(stats.missed == 0);
     CHECK(jumps == 0);
     CHECK(took == doctest::Approx(static_cast<double>(stats.steps) * lcd::kVehicleStep / pace).epsilon(0.03));
+}
+
+namespace {
+
+/// Counts what the drive gives a wheel
+class PretendWheel : public lcd::ForceOutput {
+public:
+    void play(const lcd::FfbShaped& force) override {
+        plays++;
+        last = force.force;
+        playing = true;
+    }
+    void release() override {
+        releases++;
+        playing = false;
+    }
+    std::atomic<int> plays = 0;
+    std::atomic<int> releases = 0;
+    std::atomic<double> last = 0.0;
+    std::atomic<bool> playing = false;
+};
+
+/// The wheel's input of a player with a rim turned so far (degrees)
+lcd::PlayerInput onTheWheel() {
+    lcd::PlayerInput input;
+    input.steer = 0.0;
+    input.steeringWheel = true;
+    input.throttle = 0.5;
+    return input;
+}
+
+/// Drives on with the rim at an angle until this is true
+bool feelUntil(DriveThread& drive, const std::function<bool()>& reached, std::optional<double> rim,
+               const lcd::PlayerInput& input = onTheWheel()) {
+    for (int i = 0; i < 20'000; i++) {
+        drive.set(input, rim);
+        if (reached())
+            return true;
+        sleepMs(1);
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("the wheel's force plays while the player drives with it, and only then") {
+    PretendWheel wheel;
+    {
+        DriveThread drive(bonneville(), testPad());
+        drive.setForce(&wheel);
+        CHECK(feelUntil(drive, [&] { return wheel.plays > 200; }, 0.0));
+        CHECK(wheel.playing);
+
+        SUBCASE("the rim past the car's lock pulls it back") {
+            // 900 degrees lock to lock: 470 is 20 past, the soft lock's full force
+            CHECK(feelUntil(drive, [&] { return wheel.last < -0.9; }, 470.0));
+            CHECK(feelUntil(drive, [&] { return wheel.last > 0.9; }, -470.0));
+        }
+        SUBCASE("paused") {
+            drive.setPaused(true);
+            CHECK(feelUntil(drive, [&] { return !wheel.playing; }, 0.0));
+            const int plays = wheel.plays;
+            sleepMs(50);
+            CHECK(wheel.plays == plays);
+            drive.setPaused(false);
+            CHECK(feelUntil(drive, [&] { return wheel.playing.load(); }, 0.0));
+        }
+        SUBCASE("nobody drives any more") {
+            // The program hangs or is hidden: no frames
+            const int releases = wheel.releases;
+            for (int i = 0; i < 1000 && wheel.releases == releases; i++)
+                sleepMs(1);
+            CHECK_FALSE(wheel.playing);
+        }
+        SUBCASE("the autopilot drives") {
+            drive.ask([](lcd::DrivenCar& car) { car.autopilotDrives = true; });
+            CHECK(feelUntil(drive, [&] { return !wheel.playing; }, 0.0));
+        }
+        SUBCASE("keys or a stick, or a wheel that can't be read") {
+            lcd::PlayerInput keys;
+            keys.keys = 0.0;
+            CHECK(feelUntil(drive, [&] { return !wheel.playing; }, 0.0, keys));
+            CHECK(feelUntil(drive, [&] { return wheel.playing.load(); }, 0.0));
+            CHECK(feelUntil(drive, [&] { return !wheel.playing; }, std::nullopt));
+        }
+        SUBCASE("the force is taken away") {
+            drive.setForce(nullptr);
+            CHECK_FALSE(wheel.playing);
+            const int plays = wheel.plays;
+            for (int i = 0; i < 100; i++) {
+                drive.set(onTheWheel(), 0.0);
+                sleepMs(1);
+            }
+            CHECK(wheel.plays == plays);
+        }
+    }
+    // The drive is over
+    CHECK_FALSE(wheel.playing);
 }

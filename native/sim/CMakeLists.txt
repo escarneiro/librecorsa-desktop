@@ -22,6 +22,8 @@ add_library(lcd_sim STATIC
     chase_camera.hpp
     contact_patch.cpp
     contact_patch.hpp
+    drive_force.cpp
+    drive_force.hpp
     drive_state.cpp
     drive_state.hpp
     drive_thread.cpp
@@ -30,6 +32,10 @@ add_library(lcd_sim STATIC
     driven_car.hpp
     driver_aids.cpp
     driver_aids.hpp
+    ffb_shaper.cpp
+    ffb_shaper.hpp
+    ffb_toolbox.cpp
+    ffb_toolbox.hpp
     ground.hpp
     kerb_hits.cpp
     kerb_hits.hpp

@@ -71,8 +71,9 @@ int main(int argc, char** argv) {
                                    "view,seconds");
     const QCommandLineOption autopilot("autopilot", "Let the autopilot drive from the start.");
     const QCommandLineOption player("player", "Drive the car yourself from the start, with the keys or a gamepad.");
-    options.addOptions(
-        {validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive, autopilot, player});
+    const QCommandLineOption feedback("ffb", "Turn the wheel's force feedback on from the start.");
+    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive, autopilot,
+                        player, feedback});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -187,6 +188,8 @@ int main(int argc, char** argv) {
             !window.scene().takePictureAt(seconds,
                                           static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))
             return fail(window.scene().problem());
+        if (options.isSet(feedback))
+            window.scene().setForceFeedback(true);
         if (options.isSet(autopilot) || options.isSet(player)) {
             if (options.isSet(autopilot))
                 window.scene().setAutopilot(true);

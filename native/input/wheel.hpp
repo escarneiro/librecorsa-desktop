@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 /// A steering wheel and its pedals, as the web version's `device-input.ts` reads them: the rim's angle onto the
@@ -58,6 +59,8 @@ struct WheelTuning {
 
 /// A wheel and its pedals as they are now, as raw axes
 struct WheelReading {
+    /// `InputDevice::id`, for its force
+    std::uint32_t device = 0;
     double steer = 0.0;
     double throttle = 1.0;
     double brake = 1.0;
@@ -79,6 +82,8 @@ struct WheelFrame {
     double clutch = 0.0;
     /// The clutch pedal is the player's: pressed past half its travel once, after it was seen released
     bool clutchBound = false;
+    /// The rim's angle as read, before the filter and the car's lock (degrees, + to the right): for its force
+    double rim = 0.0;
 };
 
 /// Reads a wheel frame by frame: the rim through its filter, the pedals through their calibration

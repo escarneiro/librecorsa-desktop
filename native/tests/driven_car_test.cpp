@@ -1,5 +1,6 @@
 #include "content/car_file.hpp"
 #include "content/track_file.hpp"
+#include "sim/drive_force.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/ground.hpp"
 #include "sim/lap_ring.hpp"
@@ -305,6 +306,25 @@ void follow(const Json& drive) {
     auto shift = shifts.begin();
 
     look();
+    // The wheel's force after each step, as the web version works it out
+    std::optional<lcd::DriveForce> feel;
+    Hash felt;
+    if (drive.contains("force")) {
+        const Json& of = drive["force"]["settings"];
+        feel.emplace();
+        feel->settings = {.gain = of.at("ffbGain"),
+                          .minForce = of.at("ffbMinForce"),
+                          .curve = of.at("ffbCurve"),
+                          .filter = of.at("ffbFilterS"),
+                          .invert = of.at("ffbInvert"),
+                          .collisionGuard = of.at("ffbCollisionGuard"),
+                          .downforceComp = of.at("ffbDownforceComp"),
+                          .damping = of.at("ffbDamping"),
+                          .kerb = of.at("ffbKerb"),
+                          .abs = of.at("ffbAbs"),
+                          .slip = of.at("ffbSlip"),
+                          .shift = of.at("ffbShift")};
+    }
     const std::vector<double> frames = drive.at("frames");
     const double seconds = drive.at("seconds");
     for (double now = 0.0; now < seconds;) {
@@ -349,12 +369,28 @@ void follow(const Json& drive) {
         }
         const double time = frames[frame % frames.size()];
         car.drive(time, input);
+        if (feel) {
+            const std::optional<double> rim =
+                input.steeringWheel && has("steer")
+                    ? std::optional(*input.steer * reference().at("rimPerSteer").get<double>())
+                    : std::nullopt;
+            const lcd::FfbShaped out = feel->step(car, input.throttle, rim, reference().at("rimLock"));
+            felt.add(out.force);
+            felt.add(out.shaped);
+            for (std::size_t i = 0; i < out.sampleCount; i++)
+                felt.add(out.samples[i]);
+            for (const double y : {out.kerb, out.kerbHz, out.abs, out.rough, out.slide, out.shift,
+                                   out.downforceMultiplier, out.collisionGuard, out.gyroFactor})
+                felt.add(y);
+        }
         now += time;
         frame++;
         look();
     }
     CHECK(hash.text() == hashes.back().get<std::string>());
     CHECK(next + 1 == hashes.size());
+    if (feel)
+        CHECK_MESSAGE(felt.text() == drive["force"]["hash"].get<std::string>(), "the wheel's force");
 }
 
 } // namespace

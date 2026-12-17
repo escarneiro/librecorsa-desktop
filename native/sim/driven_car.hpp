@@ -7,6 +7,7 @@
 #include "sim/track_ground.hpp"
 #include "sim/vehicle.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 
@@ -94,6 +95,8 @@ public:
     SteeringAssist& steeringAssist() { return assist_; }
     const SteeringAssist& steeringAssist() const { return assist_; }
     double fuel() const { return fuel_; }
+    /// Barrier impacts since the car was made: one more with each
+    std::uint64_t wallImpacts() const { return wallImpacts_; }
 
     // May change at any time
     /// Of the player's aids. At first the car's `semiPro`
@@ -139,6 +142,7 @@ private:
     double frontPressure_ = 0.0;
     double rearPressure_ = 0.0;
     double fuel_ = 0.0;
+    std::uint64_t wallImpacts_ = 0;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;
     SteeringAssist assist_;

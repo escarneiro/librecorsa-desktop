@@ -81,7 +81,8 @@ std::optional<WheelReading> readWheel(const std::vector<InputDevice>& devices) {
         const auto held = [&](std::size_t button) {
             return button < device.buttons.size() && device.buttons[button];
         };
-        return WheelReading{.steer = heardValue(device, layout->steer, 0.0),
+        return WheelReading{.device = device.id,
+                            .steer = heardValue(device, layout->steer, 0.0),
                             .throttle = pedal(layout->throttle),
                             .brake = pedal(layout->brake),
                             .clutch = pedal(layout->clutch),

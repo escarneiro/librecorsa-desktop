@@ -135,6 +135,7 @@ bool RenderWindow::tryDrawFrame() {
     scene_.setGamepad(readPad(input_.all()));
     scene_.setWheel(readWheel(input_.all()));
     force_.update();
+    scene_.setWheelBusy(force_.running());
     sound_.update();
     overlay_->update();
     return renderer_->drawFrame(scene_.state(), true);

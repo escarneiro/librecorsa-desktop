@@ -45,12 +45,29 @@ DriveThread::DriveThread(const CarData& car, const Track& track, double pace)
 DriveThread::~DriveThread() {
     stopping_ = true;
     thread_.join();
+    const std::lock_guard lock(forceLock_);
+    releaseForce();
 }
 
-void DriveThread::set(const PlayerInput& input) {
+void DriveThread::set(const PlayerInput& input, std::optional<double> rim) {
     const std::lock_guard lock(orders_);
     given_ = following(given_, input);
     givenAt_ = Clock::now();
+    givenRim_ = rim;
+}
+
+void DriveThread::setForce(ForceOutput* output, const FfbSettings& settings) {
+    const std::lock_guard lock(forceLock_);
+    releaseForce();
+    forceOutput_ = output;
+    force_.settings = settings;
+}
+
+void DriveThread::releaseForce() {
+    if (forceOutput_ != nullptr)
+        forceOutput_->release();
+    if (std::exchange(feeling_, false))
+        force_.reset();
 }
 
 void DriveThread::ask(std::function<void(DrivenCar&)> change) {
@@ -92,18 +109,38 @@ bool DriveThread::takeOrders() {
         input_ = following(input_, given_);
         clearShifts(given_);
         driven = givenAt_ && seconds(Clock::now() - *givenAt_) < kQuietSeconds;
+        if (!givenRim_)
+            rim_.reset();
+        else if (givenAt_)
+            rim_.add(*givenRim_, seconds(*givenAt_ - began_));
     }
     for (const auto& change : asked)
         change(car_);
     return driven;
 }
 
-void DriveThread::drive(std::uint64_t steps) {
+void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment) {
     for (std::uint64_t i = 0; i < steps; i++) {
         car_.drive(kVehicleStep, input_);
         steps_++;
+        feel(moment(i));
         clearShifts(input_);
     }
+}
+
+void DriveThread::feel(std::optional<double> moment) {
+    const std::lock_guard lock(forceLock_);
+    if (forceOutput_ == nullptr)
+        return;
+    const std::optional<double> rim = moment ? rim_.at(*moment) : std::nullopt;
+    // Only the player's hands on the rim, never against the autopilot
+    if (!moment || !rim || !input_.steeringWheel || car_.autopilotDrives) {
+        if (feeling_ || moment)
+            releaseForce();
+        return;
+    }
+    feeling_ = true;
+    forceOutput_->play(force_.step(car_, input_.throttle, rim, car_.vehicle().car().wheelLock));
 }
 
 void DriveThread::run() {
@@ -120,6 +157,8 @@ void DriveThread::run() {
         const bool goes = takeOrders() && !paused_;
         const Clock::time_point now = Clock::now();
         if (!goes) {
+            // Paused, or nobody drives: the wheel goes limp
+            feel(std::nullopt);
             // Also for what was asked of a waiting car
             publish(now, true);
             waits = true;
@@ -142,7 +181,7 @@ void DriveThread::run() {
             done += due - mostAtOnce;
             due = mostAtOnce;
         }
-        drive(due);
+        drive(due, [&](std::uint64_t i) { return seconds(after(start, done + i + 1) - began_); });
         done += due;
         if (due > 0) {
             publish(after(start, done), false);

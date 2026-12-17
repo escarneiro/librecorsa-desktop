@@ -67,6 +67,7 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track)
     : aids(car.semiPro), track_(track), ground_(track), vehicle_(car, ground_, car.fitted[0]),
       autopilot_(car, track), timer_(track) {
     vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
+    vehicle_.onWallImpact = [this](const WallImpact&) { wallImpacts_++; };
     frontPressure_ = vehicle_.state().wheels[0].coldPressure;
     rearPressure_ = vehicle_.state().wheels[2].coldPressure;
     toGrid();

@@ -109,8 +109,10 @@ DrivingControls::Frame DrivingControls::frame(const HeldKeys& held, const KeyPre
 
     // A wheel: the rim through its filter onto the car's lock, the pedals through their calibration
     std::optional<WheelFrame> rim;
-    if (steeringWheel)
+    if (steeringWheel) {
         rim = wheel.frame(*steeringWheel, wheelLock, seconds);
+        out.rim = rim->rim;
+    }
     // Or the gamepad: each pedal through its curve, the stick through its dead zones and curve
     double devThrottle = 0.0;
     double devBrake = 0.0;

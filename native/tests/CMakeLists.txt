@@ -11,6 +11,7 @@ add_test(NAME unit COMMAND lcd_tests)
 
 add_executable(lcd_sim_tests
     chassis_test.cpp
+    ffb_test.cpp
     main.cpp
     tyre_test.cpp)
 target_include_directories(lcd_sim_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

@@ -417,6 +417,9 @@ struct CarData {
     double startFuel = 22.0;
     /// How far its steering wheel turns, lock to lock (degrees). A car without a figure has a formula car's.
     double wheelLock = 360.0;
+    /// Where its rev lights come on, the first and then all of them (rpm): the dash, the shift warning in the
+    /// wheel and the HUD call for a shift at the second. A car without a figure has a formula car's.
+    std::array<double, 2> revLights{10500.0, 12350.0};
     ElectronicsData electronics;
     // For the web's presets of the driver aids
     AidLevels pro;

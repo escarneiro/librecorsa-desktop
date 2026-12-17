@@ -258,6 +258,8 @@ struct SteeringPull {
     double now = 0.0;
     /// Over the last step
     double mean = 0.0;
+    /// Over the settling of the car when it was last placed
+    double settled = 0.0;
 };
 
 /// Of the car with barriers. Speeds are those into the barrier (m/s).
@@ -409,6 +411,8 @@ public:
     /// Barriers, which have to live as long; none with nullptr
     void setWalls(const Walls* walls) { walls_ = walls; }
     void setRoughness(const RoadRoughness* roughness) { roughness_ = roughness; }
+    /// It was placed after its last step
+    bool placedSinceStep() const { return placed_; }
 
     double speed() const { return length(state_.velocity); }
     double engineRpm() const;
@@ -615,6 +619,7 @@ private:
     Axes axes_;
     /// While `place` lets the suspension settle
     bool held_ = false;
+    bool placed_ = false;
     /// Asked of the steering in the step before. NaN without one
     double lastAsked_ = std::numeric_limits<double>::quiet_NaN();
     double askedRate_ = 0.0;

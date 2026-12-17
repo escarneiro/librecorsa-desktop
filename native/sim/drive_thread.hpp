@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/latest.hpp"
+#include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
 
 #include <atomic>
@@ -47,7 +48,12 @@ public:
 
     /// What the driver does, from the next step on. Has to be repeated, also when nothing changed. Each gear
     /// change given is made once, even if another `set` comes first.
-    void set(const PlayerInput& input);
+    /// @param rim the steering wheel's rim as read now (degrees, + to the right), for its force
+    void set(const PlayerInput& input, std::optional<double> rim = std::nullopt);
+    /// Where the steering wheel's force goes, or nowhere. It is worked out after each step while the player
+    /// drives with the wheel, and let go otherwise. The output isn't used once this returns: it is released
+    /// first.
+    void setForce(ForceOutput* output, const FfbSettings& settings = {});
     /// Does something to the car between two steps, such as putting it on the grid. In the order asked.
     /// @param change runs on the drive's thread, and must not throw
     void ask(std::function<void(DrivenCar&)> change);
@@ -72,7 +78,11 @@ private:
     void run();
     /// @returns whether somebody drives
     bool takeOrders();
-    void drive(std::uint64_t steps);
+    /// @param moment of a step, by its number from the first (seconds since the thread began)
+    void drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment);
+    /// After a step, or with none
+    void feel(std::optional<double> moment);
+    void releaseForce();
     void publish(Clock::time_point moment, bool waits);
 
     const double pace_;
@@ -85,11 +95,21 @@ private:
     std::mutex orders_;
     PlayerInput given_;
     std::optional<Clock::time_point> givenAt_;
+    std::optional<double> givenRim_;
     std::vector<std::function<void(DrivenCar&)>> asked_;
 
     std::atomic<bool> paused_ = false;
     std::atomic<bool> stopping_ = false;
     Latest<Published> published_;
+
+    /// Held by the drive's thread while it uses the output
+    std::mutex forceLock_;
+    ForceOutput* forceOutput_ = nullptr;
+    DriveForce force_;
+    /// The output plays
+    bool feeling_ = false;
+    RimPath rim_;
+    const Clock::time_point began_ = Clock::now();
 
     std::atomic<std::uint64_t> made_ = 0;
     std::atomic<std::uint64_t> missed_ = 0;

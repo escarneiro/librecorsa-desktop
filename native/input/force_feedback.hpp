@@ -1,6 +1,8 @@
 #pragma once
 
+#include "input/force_buzz.hpp"
 #include "input/force_limiter.hpp"
+#include "sim/drive_force.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -23,12 +25,12 @@ struct ForceStats {
     double slowestSendMs = 0.0;
 };
 
-/// Pulls at a wheel, from a thread of its own, at kPerSecond.
+/// Pulls at a wheel, from a thread of its own, at kPerSecond, with the vibrations of a driven car.
 ///
-/// However things go wrong, the pull ends: the thread lets go when set() isn't called any more; each command
-/// the wheel gets runs out after kCommandMs, should the whole program freeze; and the system takes the force
-/// away when the program is gone.
-class ForceFeedback {
+/// However things go wrong, the pull ends: the thread lets go when set() or play() isn't called any more; each
+/// command the wheel gets runs out after kCommandMs, should the whole program freeze; and the system takes the
+/// force away when the program is gone.
+class ForceFeedback : public ForceOutput {
 public:
     static constexpr int kPerSecond = 500;
     static constexpr int kCommandMs = 100;
@@ -38,7 +40,7 @@ public:
     /// @throws std::runtime_error when the wheel has no force feedback, or it can't be had
     ForceFeedback(std::uint32_t deviceId, ForceLimits limits);
     /// Lets go
-    ~ForceFeedback();
+    ~ForceFeedback() override;
     ForceFeedback(const ForceFeedback&) = delete;
     ForceFeedback& operator=(const ForceFeedback&) = delete;
 
@@ -46,6 +48,10 @@ public:
     /// ForceLimiter::kStaleSeconds.
     /// @param force -1 to 1, + to the right
     void set(double force);
+    /// A driven car's force and vibrations, the same way. From any one thread.
+    void play(const FfbShaped& force) override;
+    /// Nothing until the next set() or play()
+    void release() override;
     /// Lets go at once, for good
     void stop();
 
@@ -58,14 +64,23 @@ private:
 
     void run();
     bool send(double force, bool renew);
-    void release();
+    void close();
+    void want(double force, const ForceCues& cues);
 
     ForceLimiter limiter_;
+    ForceBuzz buzz_;
     SDL_Joystick* joystick_ = nullptr;
     SDL_Haptic* haptic_ = nullptr;
     int effect_ = -1;
 
     std::atomic<double> wanted_ = 0.0;
+    // The vibrations' levels
+    std::atomic<double> kerb_ = 0.0;
+    std::atomic<double> kerbHz_ = 40.0;
+    std::atomic<double> abs_ = 0.0;
+    std::atomic<double> rough_ = 0.0;
+    std::atomic<double> slide_ = 0.0;
+    std::atomic<double> shift_ = 0.0;
     std::atomic<Clock::rep> wantedAt_ = 0;
     std::atomic<bool> stopping_ = false;
     std::atomic<bool> failed_ = false;

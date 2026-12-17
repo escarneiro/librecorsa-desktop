@@ -424,6 +424,7 @@ TEST_CASE("the Bonneville is found from its model, and the game's own car by its
     CHECK_FALSE(car->autopilot.limits);
     // Its steering wheel is the Scirocco's, whose physics it changes, as in the web version
     CHECK(car->wheelLock == 900.0);
+    CHECK(car->revLights == std::array{5800.0, 7000.0});
 
     const lcd::CarData own = lcd::ownCar("vw-scirocco-gtx");
     CHECK(own.name == "Volkswagen Scirocco GTX 16V");
@@ -510,6 +511,18 @@ TEST_CASE("a car of the game's own with something new in it is refused") {
         lock["tables"]["wheelLockDeg"] = wrong;
         CHECK_THROWS_WITH_AS(lcd::wholeCar(lock.dump()), doctest::Contains("wheelLockDeg has to be more than 0"),
                              std::runtime_error);
+    }
+
+    // The same for the rev lights, which have to rise
+    Json lights = Json::parse(own);
+    CHECK(lcd::wholeCar(lights.dump()).revLights == std::array{5800.0, 7000.0});
+    lights["tables"].erase("revLightsRpm");
+    CHECK(lcd::wholeCar(lights.dump()).revLights == std::array{10500.0, 12350.0});
+    for (const Json& wrong : {Json::array({7000, 5800}), Json::array({0, 7000}), Json::array({5800}),
+                              Json::array({5800, 7000, 8000}), Json("7000")}) {
+        CAPTURE(wrong.dump());
+        lights["tables"]["revLightsRpm"] = wrong;
+        CHECK_THROWS_WITH_AS(lcd::wholeCar(lights.dump()), doctest::Contains("revLightsRpm"), std::runtime_error);
     }
 }
 

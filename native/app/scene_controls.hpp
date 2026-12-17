@@ -3,6 +3,7 @@
 #include "content/car_rig.hpp"
 #include "content/recorded_drive.hpp"
 #include "input/driving.hpp"
+#include "input/force_feedback.hpp"
 #include "render/renderer.hpp"
 #include "sim/chase_camera.hpp"
 #include "sim/drive_thread.hpp"
@@ -36,6 +37,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(bool forPictures READ forPictures NOTIFY forPicturesChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool forceFeedback READ forceFeedback WRITE setForceFeedback NOTIFY forceFeedbackChanged)
+    Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
 
 public:
     /// Where a driving car is watched from
@@ -77,6 +80,14 @@ public:
     /// The gamepad and the wheel to drive with now, if any: a wheel leaves the gamepad alone
     void setGamepad(const std::optional<PadReading>& pad) { pad_ = pad; }
     void setWheel(const std::optional<WheelReading>& wheel) { wheel_ = wheel; }
+    /// The wheel pulls as the car does while the player drives the live car with it
+    bool forceFeedback() const { return forceFeedback_; }
+    void setForceFeedback(bool on);
+    /// Something else has the wheel's force for now, such as its test
+    void setWheelBusy(bool busy) { wheelBusy_ = busy; }
+    /// The live car stands still, and the wheel goes limp
+    bool paused() const { return live_ != nullptr && livePaused_; }
+    void setPaused(bool paused);
     /// How the simulation keeps time, while the car is driven
     std::optional<DriveStats> driveStats() const;
     /// Speed, gear and lap time of the driven car, or empty
@@ -116,6 +127,8 @@ signals:
     void problemChanged();
     void statusChanged();
     void forPicturesChanged();
+    void forceFeedbackChanged();
+    void pausedChanged();
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -132,6 +145,9 @@ private:
     /// @returns whether it is one of the keys to drive with
     bool driveKey(int key, bool down);
     void readInstruments(const DriveState& car);
+    /// Opens or closes the wheel's force, as it is wanted now
+    void feel();
+    void stopFeeling();
     /// The recording's car as it is now
     CarPose drivenPose() const;
     Camera fromCockpit(const CarPose& car, const CarShape& shape) const;
@@ -144,7 +160,13 @@ private:
     std::optional<RecordedDrive> recording_;
     bool driving_ = false;
     std::optional<CarData> data_;
+    /// Outlives `live_`, which uses it
+    std::unique_ptr<ForceFeedback> feel_;
     std::unique_ptr<DriveThread> live_;
+    bool forceFeedback_ = false;
+    bool wheelBusy_ = false;
+    bool livePaused_ = false;
+    std::uint32_t feelDevice_ = 0;
     bool autopilot_ = false;
     DrivingControls controls_;
     HeldKeys held_;

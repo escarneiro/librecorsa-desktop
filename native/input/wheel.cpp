@@ -66,6 +66,7 @@ WheelFrame WheelControls::frame(const WheelReading& wheel, double carLock, doubl
     else
         smoothed_ = target;
     out.steer = smoothed_;
+    out.rim = wheelRimAngle(wheel.steer, tuning.steer, rotation);
     out.throttle = pedalValue(wheel.throttle, tuning.throttle, 1.0);
     out.brake = pedalValue(wheel.brake, tuning.brake, tuning.brakeGamma);
 
