@@ -1,0 +1,219 @@
+#include "sim/driver_aids.hpp"
+
+#include "core/jsmath.hpp"
+#include "sim/vehicle_parts.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+
+namespace lcd {
+
+namespace {
+
+/// Level 1 to 12 as shares of the tyre's peak
+using Scale = std::array<double, 12>;
+
+// ---- Traction control
+
+constexpr Scale kTractionScale{2.0, 1.3, 0.88, 0.81, 0.75, 0.69, 0.63, 0.58, 0.53, 0.49, 0.45, 0.42};
+
+/// Below this slip is counted from the wheel's speed over the ground, as a share of this (m/s)
+constexpr double kBlendSpeed = 40.0 / 3.6;
+// Of both wheels' slips: the larger one's share and their mean's
+constexpr double kLargerShare = 0.65;
+constexpr double kMeanShare = 0.35;
+
+// In a first stage it cuts a little, up to this slip too much, and in a second one more and more
+constexpr double kFirstSlip = 0.03;
+constexpr double kFirstCut = 0.25;
+constexpr double kSecondSlope = 1.6;
+constexpr double kSecondSlopeByDial = 3.2;
+// What it leaves at least
+constexpr double kLeast = 0.18;
+constexpr double kLeastByDial = 0.011;
+/// Of the rate it cuts at
+constexpr double kReturnShare = 0.24;
+
+// It also cuts for a slide on a wet road, past this share of the peak slip angle
+constexpr double kSlideGain = 0.22;
+constexpr double kSlideFrom = 0.45;
+/// From this level on as much as that
+constexpr double kFullSlideLevel = 3.0;
+/// Of its return, when it's wet
+constexpr double kWetReturnShare = 1.0 / 3.0;
+
+// A road car's closes the throttle: at this much slip too much, to this, and so often a second
+constexpr double kRoadClosedSlip = 0.12;
+constexpr double kRoadLeast = 0.1;
+constexpr double kRoadCloses = 10.0;
+constexpr double kRoadOpens = 2.0;
+
+/// What the sideways slip leaves of a setting's `share` of the peak, as a share of it
+double besideSlide(double share, double slide) {
+    const double sideways = js::min(1.0, js::max(0.0, slide));
+    return std::sqrt(js::max(0.0, share * share - sideways * sideways)) / share;
+}
+
+// ---- ABS
+
+constexpr Scale kAbsScale{1.6, 1.2, 0.98, 0.93, 0.88, 0.84, 0.8, 0.76, 0.72, 0.68, 0.64, 0.6};
+
+/// It leaves the brakes alone below this (m/s)
+constexpr double kLeastAbsSpeed = 1.5;
+// Less slip for a rear wheel that slides sideways, past an angle (rad)
+constexpr double kGuardGain = 1.4;
+constexpr double kGuardFrom = 0.03;
+constexpr double kGuardLeast = 0.72;
+
+/// The slip for a level, from a table for the levels 12 to 1
+double fromTable(const std::vector<double>& table, int level) {
+    return table[std::clamp<std::size_t>(static_cast<std::size_t>(12 - level), 0, table.size() - 1)];
+}
+double fromScale(const Scale& scale, int level) {
+    return scale[static_cast<std::size_t>(level - 1)];
+}
+
+} // namespace
+
+void DriverAids::reset(const Vehicle& vehicle) {
+    traction_ = 1.0;
+    leastBraking_ = 1.0;
+    channels_ = {};
+    for (std::size_t i = 0; i < spins_.size(); i++)
+        spins_[i] = vehicle.state().wheels[i].spin;
+}
+
+void DriverAids::apply(DriverInput& input, const Vehicle& vehicle, const AidDials& dials, double along,
+                       double sideways) {
+    limitSpin(input, vehicle, dials, sideways);
+    limitLocking(input, vehicle, dials, along);
+    for (std::size_t i = 0; i < spins_.size(); i++)
+        spins_[i] = vehicle.state().wheels[i].spin;
+}
+
+void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const AidDials& dials,
+                           double sideways) {
+    input.ignition = 1.0;
+    const int level = std::clamp(dials.levels.traction, 0, 12);
+    const ElectronicsData& data = vehicle.car().electronics;
+    const bool byDriver = dials.traction == nullptr;
+    const double setting = level > 0 ? fromTable(byDriver ? data.traction : *dials.traction, level) : 0.0;
+    if (!(setting > 0.0)) {
+        traction_ = 1.0;
+        return;
+    }
+    const bool front = vehicle.car().frontWheelDrive;
+    const VehicleWheel& left = vehicle.state().wheels[front ? 0 : 2];
+    const VehicleWheel& right = vehicle.state().wheels[front ? 1 : 3];
+    const double dryPeak = vehicle.tyre(front).peakDriving;
+    const auto seen = [&](const VehicleWheel& wheel) {
+        return DrivenWheel{.peak = wheel.peakDriving,
+                           .dryPeak = dryPeak,
+                           .grip = wheel.grip,
+                           .peakAngle = wheel.peakSlipAngle};
+    };
+    const double usualAngle = js::max(0.05, vehicle.tyre(true).data.force.peakSlipAngle * kRadians);
+    const TractionAim aim = tractionAim(setting, seen(left), seen(right), usualAngle);
+
+    // Less slip in a bend
+    const double slide = js::max(std::abs(left.slipAngle), std::abs(right.slipAngle)) / aim.peakAngle;
+    const double lightness = byDriver ? js::min(1.0, (level - 1) / (kFullSlideLevel - 1.0)) : 1.0;
+    const double slideGain = vehicle.surroundings.water > 0.0 ? kSlideGain * lightness : 0.0;
+    const double forSlide = slideGain > 0.0 ? slideGain * js::max(0.0, slide - kSlideFrom) : 0.0;
+    const ElectronicsData::Tightening& tight = data.tightening;
+    const double cornering = js::max(
+        tight.least, 1.0 - tight.gain * js::pow(std::abs(sideways) / kGravity, tight.exponent) - forSlide);
+
+    double wanted = setting * aim.scale * cornering;
+    double firstSlip = kFirstSlip;
+    double returnShare = kReturnShare;
+    const double wet = byDriver ? clamp(vehicle.surroundings.wetness, 0.0, 1.0) : 0.0;
+    if (wet > 0.0) {
+        // A share of the tyre's peak as it is now, not as it was when dry
+        const double share = fromScale(kTractionScale, level);
+        const double caution = lowGripCaution(js::min(left.grip, right.grip));
+        const double beside = 1.0 - lightness * (1.0 - besideSlide(share, slide));
+        const double wetWanted = share * aim.peak * caution * beside * cornering;
+        wanted += (wetWanted - wanted) * wet;
+        firstSlip *= 1.0 - wet * (1.0 - js::min(1.0, (aim.peak * share) / setting));
+        returnShare *= 1.0 - wet * (1.0 - kWetReturnShare);
+    }
+
+    const bool slow = vehicle.speed() < kBlendSpeed;
+    const auto slipOf = [&](const VehicleWheel& wheel) {
+        return slow ? js::max(0.0, wheel.spin * wheel.rollingRadius - wheel.speedAlong) / kBlendSpeed
+                    : js::max(0.0, wheel.slipRatio);
+    };
+    const double leftSlip = slipOf(left);
+    const double rightSlip = slipOf(right);
+    const double slip =
+        kLargerShare * js::max(leftSlip, rightSlip) + kMeanShare * (0.5 * (leftSlip + rightSlip));
+    const double excess = js::max(0.0, slip - wanted);
+
+    const auto follow = [&](double to, double closing, double opening) {
+        traction_ += (to - traction_) * js::min(1.0, (to < traction_ ? closing : opening) * kVehicleStep);
+    };
+    if (data.roadTraction) {
+        const double to = excess > 0.0 ? js::max(kRoadLeast, 1.0 - excess / kRoadClosedSlip) : 1.0;
+        follow(to, kRoadCloses, kRoadOpens);
+        input.throttle *= traction_;
+        return;
+    }
+    const double depth = std::clamp(dials.levels.tractionCut, 1, 12);
+    const double dial = (depth - 1.0) / 11.0;
+    const double first = js::min(1.0, excess / firstSlip) * kFirstCut * (0.55 + 0.45 * dial);
+    const double second = excess > firstSlip ? ((excess - firstSlip) / js::max(0.04, aim.peak)) *
+                                                   (kSecondSlope + kSecondSlopeByDial * dial)
+                                             : 0.0;
+    const double least = js::max(0.05, kLeast - kLeastByDial * depth);
+    follow(excess > 0.0 ? js::max(least, 1.0 - first - second) : 1.0, data.tractionRate,
+           data.tractionRate * returnShare);
+    input.ignition = traction_;
+}
+
+void DriverAids::limitLocking(DriverInput& input, const Vehicle& vehicle, const AidDials& dials,
+                              double along) {
+    const int level = std::clamp(dials.levels.abs, 0, 12);
+    const double speed = vehicle.speed();
+    const bool on = level > 0 && (!dials.abs || fromTable(*dials.abs, level) > 0.0);
+    if (!on || !(speed > kLeastAbsSpeed) || !(input.brake > 0.01)) {
+        leastBraking_ = 1.0;
+        channels_ = {};
+        input.brakes = {1.0, 1.0, 1.0, 1.0};
+        return;
+    }
+    const AbsSettings settings{.rate = vehicle.car().electronics.absRate,
+                               .releaseShare = 0.65,
+                               .buildShare = 0.16,
+                               .gain = 12.5,
+                               .least = 0.08,
+                               .lookahead = 0.016};
+    const double slowing = js::max(0.0, -along);
+    leastBraking_ = 1.0;
+    for (std::size_t i = 0; i < channels_.size(); i++) {
+        const VehicleWheel& wheel = vehicle.state().wheels[i];
+        AbsAim aim{
+            .peak = wheel.peakBraking, .dryPeak = vehicle.tyre(wheel.front).peakBraking, .grip = wheel.grip};
+        if (!wheel.front)
+            aim.cornering =
+                js::max(kGuardLeast, 1.0 - kGuardGain * js::max(0.0, std::abs(wheel.slipAngle) - kGuardFrom));
+        if (dials.abs)
+            aim.drySlip = fromTable(*dials.abs, level);
+        else
+            aim.peakShare = fromScale(kAbsScale, level);
+        const AbsInput seen{.slip = -wheel.slipRatio,
+                            .wantedSlip = absSlip(aim),
+                            .wheelAcceleration = (wheel.spin - spins_[i]) / kVehicleStep,
+                            .carDeceleration = slowing / js::max(0.15, wheel.rollingRadius),
+                            .radius = wheel.rollingRadius,
+                            .speed = speed,
+                            .grip = wheel.grip,
+                            .step = kVehicleStep};
+        stepAbs(channels_[i], seen, settings);
+        input.brakes[i] = channels_[i].pressure;
+        leastBraking_ = js::min(leastBraking_, channels_[i].pressure);
+    }
+}
+
+} // namespace lcd

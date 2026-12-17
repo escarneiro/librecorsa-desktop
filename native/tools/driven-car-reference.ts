@@ -1,0 +1,431 @@
+/**
+ * Drives of the whole car for `tests/driven_car_test.cpp`: the autopilot and scripted players on two circuits, with the
+ * driver aids, gearbox modes, wet roads, uneven frames, the car put elsewhere, lost and stuck; laps timed on made-up
+ * ways round; and braking guides. The drives are in the file, with the hashes of every value after every frame as the web
+ * version has it. From the repository's root:
+ *
+ *   npx tsx native/tools/driven-car-reference.ts > native/tests/driven_car_reference.json
+ *
+ * When a drive differs, `--traces "its name"` writes it as a trace to `native/traces/reference/` too. With that there, the
+ * test names the values that differ and the first frame.
+ */
+import { mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import * as THREE from "three";
+import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F12026CarSim";
+import type { VehicleInputs } from "../../src/lib/sim/f12026-car/VehiclePhysics";
+import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
+import { brakingGuideFor, circuitBrakingGuide } from "../../src/lib/sim/speed-profile";
+import type { RacingLineId } from "../../src/types/f1";
+import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
+import { bonnevilleProfile } from "./trace-recorder/scenarios";
+import { StateReader } from "./trace-recorder/state-reader";
+import { packTrace, writeTrace } from "./trace-recorder/trace-format";
+
+const ROOT = path.resolve(__dirname, "../..");
+const CARS: Record<string, CarSimProfile> = { bonneville: bonnevilleProfile(), "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE };
+const TRACKS = { pad: "test-content/tracks/test_pad/track_data.json", hilly: "native/tests/hilly_track.json" };
+/** A Scirocco with what neither of them has: race-style traction control, downforce, no tyre blankets, nothing measured */
+const ODD = structuredClone(VW_SCIROCCO_SIM_PROFILE) as CarSimProfile;
+{
+  Object.assign(ODD, { id: "odd", model: "vw-scirocco-gtx", braking: { lowG: 1.1, aeroG: 0.7, refMs: 45 } });
+  delete (ODD as { understeerRadPerMs2?: number }).understeerRadPerMs2;
+  Object.assign(ODD.electronics!, { tcStyle: "race" });
+  ODD.config.engine.powerCurve = ODD.config.engine.powerCurve.map(([rpm, power]) => [rpm, power * 3]) as typeof ODD.config.engine.powerCurve;
+  ODD.config.clutch.lockRpm = 3950;
+  // Starting temperatures that a cold start changes
+  for (const tyre of Object.values(ODD.config.tyreCompounds)) if (tyre) tyre.pressureData.blanketC = 65;
+  Object.assign(ODD.config.brakes, { garageDiscTempC: 35 });
+}
+CARS.odd = ODD;
+/** Frames in each hash */
+const CHUNK = 250;
+
+type Course = [t: number, value: number][];
+type Climb = { finishS: number; endS: number; startS: number };
+interface Drive {
+  name: string;
+  car: "bonneville" | "vw-scirocco-gtx" | "odd";
+  track: keyof typeof TRACKS;
+  climb?: Climb;
+  seconds: number;
+  /** Lengths of the frames (s), over and over */
+  frames: number[];
+  autopilot?: Course;
+  pace?: number;
+  aids?: { traction: number; tractionCut: number; abs: number };
+  manual?: boolean;
+  /** With `manual`: the clutch by the pedal */
+  clutchPedal?: boolean;
+  noClutch?: boolean;
+  wheel?: boolean;
+  restsInNeutral?: boolean;
+  burnsFuel?: boolean;
+  engineMap?: number;
+  warm?: boolean;
+  blankets?: boolean;
+  water?: number;
+  wetness?: number;
+  inputs?: Partial<Record<"throttle" | "brake" | "clutch" | "steer", Course>>;
+  shifts?: [t: number, what: "up" | "down" | "neutral" | "first" | "reverse"][];
+  /** On the grid again, or elsewhere on the circuit, or something done to the car */
+  events?: ({ at: number } & (
+    | { grid: number; race: boolean }
+    | { s: number; speed: number; lateral: number; keepTyres: boolean }
+    | { fuel: number }
+    | { lift: number; spin: [number, number, number] }
+    | { broken: true }
+  ))[];
+}
+
+// ---- The drives
+
+const EVEN = [1 / 60];
+const UNEVEN = [0.0166, 0.0171, 0.0031, 0.0009, 0.0333, 0.0166, 0.31, 0.0004, 0.0118];
+const STEPS = [0.002];
+const steady = (value: number): Course => [[0, value]];
+
+const DRIVES: Drive[] = [
+  { name: "the autopilot's lap in the Scirocco", car: "vw-scirocco-gtx", track: "pad", seconds: 100, frames: EVEN, autopilot: steady(1) },
+  { name: "the Scirocco over hills", car: "vw-scirocco-gtx", track: "hilly", seconds: 190, frames: UNEVEN, autopilot: steady(1) },
+  { name: "the Bonneville over hills", car: "bonneville", track: "hilly", seconds: 70, frames: EVEN, autopilot: steady(1), pace: 0.95 },
+  { name: "flat out", car: "vw-scirocco-gtx", track: "pad", seconds: 100, frames: STEPS, autopilot: steady(1), pace: 1.12 },
+  { name: "flat out on the Bonneville", car: "bonneville", track: "pad", seconds: 100, frames: UNEVEN, autopilot: steady(1), pace: 1.15 },
+  { name: "flat out over hills", car: "vw-scirocco-gtx", track: "hilly", seconds: 90, frames: EVEN, autopilot: steady(1), pace: 1.1 },
+  { name: "the autopilot in rain", car: "vw-scirocco-gtx", track: "pad", seconds: 70, frames: EVEN, autopilot: steady(1), water: 0.6, wetness: 0.9, pace: 1 },
+  { name: "the autopilot on a damp road", car: "vw-scirocco-gtx", track: "hilly", seconds: 70, frames: EVEN, autopilot: steady(1), water: 0.1, wetness: 0.4, pace: 1 },
+  { name: "the autopilot as it starts to rain", car: "bonneville", track: "pad", seconds: 60, frames: EVEN, autopilot: steady(1), wetness: 0.17, pace: 1 },
+  { name: "the Bonneville in a downpour", car: "bonneville", track: "pad", seconds: 90, frames: EVEN, autopilot: steady(1), water: 2.5, wetness: 1, pace: 1 },
+  { name: "the autopilot takes over and lets go", car: "bonneville", track: "pad", seconds: 60, frames: UNEVEN, autopilot: [[0, 1], [12, 0], [12.5, 1], [22, 0], [25, 1], [40, 0], [44, 1]], inputs: { throttle: steady(0.5), steer: [[12, 0], [25, 0.1], [40, -0.1]] } },
+  { name: "the autopilot standing still", car: "vw-scirocco-gtx", track: "hilly", seconds: 14, frames: EVEN, autopilot: steady(1), pace: 0 },
+  { name: "the autopilot put off the road", car: "vw-scirocco-gtx", track: "pad", seconds: 50, frames: EVEN, autopilot: steady(1), events: [{ at: 1, s: 300, speed: 20, lateral: 9, keepTyres: true }, { at: 14, s: 900, speed: 0, lateral: -14, keepTyres: false }, { at: 28, s: 1500, speed: 45, lateral: 3, keepTyres: true }] },
+  { name: "grid places", car: "bonneville", track: "pad", seconds: 16, frames: EVEN, autopilot: [[0, 0], [6, 1]], inputs: { throttle: steady(0.8) }, events: [{ at: 2, grid: 3, race: true }, { at: 5, grid: 19, race: false }, { at: 8, grid: 40, race: true }, { at: 12, grid: 1, race: false }] },
+  { name: "grid places without a grid", car: "vw-scirocco-gtx", track: "hilly", seconds: 9, frames: EVEN, restsInNeutral: true, inputs: { throttle: steady(0.6) }, events: [{ at: 2, grid: 3, race: false }, { at: 5, grid: 12, race: true }] },
+  { name: "a hill climb", car: "vw-scirocco-gtx", track: "hilly", climb: { finishS: 2100, endS: 2500, startS: 6000 }, seconds: 130, frames: EVEN, autopilot: steady(1), pace: 1 },
+  { name: "a hill climb from a rolling start", car: "bonneville", track: "hilly", climb: { finishS: 900, endS: 1500, startS: 5900 }, seconds: 60, frames: EVEN, autopilot: steady(1), events: [{ at: 0.5, s: 6200, speed: 30, lateral: 0, keepTyres: true }, { at: 45, s: 6500, speed: 2, lateral: 0, keepTyres: true }] },
+  { name: "fuel runs out", car: "vw-scirocco-gtx", track: "pad", seconds: 30, frames: EVEN, autopilot: steady(1), burnsFuel: true, events: [{ at: 8, fuel: 0.01 }, { at: 22, fuel: 9 }] },
+  { name: "each engine map burns less", car: "vw-scirocco-gtx", track: "pad", seconds: 12, frames: UNEVEN, burnsFuel: true, engineMap: 4, inputs: { throttle: [[0, 0], [4, 1], [8, 1], [8.1, 0.005]] } },
+  { name: "the weakest engine map", car: "bonneville", track: "pad", seconds: 6, frames: EVEN, burnsFuel: true, engineMap: 5, inputs: { throttle: steady(1) } },
+  { name: "fallen through the ground", car: "bonneville", track: "pad", seconds: 12, frames: EVEN, inputs: { throttle: steady(0.7) }, events: [{ at: 4, lift: -40, spin: [0, 0, 0] }, { at: 8, broken: true }] },
+  { name: "wheels in the air beside the road", car: "vw-scirocco-gtx", track: "pad", seconds: 16, frames: STEPS, events: [
+    { at: 0.5, s: 250, speed: 10, lateral: 7.2, keepTyres: true }, { at: 1, lift: 0.1, spin: [0, 0, 2.2] }, { at: 3, s: 250, speed: 10, lateral: 7.9, keepTyres: true }, { at: 3.5, lift: 0.1, spin: [0, 0, -2.2] },
+    { at: 6, s: 250, speed: 15, lateral: -7.2, keepTyres: true }, { at: 6.5, lift: 0.1, spin: [0, 0, 2] }, { at: 9, s: 250, speed: 15, lateral: -8, keepTyres: true }, { at: 9.4, lift: 0.1, spin: [1, 0, -2] }, { at: 12, lift: 2, spin: [0.2, 0, 0.1] }] },
+  { name: "along the edge", car: "bonneville", track: "pad", seconds: 24, frames: STEPS, wheel: true, inputs: { throttle: steady(0.25), steer: [[0, 0], [3, 0.02], [8, -0.02], [14, 0.02], [20, -0.01]] }, events: [{ at: 0.2, s: 200, speed: 12, lateral: 7, keepTyres: true }, { at: 12, s: 200, speed: 12, lateral: -7, keepTyres: true }] },
+  { name: "by hand with all gears", car: "bonneville", track: "pad", seconds: 22, frames: EVEN, manual: true, clutchPedal: true, restsInNeutral: true, inputs: { throttle: [[0, 0], [1, 0.4], [2, 1]], clutch: [[0, 1], [1.2, 1], [2.4, 0], [5.9, 0], [6, 1], [6.3, 0]] }, shifts: [[0.6, "up"], [6, "up"], [10, "up"], [14, "down"], [16, "neutral"], [17, "first"]] },
+  { name: "reverse", car: "vw-scirocco-gtx", track: "pad", seconds: 10, frames: EVEN, inputs: { throttle: [[0, 0], [1, 0.5], [5, 0.5], [5.1, 0], [7, 0], [7.1, 0.6]], brake: [[5, 0], [5.1, 1], [6.8, 1], [7, 0]], steer: [[2, 0], [3, 0.4]] }, shifts: [[0.5, "reverse"], [6.5, "first"]] },
+  { name: "without a clutch pedal", car: "bonneville", track: "pad", seconds: 8, frames: EVEN, manual: true, clutchPedal: true, noClutch: true, inputs: { throttle: [[0, 0], [1, 0.8]] }, shifts: [[4, "up"]] },
+  { name: "a wheel in uneven frames", car: "vw-scirocco-gtx", track: "pad", seconds: 12, frames: UNEVEN, wheel: true, inputs: { throttle: steady(0.6), steer: [[2, 0], [2.3, 0.5], [3, -0.6], [3.2, 0.2], [6, 0.1], [6.1, -1.3], [7, 0]] } },
+  { name: "quick hands", car: "vw-scirocco-gtx", track: "pad", seconds: 12, frames: UNEVEN, inputs: { throttle: steady(0.6), steer: [[2, 0], [2.01, 1], [3, 1], [3.01, -1], [5, -1], [5.01, 0.1]] } },
+];
+for (const abs of [1, 3, 7, 12])
+  DRIVES.push({ name: `full brakes with ABS ${abs}`, car: abs % 2 ? "vw-scirocco-gtx" : "bonneville", track: "pad", seconds: 6, frames: EVEN, aids: { traction: 0, tractionCut: 1, abs }, inputs: { brake: [[0.5, 0], [0.6, 1]], steer: [[1.5, 0], [2.5, 0.3]] }, events: [{ at: 0.1, s: 60, speed: 42, lateral: 0, keepTyres: false }] });
+for (const traction of [1, 2, 4, 8, 12])
+  DRIVES.push({ name: `full throttle with traction ${traction}`, car: traction % 2 ? "bonneville" : "vw-scirocco-gtx", track: "pad", seconds: 10, frames: EVEN, aids: { traction, tractionCut: 1 + ((traction * 5) % 12), abs: 0 }, inputs: { throttle: [[0.5, 0], [0.6, 1]], steer: [[2, 0], [3, 0.5], [6, -0.7]] } });
+for (const [i, water] of [0.05, 0.3, 1.2].entries())
+  for (const traction of [1, 2, 6])
+    DRIVES.push({ name: `traction ${traction} in ${water} mm of water`, car: i === 1 ? "bonneville" : "vw-scirocco-gtx", track: "pad", seconds: 10, frames: EVEN, water, wetness: [0.2, 0.7, 1][i], aids: { traction, tractionCut: 6, abs: 5 }, inputs: { throttle: [[0.5, 0], [0.6, 1], [7, 1], [7.1, 0]], brake: [[7, 0], [7.2, 1]], steer: [[2, 0], [3, 0.5], [6, -0.7]] } });
+
+/** Chance from a fixed seed (mulberry32) */
+let seed = 20261216;
+function chance(): number {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+}
+const between = (a: number, b: number) => Number((a + (b - a) * chance()).toFixed(3));
+const pick = <T>(list: readonly T[]): T => list[Math.floor(chance() * list.length)];
+const some = (share: number) => chance() < share;
+function course(seconds: number, value: () => number): Course {
+  const out: Course = [];
+  for (let t = 0; t < seconds; t = Number((t + between(0.05, 4)).toFixed(3))) out.push([t, value()]);
+  return out;
+}
+for (let i = 0; i < 48; i++) {
+  const seconds = 16;
+  const track = pick(["pad", "hilly"] as const);
+  const wet = some(0.35);
+  const autopilot = some(0.35);
+  DRIVES.push({
+    name: `by chance ${i + 1}`, car: pick(["bonneville", "vw-scirocco-gtx"] as const), track, seconds, frames: pick([EVEN, UNEVEN, STEPS, [0.007]]),
+    ...(autopilot ? { autopilot: some(0.5) ? steady(1) : course(seconds, () => Number(some(0.6))), pace: between(0.7, 1.2) } : {}),
+    aids: { traction: Math.floor(between(0, 12.99)), tractionCut: Math.floor(between(1, 12.99)), abs: Math.floor(between(0, 12.99)) },
+    ...(some(0.3) ? { manual: true, clutchPedal: some(0.5) } : {}),
+    wheel: some(0.5), restsInNeutral: some(0.2), burnsFuel: some(0.3), engineMap: 1 + Math.floor(between(0, 4.99)), warm: some(0.4),
+    ...(wet ? { water: some(0.8) ? between(0, 2) : 0, wetness: between(0, 1) } : {}),
+    inputs: {
+      throttle: course(seconds, () => (some(0.4) ? 1 : between(0, 1))), brake: course(seconds, () => (some(0.6) ? 0 : between(0, 1))),
+      steer: course(seconds, () => (some(0.3) ? 0 : between(-0.6, 0.6))), clutch: course(seconds, () => (some(0.85) ? 0 : 1)),
+    },
+    shifts: Array.from({ length: 6 }, () => [between(0.1, seconds), pick(["up", "up", "down", "neutral", "first", "reverse"] as const)]),
+    events: Array.from({ length: 3 }, (_, k): NonNullable<Drive["events"]>[number] => {
+      const at = Number((0.5 + k * 5 + between(0, 4)).toFixed(3));
+      return some(0.15) ? { at, grid: Math.floor(between(0, 22)), race: some(0.5) } : some(0.15) ? { at, lift: between(0, 0.4), spin: [between(-1, 1), between(-1, 1), between(-2, 2)] } : { at, s: between(-500, 7000), speed: some(0.2) ? 0 : between(0, 45), lateral: some(0.5) ? between(-2, 2) : between(-12, 12), keepTyres: some(0.5) };
+    }),
+  });
+}
+
+DRIVES.push(
+  { name: "the odd car's lap", car: "odd", track: "pad", seconds: 80, frames: EVEN, autopilot: steady(1), pace: 1 },
+  { name: "the odd car over hills", car: "odd", track: "hilly", seconds: 60, frames: EVEN, autopilot: steady(1), pace: 1.1, events: [{ at: 20, s: 1500, speed: 90, lateral: 1, keepTyres: true }, { at: 35, s: 3500, speed: 75, lateral: 0, keepTyres: true }] },
+  { name: "the odd car in rain", car: "odd", track: "pad", seconds: 30, frames: EVEN, autopilot: steady(1), pace: 1, water: 0.8, wetness: 0.65 },
+  { name: "a cold start", car: "odd", track: "pad", seconds: 3, frames: EVEN, blankets: false, inputs: { throttle: steady(0.5) } },
+  { name: "a warm start", car: "odd", track: "pad", seconds: 3, frames: EVEN, blankets: false, warm: true, inputs: { throttle: steady(0.5) } },
+  { name: "cold on the grid, warm for the race", car: "odd", track: "pad", seconds: 3, frames: EVEN, blankets: false, inputs: { throttle: steady(0.5) }, events: [{ at: 1, grid: 2, race: true }] },
+  { name: "the autopilot starts warm", car: "odd", track: "pad", seconds: 3, frames: EVEN, blankets: false, autopilot: steady(1) },
+  { name: "a hill climb starts warm", car: "odd", track: "hilly", climb: { finishS: 2100, endS: 2500, startS: 6000 }, seconds: 3, frames: EVEN, blankets: false, inputs: { throttle: steady(0.5) } },
+);
+DRIVES.push(
+  { name: "a clutch pedal that the automatic gearbox ignores", car: "vw-scirocco-gtx", track: "pad", seconds: 8, frames: EVEN, clutchPedal: true, inputs: { throttle: steady(0.8), clutch: [[0, 0], [3, 0], [3.2, 1], [5, 1], [5.2, 0]] } },
+  { name: "the autopilot on a road just damp", car: "odd", track: "pad", seconds: 12, frames: EVEN, autopilot: steady(1), pace: 1, wetness: 0.1507 },
+  { name: "the autopilot starts in a downpour", car: "odd", track: "pad", seconds: 8, frames: EVEN, autopilot: steady(1), pace: 1, water: 1.5, wetness: 1 },
+);
+for (const tractionCut of [1, 4, 8, 12])
+  for (const wetness of [0, 0.5, 1])
+    DRIVES.push({ name: `race traction control ${tractionCut}, wetness ${wetness}`, car: "odd", track: "pad", seconds: 8, frames: EVEN, water: wetness, wetness, aids: { traction: 1 + (tractionCut % 5), tractionCut, abs: 5 }, inputs: { throttle: [[0.5, 0], [0.6, 1]], steer: [[2, 0], [3, 0.4], [6, -0.5]] } });
+
+// ---- Hashes, as `Hash` in tests/driven_car_test.cpp
+
+const bits = new DataView(new ArrayBuffer(8));
+class Hash {
+  private a = 0x811c9dc5;
+  private b = 0x1234567;
+  add(y: number): void {
+    bits.setFloat64(0, y);
+    for (const word of Number.isNaN(y) ? [0x7ff80000, 0] : [bits.getUint32(0), bits.getUint32(4)]) {
+      this.a = Math.imul(this.a ^ word, 0x01000193);
+      this.a ^= this.a >>> 15;
+      this.b = Math.imul(this.b ^ word, 0x5bd1e995);
+      this.b ^= this.b >>> 13;
+    }
+  }
+  get text(): string {
+    return [this.a, this.b].map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
+  }
+}
+
+// ---- Driving them
+
+function circuit(track: keyof typeof TRACKS, climb?: Climb, samples?: number) {
+  const raw = JSON.parse(readFileSync(path.join(ROOT, TRACKS[track]), "utf8"));
+  if (climb) raw.metadata.pointToPoint = climb;
+  setActiveTrack(track === "pad" ? "test_pad" : "hilly", raw as RawTrackJson);
+  return getActiveTrackData(samples);
+}
+
+/** Straight between the points, and level before and after them */
+function courseAt(of: Course, t: number): number {
+  if (t <= of[0][0]) return of[0][1];
+  for (let i = 1; i < of.length; i++) {
+    const [from, a] = of[i - 1];
+    const [to, b] = of[i];
+    if (t < to) return a + (b - a) * ((t - from) / (to - from));
+  }
+  return of[of.length - 1][1];
+}
+/** The last point's value */
+const switchAt = (of: Course, t: number): boolean => (of.findLast(([from]) => t >= from)?.[1] ?? 0) !== 0;
+
+interface Insides {
+  fuelKg: number;
+  tcCut: number;
+  absCut: number;
+}
+
+const traced = process.argv.includes("--traces") ? process.argv.slice(process.argv.indexOf("--traces") + 1) : null;
+const tracesDir = path.join(ROOT, "native/traces/reference");
+if (traced) mkdirSync(tracesDir, { recursive: true });
+const orNothing = (x: number | null): number => x ?? NaN;
+
+function run(d: Drive) {
+  const sim = new F12026CarSim(circuit(d.track, d.climb), null, CARS[d.car]);
+  const own = sim as unknown as Insides;
+  const v = sim.vehicle;
+  const t = sim.telemetry;
+  if (d.aids) [sim.tcLevel, sim.tc2Level, sim.absLevel] = [d.aids.traction, d.aids.tractionCut, d.aids.abs];
+  sim.autoGearbox = !d.manual;
+  sim.autoClutch = !d.clutchPedal;
+  sim.restInNeutral = d.restsInNeutral ?? false;
+  sim.aiPaceScale = d.pace ?? 0.8;
+  sim.setSimRealism({ tyreWearScale: 1, thermalGripScale: 1, wetSeverity: 1, fuelUse: d.burnsFuel ?? false, coldGarageStart: !d.warm });
+  v.engineMap = d.engineMap ?? 1;
+  v.tyreBlankets = d.blankets ?? null;
+  v.waterMm = d.water ?? 0;
+  v.wetness = d.wetness ?? 0;
+  sim.aiAutopilot = switchAt(d.autopilot ?? steady(0), 0);
+  sim.resetToStartGrid(false);
+
+  let given: VehicleInputs = { throttle: 0, brake: 0, steer: 0 };
+  const step = v.step.bind(v);
+  v.step = (dt, inputs) => {
+    // A copy: the car goes on to change its own
+    given = structuredClone(inputs);
+    step(dt, inputs);
+  };
+
+  const reader = new StateReader([]);
+  const add = (name: string, read: () => number | boolean) => reader.value(name, () => Number(read()));
+  for (const name of ["throttle", "brake", "steer"] as const) add(`input.${name}`, () => given[name]);
+  add("input.ignitionCut", () => given.ignitionCut ?? 1);
+  add("input.clutch", () => given.clutch ?? 0);
+  for (let i = 0; i < 4; i++) add(`input.brakeWheelScale[${i}]`, () => given.brakeWheelScale?.[i] ?? 1);
+  for (const of of ["position", "velocity", "angularVelocity"] as const) for (const axis of ["x", "y", "z"] as const) add(`vehicle.${of}.${axis}`, () => v[of][axis]);
+  for (const axis of ["x", "y", "z", "w"] as const) add(`vehicle.quaternion.${axis}`, () => v.quaternion[axis]);
+  for (const name of ["gear", "engineOmega", "fuelKg", "totalMassKg"] as const) add(`vehicle.${name}`, () => (v as unknown as Record<string, number>)[name]);
+  for (const w of v.wheels) for (const name of ["omega", "fz", "slipRatio", "surfaceTempC", "pressurePsi", "coldPressurePsi"] as const) add(`wheel.${w.name}.${name}`, () => w[name]);
+  for (const name of ["sMeters", "lateralOffsetM", "vxMs", "vyMs", "yawRateRadS", "steerAngleNorm", "wheelRotationRad"] as const) add(`sim.${name}`, () => sim[name]);
+  for (const axis of ["x", "y", "z"] as const) add(`sim.worldPosition.${axis}`, () => sim.worldPosition[axis]);
+  for (const name of ["lapCount", "currentLapTimeMs", "lapInvalid", "offTrack", "outLap", "topSpeedThisLapKmh", "allTimeTopSpeedKmh"] as const) add(`sim.${name}`, () => t[name] as number | boolean);
+  add("sim.lastLapTimeMs", () => orNothing(t.lastLapTimeMs));
+  add("sim.bestLapTimeMs", () => orNothing(t.bestLapTimeMs));
+  add("sim.lastLapValid", () => t.lastLapValid ?? true);
+  for (let i = 0; i < 3; i++) add(`sim.sectorTimesMs[${i}]`, () => t.sectorTimesMs[i]);
+  for (let i = 0; i < 3; i++) add(`sim.bestSectorTimesMs[${i}]`, () => orNothing(t.bestSectorTimesMs[i]));
+  add("sim.fuelKg", () => own.fuelKg);
+  add("sim.tcCut", () => own.tcCut);
+  add("sim.absCut", () => own.absCut);
+
+  const keep = traced !== null && (traced.length === 0 || traced.includes(d.name));
+  const rows: Float64Array[] = [];
+  const hash = new Hash();
+  const hashes: string[] = [];
+  const seen = { off: 0, least: 1, leastAbs: 1, moves: 0 };
+  let frames = 0;
+  const look = () => {
+    const row = new Float64Array(reader.columns.length);
+    reader.read(row, 0);
+    if (keep) rows.push(row);
+    for (const y of row) hash.add(y);
+    if (t.offTrack) seen.off++;
+    seen.least = Math.min(seen.least, own.tcCut);
+    seen.leastAbs = Math.min(seen.leastAbs, own.absCut);
+    if (frames % CHUNK === 0) hashes.push(hash.text);
+  };
+  look();
+  let now = 0;
+  const events = [...(d.events ?? [])];
+  const shifts = [...(d.shifts ?? [])].sort((a, b) => a[0] - b[0]);
+  events.sort((a, b) => a.at - b.at);
+  while (now < d.seconds) {
+    sim.aiAutopilot = switchAt(d.autopilot ?? steady(0), now);
+    while (events.length && events[0].at <= now) {
+      const e = events.shift()!;
+      if ("grid" in e) sim.resetToStartGrid(false, e.grid, undefined, e.race);
+      else if ("s" in e) sim.teleportToDistance(e.s, e.speed, e.lateral, e.keepTyres);
+      else if ("fuel" in e) v.setFuelMass((own.fuelKg = e.fuel));
+      else if ("lift" in e) {
+        v.position.y += e.lift;
+        v.angularVelocity.add(new THREE.Vector3(...e.spin));
+      } else v.velocity.x = NaN;
+    }
+    const at = (name: "throttle" | "brake" | "clutch" | "steer") => (d.inputs?.[name] ? courseAt(d.inputs[name], now) : 0);
+    const shift = { shiftUp: false, shiftDown: false, neutral: false, selectGear: undefined as -1 | 1 | undefined };
+    while (shifts.length && shifts[0][0] <= now) {
+      const what = shifts.shift()![1];
+      if (what === "up") shift.shiftUp = true;
+      if (what === "down") shift.shiftDown = true;
+      if (what === "neutral") shift.neutral = true;
+      if (what === "first" || what === "reverse") shift.selectGear = what === "first" ? 1 : -1;
+    }
+    const dt = d.frames[frames % d.frames.length];
+    sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, analogSteer: at("steer"), steerRim: d.wheel ?? false, ...shift });
+    now += dt;
+    frames++;
+    look();
+  }
+  hashes.push(hash.text);
+  if (keep) writeTrace(path.join(tracesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track, car: d.car, tickS: 0, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, []));
+  console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
+  return { ...d, hashes, names: reader.columns.map((c) => c.name) };
+}
+
+// ---- Laps timed on ways round that no car could drive
+
+interface Way {
+  track: keyof typeof TRACKS;
+  climb?: Climb;
+  seed: number;
+  race: boolean;
+  from: number;
+  /** Times how often it jumps and leaves the road */
+  wild: number;
+}
+interface Timing {
+  s: number;
+  prevS: number;
+  simTimeMs: number;
+  lapStartMs: number;
+  lapValid: boolean;
+  lineCrossingStartsLap: boolean;
+  updateTiming(dt: number): void;
+}
+
+const WAYS: Way[] = [];
+for (let i = 0; i < 24; i++) WAYS.push({ track: i % 2 ? "hilly" : "pad", ...(i % 3 === 2 ? { climb: i % 2 ? { finishS: 2100, endS: 2500, startS: 6000 } : { finishS: 1200, endS: 1300, startS: 1700 } } : {}), seed: 7000 + i, race: i % 4 === 1, from: [-12, 25, 0, 400][i % 4], wild: i % 8 < 4 ? 1 : 0.1 });
+// Standing at the start of a hill climb, and just short of it
+for (const [i, from] of [-4, -9.95, -10.05, -60].entries()) WAYS.push({ track: "hilly", climb: { finishS: 2100, endS: 2500, startS: 6000 }, seed: 8000 + i, race: false, from, wild: 0.02 });
+
+/** Each step's way along the lap and time, which `tests/driven_car_test.cpp` makes too */
+function timed(way: Way) {
+  const track = circuit(way.track, way.climb);
+  const L = track.totalLengthM;
+  const wrap = (s: number) => ((s % L) + L) % L;
+  const sim = new F12026CarSim(track, null, VW_SCIROCCO_SIM_PROFILE);
+  const own = sim as unknown as Timing;
+  // `resetToStartGrid` at a place of our own
+  const at = wrap(way.from);
+  const grid = track.spawnGrid;
+  const slot = { slot: 1, s: at, lateral: 0, position: track.getSampleAtDistance(at).position.toArray(), yawRad: 0, forward: [0, 0, 1] };
+  (track as unknown as { spawnGrid: unknown }).spawnGrid = [slot];
+  sim.resetToStartGrid(false, 0, undefined, way.race);
+  (track as unknown as { spawnGrid: unknown }).spawnGrid = grid;
+  const t = sim.telemetry;
+  const started = own.s;
+  seed = way.seed;
+  const hash = new Hash();
+  let cuts = 0;
+  let last = 0;
+  for (let k = 0; k < 6000; k++) {
+    const dt = 0.002 * (1 + Math.floor(chance() * 40));
+    const speed = 30 + 60 * chance() - (chance() < 0.02 ? 100 : 0);
+    const jumps = chance() / way.wild;
+    const jump = jumps < 0.004 ? 1500 * (chance() - 0.5) : jumps < 0.006 ? 180 : jumps < 0.008 ? -180 : 0;
+    const off = chance() < 0.0005 * way.wild;
+    own.simTimeMs += dt * 1000;
+    own.s = wrap(own.s + speed * dt + jump);
+    sim.vehicle.velocity.set(0, 0, k % 7 === 3 ? 0.1 : speed);
+    sim.vehicle.quaternion.identity();
+    own.updateTiming(dt);
+    // As `updateTelemetry` does it
+    const kmh = Math.max(0, sim.vxMs * 3.6);
+    if (kmh > t.topSpeedThisLapKmh) t.topSpeedThisLapKmh = kmh;
+    if (off) own.lapValid = false;
+    t.lapInvalid = !own.lapValid;
+    t.outLap = own.lineCrossingStartsLap;
+    t.currentLapTimeMs = Math.max(0, own.simTimeMs - own.lapStartMs);
+    for (const y of [t.lapCount, t.currentLapTimeMs, orNothing(t.lastLapTimeMs), orNothing(t.bestLapTimeMs), Number(t.lastLapValid ?? true), Number(t.lapInvalid), Number(t.outLap), ...t.sectorTimesMs, ...t.bestSectorTimesMs.map(orNothing), t.topSpeedThisLapKmh]) hash.add(y);
+    if (t.lapCount !== last && t.lastLapValid === false) cuts++;
+    last = t.lapCount;
+  }
+  console.error(`way ${way.seed}: from ${started.toFixed(1)}, lap ${t.lapCount}, best ${t.bestLapTimeMs?.toFixed(0)}, ${cuts} laps that don't count`);
+  return { ...way, started, hash: hash.text };
+}
+
+// ---- Braking guides
+
+/** Without a car, that of a Formula 1 car */
+function guide(track: keyof typeof TRACKS, car: string | null, line: RacingLineId, count?: number) {
+  const { samples } = circuit(track, undefined, count);
+  const made = car ? brakingGuideFor(samples, car, CARS[car].speedProfile!, line) : circuitBrakingGuide(samples, line);
+  const hash = new Hash();
+  for (const values of [made.speedMs, made.brakeEnvelopeMs, made.segLenM!, made.brakingZone]) for (let i = 0; i < values.length; i++) hash.add(values[i]);
+  return { track, ...(car ? { car } : {}), ...(count ? { samples: count } : {}), line, hash: hash.text };
+}
+
+// The short ones first: they show most mistakes
+const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map(run);
+const names = drives[0].names;
+console.log(JSON.stringify({
+  chunk: CHUNK, names, cars: { odd: { ...ODD, tables: { startFuelKg: 22 } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
+  guides: (["pad", "hilly"] as const).flatMap((track) => [...Object.keys(CARS), null].flatMap((car) => (["f1", "gt3", "road"] as const).map((line) => guide(track, car, line)))).concat((["pad", "hilly"] as const).flatMap((track) => [100, 180, 250].flatMap((count) => [...Object.keys(CARS), null].map((car) => guide(track, car, "gt3", count))))),
+}));

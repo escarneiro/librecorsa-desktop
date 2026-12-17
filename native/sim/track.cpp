@@ -1,6 +1,8 @@
 #include "sim/track.hpp"
 
 #include "core/quaternion.hpp"
+#include "sim/lap_ring.hpp"
+#include "sim/speed_plan.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -14,17 +16,6 @@ namespace {
 /// From this many samples asked for, long circuits get more, to keep them this close
 constexpr std::size_t kGameSamples = 1200;
 constexpr double kMaxSpacing = 5.0;
-
-/// `x` within [0, size), also when it is negative
-double wrap(double x, double size) {
-    return std::fmod(std::fmod(x, size) + size, size);
-}
-
-/// `i + by` around a ring of `size`
-std::size_t around(std::size_t i, int by, std::size_t size) {
-    const auto n = static_cast<std::ptrdiff_t>(size);
-    return static_cast<std::size_t>(((static_cast<std::ptrdiff_t>(i) + by) % n + n) % n);
-}
 
 /// A smooth curve (Catmull-Rom) through four values in a row, between the second and the third
 struct Cubic {
@@ -169,6 +160,7 @@ Track::Track(TrackData data, std::size_t samples) : data_(std::move(data)) {
     smoothHeights();
     straightenStart();
     shape();
+    planSpeeds();
     fitCurve();
 }
 
@@ -334,6 +326,15 @@ void Track::shape() {
     }
 }
 
+void Track::planSpeeds() {
+    const SpeedPlan plan = lcd::planSpeeds(samples_, formula1Model(), RacingLine::F1);
+    for (std::size_t i = 0; i < samples_.size(); i++) {
+        samples_[i].plannedSpeed = plan.speed[i] * 3.6;
+        samples_[i].brakingLimit = plan.brakingLimit[i] * 3.6;
+        samples_[i].brakingZone = brakingZone(plan.speed, i);
+    }
+}
+
 /// The curve through the samples on the level plane: cubic pieces whose slope and bend agree where they meet.
 /// With anything rougher, a wheel would feel a small kick at each sample.
 void Track::fitCurve() {
@@ -382,6 +383,12 @@ double Track::curvatureAt(double s) const {
     return a + (samples_[at.second].curvature - a) * at.alpha;
 }
 
+double Track::brakingLimitAt(double s) const {
+    const Between at = between(s);
+    const double a = samples_[at.first].brakingLimit;
+    return a + (samples_[at.second].brakingLimit - a) * at.alpha;
+}
+
 TrackSample Track::sampleAt(double s) const {
     const Between at = between(s);
     const std::size_t n = samples_.size();
@@ -414,6 +421,8 @@ TrackSample Track::sampleAt(double s) const {
     out.racingLineGt3 = straight(a.racingLineGt3, b.racingLineGt3);
     if (a.racingLineRoad && b.racingLineRoad)
         out.racingLineRoad = straight(*a.racingLineRoad, *b.racingLineRoad);
+    out.plannedSpeed = straight(a.plannedSpeed, b.plannedSpeed);
+    out.brakingLimit = straight(a.brakingLimit, b.brakingLimit);
     out.grip = straight(a.grip, b.grip);
     return out;
 }

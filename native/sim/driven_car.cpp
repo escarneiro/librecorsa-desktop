@@ -1,0 +1,315 @@
+#include "sim/driven_car.hpp"
+
+#include "core/jsmath.hpp"
+#include "sim/lap_ring.hpp"
+#include "sim/vehicle_parts.hpp"
+
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <utility>
+
+namespace lcd {
+
+namespace {
+
+/// Of time that a slow frame makes up for (s)
+constexpr double kMostAtOnce = 0.25;
+/// The autopilot starts afresh after this long without driving (s)
+constexpr double kStale = 1.0;
+/// Of the steering wheel by the player's hands (degrees/s)
+constexpr double kHandSpeed = 900.0;
+/// Litres of fuel to kg
+constexpr double kFuelDensity = 0.74;
+/// The fuel burnt for each engine map
+constexpr std::array<double, 5> kFuelForMap{1.04, 1.0, 0.96, 0.90, 0.85};
+/// Further below the road than this the car is lost (m)
+constexpr double kLost = 15.0;
+/// The autopilot is put back on the road after standing still for so long (s)
+constexpr double kStuck = 4.0;
+/// A car placed slower than this is at rest (m/s)
+constexpr double kAtRest = 0.1;
+/// Looks for ground from this far above a wheel's mount (m)
+constexpr double kLookFrom = 2.0;
+/// Of a tyre's width, to the edges of its tread
+constexpr double kTreadShare = 0.42;
+
+constexpr Vector3 kLeft{1.0, 0.0, 0.0};
+constexpr Vector3 kUp{0.0, 1.0, 0.0};
+constexpr Vector3 kForward{0.0, 0.0, 1.0};
+
+/// Both edges of the tread on the ground plane
+std::array<GroundPoint, 2> treadEdges(const Vehicle& vehicle, const VehicleWheel& wheel) {
+    const TyreData& tyre = vehicle.tyre(wheel.front).data;
+    const double half = kTreadShare * tyre.size.width;
+    const Vector3 left = rotated(kLeft, vehicle.state().orientation);
+    const Vector3 forward = rotated(kForward, vehicle.state().orientation);
+    const double c = js::cos(wheel.steer);
+    const double s = js::sin(wheel.steer);
+    double x = forward.x * c + left.x * s;
+    double z = forward.z * c + left.z * s;
+    const double size = std::sqrt(x * x + z * z);
+    if (size < 1e-3) {
+        x = -left.z;
+        z = left.x;
+    } else {
+        x /= size;
+        z /= size;
+    }
+    const Vector3& at = wheel.mountPlace;
+    return {GroundPoint{at.x + z * half, at.z - x * half}, GroundPoint{at.x - z * half, at.z + x * half}};
+}
+
+} // namespace
+
+DrivenCar::DrivenCar(const CarData& car, const Track& track)
+    : aids(car.semiPro), track_(track), ground_(track), vehicle_(car, ground_, car.fitted[0]),
+      autopilot_(car, track), timer_(track) {
+    vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
+    frontPressure_ = vehicle_.state().wheels[0].coldPressure;
+    rearPressure_ = vehicle_.state().wheels[2].coldPressure;
+    toGrid();
+}
+
+void DrivenCar::toGrid(std::size_t slot, bool race) {
+    const double length = track_.length();
+    vehicle_.setup.coldStart = coldStarts && !race && !track_.data().pointToPoint && !autopilotDrives;
+    refuel(vehicle_.car().startFuel);
+    vehicle_.refit();
+    const std::vector<GridSlot>& grid = track_.data().grid;
+    if (grid.empty()) {
+        putAt(length - 12.0 - static_cast<double>(slot) * 8.0, 0.0, 0.0, false);
+    } else {
+        const GridSlot& at = grid[std::min(slot, grid.size() - 1)];
+        put({at.position.x, at.position.z}, at.yaw, at.s, 0.0, false);
+    }
+    settle();
+    vehicle_.setup.coldStart = false;
+    timer_.start(place_.s, race);
+}
+
+void DrivenCar::toPlace(double s, double speed, double lateral, bool keepTyres) {
+    timer_.moved();
+    putAt(wrap(s, track_.length()), lateral, js::max(0.0, speed), keepTyres);
+    settle();
+}
+
+void DrivenCar::refuel(double mass) {
+    fuel_ = mass;
+    vehicle_.setFuel(mass);
+}
+
+void DrivenCar::putAt(double s, double lateral, double speed, bool keepTyres) {
+    const TrackSample sample = track_.sampleAt(s);
+    const Vector3& right = sample.binormal;
+    const double size = orElse(js::hypot(right.x, right.z), 1.0);
+    put({sample.position.x + (right.x / size) * lateral, sample.position.z + (right.z / size) * lateral},
+        js::atan2(sample.tangent.x, sample.tangent.z), s, speed, keepTyres);
+}
+
+void DrivenCar::put(GroundPoint where, double heading, double s, double speed, bool keepTyres) {
+    near_ = s;
+    vehicle_.place(where, heading, speed, keepTyres);
+    if (restsInNeutral && !autopilotDrives && speed <= kAtRest)
+        vehicle_.state().drive.gear = 0;
+    if (!keepTyres)
+        for (std::size_t i = 0; i < 4; i++)
+            vehicle_.setColdPressure(i, i < 2 ? frontPressure_ : rearPressure_);
+}
+
+/// Forgets what the driver did before the car was placed
+void DrivenCar::settle() {
+    steering_ = 0.0;
+    lastWheel_.reset();
+    shifts_ = {};
+    electronics_.reset(vehicle_);
+    autopilot_.reset();
+    along_ = 0.0;
+    sideways_ = 0.0;
+    stuck_ = 0.0;
+    place_.offTrack = false;
+    findPlace();
+    timer_.standAt(place_.s);
+    place_.offTrack = outsideLimits();
+    timer_.look(place_.forwards, place_.offTrack);
+}
+
+void DrivenCar::drive(double seconds, const PlayerInput& input) {
+    if (!std::isfinite(seconds) || seconds <= 0.0)
+        return;
+    waiting_ = js::min(waiting_ + seconds, kMostAtOnce);
+    int steps = 0;
+    for (double left = waiting_; left >= kVehicleStep; left -= kVehicleStep)
+        steps++;
+    waiting_ -= steps * kVehicleStep;
+    const double driven = steps * kVehicleStep;
+
+    if (autopilotDrives) {
+        if (autopilotIdle_ > kStale)
+            autopilot_.letGo();
+        autopilotIdle_ = 0.0;
+    } else {
+        autopilotIdle_ += driven;
+    }
+
+    shifts_.up = shifts_.up || input.shiftUp;
+    shifts_.down = shifts_.down || input.shiftDown;
+    shifts_.neutral = shifts_.neutral || input.neutral;
+    if (input.select == 1 || input.select == -1)
+        shifts_.select = input.select;
+    const Shifts shifts = shifts_;
+    if (steps > 0)
+        shifts_ = {};
+
+    vehicle_.setup.automaticGearbox = automaticGearbox || autopilotDrives;
+    vehicle_.setup.automaticClutch =
+        automaticClutch || automaticGearbox || autopilotDrives || !input.hasClutch;
+
+    // Between two frames a steering wheel moves evenly
+    const bool wheel = input.steeringWheel && std::isfinite(input.steer);
+    const double to = std::isfinite(input.steer) ? input.steer : 0.0;
+    const double from = wheel ? lastWheel_.value_or(to) : to;
+    for (int k = 0; k < steps; k++) {
+        DriverInput now;
+        if (autopilotDrives) {
+            now = autopilot_.drive(vehicle_, near_, electronics_, along_, sideways_);
+        } else {
+            now = playerInput(input, wheel ? from + ((to - from) * (k + 1)) / steps : to, wheel);
+            now.neutral = shifts.neutral;
+            now.select = shifts.select;
+        }
+        now.shiftUp = shifts.up;
+        now.shiftDown = shifts.down;
+        stepOnce(now);
+    }
+    if (!wheel)
+        lastWheel_.reset();
+    else if (steps > 0)
+        lastWheel_ = to;
+
+    timer_.pass(driven * 1000.0);
+    if (recoverIfLost())
+        return;
+    if (autopilotDrives)
+        recoverIfStuck(driven);
+    else
+        stuck_ = 0.0;
+    const auto& wheels = vehicle_.state().wheels;
+    place_.rolled =
+        std::fmod(place_.rolled + 0.5 * (wheels[2].spin + wheels[3].spin) * driven, std::numbers::pi * 2.0);
+    findPlace();
+    timer_.update(place_.s, place_.forwards, driven);
+    place_.offTrack = outsideLimits();
+    timer_.look(place_.forwards, place_.offTrack);
+}
+
+DriverInput DrivenCar::playerInput(const PlayerInput& input, double steer, bool wheel) {
+    DriverInput out;
+    const auto pedal = [](double value) { return std::isfinite(value) ? clamp(value, 0.0, 1.0) : 0.0; };
+    out.throttle = pedal(input.throttle);
+    out.brake = pedal(input.brake);
+    out.clutch = pedal(input.clutch);
+    const double wanted = clamp(steer, -1.0, 1.0);
+    if (wheel) {
+        out.steer = wanted;
+    } else {
+        const ChassisData& chassis = vehicle_.car().chassis;
+        const double most = (kHandSpeed / (chassis.steeringLock * chassis.steeringRatio)) * kVehicleStep;
+        out.steer = steering_ + clamp(wanted - steering_, -most, most);
+    }
+    electronics_.apply(out, vehicle_, {.levels = aids}, along_, sideways_);
+    return out;
+}
+
+void DrivenCar::stepOnce(DriverInput input) {
+    if (burnsFuel && !(fuel_ > 0.0))
+        input.ignition = 0.0;
+    steering_ = std::isfinite(input.steer) ? input.steer : 0.0;
+    const Vector3 before = vehicle_.state().velocity;
+    vehicle_.step(input);
+    if (onStep)
+        onStep(input);
+    const VehicleState& now = vehicle_.state();
+    const Vector3 gained = now.velocity - before;
+    along_ = dot(gained, rotated(kForward, now.orientation)) / kVehicleStep;
+    sideways_ = dot(gained, rotated(kLeft, now.orientation)) / kVehicleStep;
+    if (burnsFuel)
+        burnFuel(checked(input).throttle);
+}
+
+void DrivenCar::burnFuel(double throttle) {
+    if (!(throttle > 0.01) || !(fuel_ > 0.0))
+        return;
+    const CarData& car = vehicle_.car();
+    const double flow =
+        car.fuelPerSpeed ? (vehicle_.engineRpm() / 1000.0) * *car.fuelPerSpeed * kFuelDensity : car.fuelFlow;
+    const auto map = static_cast<std::size_t>(std::clamp(vehicle_.setup.engineMap, 1, 5) - 1);
+    fuel_ = js::max(0.0, fuel_ - flow * kFuelForMap[map] * throttle * kVehicleStep);
+    vehicle_.setFuel(fuel_);
+}
+
+/// Back on the road when the physics has failed or the car has fallen off the world
+bool DrivenCar::recoverIfLost() {
+    const double s = std::isfinite(place_.s) ? place_.s : 0.0;
+    if (vehicle_.isSane() && vehicle_.state().position.y > track_.sampleAt(s).position.y - kLost)
+        return false;
+    toPlace(s, 0.0, 0.0, true);
+    return true;
+}
+
+void DrivenCar::recoverIfStuck(double seconds) {
+    stuck_ = vehicle_.speed() < 2.0 ? stuck_ + seconds : 0.0;
+    if (stuck_ < kStuck)
+        return;
+    const TrackSample ahead = track_.sampleAt(place_.s + 20.0);
+    toPlace(ahead.s, js::min(25.0, ahead.plannedSpeed / 3.6), lineOffset(ahead, autopilot_.line().line()),
+            true);
+}
+
+void DrivenCar::findPlace() {
+    const VehicleState& car = vehicle_.state();
+    const Vector3 up = rotated(kUp, car.orientation);
+    place_.position = car.position + up * -vehicle_.car().chassis.gravityHeight;
+    const Track::Projection on = track_.project(place_.position.x, place_.position.z, near_);
+    near_ = on.s;
+    place_.s = on.s;
+    place_.lateral = on.lateral;
+    place_.forwards = dot(car.velocity, rotated(kForward, car.orientation));
+    place_.sideways = dot(car.velocity, rotated(kLeft, car.orientation));
+    place_.turning = -dot(car.turning, up);
+}
+
+/// A car is within the limits with any part of any tyre. In the air it is where it was.
+bool DrivenCar::outsideLimits() {
+    const auto& wheels = vehicle_.state().wheels;
+    bool anyDown = false;
+    bool anyUp = false;
+    for (const VehicleWheel& wheel : wheels) {
+        (wheel.grounded ? anyDown : anyUp) = true;
+        if (wheel.grounded && wheel.ground.traits.onTrack)
+            return false;
+    }
+    if (!anyDown)
+        return place_.offTrack;
+    if (anyUp)
+        for (const VehicleWheel& wheel : wheels) {
+            if (wheel.grounded)
+                continue;
+            GroundHit hit = wheel.ground;
+            ground_.at({wheel.mountPlace.x, wheel.mountPlace.z}, wheel.mountPlace.y + kLookFrom, hit);
+            if (hit.traits.onTrack)
+                return false;
+        }
+    for (const VehicleWheel& wheel : wheels) {
+        if (!wheel.grounded)
+            continue;
+        for (const GroundPoint& edge : treadEdges(vehicle_, wheel)) {
+            GroundHit hit;
+            if (ground_.at(edge, wheel.mountPlace.y + kLookFrom, hit) && hit.traits.onTrack)
+                return false;
+        }
+    }
+    return true;
+}
+
+} // namespace lcd

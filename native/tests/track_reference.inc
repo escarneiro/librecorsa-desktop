@@ -25,6 +25,9 @@ constexpr FieldReference kTestPadSamples[] = {
     {"racingLine", 0x77a32a5f8947aa9ULL},
     {"racingLineGt3", 0x77a32a5f8947aa9ULL},
     {"racingLineRoad", 0x40924144b4de6b25ULL},
+    {"plannedSpeed", 0x7188bfe72bfd3614ULL},
+    {"brakingLimit", 0xc7b94688a8dbade0ULL},
+    {"brakingZone", 0x2e0e0499a9534a08ULL},
     {"grip", 0xe31638eafe213e25ULL},
 };
 constexpr FieldReference kTestPadBetween[] = {
@@ -52,6 +55,9 @@ constexpr FieldReference kTestPadBetween[] = {
     {"racingLine", 0xd71586fbe0c62b5aULL},
     {"racingLineGt3", 0xd71586fbe0c62b5aULL},
     {"racingLineRoad", 0xace9d396efaf4f25ULL},
+    {"plannedSpeed", 0xcc26f8052d274972ULL},
+    {"brakingLimit", 0xbf7346b8c2515557ULL},
+    {"brakingZone", 0xd5d20f2689428528ULL},
     {"grip", 0x2e37c1b6b6fa73a5ULL},
 };
 constexpr FieldReference kTestPadProjected[] = {
@@ -79,6 +85,9 @@ constexpr FieldReference kTestPadProjected[] = {
     {"racingLine", 0x5abca7c44c58f844ULL},
     {"racingLineGt3", 0x5abca7c44c58f844ULL},
     {"racingLineRoad", 0xe73f616685af8b25ULL},
+    {"plannedSpeed", 0x8c0e7311fb131f10ULL},
+    {"brakingLimit", 0xe24c781247dfc855ULL},
+    {"brakingZone", 0x6affee4536fe0165ULL},
     {"grip", 0x4257cbb7d951aa25ULL},
 };
 constexpr TrackReference kTestPad = {
@@ -111,6 +120,9 @@ constexpr FieldReference kHillySamples[] = {
     {"racingLine", 0xc464b75c5cbbbc6fULL},
     {"racingLineGt3", 0xe8ad5a3f6694fd16ULL},
     {"racingLineRoad", 0xb62f64661b7a94caULL},
+    {"plannedSpeed", 0xbaf87da1435d63caULL},
+    {"brakingLimit", 0x425832b341a3e517ULL},
+    {"brakingZone", 0x37f0a54981b2a5e5ULL},
     {"grip", 0x43f51ca92317cdf0ULL},
 };
 constexpr FieldReference kHillyBetween[] = {
@@ -138,6 +150,9 @@ constexpr FieldReference kHillyBetween[] = {
     {"racingLine", 0x96909c1eacb261f8ULL},
     {"racingLineGt3", 0x43c4d2207f4ac1eULL},
     {"racingLineRoad", 0x4bd5c04bfeaa8556ULL},
+    {"plannedSpeed", 0xf80191d04ae07198ULL},
+    {"brakingLimit", 0xc07735df01ff9592ULL},
+    {"brakingZone", 0x76be943d1ea86385ULL},
     {"grip", 0x915560216091a19bULL},
 };
 constexpr FieldReference kHillyProjected[] = {
@@ -165,6 +180,9 @@ constexpr FieldReference kHillyProjected[] = {
     {"racingLine", 0x192a1d9b0543ce90ULL},
     {"racingLineGt3", 0xa6e6e4d6f9816efaULL},
     {"racingLineRoad", 0xb2a28d23d2c3e027ULL},
+    {"plannedSpeed", 0x5c30a3ce025234bdULL},
+    {"brakingLimit", 0xdb95a89179c32ddULL},
+    {"brakingZone", 0x1048e264be9d4eb8ULL},
     {"grip", 0x1a42bd94551bcdb9ULL},
 };
 constexpr TrackReference kHilly = {

@@ -634,19 +634,81 @@ ElectronicsData electronics(Fields& from) {
                      }).value_or(ElectronicsData::Tightening{});
     if (from.has("tcStyle"))
         out.roadTraction = from.word<bool>("tcStyle", {{"race", false}, {"road", true}});
-    // What the car's maker wrote down, which no car uses; and the computer drivers' (milestone 8)
+    // What the car's maker wrote down, which no car uses; and what `autopilot` reads
     from.leaveOut({"absDefault", "tcDefault", "tcMinSpeedKmh", "autopilotTcLevels"});
     return out;
 }
 
+/// Of a driver aid's dial
+int level(Fields& from, const char* name) {
+    const double given = from.number(name);
+    if (!(given >= 0.0 && given <= 12.0) || given != std::floor(given))
+        throw std::runtime_error(from.where(name) + " isn't a whole number from 0 to 12");
+    return static_cast<int>(given);
+}
+
 AidLevels aidLevels(Fields& from) {
-    const auto level = [&](const char* name) {
-        const double given = from.number(name);
-        if (!(given >= 0.0 && given <= 12.0) || given != std::floor(given))
-            throw std::runtime_error(from.where(name) + " isn't a whole number from 0 to 12");
-        return static_cast<int>(given);
+    return {level(from, "tcLevel"), level(from, "tc2Level"), level(from, "absLevel")};
+}
+
+/// The levels that the autopilot drives with, in place of those of the driver's presets
+AutopilotData autopilot(Fields& from, const CarData& car) {
+    AutopilotData out;
+    Fields braking = from.inside("braking");
+    out.braking = braking.number("lowG");
+    out.airBraking = braking.number("aeroG");
+    out.airSpeed = braking.number("refMs");
+    braking.done();
+    out.understeer = from.maybeNumber("understeerRadPerMs2");
+    if (from.has("racingLine"))
+        out.line = from.word<RacingLine>(
+            "racingLine", {{"f1", RacingLine::F1}, {"gt3", RacingLine::Gt3}, {"road", RacingLine::Road}});
+    out.dry = car.semiPro;
+    out.wet = car.assisted;
+    const auto levels = [&](const char* name) {
+        return maybe(from, name,
+                     [](Fields& two) { return std::pair(level(two, "semi_pro"), level(two, "assisted")); });
     };
-    return {level("tcLevel"), level("tc2Level"), level("absLevel")};
+    Fields electronics = from.inside("electronics");
+    const auto traction = levels("autopilotTc");
+    if (traction && electronics.has("autopilotTcLevels")) {
+        out.dry.traction = traction->first;
+        out.wet.traction = traction->second;
+        out.tractionSlips = electronics.numbers("autopilotTcLevels");
+        if (out.tractionSlips.size() != 12)
+            throw std::runtime_error(electronics.where("autopilotTcLevels") + " needs 12 numbers");
+    }
+    if (const auto abs = levels("autopilotAbs")) {
+        out.dry.abs = abs->first;
+        out.wet.abs = abs->second;
+    }
+    return out;
+}
+
+SpeedModel speedModel(Fields& from) {
+    return {.mass = from.number("massKg"),
+            .downforce = from.number("downforceCoef"),
+            .drag = from.number("dragCoef"),
+            .rearDownforce = from.number("rearDownforceShare"),
+            .rearWeight = from.number("rearWeightFraction"),
+            .frictionSideways = from.number("muLat"),
+            .frictionAlong = from.number("muLong"),
+            .mostBraking = from.number("maxBrakeForceN"),
+            .power = from.number("maxDrivePowerW"),
+            .fastest = from.number("vMaxMs"),
+            .loadLoss = from.number("muLoadExp", 0.0)};
+}
+
+/// What the web version keeps in tables by the car's id, not in its profile. `tools/export-car.ts` adds it.
+void tables(CarData& out, Fields& from) {
+    out.startFuel = from.number("startFuelKg");
+    out.autopilot.limits = maybe(from, "limits", [](Fields& limits) {
+        MeasuredLimits measured{limits.numbers("speedsMs"), limits.numbers("latG"), limits.numbers("brakeG")};
+        if (measured.cornering.size() != measured.speeds.size() ||
+            measured.braking.size() != measured.speeds.size())
+            throw std::runtime_error(limits.where("speedsMs") + " and the others aren't equally long");
+        return measured;
+    });
 }
 
 void tyres(CarData& out, Fields& from) {
@@ -706,27 +768,22 @@ CarData car(const Json& profile) {
     out.semiPro = need(dials, "semi_pro", aidLevels);
     out.assisted = need(dials, "assisted", aidLevels);
     dials.done();
+    out.autopilot = autopilot(from, out);
+    out.planning = maybe(from, "speedProfile", speedModel);
+    if (from.has("tables")) {
+        Fields more = from.inside("tables");
+        tables(out, more);
+        more.done();
+    }
 
-    from.leaveOut({"id",
-                   "model",
-                   "tcMinSpeedMs",
+    from.leaveOut({"id", "model", "tcMinSpeedMs",
                    "turbo", // Of no use: the last is for a display
-                   "coldPsiRange",
-                   "frontCamberRange",
-                   "rearCamberRange",
-                   "aeroPackagesDeg",
+                   "coldPsiRange", "frontCamberRange", "rearCamberRange", "aeroPackagesDeg",
                    "setupPressureRefC", // The garage (milestone 5)
                    "padLateralMu",
-                   "keyboardSteer", // Step 4.1
-                   "speedProfile",  // Step 3.9
-                   "braking",
-                   "understeerRadPerMs2", // The computer drivers (milestone 8)
-                   "racingLine",
-                   "aiMaxKerbRiseM",
-                   "aiOwnKerbShare",
-                   "aiPlanRimSpeedDegS",
-                   "autopilotTc",
-                   "autopilotAbs"});
+                   "keyboardSteer",  // Step 4.1
+                   "aiMaxKerbRiseM", // The computer drivers (milestone 8), and kerbs of a model (6)
+                   "aiOwnKerbShare", "aiPlanRimSpeedDegS"});
     from.done();
     return out;
 }
@@ -769,7 +826,10 @@ CarData wholeCar(std::string_view file) {
 }
 
 CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan) {
-    const Json own = ownProfile(id);
+    Json own = ownProfile(id);
+    Json tables = own.at("tables");
+    tables.erase("limits"); // Nobody has measured the changed car
+    own.erase("tables");
     std::vector<std::string> problems;
     Json profile;
     try {
@@ -787,6 +847,7 @@ CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan)
             all += "\n  " + problem;
         throw std::runtime_error(all);
     }
+    profile["tables"] = std::move(tables);
     CarData out = car(profile);
     if (!plan.empty())
         out.chassis.plan = std::move(plan);

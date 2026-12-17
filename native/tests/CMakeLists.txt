@@ -44,6 +44,7 @@ endif()
 add_executable(lcd_content_tests
     car_test.cpp
     drive_test.cpp
+    driven_car_test.cpp
     ground_test.cpp
     main.cpp
     model_test.cpp

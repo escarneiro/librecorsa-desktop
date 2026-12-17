@@ -122,6 +122,12 @@ Values field(const lcd::TrackSample& p, const std::string& name) {
         return {p.racingLineGt3};
     if (name == "racingLineRoad")
         return {p.racingLineRoad.value_or(-999.0)};
+    if (name == "plannedSpeed")
+        return {p.plannedSpeed};
+    if (name == "brakingLimit")
+        return {p.brakingLimit};
+    if (name == "brakingZone")
+        return {p.brakingZone};
     if (name == "grip")
         return {p.grip};
     FAIL("no field called " << name);

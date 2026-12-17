@@ -124,6 +124,9 @@ const FIELDS: [string, (p: TrackSamplePoint) => (number | undefined)[]][] = [
   ["racingLine", (p) => [p.racingLineOffset]],
   ["racingLineGt3", (p) => [p.racingLineOffsetGt3]],
   ["racingLineRoad", (p) => [p.racingLineOffsetRoad ?? -999]],
+  ["plannedSpeed", (p) => [p.optimalSpeedKmh]],
+  ["brakingLimit", (p) => [p.brakeLimitKmh]],
+  ["brakingZone", (p) => [p.brakingZone]],
   ["grip", (p) => [p.gripMultiplier]],
 ];
 

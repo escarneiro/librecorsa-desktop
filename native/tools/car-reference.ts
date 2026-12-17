@@ -159,6 +159,17 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
   dials("pro", profile.assistDials.pro);
   dials("semiPro", profile.assistDials.semi_pro);
   dials("assisted", profile.assistDials.assisted);
+
+  const ap = { tc: x.autopilotTcLevels ? profile.autopilotTc : undefined, abs: profile.autopilotAbs };
+  for (const preset of ["semi_pro", "assisted"] as const) {
+    const own = profile.assistDials[preset];
+    add(`autopilot.${preset}`, ap.tc?.[preset] ?? own.tcLevel, own.tc2Level, ap.abs?.[preset] ?? own.absLevel);
+  }
+  add("autopilot.slips", ...(ap.tc ? x.autopilotTcLevels! : []));
+  add("autopilot", profile.braking.lowG, profile.braking.aeroG, profile.braking.refMs, profile.understeerRadPerMs2, ["f1", "gt3", "road"].indexOf(profile.racingLine ?? "f1"));
+  const model = profile.speedProfile;
+  add("planning", model?.massKg, model?.downforceCoef, model?.dragCoef, model?.rearDownforceShare, model?.rearWeightFraction, model?.muLat, model?.muLong,
+    model?.maxBrakeForceN, model?.maxDrivePowerW, model?.vMaxMs, model && (model.muLoadExp ?? 0));
   return out;
 }
 

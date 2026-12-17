@@ -293,6 +293,25 @@ Values valuesOf(const lcd::CarData& car) {
          {std::pair("pro", car.pro), std::pair("semiPro", car.semiPro), std::pair("assisted", car.assisted)})
         out.add(name, {static_cast<double>(l.traction), static_cast<double>(l.tractionCut),
                        static_cast<double>(l.abs)});
+
+    const lcd::AutopilotData& pilot = car.autopilot;
+    for (const auto& [name, l] :
+         {std::pair("autopilot.semi_pro", pilot.dry), std::pair("autopilot.assisted", pilot.wet)})
+        out.add(name, {static_cast<double>(l.traction), static_cast<double>(l.tractionCut),
+                       static_cast<double>(l.abs)});
+    for (std::size_t i = 0; i < pilot.tractionSlips.size(); i++)
+        out.add("autopilot.slips." + std::to_string(i), {pilot.tractionSlips[i]});
+    out.add("autopilot", {pilot.braking, pilot.airBraking, pilot.airSpeed, pilot.understeer,
+                          static_cast<double>(pilot.line)});
+    const auto planned = [&](double lcd::SpeedModel::* field) {
+        return car.planning ? std::optional(*car.planning.*field) : std::nullopt;
+    };
+    using Plan = lcd::SpeedModel;
+    out.add("planning",
+            {planned(&Plan::mass), planned(&Plan::downforce), planned(&Plan::drag),
+             planned(&Plan::rearDownforce), planned(&Plan::rearWeight), planned(&Plan::frictionSideways),
+             planned(&Plan::frictionAlong), planned(&Plan::mostBraking), planned(&Plan::power),
+             planned(&Plan::fastest), planned(&Plan::loadLoss)});
     return out;
 }
 
@@ -306,7 +325,8 @@ std::string changing(const char* place, const Json& value) {
 } // namespace
 
 TEST_CASE("a mod's file changes a car as in the web version, and is refused for the same reasons") {
-    const Json own = Json::parse(contentsOf(kRepository / "native/content/cars/vw-scirocco-gtx.json"));
+    Json own = Json::parse(contentsOf(kRepository / "native/content/cars/vw-scirocco-gtx.json"));
+    own.erase("tables");
     int taken = 0;
     int refused = 0;
     for (const Json& one : cases()) {
@@ -401,7 +421,12 @@ TEST_CASE("the Bonneville is found from its model, and the game's own car by its
     CHECK(car->chassis.plan[0].forwards == 2.4);
     CHECK(car->compound(lcd::CompoundSlot::Wet).front.force.referenceLoad == 5010.0);
     CHECK(car->compound(lcd::CompoundSlot::Soft).rear.force.referenceLoad == 4100.0);
-    CHECK(lcd::ownCar("vw-scirocco-gtx").name == "Volkswagen Scirocco GTX 16V");
+    CHECK_FALSE(car->autopilot.limits);
+
+    const lcd::CarData own = lcd::ownCar("vw-scirocco-gtx");
+    CHECK(own.name == "Volkswagen Scirocco GTX 16V");
+    CHECK(own.autopilot.limits);
+    CHECK(own.startFuel == 22.0);
 
     CHECK_FALSE(lcd::carOfModel(mod / "another.glb"));
     CHECK_FALSE(lcd::carOfModel("/nowhere/at/all.glb"));
@@ -443,6 +468,8 @@ TEST_CASE("what the simulation can't follow is refused, and not passed over") {
     CHECK(refusalOf("/profile/config/compoundSlots/wet", "wrong").find("doesn't have") != std::string::npos);
     CHECK(refusalOf("/profile/assistDials/pro/tcLevel", 2.5).find("whole number") != std::string::npos);
     CHECK(refusalOf("/profile/assistDials/pro/tcLevel", 1e30).find("whole number") != std::string::npos);
+    CHECK(refusalOf("/profile/autopilotAbs/assisted", 2.5).find("whole number") != std::string::npos);
+    CHECK(refusalOf("/profile/racingLine", "wrong").find("isn't known here") != std::string::npos);
     CHECK(refusalOf("/profile/electronics/absLevels", {1, 2, 3, 4}).find("12 numbers") != std::string::npos);
     CHECK(refusalOf("/profile/config/suspensions/front/hardpoints", {{1, 2, 3}}).find("fewer than 6") !=
           std::string::npos);
@@ -455,6 +482,7 @@ TEST_CASE("a car of the game's own with something new in it is refused") {
     const std::string own = contentsOf(kRepository / "native/content/cars/vw-scirocco-gtx.json");
     CHECK_NOTHROW(lcd::wholeCar(own));
     for (const char* place : {"/new", "/config/new", "/config/chassis/new", "/config/suspensions/front/new",
+                              "/tables/new", "/tables/limits/new", "/speedProfile/new", "/braking/new",
                               "/config/tyreCompounds/PhysicsTyreCompound_Road_Street/modelData/new"}) {
         Json car = Json::parse(own);
         car[Json::json_pointer(place)] = 1;
@@ -463,6 +491,11 @@ TEST_CASE("a car of the game's own with something new in it is refused") {
                              std::runtime_error);
     }
     CHECK_THROWS_WITH_AS(lcd::wholeCar("{"), doctest::Contains("isn't JSON"), std::runtime_error);
+
+    Json uneven = Json::parse(own);
+    uneven["tables"]["limits"]["latG"] = {0.9, 0.8};
+    CHECK_THROWS_WITH_AS(lcd::wholeCar(uneven.dump()), doctest::Contains("aren't equally long"),
+                         std::runtime_error);
 }
 
 TEST_CASE("a mod can't have files from elsewhere read") {

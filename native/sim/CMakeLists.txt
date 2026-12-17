@@ -4,6 +4,8 @@ add_library(lcd_sim STATIC
     aero_frame.hpp
     auto_gearbox.cpp
     auto_gearbox.hpp
+    autopilot.cpp
+    autopilot.hpp
     brake_disc.cpp
     brake_disc.hpp
     brake_pressure.cpp
@@ -20,15 +22,26 @@ add_library(lcd_sim STATIC
     chase_camera.hpp
     contact_patch.cpp
     contact_patch.hpp
+    driven_car.cpp
+    driven_car.hpp
+    driver_aids.cpp
+    driver_aids.hpp
     ground.hpp
     kerb_hits.cpp
     kerb_hits.hpp
+    lap_ring.hpp
+    lap_timer.cpp
+    lap_timer.hpp
     mesh_ground.cpp
     mesh_ground.hpp
+    own_line.cpp
+    own_line.hpp
     road_texture.cpp
     road_texture.hpp
     slip_control.cpp
     slip_control.hpp
+    speed_plan.cpp
+    speed_plan.hpp
     stall.cpp
     stall.hpp
     steering_torque.cpp

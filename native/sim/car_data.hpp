@@ -2,6 +2,7 @@
 
 #include "core/curve.hpp"
 #include "sim/brake_disc.hpp"
+#include "sim/speed_plan.hpp"
 #include "sim/steering_torque.hpp"
 #include "sim/suspension.hpp"
 #include "sim/suspension_flex.hpp"
@@ -355,6 +356,32 @@ struct AidLevels {
     int abs = 0;
 };
 
+/// What the car holds at each speed, measured on flat ground at sea level (the web's `GGV_TABLES`), in g
+struct MeasuredLimits {
+    /// m/s
+    std::vector<double> speeds;
+    std::vector<double> cornering;
+    std::vector<double> braking;
+};
+
+/// What the autopilot knows about the car
+struct AutopilotData {
+    /// Of its brakes, in g: at low speed, and what the air adds up to `airSpeed` (m/s) and there
+    double braking = 0.0;
+    double airBraking = 0.0;
+    double airSpeed = 1.0;
+    /// Better than the above. Missing for a mod's car, which nobody has measured
+    std::optional<MeasuredLimits> limits = std::nullopt;
+    /// More steering for each m/s² of cornering (rad). Missing: from the tyres' stiffness
+    std::optional<double> understeer = std::nullopt;
+    RacingLine line = RacingLine::F1;
+    /// Of the aids, when dry and when wet. `traction` is a level of `tractionSlips`, or with that empty of
+    /// the driver's scale; `abs` is one of `ElectronicsData::abs`.
+    AidLevels dry;
+    AidLevels wet;
+    std::vector<double> tractionSlips;
+};
+
 struct CarData {
     std::string name;
     /// The axle that the engine drives
@@ -376,11 +403,16 @@ struct CarData {
     std::optional<double> fuelPerSpeed = std::nullopt;
     /// kg/s
     double fuelFlow = 0.0278;
+    /// In the tank at the start (kg)
+    double startFuel = 22.0;
     ElectronicsData electronics;
     // For the web's presets of the driver aids
     AidLevels pro;
     AidLevels semiPro;
     AidLevels assisted;
+    AutopilotData autopilot;
+    /// For the braking guide. Missing: that of a Formula 1 car
+    std::optional<SpeedModel> planning = std::nullopt;
 
     const Compound& compound(CompoundSlot slot) const {
         return compounds[fitted[static_cast<std::size_t>(slot)]];

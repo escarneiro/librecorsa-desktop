@@ -45,6 +45,11 @@ struct TrackSample {
     double racingLine = 0.0;
     double racingLineGt3 = 0.0;
     std::optional<double> racingLineRoad;
+    /// A Formula 1 car's on its line, and the fastest from which it can still brake for what comes (km/h)
+    double plannedSpeed = 0.0;
+    double brakingLimit = 0.0;
+    /// 0, 0.5 or 1 for hard braking
+    double brakingZone = 0.0;
     double grip = 1.0;
 };
 
@@ -89,8 +94,9 @@ public:
 
     /// The road `s` metres from the start line, over any number of laps either way
     TrackSample sampleAt(double s) const;
-    /// Only the curvature, which is quicker
+    // Only that, which is quicker
     double curvatureAt(double s) const;
+    double brakingLimitAt(double s) const;
 
     /// `hint` is where the point was a moment ago. It is quicker, and keeps to that stretch of road where two
     /// pass close by each other.
@@ -126,6 +132,7 @@ private:
     void smoothHeights();
     void straightenStart();
     void shape();
+    void planSpeeds();
     void fitCurve();
     Between between(double s) const;
     const TrackDataSample& dataNear(double s) const;
