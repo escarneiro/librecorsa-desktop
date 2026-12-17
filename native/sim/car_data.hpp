@@ -364,6 +364,16 @@ struct MeasuredLimits {
     std::vector<double> braking;
 };
 
+/// How quickly a car's held key turns it in, as shares of the keyboard's usual ramp
+struct KeyboardSteer {
+    /// In slow corners, below 60 km/h
+    double slow = 1.0;
+    /// Above 200 km/h
+    double fast = 1.0;
+    /// Back to the centre once the key is let go
+    double back = 1.0;
+};
+
 /// What the autopilot knows about the car
 struct AutopilotData {
     /// Of its brakes, in g: at low speed, and what the air adds up to `airSpeed` (m/s) and there
@@ -413,6 +423,9 @@ struct CarData {
     AutopilotData autopilot;
     /// For the braking guide. Missing: that of a Formula 1 car
     std::optional<SpeedModel> planning = std::nullopt;
+    /// The grip that the steering assist plans with, times the road's: sideways m/s² for each 9.81
+    double assistGrip = 1.75;
+    KeyboardSteer keyboardSteer;
 
     const Compound& compound(CompoundSlot slot) const {
         return compounds[fitted[static_cast<std::size_t>(slot)]];

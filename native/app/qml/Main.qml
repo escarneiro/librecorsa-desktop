@@ -54,13 +54,19 @@ Item {
                     onClicked: root.scene.driving = !root.scene.driving
                 }
                 Button {
+                    objectName: "liveButton"
+                    enabled: root.scene.canAutopilot
+                    text: root.scene.live ? "Leave the car" : "Drive it yourself"
+                    onClicked: root.scene.live = !root.scene.live
+                }
+                Button {
                     objectName: "autopilotButton"
                     enabled: root.scene.canAutopilot
-                    text: root.scene.autopilot ? "Stop the autopilot" : "Let the autopilot drive"
+                    text: root.scene.autopilot ? "Take the controls" : "Let the autopilot drive"
                     onClicked: root.scene.autopilot = !root.scene.autopilot
                 }
                 Button {
-                    visible: root.scene.driving || root.scene.autopilot
+                    visible: root.scene.driving || root.scene.live
                     text: "View: " + root.scene.seat + " (C)"
                     onClicked: root.scene.changeSeat()
                 }
@@ -84,7 +90,12 @@ Item {
             Text {
                 color: "#c0c8d0"
                 font.pixelSize: 13
-                text: "Drag to look around, or use the arrow keys. The mouse wheel zooms."
+                textFormat: Text.PlainText
+                text: root.scene.live
+                      ? "Keys: W or ↑ throttle, S or ↓ brake, A D or ← → steer, F G half pedals, E Q gears, N neutral.\n"
+                        + "Gamepad: left stick steers, right stick up throttle and down brake, ✕ and □ gears.\n"
+                        + "Drag to look around; the mouse wheel zooms."
+                      : "Drag to look around, or use the arrow keys. The mouse wheel zooms."
             }
             Row {
                 spacing: 12

@@ -33,6 +33,8 @@ constexpr double kZoom = 1.12;
 /// Qt's count for one click
 constexpr double kWheelClick = 120.0;
 constexpr double kPerDegree = std::numbers::pi / 180.0;
+/// Of time that the controls count for one frame (s): the car makes up for no more after a stop
+constexpr double kLongestFrame = 0.25;
 
 Vec3 single(const Vector3& v) {
     return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
@@ -109,7 +111,7 @@ void SceneControls::setDriving(bool driving) {
         return;
     if (driving) {
         setFlying(false);
-        setAutopilot(false);
+        setLive(false);
     }
     driving_ = driving;
     driven_ = 0.0;
@@ -131,22 +133,46 @@ void SceneControls::watch(bool driven) {
     }
 }
 
-void SceneControls::setAutopilot(bool drives) {
-    if (drives == autopilot() || (drives && !data_))
+void SceneControls::setLive(bool live) {
+    if (live == this->live() || (live && !data_))
         return;
-    if (drives) {
+    if (live) {
         setFlying(false);
         setDriving(false);
         live_ = std::make_unique<DriveThread>(*data_, track_);
-        live_->ask([](DrivenCar& car) { car.autopilotDrives = true; });
+        live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
+        controls_.reset();
+        controls_.pad = {};
+        controls_.keys = {};
+        live_->ask([settings = assistSettings(controls_.pad, controls_.keys)](DrivenCar& car) {
+            car.steeringAssist().settings = settings;
+        });
     } else {
         live_.reset();
+        autopilot_ = false;
         instruments_.clear();
         emit instrumentsChanged();
     }
     instrumentsAt_ = 0;
-    watch(drives);
+    watch(live);
+    emit liveChanged();
     emit autopilotChanged();
+}
+
+void SceneControls::setAutopilot(bool drives) {
+    if (drives == autopilot() || (drives && !data_))
+        return;
+    autopilot_ = drives;
+    if (!live_) {
+        setLive(true);
+        return;
+    }
+    live_->ask([drives](DrivenCar& car) { car.autopilotDrives = drives; });
+    emit autopilotChanged();
+}
+
+std::optional<double> SceneControls::playerSteering() const {
+    return live_ ? std::optional(live_->state().pose.steering) : std::nullopt;
 }
 
 std::optional<DriveStats> SceneControls::driveStats() const {
@@ -256,8 +282,13 @@ SceneState SceneControls::state() {
     CarPose car = parked_;
     CarShape shape;
     if (live_) {
-        // The autopilot needs no input, but has to know that somebody is there
-        live_->set({});
+        // Each frame, as the car waits without
+        const DrivingControls::Frame frame =
+            controls_.frame(held_, pressed_, pad_, live_->state(), std::min(seconds, kLongestFrame));
+        pressed_ = {};
+        live_->set(frame.input);
+        if (frame.takesOver)
+            setAutopilot(false);
         car = live_->pose(now);
         shape = live_->shape();
         readInstruments(live_->state());
@@ -320,7 +351,21 @@ void SceneControls::handle(QEvent* event) {
         view_.distance = std::clamp(view_.distance * std::pow(kZoom, -clicks), kNearest, kFarthest);
         break;
     }
+    case QEvent::KeyRelease: {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (!key->isAutoRepeat())
+            driveKey(key->key(), false);
+        break;
+    }
+    case QEvent::FocusOut:
+        // Their release goes to another window
+        held_ = {};
+        break;
     case QEvent::KeyPress:
+        if (static_cast<QKeyEvent*>(event)->isAutoRepeat() && live_)
+            break;
+        if (live_ && driveKey(static_cast<QKeyEvent*>(event)->key(), true))
+            break;
         switch (static_cast<QKeyEvent*>(event)->key()) {
         case Qt::Key_C:
             changeSeat();
@@ -343,6 +388,44 @@ void SceneControls::handle(QEvent* event) {
         break;
     default:
         break;
+    }
+}
+
+bool SceneControls::driveKey(int key, bool down) {
+    switch (key) {
+    case Qt::Key_W:
+    case Qt::Key_Up:
+        held_.throttle = down;
+        return true;
+    case Qt::Key_S:
+    case Qt::Key_Down:
+        held_.brake = down;
+        return true;
+    case Qt::Key_A:
+    case Qt::Key_Left:
+        held_.left = down;
+        return true;
+    case Qt::Key_D:
+    case Qt::Key_Right:
+        held_.right = down;
+        return true;
+    case Qt::Key_F:
+        held_.halfThrottle = down;
+        return true;
+    case Qt::Key_G:
+        held_.halfBrake = down;
+        return true;
+    case Qt::Key_E:
+        pressed_.shiftUp = pressed_.shiftUp || down;
+        return true;
+    case Qt::Key_Q:
+        pressed_.shiftDown = pressed_.shiftDown || down;
+        return true;
+    case Qt::Key_N:
+        pressed_.neutral = pressed_.neutral || down;
+        return true;
+    default:
+        return false;
     }
 }
 

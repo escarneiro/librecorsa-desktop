@@ -2,6 +2,7 @@
 
 #include "sim/car_pose.hpp"
 #include "sim/driven_car.hpp"
+#include "sim/tyre_slip.hpp"
 
 #include <array>
 #include <cstdint>
@@ -25,6 +26,11 @@ struct DriveState {
     // Shares that the aids leave: below 1 they are working
     double traction = 1.0;
     double brakes = 1.0;
+    /// The player's levels of the aids
+    AidLevels aids;
+    bool autopilot = false;
+    /// Each tyre's slip, as the web version's telemetry has it: the load in whole newtons, all on the road
+    std::array<WheelSlip, kWheels> slips{};
 
     /// Steps of `kVehicleStep` since the drive began
     std::uint64_t steps = 0;

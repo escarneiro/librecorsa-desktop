@@ -66,6 +66,29 @@ std::optional<DriverControls> readControls(const InputDevice& device) {
     return std::nullopt;
 }
 
+std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
+    // As SDL numbers a gamepad's buttons: the bottom one and the left one of the four
+    constexpr std::size_t kSouth = 0;
+    constexpr std::size_t kWest = 2;
+    for (const InputDevice& device : devices) {
+        if (!device.gamepad || layoutOf(device) != nullptr)
+            continue;
+        const auto value = [&](GamepadAxis axis) {
+            return heardValue(device, static_cast<std::size_t>(axis), 0.0);
+        };
+        const auto held = [&](std::size_t button) {
+            return button < device.buttons.size() && device.buttons[button];
+        };
+        return PadReading{.stickX = value(GamepadAxis::LeftX),
+                          .rightY = value(GamepadAxis::RightY),
+                          .leftTrigger = value(GamepadAxis::LeftTrigger),
+                          .rightTrigger = value(GamepadAxis::RightTrigger),
+                          .shiftUp = held(kSouth),
+                          .shiftDown = held(kWest)};
+    }
+    return std::nullopt;
+}
+
 bool steeringHeard(const InputDevice& device) {
     const WheelLayout* layout = layoutOf(device);
     const std::size_t axis = layout != nullptr ? layout->steer : static_cast<std::size_t>(GamepadAxis::LeftX);

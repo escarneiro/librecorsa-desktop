@@ -26,11 +26,15 @@ if(LCD_BUILD_APP)
     add_test(NAME audio COMMAND lcd_audio_tests)
 
     add_executable(lcd_input_tests
+        controls_test.cpp
+        driving_controls_test.cpp
         force_test.cpp
         input_test.cpp
-        main.cpp)
+        main.cpp
+        player_lap_test.cpp)
     target_include_directories(lcd_input_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-    target_link_libraries(lcd_input_tests PRIVATE lcd_input SDL3::SDL3)
+    target_link_libraries(lcd_input_tests PRIVATE lcd_content lcd_input SDL3::SDL3)
+    target_compile_definitions(lcd_input_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
     add_test(NAME input COMMAND lcd_input_tests)
 
     add_executable(lcd_render_tests

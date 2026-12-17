@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/devices.hpp"
+#include "input/driving.hpp"
 
 #include <optional>
 
@@ -25,5 +26,9 @@ std::optional<DriverControls> readControls(const InputDevice& device);
 
 /// Whether the steering readControls() gives is real, rather than taken as centred for want of news
 bool steeringHeard(const InputDevice& device);
+
+/// The first gamepad that isn't a wheel we know, for driving: its sticks and triggers, and ✕ (Xbox A) as gear
+/// up and □ (X) as gear down, as Gran Turismo has them. Nothing without one.
+std::optional<PadReading> readPad(const std::vector<InputDevice>& devices);
 
 } // namespace lcd

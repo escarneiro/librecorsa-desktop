@@ -48,6 +48,8 @@ add_library(lcd_sim STATIC
     speed_plan.hpp
     stall.cpp
     stall.hpp
+    steering_assist.cpp
+    steering_assist.hpp
     steering_torque.cpp
     steering_torque.hpp
     suspension.cpp

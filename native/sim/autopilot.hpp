@@ -8,6 +8,9 @@
 
 namespace lcd {
 
+/// Where the front tyres give the most as they are loaded now (rad)
+double frontPeakSlip(const Vehicle& vehicle);
+
 /// Drives a car round a circuit by itself, on its line and within its limits (the web's `autopilot` in
 /// `F12026CarSim.ts`, for a car without a race plan). Racing others, with plans and skills, is milestone 8.
 class Autopilot {

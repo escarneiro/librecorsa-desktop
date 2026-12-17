@@ -3,6 +3,7 @@
 #include "sim/autopilot.hpp"
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
+#include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
 #include "sim/vehicle.hpp"
 
@@ -17,10 +18,15 @@ struct PlayerInput {
     double throttle = 0.0;
     double brake = 0.0;
     double clutch = 0.0;
-    /// From -1, full lock to the left, to 1
-    double steer = 0.0;
+    /// A steering wheel, mouse or touch: from -1, full lock to the left, to 1. It turns the wheels itself.
+    std::optional<double> steer;
     /// `steer` is the place of a real steering wheel. Otherwise the car's turns no faster than hands can.
     bool steeringWheel = false;
+    /// A stick, from -1 to 1, which steers through the steering assist
+    std::optional<double> stick;
+    /// The steering keys: -1 left, 1 right, 0 none held. They steer through the assist. Nothing without a
+    /// keyboard.
+    std::optional<double> keys;
     /// Without a pedal for it the clutch works by itself
     bool hasClutch = true;
 
@@ -84,6 +90,9 @@ public:
     const Autopilot& autopilot() const { return autopilot_; }
     /// The driver's last, from -1 to 1
     double steering() const { return steering_; }
+    /// Of keys and sticks
+    SteeringAssist& steeringAssist() { return assist_; }
+    const SteeringAssist& steeringAssist() const { return assist_; }
     double fuel() const { return fuel_; }
 
     // May change at any time
@@ -98,6 +107,8 @@ public:
     bool burnsFuel = false;
     /// Cars without tyre blankets leave the garage cold
     bool coldStarts = true;
+    /// The stick steers through the steering assist. Without it, it turns the wheels itself.
+    bool stickAssist = true;
 
     /// After each step of the vehicle, for recording
     std::function<void(const DriverInput&)> onStep;
@@ -106,7 +117,8 @@ private:
     void putAt(double s, double lateral, double speed, bool keepTyres);
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
     void settle();
-    DriverInput playerInput(const PlayerInput& input, double steer, bool wheel);
+    DriverInput playerInput(const PlayerInput& input, std::optional<double> direct);
+    AssistedCar assisted(double brake) const;
     void stepOnce(DriverInput input);
     void burnFuel(double throttle);
     bool recoverIfLost();
@@ -129,6 +141,7 @@ private:
     double fuel_ = 0.0;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;
+    SteeringAssist assist_;
     // Of the last step (m/s²)
     double along_ = 0.0;
     double sideways_ = 0.0;

@@ -16,6 +16,8 @@ import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F
 import type { VehicleInputs } from "../../src/lib/sim/f12026-car/VehiclePhysics";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 import { brakingGuideFor, circuitBrakingGuide } from "../../src/lib/sim/speed-profile";
+import { DEFAULT_DEVICE_ASSIST_TUNING, steeringAssistSettings, type DeviceAssistTuning } from "../../src/lib/sim/steering-assist";
+import { KB_STEER_RETURN_S, KB_STEER_RISE_S } from "../../src/lib/input/keyboard-steer";
 import type { RacingLineId } from "../../src/types/f1";
 import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import { bonnevilleProfile } from "./trace-recorder/scenarios";
@@ -66,7 +68,12 @@ interface Drive {
   blankets?: boolean;
   water?: number;
   wetness?: number;
-  inputs?: Partial<Record<"throttle" | "brake" | "clutch" | "steer", Course>>;
+  /** `keys` (−1, 0, 1) and `stick` steer through the steering assist; `steer` is then given only when it is here */
+  inputs?: Partial<Record<"throttle" | "brake" | "clutch" | "steer" | "keys" | "stick", Course>>;
+  /** The stick through the assist (default), or straight to the rack */
+  stickAssist?: boolean;
+  /** The assist's sliders for the stick and the keys, where not the defaults */
+  assist?: { stick?: Partial<DeviceAssistTuning & { steeringRate: number }>; keys?: Partial<DeviceAssistTuning & { steerRiseS: number; steerReturnS: number }> };
   shifts?: [t: number, what: "up" | "down" | "neutral" | "first" | "reverse"][];
   /** On the grid again, or elsewhere on the circuit, or something done to the car */
   events?: ({ at: number } & (
@@ -184,6 +191,54 @@ for (const tractionCut of [1, 4, 8, 12])
   for (const wetness of [0, 0.5, 1])
     DRIVES.push({ name: `race traction control ${tractionCut}, wetness ${wetness}`, car: "odd", track: "pad", seconds: 8, frames: EVEN, water: wetness, wetness, aids: { traction: 1 + (tractionCut % 5), tractionCut, abs: 5 }, inputs: { throttle: [[0.5, 0], [0.6, 1]], steer: [[2, 0], [3, 0.4], [6, -0.5]] } });
 
+// Keys and a stick, through the steering assist
+const WEAVE: Course = [[0, 0], [3, 0], [3.4, 1], [4.6, 1], [4.7, 0], [6, 0], [6.1, -1], [7.5, -1], [7.6, 0], [9, 0], [9.05, 1], [9.2, 1], [9.25, 0], [11, 0], [11.1, -1], [14, -1], [14.1, 0]];
+const STICK_WEAVE: Course = [[0, 0], [3, 0], [3.5, 0.7], [5, 0.2], [5.3, -0.9], [7, -0.4], [7.2, 0.03], [9, 0], [9.1, 1], [10, 1], [10.4, -1], [12, 0.5], [13, 0]];
+DRIVES.push(
+  { name: "keys on the Scirocco", car: "vw-scirocco-gtx", track: "pad", seconds: 16, frames: UNEVEN, inputs: { throttle: [[0, 0], [0.5, 0.8], [8, 0.8], [8.2, 0.2], [10, 1]], brake: [[7, 0], [7.2, 0.6], [8, 0]], keys: WEAVE } },
+  { name: "keys on the Bonneville", car: "bonneville", track: "pad", seconds: 16, frames: EVEN, inputs: { throttle: steady(1), keys: WEAVE } },
+  { name: "keys at speed", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: EVEN, inputs: { throttle: steady(1), keys: [[0, 0], [5, 0], [5.05, 1], [5.15, 0], [7, 0], [7.1, -1], [8.5, -1], [8.6, 1], [9.5, 1], [9.6, 0]] }, events: [{ at: 0.1, s: 300, speed: 55, lateral: 0, keepTyres: true }] },
+  { name: "a stick on the Bonneville", car: "bonneville", track: "pad", seconds: 15, frames: UNEVEN, inputs: { throttle: [[0, 0.3], [2, 1]], brake: [[8, 0], [8.3, 0.9], [9.5, 0]], stick: STICK_WEAVE } },
+  { name: "a stick on the Scirocco at speed", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: EVEN, inputs: { throttle: steady(0.9), stick: STICK_WEAVE }, events: [{ at: 0.1, s: 800, speed: 50, lateral: 0, keepTyres: true }] },
+  { name: "a stick straight to the rack", car: "vw-scirocco-gtx", track: "pad", seconds: 12, frames: UNEVEN, stickAssist: false, inputs: { throttle: steady(0.7), stick: STICK_WEAVE } },
+  { name: "keys hand over to the stick and a wheel", car: "vw-scirocco-gtx", track: "pad", seconds: 16, frames: EVEN, inputs: { throttle: steady(0.7), keys: [[0, 0], [2, 0], [2.1, 1], [3, 1], [3.05, 0], [8, 0], [8.1, -1], [9, -1], [9.05, 0]], stick: [[0, 0], [3.1, 0], [3.2, 0.04], [3.5, 0.04], [3.6, 0.5], [5, 0.5], [5.1, 0], [10, 0]], steer: [[0, 0], [11, 0], [11.5, 0.3], [13, -0.2]] } },
+  { name: "keys hand over to a wheel", car: "bonneville", track: "pad", seconds: 10, frames: STEPS, wheel: true, inputs: { throttle: steady(0.6), keys: [[0, 0], [2, 0], [2.1, -1], [3, -1], [3.05, 0]], steer: [[0, 0], [3, 0.4], [6, -0.3]] } },
+  { name: "the autopilot takes the keys", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: EVEN, autopilot: [[0, 0], [4, 1], [7, 0]], inputs: { throttle: steady(0.8), keys: [[0, 0], [2, 0], [2.1, 1], [10, 1], [10.1, 0]] } },
+  { name: "keys as the car is put elsewhere", car: "vw-scirocco-gtx", track: "pad", seconds: 10, frames: EVEN, inputs: { throttle: steady(0.8), keys: [[0, 0], [2, 0], [2.1, -1], [8, -1], [8.1, 0]] }, events: [{ at: 4, s: 1200, speed: 30, lateral: 1, keepTyres: true }] },
+  { name: "keys through a slide", car: "odd", track: "pad", seconds: 14, frames: EVEN, aids: { traction: 0, tractionCut: 1, abs: 0 }, water: 0.4, wetness: 0.8, inputs: { throttle: [[0, 1], [6, 1], [6.1, 0.4], [9, 1]], keys: [[0, 0], [3, 0], [3.1, 1], [7, 1], [7.1, -1], [9, -1], [9.1, 1], [11, 1], [11.1, 0]] }, events: [{ at: 0.1, s: 500, speed: 30, lateral: 0, keepTyres: true }] },
+  { name: "a stick through a slide", car: "odd", track: "pad", seconds: 14, frames: UNEVEN, aids: { traction: 0, tractionCut: 1, abs: 0 }, water: 0.4, wetness: 0.8, inputs: { throttle: steady(1), stick: [[0, 0], [3, 0], [3.3, 1], [7, 1], [7.3, -1], [9, -0.6], [9.3, 1], [11, 0]] }, events: [{ at: 0.1, s: 500, speed: 30, lateral: 0, keepTyres: true }] },
+  { name: "a stick in reverse", car: "vw-scirocco-gtx", track: "pad", seconds: 10, frames: EVEN, inputs: { throttle: [[0, 0], [1, 0.5]], stick: [[0, 0], [3, 0.8], [6, -0.8]] }, shifts: [[0.5, "reverse"]] },
+  { name: "keys off the road and over hills", car: "vw-scirocco-gtx", track: "hilly", seconds: 20, frames: EVEN, inputs: { throttle: steady(1), keys: WEAVE }, events: [{ at: 0.1, s: 1500, speed: 40, lateral: 9, keepTyres: true }, { at: 14, s: 3500, speed: 40, lateral: 0, keepTyres: true }] },
+  { name: "keys with a quick ramp", car: "bonneville", track: "pad", seconds: 16, frames: UNEVEN, assist: { keys: { steerRiseS: 0.08, steerReturnS: 0.3, selfSteerStrength: 0.85, dampingStrength: 0.9, speedSensitivity: 0.65, slipLimitMargin: -0.04, maxSelfSteerAngleDeg: 30 } }, inputs: { throttle: steady(0.9), keys: WEAVE } },
+  { name: "keys with a slow ramp", car: "vw-scirocco-gtx", track: "pad", seconds: 16, frames: EVEN, assist: { keys: { steerRiseS: 0.6, steerReturnS: 0.05, selfSteerStrength: 0.3, dampingStrength: 0.3, speedSensitivity: 0.25, slipLimitMargin: 0.05, maxSelfSteerAngleDeg: 8 } }, inputs: { throttle: steady(0.9), keys: WEAVE } },
+  { name: "a loose stick", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: EVEN, assist: { stick: { steeringRate: 0.75, selfSteerStrength: 0, dampingStrength: 1, speedSensitivity: 0, slipLimitMargin: 0.25, maxSelfSteerAngleDeg: 5 } }, inputs: { throttle: steady(1), stick: STICK_WEAVE } },
+  { name: "a calm stick", car: "bonneville", track: "pad", seconds: 14, frames: UNEVEN, assist: { stick: { steeringRate: 0.35, selfSteerStrength: 1, dampingStrength: 0, speedSensitivity: 1, slipLimitMargin: -0.25, maxSelfSteerAngleDeg: 30 } }, inputs: { throttle: steady(1), stick: STICK_WEAVE } },
+  { name: "sliders out of their range", car: "vw-scirocco-gtx", track: "pad", seconds: 10, frames: EVEN, assist: { stick: { steeringRate: 0.5, selfSteerStrength: 7, dampingStrength: -2, speedSensitivity: NaN, slipLimitMargin: 1, maxSelfSteerAngleDeg: 90 }, keys: { steerRiseS: 0, steerReturnS: -1, selfSteerStrength: NaN, maxSelfSteerAngleDeg: 1 } }, inputs: { throttle: steady(1), stick: [[0, 0], [4, 0.6], [7, -0.6]], keys: [[0, 0], [8, 0], [8.1, 1]] } },
+);
+for (let i = 0; i < 24; i++) {
+  const seconds = 16;
+  const keys = some(0.5);
+  const stick = !keys || some(0.3);
+  const level = () => (some(0.4) ? 0 : some(0.5) ? 1 : -1);
+  const tuning = () => ({ selfSteerStrength: between(0, 1), dampingStrength: between(0, 1), speedSensitivity: between(0, 1), slipLimitMargin: between(-0.25, 0.25), maxSelfSteerAngleDeg: between(5, 30) });
+  DRIVES.push({
+    name: `steered by chance ${i + 1}`, car: pick(["bonneville", "vw-scirocco-gtx", "odd"] as const), track: pick(["pad", "hilly"] as const), seconds, frames: pick([EVEN, UNEVEN, STEPS, [0.007]]),
+    aids: { traction: Math.floor(between(0, 12.99)), tractionCut: Math.floor(between(1, 12.99)), abs: Math.floor(between(0, 12.99)) },
+    stickAssist: some(0.85), wheel: some(0.3),
+    ...(some(0.3) ? { water: between(0, 1.5), wetness: between(0, 1) } : {}),
+    ...(some(0.6) ? { assist: { stick: { ...tuning(), steeringRate: between(0.35, 0.75) }, keys: { ...tuning(), steerRiseS: between(0.05, 0.6), steerReturnS: between(0.05, 0.4) } } } : {}),
+    ...(some(0.2) ? { autopilot: course(seconds, () => Number(some(0.3))), pace: between(0.7, 1.1) } : {}),
+    inputs: {
+      throttle: course(seconds, () => (some(0.4) ? 1 : between(0, 1))), brake: course(seconds, () => (some(0.7) ? 0 : between(0, 1))),
+      ...(keys ? { keys: course(seconds, level) } : {}),
+      ...(stick ? { stick: course(seconds, () => (some(0.3) ? 0 : between(-1, 1))) } : {}),
+      ...(some(0.2) ? { steer: course(seconds, () => between(-0.5, 0.5)) } : {}),
+    },
+    shifts: Array.from({ length: 2 }, () => [between(0.1, seconds), pick(["up", "down", "first", "reverse"] as const)]),
+    events: [{ at: between(0.05, 0.3), s: between(0, 6000), speed: between(0, 50), lateral: some(0.7) ? between(-2, 2) : between(-12, 12), keepTyres: some(0.5) }, { at: between(6, 12), s: between(0, 6000), speed: between(0, 50), lateral: between(-4, 4), keepTyres: some(0.5) }],
+  });
+}
+
 // ---- Hashes, as `Hash` in tests/driven_car_test.cpp
 
 const bits = new DataView(new ArrayBuffer(8));
@@ -253,6 +308,12 @@ function run(d: Drive) {
   v.waterMm = d.water ?? 0;
   v.wetness = d.wetness ?? 0;
   sim.aiAutopilot = switchAt(d.autopilot ?? steady(0), 0);
+  sim.gamepadAssistEnabled = d.stickAssist ?? true;
+  const assist = {
+    stick: { ...DEFAULT_DEVICE_ASSIST_TUNING, steeringRate: 0.5, ...d.assist?.stick },
+    keys: { ...DEFAULT_DEVICE_ASSIST_TUNING, steerRiseS: KB_STEER_RISE_S, steerReturnS: KB_STEER_RETURN_S, ...d.assist?.keys },
+  };
+  sim.steeringAssist.settings = steeringAssistSettings(assist.stick, assist.keys);
   sim.resetToStartGrid(false);
 
   let given: VehicleInputs = { throttle: 0, brake: 0, steer: 0 };
@@ -318,7 +379,15 @@ function run(d: Drive) {
         v.angularVelocity.add(new THREE.Vector3(...e.spin));
       } else v.velocity.x = NaN;
     }
-    const at = (name: "throttle" | "brake" | "clutch" | "steer") => (d.inputs?.[name] ? courseAt(d.inputs[name], now) : 0);
+    const at = (name: keyof NonNullable<Drive["inputs"]>) => (d.inputs?.[name] ? courseAt(d.inputs[name], now) : 0);
+    const has = (name: keyof NonNullable<Drive["inputs"]>) => d.inputs?.[name] !== undefined;
+    const steering = {
+      steerLeft: 0,
+      steerRight: 0,
+      ...(has("steer") || !(has("keys") || has("stick")) ? { analogSteer: at("steer") } : {}),
+      ...(has("keys") ? { kbSteer: at("keys") } : {}),
+      ...(has("stick") ? { padSteer: at("stick") } : {}),
+    };
     const shift = { shiftUp: false, shiftDown: false, neutral: false, selectGear: undefined as -1 | 1 | undefined };
     while (shifts.length && shifts[0][0] <= now) {
       const what = shifts.shift()![1];
@@ -328,7 +397,7 @@ function run(d: Drive) {
       if (what === "first" || what === "reverse") shift.selectGear = what === "first" ? 1 : -1;
     }
     const dt = d.frames[frames % d.frames.length];
-    sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, analogSteer: at("steer"), steerRim: d.wheel ?? false, ...shift });
+    sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, ...steering, steerRim: d.wheel ?? false, ...shift });
     now += dt;
     frames++;
     look();
@@ -336,7 +405,8 @@ function run(d: Drive) {
   hashes.push(hash.text);
   if (keep) writeTrace(path.join(tracesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track, car: d.car, tickS: 0, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, []));
   console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
-  return { ...d, hashes, names: reader.columns.map((c) => c.name) };
+  // The sliders as the assist got them; JSON has no NaN, so a broken one is written as null
+  return { ...d, ...(d.assist ? { assist } : {}), hashes, names: reader.columns.map((c) => c.name) };
 }
 
 // ---- Laps timed on ways round that no car could drive

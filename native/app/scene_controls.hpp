@@ -2,6 +2,7 @@
 
 #include "content/car_rig.hpp"
 #include "content/recorded_drive.hpp"
+#include "input/driving.hpp"
 #include "render/renderer.hpp"
 #include "sim/chase_camera.hpp"
 #include "sim/drive_thread.hpp"
@@ -19,14 +20,16 @@ class QEvent;
 
 namespace lcd {
 
-/// The car on its place at the start, driven by the autopilot or along a recorded lap, and the camera around
-/// it, on it or flying along the lap, as the interface (Main.qml), the mouse and the keyboard control it
+/// The car on its place at the start, driven by the player, the autopilot or along a recorded lap, and the
+/// camera around it, on it or flying along the lap, as the interface (Main.qml), the mouse, the keyboard and a
+/// gamepad control it
 class SceneControls : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool spinning READ spinning WRITE setSpinning NOTIFY spinningChanged)
     Q_PROPERTY(bool flying READ flying WRITE setFlying NOTIFY flyingChanged)
     Q_PROPERTY(bool driving READ driving WRITE setDriving NOTIFY drivingChanged)
     Q_PROPERTY(bool canAutopilot READ canAutopilot CONSTANT)
+    Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
     Q_PROPERTY(bool autopilot READ autopilot WRITE setAutopilot NOTIFY autopilotChanged)
     Q_PROPERTY(QString instruments READ instruments NOTIFY instrumentsChanged)
     Q_PROPERTY(QString seat READ seatName NOTIFY seatChanged)
@@ -61,9 +64,18 @@ public:
     bool driving() const { return driving_; }
     void setDriving(bool driving);
     bool canAutopilot() const { return data_.has_value(); }
-    /// The car's own physics, driven by the autopilot from the grid. While no pictures are drawn it waits.
-    bool autopilot() const { return live_ != nullptr; }
+    /// The car's own physics from the grid, driven by the player with the keys and a gamepad, or by the
+    /// autopilot. While no pictures are drawn it waits.
+    bool live() const { return live_ != nullptr; }
+    void setLive(bool live);
+    /// The autopilot drives the live car, which starts it. Without it the player drives, and the player taking
+    /// the controls stops it.
+    bool autopilot() const { return live_ != nullptr && autopilot_; }
     void setAutopilot(bool drives);
+    /// The live car's steering, from -1 left to 1
+    std::optional<double> playerSteering() const;
+    /// The gamepad to drive with now, if any
+    void setGamepad(const std::optional<PadReading>& pad) { pad_ = pad; }
     /// How the simulation keeps time, while the car is driven
     std::optional<DriveStats> driveStats() const;
     /// Speed, gear and lap time of the driven car, or empty
@@ -96,6 +108,7 @@ signals:
     void spinningChanged();
     void flyingChanged();
     void drivingChanged();
+    void liveChanged();
     void autopilotChanged();
     void instrumentsChanged();
     void seatChanged();
@@ -115,6 +128,8 @@ private:
     bool loadRecording();
     /// Starts watching a car that drives, or goes back to the standing one
     void watch(bool driven);
+    /// @returns whether it is one of the keys to drive with
+    bool driveKey(int key, bool down);
     void readInstruments(const DriveState& car);
     /// The recording's car as it is now
     CarPose drivenPose() const;
@@ -129,6 +144,11 @@ private:
     bool driving_ = false;
     std::optional<CarData> data_;
     std::unique_ptr<DriveThread> live_;
+    bool autopilot_ = false;
+    DrivingControls controls_;
+    HeldKeys held_;
+    KeyPresses pressed_;
+    std::optional<PadReading> pad_;
     QString instruments_;
     /// Of the drive, when `instruments_` was last written
     std::uint64_t instrumentsAt_ = 0;

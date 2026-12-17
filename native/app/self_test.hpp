@@ -5,6 +5,8 @@
 
 #include <QTimer>
 
+#include <optional>
+
 #include <set>
 #include <utility>
 
@@ -30,6 +32,8 @@ private:
     int frames_ = 0;
     FrameTimings timings_;
     const char* inputProblem_ = "the interface was never tried";
+    /// Of the drive, before the car was left
+    std::optional<lcd::DriveStats> driveStats_;
     std::set<std::pair<std::uint32_t, std::uint32_t>> sizes_;
 };
 

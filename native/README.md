@@ -51,8 +51,18 @@ with the mouse wheel. `--car FILE` shows another GLB model (inside a mod, next t
 its `physics.json` asks for), and `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
 panel, for pictures to compare; `--at 800` with it looks at the road 800 m round the lap. `--track FILE` shows another
 circuit's `track_data.json`, and "Fly round the lap" in the panel follows the road.
-"Let the autopilot drive" starts the car's own physics, 500 steps a second on a thread of their own, with the
-autopilot at the wheel. `--autopilot` starts with it, and `--timings` then also shows how well the simulation keeps
+"Drive it yourself" starts the car's own physics, 500 steps a second on a thread of their own, on the grid:
+
+| | Keys | Gamepad |
+| :-- | :-- | :-- |
+| Throttle, brake | W or ↑, S or ↓ (F and G half way) | Right stick up, down |
+| Steer | A or ←, D or → | Left stick |
+| Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral |
+
+Both work at once, as in the web version: the keys' pedals ramp and ease off past the tyres' grip when the car's ABS or
+traction control is off, and keys and stick steer through the web version's steering assist, with its stick curve and
+dead zones. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
+back. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
 time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
 
 ```
@@ -87,6 +97,7 @@ npx tsx native/tools/export-car.ts vw-scirocco-gtx
 npx tsx native/tools/car-reference.ts > native/tests/car_reference.json
 npx tsx native/tools/vehicle-reference.ts > native/tests/vehicle_reference.json
 npx tsx native/tools/driven-car-reference.ts > native/tests/driven_car_reference.json
+npx tsx native/tools/controls-reference.ts > native/tests/controls_reference.inc
 ```
 
 `vehicle_reference.json` has 97 drives for the car's physics, with the hash of every value in every step. After a

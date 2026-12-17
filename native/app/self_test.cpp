@@ -140,6 +140,28 @@ const char* SelfTest::tryInput() {
         }
         if (scene.state().camera.position == onGrid)
             return "the autopilot doesn't drive";
+        // A key takes the car from the autopilot, and the player drives it
+        const auto hold = [this](int which, QEvent::Type type) {
+            QKeyEvent event(type, which, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        };
+        hold(Qt::Key_W, QEvent::KeyPress);
+        scene.state();
+        if (scene.autopilot() || !scene.live())
+            return "a key didn't take the car from the autopilot";
+        hold(Qt::Key_A, QEvent::KeyPress);
+        for (int i = 0; i < 60; i++) {
+            scene.state();
+            QThread::msleep(10);
+        }
+        hold(Qt::Key_A, QEvent::KeyRelease);
+        hold(Qt::Key_W, QEvent::KeyRelease);
+        if (!scene.playerSteering() || *scene.playerSteering() >= 0.0)
+            return "the player's keys don't steer the car";
+        driveStats_ = scene.driveStats();
+        scene.setLive(false);
+        if (scene.live() || scene.autopilot())
+            return "the car didn't stop being driven";
     }
     // Goes on while the window changes
     return nullptr;
@@ -159,7 +181,7 @@ void SelfTest::finish(const char* problem) {
         problem = "the graphics card gave no timings";
     if (problem == nullptr && window_.sound().gaps() > 0)
         problem = "the sound had gaps";
-    if (const auto kept = window_.scene().driveStats()) {
+    if (const auto kept = driveStats_ ? driveStats_ : window_.scene().driveStats()) {
         std::printf("simulation: %llu steps, %.1f us each, %llu missed, %.2f ms late at most\n",
                     static_cast<unsigned long long>(kept->steps), kept->stepMs * 1000.0,
                     static_cast<unsigned long long>(kept->missed), kept->longestDelayMs);

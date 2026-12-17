@@ -1,6 +1,7 @@
 #include "app/render_window.hpp"
 
 #include "app/track_painter.hpp"
+#include "input/controls.hpp"
 
 #include <QPlatformSurfaceEvent>
 #include <QScreen>
@@ -99,6 +100,7 @@ bool RenderWindow::event(QEvent* event) {
     case QEvent::Leave:
         if (overlay_)
             overlay_->deliver(event);
+        scene_.handle(event);
         break;
     default:
         break;
@@ -130,6 +132,7 @@ bool RenderWindow::tryDrawFrame() {
             {static_cast<std::uint32_t>(pixels.width()), static_cast<std::uint32_t>(pixels.height())}))
         return false;
     input_.update();
+    scene_.setGamepad(readPad(input_.all()));
     force_.update();
     sound_.update();
     overlay_->update();

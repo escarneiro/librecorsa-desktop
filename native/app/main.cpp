@@ -70,8 +70,9 @@ int main(int argc, char** argv) {
                                    "this many seconds in, such as chase,30.",
                                    "view,seconds");
     const QCommandLineOption autopilot("autopilot", "Let the autopilot drive from the start.");
+    const QCommandLineOption player("player", "Drive the car yourself from the start, with the keys or a gamepad.");
     options.addOptions(
-        {validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive, autopilot});
+        {validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive, autopilot, player});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -186,9 +187,12 @@ int main(int argc, char** argv) {
             !window.scene().takePictureAt(seconds,
                                           static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))
             return fail(window.scene().problem());
-        if (options.isSet(autopilot)) {
-            window.scene().setAutopilot(true);
-            if (!window.scene().autopilot())
+        if (options.isSet(autopilot) || options.isSet(player)) {
+            if (options.isSet(autopilot))
+                window.scene().setAutopilot(true);
+            else
+                window.scene().setLive(true);
+            if (!window.scene().live())
                 return fail("This car has no physics to drive it with");
         }
         if (options.isSet(tone)) {

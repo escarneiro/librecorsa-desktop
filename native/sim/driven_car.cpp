@@ -3,6 +3,7 @@
 #include "core/jsmath.hpp"
 #include "sim/lap_ring.hpp"
 #include "sim/vehicle_parts.hpp"
+#include "sim/wet_tyre.hpp"
 
 #include <array>
 #include <cmath>
@@ -119,6 +120,7 @@ void DrivenCar::put(GroundPoint where, double heading, double s, double speed, b
 
 /// Forgets what the driver did before the car was placed
 void DrivenCar::settle() {
+    assist_.reset();
     steering_ = 0.0;
     lastWheel_.reset();
     shifts_ = {};
@@ -166,15 +168,18 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
         automaticClutch || automaticGearbox || autopilotDrives || !input.hasClutch;
 
     // Between two frames a steering wheel moves evenly
-    const bool wheel = input.steeringWheel && std::isfinite(input.steer);
-    const double to = std::isfinite(input.steer) ? input.steer : 0.0;
-    const double from = wheel ? lastWheel_.value_or(to) : to;
+    const bool wheel = input.steeringWheel && input.steer.has_value();
+    const std::optional<double> to =
+        input.steer ? std::optional(std::isfinite(*input.steer) ? *input.steer : 0.0) : std::nullopt;
+    const double from = wheel ? lastWheel_.value_or(*to) : 0.0;
     for (int k = 0; k < steps; k++) {
         DriverInput now;
         if (autopilotDrives) {
+            // It holds nothing while the autopilot drives, so a hand-back starts from the centre
+            assist_.reset();
             now = autopilot_.drive(vehicle_, near_, electronics_, along_, sideways_);
         } else {
-            now = playerInput(input, wheel ? from + ((to - from) * (k + 1)) / steps : to, wheel);
+            now = playerInput(input, wheel ? std::optional(from + ((*to - from) * (k + 1)) / steps) : to);
             now.neutral = shifts.neutral;
             now.select = shifts.select;
         }
@@ -185,7 +190,7 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     if (!wheel)
         lastWheel_.reset();
     else if (steps > 0)
-        lastWheel_ = to;
+        lastWheel_ = *to;
 
     timer_.pass(driven * 1000.0);
     if (recoverIfLost())
@@ -203,14 +208,17 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     timer_.look(place_.forwards, place_.offTrack);
 }
 
-DriverInput DrivenCar::playerInput(const PlayerInput& input, double steer, bool wheel) {
+DriverInput DrivenCar::playerInput(const PlayerInput& input, std::optional<double> direct) {
     DriverInput out;
     const auto pedal = [](double value) { return std::isfinite(value) ? clamp(value, 0.0, 1.0) : 0.0; };
     out.throttle = pedal(input.throttle);
     out.brake = pedal(input.brake);
     out.clutch = pedal(input.clutch);
-    const double wanted = clamp(steer, -1.0, 1.0);
-    if (wheel) {
+    const SteeringInput steering{direct, input.stick, input.keys, input.brake};
+    const double wanted = clamp(
+        assist_.steer(steering, stickAssist, [this](double brake) { return assisted(brake); }, kVehicleStep), -1.0,
+        1.0);
+    if (input.steeringWheel && assist_.source() == SteeringAssist::Source::Direct) {
         out.steer = wanted;
     } else {
         const ChassisData& chassis = vehicle_.car().chassis;
@@ -219,6 +227,44 @@ DriverInput DrivenCar::playerInput(const PlayerInput& input, double steer, bool 
     }
     electronics_.apply(out, vehicle_, {.levels = aids}, along_, sideways_);
     return out;
+}
+
+AssistedCar DrivenCar::assisted(double brake) const {
+    const VehicleState& car = vehicle_.state();
+    std::array<WheelSlip, 4> slips;
+    for (std::size_t i = 0; i < 4; i++) {
+        const VehicleWheel& w = car.wheels[i];
+        slips[i] = {.load = w.grounded ? w.load : 0.0,
+                    .angle = w.slipAngle,
+                    .combined = w.slip,
+                    .ratio = w.slipRatio,
+                    .onRoad = w.ground.surface == Surface::Road || w.ground.surface == Surface::PitLane};
+    }
+    const WetTraits traits = vehicle_.tyre(true).data.wet.value_or(WetTraits{});
+    const double water = vehicle_.surroundings.water;
+    const double wetGripNow =
+        traits.dryGrip * (water > 0.0 ? wetGrip(traits, water, vehicle_.speed(), vehicle_.realism.wet,
+                                                0.5 * (car.wheels[0].wear.mean + car.wheels[1].wear.mean))
+                                      : 1.0);
+    const CarData& data = vehicle_.car();
+    const double left = car.wheels[0].steeringFlex;
+    const double right = car.wheels[1].steeringFlex;
+    return {
+        .forwards = dot(car.velocity, rotated(kForward, car.orientation)),
+        .sideways = dot(car.velocity, rotated(kLeft, car.orientation)),
+        .turning = -dot(car.turning, rotated(kUp, car.orientation)),
+        .toFront = data.chassis.wheelbase * (1.0 - data.chassis.frontWeight),
+        .toRear = data.chassis.wheelbase * data.chassis.frontWeight,
+        .wheelbase = data.chassis.wheelbase,
+        .lock = data.chassis.steeringLock * kRadians,
+        .frontPeak = frontPeakSlip(vehicle_),
+        .brake = brake,
+        .mostSideways = data.assistGrip * wetGripNow * (kGravity + car.air.downforce / vehicle_.mass()),
+        .slip = carSlip(slips),
+        // The less bent of the two
+        .frontFlex = -(std::abs(left) < std::abs(right) ? left : right),
+        .keyboard = data.keyboardSteer,
+    };
 }
 
 void DrivenCar::stepOnce(DriverInput input) {

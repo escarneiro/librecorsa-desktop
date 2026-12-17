@@ -31,8 +31,9 @@ double flatLength(const Vector3& v) {
     return orElse(js::hypot(v.x, v.z), 1.0);
 }
 
-/// Where the front tyres give the most (rad)
-double frontPeak(const Vehicle& vehicle) {
+} // namespace
+
+double frontPeakSlip(const Vehicle& vehicle) {
     const VehicleWheel& left = vehicle.state().wheels[0];
     const VehicleWheel& right = vehicle.state().wheels[1];
     const double load = left.load + right.load;
@@ -40,6 +41,8 @@ double frontPeak(const Vehicle& vehicle) {
                ? (left.load * left.peakSlipAngle + right.load * right.peakSlipAngle) / load
                : vehicle.tyre(true).data.force.peakSlipAngle * kRadians;
 }
+
+namespace {
 
 /// What standing water leaves of the grip to plan with
 double wetShare(const Vehicle& vehicle, double speed) {
@@ -106,7 +109,7 @@ Autopilot::Steering Autopilot::steer(const Vehicle& vehicle, const Seen& seen) {
     const double brakingPeak = js::max(0.02, 0.5 * (left.peakBraking + right.peakBraking));
     const double braking =
         (0.5 * (js::max(0.0, -left.slipRatio) + js::max(0.0, -right.slipRatio))) / brakingPeak;
-    const double peak = frontPeak(vehicle) * std::sqrt(js::max(0.2, 1.15 * 1.15 - braking * braking));
+    const double peak = frontPeakSlip(vehicle) * std::sqrt(js::max(0.2, 1.15 * 1.15 - braking * braking));
     const double forwards = js::max(1.0, dot(car.velocity, seen.forward));
     const double sideways = dot(car.velocity, seen.left);
     const double sliding = js::atan2(sideways, forwards);

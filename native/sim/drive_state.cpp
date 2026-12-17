@@ -1,10 +1,12 @@
 #include "sim/drive_state.hpp"
 
+#include "core/jsmath.hpp"
+#include "sim/vehicle_parts.hpp"
+
 namespace lcd {
 
 namespace {
 
-constexpr double kGravity = 9.81;
 constexpr Vector3 kUp{0.0, 1.0, 0.0};
 
 } // namespace
@@ -22,6 +24,11 @@ DriveState stateOf(const DrivenCar& car) {
         const VehicleWheel& wheel = from.wheels[i];
         out.pose.wheels[i] = {.hubHeight = wheel.hubHeight, .steer = wheel.steer, .spin = wheel.rotation};
         out.wheelSpeeds[i] = wheel.spin;
+        out.slips[i] = {.load = js::round(wheel.load),
+                        .angle = (wheel.slipAngle * kDegrees) / kDegrees,
+                        .combined = wheel.slip,
+                        .ratio = wheel.slipRatio,
+                        .onRoad = true};
     }
     out.pose.steering = car.steering();
     out.pose.longitudinalG = from.longitudinalG;
@@ -33,6 +40,8 @@ DriveState stateOf(const DrivenCar& car) {
     out.fuel = car.fuel();
     out.traction = car.electronics().traction();
     out.brakes = car.electronics().brakes();
+    out.aids = car.aids;
+    out.autopilot = car.autopilotDrives;
     return out;
 }
 

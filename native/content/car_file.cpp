@@ -651,6 +651,10 @@ AidLevels aidLevels(Fields& from) {
     return {level(from, "tcLevel"), level(from, "tc2Level"), level(from, "absLevel")};
 }
 
+KeyboardSteer keyboardSteer(Fields& from) {
+    return {from.number("lowSpeedRate"), from.number("highSpeedRate"), from.number("returnRate")};
+}
+
 /// The levels that the autopilot drives with, in place of those of the driver's presets
 AutopilotData autopilot(Fields& from, const CarData& car) {
     AutopilotData out;
@@ -770,6 +774,9 @@ CarData car(const Json& profile) {
     dials.done();
     out.autopilot = autopilot(from, out);
     out.planning = maybe(from, "speedProfile", speedModel);
+    out.assistGrip = from.number("padLateralMu");
+    if (const auto keys = maybe(from, "keyboardSteer", keyboardSteer))
+        out.keyboardSteer = *keys;
     if (from.has("tables")) {
         Fields more = from.inside("tables");
         tables(out, more);
@@ -780,8 +787,6 @@ CarData car(const Json& profile) {
                    "turbo", // Of no use: the last is for a display
                    "coldPsiRange", "frontCamberRange", "rearCamberRange", "aeroPackagesDeg",
                    "setupPressureRefC", // The garage (milestone 5)
-                   "padLateralMu",
-                   "keyboardSteer",  // Step 4.1
                    "aiMaxKerbRiseM", // The computer drivers (milestone 8), and kerbs of a model (6)
                    "aiOwnKerbShare", "aiPlanRimSpeedDegS"});
     from.done();

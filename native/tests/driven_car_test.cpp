@@ -220,6 +220,22 @@ void follow(const Json& drive) {
     car.vehicle().surroundings.water = drive.value("water", 0.0);
     car.vehicle().surroundings.wetness = drive.value("wetness", 0.0);
     car.autopilotDrives = switchAt(drive, "autopilot", 0.0);
+    if (drive.contains("assist")) {
+        // JSON has no NaN: the tool writes null
+        const auto number = [](const Json& of, const char* name) {
+            return of.at(name).is_null() ? std::numeric_limits<double>::quiet_NaN() : of.at(name).get<double>();
+        };
+        const auto tuning = [&](const Json& of) {
+            return lcd::AssistTuning{number(of, "selfSteerStrength"), number(of, "dampingStrength"),
+                                     number(of, "speedSensitivity"), number(of, "slipLimitMargin"),
+                                     number(of, "maxSelfSteerAngleDeg")};
+        };
+        const Json& stick = drive["assist"]["stick"];
+        const Json& keys = drive["assist"]["keys"];
+        car.steeringAssist().settings = lcd::steeringAssistSettings(
+            tuning(stick), number(stick, "steeringRate"), tuning(keys), number(keys, "steerRiseS"),
+            number(keys, "steerReturnS"));
+    }
     car.toGrid();
 
     lcd::DriverInput given;
@@ -303,7 +319,24 @@ void follow(const Json& drive) {
         read("throttle", input.throttle);
         read("brake", input.brake);
         read("clutch", input.clutch);
-        read("steer", input.steer);
+        // The web's tool gives a wheel's place unless the drive is steered by keys or a stick alone
+        const auto has = [&](const char* name) { return drive.contains("inputs") && drive["inputs"].contains(name); };
+        if (has("steer") || !(has("keys") || has("stick"))) {
+            double steer = 0.0;
+            read("steer", steer);
+            input.steer = steer;
+        }
+        if (has("keys")) {
+            double keys = 0.0;
+            read("keys", keys);
+            input.keys = keys;
+        }
+        if (has("stick")) {
+            double stick = 0.0;
+            read("stick", stick);
+            input.stick = stick;
+        }
+        car.stickAssist = drive.value("stickAssist", true);
         input.hasClutch = !drive.value("noClutch", false);
         input.steeringWheel = drive.value("wheel", false);
         for (; shift != shifts.end() && timeOfShift(*shift) <= now; ++shift) {
