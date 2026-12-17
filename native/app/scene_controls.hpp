@@ -74,8 +74,9 @@ public:
     void setAutopilot(bool drives);
     /// The live car's steering, from -1 left to 1
     std::optional<double> playerSteering() const;
-    /// The gamepad to drive with now, if any
+    /// The gamepad and the wheel to drive with now, if any: a wheel leaves the gamepad alone
     void setGamepad(const std::optional<PadReading>& pad) { pad_ = pad; }
+    void setWheel(const std::optional<WheelReading>& wheel) { wheel_ = wheel; }
     /// How the simulation keeps time, while the car is driven
     std::optional<DriveStats> driveStats() const;
     /// Speed, gear and lap time of the driven car, or empty
@@ -149,6 +150,7 @@ private:
     HeldKeys held_;
     KeyPresses pressed_;
     std::optional<PadReading> pad_;
+    std::optional<WheelReading> wheel_;
     QString instruments_;
     /// Of the drive, when `instruments_` was last written
     std::uint64_t instrumentsAt_ = 0;

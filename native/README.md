@@ -53,15 +53,19 @@ panel, for pictures to compare; `--at 800` with it looks at the road 800 m round
 circuit's `track_data.json`, and "Fly round the lap" in the panel follows the road.
 "Drive it yourself" starts the car's own physics, 500 steps a second on a thread of their own, on the grid:
 
-| | Keys | Gamepad |
-| :-- | :-- | :-- |
-| Throttle, brake | W or ↑, S or ↓ (F and G half way) | Right stick up, down |
-| Steer | A or ←, D or → | Left stick |
-| Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral |
+| | Keys | Gamepad | Wheel (Logitech G29) |
+| :-- | :-- | :-- | :-- |
+| Throttle, brake | W or ↑, S or ↓ (F and G half way) | Right stick up, down | Pedals |
+| Steer | A or ←, D or → | Left stick | Rim |
+| Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral | Right, left paddle; both together neutral |
 
-Both work at once, as in the web version: the keys' pedals ramp and ease off past the tyres' grip when the car's ABS or
-traction control is off, and keys and stick steer through the web version's steering assist, with its stick curve and
-dead zones. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
+The keys work with either, as in the web version: their pedals ramp and ease off past the tyres' grip when the car's ABS
+or traction control is off, and keys and stick steer through the web version's steering assist, with its stick curve and
+dead zones. A wheel, when there is one, is the device and the gamepad is left alone. Its rim turns the car's steering
+wheel 1:1, up to the car's own lock (900 degrees on the Scirocco and the Bonneville), at the rotation its driver is set
+to: on Linux read from the driver's `range` file, so a change in Oversteer or the like counts, else 900. The brake has
+the web version's curve, and the clutch pedal counts once it is pressed past half way, the car working its own until
+then. Force feedback comes with step 4.3. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
 time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
 

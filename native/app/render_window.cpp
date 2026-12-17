@@ -23,7 +23,7 @@ constexpr double kUsualScreenRate = 60.0;
 
 RenderWindow::RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop, Track track,
                            std::filesystem::path recording, std::optional<CarData> data)
-    : car_(std::move(car)), rig_(car_, bodyDrop), track_(std::move(track)),
+    : car_(std::move(car)), rig_(car_, bodyDrop, data ? data->wheelLock : CarData{}.wheelLock), track_(std::move(track)),
       scenery_(makeTrackScenery(track_, paintTrackPictures())),
       scene_(track_, rig_, std::move(recording), std::move(data)) {
     setSurfaceType(QSurface::VulkanSurface);
@@ -133,6 +133,7 @@ bool RenderWindow::tryDrawFrame() {
         return false;
     input_.update();
     scene_.setGamepad(readPad(input_.all()));
+    scene_.setWheel(readWheel(input_.all()));
     force_.update();
     sound_.update();
     overlay_->update();

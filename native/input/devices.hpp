@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,8 @@ struct InputDevice {
     std::vector<bool> buttons;
     /// What each button is called: as printed on a gamepad's where that is known, else a number
     std::vector<std::string> buttonNames;
+    /// A wheel's rotation lock to lock (degrees), where its driver says it
+    std::optional<double> rotation;
 };
 
 /// The wheels, pedals and gamepads plugged in. Only one may exist at a time, and one thread has to do all
@@ -66,6 +69,10 @@ private:
 
     std::map<std::uint32_t, Handle> open_;
     std::vector<InputDevice> devices_;
+    /// Where a wheel's driver keeps its rotation, by device
+    std::map<std::uint32_t, std::string> rotationFiles_;
+    /// Polls since the rotations were read
+    unsigned sinceRotations_ = 0;
 };
 
 } // namespace lcd

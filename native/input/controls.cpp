@@ -18,13 +18,16 @@ struct WheelLayout {
     std::size_t clutch;
     /// An axis' value with the pedal released; the other end is fully down
     double pedalRest;
+    // The shift paddles' buttons
+    std::size_t shiftUp;
+    std::size_t shiftDown;
 };
 
-/// Tried with the wheel itself, on Linux. Its driver there orders the axes; other systems may do so
-/// differently.
+/// Tried with the wheel itself, on Linux. Its driver there orders the axes and buttons; other systems may do
+/// so differently.
 constexpr std::array kWheels{
-    // Logitech G29
-    WheelLayout{0x046d, 0xc24f, 0, 2, 3, 1, 1.0},
+    // Logitech G29: the right paddle is button 4, the left 5, after ✕, □, ○ and △ (as the web version's table)
+    WheelLayout{0x046d, 0xc24f, 0, 2, 3, 1, 1.0, 4, 5},
 };
 
 double heardValue(const InputDevice& device, std::size_t axis, double otherwise) {
@@ -63,6 +66,29 @@ std::optional<DriverControls> readControls(const InputDevice& device) {
         return readWheel(device, *layout);
     if (device.gamepad)
         return readGamepad(device);
+    return std::nullopt;
+}
+
+std::optional<WheelReading> readWheel(const std::vector<InputDevice>& devices) {
+    for (const InputDevice& device : devices) {
+        const WheelLayout* layout = layoutOf(device);
+        if (layout == nullptr)
+            continue;
+        // As WheelReading has them, resting at 1
+        const auto pedal = [&](std::size_t axis) {
+            return heardValue(device, axis, layout->pedalRest) * layout->pedalRest;
+        };
+        const auto held = [&](std::size_t button) {
+            return button < device.buttons.size() && device.buttons[button];
+        };
+        return WheelReading{.steer = heardValue(device, layout->steer, 0.0),
+                            .throttle = pedal(layout->throttle),
+                            .brake = pedal(layout->brake),
+                            .clutch = pedal(layout->clutch),
+                            .shiftUp = held(layout->shiftUp),
+                            .shiftDown = held(layout->shiftDown),
+                            .rotation = device.rotation};
+    }
     return std::nullopt;
 }
 

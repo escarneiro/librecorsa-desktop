@@ -2,14 +2,15 @@
 
 #include "sim/drive_state.hpp"
 #include "sim/driven_car.hpp"
+#include "input/wheel.hpp"
 #include "sim/steering_assist.hpp"
 
 #include <limits>
 #include <optional>
 
-/// The player's keys and gamepad, frame by frame, as the car's input (the web's `drive-session.ts`,
-/// `stick-shape.ts`, `keyboard-pedals.ts` and the controller's part of `device-input.ts`). No SDL or Qt here:
-/// the app reads the devices and hands over what they say.
+/// The player's keys, gamepad and wheel, frame by frame, as the car's input (the web's `drive-session.ts`,
+/// `stick-shape.ts`, `keyboard-pedals.ts` and `device-input.ts`). No SDL or Qt here: the app reads the devices
+/// and hands over what they say.
 namespace lcd {
 
 /// A stick's travel (-1 to 1) through its dead zones and curve: 0 inside `deadzone`, full a little before the
@@ -124,12 +125,17 @@ struct KeyTuning {
 /// The steering assist's settings for these
 SteeringAssistSettings assistSettings(const PadTuning& pad, const KeyTuning& keys);
 
-/// Turns the keys and a gamepad into the car's input, once a frame. Both drive at once: the pedal pressed
-/// furthest wins, and the steering assist chooses between the keys and the stick.
+/// Turns the keys and a gamepad or a wheel into the car's input, once a frame. The keys drive with either:
+/// the pedal pressed furthest wins, and the steering assist chooses between the keys and the stick or rim. A
+/// wheel, when there is one, is the device, and the gamepad is left alone.
 class DrivingControls {
 public:
     PadTuning pad;
     KeyTuning keys;
+    /// The wheel's settings are its `tuning`
+    WheelControls wheel;
+    /// The car's steering wheel lock to lock (degrees): the rim turns as far
+    double wheelLock = kCarWheelLock;
 
     struct Frame {
         PlayerInput input;
@@ -137,12 +143,18 @@ public:
         bool takesOver = false;
     };
 
-    /// @param gamepad nothing without one
+    /// @param gamepad, steeringWheel nothing without one
     /// @param car as of now, for the pedal help
     Frame frame(const HeldKeys& held, const KeyPresses& pressed, const std::optional<PadReading>& gamepad,
-                const DriveState& car, double seconds);
+                const std::optional<WheelReading>& steeringWheel, const DriveState& car, double seconds);
 
-    /// Pedals up, as after a pause
+    /// Without a wheel
+    Frame frame(const HeldKeys& held, const KeyPresses& pressed, const std::optional<PadReading>& gamepad,
+                const DriveState& car, double seconds) {
+        return frame(held, pressed, gamepad, std::nullopt, car, seconds);
+    }
+
+    /// Pedals up and the rim's filter at the centre, as after a pause
     void reset();
 
 private:
@@ -150,8 +162,11 @@ private:
     double keyBrake_ = 0.0;
     KeyPedalHelp help_;
     HeldKeys heldBefore_;
-    bool padUpBefore_ = false;
-    bool padDownBefore_ = false;
+    /// What the gear buttons were last read from
+    enum class Buttons { None, Pad, Wheel };
+    Buttons buttonsBefore_ = Buttons::None;
+    bool upBefore_ = false;
+    bool downBefore_ = false;
 };
 
 } // namespace lcd

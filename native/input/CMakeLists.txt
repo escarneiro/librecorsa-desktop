@@ -10,6 +10,10 @@ add_library(lcd_input STATIC
     driving.hpp
     force_feedback.cpp
     force_feedback.hpp
-    force_limiter.hpp)
+    force_limiter.hpp
+    wheel.cpp
+    wheel.hpp
+    wheel_driver.cpp
+    wheel_driver.hpp)
 target_include_directories(lcd_input PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_input PUBLIC lcd_options lcd_sim PRIVATE SDL3::SDL3)

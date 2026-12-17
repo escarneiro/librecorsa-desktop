@@ -415,6 +415,8 @@ struct CarData {
     double fuelFlow = 0.0278;
     /// In the tank at the start (kg)
     double startFuel = 22.0;
+    /// How far its steering wheel turns, lock to lock (degrees). A car without a figure has a formula car's.
+    double wheelLock = 360.0;
     ElectronicsData electronics;
     // For the web's presets of the driver aids
     AidLevels pro;

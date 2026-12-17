@@ -1,9 +1,13 @@
 #include "fingerprint.hpp"
 #include "input/driving.hpp"
+#include "input/wheel.hpp"
 #include "sim/steering_assist.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <map>
@@ -100,6 +104,41 @@ private:
     double vy_ = 0.0;
     double yaw_ = 0.0;
 };
+
+/// The cars of tools/controls-reference.ts, by their lock in the web version's table: none, the Scirocco, the
+/// KA100, the Liana, the 2007 F1 car and one it doesn't know
+constexpr std::array kVehicleLocks{0.0, 900.0, 140.0, 1080.0, 450.0, 0.0};
+
+std::size_t vehicle(Draw& d) {
+    const double at = std::floor(d.in.within(0.0, static_cast<double>(kVehicleLocks.size())));
+    return std::min(kVehicleLocks.size() - 1, static_cast<std::size_t>(at));
+}
+
+lcd::PedalAxis pedalAxis(Draw& d) {
+    lcd::PedalAxis out;
+    out.idle = d.chance(0.7) ? 1.0 : d.in.around(-1.2, 1.2);
+    out.full = d.chance(0.7) ? -1.0 : d.in.around(-1.2, 1.2);
+    return out;
+}
+
+lcd::SteeringAxis steeringAxis(Draw& d) {
+    lcd::SteeringAxis out;
+    out.center = d.chance(0.7) ? 0.0 : d.in.around(-0.3, 0.3);
+    out.invert = d.chance(0.2);
+    return out;
+}
+
+lcd::WheelTuning wheelSettings(Draw& d) {
+    lcd::WheelTuning out;
+    out.rotation = d.chance(0.5) ? 900.0 : d.in.around(-100.0, 1500.0);
+    out.deadzone = d.chance(0.5) ? 0.01 : d.in.around(-0.05, 0.2);
+    out.smoothing = d.chance(0.3) ? 0.0 : d.chance(0.5) ? 0.025 : d.in.around(-0.02, 0.2);
+    out.brakeGamma = d.chance(0.5) ? 2.4 : d.in.around(0.2, 4.0);
+    out.steer = steeringAxis(d);
+    out.throttle = pedalAxis(d);
+    out.brake = pedalAxis(d);
+    return out;
+}
 
 std::map<std::string, std::function<std::vector<double>(Draw&, int)>> functions() {
     std::map<std::string, std::function<std::vector<double>(Draw&, int)>> out;
@@ -223,12 +262,65 @@ std::map<std::string, std::function<std::vector<double>(Draw&, int)>> functions(
             seconds);
         return std::vector{steer, static_cast<double>(static_cast<int>(*s.assist.source()))};
     };
+    out["carWheelLockDeg"] = [](Draw& d, int) {
+        const std::size_t car = vehicle(d);
+        std::optional<double> own;
+        if (!d.chance(0.5))
+            own = d.chance(0.5) ? d.in.around(100.0, 1200.0) : d.in.around(-100.0, 2000.0);
+        // Without a car, no player's lock for it
+        return std::vector{lcd::carWheelLock(kVehicleLocks[car], car == 0 ? std::nullopt : own)};
+    };
+    out["wheelSteerValue"] = [](Draw& d, int) {
+        const double raw = d.in.around(-1.3, 1.3);
+        const lcd::SteeringAxis axis = steeringAxis(d);
+        const double rotation = d.chance(0.3) ? 900.0 : d.in.around(-100.0, 1500.0);
+        const double deadzone = d.chance(0.3) ? 0.0 : d.in.around(-0.05, 0.2);
+        const double lock = d.chance(0.3) ? 900.0 : d.in.around(-100.0, 1500.0);
+        return std::vector{lcd::wheelSteerValue(raw, axis, rotation, deadzone, lock)};
+    };
+    out["wheelRimAngleDeg"] = [](Draw& d, int) {
+        const double raw = d.in.around(-1.3, 1.3);
+        const lcd::SteeringAxis axis = steeringAxis(d);
+        return std::vector{lcd::wheelRimAngle(raw, axis, d.in.around(-100.0, 1500.0))};
+    };
+    out["pedalValue"] = [](Draw& d, int) {
+        const double raw = d.in.around(-1.3, 1.3);
+        const lcd::PedalAxis axis = pedalAxis(d);
+        const double gamma = d.chance(0.4) ? 1.0 : d.chance(0.3) ? 2.4 : d.in.around(0.2, 4.0);
+        return std::vector{lcd::pedalValue(raw, axis, gamma)};
+    };
+    struct Rim {
+        lcd::WheelControls controls;
+        std::size_t car = 1;
+        lcd::WheelReading reading;
+    };
+    const auto rim = std::make_shared<Rim>();
+    out["wheelFrame"] = [rim](Draw& d, int i) {
+        Rim& s = *rim;
+        if (i == 0) {
+            s = Rim{};
+            s.controls.tuning = wheelSettings(d);
+        }
+        if (d.chance(0.001))
+            s.controls.tuning = wheelSettings(d);
+        if (d.chance(0.001))
+            s.car = vehicle(d);
+        lcd::WheelReading& wheel = s.reading;
+        wheel.steer = d.chance(0.02) ? d.in.around(-1.2, 1.2) : wheel.steer + d.in.within(-0.03, 0.03);
+        if (d.chance(0.05))
+            wheel.throttle = d.in.around(-1.2, 1.2);
+        if (d.chance(0.05))
+            wheel.brake = d.in.around(-1.2, 1.2);
+        const double seconds = d.chance(0.9) ? 1.0 / 60.0 : d.in.around(-0.01, 0.3);
+        const lcd::WheelFrame frame = s.controls.frame(wheel, lcd::carWheelLock(kVehicleLocks[s.car]), seconds);
+        return std::vector{frame.steer, frame.throttle, frame.brake};
+    };
     return out;
 }
 
 } // namespace
 
-TEST_CASE("the stick's curve, the keys' pedals and the steering assist are the web version's") {
+TEST_CASE("the stick's curve, the keys' pedals, the steering assist and the wheel are the web version's") {
     const auto made = functions();
     CHECK(made.size() == std::size(kReferences));
     for (const Reference& reference : kReferences) {

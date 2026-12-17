@@ -13,10 +13,6 @@ namespace {
 using Json = nlohmann::json;
 
 constexpr double kPerDegree = std::numbers::pi / 180.0;
-/// Each way. The steering wheel on the screen turns like the player's own, which the web version limits to
-/// what each of the game's cars has (device-input.ts). This is the Scirocco's, whose physics the Bonneville
-/// changes. Step 4.2 brings the others.
-constexpr double kSteeringLock = 450.0 * kPerDegree;
 constexpr std::array<const char*, kWheels> kSides{"LF", "RF", "LR", "RR"};
 
 Matrix moved(const Vector3& by) {
@@ -67,7 +63,9 @@ std::optional<CarRig::Eye> eyeIn(const std::string& extras) {
 
 } // namespace
 
-CarRig::CarRig(const Model& model, double bodyDrop) : bodyDrop_(bodyDrop) {
+// The steering wheel on the screen turns like the player's own, as far as the car's turns
+CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock)
+    : bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, std::nullopt, {}});
         if (!eye_)
@@ -127,7 +125,7 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape) cons
     }
     if (steeringWheel_) {
         Matrix& local = posed.nodes[*steeringWheel_].local;
-        local = multiply(local, turnedZ(car.steering * kSteeringLock));
+        local = multiply(local, turnedZ(car.steering * steeringLock_));
     }
     const Matrix place = multiply(placement(car.position, car.orientation), moved(forward));
     const Matrix bodyPlace = multiply(place, moved({0.0, -bodyDrop_, 0.0}));

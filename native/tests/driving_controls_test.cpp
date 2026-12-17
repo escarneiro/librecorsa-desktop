@@ -304,3 +304,216 @@ TEST_CASE("the gamepad to drive with is the first that isn't a known wheel") {
     CHECK(unheard->shiftUp);
     CHECK(!unheard->shiftDown);
 }
+
+namespace {
+
+/// A G29 straight and its pedals up
+lcd::WheelReading g29(double steer = 0.0) {
+    lcd::WheelReading out;
+    out.steer = steer;
+    out.clutch = 1.0;
+    return out;
+}
+
+lcd::DrivingControls::Frame onWheel(lcd::DrivingControls& controls, int frames, const lcd::WheelReading& wheel,
+                                    const lcd::DriveState& state = car(),
+                                    const std::optional<lcd::PadReading>& pad = std::nullopt) {
+    lcd::DrivingControls::Frame out;
+    for (int i = 0; i < frames; i++)
+        out = controls.frame({}, {}, pad, wheel, state, kFrame);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("the wheel's rim turns the rack as far as the car's steering wheel, through its dead zone and filter") {
+    lcd::DrivingControls controls;
+    controls.wheelLock = 900.0;
+    // Settling through the 25 ms filter
+    lcd::PlayerInput input = onWheel(controls, 1, g29(0.5)).input;
+    REQUIRE(input.steer);
+    CHECK(*input.steer == doctest::Approx((0.49 / 0.99) * (1.0 - std::exp(-(1.0 / 60.0) / 0.025))));
+    CHECK(input.steeringWheel);
+    CHECK(!input.stick);
+    input = onWheel(controls, 30, g29(0.5)).input;
+    CHECK(*input.steer == doctest::Approx(0.49 / 0.99));
+    // A car with a quicker rack reaches its lock with less of the rim: 90 degrees each way of 360
+    controls.wheelLock = 360.0;
+    CHECK(*onWheel(controls, 30, g29(0.2)).input.steer == doctest::Approx(0.19 / 0.99 * 900.0 / 360.0));
+    CHECK(*onWheel(controls, 30, g29(0.6)).input.steer == doctest::Approx(1.0));
+    CHECK(*onWheel(controls, 30, g29(-0.6)).input.steer == doctest::Approx(-1.0));
+    // The driver's own rotation counts over the setting: a base at 360 turns 1:1 on that car
+    lcd::WheelReading narrow = g29(0.5);
+    narrow.rotation = 360.0;
+    CHECK(*onWheel(controls, 30, narrow).input.steer == doctest::Approx(0.49 / 0.99));
+    // Inside the dead zone, straight
+    CHECK(*onWheel(controls, 60, g29(0.009)).input.steer == doctest::Approx(0.0));
+    // Without its filter it follows at once
+    controls.wheel.tuning.smoothing = 0.0;
+    controls.wheelLock = 900.0;
+    CHECK(*onWheel(controls, 1, g29(-0.5)).input.steer == doctest::Approx(-0.49 / 0.99));
+    // Back to the centre after a pause
+    controls.wheel.tuning.smoothing = 0.025;
+    controls.reset();
+    CHECK(*onWheel(controls, 1, g29(0.0)).input.steer == 0.0);
+}
+
+TEST_CASE("a pedal with too little travel to tell its ends apart reads nothing") {
+    CHECK(lcd::pedalValue(0.001, {0.0, 0.001}) == 1.0);
+    CHECK(lcd::pedalValue(0.001, {0.0, 0.000999}) == 0.0);
+}
+
+TEST_CASE("a wheel's pedals are calibrated, the brake has its curve, and the gamepad is left alone") {
+    lcd::DrivingControls controls;
+    lcd::WheelReading wheel = g29();
+    wheel.throttle = 0.0;
+    wheel.brake = -0.2;
+    lcd::PadReading pad;
+    pad.rightY = 1.0;
+    pad.stickX = 1.0;
+    const lcd::PlayerInput input = onWheel(controls, 1, wheel, car(), pad).input;
+    CHECK(input.throttle == doctest::Approx(0.48 / 0.98));
+    CHECK(input.brake == doctest::Approx(std::pow(0.58 / 0.98, 2.4)));
+    CHECK(!input.stick);
+    // Resting pedals read nothing, even a little pressed
+    wheel.throttle = 0.97;
+    wheel.brake = 1.0;
+    CHECK(onWheel(controls, 1, wheel).input.throttle == 0.0);
+    CHECK(onWheel(controls, 1, wheel).input.brake == 0.0);
+    // The keys still drive with it, the furthest pressed winning
+    lcd::HeldKeys keys;
+    keys.brake = true;
+    CHECK(controls.frame(keys, {}, std::nullopt, wheel, car(), 0.5).input.brake == 1.0);
+}
+
+TEST_CASE("the wheel's clutch is the player's once pressed, and the car works its own until then") {
+    lcd::DrivingControls controls;
+    lcd::WheelReading wheel = g29();
+    CHECK(!onWheel(controls, 1, wheel).input.hasClutch);
+    wheel.clutch = 0.2;
+    CHECK(!onWheel(controls, 1, wheel).input.hasClutch);
+    // Past half its travel
+    wheel.clutch = -0.1;
+    lcd::PlayerInput input = onWheel(controls, 1, wheel).input;
+    CHECK(input.hasClutch);
+    CHECK(input.clutch == doctest::Approx(0.53 / 0.98));
+    wheel.clutch = 1.0;
+    input = onWheel(controls, 1, wheel).input;
+    CHECK(input.hasClutch);
+    CHECK(input.clutch == 0.0);
+    // Still after a pause
+    controls.reset();
+    CHECK(onWheel(controls, 1, wheel).input.hasClutch);
+    // Pedals without a clutch
+    wheel.clutch.reset();
+    CHECK(!onWheel(controls, 1, wheel).input.hasClutch);
+
+    // First seen down: turned round in its maker's software, or held. Never the player's.
+    lcd::DrivingControls held;
+    wheel.clutch = -1.0;
+    CHECK(!onWheel(held, 1, wheel).input.hasClutch);
+    wheel.clutch = 1.0;
+    onWheel(held, 1, wheel);
+    wheel.clutch = -1.0;
+    CHECK(!onWheel(held, 1, wheel).input.hasClutch);
+    // Nor with neither end seen first
+    lcd::DrivingControls between;
+    wheel.clutch = 0.0;
+    onWheel(between, 1, wheel);
+    wheel.clutch = -1.0;
+    CHECK(!onWheel(between, 1, wheel).input.hasClutch);
+    // Released within a tenth of its travel, pressed from half of it
+    lcd::DrivingControls near;
+    wheel.clutch = 0.9;
+    onWheel(near, 1, wheel);
+    wheel.clutch = 0.005;
+    CHECK(!onWheel(near, 1, wheel).input.hasClutch);
+    wheel.clutch = 0.0;
+    CHECK(onWheel(near, 1, wheel).input.hasClutch);
+    lcd::DrivingControls notQuite;
+    wheel.clutch = 0.89;
+    onWheel(notQuite, 1, wheel);
+    wheel.clutch = -1.0;
+    CHECK(!onWheel(notQuite, 1, wheel).input.hasClutch);
+    lcd::DrivingControls justPast;
+    wheel.clutch = 0.8995;
+    onWheel(justPast, 1, wheel);
+    wheel.clutch = -1.0;
+    CHECK(!onWheel(justPast, 1, wheel).input.hasClutch);
+    // Down to within a tenth of its travel from the floor is seen pressed first, and never bound
+    for (const double first : {-0.9, -0.8995, -0.89}) {
+        CAPTURE(first);
+        lcd::DrivingControls seen;
+        wheel.clutch = first;
+        onWheel(seen, 1, wheel);
+        wheel.clutch = 1.0;
+        onWheel(seen, 1, wheel);
+        wheel.clutch = -1.0;
+        CHECK(onWheel(seen, 1, wheel).input.hasClutch == (first > -0.9));
+    }
+    // Nor on a bad reading
+    lcd::DrivingControls broken;
+    wheel.clutch = std::numeric_limits<double>::quiet_NaN();
+    onWheel(broken, 1, wheel);
+    wheel.clutch = -1.0;
+    CHECK(!onWheel(broken, 1, wheel).input.hasClutch);
+}
+
+TEST_CASE("the paddles change gear, both together are neutral, and buttons held on another device don't count") {
+    lcd::DrivingControls controls;
+    lcd::WheelReading wheel = g29();
+    onWheel(controls, 1, wheel);
+    wheel.shiftUp = true;
+    lcd::PlayerInput input = onWheel(controls, 1, wheel).input;
+    CHECK(input.shiftUp);
+    CHECK(!input.shiftDown);
+    CHECK(!onWheel(controls, 1, wheel).input.shiftUp);
+    wheel.shiftDown = true;
+    input = onWheel(controls, 1, wheel).input;
+    CHECK(input.shiftDown);
+    CHECK(input.neutral);
+    CHECK(!input.shiftUp);
+    wheel = g29();
+    onWheel(controls, 1, wheel);
+    wheel.shiftDown = true;
+    input = onWheel(controls, 1, wheel).input;
+    CHECK(input.shiftDown);
+    CHECK(!input.neutral);
+
+    // From the gamepad to the wheel with a paddle held: no shift. Then a press is one again.
+    lcd::DrivingControls switching;
+    lcd::PadReading pad;
+    switching.frame({}, {}, pad, car(), kFrame);
+    wheel = g29();
+    wheel.shiftUp = true;
+    CHECK(!onWheel(switching, 1, wheel).input.shiftUp);
+    wheel.shiftUp = false;
+    onWheel(switching, 1, wheel);
+    wheel.shiftUp = true;
+    CHECK(onWheel(switching, 1, wheel).input.shiftUp);
+    // And back, with the pad's button held
+    pad.shiftDown = true;
+    CHECK(!switching.frame({}, {}, pad, car(), kFrame).input.shiftDown);
+    // From no device at all it counts
+    lcd::DrivingControls fresh;
+    fresh.frame({}, {}, std::nullopt, car(), kFrame);
+    CHECK(onWheel(fresh, 1, wheel).input.shiftUp);
+}
+
+TEST_CASE("the wheel's pedals take the car from the autopilot, its rim doesn't") {
+    lcd::DrivingControls controls;
+    const lcd::DriveState autopilot = car(true, true);
+    CHECK(!onWheel(controls, 1, g29(0.9), autopilot).takesOver);
+    lcd::WheelReading wheel = g29();
+    wheel.throttle = 0.75;
+    CHECK(!onWheel(controls, 1, wheel, autopilot).takesOver);
+    wheel.throttle = 0.6;
+    CHECK(onWheel(controls, 1, wheel, autopilot).takesOver);
+    wheel = g29();
+    wheel.brake = 0.0;
+    CHECK(onWheel(controls, 1, wheel, autopilot).takesOver);
+    // The gamepad's stick is not read beside a wheel
+    lcd::PadReading pad;
+    pad.stickX = 1.0;
+    CHECK(!onWheel(controls, 1, g29(), autopilot, pad).takesOver);
+}

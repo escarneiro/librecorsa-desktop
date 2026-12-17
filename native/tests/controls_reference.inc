@@ -12,4 +12,9 @@ constexpr Reference kReferences[] = {
     {"selfSteerDeg", 0x031368dcu, 0xaf1c435au},
     {"peakSlip", 0x2ca21bd1u, 0xf8f06a57u},
     {"steeringAssist", 0xc35cac60u, 0xb43a7735u},
+    {"carWheelLockDeg", 0x5e4404f9u, 0x3f3ed0f7u},
+    {"wheelSteerValue", 0x0fdd3c94u, 0x0d25e840u},
+    {"wheelRimAngleDeg", 0x5e248616u, 0x924cc514u},
+    {"pedalValue", 0x6d1a1e49u, 0xd5b723e6u},
+    {"wheelFrame", 0xf6014addu, 0x8c7bafd1u},
 };

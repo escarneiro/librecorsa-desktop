@@ -101,22 +101,30 @@ SteeringAssistSettings assistSettings(const PadTuning& pad, const KeyTuning& key
 }
 
 DrivingControls::Frame DrivingControls::frame(const HeldKeys& held, const KeyPresses& pressed,
-                                              const std::optional<PadReading>& gamepad, const DriveState& car,
-                                              double seconds) {
+                                              const std::optional<PadReading>& gamepad,
+                                              const std::optional<WheelReading>& steeringWheel,
+                                              const DriveState& car, double seconds) {
     Frame out;
     PlayerInput& input = out.input;
 
-    // The gamepad: each pedal through its curve, the stick through its dead zones and curve
-    double padThrottle = 0.0;
-    double padBrake = 0.0;
+    // A wheel: the rim through its filter onto the car's lock, the pedals through their calibration
+    std::optional<WheelFrame> rim;
+    if (steeringWheel)
+        rim = wheel.frame(*steeringWheel, wheelLock, seconds);
+    // Or the gamepad: each pedal through its curve, the stick through its dead zones and curve
+    double devThrottle = 0.0;
+    double devBrake = 0.0;
     std::optional<double> stick;
-    if (gamepad) {
+    if (rim) {
+        devThrottle = rim->throttle;
+        devBrake = rim->brake;
+    } else if (gamepad) {
         const bool onStick = pad.pedals == PadPedals::RightStick;
         const double throttle =
             onStick ? stickPedal(gamepad->rightY, -1.0, pad.pedalDeadzone) : gamepad->rightTrigger;
         const double brake = onStick ? stickPedal(gamepad->rightY, 1.0, pad.pedalDeadzone) : gamepad->leftTrigger;
-        padThrottle = js::pow(throttle, pad.throttleGamma);
-        padBrake = js::pow(brake, pad.brakeGamma);
+        devThrottle = js::pow(throttle, pad.throttleGamma);
+        devBrake = js::pow(brake, pad.brakeGamma);
         stick = shapeStick(gamepad->stickX, pad.deadzone, pad.outerDeadzone, pad.linearity);
     }
 
@@ -132,33 +140,43 @@ DrivingControls::Frame DrivingControls::frame(const HeldKeys& held, const KeyPre
         help_.throttle(throttleTarget > 0.0, keyThrottle_, slip.rear, js::max(0.0, car.place.forwards), seconds,
                        keys.exitHelp && car.aids.traction == 0, keys.helpStrength);
 
-    input.throttle = js::max(keyThrottle_ * throttleShare, padThrottle);
-    input.brake = js::max(keyBrake_ * brakeShare, padBrake);
+    input.throttle = js::max(keyThrottle_ * throttleShare, devThrottle);
+    input.brake = js::max(keyBrake_ * brakeShare, devBrake);
     input.keys = (held.right ? 1.0 : 0.0) - (held.left ? 1.0 : 0.0);
     input.stick = stick;
-    // Neither has a clutch until the player gives it one: the car's own works it
-    input.hasClutch = false;
+    if (rim) {
+        // Straight to the rack, as fast as the driver's hands turn it
+        input.steer = rim->steer;
+        input.steeringWheel = true;
+    }
+    // No clutch until the player uses the wheel's pedal: the car's own works it
+    input.hasClutch = rim && rim->clutchBound;
+    input.clutch = input.hasClutch ? rim->clutch : 0.0;
 
-    // Gears: keys as pressed, the gamepad's buttons as they go down. Both of its buttons held is neutral, once,
-    // when the second goes down.
-    const bool padUp = gamepad && gamepad->shiftUp;
-    const bool padDown = gamepad && gamepad->shiftDown;
-    const bool upNow = padUp && !padUpBefore_;
-    const bool downNow = padDown && !padDownBefore_;
+    // Gears: keys as pressed, the gamepad's buttons or the wheel's paddles as they go down. Both held is
+    // neutral, once, when the second goes down. On another device than before, what is held already is no press.
+    const Buttons buttons = rim ? Buttons::Wheel : gamepad ? Buttons::Pad : Buttons::None;
+    const bool up = rim ? steeringWheel->shiftUp : gamepad && gamepad->shiftUp;
+    const bool down = rim ? steeringWheel->shiftDown : gamepad && gamepad->shiftDown;
+    const bool switched = buttonsBefore_ != Buttons::None && buttons != Buttons::None && buttons != buttonsBefore_;
+    const bool upNow = !switched && up && !upBefore_;
+    const bool downNow = !switched && down && !downBefore_;
     input.shiftUp = pressed.shiftUp || upNow;
     input.shiftDown = pressed.shiftDown || downNow;
-    input.neutral = pressed.neutral || (padUp && padDown && (upNow || downNow));
-    padUpBefore_ = padUp;
-    padDownBefore_ = padDown;
+    input.neutral = pressed.neutral || (up && down && (upNow || downNow));
+    buttonsBefore_ = buttons;
+    upBefore_ = up;
+    downBefore_ = down;
 
-    // The keys take the car back as they go down; the gamepad once its pedals or stick move far enough
+    // The keys take the car back as they go down; a gamepad or wheel once its pedals or the stick move far
+    // enough. Not the rim, which the wheel's force feedback turns by itself.
     const auto newly = [](bool now, bool before) { return now && !before; };
     const bool keyDown = newly(held.throttle, heldBefore_.throttle) || newly(held.brake, heldBefore_.brake) ||
                          newly(held.left, heldBefore_.left) || newly(held.right, heldBefore_.right) ||
                          newly(held.halfThrottle, heldBefore_.halfThrottle) ||
                          newly(held.halfBrake, heldBefore_.halfBrake);
     heldBefore_ = held;
-    out.takesOver = car.autopilot && (keyDown || js::max(padThrottle, padBrake) > kTakeOverPedal ||
+    out.takesOver = car.autopilot && (keyDown || js::max(devThrottle, devBrake) > kTakeOverPedal ||
                                       std::abs(stick.value_or(0.0)) > kTakeOverStick);
     return out;
 }
@@ -167,6 +185,7 @@ void DrivingControls::reset() {
     keyThrottle_ = 0.0;
     keyBrake_ = 0.0;
     help_.reset();
+    wheel.reset();
 }
 
 } // namespace lcd

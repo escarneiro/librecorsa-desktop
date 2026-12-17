@@ -144,6 +144,8 @@ void SceneControls::setLive(bool live) {
         controls_.reset();
         controls_.pad = {};
         controls_.keys = {};
+        // The player's rim turns as far as the car's steering wheel
+        controls_.wheelLock = data_->wheelLock;
         live_->ask([settings = assistSettings(controls_.pad, controls_.keys)](DrivenCar& car) {
             car.steeringAssist().settings = settings;
         });
@@ -284,7 +286,7 @@ SceneState SceneControls::state() {
     if (live_) {
         // Each frame, as the car waits without
         const DrivingControls::Frame frame =
-            controls_.frame(held_, pressed_, pad_, live_->state(), std::min(seconds, kLongestFrame));
+            controls_.frame(held_, pressed_, pad_, wheel_, live_->state(), std::min(seconds, kLongestFrame));
         pressed_ = {};
         live_->set(frame.input);
         if (frame.takesOver)

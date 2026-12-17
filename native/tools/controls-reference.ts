@@ -1,10 +1,23 @@
 /**
- * What the web version's driving controls give, for `tests/controls_test.cpp` to compare `sim/steering_assist` and
- * `input/driving` with: fingerprints of the stick's curve, the keys' pedals and their help, and the steering assist on
- * made-up cars, step after step. From the repository's root:
+ * What the web version's driving controls give, for `tests/controls_test.cpp` to compare `sim/steering_assist`,
+ * `input/driving` and `input/wheel` with: fingerprints of the stick's curve, the keys' pedals and their help, the
+ * steering assist on made-up cars, step after step, and a wheel's rim, pedals and filter. From the repository's root:
  *
  *   npx tsx native/tools/controls-reference.ts > native/tests/controls_reference.inc
  */
+import {
+  carWheelLockDeg,
+  DEFAULT_WHEEL_SETTINGS,
+  DeviceInputReader,
+  emptyWheelButtons,
+  pedalValue,
+  WHEEL_TYPE_DEFAULTS,
+  wheelRimAngleDeg,
+  wheelSteerValue,
+  type DeviceInputSettings,
+  type PedalBinding,
+  type WheelSettings,
+} from "../../src/lib/input/device-input";
 import { KeyboardPedalAssist, rampKeyPedal } from "../../src/lib/input/keyboard-pedals";
 import { keyboardRampScales, keyboardSteerSpeedRate, type KeyboardSteerProfile } from "../../src/lib/input/keyboard-steer";
 import { shapeStick } from "../../src/lib/input/stick-shape";
@@ -91,6 +104,47 @@ function settings() {
   );
 }
 
+/** Cars by their id, with their lock in the web version's table (in tests/controls_test.cpp too): none, the
+ * Scirocco 900, the KA100 140, the Liana 1080, the 2007 F1 car 450, and one it doesn't know */
+const VEHICLES = [undefined, "vw-scirocco-gtx", "ka100", "liana", "f1-2007", "nobody"];
+const vehicle = () => VEHICLES[Math.min(VEHICLES.length - 1, Math.floor(within(0, VEHICLES.length)))];
+
+/** A pedal's calibration, mostly the G29's */
+function pedalAxis(axis: number): PedalBinding {
+  const idle = chance(0.7) ? 1 : around(-1.2, 1.2);
+  const full = chance(0.7) ? -1 : around(-1.2, 1.2);
+  return { padId: "G29", axis, idle, full };
+}
+
+/** The G29's settings, now and then others */
+function wheelSettings(): WheelSettings {
+  const rotationDeg = chance(0.5) ? 900 : around(-100, 1500);
+  const steerDeadzone = chance(0.5) ? 0.01 : around(-0.05, 0.2);
+  const steerSmoothingS = chance(0.3) ? 0 : chance(0.5) ? 0.025 : around(-0.02, 0.2);
+  const brakeGamma = chance(0.5) ? 2.4 : around(0.2, 4);
+  const center = chance(0.7) ? 0 : around(-0.3, 0.3);
+  const invert = chance(0.2);
+  const throttle = pedalAxis(2);
+  const brake = pedalAxis(3);
+  return {
+    ...DEFAULT_WHEEL_SETTINGS,
+    ...WHEEL_TYPE_DEFAULTS.belt_gear,
+    rotationDeg,
+    steerDeadzone,
+    steerSmoothingS,
+    brakeGamma,
+    steer: { padId: "G29", axis: 0, center, invert },
+    throttle,
+    brake,
+    buttons: emptyWheelButtons(),
+  };
+}
+
+let reader = new DeviceInputReader();
+let wheel: DeviceInputSettings = { wheel: DEFAULT_WHEEL_SETTINGS, padButtons: {} as DeviceInputSettings["padButtons"] };
+let wheelCar: string | undefined;
+let axes = [0, 1, 1, 1];
+
 let assist = new SteeringAssist();
 let car = new MadeUpCar();
 let peak = new PeakSlipEstimator();
@@ -144,5 +198,48 @@ printFingerprints("controls-reference.ts", COUNT, {
     };
     const out = assist.steer(inputs, chance(0.9), car.next(), chance(0.9) ? 0.002 : around(0, 0.02));
     return [out, ["keyboard", "controller", "direct"].indexOf(assist.source ?? "")];
+  },
+  carWheelLockDeg: () => {
+    const car = vehicle();
+    const own = chance(0.5) ? undefined : chance(0.5) ? around(100, 1200) : around(-100, 2000);
+    return carWheelLockDeg(car, car === undefined || own === undefined ? undefined : { [car]: own });
+  },
+  wheelSteerValue: () => {
+    const raw = around(-1.3, 1.3);
+    const center = chance(0.7) ? 0 : around(-0.3, 0.3);
+    const invert = chance(0.2);
+    const rotation = chance(0.3) ? 900 : around(-100, 1500);
+    const deadzone = chance(0.3) ? 0 : around(-0.05, 0.2);
+    const lock = chance(0.3) ? 900 : around(-100, 1500);
+    return wheelSteerValue(raw, { center, invert }, rotation, deadzone, lock);
+  },
+  wheelRimAngleDeg: () => {
+    const raw = around(-1.3, 1.3);
+    const center = chance(0.7) ? 0 : around(-0.3, 0.3);
+    const invert = chance(0.2);
+    return wheelRimAngleDeg(raw, { center, invert }, around(-100, 1500));
+  },
+  pedalValue: () => {
+    const raw = around(-1.3, 1.3);
+    const { idle, full } = pedalAxis(2);
+    const gamma = chance(0.4) ? 1 : chance(0.3) ? 2.4 : around(0.2, 4);
+    return pedalValue(raw, { idle, full }, gamma);
+  },
+  // A G29 turned and pressed frame after frame, its settings and the car changed now and then
+  wheelFrame: (i) => {
+    if (i === 0) {
+      reader = new DeviceInputReader();
+      wheel = { ...wheel, wheel: wheelSettings() };
+      wheelCar = "vw-scirocco-gtx";
+      axes = [0, 1, 1, 1];
+    }
+    if (chance(0.001)) wheel = { ...wheel, wheel: wheelSettings() };
+    if (chance(0.001)) wheelCar = vehicle();
+    axes[0] = chance(0.02) ? around(-1.2, 1.2) : axes[0] + within(-0.03, 0.03);
+    if (chance(0.05)) axes[2] = around(-1.2, 1.2);
+    if (chance(0.05)) axes[3] = around(-1.2, 1.2);
+    const seconds = chance(0.9) ? 1 / 60 : around(-0.01, 0.3);
+    const frame = reader.read([{ id: "G29", index: 0, mapping: "", axes, buttons: [] }], wheel, seconds, wheelCar);
+    return [frame.analogSteer ?? NaN, frame.throttle, frame.brake];
   },
 });

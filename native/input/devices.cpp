@@ -1,5 +1,7 @@
 #include "input/devices.hpp"
 
+#include "input/wheel_driver.hpp"
+
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -8,6 +10,9 @@
 namespace lcd {
 
 namespace {
+
+/// A wheel's rotation is read again after this many polls: about a second at 60 frames a second
+constexpr unsigned kPollsPerRotation = 60;
 
 /// Both ends of the range come out as exactly -1 and 1
 double normalised(Sint16 v) {
@@ -127,6 +132,7 @@ bool InputDevices::poll() {
                        if (std::ranges::find(present, d.id) != present.end())
                            return false;
                        close(open_.extract(d.id).mapped());
+                       rotationFiles_.erase(d.id);
                        return true;
                    }) > 0;
     for (const SDL_JoystickID id : present) {
@@ -138,7 +144,19 @@ bool InputDevices::poll() {
             continue;
         open_.emplace(id, handle);
         devices_.push_back(describe(id, handle));
+        SDL_Joystick* joystick = handle.gamepad != nullptr ? SDL_GetGamepadJoystick(handle.gamepad) : handle.joystick;
+        if (const char* path = SDL_GetJoystickPath(joystick); path != nullptr)
+            if (auto file = rotationFile(path))
+                rotationFiles_.emplace(id, std::move(*file));
+        sinceRotations_ = kPollsPerRotation;
         changed = true;
+    }
+    // The player may change it in the driver's own tools meanwhile
+    if (++sinceRotations_ >= kPollsPerRotation) {
+        sinceRotations_ = 0;
+        for (InputDevice& d : devices_)
+            if (const auto file = rotationFiles_.find(d.id); file != rotationFiles_.end())
+                d.rotation = readRotation(file->second);
     }
     for (InputDevice& d : devices_)
         read(open_.at(d.id), d);

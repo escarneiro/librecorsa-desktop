@@ -223,11 +223,24 @@ TEST_CASE("a car's wheels and steering wheel move the right way") {
     const lcd::Vector3 hubTop = lcd::transformed({0.0, 0.3, 0.0}, posed[hub]) -
                                 lcd::Vector3{posed[hub][12], posed[hub][13], posed[hub][14]};
     CHECK(hubTop.x < top.x - 0.02);
-    // Steering right takes the steering wheel's top to the right, +z here
+    // Steering right takes the steering wheel's top to the right, +z here, as far as the car's lock: a tenth of
+    // 900 degrees is 45 each way, of 360 only 18
     const std::size_t steer = nodeOf(model, "STEER");
-    const lcd::Vector3 rim = lcd::transformed({0.0, 0.2, 0.0}, posed[steer]) -
-                             lcd::Vector3{posed[steer][12], posed[steer][13], posed[steer][14]};
-    CHECK(rim.z > 0.1);
+    const auto rimTop = [&](const lcd::CarRig& turning, double steering) {
+        lcd::CarPose turned = car;
+        turned.steering = steering;
+        const auto at = turning.pose(turned, shape);
+        return lcd::transformed({0.0, 0.2, 0.0}, at[steer]) - lcd::Vector3{at[steer][12], at[steer][13], at[steer][14]};
+    };
+    const auto turn = [&](const lcd::CarRig& turning) {
+        const lcd::Vector3 straight = rimTop(turning, 0.0);
+        const lcd::Vector3 turned = rimTop(turning, 0.1);
+        return std::acos(lcd::dot(straight, turned) / (lcd::length(straight) * lcd::length(turned)));
+    };
+    const lcd::CarRig quick(model, 0.0, 900.0);
+    CHECK(rimTop(quick, 0.1).z > rimTop(quick, 0.0).z + 0.1);
+    CHECK(turn(quick) == doctest::Approx(std::numbers::pi / 4.0));
+    CHECK(turn(rig) == doctest::Approx(std::numbers::pi / 10.0));
 }
 
 TEST_CASE("a model without a car's parts stays as it is") {

@@ -422,11 +422,14 @@ TEST_CASE("the Bonneville is found from its model, and the game's own car by its
     CHECK(car->compound(lcd::CompoundSlot::Wet).front.force.referenceLoad == 5010.0);
     CHECK(car->compound(lcd::CompoundSlot::Soft).rear.force.referenceLoad == 4100.0);
     CHECK_FALSE(car->autopilot.limits);
+    // Its steering wheel is the Scirocco's, whose physics it changes, as in the web version
+    CHECK(car->wheelLock == 900.0);
 
     const lcd::CarData own = lcd::ownCar("vw-scirocco-gtx");
     CHECK(own.name == "Volkswagen Scirocco GTX 16V");
     CHECK(own.autopilot.limits);
     CHECK(own.startFuel == 22.0);
+    CHECK(own.wheelLock == 900.0);
 
     CHECK_FALSE(lcd::carOfModel(mod / "another.glb"));
     CHECK_FALSE(lcd::carOfModel("/nowhere/at/all.glb"));
@@ -496,6 +499,18 @@ TEST_CASE("a car of the game's own with something new in it is refused") {
     uneven["tables"]["limits"]["latG"] = {0.9, 0.8};
     CHECK_THROWS_WITH_AS(lcd::wholeCar(uneven.dump()), doctest::Contains("aren't equally long"),
                          std::runtime_error);
+
+    // A car the web version has no lock for has a formula car's; none at all, or turned backwards, is refused
+    Json lock = Json::parse(own);
+    lock["tables"].erase("wheelLockDeg");
+    CHECK(lcd::wholeCar(lock.dump()).wheelLock == 360.0);
+    lock["tables"]["wheelLockDeg"] = 0.01;
+    CHECK(lcd::wholeCar(lock.dump()).wheelLock == 0.01);
+    for (const double wrong : {0.0, -900.0}) {
+        lock["tables"]["wheelLockDeg"] = wrong;
+        CHECK_THROWS_WITH_AS(lcd::wholeCar(lock.dump()), doctest::Contains("wheelLockDeg has to be more than 0"),
+                             std::runtime_error);
+    }
 }
 
 TEST_CASE("a mod can't have files from elsewhere read") {

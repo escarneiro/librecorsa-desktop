@@ -1,9 +1,13 @@
 #include "input/controls.hpp"
+#include "input/wheel_driver.hpp"
 
 #include <SDL3/SDL.h>
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
 
 namespace {
 
@@ -94,6 +98,87 @@ TEST_CASE("a gamepad steers with the left stick and has its pedals on the right 
     c = lcd::readControls(pad).value();
     CHECK(c.throttle == 0.0);
     CHECK(c.brake == 1.0);
+}
+
+TEST_CASE("a G29 is read for driving with its paddles, pedals at rest until heard, and its driver's rotation") {
+    lcd::InputDevice wheel = g29(-0.5, 0.25, -1.0, 0.0);
+    wheel.buttons.resize(25);
+    wheel.buttons[4] = true;
+    wheel.rotation = 540.0;
+    lcd::InputDevice pad;
+    pad.gamepad = true;
+    pad.axes.resize(6);
+    CHECK_FALSE(lcd::readWheel({}));
+    CHECK_FALSE(lcd::readWheel({pad}));
+    const lcd::WheelReading read = lcd::readWheel({pad, wheel}).value();
+    CHECK(read.steer == -0.5);
+    CHECK(read.throttle == -1.0);
+    CHECK(read.brake == 0.0);
+    CHECK(read.clutch == 0.25);
+    CHECK(read.shiftUp);
+    CHECK_FALSE(read.shiftDown);
+    CHECK(read.rotation == 540.0);
+    wheel.buttons[4] = false;
+    wheel.buttons[5] = true;
+    wheel.rotation.reset();
+    for (lcd::InputAxis& a : wheel.axes)
+        a.heard = false;
+    const lcd::WheelReading rest = lcd::readWheel({wheel}).value();
+    CHECK_FALSE(rest.shiftUp);
+    CHECK(rest.shiftDown);
+    CHECK_FALSE(rest.rotation);
+    CHECK(rest.steer == 0.0);
+    CHECK(rest.throttle == 1.0);
+    CHECK(rest.brake == 1.0);
+    CHECK(rest.clutch == 1.0);
+    // Without its buttons and axes
+    wheel.buttons.clear();
+    wheel.axes.clear();
+    const lcd::WheelReading bare = lcd::readWheel({wheel}).value();
+    CHECK_FALSE(bare.shiftUp);
+    CHECK(bare.throttle == 1.0);
+    // Nor is a G29 a gamepad to drive with
+    CHECK_FALSE(lcd::readPad({wheel}));
+}
+
+TEST_CASE("a wheel's rotation is read where its Linux driver keeps it") {
+    namespace fs = std::filesystem;
+    const fs::path system = fs::temp_directory_path() / ("lcd-wheel-" + std::to_string(::getpid()));
+    fs::remove_all(system);
+    const fs::path event = system / "class/input/event13/device/device";
+    const fs::path hidraw = system / "class/hidraw/hidraw4/device";
+    fs::create_directories(event);
+    fs::create_directories(hidraw);
+    const auto write = [](const fs::path& file, const char* text) { std::ofstream(file) << text; };
+    write(event / "range", "900\n");
+    write(hidraw / "range", "540");
+
+    const auto file = lcd::rotationFile("/dev/input/event13", system.string());
+    REQUIRE(file);
+    CHECK(lcd::readRotation(*file) == 900.0);
+    const auto raw = lcd::rotationFile("/dev/hidraw4", system.string());
+    REQUIRE(raw);
+    CHECK(lcd::readRotation(*raw) == 540.0);
+    CHECK_FALSE(lcd::rotationFile("/dev/input/event12", system.string()));
+    CHECK_FALSE(lcd::rotationFile("/dev/input/js0", system.string()));
+    CHECK_FALSE(lcd::rotationFile("", system.string()));
+    for (const char* wrong : {"", "wide", "900 degrees", "-900", "20", "99999", "9999999999999"}) {
+        CAPTURE(wrong);
+        write(event / "range", wrong);
+        CHECK_FALSE(lcd::readRotation(*file));
+    }
+    write(event / "range", "39");
+    CHECK_FALSE(lcd::readRotation(*file));
+    write(event / "range", "40");
+    CHECK(lcd::readRotation(*file) == 40.0);
+    write(event / "range", "3601");
+    CHECK_FALSE(lcd::readRotation(*file));
+    write(event / "range", "3600");
+    CHECK(lcd::readRotation(*file) == 3600.0);
+    write(event / "range", " 1080 \n");
+    CHECK(lcd::readRotation(*file) == 1080.0);
+    fs::remove_all(system);
+    CHECK_FALSE(lcd::readRotation(*file));
 }
 
 TEST_CASE("an unknown device's axes are not guessed at") {

@@ -706,6 +706,10 @@ SpeedModel speedModel(Fields& from) {
 /// What the web version keeps in tables by the car's id, not in its profile. `tools/export-car.ts` adds it.
 void tables(CarData& out, Fields& from) {
     out.startFuel = from.number("startFuelKg");
+    // Missing as for a car the web version has no figure for
+    out.wheelLock = from.number("wheelLockDeg", CarData{}.wheelLock);
+    if (!(out.wheelLock > 0.0))
+        throw std::runtime_error(from.where("wheelLockDeg") + " has to be more than 0");
     out.autopilot.limits = maybe(from, "limits", [](Fields& limits) {
         MeasuredLimits measured{limits.numbers("speedsMs"), limits.numbers("latG"), limits.numbers("brakeG")};
         if (measured.cornering.size() != measured.speeds.size() ||
