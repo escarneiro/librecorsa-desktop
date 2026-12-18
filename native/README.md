@@ -78,7 +78,11 @@ the gear changes, limiter, blow-off, pops and backfires, its own skid, traction 
 converted Assetto Corsa car's, too). A file of the bank that is missing stays silent, as in the web version, and is
 named on the terminal; one of its engine loops missing, or a bank that can't be read, and the car plays the web
 version's own engine loops, built into the program, as the Scirocco does. The cockpit view sounds as from
-inside, and pausing stops it. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
+inside, and pausing stops it. While the car is driven, the web version's own HUD, its default layout (Blade), shows
+the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
+to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
+predicted lap. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
 time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
 

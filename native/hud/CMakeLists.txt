@@ -1,0 +1,8 @@
+# hud: what the HUD shows, worked out as the web version's does. No Qt, SDL or Vulkan here: the app draws it.
+add_library(lcd_hud STATIC
+    blade.cpp
+    blade.hpp
+    hud_format.cpp
+    hud_format.hpp)
+target_include_directories(lcd_hud PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(lcd_hud PUBLIC lcd_sim)

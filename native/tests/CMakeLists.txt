@@ -49,6 +49,13 @@ if(LCD_BUILD_APP)
     add_test(NAME render COMMAND lcd_render_tests)
 endif()
 
+add_executable(lcd_hud_tests
+    hud_test.cpp
+    main.cpp)
+target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_hud_tests PRIVATE lcd_hud)
+add_test(NAME hud COMMAND lcd_hud_tests)
+
 add_executable(lcd_content_tests
     car_test.cpp
     drive_test.cpp

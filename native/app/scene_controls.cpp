@@ -53,7 +53,7 @@ double headingOf(const Vector3& way) {
 SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording,
                              std::optional<CarData> data)
     : track_(track), rig_(car), recordingFile_(std::move(recording)), data_(std::move(data)),
-      view_{0.65, 0.2, 8.0} {
+      hud_(track.length(), data_ ? data_->revLights : std::array<double, 2>{}), view_{0.65, 0.2, 8.0} {
     // The first place on the grid, or the start line
     if (track.data().grid.empty()) {
         const TrackSample start = track.sampleAt(0.0);
@@ -183,6 +183,8 @@ void SceneControls::setLive(bool live) {
         setFlying(false);
         setDriving(false);
         live_ = std::make_unique<DriveThread>(*data_, track_);
+        // A new session: the last one's best lap is no reference
+        hud_.forgetBest();
         live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
         controls_.reset();
         controls_.pad = {};
@@ -404,12 +406,15 @@ SceneState SceneControls::state() {
         car = live_->pose(now);
         shape = live_->shape();
         readInstruments(live_->state());
+        hud_.update(live_->state());
         if (sound_)
             sound_->set(soundOf(live_->state(), seat_ == Seat::Cockpit, livePaused_));
     } else if (driving_) {
         car = drivenPose();
         shape = recording_->shape();
     }
+    if (!live_)
+        hud_.hide();
     SceneState state;
     for (const Matrix& node : rig_.pose(car, shape))
         state.car.push_back(single(node));

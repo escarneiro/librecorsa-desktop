@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/hud_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/car_rig.hpp"
 #include "content/recorded_drive.hpp"
@@ -40,6 +41,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool forceFeedback READ forceFeedback WRITE setForceFeedback NOTIFY forceFeedbackChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
+    /// The HUD while a car is driven live (HudModel)
+    Q_PROPERTY(QObject* hud READ hud CONSTANT)
 
 public:
     /// Where a driving car is watched from
@@ -58,6 +61,7 @@ public:
         double distance;
     };
     const View& view() const { return view_; }
+    QObject* hud() { return &hud_; }
 
     bool spinning() const { return spinning_; }
     void setSpinning(bool spinning);
@@ -167,6 +171,7 @@ private:
     std::optional<RecordedDrive> recording_;
     bool driving_ = false;
     std::optional<CarData> data_;
+    HudModel hud_;
     std::shared_ptr<const CarSoundFiles> soundFiles_;
     CarSoundSource soundSource_;
     std::unique_ptr<CarSoundPlayer> sound_;

@@ -40,12 +40,16 @@ add_library(lcd_sim STATIC
     kerb_hits.cpp
     kerb_hits.hpp
     lap_ring.hpp
+    lap_delta.cpp
+    lap_delta.hpp
     lap_timer.cpp
     lap_timer.hpp
     mesh_ground.cpp
     mesh_ground.hpp
     own_line.cpp
     own_line.hpp
+    rev_range.cpp
+    rev_range.hpp
     road_texture.cpp
     road_texture.hpp
     slip_control.cpp

@@ -14,6 +14,13 @@ Item {
     // ForceTest (force_test.hpp)
     required property QtObject force
 
+    // The HUD while a car is driven, under the panel
+    Hud {
+        anchors.fill: parent
+        model: root.scene.hud
+        visible: model.shown && !root.scene.forPictures
+    }
+
     Rectangle {
         visible: !root.scene.forPictures
         x: 24
