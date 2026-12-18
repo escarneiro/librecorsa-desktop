@@ -291,6 +291,8 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
 
     SoundBank* bank = voice_ == Voice::Bank ? bank_.get() : nullptr;
     const Squeal squeal = tyreSqueal(in);
+    // A bank with its own skid recordings plays them in place of the synthesised squeal and scrub
+    const bool bankSkid = bank && bank->hasSkid();
     if (bank) {
         const double rpmScale = source_.physicsLimiterRpm && *source_.physicsLimiterRpm != 0.0
                                     ? source_.limiterRpm / *source_.physicsLimiterRpm
@@ -305,8 +307,12 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         b.boostBarGauge = js::max(0.0, in.boostBar - 1.0);
         b.inside = inside_;
         b.limiterRpm = source_.limiterRpm;
-        // (The bodywork's level is worked out as the web does, for a bank with a bodywork loop: none here yet)
-        (void)bodyworkLevel(in, dt);
+        // sqrt: the recordings are already a full skid, so a light slide comes in early
+        b.skid = bankSkid ? 0.55 * std::sqrt(squeal.amp) : 0.0;
+        b.skidAmount = bankSkid ? std::sqrt(squeal.amp) : 0.0;
+        b.skidRate = 0.85 + 0.25 * squeal.pitch;
+        b.tcActive = in.tcActive;
+        b.bodywork = bodyworkLevel(in, dt);
         b.stalled = in.stalled;
         bank->update(b, dt);
     }
@@ -390,14 +396,14 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         axleOsc_->frequency.setTarget(static_cast<float>(axleFreq), now, tau);
         axleGain_->gain.setTarget(static_cast<float>(axleAmp), now, tau);
     }
-    // (Silent with a bank of its own wind: none here yet)
-    const double aeroGain = clamp(u2 * 0.000012, 0.0, 0.075);
+    // (Silent with a bank of its own wind)
+    const double aeroGain = bank && bank->hasWind() ? 0.0 : clamp(u2 * 0.000012, 0.0, 0.075);
     const double aeroCutoff = 260.0 + speedMs * 14.0;
     windFilter_->frequency.setTarget(static_cast<float>(aeroCutoff), now, 0.04);
     windGain_->gain.setTarget(static_cast<float>(aeroGain), now, 0.04);
 
-    // calculateTyreSound (a bank's own skid loops would take its place: none here yet)
-    const double maxSquealA = squeal.amp;
+    // calculateTyreSound (a bank's own skid loops take its place)
+    const double maxSquealA = bankSkid ? 0.0 : squeal.amp;
     const double pitchHz = 860.0 * squeal.pitch;
     squealOsc_->frequency.setTarget(static_cast<float>(pitchHz), now, tau);
     squealFilter_->frequency.setTarget(static_cast<float>(pitchHz), now, tau);

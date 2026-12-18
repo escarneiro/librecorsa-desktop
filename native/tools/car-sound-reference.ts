@@ -10,14 +10,19 @@
  * The bundled engine loops are served as made-up loops at 48 kHz (`madeUpLoop`, the test makes the same): the real
  * ones are at 44.1 kHz, and SDL converts a rate as Chromium doesn't, which tests/sound_graph_test.cpp checks apart.
  *
+ * Chromium plays a sound bank's drives a little differently each time (by up to 1e-4, in high-frequency detail, in
+ * some tens of steps: neither keeping every node alive nor leaving out the one-shots' `onended` changes it), so
+ * those are played RUNS times and the most each step varies is stored with the drive (`spread`).
+ *
  * Needs /usr/bin/chromium (or CHROMIUM; the stored ones are from 157.0.8103.38). From the repository's root:
  *   npx tsx native/tools/car-sound-reference.ts
+ * ONLY="part of a name" plays those drives alone; OUT=folder writes there (both for trials).
  * Writes native/tests/car_sound_scenarios.json (the drives) and native/tests/car_sound_reference.f32: per drive, the
  * left channel (the right is the same, checked here) of the first 128 frames after each frame of telemetry, where its
  * changes come in.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
@@ -28,6 +33,8 @@ const STEP = 768;
 /** Of each step, the frames stored */
 const KEPT = 128;
 const SEED = 0x5eed1234;
+/** Times a bank's drive is played, to measure Chromium's spread */
+const RUNS = 6;
 const BANK = "test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/audio/";
 
 type Surface = "asphalt" | "grass" | "runoff";
@@ -40,6 +47,8 @@ interface Frame {
   brake: number;
   gear: number;
   tcCut: number;
+  /** The traction control cutting (the web's F1 2026 telemetry gives it; the banks' cut loops play by it) */
+  tcActive: boolean;
   stalled: boolean;
   boostBar: number;
   slipRatios: number[];
@@ -52,15 +61,34 @@ interface Frame {
   muted: boolean;
 }
 
+/** A made-up bank's file: a tone and xorshift noise (`madeUpSound`), or missing (the server answers 404) */
+interface BankFile {
+  name: string;
+  frames: number;
+  channels: number;
+  tone: number;
+  seed: number;
+  present: boolean;
+}
+
 interface Drive {
   name: string;
-  /** scirocco: no bank, the bundled WAV loops under the synthesised voices; synth: not even those (missing) */
-  car: "scirocco" | "synth" | "bonneville";
+  /**
+   * scirocco: no bank, the bundled WAV loops under the synthesised voices; synth: not even those (missing);
+   * bonneville: the Bonneville's bank; madeup: a made-up bank (`bank`) of made-up files; local: the bank in
+   * `folder` (BANK=folder, a trial: never stored with the others)
+   */
+  car: "scirocco" | "synth" | "bonneville" | "madeup" | "local";
+  folder?: string;
+  bank?: { manifest: Record<string, unknown>; files: BankFile[] };
   limiterRpm: number;
   physicsLimiterRpm?: number;
   frames: Frame[];
-  /** Chromium itself plays it a little differently from run to run (see car_sound_test.cpp) */
-  jittery?: boolean;
+  /**
+   * A bank's drive: Chromium plays it a little differently from run to run (see car_sound_test.cpp). Per step (of
+   * those it varies in, by index), the most the other runs' kept frames are off the stored one
+   */
+  spread?: Record<number, number>;
 }
 
 const round = (x: number, places = 4) => Math.round(x * 10 ** places) / 10 ** places;
@@ -92,19 +120,37 @@ function madeUpLoop(layer: number): Float32Array {
   return out;
 }
 
-/** A mono float32 WAV file */
-function wav(samples: Float32Array): Buffer {
-  const data = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+/** A made-up bank's file: a tone at `tone` Hz and xorshift noise seeded `seed`, the same in each channel */
+function madeUpSound(file: BankFile): Float32Array {
+  const out = new Float32Array(file.frames);
+  let s = file.seed;
+  for (let n = 0; n < file.frames; n++) {
+    s ^= s << 13;
+    s >>>= 0;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    s >>>= 0;
+    const noise = (s / 4294967296) * 2 - 1;
+    out[n] = 0.5 * Math.sin((2 * Math.PI * file.tone * n) / SAMPLE_RATE) + 0.25 * noise;
+  }
+  return out;
+}
+
+/** A float32 WAV file of `channels` copies of `samples` */
+function wav(samples: Float32Array, channels = 1): Buffer {
+  const frames = new Float32Array(samples.length * channels);
+  for (let n = 0; n < samples.length; n++) for (let c = 0; c < channels; c++) frames[n * channels + c] = samples[n];
+  const data = Buffer.from(frames.buffer, frames.byteOffset, frames.byteLength);
   const head = Buffer.alloc(44);
   head.write("RIFF", 0);
   head.writeUInt32LE(36 + data.length, 4);
   head.write("WAVEfmt ", 8);
   head.writeUInt32LE(16, 16);
   head.writeUInt16LE(3, 20);
-  head.writeUInt16LE(1, 22);
+  head.writeUInt16LE(channels, 22);
   head.writeUInt32LE(SAMPLE_RATE, 24);
-  head.writeUInt32LE(SAMPLE_RATE * 4, 28);
-  head.writeUInt16LE(4, 32);
+  head.writeUInt32LE(SAMPLE_RATE * 4 * channels, 28);
+  head.writeUInt16LE(4 * channels, 32);
   head.writeUInt16LE(32, 34);
   head.write("data", 36);
   head.writeUInt32LE(data.length, 40);
@@ -121,6 +167,7 @@ function drive(
   seconds: number,
   at: (t: number) => Partial<Frame> & { rpm: number; speedKmh: number; throttle: number; gear: number },
   physicsLimiterRpm?: number,
+  bank?: Drive["bank"],
 ): Drive {
   const frames: Frame[] = [];
   const count = Math.round((seconds * SAMPLE_RATE) / STEP);
@@ -135,6 +182,7 @@ function drive(
       brake: round(f.brake ?? 0),
       gear: f.gear,
       tcCut: round(f.tcCut ?? 0, 3),
+      tcActive: f.tcActive ?? false,
       stalled: f.stalled ?? false,
       boostBar: round(f.boostBar ?? 1, 2),
       slipRatios: slip.map((s) => round(s)),
@@ -147,8 +195,228 @@ function drive(
       muted: f.muted ?? false,
     });
   }
-  // Chromium plays a sound bank a little differently from run to run (see car_sound_test.cpp)
-  return { name, car, limiterRpm, physicsLimiterRpm, frames, jittery: car === "bonneville" };
+  return { name, car, bank, limiterRpm, physicsLimiterRpm, frames };
+}
+
+/** Every file a manifest names (as SoundBankManifest::files has them: sorted, once each) */
+function filesOf(m: Record<string, any>): string[] {
+  const names: string[] = [];
+  for (const view of ["ext", "int"]) for (const e of m.engine?.[view] ?? []) names.push(e.file);
+  for (const key of ["turbo", "transmission", "oneshots"]) for (const e of m[key] ?? []) names.push(e.file);
+  for (const view of ["ext", "int"]) for (const e of m.rpmShots?.[view] ?? []) names.push(e.file);
+  for (const view of ["ext", "int"]) if (m.skid?.[view]) names.push(m.skid[view].file);
+  for (const key of ["tractionControl", "wind", "tyreRolling", "bodywork"]) if (m[key]) names.push(m[key].file);
+  return [...new Set(names)].sort();
+}
+
+/**
+ * A made-up bank's files: one-shots short, loops longer, each of its own length (the page tells the one-shots
+ * apart by it), stereo where the name says so, missing where it says so
+ */
+function madeUpBank(manifest: Record<string, any>): Drive["bank"] {
+  const files = filesOf(manifest).map((name, i) => ({
+    name,
+    frames: (/^(oneshot|shot)_/.test(name) ? 7200 : 26000) + 1999 * i,
+    channels: name.includes("stereo") ? 2 : 1,
+    tone: 90 + 37 * i,
+    seed: 101 + i,
+    present: !name.includes("missing"),
+  }));
+  return { manifest, files };
+}
+
+const loop = (file: string, layer: "on" | "off", key: string, at: number, more: Record<string, unknown> = {}) => ({
+  file,
+  layer,
+  [key]: at,
+  channels: 1,
+  rms: 0.1,
+  ...more,
+});
+const shot = (file: string, role: string, more: Record<string, unknown> = {}) => ({
+  file,
+  role,
+  channels: file.includes("stereo") ? 2 : 1,
+  seconds: 0.2,
+  peak: 0.8,
+  ...more,
+});
+
+/** A race car's bank: loops crossfaded by the revs, a turbo, a whine, the stock one-shots, pops and rpm shots */
+function raceBank(manual: boolean): Record<string, unknown> {
+  return {
+    sampleRate: SAMPLE_RATE,
+    loopSeconds: 0.5,
+    engine: {
+      ext: [4000, 8000, 12000].flatMap((rpm) => [
+        loop(`engine_ext_on_${rpm}.wav`, "on", "rpm", rpm),
+        loop(`engine_ext_off_${rpm}.wav`, "off", "rpm", rpm),
+      ]),
+      int: [5000, 11000].flatMap((rpm) => [
+        loop(`engine_int_on_${rpm}.wav`, "on", "rpm", rpm),
+        loop(`engine_int_off_${rpm}.wav`, "off", "rpm", rpm),
+      ]),
+    },
+    turbo: [loop("turbo_on_05.wav", "on", "boost", 0.5), loop("turbo_on_15.wav", "on", "boost", 1.5), loop("turbo_off_10.wav", "off", "boost", 1.0)],
+    transmission: [
+      loop("trans_on_100.wav", "on", "drivetrainSpeed", 100, { gain: [[0, 1], [300, 0.7]] }),
+      loop("trans_on_220.wav", "on", "drivetrainSpeed", 220),
+      loop("trans_off_150.wav", "off", "drivetrainSpeed", 150),
+    ],
+    oneshots: [
+      shot("oneshot_gear_up.wav", "gear_up"),
+      shot("oneshot_gear_down.wav", "gear_down"),
+      shot("oneshot_shift_cut.wav", "shift_cut"),
+      shot("oneshot_limiter.wav", "limiter"),
+      shot("oneshot_blowoff.wav", "blowoff"),
+      shot("oneshot_pop_1.wav", "pop_ext"),
+      shot("oneshot_pop_2.wav", "pop_ext"),
+      shot("oneshot_backfire_ext.wav", "backfire_ext"),
+      shot("oneshot_backfire_int_stereo.wav", "backfire_int"),
+    ],
+    throttleCurve: { ext: [[0, 0], [0.5, 0.7], [1, 1]], int: [] },
+    lift: { popMinRpm: 6000, crackleMinRpm: 6500, downshiftPopChance: 0.8 },
+    limiterRetriggerS: 0.5,
+    skid: { ext: { file: "skid_ext.wav", channels: 1, rms: 0.1 }, int: { file: "skid_int.wav", channels: 1, rms: 0.1 } },
+    tractionControl: { file: "tc.wav", channels: 1, rms: 0.1 },
+    wind: { file: "wind.wav", channels: 1, rms: 0.1 },
+    tyreRolling: { file: "rolling.wav", channels: 1, rms: 0.1 },
+    bodywork: { file: "bodywork.wav", channels: 1, rms: 0.1 },
+    rpmShots: {
+      ext: [{ file: "shot_ext.wav", channels: 1, seconds: 0.2, rpm: 10000, range: [9500, null], gain: [[9000, 0.2], [12000, 0.6]], throttle: [[0, 0.3], [1, 1]], delayS: 0.012 }],
+      int: [{ file: "shot_int.wav", channels: 1, seconds: 0.2, rpm: 9000, range: [8500, 10500], gain: [[0, 0.5]], throttle: [[0, 1]] }],
+    },
+    ...(manual
+      ? { shift: { style: "manual", clutchS: 0.3 } }
+      : {
+          shift: { style: "sequential", cutS: 0.07 },
+          viewTone: { int: { peakHz: 220, peakDb: 5, peakQ: 1.4, shelfHz: 2500, shelfDb: -4 } },
+          loadFilter: { coastHz: 700, loadHz: 7000, tauS: 0.04 },
+        }),
+  };
+}
+
+/**
+ * A bank as port_ac_bank.py ports one from its FMOD events: loops at their own gains, a whine through live EQs, the
+ * source's backfire, the throttle-cut shift with its blip, skid, traction control and ambient loops with their own
+ * curves, and two files missing
+ */
+function portedBank(): Record<string, unknown> {
+  return {
+    sampleRate: SAMPLE_RATE,
+    loopSeconds: 0.5,
+    engine: {
+      ext: [
+        loop("engine_ext_on_3000.wav", "on", "rpm", 3000, { gain: [[1000, 1], [4000, 0.6], [6000, 0]], throttle: [[0, 0.4], [1, 1]] }),
+        loop("engine_ext_on_6000.wav", "on", "rpm", 6000, { gain: [[3000, 0], [5000, 1], [8000, 1]], rate: [[1000, 0.3], [8000, 1.4]] }),
+        loop("engine_ext_off_3000.wav", "off", "rpm", 3000, { gain: [[1000, 1], [7000, 0.3]] }),
+        loop("engine_ext_off_6000.wav", "off", "rpm", 6000, { gain: [[2000, 0], [7000, 1]] }),
+      ],
+      int: [
+        loop("engine_int_on_4000.wav", "on", "rpm", 4000, { gain: [[0, 1]] }),
+        loop("engine_int_off_4000.wav", "off", "rpm", 4000, { gain: [[0, 0.8]] }),
+      ],
+    },
+    flatEngine: true,
+    rpmFloor: 600,
+    throttleGain: { ext: { on: [[0, 0], [1, 1]], off: [[0, 1], [1, 0.2]] }, int: { on: [[0, 0.1], [1, 1]], off: [[0, 1], [1, 0]] } },
+    turbo: [],
+    transmission: [
+      loop("trans_low.wav", "on", "drivetrainSpeed", 60, {
+        gain: [[0, 0], [40, 1], [120, 0.2]],
+        rate: [[1, 1 / 60], [250, 250 / 60]],
+        eq: [
+          { db: [0, -4, 3], hz: [300, 2500], slope: 0 },
+          { db: [-2, 0, -70], hz: [150, 5000], slope: 2 },
+        ],
+      }),
+      loop("trans_high.wav", "on", "drivetrainSpeed", 160, {
+        gain: [[80, 0], [160, 1], [250, 1]],
+        throttle: [[0, 0.5], [1, 1]],
+        rpm: [[2000, 0.4], [7000, 1]],
+        eq: [{ db: [2, 0, -3], hz: [500, 4000], slope: 1 }],
+      }),
+      loop("trans_off_missing.wav", "off", "drivetrainSpeed", 100),
+    ],
+    transmissionMix: { throttleGain: [[0, 0.6], [1, 1]], view: { ext: 0.8, int: 1.3 }, maxSpeed: 220 },
+    oneshots: [
+      shot("oneshot_gear_up_ext.wav", "gear_up_ext", { gain: 0.9, rate: 1.1 }),
+      shot("oneshot_gear_down_ext.wav", "gear_down_ext", { gain: 0.8 }),
+      shot("oneshot_gear_up_int.wav", "gear_up_int"),
+      // (A rate without a gain is not played: the web version reads them together)
+      shot("oneshot_gear_down_int.wav", "gear_down_int", { rate: 0.9 }),
+      shot("oneshot_backfire_ext_1.wav", "backfire_ext", { gain: 0.7 }),
+      shot("oneshot_backfire_ext_2.wav", "backfire_ext", { gain: 0.6, rate: 0.95 }),
+      shot("oneshot_backfire_int.wav", "backfire_int"),
+      shot("oneshot_limiter.wav", "limiter", { gain: 0.5 }),
+      shot("oneshot_blowoff.wav", "blowoff"),
+      shot("oneshot_pop_missing.wav", "pop_ext"),
+    ],
+    backfire: {
+      triggerGas: 0.7,
+      maxGas: 0.15,
+      minRpm: 2500,
+      maxRpm: 7500,
+      throttleGain: { ext: [[0, 1], [0.15, 0.6]], int: [[0, 0.7]] },
+      chance: { ext: 0.9 },
+      pitchJitterSt: { ext: 1.5 },
+    },
+    shift: { style: "sequential", throttleCut: true, cutS: 0.05, blip: { level: 0.7, riseS: 0.02, holdS: 0.06, endS: 0.12 } },
+    skid: { ext: { file: "skid_ext.wav", channels: 1, rms: 0.1, gain: 0.6, rate: 1.1 }, int: { file: "skid_int.wav", channels: 1, rms: 0.1, rate: 0.9 } },
+    tractionControl: { file: "tc.wav", channels: 1, rms: 0.1, gain: { ext: 0.5, int: 0.8 }, rate: { ext: 1.2 }, release: [[0, 1], [0.3, 0.2], [0.6, 0]] },
+    wind: { file: "wind.wav", channels: 1, rms: 0.1, gain: [[0, 0], [250, 0.8]], rate: [[0, 0.8], [250, 1.2]], view: { ext: 1, int: 0.4 } },
+    tyreRolling: { file: "rolling.wav", channels: 1, rms: 0.1, gain: [[0, 0], [150, 0.5]] },
+    bodywork: { file: "bodywork.wav", channels: 1, rms: 0.1, param: "bodywork", gain: [[0, 0], [1, 1]], view: { ext: 0, int: 1 } },
+    lift: { popMinRpm: 4000, crackleMinRpm: 5000 },
+    limiterRetriggerS: 0.6,
+  };
+}
+
+/**
+ * A road car's bank that leaves the rest to the web version's defaults: no lift, cut or limiter timing of its own,
+ * three gear-up sounds, no blow-off or pops (so its backfire stands in), a whine at its own gains through the mix,
+ * the rpm sheet's shots outside only, and the traction control at its own rate
+ */
+function roadBank(): Record<string, unknown> {
+  return {
+    sampleRate: SAMPLE_RATE,
+    loopSeconds: 0.5,
+    engine: {
+      ext: [3000, 6000, 9000].flatMap((rpm) => [
+        loop(`engine_ext_on_${rpm}.wav`, "on", "rpm", rpm),
+        loop(`engine_ext_off_${rpm}.wav`, "off", "rpm", rpm),
+      ]),
+      int: [4000, 8000].flatMap((rpm) => [
+        loop(`engine_int_on_${rpm}.wav`, "on", "rpm", rpm),
+        loop(`engine_int_off_${rpm}.wav`, "off", "rpm", rpm),
+      ]),
+    },
+    turbo: [loop("turbo_on_10.wav", "on", "boost", 1.0)],
+    transmission: [
+      loop("trans_on_80.wav", "on", "drivetrainSpeed", 80, { gain: [[0, 0.2], [80, 1], [200, 0.4]] }),
+      loop("trans_on_180.wav", "on", "drivetrainSpeed", 180, { gain: [[60, 0], [180, 1]] }),
+    ],
+    transmissionMix: { throttleGain: [[0, 0.5], [1, 1]], view: { ext: 1, int: 0.6 } },
+    oneshots: [
+      shot("oneshot_gear_up_1.wav", "gear_up"),
+      shot("oneshot_gear_up_2.wav", "gear_up"),
+      shot("oneshot_gear_up_3.wav", "gear_up"),
+      shot("oneshot_gear_down.wav", "gear_down"),
+      shot("oneshot_shift_cut.wav", "shift_cut"),
+      shot("oneshot_limiter.wav", "limiter"),
+      shot("oneshot_backfire_ext.wav", "backfire_ext"),
+      shot("oneshot_backfire_int.wav", "backfire_int"),
+    ],
+    throttleCurve: { ext: [], int: [] },
+    tractionControl: { file: "tc.wav", channels: 1, rms: 0.1, gain: { ext: 0.7, int: 0.5 } },
+    rpmShots: {
+      ext: [
+        { file: "shot_low.wav", channels: 1, seconds: 0.2, rpm: 6000, range: [5000, 7500], gain: [[0, 0.5]], throttle: [[0, 0.2], [1, 1]] },
+        { file: "shot_high.wav", channels: 1, seconds: 0.2, rpm: 8500, range: [7500, null], gain: [[7000, 0.3], [9500, 0.7]], throttle: [[0, 1]] },
+      ],
+    },
+    shift: { style: "sequential" },
+  };
 }
 
 /** Engine revs for a gear at a road speed, from a made-up gearbox */
@@ -300,6 +568,177 @@ function drives(): Drive[] {
       6200,
     ),
   );
+  // A race car's bank up the gears to the limiter, pops on the lifts and the down-shifts' blips, the turbo's
+  // blow-off, the rpm sheet's shots outside and in the cockpit, a skid and the traction control's cut
+  const race = [3.0, 2.3, 1.85, 1.55, 1.32, 1.15];
+  list.push(
+    drive(
+      "a race car's bank, every part of it",
+      "madeup",
+      12500,
+      9,
+      (t) => {
+        const gear = t < 4.2 ? Math.min(6, 1 + Math.floor(t / 0.8)) : t < 5.0 ? 5 : t < 5.6 ? 4 : t < 6.2 ? 3 : 4;
+        const speed = t < 4.2 ? 40 + 55 * t : 270 - 22 * (t - 4.2);
+        const lift = (t > 1.5 && t < 1.75) || (t > 4.2 && t < 6.3) || (t > 7.6 && t < 7.9);
+        const onLimiter = t > 3.5 && t < 4.2;
+        return {
+          speedKmh: speed,
+          rpm: onLimiter ? 12520 : Math.min(12520, revs(speed, gear, race, 1500) * 0.9),
+          throttle: lift ? 0 : 1,
+          gear,
+          boostBar: 1 + 1.3 * smooth(t / 1.2),
+          tcActive: t > 2.4 && t < 3.0,
+          interior: t > 5.2 && t < 7.2,
+          slipAnglesDeg: t > 6.6 && t < 7.6 ? [11, 11, 14, 14] : undefined,
+          slipRatios: t > 6.6 && t < 7.6 ? [0.2, 0.2, 0.3, 0.3] : undefined,
+          suspensionMs: [0.4, -0.3, 0.35, -0.2].map((a, i) => a * Math.sin(11 * t + i)),
+        };
+      },
+      undefined,
+      madeUpBank(raceBank(false)),
+    ),
+  );
+
+  // The same bank on a manual gearbox: the clutch on each up-shift, crackle on the overrun, a pause and a mute
+  // with the rpm sheet's shots sounding, a stall
+  list.push(
+    drive(
+      "a race car's bank on a manual gearbox, paused, muted, stalling",
+      "madeup",
+      12500,
+      7,
+      (t) => {
+        const gear = t < 3 ? 1 + Math.floor(t / 1.0) : 3;
+        const speed = t < 3 ? 60 + 50 * t : Math.max(0, 210 - 70 * (t - 3));
+        const stalled = t > 6.2;
+        return {
+          speedKmh: speed,
+          rpm: stalled ? 0 : Math.min(12520, revs(speed, gear, race, 1500)),
+          throttle: t < 3 ? (t % 1 > 0.85 ? 0 : 1) : t > 4.4 && t < 4.6 ? 1 : 0,
+          gear,
+          boostBar: 1.6,
+          stalled,
+          paused: t > 1.9 && t < 2.3,
+          muted: t > 3.4 && t < 3.7,
+          interior: t > 2.5 && t < 4.5,
+        };
+      },
+      undefined,
+      madeUpBank(raceBank(true)),
+    ),
+  );
+
+  // A bank ported from FMOD events: its loops' own gains, the whine through live EQs, the throttle cut and blip on
+  // each shift, the source's backfire on each lift, the traction control's cut and release, its own skid, wind,
+  // tyres and bodywork, two files missing
+  list.push(
+    drive(
+      "a bank ported from its events, every part of it",
+      "madeup",
+      7000,
+      8,
+      (t) => {
+        const gear = t < 3.2 ? 1 + Math.floor(t / 0.8) : t < 4.6 ? 4 - Math.floor((t - 3.2) / 0.5) : 2 + Math.floor((t - 4.6) / 1.2);
+        const speed = t < 3.2 ? 30 + 50 * t : t < 4.6 ? 190 - 60 * (t - 3.2) : 106 + 30 * (t - 4.6);
+        const lift = (t > 1.3 && t < 1.6) || (t > 3.2 && t < 4.6) || (t > 6.4 && t < 6.7);
+        return {
+          speedKmh: speed,
+          rpm: Math.min(7020, revs(speed, Math.max(1, gear), [3.2, 2.2, 1.6, 1.25, 1.0], 900)),
+          throttle: lift ? 0.05 : t > 5.6 && t < 6.0 ? 0.5 : 1,
+          gear: t > 6.0 && t < 6.15 ? 0 : Math.max(1, gear),
+          boostBar: 1 + 1.1 * smooth(t / 1.5),
+          tcActive: (t > 0.6 && t < 1.1) || (t > 5.0 && t < 5.2),
+          interior: (t > 2.0 && t < 3.6) || t > 6.8,
+          slipAnglesDeg: t > 4.8 && t < 5.8 ? [12, 12, 15, 15] : undefined,
+          slipRatios: t > 4.8 && t < 5.8 ? [0.25, 0.25, 0.3, 0.3] : undefined,
+          suspensionMs: [0.5, -0.4, 0.45, -0.3].map((a, i) => a * Math.sin(9 * t + i)),
+        };
+      },
+      undefined,
+      madeUpBank(portedBank()),
+    ),
+  );
+
+  // A road car's bank on the defaults: up the gears, a long time on the limiter (it sounds again by the default
+  // retrigger), a lift past the default pop and crackle revs, a down-shift that pops at those revs, a pause just
+  // after, a down-shift on the throttle, neutral, a lifted down-shift too low to pop, the traction control and the
+  // cockpit while shifting quickly up and down on the throttle (three gear-up sounds, never one twice running)
+  list.push(
+    drive(
+      "a road car's bank on the web's defaults",
+      "madeup",
+      9500,
+      10,
+      (t) => {
+        const gear =
+          t < 3 ? 1 + Math.floor(t / 0.75) : t < 5 ? 4 : t < 6.2 ? 3 : t < 6.6 ? 2 : t < 6.9 ? 0 : t < 7.5 ? 2 : t < 8 ? 1 : 1 + (Math.floor((t - 8) / 0.25) % 2);
+        const rpm =
+          t < 3
+            ? 4500 + 5000 * ((t % 0.75) / 0.75)
+            : t < 4.6
+              ? 9520
+              : t < 5
+                ? 9400 - 1000 * (t - 4.6)
+                : t < 6.2
+                  ? 9300 - 800 * (t - 5)
+                  : t < 6.6
+                    ? 8600 - 500 * (t - 6.2)
+                    : t < 6.9
+                      ? 3000
+                      : t < 7.5
+                        ? 6200 - 1000 * (t - 6.9)
+                        : t < 8
+                          ? 6500 - 800 * (t - 7.5)
+                          : t < 9
+                            ? 6100 + 3000 * (t - 8)
+                            : 6500 + 2500 * (t - 9);
+        const speed = t < 3 ? 30 + 40 * t : t < 4.6 ? 150 + 6 * (t - 3) : t < 8 ? 160 - 30 * (t - 4.6) : 58 + 25 * (t - 8);
+        return {
+          speedKmh: speed,
+          rpm,
+          throttle: t < 4.6 ? 1 : t < 5.8 ? 0 : t < 6.9 ? 0.6 : t < 8 ? 0 : 1,
+          gear,
+          boostBar: 1.5,
+          paused: t > 5.62 && t < 5.8,
+          tcActive: t > 8.2 && t < 8.8,
+          interior: t > 8.5 && t < 9.5,
+        };
+      },
+      undefined,
+      madeUpBank(roadBank()),
+    ),
+  );
+
+  // BANK=folder (with OUT, LIMITER): a bank of one's own, through the gears and down again, lifts, the limiter,
+  // a skid and the cockpit
+  if (process.env.BANK) {
+    const limiter = Number(process.env.LIMITER ?? 7000);
+    const road = [3.45, 2.1, 1.43, 1.03, 0.81];
+    const own = drive("a bank of one's own", "local", limiter, 9, (t) => {
+      const gear = t < 4.5 ? 1 + Math.min(4, Math.floor(t / 0.9)) : t < 6.5 ? 5 - Math.floor((t - 4.5) / 0.5) : 2;
+      const speed = t < 4.5 ? 20 + 38 * t : Math.max(30, 191 - 45 * (t - 4.5));
+      const lift = (t > 2.6 && t < 2.9) || (t > 4.5 && t < 6.5);
+      return {
+        speedKmh: speed,
+        rpm: t > 3.8 && t < 4.5 ? limiter : Math.min(limiter, revs(speed, Math.max(1, gear), road, 900)),
+        throttle: lift ? 0 : 1,
+        gear: Math.max(1, gear),
+        interior: t > 3.0 && t < 6.0,
+        slipAnglesDeg: t > 7 && t < 8.2 ? [11, 11, 14, 14] : undefined,
+        slipRatios: t > 7 && t < 8.2 ? [0.2, 0.2, 0.3, 0.3] : undefined,
+      };
+    });
+    own.folder = path.resolve(process.env.BANK);
+    // (Its files' names, to wait for those there to be decoded)
+    const manifest = JSON.parse(readFileSync(`${own.folder}/manifest.json`, "utf8"));
+    own.bank = {
+      manifest,
+      files: filesOf(manifest).map((name) => ({ name, frames: 0, channels: 1, tone: 0, seed: 0, present: existsSync(`${own.folder}/${name}`) })),
+    };
+    if (!process.env.OUT) throw new Error("BANK wants OUT: a bank of one's own is never stored with the others");
+    list.push(own);
+  }
   return list;
 }
 
@@ -357,10 +796,33 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
     return ctx;
   };
   const W = window as unknown as { CarAudioEngine: new () => Record<string, any> };
+  // Chromium plays a drive the same each time only if the page's thread never takes the graph's lock while the
+  // offline context renders: freeing a node once nothing holds it (garbage collection) takes it, and so do the
+  // one-shots' `onended` disconnects, and a quantum starting meanwhile puts off its new connections. So every node
+  // made is kept, and `onended` is not run: an ended source and a gain with nothing playing into it are silent
+  // either way
+  const alive: AudioNode[] = [];
+  for (const make of ["createBufferSource", "createGain", "createBiquadFilter", "createOscillator", "createConstantSource"] as const) {
+    const original = (ctx as any)[make].bind(ctx);
+    (ctx as any)[make] = (...args: unknown[]) => {
+      const node = original(...args);
+      alive.push(node);
+      if ("onended" in node) Object.defineProperty(node, "onended", { set() {}, get: () => null });
+      return node;
+    };
+  }
+  // Files decoded so far: a made-up bank is loaded once every file it has is
+  let decodes = 0;
+  const decode = ctx.decodeAudioData.bind(ctx);
+  ctx.decodeAudioData = ((data: ArrayBuffer) =>
+    decode(data).then((b) => {
+      decodes++;
+      return b;
+    })) as typeof ctx.decodeAudioData;
   const engine = new W.CarAudioEngine();
   engine.setCar({
     id: d.car,
-    assetDir: d.car === "bonneville" ? "/bank/" : "/none/",
+    assetDir: d.car === "bonneville" || d.car === "madeup" || d.car === "local" ? "/bank/" : "/none/",
     limiterRpm: d.limiterRpm,
     physicsLimiterRpm: d.physicsLimiterRpm,
   });
@@ -375,11 +837,20 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
         ["ext", "int"].every((v) => ["on", "off"].every((l) => bank.engine[v][l].voices.every((x: any) => x.buffer)))
       );
     }
+    if (d.car === "madeup" || d.car === "local") {
+      return engine.engineVoice === "bank" && engine.lc26 && decodes === d.bank!.files.filter((f) => f.present).length;
+    }
     if (d.car === "synth") return engine.engineVoice === "synth" && !engine.isLoadingSamples;
     return engine.engineVoice === "samples";
   };
   for (let i = 0; i < 400 && !loaded(); i++) await new Promise((r) => setTimeout(r, 25));
-  if (!loaded()) throw new Error(`${d.name}: its sounds never loaded`);
+  if (!loaded()) throw new Error(`${d.name}: its sounds never loaded (${engine.engineVoice}, ${decodes} decoded)`);
+  // A role's one-shots in the manifest's order (the web lists them as their decodes end, which may differ from run
+  // to run): told apart by their lengths, each made-up file's its own
+  if (d.car === "madeup") {
+    const order = new Map(d.bank!.files.map((f) => [f.frames, (d.bank!.manifest.oneshots as { file: string }[]).findIndex((o) => o.file === f.name)]));
+    for (const list of engine.lc26.oneshots.values()) list.sort((a: AudioBuffer, b: AudioBuffer) => order.get(a.length)! - order.get(b.length)!);
+  }
   const frame = (k: number) => {
     const f = d.frames[k];
     engine.setCameraMode(f.interior ? "cockpit" : "chase");
@@ -397,6 +868,7 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
         turboBoostBar: f.boostBar,
         mgukPowerKw: 0,
         liveTuner: { tcCutFraction: f.tcCut },
+        f12026: { tcActive: f.tcActive },
         wheelSlipRatios: f.slipRatios,
         wheelSlipAnglesDeg: f.slipAnglesDeg,
         wheelLoadsN: f.loadsN,
@@ -426,7 +898,7 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
 async function main() {
   const code = await bundle();
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" });
-  const list = drives();
+  const list = drives().filter((d) => !process.env.ONLY || d.name.includes(process.env.ONLY));
   const parts: Float32Array[] = [];
   for (const d of list) {
     const page = await browser.newPage();
@@ -435,7 +907,13 @@ async function main() {
       const url = new URL(route.request().url());
       let file: string | null = null;
       if (url.pathname === "/") return route.fulfill({ body: "<!doctype html><title>car sound</title>", contentType: "text/html" });
-      if (url.pathname.startsWith("/bank/")) file = BANK + url.pathname.slice(6);
+      if (url.pathname === "/bank/manifest.json" && d.bank && !d.folder) return route.fulfill({ json: d.bank.manifest });
+      if (url.pathname.startsWith("/bank/") && d.bank && !d.folder) {
+        const made = d.bank.files.find((f) => f.name === url.pathname.slice(6));
+        if (!made?.present) return route.fulfill({ status: 404, body: "" });
+        return route.fulfill({ body: wav(madeUpSound(made), made.channels) });
+      }
+      if (url.pathname.startsWith("/bank/")) file = (d.folder ? `${d.folder}/` : BANK) + url.pathname.slice(6);
       const layer = LOOP_NAMES.findIndex((name) => url.pathname === `/audio/f1_real_${name}.wav`);
       if (layer >= 0 && d.car === "scirocco") return route.fulfill({ body: wav(madeUpLoop(layer)) });
       if (!file) return route.fulfill({ status: 404, body: "" });
@@ -447,12 +925,27 @@ async function main() {
     });
     await page.goto("http://lc.test/");
     await page.addScriptTag({ content: code });
-    const samples = (await page.evaluate(
-      `var __name = (f) => f; (${play.toString()})(${JSON.stringify(d)}, ${SEED}, ${SAMPLE_RATE}, ${STEP}, ${KEPT})`,
-    )) as number[];
-    parts.push(Float32Array.from(samples));
+    const once = async () =>
+      (await page.evaluate(
+        `var __name = (f) => f; (${play.toString()})(${JSON.stringify(d)}, ${SEED}, ${SAMPLE_RATE}, ${STEP}, ${KEPT})`,
+      )) as number[];
+    const samples = Float32Array.from(await once());
+    // A bank's drive again, to measure how much Chromium varies in each step
+    if (d.car === "bonneville" || d.car === "madeup" || d.car === "local") {
+      const spread: Record<number, number> = {};
+      for (let run = 1; run < RUNS; run++) {
+        const again = Float32Array.from(await once());
+        for (let i = 0; i < samples.length; i++) {
+          const off = Math.abs(again[i] - samples[i]);
+          const step = Math.floor(i / KEPT);
+          if (off > (spread[step] ?? 0)) spread[step] = off;
+        }
+      }
+      d.spread = spread;
+    }
+    parts.push(samples);
     await page.close();
-    console.error(`${d.name}: ${d.frames.length} frames`);
+    console.error(`${d.name}: ${d.frames.length} frames, ${Object.keys(d.spread ?? {}).length} steps vary`);
   }
   const version = browser.version();
   await browser.close();
@@ -463,11 +956,13 @@ async function main() {
     all.set(part, at);
     at += part.length;
   }
+  // (OUT: another folder, for a trial)
+  const out = process.env.OUT ?? "native/tests";
   writeFileSync(
-    "native/tests/car_sound_scenarios.json",
+    `${out}/car_sound_scenarios.json`,
     `${JSON.stringify({ chromium: version, sampleRate: SAMPLE_RATE, step: STEP, kept: KEPT, seed: SEED, loopFrames: LOOP_FRAMES, drives: list })}\n`,
   );
-  writeFileSync("native/tests/car_sound_reference.f32", Buffer.from(all.buffer));
+  writeFileSync(`${out}/car_sound_reference.f32`, Buffer.from(all.buffer));
   console.error(`${list.length} drives, ${total} samples, Chromium ${version}`);
 }
 

@@ -6,7 +6,7 @@
 //
 // Not here yet: the kerbs' roar and rumble, and the contact rig's road roar, dampers, rattle, brake squeal and
 // debris (milestone 10, with the stereo panner they need), the cockpit's cues (DRS, flags, the HUD's), and a bank's
-// granular engine.
+// granular engine (its loops play instead).
 
 #include "audio/nodes.hpp"
 #include "audio/sound_bank.hpp"
@@ -37,6 +37,8 @@ struct CarSoundInputs {
     int gear = 0;
     /// How much of the throttle the traction control takes, 0 to 1
     double tcCut = 0.0;
+    /// The traction control is cutting the engine (the web's F1 2026 alone tells it: never here so far)
+    bool tcActive = false;
     bool stalled = false;
     /// Absolute: 1 with no boost
     double boostBar = 1.0;

@@ -73,8 +73,11 @@ ground and gear change felt as buzzes on top. It pulls only while you drive with
 lets go when the game is paused (P, or the panel's button), when the car stops getting frames, and on exit. The car
 sounds as the web version's does in Chrome, through a port of Chromium's Web Audio nodes: its engine loops follow the
 revs and the throttle, with the gear changes, lifts, tyres' squeal and scrub, the ground under them, and the wind. A
-mod car plays its own sound bank (the Bonneville's, from the folder its `mod.json` names); the Scirocco, and a car whose
-bank can't be read, play the web version's own engine loops, built into the program. The cockpit view sounds as from
+mod car plays its own sound bank, from the folder its `mod.json` names: its engine loops, turbo and gearbox whine,
+the gear changes, limiter, blow-off, pops and backfires, its own skid, traction control, wind, tyres and bodywork (a
+converted Assetto Corsa car's, too). A file of the bank that is missing stays silent, as in the web version, and is
+named on the terminal; one of its engine loops missing, or a bank that can't be read, and the car plays the web
+version's own engine loops, built into the program, as the Scirocco does. The cockpit view sounds as from
 inside, and pausing stops it. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
 time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):

@@ -171,6 +171,8 @@ int main(int argc, char** argv) {
                 try {
                     files = std::make_shared<lcd::CarSoundFiles>(lcd::bankFiles(modSound->folder));
                     source = {.limiterRpm = modSound->limiterRpm, .physicsLimiterRpm = carData->gearbox.limiter};
+                    for (const std::string& note : files->bank->notes)
+                        std::fprintf(stderr, "Sound bank: %s\n", note.c_str());
                 } catch (const std::exception& e) {
                     std::fprintf(stderr, "%s\nThe built-in engine sound plays instead.\n", e.what());
                 }

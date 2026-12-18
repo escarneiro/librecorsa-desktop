@@ -1,4 +1,5 @@
 #include "audio/car_sound.hpp"
+#include "audio/car_sound_files.hpp"
 #include "audio/sound_bank.hpp"
 #include "audio/sound_file.hpp"
 #include "audio/sound_graph.hpp"
@@ -47,6 +48,7 @@ lcd::CarSoundInputs inputsOf(const Json& f) {
     in.brake = f.at("brake");
     in.gear = f.at("gear");
     in.tcCut = f.at("tcCut");
+    in.tcActive = f.at("tcActive");
     in.stalled = f.at("stalled");
     in.boostBar = f.at("boostBar");
     for (std::size_t i = 0; i < 4; i++) {
@@ -84,6 +86,26 @@ std::shared_ptr<const lcd::SoundBuffer> madeUpLoop(std::size_t layer, std::size_
     return buffer;
 }
 
+/// A made-up bank's file: a tone and xorshift noise, the same in each channel (the tool's `madeUpSound`)
+std::shared_ptr<const lcd::SoundBuffer> madeUpSound(const Json& file, double sampleRate) {
+    auto buffer = std::make_shared<lcd::SoundBuffer>();
+    buffer->sampleRate = sampleRate;
+    const std::size_t frames = file.at("frames");
+    const double tone = file.at("tone");
+    std::vector<float> samples(frames);
+    auto s = file.at("seed").get<std::uint32_t>();
+    for (std::size_t n = 0; n < frames; n++) {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        const double noise = static_cast<double>(s) / 4294967296.0 * 2.0 - 1.0;
+        samples[n] = static_cast<float>(
+            0.5 * lcd::js::sin(2.0 * std::numbers::pi * tone * static_cast<double>(n) / sampleRate) + 0.25 * noise);
+    }
+    buffer->channels.assign(file.at("channels").get<std::size_t>(), samples);
+    return buffer;
+}
+
 /// Hands the car its frames of the drive, one every `step` frames of sound
 class Driver : public lcd::SoundControl {
 public:
@@ -107,8 +129,11 @@ private:
 } // namespace
 
 TEST_CASE("the car sounds as the web version's does in Chromium") {
-    const Json all = Json::parse(readFile(kRepository / "native/tests/car_sound_scenarios.json"));
-    const std::vector<char> raw = readFile(kRepository / "native/tests/car_sound_reference.f32");
+    // (LCD_CAR_SOUND_REFERENCE: another folder's, for a trial)
+    const char* other = std::getenv("LCD_CAR_SOUND_REFERENCE");
+    const std::filesystem::path folder = other != nullptr ? std::filesystem::path(other) : kRepository / "native/tests";
+    const Json all = Json::parse(readFile(folder / "car_sound_scenarios.json"));
+    const std::vector<char> raw = readFile(folder / "car_sound_reference.f32");
     std::vector<float> reference(raw.size() / sizeof(float));
     std::memcpy(reference.data(), raw.data(), reference.size() * sizeof(float));
     const double sampleRate = all.at("sampleRate");
@@ -146,6 +171,13 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
             for (const auto& view : files.bank->engine)
                 for (const auto& loop : view)
                     files.bankFiles[loop.file] = decoded(kRepository / kBank / loop.file);
+        } else if (car == "local") {
+            files = lcd::bankFiles(drive.at("folder").get<std::string>());
+        } else if (car == "madeup") {
+            files.bank = lcd::readBankManifest(drive.at("bank").at("manifest").dump());
+            for (const Json& file : drive.at("bank").at("files"))
+                if (file.at("present"))
+                    files.bankFiles[file.at("name")] = madeUpSound(file, sampleRate);
         }
         lcd::CarSoundSource source;
         source.limiterRpm = drive.at("limiterRpm");
@@ -157,26 +189,34 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
 
         lcd::SoundGraph graph(sampleRate);
         lcd::CarSound sound(graph, graph.destination(), files, source, seed);
-        CHECK(sound.usesBank() == (car == "bonneville"));
+        CHECK(sound.usesBank() == (car == "bonneville" || car == "madeup" || car == "local"));
         Driver driver(sound, frames, step, sampleRate);
         graph.start(&driver);
         std::vector<float> stereo(static_cast<std::size_t>(step) * 2);
+        // Chromium's own spread in each step of a bank's drive (see the tool)
+        std::vector<double> spread(count, 0.0);
+        if (drive.contains("spread"))
+            for (const auto& [index, off] : drive.at("spread").items())
+                spread.at(std::stoul(index)) = off.get<double>();
         double worst = 0.0;
         double loudest = 0.0;
         double squares = 0.0;
         std::size_t where = 0;
-        // Samples more than 1e-6 off, and the steps they are in
+        // Samples more than 1e-6 off, and the steps they are in; steps more off than Chromium varies there
         std::size_t over = 0;
         std::size_t stepsOver = 0;
+        std::size_t beyond = 0;
         for (std::size_t k = 0; k < count; k++) {
             graph.render(stereo);
             const std::size_t overBefore = over;
+            double stepWorst = 0.0;
             for (std::size_t i = 0; i < static_cast<std::size_t>(kept); i++) {
                 const double ours = stereo[2 * i];
                 CHECK(stereo[2 * i] == stereo[2 * i + 1]);
                 const double theirs = reference[from + k * static_cast<std::size_t>(kept) + i];
                 loudest = std::max(loudest, std::abs(theirs));
                 squares += (ours - theirs) * (ours - theirs);
+                stepWorst = std::max(stepWorst, std::abs(ours - theirs));
                 if (std::abs(ours - theirs) > 1e-6)
                     over++;
                 if (std::abs(ours - theirs) > worst) {
@@ -186,21 +226,17 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
             }
             if (over > overBefore)
                 stepsOver++;
+            if (stepWorst > 1e-6 + 2.0 * spread[k]) {
+                beyond++;
+                MESSAGE(name << ": step " << k << " (" << static_cast<double>(k * static_cast<std::size_t>(step)) / sampleRate
+                             << " s) is " << stepWorst << " off, Chromium varies by " << spread[k] << " there");
+            }
         }
         const double rms = std::sqrt(squares / static_cast<double>(count * static_cast<std::size_t>(kept)));
-        MESSAGE(name << ": worst " << worst << " at frame " << where << ", rms " << rms << ", " << over << " samples over 1e-6 in "
-                     << stepsOver << " steps, loudest " << loudest);
-        // Chromium plays a sound bank's drives differently from run to run: once in a while a step or two of one
-        // (128 samples each) differ by up to 1.3e-5, around a moment where a loop's voice wakes (perhaps its buffer
-        // source, which plays silence for a quantum when it can't take its lock). The tool marks those drives
-        // jittery, and they may be off by more than 1e-6 in 3 steps at most. Every other step, and every step of the
-        // other drives, Chromium plays the same each time, to within 5e-8.
-        if (drive.value("jittery", false)) {
-            CHECK(worst < 3e-5);
-            CHECK(stepsOver <= 3);
-        } else {
-            CHECK(worst < 1e-6);
-        }
+        MESSAGE(name << ": worst " << worst << " at frame " << where << ", rms " << rms << ", " << over
+                     << " samples over 1e-6 in " << stepsOver << " steps, loudest " << loudest);
+        // Every step within 1e-6 of what Chromium played, or within twice what Chromium itself varies by there
+        CHECK(beyond == 0);
     }
     CHECK(at == reference.size());
 }
@@ -228,17 +264,116 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     CHECK(refusal("{" + engine + "}") == "read");
     CHECK(refusal("[]") == "Sound bank: manifest.json is not a JSON object");
     CHECK(refusal("{}") == "Sound bank: manifest.json can't be played:\n  engine: missing");
-    CHECK(refusal("{" + engine + R"(, "granular": {}, "wind": {"file": "w.ogg"}})") ==
-          "Sound bank: manifest.json can't be played:\n  granular: not played here yet\n  wind: not played here yet");
-    CHECK(refusal("{" + engine + R"(, "oneshots": [{"file": "pop.ogg"}]})").ends_with("oneshots: not played here yet"));
+    // Every part the web version reads: those it plays for the player's car are played, the others read past
+    const std::string whole = "{" + engine + R"(,
+        "source": "made up", "loopSeconds": 2, "silentEvents": [], "limiterParamEffect": {}, "engineFront": [],
+        "throttleGainFront": {}, "cone": {}, "driveline": {}, "mgu": {}, "granular": {"tracks": []},
+        "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1.2}],
+        "transmission": [{"file": "g.ogg", "layer": "on", "drivetrainSpeed": 70, "gain": [[0, 1]],
+                          "eq": [{"db": [0, -3, 2], "hz": [400, 3000], "slope": 1}]}],
+        "transmissionMix": {"throttleGain": [[0, 0.5], [1, 1]], "view": {"int": 2}, "maxSpeed": 250},
+        "oneshots": [{"file": "p.ogg", "role": "pop_ext", "gain": 0.5}],
+        "backfire": {"triggerGas": 0.8, "maxGas": 0.1, "minRpm": 3000, "maxRpm": 7000,
+                     "throttleGain": {"ext": [[0, 1]], "int": [[0, 1]]}, "chance": {"ext": 0.5}},
+        "rpmShots": {"ext": [{"file": "r.ogg", "rpm": 7000, "range": [6000, null], "gain": [], "throttle": []}]},
+        "skid": {"int": {"file": "s.ogg", "gain": 0.7}},
+        "tractionControl": {"file": "c.ogg", "gain": {"ext": 1}, "release": [[0, 1], [0.2, 0]]},
+        "wind": {"file": "w.ogg", "gain": [[0, 0], [300, 1]], "view": {"ext": 1, "int": 0.5}},
+        "bodywork": {"file": "b.ogg", "param": "bodywork"},
+        "shift": {"style": "sequential", "throttleCut": true, "blip": {"level": 0.6, "riseS": 0.02, "holdS": 0.05, "endS": 0.1}},
+        "loadFilter": {"coastHz": 900, "loadHz": 6000}, "viewTone": {"int": {"peakHz": 200, "peakDb": 4, "shelfHz": 3000, "shelfDb": -6}},
+        "lift": {"popMinRpm": 6000, "crackleMinRpm": 6500, "downshiftPopChance": 0.4}, "limiterRetriggerS": 0.7})";
+    const lcd::SoundBankManifest read = lcd::readBankManifest(whole);
+    CHECK(read.turbo.size() == 1);
+    CHECK(read.transmission.at(0).eq.at(0).db[1] == -3.0);
+    CHECK(read.transmissionMix->view == std::array<double, 2>{0.0, 2.0});
+    CHECK(read.transmissionMix->maxSpeed == 250.0);
+    CHECK(read.backfire->minRpm == 3000.0);
+    CHECK(read.backfire->maxRpm == 7000.0);
+    CHECK(read.popMinRpm == 6000.0);
+    CHECK(read.crackleMinRpm == 6500.0);
+    CHECK(read.downshiftPopChance == 0.4);
+    CHECK(read.oneshots.at(0).role == "pop_ext");
+    CHECK(read.backfire->chance[lcd::kOutside] == 0.5);
+    CHECK(!read.backfire->chance[lcd::kInside]);
+    CHECK(!read.rpmShots[lcd::kOutside].at(0).high);
+    CHECK(read.skid[lcd::kInside]->gain == 0.7);
+    CHECK(!read.skid[lcd::kOutside]);
+    CHECK(read.tractionControl->gain == std::array<double, 2>{1.0, 0.0});
+    CHECK(read.wind->view[lcd::kInside] == 0.5);
+    CHECK(read.bodywork->byBodywork);
+    CHECK(read.throttleCut);
+    CHECK(read.blip->end == 0.1);
+    CHECK(read.viewTone[lcd::kInside]->shelfDb == -6.0);
+    CHECK(read.limiterRetrigger == 0.7);
+    CHECK(read.notes == std::vector<std::string>{"its engine's recorded sweeps (granular) aren't played here: its loops are"});
+    CHECK(read.files() ==
+          std::vector<std::string>{"a.ogg", "b.ogg", "c.ogg", "g.ogg", "p.ogg", "r.ogg", "s.ogg", "t.ogg", "w.ogg"});
+    CHECK(read.engineFiles() == std::vector<std::string>{"a.ogg", "a.ogg"});
+
+    CHECK(refusal("{" + engine + R"(, "sirens": []})").ends_with("sirens: not a part of a sound bank"));
+    CHECK(refusal("{" + engine + R"(, "oneshots": [{"file": "pop.ogg"}]})").ends_with("oneshots[0].role: missing"));
+    CHECK(refusal("{" + engine + R"(, "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1, "gain": [[0, 1]]}]})")
+              .ends_with("turbo[0].gain: not a part of a loop"));
     CHECK(refusal(R"({"engine": {"ext": [], "int": [{"file": "../x.ogg", "layer": "up", "rpm": -1}]}})") ==
           "Sound bank: manifest.json can't be played:\n  engine.ext: no loops\n  engine.int[0].file: not a file name "
-          "in the bank's folder\n  engine.int[0].layer: neither \"on\" nor \"off\"\n  engine.int[0].rpm: missing, or not "
-          "above 0");
-    CHECK(refusal("{" + engine + R"(, "shift": {"style": "manual", "throttleCut": true}})")
-              .ends_with("shift.throttleCut: not played here yet"));
+          "in the bank's folder\n  engine.int[0].layer: neither \"on\" nor \"off\"\n  engine.int[0].rpm: not above 0");
+    CHECK(refusal(R"({"engine": {"ext": [{"file": "a.ogg", "layer": "on"}], "int": []}})")
+              .find("engine.ext[0].rpm: missing\n") != std::string::npos);
+    // Where the web version tells a table given from none, an empty one is refused
+    CHECK(refusal("{" + engine + R"(, "tractionControl": {"file": "c.ogg", "release": []}})")
+              .ends_with("tractionControl.release: an empty table"));
+    CHECK(refusal("{" + engine + R"(, "wind": {"file": "w.ogg", "rate": []}})").ends_with("wind.rate: an empty table"));
+    CHECK(refusal("{" + engine + R"(, "rpmShots": {"int": [{"file": "r.ogg", "rpm": 1, "range": [1]}]}})")
+              .ends_with("rpmShots.int[0].range: not [low, high or null]"));
+    CHECK(refusal("{" + engine + R"(, "transmission": [{"file": "g.ogg", "layer": "on", "drivetrainSpeed": 70,
+              "eq": [{"db": [0, 1], "hz": [0, 3000], "slope": 1}]}]})")
+              .ends_with("transmission[0].eq[0].db: not 3 numbers\n  transmission[0].eq[0].hz: not above 0"));
+    CHECK(refusal("{" + engine + R"(, "shift": {"style": "automatic", "blip": {"level": 1}}})")
+              .ends_with("shift.style: neither \"sequential\" nor \"manual\"\n  shift.blip.riseS: missing\n  "
+                         "shift.blip.holdS: missing\n  shift.blip.endS: missing"));
     CHECK(refusal("{" + engine + R"(, "throttleCurve": {"ext": [[0, 0], [1, "x"]]}})")
               .ends_with("throttleCurve.ext: not a table of [x, y] points"));
+    // Each check of a shape on its own
+    const auto refuses = [&](const std::string& part, const std::string& problem) {
+        const std::string said = refusal("{" + engine + ", " + part + "}");
+        INFO(part, " gives ", said);
+        CHECK(said.ends_with("\n  " + problem));
+    };
+    refuses(R"("throttleCurve": {"ext": [0, 1]})", "throttleCurve.ext: not a table of [x, y] points");
+    refuses(R"("throttleCurve": {"ext": [[0, 1, 2]]})", "throttleCurve.ext: not a table of [x, y] points");
+    refuses(R"("throttleCurve": {"ext": [["x", 1]]})", "throttleCurve.ext: not a table of [x, y] points");
+    refuses(R"("limiterRetriggerS": "x")", "limiterRetriggerS: not a number");
+    refuses(R"("wind": {"file": 5})", "wind.file: not a file name in the bank's folder");
+    refuses(R"("transmission": [{"file": "g.ogg", "layer": "on", "drivetrainSpeed": 70,
+              "eq": [{"db": [0, "x", 1], "hz": [300, 3000], "slope": 1}]}])",
+            "transmission[0].eq[0].db: not numbers");
+    refuses(R"("transmission": [{"file": "g.ogg", "layer": "on", "drivetrainSpeed": 70,
+              "eq": [{"db": [0, 1, 1], "hz": [300, 0], "slope": 1}]}])",
+            "transmission[0].eq[0].hz: not above 0");
+    refuses(R"("backfire": {"triggerGas": 0.8, "maxGas": 0.1, "minRpm": 3000, "maxRpm": 7000, "throttleGain": []})",
+            "backfire.throttleGain: wants an \"ext\" and an \"int\" table");
+    refuses(R"("backfire": {"triggerGas": 0.8, "maxGas": 0.1, "minRpm": 3000, "maxRpm": 7000,
+              "throttleGain": {"ext": [[0, 1]]}})",
+            "backfire.throttleGain: wants an \"ext\" and an \"int\" table");
+    refuses(R"("backfire": {"triggerGas": 0.8, "maxGas": 0.1, "maxRpm": 7000, "throttleGain": {"ext": [[0, 1]], "int": [[0, 1]]}})",
+            "backfire.minRpm: missing");
+    refuses(R"("rpmShots": {"ext": [{"file": "r.ogg", "rpm": 1, "range": 5}]})", "rpmShots.ext[0].range: not [low, high or null]");
+    refuses(R"("rpmShots": {"ext": [{"file": "r.ogg", "rpm": 1, "range": [1, 2, 3]}]})",
+            "rpmShots.ext[0].range: not [low, high or null]");
+    refuses(R"("rpmShots": {"ext": [{"file": "r.ogg", "rpm": 1, "range": [null, 2]}]})",
+            "rpmShots.ext[0].range: not [low, high or null]");
+    refuses(R"("throttleGain": {"ext": []})", "throttleGain.ext: wants an \"on\" and an \"off\" table");
+    refuses(R"("throttleGain": {"ext": {"on": [[0, 1]]}})", "throttleGain.ext: wants an \"on\" and an \"off\" table");
+    refuses(R"("throttleGain": {"ext": {"off": [[0, 1]]}})", "throttleGain.ext: wants an \"on\" and an \"off\" table");
+    refuses(R"("flatEngine": 1)", "flatEngine: not true or false");
+    refuses(R"("shift": {"throttleCut": "yes"})", "shift.throttleCut: not true or false");
+    refuses(R"("loadFilter": {"coastHz": 0, "loadHz": 6000})", "loadFilter: its frequencies aren't above 0");
+    refuses(R"("loadFilter": {"coastHz": 900, "loadHz": 0})", "loadFilter: its frequencies aren't above 0");
+    CHECK(refusal(R"({"engine": {"ext": {}, "int": [)" + loop + "]}}").ends_with("engine.ext: no loops"));
+    CHECK(refusal(R"({"engine": {"ext": [{"file": "a.ogg", "layer": "on", "rpm": 0}], "int": [)" + loop + "]}}")
+              .ends_with("engine.ext[0].rpm: not above 0"));
+    CHECK(refusal("{" + engine + R"(, "flatEngine": false, "shift": {"throttleCut": false}})") == "read");
 }
 
 TEST_CASE("tables are read as the web's lerpTable reads them") {
