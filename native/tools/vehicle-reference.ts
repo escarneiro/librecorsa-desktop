@@ -1,0 +1,610 @@
+/**
+ * Drives for `tests/vehicle_test.cpp`: what the recordings of `trace-recorder` leave out. Barriers, wet roads, damage,
+ * the clutch pedal, rough and hilly ground, and other kinds of cars. The drives and their cars are in the file, with the
+ * hashes of every value in every step as the web version has it. From the repository's root:
+ *
+ *   npx tsx native/tools/vehicle-reference.ts > native/tests/vehicle_reference.json
+ *
+ * When a drive differs, `--traces "its name"` writes it as a trace to `native/traces/reference/` too (about 20 MB each;
+ * without a name, all of them). With that there, the test names the values that differ and the first step.
+ */
+import { mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import * as THREE from "three";
+import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import { F12007_SIM_PROFILE } from "../../src/lib/sim/f1-2007/F12007Sim";
+import { KA100_KART_SIM_PROFILE } from "../../src/lib/sim/kart/Ka100Sim";
+import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
+import { SUZUKI_LIANA_SIM_PROFILE } from "../../src/lib/sim/road/SuzukiLianaSim";
+import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
+import type { CarSimProfile } from "../../src/lib/sim/f12026-car/F12026CarSim";
+import { FlatGroundQuery, type GroundQuery, TrackColliderQuery, TrackWallQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
+import { TrackSampleGroundQuery } from "../../src/lib/sim/f12026-car/F12026CarSim";
+import { VehiclePhysics, type VehicleInputs } from "../../src/lib/sim/f12026-car/VehiclePhysics";
+import { kerbHitLevel } from "../../src/lib/sim/kerb-hits";
+import { circuitRoadProfile } from "../../src/lib/sim/road-texture";
+import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
+import { bonnevilleProfile, readVehicle } from "./trace-recorder/scenarios";
+import { StateReader } from "./trace-recorder/state-reader";
+import { packTrace, writeTrace } from "./trace-recorder/trace-format";
+
+const ROOT = path.resolve(__dirname, "../..");
+const TICK_S = VehiclePhysics.FIXED_DT;
+/** Steps hashed together */
+const CHUNK = 100;
+
+// ---- Cars
+
+type Loose = Record<string, unknown>;
+
+/** A car without what the native version can't do yet, the same for both */
+function simpler(profile: CarSimProfile): CarSimProfile {
+  const out = JSON.parse(JSON.stringify(profile)) as CarSimProfile;
+  const drop = (from: unknown, ...names: string[]) => names.forEach((n) => delete (from as Loose)[n]);
+  const c = out.config;
+  drop(c.engine, "torqueResponseS", "turbo", "outputPowerCap", "ramAirGainPerKPa", "wetPedalMap");
+  drop(c.differential, "brakeLock");
+  drop(c.chassis, "unsprungInertiaAtHubs");
+  drop(c.suspensions.front, "steerJacking");
+  drop(c.aero, "rhMap", "plank", "cooling", "wakeSensitivity");
+  for (const wing of c.aero.wings) drop(wing, "lutYaw_CL_mult", "dragY");
+  drop(c, "gearSets");
+  drop(c.compoundSlots, "supersoft");
+  // The driver's aids aren't the vehicle's
+  drop(out, "enduranceAbsMaps", "tcSlipAngleDial", "cockpitDiff", "defaultOvertakingRules");
+  drop(out.electronics, "tc1PeakShare", "tcDryRearSlide");
+  for (const dials of Object.values(out.assistDials ?? {})) drop(dials, "tcSlipAngleLevel");
+  return out;
+}
+
+const CARS: Record<string, CarSimProfile> = {
+  scirocco: simpler(VW_SCIROCCO_SIM_PROFILE),
+  gt3: simpler(AMG_GT3_SIM_PROFILE),
+  f1: simpler(F12007_SIM_PROFILE),
+  kart: simpler(KA100_KART_SIM_PROFILE),
+  r33: simpler(NISSAN_R33_SIM_PROFILE),
+  liana: simpler(SUZUKI_LIANA_SIM_PROFILE),
+};
+/** A Scirocco with what none of them has */
+CARS.odd = structuredClone(CARS.scirocco);
+{
+  const c = CARS.odd.config as unknown as Record<string, Loose>;
+  c.drivenAxle = "rear" as never;
+  Object.assign(c.brakes, { brakeByWire: true, front_bias: 0.28, garageDiscTempC: 30, migration: { amount: 0.04, rampStart: 0.2, exponent: 1.6 } });
+  Object.assign(c.gearbox, { upshiftCutS: 0.05, shiftTimeS: 0.08, downshiftTimeS: 0.12, shiftTorqueFraction: 0.2 });
+  for (const name of ["upshiftNeutralS", "upshiftCutLift", "downshift"]) delete c.gearbox[name];
+  delete (c.gearbox.gears as Loose).brake_downshift_rpm;
+  delete (c.gearbox.gears as Loose).spin_upshift;
+  c.engine.torqueByGear = [[1, 0.7], [2, 0.85], [3, 1], [5, 0.95]];
+  c.engine.airDensitySensitivity = 0.6;
+  Object.assign(c.clutch, { launchRpm: 2600, antiStall: true });
+}
+/** Helper springs, dampers against roll and pitch, a heave spring with a gap, and tyres of the older kind without wear data */
+CARS.sprung = structuredClone(CARS.gt3);
+{
+  const c = CARS.sprung.config as unknown as Record<string, Loose>;
+  const damper = (k: number) => ({ slow_bump: 900 * k, fast_bump: 500 * k, slow_rebound: 1500 * k, fast_rebound: 800 * k });
+  for (const end of ["front", "rear"]) {
+    const axle = c.suspensions[end] as Record<string, Loose>;
+    Object.assign(axle.springs, { helper_rate: 60_000, helper_range: 0.012 });
+    Object.assign(axle.bumpStop, { packerGap: 0.006 });
+    Object.assign(axle.heave, { rate: 40_000, gap: 0.004, progressiveRate: 900_000, packerGap: 0.012, packerRate: 70_000 });
+    const dampers = (c.suspensions.dampers_controller as Record<string, Loose>)[end];
+    Object.assign(dampers, { roll: damper(1), pitch: damper(1.3), heave: damper(0.8) });
+  }
+  for (const tyre of Object.values(c.tyreCompounds) as Record<string, Loose>[]) {
+    delete tyre.wear;
+    tyre.modelData.curve = "magic";
+  }
+}
+/** In `test-content/`, so not in the file */
+const BONNEVILLE = JSON.parse(JSON.stringify(bonnevilleProfile())) as CarSimProfile;
+
+// ---- Drives
+
+/** Seconds and values, with straight lines between them */
+type Course = [number, number][];
+type Slot = "soft" | "medium" | "hard" | "intermediate" | "wet";
+interface Setup {
+  rideHeight?: number; frontToe?: number; rearToe?: number; brakeShareSteps?: number; frontDucts?: number; rearDucts?: number; engineBraking?: number;
+  engineMap?: number; coastLock?: number; powerLock?: number; automaticClutch?: boolean; automaticGearbox?: boolean; blankets?: boolean; coldStart?: boolean;
+}
+type Point = [number, number, number];
+interface Layer {
+  surface: string;
+  /** Each with a texture coordinate per corner: along, across */
+  faces: [Point, Point, Point, Point][];
+  textured?: boolean;
+}
+interface Drive {
+  name: string;
+  car: keyof typeof CARS | "bonneville";
+  seconds: number;
+  tyres?: Slot;
+  /** A circuit's file; flat ground without */
+  track?: "hilly" | "pad";
+  /** Ground made of four-sided faces in place of the flat, in layers */
+  model?: Layer[];
+  /** Where on it, or on the flat: metres along and to the left, the heading off the track's, and m/s */
+  at?: { s?: number; lateral?: number; turn?: number; speed?: number; x?: number; z?: number };
+  /** Lifts the car after placing it (m) */
+  lift?: number;
+  fuel?: number;
+  setup?: Setup;
+  realism?: { tyreWear?: number; tyreHeat?: number; wet?: number };
+  damage?: { grip?: number[]; toe?: number[]; power?: number; drag?: number; front?: number; rear?: number };
+  around?: {
+    density?: number; air?: number; road?: number; wind?: [number, number, number]; waterUnder?: [number, number, number, number]; water?: number; wetness?: number;
+    grip?: [number, number, number, number]; marbles?: [number, number, number, number]; wakeDrag?: number; wakeFront?: number; wakeRear?: number; spray?: number;
+  };
+  racing?: boolean;
+  roughness?: string;
+  /** Upright faces from the starting place: from x, z to x, z, and from how low to how high */
+  walls?: [number, number, number, number, number, number][];
+  inputs?: Partial<Record<"throttle" | "brake" | "clutch" | "handbrake" | "steer" | "ignition", Course>>;
+  brakes?: [Course, Course, Course, Course];
+  shifts?: [number, "up" | "down" | "neutral" | "first" | "reverse"][];
+  /** Puts the car down again, back at the start, at this speed */
+  again?: { at: number; speed: number; keepTyres: boolean };
+  /** The driver lets the car work its clutch again */
+  automaticFrom?: number;
+}
+
+const MANUAL: Setup = { automaticClutch: false, automaticGearbox: false };
+
+const round = (x: number) => Math.round(x * 1000) / 1000;
+
+/** A road of plates at different heights with gaps of a few centimetres between them, kerbs beside it, and run-off */
+function plates(): Layer[] {
+  const face = (x0: number, x1: number, z0: number, z1: number, height: (x: number, z: number) => number): Layer["faces"][number] =>
+    ([[x0, z0], [x0, z1], [x1, z1], [x1, z0]] as const).map(([x, z]) => [x, round(height(x, z)), z] as Point) as Layer["faces"][number];
+  const road: Layer["faces"] = [];
+  const kerb: Layer["faces"] = [];
+  for (let i = 0; i < 60; i++) {
+    const [z0, z1] = [i * 5 - 10, i * 5 - 5];
+    const step = i < 3 ? 0 : ((i * 7) % 5) * 0.014;
+    for (const side of [0, 1]) road.push(face(side * 5 - 5, side * 5, z0, z1, (_, z) => step + side * (i % 3) * 0.01 + (i % 4 === 3 ? (z - z0) * 0.012 : 0)));
+    for (const side of [-1, 1]) kerb.push(face(side * 5.4 - 0.5, side * 5.4 + 0.5, z0, z1, (x) => 0.03 + Math.abs(x) * 0.012));
+  }
+  return [{ surface: "road", faces: road }, { surface: "kerb", faces: kerb, textured: true }, { surface: "runoff", faces: [face(-60, 60, -60, 400, () => -0.03)] }];
+}
+
+const DRIVES: Drive[] = [
+  {
+    name: "clutch pedal, stalling and starting again", car: "bonneville", seconds: 15, setup: MANUAL,
+    inputs: {
+      clutch: [[0, 1], [1, 1], [2, 0.3], [2.5, 0], [4, 0], [4.1, 1], [4.4, 1], [4.6, 0], [7, 0], [7.6, 0], [8.5, 0], [8.6, 1], [10, 1], [10.5, 0.4], [11, 0.6], [12, 0], [15, 0]],
+      throttle: [[0, 0], [0.5, 0.5], [4, 0.9], [4.1, 0], [4.5, 0], [4.7, 0.8], [5.5, 0.8], [5.6, 0], [8.5, 0], [9, 0.3], [12, 0.6], [15, 0.6]],
+      brake: [[0, 0], [5.6, 0], [6, 1], [8, 1], [8.4, 0]],
+    },
+    shifts: [[4.2, "up"], [9.6, "down"]],
+  },
+  {
+    name: "rolling start of a stalled engine", car: "r33", seconds: 10, setup: MANUAL, at: { speed: 4 },
+    inputs: { clutch: [[0, 0], [2.5, 0], [2.6, 0.5], [3, 0.9], [4, 0.3], [5, 0.6], [10, 0.1]], brake: [[0, 0.5], [1, 0.5], [1.2, 0]], throttle: [[0, 0], [5, 0], [6, 0.7], [10, 0.7]] },
+    automaticFrom: 8,
+  },
+  {
+    name: "clutch that opens before stalling", car: "f1", seconds: 8, setup: MANUAL,
+    inputs: { throttle: [[0, 0], [1, 0], [2, 0.5], [4, 1], [5, 0]], brake: [[0, 1], [0.8, 1], [0.9, 0], [5, 0], [5.2, 1], [7.4, 1], [7.5, 0]] },
+    shifts: [[2.8, "up"], [3.2, "up"], [3.25, "up"], [4.5, "up"], [5.6, "down"], [5.9, "down"], [5.95, "down"], [6.6, "down"], [7.6, "neutral"], [7.8, "reverse"]],
+  },
+  {
+    name: "shifts of the driver over the automatic", car: "scirocco", seconds: 16,
+    inputs: { throttle: [[0, 1], [6, 1], [6.1, 0.4], [9, 0.4], [9.1, 0], [10.5, 0], [10.6, 1]], brake: [[0, 0], [12, 0], [12.2, 0.7], [14.5, 0.7], [14.6, 0]] },
+    shifts: [[2, "up"], [2.05, "up"], [5, "down"], [6.5, "up"], [7.6, "down"], [8, "neutral"], [8.7, "first"], [11, "down"], [15.2, "neutral"], [15.4, "reverse"], [15.7, "first"]],
+  },
+  {
+    name: "reverse, neutral and spinning wheels", car: "bonneville", seconds: 12, around: { grip: [0.5, 0.5, 0.3, 0.3] },
+    inputs: { throttle: [[0, 0], [0.3, 0], [0.5, 1], [2.5, 1], [2.6, 0], [4.5, 0], [4.6, 1], [10, 1], [10.1, 0.02]], brake: [[0, 0], [2.6, 0], [2.8, 0.6], [4.4, 0.6], [4.5, 0]], steer: [[0, 0], [1, 0.2], [2, 0], [6, 0], [7, -0.15], [9, 0]] },
+    shifts: [[0.1, "reverse"], [4.45, "first"]],
+  },
+  {
+    name: "front wheels over hills, handbrake and ignition", car: "scirocco", seconds: 14, track: "hilly", at: { s: 200, lateral: 2, speed: 22 }, fuel: 35, racing: true,
+    inputs: { throttle: [[0, 1], [7, 1], [7.2, 0], [9, 0], [9.5, 1]], steer: [[0, 0.05], [2, 0.1], [3, -0.2], [5, 0.3], [7, -0.4], [9, 0.5], [12, 0]], handbrake: [[0, 0], [7.4, 0], [7.6, 1], [9, 1], [9.1, 0]], ignition: [[0, 1], [4, 1], [4.1, 0.4], [5, 0.4], [5.1, 1], [10, 1], [10.1, -1], [10.4, 2]] },
+  },
+  {
+    name: "over kerbs, gravel and grass", car: "gt3", seconds: 12, track: "hilly", at: { s: 900, lateral: 5.5, turn: 0.04, speed: 45 }, fuel: 60,
+    inputs: { throttle: [[0, 0.7], [4, 0.3], [8, 1]], steer: [[0, 0], [1, 0.1], [2, -0.2], [4, 0.2], [6, 0], [9, 0.3]], brake: [[0, 0], [5, 0], [5.2, 0.8], [7, 0.8], [7.1, 0]] },
+    brakes: [[[0, 1], [5.4, 1], [5.5, 0.4], [5.8, 1]], [[0, 1], [5.6, 1], [5.7, 0.2], [6, 1]], [[0, 1], [5.5, 1], [5.6, 0], [5.9, 0.9], [8, 1]], [[0, 1], [6, 1], [6.1, 0.5], [6.6, 1]]],
+  },
+  {
+    name: "along the Test Pad's kerbs", car: "kart", seconds: 10, track: "pad", at: { s: 100, lateral: 7.1, speed: 15 },
+    inputs: { throttle: [[0, 0.6], [5, 1], [8, 0]], steer: [[0, 0.005], [3, -0.02], [5, 0.3], [5.4, -0.3], [6, 0]], brake: [[0, 0], [8, 0], [8.1, 0.9]] },
+  },
+  {
+    name: "standing water", car: "scirocco", seconds: 10, tyres: "wet", at: { speed: 33 }, around: { water: 1.2, waterUnder: [0, 2.5, 0.4, 3.5], air: 14, road: 16, spray: 0.7, wetness: 0.9 },
+    inputs: { throttle: [[0, 0.4], [6, 1], [8, 0]], steer: [[0, 0], [1, 0.1], [3, -0.15], [5, 0.2], [7, 0]], brake: [[0, 0], [8, 0], [8.2, 1]] },
+  },
+  {
+    name: "dry tyres in the wet", car: "gt3", seconds: 8, at: { speed: 50 }, around: { water: 0.6, air: 12, road: 13 }, realism: { wet: 0.75 },
+    inputs: { throttle: [[0, 0.3], [5, 0.6]], steer: [[0, 0], [1, 0.05], [3, -0.06], [5, 0.02]], brake: [[0, 0], [6, 0], [6.1, 0.5]] },
+  },
+  {
+    name: "damp road", car: "liana", seconds: 8, at: { speed: 25 }, around: { wetness: 0.5, air: 8, road: 9, density: 1.28 },
+    inputs: { throttle: [[0, 1]], steer: [[0, 0], [2, 0.3], [5, -0.3], [7, 0]], brake: [[0, 0], [7, 0], [7.1, 0.6]] },
+  },
+  {
+    name: "damage, wind and another car's wake", car: "f1", seconds: 9, at: { speed: 55 }, fuel: 40,
+    damage: { grip: [1, 0.8, 0.95, 1], toe: [0.004, -0.01, 0.002, 0], power: 0.7, drag: 1.2, front: 0.6, rear: 0.85 },
+    around: { wind: [8, 0.5, -11], wakeDrag: 0.7, wakeFront: 0.75, wakeRear: 0.9, spray: 0.3, grip: [1.02, 0.97, 1.01, 0.96], marbles: [0, 0.8, 0.1, 1], air: 35, road: 52, density: 1.1 },
+    inputs: { throttle: [[0, 1], [5, 1], [5.1, 0]], steer: [[0, 0], [2, 0.05], [4, -0.05], [6, 0.08]], brake: [[0, 0], [5.1, 0], [5.3, 1], [6.5, 0.3], [8, 0]] },
+  },
+  {
+    name: "along a barrier and into its end", car: "bonneville", seconds: 7, at: { speed: 25 },
+    walls: [[4, 8, 4, 40, -0.2, 1], [4, 40, 3.8, 60, -0.2, 1], [0.3, 78, 0.3, 90, -0.2, 1], [-30, 100, 30, 100, 0, 1.2], [-8, 60, -8.2, 100, 0.1, 0.9]],
+    inputs: { throttle: [[0, 0.5]], steer: [[0, -0.12], [1, 0], [2, 0.02]] },
+  },
+  {
+    name: "through corners of barriers at speed", car: "gt3", seconds: 4, at: { speed: 80 }, around: { grip: [0.7, 0.7, 0.7, 0.7] },
+    walls: [[-3, 30, 2, 31, -0.5, 2], [2, 31, 2.1, 60, -0.5, 2], [-20, 60, 20, 61, -0.5, 2], [-20, 5, -20, 60, 0, 1], [0, 4.6, 0.2, 4.6, 0, 0.1]],
+    inputs: { throttle: [[0, 1]], steer: [[0, 0.05]] },
+  },
+  {
+    name: "spinning into a barrier backwards", car: "kart", seconds: 6, at: { speed: 22 },
+    walls: [[-6, -40, -6, 40, 0, 1], [-6, 40, 25, 45, 0, 1], [10, 45, 10, -40, 0, 1]],
+    inputs: { steer: [[0, 0], [0.5, 1], [2, -1], [4, 1]], throttle: [[0, 1]], handbrake: [[0, 0], [0.6, 1], [1.5, 0]] },
+  },
+  {
+    name: "dropped from two metres", car: "liana", seconds: 4, lift: 2, at: { speed: 12 }, inputs: { throttle: [[0, 0.5]], steer: [[0, 0.3]] },
+  },
+  {
+    name: "on slabs of concrete", car: "r33", seconds: 8, at: { speed: 40, x: 262, z: 85 }, roughness: "sebring",
+    inputs: { throttle: [[0, 0.8], [5, 0]], brake: [[0, 0], [5, 0], [5.2, 0.5]], steer: [[0, 0], [2, 0.08], [4, -0.05]] },
+  },
+  {
+    name: "tyres worn, overheated and flat", car: "r33", seconds: 14, at: { speed: 35 }, realism: { tyreWear: 60, tyreHeat: 0.5 }, racing: true, around: { road: 60, air: 40 },
+    inputs: { throttle: [[0, 1], [5, 1], [5.1, 0], [8, 1]], brake: [[0, 0], [5, 0], [5.2, 1], [7.6, 1], [7.8, 0]], steer: [[0, 0], [1, 0.5], [4, 0.6], [5, 0], [8, 0], [9, -0.7]] },
+  },
+  {
+    name: "a race car's tyres worn and overheated", car: "gt3", seconds: 12, at: { speed: 60 }, realism: { tyreWear: 80 }, racing: true, around: { road: 60, air: 40 },
+    inputs: { throttle: [[0, 1], [6, 1], [6.1, 0], [9, 1]], brake: [[0, 0], [6, 0], [6.2, 1], [8.6, 1], [8.8, 0]], steer: [[0, 0], [1, 0.3], [5, 0.35], [6, 0], [9, 0], [10, -0.4]] },
+    again: { at: 10.5, speed: 30, keepTyres: true },
+  },
+  {
+    name: "another setup", car: "gt3", seconds: 10, at: { speed: 20 }, fuel: 20,
+    setup: { rideHeight: 0.012, frontToe: -0.002, rearToe: 0.003, brakeShareSteps: -4, frontDucts: 0.6, rearDucts: 1.4, engineBraking: 1.5, engineMap: 5, coastLock: 11, powerLock: 1, blankets: false, coldStart: true },
+    inputs: { throttle: [[0, 0.8], [5, 0.5], [5.1, 0], [8, 0.9]], brake: [[0, 0], [5.2, 0], [5.4, 0.6], [7.5, 0.6], [7.7, 0]], steer: [[0, 0.1], [3, -0.1], [8, 0.15]] },
+    again: { at: 9, speed: 0, keepTyres: false },
+  },
+  {
+    name: "cold on blankets, softer throttle", car: "f1", seconds: 9, tyres: "medium", setup: { blankets: true, coldStart: true, engineMap: 4, coastLock: 1, powerLock: 12, brakeShareSteps: 5 },
+    inputs: { throttle: [[0, 0.6], [4, 1], [6, 0]], steer: [[0, 0], [3, 0.1], [6, 0]], brake: [[0, 0], [6, 0], [6.1, 1]] },
+  },
+  {
+    name: "from a standstill to a halt", car: "kart", seconds: 12, inputs: { throttle: [[0, 1], [7, 1], [7.1, 0]], brake: [[0, 0], [7.5, 0], [7.6, 1]], steer: [[0, 0], [3, 0.3], [5, 0]] },
+  },
+  {
+    name: "a family car through its gears", car: "liana", seconds: 25, setup: { engineMap: 3 }, inputs: { throttle: [[0, 1], [12, 1], [12.1, 0], [13, 0], [13.1, 0.35], [20, 1]], brake: [[0, 0], [13.5, 0]], steer: [[0, 0], [14, 0], [16, 0.2], [22, 0.6]] },
+  },
+  {
+    // Too slow a gear stops the engine, and the wheels turn it again in a lower one
+    name: "engine started by rolling", car: "odd", seconds: 6, setup: MANUAL, at: { speed: 9 },
+    inputs: { clutch: [[0, 0]], brake: [[0, 0.1], [1.2, 0.35], [1.7, 0.35], [1.8, 0]], throttle: [[0, 0], [4, 0], [4.5, 0.6]] },
+    shifts: [[0.1, "up"], [0.4, "up"], [0.7, "up"], [2.1, "down"], [2.4, "down"], [2.7, "down"], [3, "down"]],
+  },
+  {
+    name: "engine started by rolling, with the pedal", car: "bonneville", seconds: 8, setup: MANUAL, at: { speed: 7 },
+    inputs: { clutch: [[0, 0], [2.2, 0], [2.3, 0.5], [2.6, 0.5], [4, 0.2]], brake: [[0, 0.1], [1.5, 0.4], [2, 0.4], [2.1, 0]], throttle: [[0, 0], [5, 0], [5.5, 0.6]] },
+    shifts: [[0.1, "up"], [0.6, "up"], [2.3, "down"], [2.8, "down"]],
+  },
+  {
+    name: "shift up, then lifting off", car: "odd", seconds: 9,
+    inputs: { throttle: [[0, 0.7], [3, 0.7], [5.5, 0], [8, 0], [8.2, 1]], brake: [[0, 0], [7, 0], [8, 0.1]] }, shifts: [[1.6, "up"], [2.2, "up"], [2.8, "up"]],
+  },
+  {
+    name: "shifts down against the automatic", car: "f1", seconds: 8, at: { speed: 40 },
+    inputs: { throttle: [[0, 1]], steer: [[0, 0.02]] }, shifts: [[0.5, "down"], [1.5, "down"], [2.4, "down"], [3.2, "down"], [4.1, "down"], [5, "down"], [6.2, "down"], [7.1, "down"]],
+  },
+  {
+    name: "round a barrier that bends inwards", car: "odd", seconds: 5, at: { speed: 34 },
+    walls: Array.from({ length: 14 }, (_, i) => {
+      const at = (k: number) => [2.2 - 60 * (1 - Math.cos(k * 0.14)), 12 + 60 * Math.sin(k * 0.14)].map((x) => Math.round(x * 100) / 100);
+      return [...at(i), ...at(i + 1), -0.4, 0.9] as [number, number, number, number, number, number];
+    }),
+    inputs: { throttle: [[0, 1]], steer: [[0, 0.08]] },
+  },
+  {
+    name: "across slabs and over their edges", car: "sprung", seconds: 9, at: { speed: 42, x: -580, z: 330, turn: 1.3 }, roughness: "sebring",
+    inputs: { throttle: [[0, 0.5]], steer: [[0, 0.02], [4, -0.03]] },
+  },
+  {
+    name: "springs with helpers, over hills", car: "sprung", seconds: 12, track: "hilly", at: { s: 400, lateral: 4, speed: 45 }, fuel: 50,
+    inputs: { throttle: [[0, 0.8], [5, 0], [7, 1]], brake: [[0, 0], [5, 0], [5.2, 1], [6.6, 0.3], [7, 0]], steer: [[0, 0.1], [2, -0.3], [4, 0.2], [7, 0], [8, 0.6], [10, -0.5]] },
+  },
+  {
+    name: "springs with helpers, dropped", car: "sprung", seconds: 4, lift: 0.6, at: { speed: 15 }, inputs: { throttle: [[0, 0.5]], steer: [[0, 0.4]] },
+  },
+  {
+    name: "older tyres, cold", car: "sprung", seconds: 10, at: { speed: 45 }, racing: true, realism: { tyreWear: 60, tyreHeat: 1 }, around: { road: 5, air: 2 }, setup: { blankets: false, coldStart: true },
+    inputs: { throttle: [[0, 1], [5, 1], [5.1, 0], [7, 1]], brake: [[0, 0], [5.1, 0], [5.3, 1], [6.8, 0]], steer: [[0, 0.5], [2, -0.6], [4, 0.1], [7, 0.5]] },
+  },
+  {
+    name: "older tyres, hot", car: "sprung", seconds: 16, at: { speed: 60 }, racing: true, realism: { tyreWear: 60 }, around: { road: 60, air: 42 },
+    inputs: { throttle: [[0, 1]], steer: [[0, 0.4], [5, 0.7], [10, -0.7], [13, 0]], handbrake: [[0, 0]] },
+  },
+  {
+    name: "steps in the road, slowly", car: "scirocco", seconds: 12, model: plates(), at: { speed: 4, x: -1.5 },
+    inputs: { throttle: [[0, 0.3], [8, 0.5]], steer: [[0, 0], [2, 0.6], [4, -0.8], [7, 0.5], [9, -0.3]] },
+  },
+  {
+    name: "steps in the road, fast", car: "gt3", seconds: 6, model: plates(), at: { speed: 38, x: 1.2 },
+    inputs: { throttle: [[0, 0.6], [4, 0]], steer: [[0, 0], [1, 0.12], [2, -0.2], [3, 0.1]], brake: [[0, 0], [4, 0], [4.2, 0.8]] },
+  },
+  {
+    name: "over kerbs of a model, dropped", car: "liana", seconds: 6, model: plates(), lift: 0.4, at: { speed: 14, x: 3.6, turn: 0.12 },
+    inputs: { throttle: [[0, 0.5]], steer: [[0, 0.05], [2, -0.4], [4, 0.3]] },
+  },
+  {
+    // What is faster has blown up, and is put down again
+    name: "faster than any car", car: "f1", seconds: 2, at: { speed: 215 }, inputs: { throttle: [[0, 1]], steer: [[0, 0.1]] },
+  },
+];
+
+// ---- And some by chance, always the same
+
+let seed = 0x2545f491;
+const chance = (): number => {
+  seed ^= seed << 13;
+  seed ^= seed >>> 17;
+  seed ^= seed << 5;
+  return (seed >>> 0) / 4294967296;
+};
+const from = (low: number, high: number) => Math.round((low + chance() * (high - low)) * 1000) / 1000;
+const pick = <T>(list: readonly T[]): T => list[Math.floor(chance() * list.length)];
+const maybe = <T>(share: number, make: () => T): T | undefined => (chance() < share ? make() : undefined);
+const four = (low: number, high: number): [number, number, number, number] => [from(low, high), from(low, high), from(low, high), from(low, high)];
+
+/** Held, moved slowly, and moved at once */
+function randomCourse(seconds: number, value: () => number, longest = 1.5): Course {
+  const out: Course = [[0, value()]];
+  let t = 0;
+  for (;;) {
+    t = Math.round((t + from(0.05, longest)) * 1000) / 1000;
+    if (t >= seconds) return out;
+    const last = out[out.length - 1][1];
+    out.push([t, chance() < 0.4 ? last : value()]);
+  }
+}
+const pedal = () => pick([0, 0, 0.02, 0.05, 0.3, 1, 1, from(0, 1)]);
+
+function randomDrive(i: number): Drive {
+  const seconds = 6;
+  const shifts: Drive["shifts"] = [];
+  for (let t = from(0, 1); t < seconds; t = Math.round((t + from(0.05, 1.5)) * 1000) / 1000) shifts.push([t, pick(["up", "up", "up", "up", "down", "down", "down", "neutral", "first", "reverse"] as const)]);
+  const car = pick([...Object.keys(CARS), "bonneville", "odd", "odd"]);
+  const track = maybe(0.35, () => pick(["hilly", "pad"] as const));
+  const manual = chance() < 0.4;
+  const low = from(-0.5, 0.4);
+  return {
+    name: `by chance, ${i + 1}`, car, seconds, track,
+    tyres: pick(["soft", "medium", "hard", "intermediate", "wet"] as const),
+    at: { speed: pick([0, from(1, 8), from(8, 60), from(20, 40)]), s: from(0, 1700), lateral: from(-8, 8), turn: from(-0.2, 0.2) },
+    lift: maybe(0.15, () => from(0, 1)),
+    fuel: from(0, 90),
+    setup: {
+      ...(manual ? MANUAL : {}), rideHeight: from(-0.02, 0.02), frontToe: from(-0.005, 0.005), rearToe: from(-0.005, 0.005), brakeShareSteps: pick([-40, -3, 0, 3, 60]), frontDucts: from(0.3, 1.6), rearDucts: from(0.3, 1.6),
+      engineBraking: from(0, 2), engineMap: pick([1, 1, 2, 3, 4, 5]), coastLock: from(0, 14), powerLock: from(0, 14), blankets: maybe(0.3, () => chance() < 0.5), coldStart: chance() < 0.3,
+    },
+    realism: maybe(0.5, () => ({ tyreWear: pick([0, 1, 50]), tyreHeat: from(0, 1), wet: from(0, 1) })),
+    damage: maybe(0.4, () => ({ grip: four(0.6, 1), toe: four(-0.02, 0.02), power: from(0.3, 1), drag: from(1, 1.4), front: from(0.4, 1), rear: from(0.4, 1) })),
+    around: {
+      density: from(0.95, 1.3), air: from(0, 40), road: from(0, 60), wind: maybe(0.5, () => [from(-15, 15), from(-1, 1), from(-15, 15)] as [number, number, number]), water: maybe(0.3, () => from(0, 3)), waterUnder: maybe(0.2, () => [0, from(0, 3), from(0, 5), from(0, 1)] as [number, number, number, number]),
+      wetness: maybe(0.2, () => from(0, 1)), grip: maybe(0.5, () => four(0.3, 1.05)), marbles: maybe(0.4, () => four(0, 1)), wakeDrag: from(0.6, 1), wakeFront: from(0.6, 1), wakeRear: from(0.6, 1), spray: from(0, 1),
+    },
+    racing: chance() < 0.5, roughness: maybe(0.2, () => "sebring"),
+    walls: maybe(0.6, () => Array.from({ length: 12 }, () => {
+      const [x, z] = [from(-25, 25), from(-5, 110)];
+      const floor = low + from(-0.3, 0.6);
+      return [x, z, x + from(-12, 12), z + from(-12, 12), floor, floor + from(0.1, 1.2)] as [number, number, number, number, number, number];
+    })),
+    inputs: {
+      throttle: randomCourse(seconds, () => Math.max(pedal(), pedal())), brake: randomCourse(seconds, () => pedal() * pick([0, 0, 1])), steer: randomCourse(seconds, () => pick([0, from(-0.2, 0.2), from(-1, 1)])),
+      clutch: manual || chance() < 0.2 ? randomCourse(seconds, () => pick([0, 0, 0, 1, from(0.15, 0.9)])) : undefined, handbrake: maybe(0.3, () => randomCourse(seconds, () => pick([0, 0, 0, 1]))), ignition: maybe(0.3, () => randomCourse(seconds, () => pick([1, 1, from(0, 1)]))),
+    },
+    brakes: maybe(0.3, () => [0, 1, 2, 3].map(() => randomCourse(seconds, () => pick([1, 1, from(0, 1)]), 0.4)) as [Course, Course, Course, Course]),
+    shifts: chance() < 0.75 ? shifts : undefined,
+    again: maybe(0.2, () => ({ at: from(2, 5), speed: pick([0, from(2, 50)]), keepTyres: chance() < 0.7 })),
+    automaticFrom: manual ? maybe(0.3, () => from(2, 5)) : undefined,
+  };
+}
+DRIVES.push(...Array.from({ length: 60 }, (_, i) => randomDrive(i)));
+
+// ---- Driving them
+
+const TRACKS = { hilly: "native/tests/hilly_track.json", pad: "test-content/tracks/test_pad/track_data.json" };
+
+function at(course: Course | undefined, t: number, usual: number): number {
+  if (!course) return usual;
+  if (t <= course[0][0]) return course[0][1];
+  for (let i = 1; i < course.length; i++) {
+    const [from, a] = course[i - 1];
+    const [to, b] = course[i];
+    if (t < to) return a + (b - a) * ((t - from) / (to - from));
+  }
+  return course[course.length - 1][1];
+}
+
+function inputsAt(d: Drive, t: number): VehicleInputs {
+  const i = d.inputs ?? {};
+  const pulled = (what: string) => d.shifts?.some(([from, which]) => which === what && t >= from && t < from + 0.04) ?? false;
+  return {
+    throttle: at(i.throttle, t, 0), brake: at(i.brake, t, 0), steer: at(i.steer, t, 0), clutch: at(i.clutch, t, 0), handbrake: at(i.handbrake, t, 0), ignitionCut: at(i.ignition, t, 1),
+    brakeWheelScale: d.brakes && [at(d.brakes[0], t, 1), at(d.brakes[1], t, 1), at(d.brakes[2], t, 1), at(d.brakes[3], t, 1)],
+    shiftUp: pulled("up"), shiftDown: pulled("down"), neutral: pulled("neutral"), selectGear: pulled("first") ? 1 : pulled("reverse") ? -1 : undefined,
+  };
+}
+
+/** Both tell the order left, right; the web's samples have the right side first */
+const swapped = (v: number[]): [number, number, number, number] => [v[1], v[0], v[3], v[2]];
+
+/** Fields that change and that the native version keeps in another way, or doesn't have */
+const LEFT_OUT = [
+  "vehicle.modelPosition.", "vehicle.prevVelocity.", "vehicle.wallPrev", "vehicle.lastCmdSteerRad", "vehicle.cmdSteerRateRadS", "vehicle.lastIceDriveNm", "vehicle.lastMotorDriveNm", "vehicle.iceArbPlate",
+  "telemetry.clutch", "telemetry.downforceN", "telemetry.dragN", "telemetry.aeroHeight", "telemetry.AERO_BALANCE", "telemetry.LSD_LOCKING_TORQUE",
+  "vehicle.stepIcePowerSumW", "vehicle.stepShaftPowerSumW", "vehicle.stepPowerSamples", "vehicle.ffbS", "vehicle.aiStepTick", "vehicle.rearKinKey", "vehicle.diffActivePhase", "vehicle.lastStepTimeS",
+  "vehicle.probeElapsedS", "vehicle.timeAccumulator", "vehicle.autoClutch", "vehicle.pitEvPrevKmh", "vehicle.wallContactStep", "vehicle.wallImpactStep", "input.",
+];
+
+/** What is hashed, besides the wheels and what `run` adds. `tests/vehicle_fields.hpp` knows them all. */
+const HASHED = new Set([
+  "vehicle.position.x", "vehicle.position.y", "vehicle.position.z", "vehicle.velocity.x", "vehicle.velocity.y", "vehicle.velocity.z", "vehicle.angularVelocity.x",
+  "vehicle.angularVelocity.y", "vehicle.angularVelocity.z", "vehicle.quaternion.x", "vehicle.quaternion.y", "vehicle.quaternion.z", "vehicle.quaternion.w",
+  "vehicle.force.x", "vehicle.force.y", "vehicle.force.z", "vehicle.torque.x", "vehicle.torque.y", "vehicle.torque.z", "vehicle.bodySpecificForce.x",
+  "vehicle.bodySpecificForce.y", "vehicle.bodySpecificForce.z", "vehicle.chassisTwistRad", "vehicle.chassisTwistVelRadS", "vehicle.aeroFrontN", "vehicle.aeroDownN",
+  "vehicle.aeroDragN", "vehicle.aeroYawDeg", "vehicle.rideFront", "vehicle.rideRear", "vehicle.gear", "vehicle.engineOmega", "vehicle.icePlate", "vehicle.clutchEngagement",
+  "vehicle.clutchSlipNorm", "vehicle.lsdLockTorque", "vehicle.shaftTwistMeanRad", "vehicle.shaftTwistHalfDiffRad", "vehicle.dynamicBrakeBias",
+  "vehicle.iceMechanicalPowerW", "vehicle.driveshaftPowerW", "vehicle.shiftTimer", "vehicle.limiterTimer", "vehicle.sinceUpshiftS", "vehicle.sinceDownshiftS",
+  "telemetry.lonG", "telemetry.latG", "telemetry.ffbTorqueNorm", "vehicle.totalMassKg", "vehicle.fuelKg", "vehicle.airDensity", "vehicle.ambientC", "vehicle.trackTempC",
+  "vehicle.pendingShift", "vehicle.wallContactNow", "vehicle.wallContactPeakMs",
+]);
+const isHashed = (name: string) =>
+  HASHED.has(name) || name.startsWith("extra.") || (name.startsWith("wheel.") && !/\.(groundRef.*|ground\.surface|name|nominalPeak.*)$/.test(name));
+
+const bits = new DataView(new ArrayBuffer(8));
+const hex = (x: number) => (x >>> 0).toString(16).padStart(8, "0");
+/** The names after `--traces`, or all */
+const traced = process.argv.includes("--traces") ? process.argv.slice(process.argv.indexOf("--traces") + 1) : null;
+const placesDir = path.join(ROOT, "native/traces/reference");
+if (traced) mkdirSync(placesDir, { recursive: true });
+
+function run(d: Drive) {
+  const keep = traced !== null && (traced.length === 0 || traced.includes(d.name));
+  const profile = d.car === "bonneville" ? BONNEVILLE : CARS[d.car];
+  let place = { x: d.at?.x ?? 0, z: d.at?.z ?? 0, heading: d.at?.turn ?? 0 };
+  let height = 0;
+  let ground: GroundQuery = new FlatGroundQuery(0);
+  if (d.track) {
+    setActiveTrack(d.track === "pad" ? "test_pad" : "hilly_track", JSON.parse(readFileSync(path.join(ROOT, TRACKS[d.track]), "utf8")) as RawTrackJson);
+    const track = getActiveTrackData();
+    ground = new TrackSampleGroundQuery(track);
+    const p = track.getSampleAtDistance(d.at?.s ?? 0);
+    const side = d.at?.lateral ?? 0;
+    place = { x: p.position.x + p.binormal.x * side, z: p.position.z + p.binormal.z * side, heading: Math.atan2(p.tangent.x, p.tangent.z) + place.heading };
+    height = p.position.y;
+  }
+  if (d.model) {
+    const layers = d.model.map(({ surface, faces, textured }, i) => {
+      const geometry = new THREE.BufferGeometry();
+      const corners = faces.flatMap((f) => [f[0], f[1], f[2], f[0], f[2], f[3]]);
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(corners.flat(), 3));
+      if (textured) geometry.setAttribute("uv", new THREE.Float32BufferAttribute(corners.flatMap(([x, , z]) => [z / 6, x]), 2));
+      const mesh = new THREE.Mesh(geometry);
+      mesh.name = `layer ${i}`;
+      mesh.userData = { surface };
+      return { object: mesh };
+    });
+    ground = new TrackColliderQuery(layers);
+  }
+  const impacts: number[][] = [];
+  const v = new VehiclePhysics({
+    ground, config: structuredClone(profile.config), bodyPlan: profile.bodyPlan, airDensity: d.around?.density ?? 1.225, ambientC: d.around?.air ?? 27, trackTempC: d.around?.road ?? 41,
+    onEvent: (e) => { if (e.type === "WALL_IMPACT") impacts.push([e.speedMs, e.localX, e.localZ]); },
+  });
+  if (d.walls) {
+    const corners = d.walls.map(([ax, az, bx, bz, low, high]) => [ax + place.x, az + place.z, bx + place.x, bz + place.z, low + height, high + height]).flatMap(([ax, az, bx, bz, low, high]) => [ax, low, az, bx, low, bz, bx, high, bz, ax, low, az, bx, high, bz, ax, high, az]);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(corners, 3));
+    v.setWalls(new TrackWallQuery([new THREE.Mesh(geometry)]));
+  }
+  if (d.roughness) v.roadProfile = circuitRoadProfile(d.roughness) ?? (() => { throw new Error(`no circuit ${d.roughness}`); })();
+
+  const s = d.setup ?? {};
+  v.rideHeightOffsetM = s.rideHeight ?? 0;
+  v.staticToeRad = { front: s.frontToe ?? 0, rear: s.rearToe ?? 0 };
+  v.ebbUser = s.brakeShareSteps ?? 0;
+  v.brakeDuctScale = { front: s.frontDucts ?? 1, rear: s.rearDucts ?? 1 };
+  v.engineBrakingScale = s.engineBraking ?? 1;
+  v.engineMap = s.engineMap ?? 1;
+  if (s.coastLock !== undefined) v.diffEntryLevel = s.coastLock;
+  if (s.powerLock !== undefined) v.diffExitLevel = s.powerLock;
+  v.autoClutch = s.automaticClutch ?? true;
+  v.autoShift = s.automaticGearbox ?? true;
+  v.tyreBlankets = s.blankets ?? null;
+  v.coldGarageStart = s.coldStart ?? false;
+  v.realism = { ...v.realism, tyreWearScale: d.realism?.tyreWear ?? 1, thermalGripScale: d.realism?.tyreHeat ?? 1, wetSeverity: d.realism?.wet ?? 1 };
+  v.inRace = d.racing ?? false;
+  if (d.tyres) v.setCompound(profile.config.compoundSlots[d.tyres]);
+
+  const hurt = d.damage ?? {};
+  for (let i = 0; i < 4; i++) {
+    v.damageGrip[i] = hurt.grip?.[i] ?? 1;
+    v.damageToeRad[i] = hurt.toe?.[i] ?? 0;
+  }
+  v.damagePowerMult = hurt.power ?? 1;
+  const a = d.around ?? {};
+  v.windWorld.set(...(a.wind ?? [0, 0, 0]));
+  v.waterMm = a.water ?? 0;
+  if (a.waterUnder) v.wheelWaterMm = [...a.waterUnder];
+  v.wetness = a.wetness ?? 0;
+  const front = (a.wakeFront ?? 1) * (hurt.front ?? 1);
+  const rear = (a.wakeRear ?? 1) * (hurt.rear ?? 1);
+  v.setAeroWakeState(
+    { ...v.aeroWake, dragMultiplier: (a.wakeDrag ?? 1) * (hurt.drag ?? 1), frontDownforceMultiplier: front, rearDownforceMultiplier: rear, totalDownforceMultiplier: 0.5 * (front + rear), sprayIntensity: a.spray ?? 0 },
+    a.wakeDrag ?? 1, hurt.drag ?? 1
+  );
+  v.setTrackEvolutionSample({ ...v.trackEvolution, trackTempC: a.road ?? 41, wheelGripMultiplier: swapped(a.grip ?? [1, 1, 1, 1]), wheelMarbleLevel: swapped(a.marbles ?? [0, 0, 0, 0]) });
+
+  v.setFuelMass(d.fuel ?? 0);
+  v.refreshStaticGeometry();
+  v.reset(place.x, place.z, place.heading, d.at?.speed ?? 0);
+  v.position.y += d.lift ?? 0;
+
+  const strings: string[] = [];
+  const reader = new StateReader(strings);
+  readVehicle(reader, v, () => null);
+  const own = v as unknown as { ffbSubframeSamples: number[]; stall: { stalled: boolean }; manualShift: { dir: number; gear: number; timerS: number } };
+  reader.value("extra.steeringMean", () => -(own.ffbSubframeSamples.at(-1) ?? 0) + 0);
+  reader.value("extra.stalled", () => own.stall.stalled);
+  reader.value("extra.ownShift", () => own.manualShift.dir);
+  reader.value("extra.ownShiftGear", () => own.manualShift.gear);
+  reader.value("extra.ownShiftS", () => own.manualShift.timerS);
+  reader.value("extra.wallContact", () => v.telemetry.wallContact);
+  reader.value("extra.wallImpactMs", () => v.telemetry.wallImpactMs);
+  for (const w of v.wheels) {
+    reader.value(`extra.${w.name}.kerbFeel`, () => kerbHitLevel(w.kerbHit, 4000));
+    for (let k = 0; k < 16; k++) reader.value(`extra.${w.name}.around[${k}]`, () => w.circumferentialWear[k]);
+  }
+  const hashed = reader.columns.map(({ name }, i) => ({ name, i })).filter(({ name }) => isHashed(name));
+  const others = reader.columns.map(({ name }, i) => ({ name, i })).filter(({ name }) => !isHashed(name) && !LEFT_OUT.some((start) => name.startsWith(start)) && !/\.(groundRef.*|ground\.surface)$/.test(name));
+
+  const hashes: string[] = [];
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1234567;
+  const rows: Float64Array[] = [];
+  const steps = Math.round(d.seconds / TICK_S);
+  let first: Float64Array | null = null;
+  for (let k = 0; k <= steps; k++) {
+    if (k > 0) {
+      const t = (k - 1) * TICK_S;
+      if (d.again && k - 1 === Math.round(d.again.at / TICK_S)) v.reset(place.x, place.z, place.heading, d.again.speed, d.again.keepTyres);
+      if (d.automaticFrom !== undefined && t >= d.automaticFrom) v.autoClutch = true;
+      v.step(TICK_S, inputsAt(d, t));
+    }
+    const row = new Float64Array(reader.columns.length);
+    reader.read(row, 0);
+    first ??= row;
+    if (keep) rows.push(row);
+    for (const { i } of hashed) {
+      const y = row[i];
+      bits.setFloat64(0, y);
+      for (const word of Number.isNaN(y) ? [0x7ff80000, 0] : [bits.getUint32(0), bits.getUint32(4)]) {
+        h1 = Math.imul(h1 ^ word, 0x01000193);
+        h1 ^= h1 >>> 15;
+        h2 = Math.imul(h2 ^ word, 0x5bd1e995);
+        h2 ^= h2 >>> 13;
+      }
+    }
+    for (const { name, i } of others) if (!Object.is(row[i], first[i])) throw new Error(`${d.name}: ${name} changes and isn't compared`);
+    if (k % CHUNK === 0 || k === steps) hashes.push(hex(h1) + hex(h2));
+  }
+  if (keep) writeTrace(path.join(placesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track ?? "flat", car: d.car, tickS: TICK_S, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, strings));
+  const w = v.wheels;
+  console.error(`${d.name}: ${(v.speedMs * 3.6).toFixed(0)} km/h, gear ${v.gear}, ${impacts.length} impacts, wear ${Math.max(...w.map((x) => x.wear)).toFixed(3)}, flat ${Math.max(...w.map((x) => x.flatSpotSeverity)).toFixed(2)}`);
+  return { drive: { ...d, place: { ...place, height } }, impacts, hashes, fields: hashed.map((f) => f.name) };
+}
+
+const results = DRIVES.map(run);
+const all = results[0].fields;
+for (const r of results) if (r.fields.join() !== all.join()) throw new Error(`${r.drive.name} has other fields: ${r.fields.filter((f) => !all.includes(f))} ${all.filter((f) => !r.fields.includes(f))}`);
+console.log(JSON.stringify({ chunk: CHUNK, fields: all, cars: CARS, drives: results.map(({ drive, impacts, hashes }) => ({ ...drive, impacts, hashes })) }));

@@ -1,0 +1,76 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+
+// What a surface of some roughness reflects: the surroundings blurred as its GGX highlight would.
+// From Three.js's PMREMGenerator (MIT, three.js authors).
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 6) in;
+layout(set = 0, binding = 0) uniform samplerCube surroundings;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2DArray reflected;
+layout(push_constant) uniform Level {
+    float roughness;
+    /// Above 0, adds up every pixel of the surroundings' smaller copy of this width rather than picking some
+    int wholeSize;
+};
+
+const float PI = 3.141592653589793;
+const uint SAMPLES = 256u;
+
+vec3 sampled(vec3 n) {
+    float alpha2 = pow(roughness, 4.0);
+    vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangent = normalize(cross(up, n));
+    vec3 bitangent = cross(n, tangent);
+    // Each sample reads a copy as small as the part of the surroundings it stands for
+    float bias =
+        log2(float(textureSize(surroundings, 0).x)) + 0.5 * log2(6.0 / (float(SAMPLES) * alpha2)) + 0.5;
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    for (uint i = 0u; i < SAMPLES; i++) {
+        float x = float(i) / float(SAMPLES);
+        float turn = 2.0 * PI * float(bitfieldReverse(i)) * 2.3283064365386963e-10;
+        float q = 1.0 / (1.0 - x + alpha2 * x);
+        float cosine = (1.0 - x - alpha2 * x) * q;
+        if (cosine <= 0.0)
+            continue;
+        float sine = 2.0 * sqrt(alpha2 * x * (1.0 - x)) * q;
+        vec3 direction = n * cosine + (tangent * cos(turn) + bitangent * sin(turn)) * sine;
+        sum += textureLod(surroundings, direction, max(log2(alpha2 * q) + bias, 0.0)).rgb * cosine;
+        weights += cosine;
+    }
+    return sum / weights;
+}
+
+vec3 whole(vec3 n) {
+    float alpha2 = pow(roughness, 4.0);
+    float level = log2(float(textureSize(surroundings, 0).x) / float(wholeSize));
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    // Of two opposite pixels, one is in front of the surface
+    for (int face = 0; face < 3; face++)
+        for (int y = 0; y < wholeSize; y++)
+            for (int x = 0; x < wholeSize; x++) {
+                vec2 p = (vec2(x, y) + 0.5) * 2.0 / float(wholeSize) - 1.0;
+                vec3 direction = face == 0 ? vec3(1.0, p) : (face == 1 ? vec3(p.x, 1.0, p.y) : vec3(p, 1.0));
+                float nearness = inversesqrt(1.0 + dot(p, p));
+                float cosine = dot(n, direction);
+                direction *= cosine < 0.0 ? -1.0 : 1.0;
+                cosine = abs(cosine) * nearness;
+                float d = 1.0 + alpha2 + (alpha2 - 1.0) * cosine;
+                float weight = cosine * nearness * nearness * nearness / (d * d);
+                sum += textureLod(surroundings, direction, level).rgb * weight;
+                weights += weight;
+            }
+    return sum / weights;
+}
+
+void main() {
+    ivec3 pixel = ivec3(gl_GlobalInvocationID);
+    int size = imageSize(reflected).x;
+    if (any(greaterThanEqual(pixel.xy, ivec2(size))))
+        return;
+    vec3 n = cubeDirection(pixel, size);
+    vec3 light = roughness == 0.0 ? textureLod(surroundings, n, 0.0).rgb : (wholeSize > 0 ? whole(n) : sampled(n));
+    imageStore(reflected, pixel, vec4(light, 1.0));
+}

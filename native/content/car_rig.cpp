@@ -1,0 +1,138 @@
+#include "content/car_rig.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace lcd {
+
+namespace {
+
+using Json = nlohmann::json;
+
+constexpr double kPerDegree = std::numbers::pi / 180.0;
+constexpr std::array<const char*, kWheels> kSides{"LF", "RF", "LR", "RR"};
+
+Matrix moved(const Vector3& by) {
+    return {1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, by.x, by.y, by.z, 1.0};
+}
+
+Matrix turnedX(double angle) {
+    const double c = std::cos(angle);
+    const double s = std::sin(angle);
+    return {1.0, 0.0, 0.0, 0.0, 0.0, c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0};
+}
+
+Matrix turnedY(double angle) {
+    const double c = std::cos(angle);
+    const double s = std::sin(angle);
+    return {c, 0.0, -s, 0.0, 0.0, 1.0, 0.0, 0.0, s, 0.0, c, 0.0, 0.0, 0.0, 0.0, 1.0};
+}
+
+Matrix turnedZ(double angle) {
+    const double c = std::cos(angle);
+    const double s = std::sin(angle);
+    return {c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+}
+
+std::optional<std::size_t> find(const Model& model, const std::string& name) {
+    const auto found = std::ranges::find(model.nodes, name, &Node::name);
+    if (found == model.nodes.end())
+        return std::nullopt;
+    return static_cast<std::size_t>(found - model.nodes.begin());
+}
+
+std::optional<CarRig::Eye> eyeIn(const std::string& extras) {
+    // Mods come from anywhere: what isn't as it should be isn't there
+    const Json notes = Json::parse(extras, nullptr, false);
+    const Json::json_pointer where("/cameras/cockpit");
+    if (notes.is_discarded() || !notes.contains(where))
+        return std::nullopt;
+    try {
+        const Json& camera = notes.at(where);
+        const auto at = camera.at("pos").get<std::array<double, 3>>();
+        return CarRig::Eye{{at[0], at[1], at[2]},
+                           camera.at("pitchDeg").get<double>() * kPerDegree,
+                           std::clamp(camera.at("fov").get<double>(), 10.0, 120.0)};
+    } catch (const Json::exception&) {
+        return std::nullopt;
+    }
+}
+
+} // namespace
+
+// The steering wheel on the screen turns like the player's own, as far as the car's turns
+CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock)
+    : bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
+    for (const Node& node : model.nodes) {
+        skeleton_.nodes.push_back({node.name, node.local, node.parent, std::nullopt, {}});
+        if (!eye_)
+            eye_ = eyeIn(node.extras);
+    }
+    const std::vector<Matrix> world = model.worldMatrices();
+    for (std::size_t i = 0; i < kWheels; i++) {
+        Corner& corner = corners_[i];
+        corner.wheel = find(model, std::string("WHEEL_") + kSides[i]);
+        corner.hub = find(model, std::string("HUB_") + kSides[i]);
+        if (corner.wheel) {
+            const Matrix& at = world[*corner.wheel];
+            corner.centre = {at[12], at[13], at[14]};
+        }
+    }
+    steeringWheel_ = find(model, "STEER");
+    if (eye_)
+        eye_->position.y -= bodyDrop;
+    for (std::size_t i = 0; i < model.nodes.size(); i++) {
+        std::optional<std::size_t> at = i;
+        while (at &&
+               std::ranges::none_of(corners_, [&](const Corner& c) { return c.wheel == at || c.hub == at; }))
+            at = model.nodes[*at].parent;
+        onWheel_.push_back(at.has_value());
+    }
+}
+
+CarPose CarRig::atRest(const Vector3& position, double yaw) const {
+    CarPose out;
+    out.position = position;
+    out.orientation = {0.0, std::sin(yaw / 2.0), 0.0, std::cos(yaw / 2.0)};
+    for (std::size_t i = 0; i < kWheels; i++)
+        out.wheels[i].hubHeight = position.y + corners_[i].centre.y;
+    return out;
+}
+
+std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape) const {
+    Model posed = skeleton_;
+    const Vector3 forward{0.0, 0.0, shape.middle};
+    const Vector3 up = rotated({0.0, 1.0, 0.0}, car.orientation);
+    for (std::size_t i = 0; i < kWheels; i++) {
+        const Corner& corner = corners_[i];
+        const WheelPose& wheel = car.wheels[i];
+        // Up along the car until the hub is as high as it should be. Not on a car that lies on its side.
+        const Vector3 foot{corner.centre.x, 0.0, corner.centre.z + shape.middle};
+        const double ground = car.position.y + rotated(foot, car.orientation).y;
+        const double height = (wheel.hubHeight - ground) / std::max(0.5, up.y);
+        // The wheels' nodes are in the car's space: their parent has none of its own
+        const Matrix turn = multiply(moved({corner.centre.x, height, corner.centre.z}),
+                                     multiply(turnedY(wheel.steer), moved(corner.centre * -1.0)));
+        if (corner.hub)
+            posed.nodes[*corner.hub].local = multiply(turn, posed.nodes[*corner.hub].local);
+        if (corner.wheel) {
+            Matrix& local = posed.nodes[*corner.wheel].local;
+            local = multiply(turn, multiply(local, turnedX(wheel.spin)));
+        }
+    }
+    if (steeringWheel_) {
+        Matrix& local = posed.nodes[*steeringWheel_].local;
+        local = multiply(local, turnedZ(car.steering * steeringLock_));
+    }
+    const Matrix place = multiply(placement(car.position, car.orientation), moved(forward));
+    const Matrix bodyPlace = multiply(place, moved({0.0, -bodyDrop_, 0.0}));
+    std::vector<Matrix> out = posed.worldMatrices();
+    for (std::size_t i = 0; i < out.size(); i++)
+        out[i] = multiply(onWheel_[i] ? place : bodyPlace, out[i]);
+    return out;
+}
+
+} // namespace lcd

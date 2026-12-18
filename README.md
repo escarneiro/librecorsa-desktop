@@ -32,7 +32,7 @@ written in C++20 with Qt 6, Vulkan and SDL3. It runs on Linux first; Windows and
 ## Where it stands
 
 **In development. There is nothing to download yet:** build it from source (below). The work happens on the
-`feat/native-port` branch, step by step, following the [porting plan](https://github.com/escarneiro/librecorsa-desktop/blob/feat/native-port/native/PLAN.md).
+`feat/native-port` branch, step by step, following the [porting plan](native/PLAN.md).
 
 The web game in `src/` is the reference. Each part is ported from its TypeScript and checked against it: the physics
 replays recorded drives of the web version **to the last bit**, and the HUD, controls, force feedback and sound are
@@ -53,23 +53,22 @@ What works now (milestones 0 to 4, "first drive"):
   or mph).
 
 Not yet: menus, other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
-game. The [plan](https://github.com/escarneiro/librecorsa-desktop/blob/feat/native-port/native/PLAN.md#later-milestones) lists the milestones still to come.
+game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
 
 ## Building and running
 
-On openSUSE (other systems need the same libraries; [native/README.md](https://github.com/escarneiro/librecorsa-desktop/blob/feat/native-port/native/README.md) lists them):
+On openSUSE (other systems need the same libraries; [native/README.md](native/README.md) lists them):
 
 ```sh
 sudo zypper install cmake ninja gcc-c++ qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel
-git clone -b feat/native-port https://github.com/escarneiro/librecorsa-desktop.git
-cd librecorsa-desktop/native
+cd native
 cmake --workflow --preset default        # configure, build and run the tests
 build/default/app/librecorsa-desktop --player
 ```
 
 It needs a graphics card with Vulkan 1.3. `--player` starts on the grid with you driving; `--autopilot` lets the
-autopilot drive. [native/README.md](https://github.com/escarneiro/librecorsa-desktop/blob/feat/native-port/native/README.md) has every option, the presets and the tests.
+autopilot drive. [native/README.md](native/README.md) has every option, the presets and the tests.
 
 ## Controls
 
@@ -87,7 +86,7 @@ autopilot drive. [native/README.md](https://github.com/escarneiro/librecorsa-des
 
 | Folder | What it is |
 | :-- | :-- |
-| `native/` (on the `feat/native-port` branch) | The desktop version: C++ code, its tests, and the tools that record the web version's results to test against |
+| `native/` | The desktop version: C++ code, its tests, and the tools that record the web version's results to test against |
 | `src/`, `scripts/`, `public/` and the rest | LibreCorsa's web game, kept as it is: it is the reference the port follows, and its tools convert Assetto Corsa cars and circuits ([docs/importing-mods.md](docs/importing-mods.md)) |
 | `test-content/` | The only car and circuit in the repository: a 1958 Pontiac Bonneville (CC BY-NC-SA 4.0) and the Test Pad (CC0) |
 
@@ -111,4 +110,4 @@ For the web game itself (running it, its scripts, its features) see
 - **The test car**: the Bonneville's model is by everhard (CC BY 4.0), ported by Street Corsa Mods (CC BY-NC-SA 4.0).
 
 Full attribution is in [CREDITS.md](CREDITS.md), and the libraries the native code uses are listed in
-[native/README.md](https://github.com/escarneiro/librecorsa-desktop/blob/feat/native-port/native/README.md).
+[native/README.md](native/README.md).

@@ -1,0 +1,31 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "daylight.glsl"
+#include "sky.glsl"
+
+// Everything around, as a car reflects it: the sky without the sun, which lights by itself, over a plain dark ground
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 6) in;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2DArray surroundings;
+layout(push_constant) uniform Light {
+    Daylight daylight;
+};
+
+// The web version's: a disc this wide and this far below, the colour of tarmac
+const float GROUND_RADIUS = 900.0;
+const float GROUND_BELOW = 1.5;
+const vec3 GROUND = vec3(0.042311, 0.039546, 0.033105);
+/// What the ground gets from the sky is the fill's colour at this strength, rather than the fill's own
+const float GROUND_SKY = 0.6;
+const float FILL = 0.13;
+
+void main() {
+    ivec3 pixel = ivec3(gl_GlobalInvocationID);
+    vec3 direction = cubeDirection(pixel, imageSize(surroundings).x);
+    vec3 light = skyLight(direction, daylight.toSun.xyz, 0.0);
+    if (length(direction.xz) * GROUND_BELOW < -direction.y * GROUND_RADIUS)
+        light = GROUND / PI *
+                (daylight.sun.rgb * max(daylight.toSun.y, 0.0) + daylight.fromAbove.rgb / FILL * GROUND_SKY);
+    imageStore(surroundings, pixel, vec4(light, 1.0));
+}

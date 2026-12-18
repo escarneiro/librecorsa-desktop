@@ -1,0 +1,241 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+// Laid over the 3D scene. Where nothing here takes a click or a key, the scene gets it.
+Item {
+    id: root
+
+    // SceneControls (scene_controls.hpp)
+    required property QtObject scene
+    // InputStatus (input_status.hpp)
+    required property QtObject input
+    // SoundTest (sound_test.hpp)
+    required property QtObject sound
+    // ForceTest (force_test.hpp)
+    required property QtObject force
+
+    // The HUD while a car is driven, under the panel
+    Hud {
+        anchors.fill: parent
+        model: root.scene.hud
+        visible: model.shown && root.scene.hudShown && !root.scene.forPictures
+    }
+
+    Rectangle {
+        visible: !root.scene.forPictures
+        x: 24
+        y: 24
+        width: column.width + 32
+        height: column.height + 32
+        radius: 8
+        color: "#b0101820"
+
+        Column {
+            id: column
+            x: 16
+            y: 16
+            spacing: 12
+
+            Text {
+                color: "white"
+                font.pixelSize: 18
+                text: root.scene.status
+            }
+            Button {
+                objectName: "spinButton"
+                focus: true
+                text: root.scene.spinning ? "Stop" : "Spin"
+                onClicked: root.scene.spinning = !root.scene.spinning
+            }
+            Button {
+                objectName: "flyButton"
+                text: root.scene.flying ? "Back to the car" : "Fly round the lap"
+                onClicked: root.scene.flying = !root.scene.flying
+            }
+            // Wraps: the lap timing has the top right corner
+            Flow {
+                width: 660
+                spacing: 12
+
+                Button {
+                    objectName: "driveButton"
+                    text: root.scene.driving ? "Stop the recorded lap" : "Play the recorded lap"
+                    onClicked: root.scene.driving = !root.scene.driving
+                }
+                Button {
+                    objectName: "liveButton"
+                    enabled: root.scene.canAutopilot
+                    text: root.scene.live ? "Leave the car" : "Drive it yourself"
+                    onClicked: root.scene.live = !root.scene.live
+                }
+                Button {
+                    objectName: "autopilotButton"
+                    enabled: root.scene.canAutopilot
+                    text: root.scene.autopilot ? "Take the controls" : "Let the autopilot drive"
+                    onClicked: root.scene.autopilot = !root.scene.autopilot
+                }
+                Button {
+                    visible: root.scene.driving || root.scene.live
+                    text: "View: " + root.scene.seat + " (C)"
+                    onClicked: root.scene.changeSeat()
+                }
+                Button {
+                    objectName: "pauseButton"
+                    visible: root.scene.live
+                    text: "Pause (Esc)"
+                    onClicked: root.scene.paused = true
+                }
+                Button {
+                    objectName: "gridStartButton"
+                    visible: root.scene.live
+                    text: "Grid start (Backspace)"
+                    onClicked: root.scene.restart()
+                }
+                Button {
+                    objectName: "speedUnitButton"
+                    text: root.scene.speedUnit === "mph" ? "Speed: mph" : "Speed: km/h"
+                    onClicked: root.scene.speedUnit = root.scene.speedUnit === "mph" ? "kmh" : "mph"
+                }
+                Button {
+                    objectName: "forceFeedbackButton"
+                    text: root.scene.forceFeedback ? "Force feedback: on" : "Force feedback: off"
+                    onClicked: root.scene.forceFeedback = !root.scene.forceFeedback
+                }
+            }
+            Text {
+                visible: text !== ""
+                color: "white"
+                font.pixelSize: 16
+                textFormat: Text.PlainText
+                text: root.scene.instruments
+            }
+            Text {
+                visible: text !== ""
+                width: 420
+                wrapMode: Text.Wrap
+                color: "#ffc04d"
+                font.pixelSize: 13
+                textFormat: Text.PlainText
+                text: root.scene.problem
+            }
+            Text {
+                color: "#c0c8d0"
+                font.pixelSize: 13
+                textFormat: Text.PlainText
+                text: root.scene.live
+                      ? "Keys: W or ↑ throttle, S or ↓ brake, A D or ← → steer, F G half pedals, E Q gears, N neutral.\n"
+                        + "Gamepad: left stick steers, right stick up throttle and down brake, ✕ and □ gears.\n"
+                        + "Wheel: paddles change gear, both together neutral; the clutch counts once pressed.\n"
+                        + "Force feedback pulls the wheel while you drive with it, not with the autopilot.\n"
+                        + "Esc or the gamepad's Menu (Options) pauses; Backspace or View (Share) starts again from the grid.\n"
+                        + "P the autopilot, H the HUD, C the view, Ctrl+Q quits. Drag to look around; the mouse wheel zooms."
+                      : "Drag to look around, or use the arrow keys. The mouse wheel zooms."
+            }
+            Row {
+                spacing: 12
+
+                Button {
+                    objectName: "toneButton"
+                    text: root.sound.playing ? "Stop tone" : "Play tone"
+                    onClicked: root.sound.playing = !root.sound.playing
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: "#c0c8d0"
+                    font.pixelSize: 13
+                    textFormat: Text.PlainText
+                    text: root.sound.status
+                }
+            }
+            Button {
+                objectName: "forceButton"
+                enabled: root.force.available || root.force.running
+                text: root.force.running ? "STOP (any key or click)" : "Test force feedback"
+                // While it runs, the window itself takes every key and click
+                onClicked: root.force.start()
+            }
+            Text {
+                visible: text !== ""
+                color: root.force.running ? "#ffc04d" : "#c0c8d0"
+                font.pixelSize: root.force.running ? 16 : 13
+                textFormat: Text.PlainText
+                text: root.force.status
+            }
+            Text {
+                visible: root.input.devices.length === 0
+                color: "white"
+                font.pixelSize: 14
+                text: "No wheel or gamepad plugged in"
+            }
+            Repeater {
+                model: root.input.devices
+
+                Column {
+                    id: device
+                    required property int index
+                    required property var modelData
+                    readonly property var state: root.input.states[index]
+                    spacing: 6
+
+                    Text {
+                        color: "white"
+                        font.pixelSize: 14
+                        textFormat: Text.PlainText
+                        text: device.modelData.name
+                    }
+                    Repeater {
+                        model: device.modelData.bars
+
+                        Row {
+                            id: bar
+                            required property int index
+                            required property var modelData
+                            readonly property real value: device.state?.values[index] ?? 0
+                            spacing: 8
+
+                            Text {
+                                width: 64
+                                color: "#c0c8d0"
+                                font.pixelSize: 13
+                                text: bar.modelData.name
+                            }
+                            Rectangle {
+                                width: 260
+                                height: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: "#40ffffff"
+
+                                Rectangle {
+                                    readonly property real origin: bar.modelData.centred ? parent.width / 2 : 0
+                                    readonly property real reach: bar.value * (parent.width - origin)
+                                    x: origin + Math.min(0, reach)
+                                    width: Math.abs(reach)
+                                    height: parent.height
+                                    color: "#3fa7ff"
+                                }
+                            }
+                            Text {
+                                color: "#c0c8d0"
+                                font.pixelSize: 13
+                                text: (bar.value * 100).toFixed(0) + " %"
+                            }
+                        }
+                    }
+                    Text {
+                        color: "#c0c8d0"
+                        font.pixelSize: 13
+                        textFormat: Text.PlainText
+                        text: "Buttons held: " + (device.state?.buttons || "none")
+                    }
+                }
+            }
+        }
+    }
+
+    // Over everything while the live car is paused
+    PauseMenu {
+        anchors.fill: parent
+        scene: root.scene
+        visible: root.scene.paused && !root.scene.forPictures
+    }
+}

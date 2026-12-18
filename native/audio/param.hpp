@@ -1,0 +1,94 @@
+#pragma once
+
+// A value that a sound node plays by, changed over time as a Web Audio AudioParam is: set at a moment, or eased
+// towards a target with a time constant. The timeline is Chromium's (third_party/blink/renderer/modules/webaudio/
+// audio_param_handler.cc) step for step, so the web version's car sound plays the same here: its rounding of times
+// to frames, its float shortcuts on x86, and its one value a quantum for k-rate reads. Ramps and curves are left
+// out: the car's sound has none.
+
+#include <array>
+#include <cfloat>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace lcd {
+
+/// Frames a sound graph works out at once, as Web Audio's render quantum
+constexpr int kQuantum = 128;
+
+/// Where a graph is in time: the first frame of the quantum being worked out (or of the next one, between quanta)
+struct SoundClock {
+    std::int64_t frame = 0;
+    double sampleRate = 48'000.0;
+    double now() const { return static_cast<double>(frame) / sampleRate; }
+};
+
+class Param {
+public:
+    /// a-rate: a value for every frame; k-rate: one for each quantum, at its start
+    enum class Rate { Audio, Control };
+
+    Param(const SoundClock& clock, float initial, Rate rate = Rate::Audio, float lowest = -FLT_MAX,
+          float highest = FLT_MAX);
+    Param(const Param&) = delete;
+    Param& operator=(const Param&) = delete;
+
+    /// As Web Audio's `param.value = v`: its value at once, and from now on unless events say otherwise
+    void set(float value);
+    /// setValueAtTime
+    void setAt(float value, double time);
+    /// setTargetAtTime: from `time` on, towards `target`, by e to 1 every `timeConstant` seconds
+    void setTarget(float target, double time, double timeConstant);
+    /// cancelScheduledValues: the events at `time` (or now, if later) and after are dropped
+    void cancelFrom(double time);
+    /// As a new param: `initial`, with no events
+    void reset(float initial) {
+        intrinsic_ = initial;
+        count_ = 0;
+    }
+    /// Its value as the web version reads `param.value` from its own thread: the last one worked out, or set
+    float value() const { return intrinsic_; }
+
+    // For the nodes, during a quantum
+
+    /// It changes within this quantum, or might (HasSampleAccurateValues)
+    bool changing() const;
+    bool audioRate() const { return rate_ == Rate::Audio; }
+    /// Its values for the quantum: each frame's if a-rate, else its one value (CalculateSampleAccurateValues)
+    void compute(std::span<float> values);
+    /// Its one value for the quantum (FinalValue, or Value on the sound thread). Each call moves an approach on.
+    float finalValue();
+
+private:
+    enum class Kind : std::uint8_t { Set, Target };
+    struct Event {
+        Kind kind = Kind::Set;
+        float value = 0.0f;
+        double time = 0.0;
+        double timeConstant = 0.0;
+        /// Added since it was last worked out: its time is put back to now if it has passed
+        bool fresh = true;
+    };
+    /// Far more than the car's sound ever has waiting on one value; past that the newest are dropped
+    static constexpr std::size_t kMostEvents = 256;
+
+    void insert(const Event& event);
+    void removeOld(std::size_t count);
+    bool isCurrent(std::size_t index, std::int64_t frame) const;
+    /// ValuesForFrameRange: fills `values` for [start, end) from `fallback`, and gives the last value, clamped
+    float valuesFor(std::int64_t start, std::int64_t end, float fallback, std::span<float> values, double controlRate);
+    void valuesImpl(std::int64_t start, std::int64_t end, float fallback, std::span<float> values,
+                    double controlRate);
+    bool allInThePast(double now, float& fallback, std::span<float> values);
+
+    const SoundClock& clock_;
+    float intrinsic_;
+    float lowest_;
+    float highest_;
+    Rate rate_;
+    std::array<Event, kMostEvents> events_{};
+    std::size_t count_ = 0;
+};
+
+} // namespace lcd

@@ -1,0 +1,126 @@
+#pragma once
+
+#include "core/vector3.hpp"
+#include "sim/surface.hpp"
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <vector>
+
+/// A circuit as its `track_data.json` gives it. `content/track_file.hpp` reads one; `Track` makes the shape
+/// of it.
+namespace lcd {
+
+/// Where across the road its height is given: metres from the centreline, + right
+inline constexpr std::array<double, 9> kProfileOffsets = {-12.0, -8.0, -5.0, -2.5, 0.0, 2.5, 5.0, 8.0, 12.0};
+using HeightProfile = std::array<double, kProfileOffsets.size()>;
+
+/// One value for each side of the road
+template <typename T> struct Sides {
+    T left{};
+    T right{};
+};
+
+/// The centreline at one place, about every 5 m
+struct TrackDataSample {
+    /// Metres from the start line
+    double s = 0.0;
+    Vector3 position;
+    /// Heights at `kProfileOffsets`; without it the road is a plane tilted by `banking`
+    std::optional<HeightProfile> heights;
+    double width = 0.0;
+    /// rad, + when the right side is lower
+    double banking = 0.0;
+    double grip = 1.0;
+    int sector = 1;
+    /// 0 on a straight
+    int turn = 0;
+    /// What the run-off looks like
+    std::string zone;
+    /// The fastest line of the F1 cars, metres right of the centreline
+    double racingLine = 0.0;
+    /// The GT3 cars' and the road cars', where the circuit has them
+    std::optional<double> racingLineGt3;
+    std::optional<double> racingLineRoad;
+    Sides<bool> kerb;
+    /// Metres of paved run-off past the road's edge, and of gravel past that
+    Sides<double> runoff;
+    Sides<double> gravel;
+    /// Metres from the centreline to the barrier
+    Sides<double> wall;
+};
+
+/// Places are shares of the lap, 0 to 1. A zone whose start is past its end goes over the start line.
+struct DrsZone {
+    std::string id;
+    double detection = 0.0;
+    double start = 0.0;
+    double end = 0.0;
+};
+
+struct TracksideCamera {
+    std::string name;
+    Vector3 position;
+    Vector3 forward;
+    Vector3 up;
+    /// Degrees
+    double minFov = 0.0;
+    double maxFov = 0.0;
+    /// The share of the lap it films, 0 to 1
+    double inPoint = 0.0;
+    double outPoint = 0.0;
+};
+
+struct GridSlot {
+    int slot = 0;
+    /// Metres along the lap, so just short of its length
+    double s = 0.0;
+    /// Metres right of the centreline
+    double lateral = 0.0;
+    Vector3 position;
+    double yaw = 0.0;
+    Vector3 forward;
+};
+
+struct Turn {
+    int number = 0;
+    std::string name;
+    bool left = false;
+    /// Metres from the start line
+    double s = 0.0;
+    double apexSpeedKmh = 0.0;
+};
+
+/// A hill climb: a run from the start line to a finish line elsewhere. There is no road from `endS` to
+/// `startS`, where a line closes the loop.
+struct PointToPoint {
+    double finishS = 0.0;
+    double endS = 0.0;
+    double startS = 0.0;
+
+    bool hasNoRoad(double s) const { return s > endS && s < startS; }
+};
+
+struct TrackData {
+    std::string id;
+    std::string name;
+    double length = 0.0;
+    /// Metres above the sea at y = 0, for the air's density
+    double baseAltitude = 0.0;
+    /// The usual ones, but for what the circuit says of its own
+    SurfaceTable surfaces = kUsualSurfaces;
+    std::optional<PointToPoint> pointToPoint;
+    std::vector<TrackDataSample> samples;
+    /// With the corrections of `correctDrsZones` made
+    std::vector<DrsZone> drsZones;
+    std::vector<TracksideCamera> cameras;
+    std::vector<Turn> turns;
+    std::vector<GridSlot> grid;
+};
+
+/// Moves the zones of the circuits whose published ones are wrong (the web's `drs-zone-fixes.ts`)
+void correctDrsZones(TrackData& track);
+
+} // namespace lcd

@@ -1,0 +1,43 @@
+#pragma once
+
+#include "render/vulkan.hpp"
+
+#include <string>
+
+namespace lcd {
+
+/// The graphics card in use: the logical device and the one queue that draws, computes and presents
+class Device {
+public:
+    /// Takes the best card that can draw to `surface`.
+    /// @throws std::runtime_error when there is none
+    Device(VkInstance instance, VkSurfaceKHR surface);
+    ~Device();
+    Device(const Device&) = delete;
+    Device& operator=(const Device&) = delete;
+
+    VkDevice handle() const { return device_; }
+    VkPhysicalDevice physical() const { return physical_; }
+    VkQueue queue() const { return queue_; }
+    std::uint32_t queueFamily() const { return queueFamily_; }
+    const std::string& name() const { return name_; }
+    /// How many samples a slanted texture may take (VkSamplerCreateInfo::maxAnisotropy); 1 when it can't
+    float anisotropy() const { return anisotropy_; }
+
+    /// A kind of memory out of `allowed` (VkMemoryRequirements::memoryTypeBits) with these properties.
+    /// @throws std::runtime_error when there is none
+    std::uint32_t memoryType(std::uint32_t allowed, VkMemoryPropertyFlags properties) const;
+
+    /// Returns when the card has finished everything it was given
+    void waitIdle() const;
+
+private:
+    VkPhysicalDevice physical_ = VK_NULL_HANDLE;
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkQueue queue_ = VK_NULL_HANDLE;
+    std::uint32_t queueFamily_ = 0;
+    std::string name_;
+    float anisotropy_ = 1.0F;
+};
+
+} // namespace lcd

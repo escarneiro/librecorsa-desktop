@@ -1,0 +1,100 @@
+#pragma once
+
+#include "render/attachment.hpp"
+#include "render/environment.hpp"
+#include "render/gpu_timer.hpp"
+#include "render/model_view.hpp"
+#include "render/overlay.hpp"
+#include "render/sky.hpp"
+#include "render/swapchain.hpp"
+#include "render/tone_map.hpp"
+
+#include <array>
+#include <optional>
+#include <vector>
+
+namespace lcd {
+
+/// What the picture shows
+struct SceneState {
+    Camera camera;
+    /// From each of the car model's nodes to the world
+    std::vector<Mat4> car;
+};
+
+/// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
+class Renderer {
+public:
+    /// @param car, track what to show; not needed afterwards. The track is in the world's coordinates.
+    Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const Model& track);
+    ~Renderer();
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    /// The window has a new surface
+    void attach(VkSurfaceKHR surface);
+    /// The window's surface is about to go
+    void detach();
+    bool attached() const { return swapchain_.has_value(); }
+
+    /// Makes ready to draw for a window of this many pixels. To be called before every frame: the window's
+    /// images also need making again for other reasons.
+    /// @returns false when there is nothing to draw to: no surface, or one without area
+    bool resize(VkExtent2D windowSize);
+
+    /// Draws and presents one frame.
+    /// @param withOverlay shows overlay(), which has to have been drawn since its version last changed
+    /// @returns false when nothing was shown, as the window changed meanwhile. Start again with resize().
+    bool drawFrame(const SceneState& scene, bool withOverlay);
+
+    const Device& device() const { return device_; }
+    const Overlay& overlay() const { return overlay_; }
+    /// The picture's size in pixels
+    VkExtent2D extent() const { return depth_.extent(); }
+    /// How long the card took for the latest frame it has finished, if it can tell
+    std::optional<double> gpuMilliseconds() const { return gpuMs_; }
+
+private:
+    /// Frames the CPU may prepare while the card still draws earlier ones
+    static constexpr std::size_t kFramesInFlight = 2;
+
+    struct Frame {
+        VkCommandPool pool = VK_NULL_HANDLE;
+        VkCommandBuffer commands = VK_NULL_HANDLE;
+        /// Signalled when the swapchain's image may be drawn to
+        VkSemaphore acquired = VK_NULL_HANDLE;
+        /// Signalled when the card has finished this frame
+        VkFence done = VK_NULL_HANDLE;
+    };
+
+    void createFrame(Frame& frame) const;
+    void destroyFrames();
+    void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
+                const SceneState& scene, bool withOverlay);
+    void drawScene(VkCommandBuffer commands, const SceneState& scene);
+    void drawPicture(VkCommandBuffer commands, const Swapchain::Image& target, bool withOverlay) const;
+
+    Device device_;
+    std::optional<Swapchain> swapchain_;
+    VkFormat colourFormat_;
+    /// The scene with several samples for each pixel, and then with one
+    Attachment samples_;
+    Attachment depth_;
+    Attachment scene_;
+    Daylight daylight_;
+    Environment environment_;
+    Sky sky_;
+    ModelView car_;
+    ModelView track_;
+    ToneMap toneMap_;
+    Overlay overlay_;
+    std::array<GpuTimer, kFramesInFlight> timers_;
+    std::optional<double> gpuMs_;
+    std::array<Frame, kFramesInFlight> frames_{};
+    std::size_t frame_ = 0;
+    /// The window size the swapchain was made for
+    VkExtent2D madeFor_{};
+    bool stale_ = true;
+};
+
+} // namespace lcd

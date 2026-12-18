@@ -1,0 +1,169 @@
+#include "app/render_window.hpp"
+
+#include "app/track_painter.hpp"
+#include "input/controls.hpp"
+
+#include <QPlatformSurfaceEvent>
+#include <QScreen>
+#include <QVulkanInstance>
+
+#include <exception>
+#include <stdexcept>
+#include <utility>
+
+namespace lcd {
+
+namespace {
+
+/// A little above the screen's rate, so that presenting sets the pace wherever it does its job
+constexpr double kOverScreenRate = 1.03;
+constexpr double kUsualScreenRate = 60.0;
+
+} // namespace
+
+RenderWindow::RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop, Track track,
+                           std::filesystem::path recording, std::optional<CarData> data)
+    : car_(std::move(car)), rig_(car_, bodyDrop, data ? data->wheelLock : CarData{}.wheelLock), track_(std::move(track)),
+      scenery_(makeTrackScenery(track_, paintTrackPictures())),
+      scene_(track_, rig_, std::move(recording), std::move(data)) {
+    setSurfaceType(QSurface::VulkanSurface);
+    setVulkanInstance(&instance);
+    nextFrame_.setSingleShot(true);
+    nextFrame_.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&nextFrame_, &QTimer::timeout, this, &QWindow::requestUpdate);
+}
+
+// Before QWindow's destructor takes the surface away. The interface goes first: it draws with the renderer's
+// device.
+RenderWindow::~RenderWindow() = default;
+
+QObject* RenderWindow::focusObject() const {
+    return overlay_ ? overlay_->focusObject() : QWindow::focusObject();
+}
+
+void RenderWindow::exposeEvent(QExposeEvent* /*event*/) {
+    if (isExposed())
+        requestUpdate();
+    else
+        force_.stop("Stopped: the window was hidden");
+}
+
+bool RenderWindow::event(QEvent* event) {
+    if (force_.running()) {
+        // Before anything else has a say in it
+        switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+        case QEvent::TouchBegin:
+            force_.stop("Stopped");
+            return true;
+        // The keys to stop it with would go elsewhere
+        case QEvent::FocusOut:
+            force_.stop("Stopped: another window has the keyboard");
+            break;
+        case QEvent::Close:
+            force_.stop("Stopped");
+            break;
+        default:
+            break;
+        }
+    }
+    switch (event->type()) {
+    case QEvent::UpdateRequest:
+        drawFrame();
+        return true;
+    case QEvent::PlatformSurface:
+        if (renderer_ && static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() ==
+                             QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)
+            renderer_->detach();
+        break;
+    // The interface has the first choice; the scene gets what is left
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseMove:
+    case QEvent::Wheel:
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease:
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+        if (!overlay_ || !overlay_->deliver(event))
+            scene_.handle(event);
+        return true;
+    // Both want to know
+    case QEvent::FocusIn:
+    case QEvent::FocusOut:
+    case QEvent::Enter:
+    case QEvent::Leave:
+        if (overlay_)
+            overlay_->deliver(event);
+        scene_.handle(event);
+        break;
+    default:
+        break;
+    }
+    return QWindow::event(event);
+}
+
+bool RenderWindow::tryDrawFrame() {
+    if (!renderer_ || !renderer_->attached()) {
+        const VkSurfaceKHR surface = QVulkanInstance::surfaceForWindow(this);
+        if (surface == VK_NULL_HANDLE)
+            throw std::runtime_error("Qt gave the window no Vulkan surface");
+        if (renderer_)
+            renderer_->attach(surface);
+        else
+            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_, scenery_);
+    }
+    if (!overlay_) {
+        overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, scene_, input_, sound_, force_);
+        // The window may have got the keyboard before there was anything to give it to
+        if (isActive()) {
+            QFocusEvent focus(QEvent::FocusIn);
+            overlay_->deliver(&focus);
+        }
+    }
+    // Qt's sizes are in units that the screen's scaling multiplies
+    const QSize pixels = (QSizeF(size()) * devicePixelRatio()).toSize();
+    if (!renderer_->resize(
+            {static_cast<std::uint32_t>(pixels.width()), static_cast<std::uint32_t>(pixels.height())}))
+        return false;
+    input_.update();
+    scene_.setGamepad(readPad(input_.all()));
+    scene_.setWheel(readWheel(input_.all()));
+    force_.update();
+    scene_.setWheelBusy(force_.running());
+    sound_.update();
+    overlay_->update();
+    return renderer_->drawFrame(scene_.state(), true);
+}
+
+void RenderWindow::drawFrame() {
+    if (failed_ || !isExposed())
+        return;
+    try {
+        if (tryDrawFrame()) {
+            vulkanInstance()->presentQueued(this);
+            if (onFrame)
+                onFrame();
+        }
+    } catch (const std::exception& e) {
+        failed_ = true;
+        force_.stop("Stopped");
+        if (onError)
+            onError(QString::fromUtf8(e.what()));
+        return;
+    }
+    scheduleFrame();
+}
+
+void RenderWindow::scheduleFrame() {
+    const double screenRate = screen() != nullptr ? screen()->refreshRate() : 0.0;
+    nextFrame_.start(
+        limiter_.afterFrame((screenRate > 0.0 ? screenRate : kUsualScreenRate) * kOverScreenRate));
+}
+
+} // namespace lcd

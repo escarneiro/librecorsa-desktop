@@ -1,0 +1,137 @@
+# librecorsa-desktop: native code
+
+The native port, in development. [PLAN.md](PLAN.md) has the design, the steps and what is done.
+
+## Building
+
+Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
+
+| Library | Used for | Licence | openSUSE package |
+| :-- | :-- | :-- | :-- |
+| [Qt](https://www.qt.io) 6.5 or newer, with Qt Quick and its Controls | Window and interface | LGPL 3 | `qt6-gui-devel`, `qt6-quick-devel`, `qt6-quickcontrols2-devel` |
+| [SDL](https://libsdl.org) 3 | Wheels, gamepads, force feedback, sound | zlib | `SDL3-devel` |
+| Vulkan headers and loader | 3D | Apache 2.0 | `vulkan-devel` |
+| `glslangValidator` | Compiling the shaders, only while building | Mostly BSD | `glslang-devel` |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) | Unpacking compressed 3D models | MIT | `meshoptimizer-devel` |
+| [nlohmann/json](https://github.com/nlohmann/json) 3 | Reading JSON | MIT | `nlohmann_json-devel` |
+| [stb_image](https://github.com/nothings/stb) | Reading JPEG and PNG pictures | Public domain or MIT | `stb-devel` |
+| [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
+
+On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
+
+```sh
+sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
+    SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
+    meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel
+```
+
+Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
+their tests. From this folder:
+
+```sh
+cmake --workflow --preset default   # configure, build and test
+```
+
+| Preset | What it is for |
+| :-- | :-- |
+| `default` | The system's own compiler, on any platform |
+| `gcc`, `clang` | That compiler, with warnings as errors |
+| `asan` | Memory errors and undefined behaviour (Clang) |
+| `tsan` | Data races between threads (Clang) |
+
+Each builds in `build/<preset>/`. Run `gcc`, `clang` and `asan` before committing.
+
+## Running
+
+```sh
+build/default/app/librecorsa-desktop
+```
+
+It needs a graphics card with Vulkan 1.3, and shows a car under a small panel for now: drag to look around it, and zoom
+with the mouse wheel. `--car FILE` shows another GLB model (inside a mod, next to its `mod.json`, with the body at the height
+its `physics.json` asks for), and `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
+panel, for pictures to compare; `--at 800` with it looks at the road 800 m round the lap. `--track FILE` shows another
+circuit's `track_data.json`, and "Fly round the lap" in the panel follows the road.
+"Drive it yourself" starts the car's own physics, 500 steps a second on a thread of their own, on the grid:
+
+| | Keys | Gamepad | Wheel (Logitech G29) |
+| :-- | :-- | :-- | :-- |
+| Throttle, brake | W or ↑, S or ↓ (F and G half way) | Right stick up, down | Pedals |
+| Steer | A or ←, D or → | Left stick | Rim |
+| Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral | Right, left paddle; both together neutral |
+| Pause menu | Esc | Options (Menu, Start) | |
+| Grid start | Backspace | Share (View, Back) | |
+
+The keys work with either, as in the web version: their pedals ramp and ease off past the tyres' grip when the car's ABS
+or traction control is off, and keys and stick steer through the web version's steering assist, with its stick curve and
+dead zones. A wheel, when there is one, is the device and the gamepad is left alone. Its rim turns the car's steering
+wheel 1:1, up to the car's own lock (900 degrees on the Scirocco and the Bonneville), at the rotation its driver is set
+to: on Linux read from the driver's `range` file, so a change in Oversteer or the like counts, else 900. The brake has
+the web version's curve, and the clutch pedal counts once it is pressed past half way, the car working its own until
+then. With "Force feedback: on" (or `--ffb`) the wheel pulls as the web version's does for a belt or gear base, with
+its settings for one: the steering's pull, worked out after every 2 ms step of the car, through its curve, minimum force
+and damper, with the soft lock at the car's lock, the guard against a wall's knock, and the kerb, ABS, slide, rough
+ground and gear change felt as buzzes on top. It pulls only while you drive with the wheel, never for the autopilot, and
+lets go when the game is paused, when the car stops getting frames, and on exit. The car
+sounds as the web version's does in Chrome, through a port of Chromium's Web Audio nodes: its engine loops follow the
+revs and the throttle, with the gear changes, lifts, tyres' squeal and scrub, the ground under them, and the wind. A
+mod car plays its own sound bank, from the folder its `mod.json` names: its engine loops, turbo and gearbox whine,
+the gear changes, limiter, blow-off, pops and backfires, its own skid, traction control, wind, tyres and bodywork (a
+converted Assetto Corsa car's, too). A file of the bank that is missing stays silent, as in the web version, and is
+named on the terminal; one of its engine loops missing, or a bank that can't be read, and the car plays the web
+version's own engine loops, built into the program, as the Scirocco does. The cockpit view sounds as from
+inside, and pausing stops it. While the car is driven, the web version's own HUD, its default layout (Blade), shows
+the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
+to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
+predicted lap. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it
+back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers Resume, Grid start and Quit (↑ ↓ or
+the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
+on the grid for a new run, as the web version's does in practice: standing, the autopilot off, the lap times and best
+lap kept. The web version's Backspace gives a flying lap; that needs its AI's planner, so it waits for milestone 8. H
+hides the HUD for the run, C changes the view, Ctrl+Q quits. The view (chase or cockpit), force feedback and the
+speed's unit ("Speed: km/h" in the panel, or mph) are kept in `settings.json` in the system's config folder
+(`~/.config/librecorsa-desktop/` on Linux; `--settings FILE` for another, `--settings ""` for none), in the web
+version's own layout and read by its rules; anything else in the file is left alone, and one that can't be read is
+moved aside to `settings.json.unreadable`. `--ffb` turns force feedback on for one run without keeping it; pictures and
+the self-test keep no settings. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
+time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
+
+```
+LCD_DRIVE_SECONDS=3600 build/gcc/tests/lcd_content_tests -tc="a long drive*"
+```
+
+"Play the recorded lap" shows the web version's car driving the Test Pad, from a trace that
+[tools/trace-recorder](tools/trace-recorder/README.md) makes (`--recording FILE` for another one); C changes the view:
+chase, cockpit, around the car. `--drive chase,30` keeps it still 30 seconds in, for pictures. The panel has live bars for each controller plugged in:
+wheels (so far the Logitech G29), gamepads, where the left stick steers and the right one is the throttle (up) and the
+brake (down), and the plain axes of anything else. "Play tone" plays a quiet test tone and counts gaps in the sound;
+`--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then left, after three seconds; any
+key or click stops it. `--timings` prints the frame rate and how long the graphics card takes for a frame, every second.
+
+`--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
+and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
+self-test on each window system there is:
+
+```sh
+QT_QPA_PLATFORM=wayland build/gcc/app/librecorsa-desktop --self-test
+QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
+```
+
+Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
+unloaded before the check. Look for `lcd::` in it: that would be ours.
+
+The game's own cars are data files in `content/cars`, built into the program. They are written from the web version, so
+don't edit them; after a change there, from the repository's root:
+
+```sh
+npx tsx native/tools/export-car.ts vw-scirocco-gtx
+npx tsx native/tools/car-reference.ts > native/tests/car_reference.json
+npx tsx native/tools/vehicle-reference.ts > native/tests/vehicle_reference.json
+npx tsx native/tools/driven-car-reference.ts > native/tests/driven_car_reference.json
+npx tsx native/tools/controls-reference.ts > native/tests/controls_reference.inc
+```
+
+`vehicle_reference.json` has 97 drives for the car's physics, with the hash of every value in every step. After a
+change to the web version's physics, record it again, and the [traces](tools/trace-recorder/README.md) too: the tests
+skip those that aren't there, with a message. To see which value differs first in a drive, add `--traces "its name"`.

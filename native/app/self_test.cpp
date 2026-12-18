@@ -1,0 +1,236 @@
+#include "app/self_test.hpp"
+
+#include <QGuiApplication>
+#include <QKeyEvent>
+
+#include <cmath>
+#include <QMouseEvent>
+#include <QThread>
+#include <QWheelEvent>
+
+#include <array>
+#include <cstdio>
+
+namespace lcd {
+
+namespace {
+
+constexpr int kFramesPerSize = 12;
+constexpr int kDeadlineMs = 30'000;
+constexpr std::array<QSize, 6> kSizes{QSize(960, 540), QSize(640, 360), QSize(1100, 700),
+                                      QSize(333, 777), QSize(1, 1),     QSize(1280, 720)};
+
+} // namespace
+
+SelfTest::SelfTest(RenderWindow& window, const int& validationMessages)
+    : window_(window), validationMessages_(validationMessages) {
+    window_.onFrame = [this] { frameShown(); };
+    QObject::connect(&deadline_, &QTimer::timeout, &window_, [this] { finish("took too long"); });
+    deadline_.setSingleShot(true);
+    deadline_.start(kDeadlineMs);
+}
+
+void SelfTest::frameShown() {
+    const VkExtent2D drawn = window_.renderer()->extent();
+    timings_.add(window_.renderer()->gpuMilliseconds());
+    sizes_.emplace(drawn.width, drawn.height);
+    // A new size on every frame for a while, as when a person drags the window's edge, then each size for a
+    // moment
+    constexpr int dragFrames = 60;
+    constexpr int sizesEnd = dragFrames + kFramesPerSize * static_cast<int>(kSizes.size());
+    const int n = frames_++;
+    if (n == 5)
+        inputProblem_ = tryInput();
+    if (n < dragFrames) {
+        window_.resize(700 + 5 * n, 400 + 3 * n);
+    } else if (n < sizesEnd) {
+        if ((n - dragFrames) % kFramesPerSize == 0)
+            window_.resize(kSizes[static_cast<std::size_t>((n - dragFrames) / kFramesPerSize)]);
+    } else if (n == sizesEnd) {
+        // Takes the surface away. Later, as this runs inside the drawing of a frame.
+        QTimer::singleShot(0, &window_, [this] {
+            window_.destroy();
+            window_.show();
+        });
+    } else if (n == sizesEnd + kFramesPerSize) {
+        finish(nullptr);
+    }
+}
+
+const char* SelfTest::tryInput() {
+    const auto mouse = [&](QEvent::Type type, QPointF at) {
+        const bool down = type != QEvent::MouseButtonRelease;
+        QMouseEvent event(type, at, window_.mapToGlobal(at),
+                          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          down ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &event);
+    };
+    const auto key = [&](Qt::Key which) {
+        for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent event(type, which, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        }
+    };
+    SceneControls& scene = window_.scene();
+    const auto* button = window_.overlay()->root()->findChild<QQuickItem*>("spinButton");
+    if (button == nullptr)
+        return "the interface has no button";
+    const QPointF onButton = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+
+    mouse(QEvent::MouseButtonPress, onButton);
+    mouse(QEvent::MouseButtonRelease, onButton);
+    if (scene.spinning())
+        return "clicking the button did nothing";
+    const double still = scene.view().yaw;
+    mouse(QEvent::MouseButtonPress, onButton);
+    mouse(QEvent::MouseMove, QPointF(600, 350));
+    mouse(QEvent::MouseButtonRelease, QPointF(600, 350));
+    if (scene.spinning())
+        return "letting go outside the button pressed it";
+    if (scene.view().yaw != still)
+        return "the scene got the button's mouse events";
+    mouse(QEvent::MouseButtonPress, QPointF(600, 350));
+    mouse(QEvent::MouseMove, QPointF(650, 350));
+    mouse(QEvent::MouseButtonRelease, QPointF(650, 350));
+    const double dragged = scene.view().yaw;
+    if (dragged == still)
+        return "dragging the scene did nothing";
+    QWheelEvent wheel(QPointF(600, 350), window_.mapToGlobal(QPointF(600, 350)), QPoint(), QPoint(0, 120),
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    const double distance = scene.view().distance;
+    QCoreApplication::sendEvent(&window_, &wheel);
+    if (scene.view().distance >= distance)
+        return "the mouse wheel didn't zoom";
+    key(Qt::Key_Left);
+    if (scene.view().yaw == dragged)
+        return "the scene didn't get the arrow key";
+    // Without the keyboard, as when another window is in front, Qt gives keys to nothing in the interface
+    QFocusEvent focus(QEvent::FocusIn);
+    QCoreApplication::sendEvent(&window_, &focus);
+    key(Qt::Key_Space);
+    if (!scene.spinning())
+        return "the space bar didn't press the button";
+
+    scene.setSpinning(false);
+    const Vec3 atCar = scene.state().camera.position;
+    scene.setFlying(true);
+    QThread::msleep(20);
+    const Vec3 start = scene.state().camera.position;
+    QThread::msleep(20);
+    if (start == atCar || scene.state().camera.position == start)
+        return "the camera doesn't fly";
+    scene.setFlying(false);
+    if (scene.state().camera.position != atCar)
+        return "the camera didn't come back to the car";
+    // Recordings are made with a tool: a computer may have none
+    scene.setDriving(true);
+    for (int i = 0; scene.driving() && i < 3; i++) {
+        const Vec3 before = scene.state().camera.position;
+        QThread::msleep(20);
+        if (scene.state().camera.position == before)
+            return "the recorded lap stands still";
+        scene.changeSeat();
+    }
+    scene.setAutopilot(true);
+    if (scene.autopilot()) {
+        if (scene.driving())
+            return "the recorded lap goes on beside the autopilot";
+        const Vec3 onGrid = scene.state().camera.position;
+        for (int i = 0; i < 150; i++) {
+            scene.state();
+            QThread::msleep(10);
+        }
+        if (scene.state().camera.position == onGrid)
+            return "the autopilot doesn't drive";
+        // A key takes the car from the autopilot, and the player drives it
+        const auto hold = [this](int which, QEvent::Type type) {
+            QKeyEvent event(type, which, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        };
+        hold(Qt::Key_W, QEvent::KeyPress);
+        scene.state();
+        if (scene.autopilot() || !scene.live())
+            return "a key didn't take the car from the autopilot";
+        hold(Qt::Key_A, QEvent::KeyPress);
+        for (int i = 0; i < 60; i++) {
+            scene.state();
+            QThread::msleep(10);
+        }
+        hold(Qt::Key_A, QEvent::KeyRelease);
+        hold(Qt::Key_W, QEvent::KeyRelease);
+        if (!scene.playerSteering() || *scene.playerSteering() >= 0.0)
+            return "the player's keys don't steer the car";
+        // Esc pauses, with the menu on Resume; Grid start puts the car back where it began, and it goes on
+        const auto press = [&](int which) {
+            hold(which, QEvent::KeyPress);
+            hold(which, QEvent::KeyRelease);
+            scene.state();
+        };
+        press(Qt::Key_Escape);
+        if (!scene.paused() || scene.menuChoice() != 0)
+            return "Esc didn't open the pause menu";
+        press(Qt::Key_Down);
+        if (scene.menuChoice() != 1)
+            return "the pause menu doesn't move";
+        press(Qt::Key_Return);
+        for (int i = 0; i < 30; i++) {
+            scene.state();
+            QThread::msleep(10);
+        }
+        const Vec3 back = scene.state().camera.position;
+        const double off = std::hypot(double{back[0] - onGrid[0]}, double{back[1] - onGrid[1]}, double{back[2] - onGrid[2]});
+        if (scene.paused() || off > 3.0)
+            return "Grid start didn't put the car back on the grid";
+        driveStats_ = scene.driveStats();
+        scene.setLive(false);
+        if (scene.live() || scene.autopilot())
+            return "the car didn't stop being driven";
+    }
+    // Goes on while the window changes
+    return nullptr;
+}
+
+void SelfTest::finish(const char* problem) {
+    window_.onFrame = nullptr;
+    deadline_.stop();
+    // A window manager may refuse some sizes, so not all of them are asked for
+    if (problem == nullptr && sizes_.size() < 10)
+        problem = "the window hardly changed size";
+    if (problem == nullptr)
+        problem = inputProblem_;
+    if (problem == nullptr && validationMessages_ > 0)
+        problem = "Vulkan's validation complained";
+    if (problem == nullptr && timings_.measured() == 0)
+        problem = "the graphics card gave no timings";
+    if (problem == nullptr && window_.sound().gaps() > 0)
+        problem = "the sound had gaps";
+    const SceneControls& scene = window_.scene();
+    if (problem == nullptr && scene.hasCarSound() && !scene.carSoundPlayed())
+        problem = "the car made no sound";
+    if (problem == nullptr && scene.carSoundGaps() > 0)
+        problem = "the car's sound had gaps";
+    if (const auto kept = driveStats_ ? driveStats_ : window_.scene().driveStats()) {
+        std::printf("simulation: %llu steps, %.1f us each, %llu missed, %.2f ms late at most\n",
+                    static_cast<unsigned long long>(kept->steps), kept->stepMs * 1000.0,
+                    static_cast<unsigned long long>(kept->missed), kept->longestDelayMs);
+        if (problem == nullptr && kept->missed > 0)
+            problem = "the simulation missed steps";
+    }
+    const std::string card = window_.renderer() != nullptr ? window_.renderer()->device().name() : "no card";
+    std::printf("%s on %s, %s: %d frames, %zu sizes, %d validation messages%s%s\n",
+                problem == nullptr ? "PASS" : "FAIL", qPrintable(QGuiApplication::platformName()),
+                card.c_str(), frames_, sizes_.size(), validationMessages_, problem == nullptr ? "" : ": ",
+                problem == nullptr ? "" : problem);
+    timings_.print();
+    if (window_.overlay() != nullptr)
+        std::printf("interface drawn %d times, %.2f ms at most\n", window_.overlay()->timesDrawn(),
+                    window_.overlay()->worstMs());
+    if (window_.sound().playing())
+        std::printf("%d gaps in the sound\n", window_.sound().gaps());
+    if (scene.carSoundPlayed())
+        std::printf("car sound: %d gaps\n", scene.carSoundGaps());
+    std::fflush(stdout);
+    QGuiApplication::exit(problem == nullptr ? 0 : 1);
+}
+
+} // namespace lcd

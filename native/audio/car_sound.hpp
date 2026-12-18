@@ -1,0 +1,157 @@
+#pragma once
+
+// The player's car as it sounds (the web's `CarAudio.ts`, `CarAudioEngine`): its engine from the car's sound bank,
+// or else the bundled engine loops with synthesised voices under them (or those voices alone), and the wind, the
+// tyres' squeal and scrub and the grass and gravel, through the same compressor and levels as the web's.
+//
+// Not here yet: the kerbs' roar and rumble, and the contact rig's road roar, dampers, rattle, brake squeal and
+// debris (milestone 10, with the stereo panner they need), the cockpit's cues (DRS, flags, the HUD's), and a bank's
+// granular engine (its loops play instead).
+
+#include "audio/nodes.hpp"
+#include "audio/sound_bank.hpp"
+#include "audio/sound_buffer.hpp"
+#include "audio/sound_graph.hpp"
+#include "audio/sound_random.hpp"
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace lcd {
+
+/// What the car's sound hears of a frame (the web's telemetry fields it reads)
+struct CarSoundInputs {
+    /// The web's `surface`: kerb when any wheel is on one, else what the front wheels are on
+    enum class Surface : std::uint8_t { Asphalt, Kerb, Grass, Runoff };
+
+    double speedKmh = 0.0;
+    double rpm = 0.0;
+    /// The pedals, 0 to 1
+    double throttle = 0.0;
+    double brake = 0.0;
+    /// 0 neutral, -1 reverse
+    int gear = 0;
+    /// How much of the throttle the traction control takes, 0 to 1
+    double tcCut = 0.0;
+    /// The traction control is cutting the engine (the web's F1 2026 alone tells it: never here so far)
+    bool tcActive = false;
+    bool stalled = false;
+    /// Absolute: 1 with no boost
+    double boostBar = 1.0;
+    /// Front left, front right, rear left, rear right
+    std::array<double, 4> slipRatios{};
+    std::array<double, 4> slipAnglesDeg{};
+    std::array<double, 4> loadsN{3200.0, 3200.0, 3800.0, 3800.0};
+    /// How fast the suspension moves (m/s)
+    std::array<double, 4> suspensionMs{};
+    /// Where the front wheels are
+    Surface surface = Surface::Asphalt;
+    /// Heard from the cockpit
+    bool inside = false;
+    bool paused = false;
+    bool muted = false;
+};
+
+/// The sound files a car plays, decoded
+struct CarSoundFiles {
+    /// Its bank, if it has one, and the bank's files by name
+    std::optional<SoundBankManifest> bank;
+    std::map<std::string, std::shared_ptr<const SoundBuffer>> bankFiles;
+    /// The bundled engine loops (public/audio/f1_real_*.wav: low, mid, high, top, overrun); null for one missing
+    std::array<std::shared_ptr<const SoundBuffer>, 5> loops;
+};
+
+/// The car's rev limiter, and its physics' when the bank was recorded for another (see `CarSoundSource`)
+struct CarSoundSource {
+    double limiterRpm = 7000.0;
+    std::optional<double> physicsLimiterRpm;
+};
+
+class CarSound {
+public:
+    /// Builds its nodes into `graph` (before the graph starts) and plays into `destination`
+    /// @throws std::runtime_error from the bank, a file missing
+    CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFiles& files, CarSoundSource source,
+             std::uint32_t seed);
+    ~CarSound();
+    CarSound(const CarSound&) = delete;
+    CarSound& operator=(const CarSound&) = delete;
+
+    /// One frame (on the sound thread, between quanta): what the web does each frame with the camera, pause,
+    /// mute and `update`. `seconds` since the last one
+    void frame(const CarSoundInputs& in, double seconds) noexcept;
+
+    /// After a seek, a restart or a car put back: the next frame takes the gear and pedal as they are
+    void resync() noexcept;
+
+    /// The bank plays the engine (else the bundled loops, or the synthesised voices)
+    bool usesBank() const { return voice_ == Voice::Bank; }
+
+private:
+    enum class Voice { Loading, Bank, Samples, Synth };
+    struct Squeal {
+        double amp = 0.0;
+        double pitch = 0.85;
+    };
+    struct SampleLayer {
+        double baseRpm;
+        double centerRpm;
+        double widthRpm;
+        bool overrun;
+        BufferSourceNode* source;
+        GainNode* gain;
+    };
+
+    void setVoice(Voice voice);
+    void setPaused(bool paused);
+    void setMuted(bool muted);
+    void update(const CarSoundInputs& in, double seconds);
+    Squeal tyreSqueal(const CarSoundInputs& in) const;
+    double bodyworkLevel(const CarSoundInputs& in, double dt);
+
+    SoundGraph& graph_;
+    CarSoundSource source_;
+    SoundRandom random_;
+    CompressorNode* compressor_ = nullptr;
+    GainNode* master_ = nullptr;
+    GainNode* user_ = nullptr;
+    BiquadNode* exhaustFilter_ = nullptr;
+    GainNode* sampleBus_ = nullptr;
+    OscillatorNode* subOsc_ = nullptr;
+    BiquadNode* subFilter_ = nullptr;
+    GainNode* subGain_ = nullptr;
+    OscillatorNode* turboOsc_ = nullptr;
+    GainNode* turboGain_ = nullptr;
+    OscillatorNode* axleOsc_ = nullptr;
+    GainNode* axleGain_ = nullptr;
+    std::shared_ptr<SoundBuffer> noise_;
+    OscillatorNode* squealOsc_ = nullptr;
+    BiquadNode* squealFilter_ = nullptr;
+    GainNode* squealGain_ = nullptr;
+    BiquadNode* scrubFilter_ = nullptr;
+    GainNode* scrubGain_ = nullptr;
+    BiquadNode* gravelFilter_ = nullptr;
+    GainNode* gravelGain_ = nullptr;
+    BiquadNode* windFilter_ = nullptr;
+    GainNode* windGain_ = nullptr;
+    std::vector<SampleLayer> samples_;
+    std::unique_ptr<SoundBank> bank_;
+    Voice voice_ = Voice::Loading;
+
+    bool inside_ = false;
+    bool muted_ = false;
+    bool paused_ = false;
+    double bodyworkSmoothed_ = 0.0;
+    double smoothAccel_ = 0.01;
+    double turboLag_ = 0.25;
+    int prevGear_ = 0;
+    double shiftCutTimer_ = 0.0;
+    double smoothedRpm_ = 4200.0;
+    bool edgesStale_ = true;
+};
+
+} // namespace lcd

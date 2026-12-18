@@ -1,0 +1,55 @@
+#pragma once
+
+#include "content/model.hpp"
+#include "sim/car_pose.hpp"
+
+#include <optional>
+
+namespace lcd {
+
+/// The moving parts of a car's model: wheels that steer, roll and follow the road, and the steering wheel.
+/// Found by the names that the car converter gives them (scripts/cars/port_ac_car.py). A model without some
+/// of them, or with none, is drawn with those parts still.
+class CarRig {
+public:
+    /// @param bodyDrop how far the body, and all on it but the wheels, sits lower than in the model
+    /// @param wheelLock how far the steering wheel turns lock to lock (degrees), as CarData::wheelLock
+    explicit CarRig(const Model& model, double bodyDrop = 0.0, double wheelLock = 360.0);
+
+    /// From each node's space to the world
+    /// @param shape has the place of the axles
+    std::vector<Matrix> pose(const CarPose& car, const CarShape& shape) const;
+    /// On level ground at this place, with its wheels straight
+    CarPose atRest(const Vector3& position, double yaw) const;
+
+    /// Where the driver's eyes are, and which way they look
+    struct Eye {
+        /// In the model, with its body as low as it sits
+        Vector3 position;
+        /// + looks up
+        double pitch;
+        double fieldOfViewDeg;
+    };
+    const std::optional<Eye>& driversEye() const { return eye_; }
+
+private:
+    struct Corner {
+        std::optional<std::size_t> wheel;
+        /// What steers and moves with the wheel, but doesn't roll
+        std::optional<std::size_t> hub;
+        Vector3 centre;
+    };
+
+    /// Without meshes
+    Model skeleton_;
+    std::array<Corner, kWheels> corners_;
+    std::optional<std::size_t> steeringWheel_;
+    std::optional<Eye> eye_;
+    double bodyDrop_ = 0.0;
+    /// Each way
+    double steeringLock_ = 0.0;
+    /// For each node, whether it is a wheel, a hub or a part of one
+    std::vector<bool> onWheel_;
+};
+
+} // namespace lcd

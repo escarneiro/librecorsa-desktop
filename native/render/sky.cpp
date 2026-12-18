@@ -1,0 +1,52 @@
+#include "render/sky.hpp"
+
+#include "render/scene_format.hpp"
+
+#include <cmath>
+
+namespace lcd {
+
+namespace {
+
+#include "shaders/picture.vert.h"
+#include "shaders/sky.frag.h"
+
+/// As in sky.frag
+struct View {
+    std::array<float, 4> right;
+    std::array<float, 4> up;
+    std::array<float, 4> back;
+    Daylight daylight;
+};
+
+std::array<float, 4> scaled(const Vec3& v, float by) {
+    return {v[0] * by, v[1] * by, v[2] * by, 0.0F};
+}
+
+PipelineOptions options() {
+    PipelineOptions out;
+    out.vertex = picture_vert;
+    out.fragment = sky_frag;
+    out.colourFormat = kSceneFormat;
+    out.samples = kSceneSamples;
+    out.depthTest = true;
+    out.pushConstantBytes = sizeof(View);
+    out.pushConstantStages = VK_SHADER_STAGE_FRAGMENT_BIT;
+    return out;
+}
+
+} // namespace
+
+Sky::Sky(const Device& device) : pipeline_(device, options()) {}
+
+void Sky::draw(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight, float aspect) const {
+    const Camera::Axes& axes = camera.axes;
+    const float edge = std::tan(camera.fieldOfView / 2.0F);
+    const View view{scaled(axes.right, edge * aspect), scaled(axes.up, edge), scaled(axes.back, 1.0F),
+                    daylight};
+    pipeline_.bind(commands);
+    vkCmdPushConstants(commands, pipeline_.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof view, &view);
+    vkCmdDraw(commands, 3, 1, 0, 0);
+}
+
+} // namespace lcd

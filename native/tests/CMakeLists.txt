@@ -1,0 +1,77 @@
+add_executable(lcd_tests
+    jsmath_test.cpp
+    main.cpp
+    strict_fp_test.cpp
+    vector_test.cpp)
+# SYSTEM: our warnings are not for other people's code
+target_include_directories(lcd_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_tests PRIVATE lcd_core)
+
+add_test(NAME unit COMMAND lcd_tests)
+
+add_executable(lcd_sim_tests
+    chassis_test.cpp
+    ffb_test.cpp
+    main.cpp
+    tyre_test.cpp)
+target_include_directories(lcd_sim_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_sim_tests PRIVATE lcd_sim)
+add_test(NAME sim COMMAND lcd_sim_tests)
+
+if(LCD_BUILD_APP)
+    add_executable(lcd_audio_tests
+        audio_test.cpp
+        main.cpp
+        car_sound_test.cpp
+    sound_graph_test.cpp)
+    target_include_directories(lcd_audio_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+    target_link_libraries(lcd_audio_tests PRIVATE lcd_audio SDL3::SDL3 nlohmann_json::nlohmann_json)
+    target_compile_definitions(lcd_audio_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+    add_test(NAME audio COMMAND lcd_audio_tests)
+
+    add_executable(lcd_input_tests
+        controls_test.cpp
+        driving_controls_test.cpp
+        force_test.cpp
+        input_test.cpp
+        main.cpp
+        player_lap_test.cpp)
+    target_include_directories(lcd_input_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+    target_link_libraries(lcd_input_tests PRIVATE lcd_content lcd_input SDL3::SDL3)
+    target_compile_definitions(lcd_input_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+    add_test(NAME input COMMAND lcd_input_tests)
+
+    add_executable(lcd_render_tests
+        camera_test.cpp
+        main.cpp)
+    target_include_directories(lcd_render_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+    target_link_libraries(lcd_render_tests PRIVATE lcd_render)
+    add_test(NAME render COMMAND lcd_render_tests)
+endif()
+
+add_executable(lcd_hud_tests
+    hud_test.cpp
+    main.cpp)
+target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_hud_tests PRIVATE lcd_hud)
+add_test(NAME hud COMMAND lcd_hud_tests)
+
+add_executable(lcd_content_tests
+    car_test.cpp
+    drive_test.cpp
+    drive_thread_test.cpp
+    driven_car_test.cpp
+    ground_test.cpp
+    main.cpp
+    model_test.cpp
+    settings_test.cpp
+    track_scenery_test.cpp
+    track_test.cpp
+    vehicle_fields.hpp
+    vehicle_test.cpp
+    vehicle_trace_test.cpp)
+target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+find_package(nlohmann_json REQUIRED CONFIG)
+target_link_libraries(lcd_content_tests PRIVATE lcd_content nlohmann_json::nlohmann_json)
+target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+add_test(NAME content COMMAND lcd_content_tests)

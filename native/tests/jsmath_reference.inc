@@ -1,0 +1,25 @@
+// Made by tools/jsmath-reference.ts with Node 26.12.0, V8 14.6.202.34-node.39: don't edit
+constexpr int kReferenceCount = 200000;
+constexpr Reference kReferences[] = {
+    {"sin", 0xfe7ec935u, 0x9f7ee264u},
+    {"cos", 0xaf4e4550u, 0x47b57773u},
+    {"tan", 0x2eb7880au, 0x4afd2e4bu},
+    {"asin", 0x6db5abc6u, 0xb9828e8eu},
+    {"acos", 0xcdddf4a9u, 0xea720d7eu},
+    {"atan", 0xf9b8834au, 0x5078b576u},
+    {"tanh", 0x137fe03fu, 0x501d0458u},
+    {"atanh", 0xd9bf9aedu, 0x7e86c097u},
+    {"exp", 0x9a5b5b86u, 0x86c5fb5eu},
+    {"log", 0xffa19fcau, 0xd584dde9u},
+    {"log2", 0x5f22cd57u, 0x1ba98283u},
+    {"log10", 0xff707173u, 0xb17a310bu},
+    {"round", 0xf4beae2cu, 0x68ca7dc4u},
+    {"sign", 0xf7c92939u, 0xb784b3d1u},
+    {"atan2", 0xb99c4bafu, 0x09450be5u},
+    {"min", 0x95b7919au, 0xbb84b0cfu},
+    {"max", 0x46219317u, 0xb0af9f71u},
+    {"pow", 0x4b9d329cu, 0xed00c101u},
+    {"hypot2", 0x281f774cu, 0x72d0ca7cu},
+    {"hypot3", 0x78a5c724u, 0xac496f8du},
+    {"hypot4", 0x48d5e48au, 0x5dd54d24u},
+};

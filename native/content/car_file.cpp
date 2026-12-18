@@ -1,0 +1,929 @@
+#include "content/car_file.hpp"
+
+#include "content/car_patch.hpp"
+#include "embedded/kScirocco.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <initializer_list>
+#include <iterator>
+#include <stdexcept>
+#include <utility>
+
+namespace lcd {
+
+namespace {
+
+using Json = nlohmann::ordered_json;
+
+// ---- Reading an object and noticing what wasn't read
+
+/// The values of one object in a car's file. Each has to be read or left out by name before `done`, so that
+/// data which the simulation can't follow yet is never passed over in silence.
+class Fields {
+public:
+    Fields(const Json& object, std::string path) : object_(object), path_(std::move(path)) {
+        if (!object.is_object())
+            throw std::runtime_error(path_ + " isn't an object");
+    }
+
+    bool has(const char* name) const { return object_.contains(name); }
+    const Json& at(const char* name) {
+        const auto found = object_.find(name);
+        if (found == object_.end())
+            throw std::runtime_error(where(name) + " is missing");
+        leaveOut({name});
+        return *found;
+    }
+    void leaveOut(std::initializer_list<const char*> names) {
+        seen_.insert(seen_.end(), names.begin(), names.end());
+    }
+    void done() const {
+        for (const auto& [name, value] : object_.items())
+            if (std::ranges::find(seen_, name) == seen_.end())
+                throw std::runtime_error(path_ + "." + name + ": the desktop version can't do this yet");
+    }
+
+    double number(const char* name) { return as<double>(name, at(name).is_number(), "a number"); }
+    double number(const char* name, double missing) { return has(name) ? number(name) : missing; }
+    std::optional<double> maybeNumber(const char* name) {
+        return has(name) ? std::optional(number(name)) : std::nullopt;
+    }
+    bool flag(const char* name) { return as<bool>(name, at(name).is_boolean(), "true or false"); }
+    bool flag(const char* name, bool missing) { return has(name) ? flag(name) : missing; }
+    std::string text(const char* name) { return as<std::string>(name, at(name).is_string(), "a text"); }
+    template <std::size_t N> std::array<double, N> numbers(const char* name) {
+        const Json& list = at(name);
+        return as<std::array<double, N>>(name, isNumbers(list) && list.size() == N,
+                                         "a short list of numbers");
+    }
+    std::vector<double> numbers(const char* name) {
+        const Json& list = at(name);
+        return as<std::vector<double>>(name, isNumbers(list) && !list.empty(), "a list of numbers");
+    }
+    CurvePoints curve(const char* name) {
+        CurvePoints out;
+        for (const Json& point : at(name)) {
+            if (!isNumbers(point) || point.size() != 2)
+                throw std::runtime_error(where(name) + " isn't a list of [x, y] points");
+            out.push_back({point[0].get<double>(), point[1].get<double>()});
+        }
+        if (out.empty())
+            throw std::runtime_error(where(name) + " is empty");
+        return out;
+    }
+    std::optional<CurvePoints> maybeCurve(const char* name) {
+        return has(name) ? std::optional(curve(name)) : std::nullopt;
+    }
+    /// One of the words, as what it stands for
+    template <typename T>
+    T word(const char* name, std::initializer_list<std::pair<const char*, T>> meanings) {
+        const std::string given = text(name);
+        for (const auto& [word, meaning] : meanings)
+            if (given == word)
+                return meaning;
+        throw std::runtime_error(where(name) + ": \"" + given + "\" isn't known here");
+    }
+    Fields inside(const char* name) { return {at(name), where(name)}; }
+
+    std::string where(const char* name) const { return path_ + "." + name; }
+
+private:
+    static bool isNumbers(const Json& list) {
+        return list.is_array() && std::ranges::all_of(list, [](const Json& v) { return v.is_number(); });
+    }
+    template <typename T> T as(const char* name, bool good, const char* what) {
+        if (!good)
+            throw std::runtime_error(where(name) + " isn't " + what);
+        return object_.at(name).get<T>();
+    }
+
+    const Json& object_;
+    std::string path_;
+    std::vector<std::string> seen_;
+};
+
+/// Reads the object if the file has it
+template <typename Read>
+auto maybe(Fields& from, const char* name, Read read) -> std::optional<decltype(read(from))> {
+    if (!from.has(name))
+        return std::nullopt;
+    Fields object = from.inside(name);
+    auto out = read(object);
+    object.done();
+    return out;
+}
+
+/// Reads an object that has to be there
+template <typename Read> auto need(Fields& from, const char* name, Read read) {
+    Fields object = from.inside(name);
+    auto out = read(object);
+    object.done();
+    return out;
+}
+
+// ---- Tyres
+
+TyreSize tyreSize(Fields& from) {
+    return {from.number("width"), from.number("radius"), from.number("rimRadius"),
+            from.number("verticalRateScale"), from.maybeNumber("radiusGrowthPerRadS")};
+}
+
+TyreForceData tyreForce(Fields& from) {
+    TyreForceData out;
+    if (from.has("curve"))
+        out.curve = from.word<TyreCurve>("curve", {{"magic", TyreCurve::Magic}, {"brush", TyreCurve::Brush}});
+    out.frictionY = from.number("Dy0");
+    out.frictionX = from.number("Dx0");
+    out.loadExponentY = from.number("lsExpY");
+    out.loadExponentX = from.number("lsExpX");
+    out.frictionCurveY = from.maybeCurve("dyCurve");
+    out.frictionCurveX = from.maybeCurve("dxCurve");
+    out.referenceLoad = from.number("Fz0");
+    out.brakingGain = from.number("brakeDxMod", out.brakingGain);
+    if (const double angle = from.number("friction_limit_angle", 0.0); angle > 0.0)
+        out.peakSlipAngle = angle;
+    out.peakSlipRatio = from.number("slip_ratio_limit");
+    out.stiffestLoad = from.number("pKy2");
+    out.slidingLevel = from.number("falloff_level");
+    out.decays = from.flag("use_slip_falloff");
+    out.slidingDecay = from.number("falloff_slope");
+    out.crossed = from.flag("new_combined");
+    out.xShiftByY = from.number("fx_shift_SA");
+    out.xLossByY = from.number("fx_scale_SA");
+    out.yShiftByX = from.number("fy_shift_SR");
+    out.yLossByX = from.number("fy_scale_SR");
+    out.fullness = from.number("curveFullness", out.fullness);
+    out.peakSlipLoadGain = from.number("peakSlipLoadGain", out.peakSlipLoadGain);
+    out.peakSlipLoad = from.maybeNumber("peakSlipLoadRefN");
+    out.peakSlipPressureGain = from.number("peakSlipPressureGain", out.peakSlipPressureGain);
+    out.combinedExponent = from.number("combinedExponent", out.combinedExponent);
+    out.stiffnessRatio = from.maybeNumber("longStiffnessMult");
+    out.slidingSpeedLoss = from.number("speedSensitivity", out.slidingSpeedLoss);
+    out.relaxationX = from.number("relaxationLengthX");
+    out.relaxationY = from.number("relaxationLengthY");
+    out.rollingResistance = from.number("rollingResistance");
+    out.rollingSpeedGain = from.number("rollingResistanceSpeedSq", out.rollingSpeedGain);
+    out.rollingSlipGain = from.number("rollingResistanceSlipGain", out.rollingSlipGain);
+    out.rollingMaxSlip = from.maybeNumber("rollingResistanceSlipMax");
+    out.verticalDamping = from.number("verticalDamping");
+    out.trailShare = from.maybeNumber("trailShare");
+    return out;
+}
+
+RimData rim(Fields& from) {
+    RimData out;
+    out.rimHeatCapacity = from.number("rimHeatCapacityJK", out.rimHeatCapacity);
+    out.gasHeatCapacity = from.number("gasHeatCapacityJK", out.gasHeatCapacity);
+    out.discArea = from.number("rimBrakeOverlapAreaM2", out.discArea);
+    out.discEmissivity = from.number("discToRimEmissivity", out.discEmissivity);
+    if (from.has("discToRimConvectionWK"))
+        out.discToRim = from.numbers<2>("discToRimConvectionWK");
+    if (from.has("rimToAmbientConvectionWK"))
+        out.rimToAir = from.numbers<2>("rimToAmbientConvectionWK");
+    out.rimToGas = from.number("rimToGasConductanceWK", out.rimToGas);
+    out.carcassToGas = from.number("carcassToGasConductanceWK", out.carcassToGas);
+    out.stretch = from.number("carcassVolumeStretchPerPsi", out.stretch);
+    return out;
+}
+
+TyreHeatData tyreHeat(Fields& from) {
+    TyreHeatData out;
+    out.grip = from.curve("thermalPerformanceCurve");
+    out.best = from.numbers<2>("optimalTempC");
+    out.surfaceCapacity = from.number("surfaceHeatCapacity");
+    out.carcassCapacity = from.number("coreHeatCapacity");
+    out.surfaceToCarcass = from.number("surfaceToCore");
+    out.bulkCapacity = from.maybeNumber("subsurfaceHeatCapacity");
+    out.surfaceToBulk = from.maybeNumber("surfaceToSubsurfaceTransfer");
+    out.bulkToCarcass = from.maybeNumber("subsurfaceToCoreTransfer");
+    out.slidingHeat = from.number("slipHeatShare");
+    out.slidingHeatToBulk = from.number("frictionHeatToSubsurface", out.slidingHeatToBulk);
+    out.slidingHeatAtPeak = from.flag("slipHeatAtPeak", out.slidingHeatAtPeak);
+    out.rollingHeat = from.number("hysteresis");
+    out.rollingHeatToBulk = from.number("rollingHeatToSubsurface", out.rollingHeatToBulk);
+    out.rollingHeatSurface = from.number("surfaceHysteresis", out.rollingHeatSurface);
+    if (const std::vector<double> cooling = from.numbers("surfaceCooling");
+        cooling.size() <= out.surfaceCooling.size())
+        std::ranges::copy(cooling, out.surfaceCooling.begin());
+    else
+        throw std::runtime_error(from.where("surfaceCooling") + " has more than 3 numbers");
+    out.carcassCooling = from.numbers<2>("coreCooling");
+    out.toRoad = from.maybeNumber("roadConductance");
+    out.rim = maybe(from, "rimGas", rim).value_or(RimData{});
+    out.springPerDegree = from.number("thermalVerticalK");
+    out.springTemperature = from.number("thermalVerticalRefC");
+    out.camberShift = from.maybeNumber("stripCamberShift");
+    if (from.has("pressureHeat")) {
+        Fields pressure = from.inside("pressureHeat");
+        out.pressureHeat = pressure.number("slipGain");
+        out.pressureCrown = pressure.number("crownGain");
+        pressure.done();
+    }
+    out.tread = maybe(from, "tread", [](Fields& tread) {
+        return TyreHeatData::Tread{tread.number("grainGain"), tread.number("grainGamma"),
+                                   tread.number("blisterGain"), tread.number("blisterGamma"),
+                                   tread.flag("wearOffWithSlip", false)};
+    });
+    out.overheating = from.maybeNumber("dryOverheatSensitivity");
+    out.heatHistory = from.number("heatHistoryLoss", out.heatHistory);
+    return out;
+}
+
+TyrePressureData tyrePressure(Fields& from) {
+    TyrePressureData out;
+    out.best = from.number("optimalPsi");
+    out.set = from.maybeNumber("setPsi");
+    out.coldTemperature = from.number("coldRefC");
+    out.blanketTemperature = from.maybeNumber("blanketC");
+    out.springRate = from.curve("pressureSpringCurve");
+    out.rollingGain = from.number("pressureRollingGain", out.rollingGain);
+    out.gripLoss = from.number("pressureGripSensitivity");
+    out.gripLossPerPsi = from.maybeNumber("pressureGripLossPerPsi");
+    return out;
+}
+
+TyreCamberData tyreCamber(Fields& from) {
+    TyreCamberData out;
+    out.thrust = from.number("camberGain");
+    out.thrustLinear = from.number("contact_camber_c1");
+    out.thrustCubic = from.number("contact_camber_c2");
+    out.gripYLinear = from.number("dcamber0");
+    out.gripYSquare = from.number("dcamber1");
+    out.gripXLinear = from.number("dcamber0_x");
+    out.gripXSquare = from.number("dcamber1_x");
+    out.gripYCurve = from.maybeCurve("dcamberLut");
+    return out;
+}
+
+WetTraits wetTraits(Fields& from) {
+    WetTraits out;
+    out.dryGrip = from.number("dryGrip");
+    out.wetGrip = from.number("wetGrip");
+    out.clears = from.number("clearMm");
+    out.treadDepth = from.number("treadDepthMm", out.treadDepth);
+    out.temperatureShift = from.number("tempShiftC");
+    out.dryWear = from.number("dryWearScale");
+    out.dryHeat = from.number("dryHeatScale");
+    out.wetWear = from.number("wetWearScale");
+    return out;
+}
+
+TyreWearData tyreWear(Fields& from) {
+    TyreWearData out;
+    out.curve = from.curve("curve");
+    out.byLoad = from.flag("loadScaled", out.byLoad);
+    out.referenceLoad = from.maybeNumber("loadRefN");
+    return out;
+}
+
+/// The tyre that goes on one axle: the file has one set of values for both, and what differs at the rear
+TyreData tyre(Fields& from, bool rear) {
+    const Json* changes = rear && from.has("rearOverride") ? &from.at("rearOverride") : nullptr;
+    const auto part = [&](const char* name, auto read) {
+        Json values = from.at(name);
+        if (changes != nullptr && changes->contains(name))
+            for (const auto& [key, value] : changes->at(name).items())
+                values[key] = value;
+        Fields fields(values, from.where(name));
+        auto out = read(fields);
+        fields.done();
+        return out;
+    };
+    const TyreSize front = need(from, "front", tyreSize);
+    const TyreSize back = need(from, "rear", tyreSize);
+    TyreData out;
+    out.size = rear ? back : front;
+    out.force = part("modelData", tyreForce);
+    const bool ownLoad =
+        changes != nullptr && changes->contains("modelData") && changes->at("modelData").contains("Fz0");
+    if (rear && !ownLoad)
+        out.force.referenceLoad = out.force.referenceLoad * (back.width / front.width);
+    out.heat = part("thermalData", tyreHeat);
+    out.pressure = part("pressureData", tyrePressure);
+    out.camber = part("camberData", tyreCamber);
+    out.wet = maybe(from, "wetTraits", wetTraits);
+    out.wear = maybe(from, "wear", tyreWear);
+    out.flatSpotSoftness = from.number("flatSpotSoftness", out.flatSpotSoftness);
+    return out;
+}
+
+Compound compound(Fields& from) {
+    from.leaveOut({"tyre_compound", "rearOverride"});
+    return {from.text("name"), from.text("shortName"), tyre(from, false), tyre(from, true)};
+}
+
+// ---- Chassis and suspension
+
+ChassisData chassis(Fields& from) {
+    ChassisData out;
+    out.mass = from.number("totalMassKg");
+    out.frontWeight = from.number("frontWeightFraction");
+    out.wheelbase = from.number("wheelbase");
+    out.gravityHeight = from.number("cgHeight");
+    Fields inertia = from.inside("inertia");
+    out.pitchInertia = inertia.number("pitch");
+    out.rollInertia = inertia.number("roll");
+    out.yawInertia = inertia.number("yaw");
+    inertia.done();
+    out.fuelTank = maybe(from, "fuelTank", [](Fields& tank) {
+                       return FuelTank{tank.number("y"), tank.number("z")};
+                   }).value_or(FuelTank{});
+    if (from.has("bodyPlan"))
+        for (const CurvePoint& point : from.curve("bodyPlan"))
+            out.plan.push_back({point.x, point.y});
+    out.twist = maybe(from, "chassisTorsion", [](Fields& twist) {
+        BodyTwist made;
+        made.stiffness = twist.number("torsionalStiffnessNmPerDeg");
+        made.damping = twist.number("torsionalDampingNmsPerDeg");
+        made.frontShare = twist.number("frontRollInertiaShare", made.frontShare);
+        made.most = twist.number("maxTwistDeg", made.most);
+        return made;
+    });
+    out.steeringLock = from.number("maxRoadWheelDeg");
+    out.steeringFlex = from.number("steerComplianceDegPerKN", out.steeringFlex);
+    out.powerSteering = maybe(from, "powerSteering", [](Fields& help) {
+        PowerSteering made{help.number("steeringRatio"), help.number("deadbandNm"), help.number("rampNm"),
+                           help.number("maxRatio")};
+        if (help.has("speedFadeMs"))
+            made.fade = help.numbers<2>("speedFadeMs");
+        return made;
+    });
+    out.steeringTrail = from.number("ffbMechanicalTrailM", out.steeringTrail);
+    out.fullTorque = from.number("ffbReferenceNm", out.fullTorque);
+    // `axle` reads them
+    from.leaveOut({"trackWidthFront", "trackWidthRear", "unsprungMassFront", "unsprungMassRear",
+                   "wheelInertiaFront", "wheelInertiaRear"});
+    return out;
+}
+
+SuspensionPoints links(Fields& from, bool front) {
+    std::vector<Vector3> points;
+    for (const Json& point : from.at("hardpoints")) {
+        if (!point.is_array() || point.size() != 3 ||
+            !std::ranges::all_of(point, [](const Json& v) { return v.is_number(); }))
+            throw std::runtime_error(from.where("hardpoints") + " isn't a list of [x, y, z] places");
+        points.push_back({point[0].get<double>(), point[1].get<double>(), point[2].get<double>()});
+    }
+    if (points.size() < 6)
+        throw std::runtime_error(from.where("hardpoints") + " has fewer than 6 places");
+    if (points.size() < 8) {
+        // Without a link that steers or holds the toe: the web version's usual one
+        points.resize(6);
+        points.push_back(front ? Vector3{0.666, 0.014, -0.082} : Vector3{0.718, 0.008, -0.075});
+        points.push_back(front ? Vector3{0.096, -0.009, -0.074} : Vector3{0.104, 0.014, -0.072});
+    }
+    const double growth = from.word<double>("actuation", {{"pull_rod", 1.35}, {"push_rod", 1.15}});
+    return {points[0], points[1], points[2], points[3], points[4],
+            points[5], points[6], points[7], false,     from.number("rockerProgressivityPerM", growth)};
+}
+
+BumpStop bumpStop(Fields& from) {
+    BumpStop out;
+    out.gap = from.number("range");
+    out.rate = from.number("rate");
+    out.rateGrowth = from.number("progression");
+    out.packers = from.number("packerGap", out.packers);
+    out.damping = from.number("damper", out.damping);
+    out.dampingGrowth = from.number("risingDamper", out.dampingGrowth);
+    out.forceBack = from.number("reboundElasticShare", out.forceBack);
+    out.dampingBack = from.number("reboundDamperShare", out.dampingBack);
+    out.hard = maybe(from, "hardStop",
+                     [](Fields& hard) { return BumpStop::Hard{hard.number("range"), hard.number("rate")}; });
+    return out;
+}
+
+Damper damper(Fields& from, double bumpKnee, double reboundKnee) {
+    return {from.number("slow_bump"),
+            from.number("fast_bump"),
+            from.number("slow_rebound"),
+            from.number("fast_rebound"),
+            bumpKnee,
+            reboundKnee};
+}
+
+void dampers(AxleData& out, Fields& from) {
+    const double knee = from.number("fastThresholdMs");
+    const double rebound = from.number("fastReboundThresholdMs", knee);
+    const auto heaveKnee = from.maybeNumber("heaveFastThresholdMs");
+    const double heaveRebound = from.number("heaveFastReboundThresholdMs", heaveKnee.value_or(rebound));
+    const auto read = [&](const char* name, double bumpKnee, double reboundKnee) {
+        return need(from, name, [&](Fields& one) { return damper(one, bumpKnee, reboundKnee); });
+    };
+    out.damper = read("base", knee, rebound);
+    out.rollDamper = read("roll", knee, knee);
+    out.pitchDamper = read("pitch", knee, knee);
+    const Damper heave = read("heave", heaveKnee.value_or(knee), heaveRebound);
+    if (out.heave)
+        out.heave->damper = heave;
+}
+
+enum class SuspensionKind { Wishbones, Strut, Other };
+
+AxleData axle(Fields& chassisFrom, Fields& suspensions, bool front) {
+    AxleData out;
+    out.track = chassisFrom.number(front ? "trackWidthFront" : "trackWidthRear");
+    out.hubMass = chassisFrom.number(front ? "unsprungMassFront" : "unsprungMassRear");
+    out.wheelInertia = chassisFrom.number(front ? "wheelInertiaFront" : "wheelInertiaRear");
+
+    Fields from = suspensions.inside(front ? "front" : "rear");
+    // The first is what the links give, for people to read. The second is for the garage.
+    from.leaveOut({"rollCentreHeight", "allowNoArb"});
+    out.camber = from.number("staticCamber");
+    out.camberGain = from.number("camberGainKinematic");
+    const auto kind = from.word<SuspensionKind>(
+        "type", {{"SuspensionType_DoubleWishbone", SuspensionKind::Wishbones},
+                 {"SuspensionType_DoubleWishboneCoilover", SuspensionKind::Wishbones},
+                 {"SuspensionType_Strut", SuspensionKind::Strut},
+                 {"SuspensionType_Axle", SuspensionKind::Other},
+                 {"SuspensionType_Multilink", SuspensionKind::Other},
+                 {"SuspensionType_MultilinkNew", SuspensionKind::Other},
+                 {"SuspensionType_StrutMultilink", SuspensionKind::Other}});
+    out.links = links(from, front);
+    out.links.strut = kind == SuspensionKind::Strut;
+    out.flex = suspensionFlex(from.number("camberComplianceDegPerKN", 0.0),
+                              from.number("latToeComplianceDegPerKN", 0.0),
+                              from.number("longToeComplianceDegPerKN", 0.0), front);
+    Fields springs = from.inside("springs");
+    out.springRate = springs.number("wheel_rate");
+    out.helperRate = springs.number("helper_rate");
+    out.helperTravel = springs.number("helper_range");
+    springs.done();
+    out.bumpStop = need(from, "bumpStop", bumpStop);
+    out.droopTravel = from.number("droopTravel");
+    out.rollBar = from.number("arb");
+    const HeaveSpring heave = need(from, "heave", [](Fields& spring) {
+        return HeaveSpring{spring.number("rate"),       spring.number("progressiveRate", 0.0),
+                           spring.number("gap"),        spring.number("packerGap"),
+                           spring.number("packerRate"), {}};
+    });
+    if (kind == SuspensionKind::Wishbones)
+        out.heave = heave;
+    from.done();
+
+    Fields all = suspensions.inside("dampers_controller");
+    Fields own = all.inside(front ? "front" : "rear");
+    dampers(out, own);
+    own.done();
+    return out;
+}
+
+// ---- The rest
+
+EngineData engine(Fields& from) {
+    EngineData out;
+    out.power = from.curve("powerCurve");
+    out.overrun = from.curve("coastCurve");
+    out.throttle = from.curve("throttleResponseCurve");
+    out.torqueForGear = from.maybeCurve("torqueByGear");
+    out.idle = from.number("idleRpm");
+    out.inertia = from.number("inertia");
+    out.limiterCut = from.number("limiterCutS");
+    out.airShare = from.number("airDensitySensitivity", out.airShare);
+    return out;
+}
+
+GearboxData gearbox(Fields& from) {
+    GearboxData out;
+    out.ratios = from.numbers("ratios");
+    out.reverse = from.number("reverse");
+    out.finalDrive = from.number("finalDrive");
+    out.efficiency = from.number("efficiency");
+    out.upTime = from.number("shiftTimeS");
+    out.downTime = from.number("downshiftTimeS", out.upTime);
+    out.shiftTorque = from.number("shiftTorqueFraction");
+    out.upCut = from.maybeNumber("upshiftCutS");
+    out.upNeutral = from.maybeNumber("upshiftNeutralS");
+    out.upCutByPedal = from.flag("upshiftCutLift", out.upCutByPedal);
+    out.down = maybe(from, "downshift", [](Fields& down) {
+        GearboxData::DownShift made;
+        made.neutralUntil = down.number("neutralS");
+        made.clutchFrom = down.number("clutchReleaseS");
+        made.clutchUntil = down.number("clutchHomeS");
+        made.blip = maybe(down, "blip", [](Fields& blip) {
+            return GearboxData::DownShift::Blip{blip.number("level"), blip.number("riseS")};
+        });
+        made.overrun = down.number("overRevRpm", made.overrun);
+        return made;
+    });
+    Fields gears = from.inside("gears");
+    out.limiter = gears.number("redline_rpm");
+    out.shiftUp = gears.number("upshift_rpm");
+    out.shiftDown = gears.number("downshift_rpm");
+    out.shiftDownBraking = gears.maybeNumber("brake_downshift_rpm");
+    out.upWhileSpinning = gears.flag("spin_upshift", out.upWhileSpinning);
+    gears.done();
+    return out;
+}
+
+ClutchData clutch(Fields& from) {
+    ClutchData out;
+    out.most = from.number("maxTorqueNm");
+    out.bites = from.number("biteRpm");
+    out.closes = from.number("lockRpm");
+    out.launch = from.maybeNumber("launchRpm");
+    out.antiStall = from.flag("antiStall", out.antiStall);
+    return out;
+}
+
+DifferentialData differential(Fields& from) {
+    from.leaveOut({"type"}); // There is only one
+    DifferentialData out = need(from, "settings", [](Fields& set) {
+        DifferentialData made;
+        made.power = set.number("power");
+        made.coast = set.number("coast");
+        made.preload = set.number("preload");
+        made.faces = set.number("friction_faces");
+        made.powerRamp = set.number("power_ramp_deg");
+        made.coastRamp = set.number("coast_ramp_deg");
+        return made;
+    });
+    out.shafts = maybe(from, "halfshaft", [](Fields& shaft) {
+        return DifferentialData::Shafts{shaft.number("stiffnessNmPerRad"), shaft.number("dampingNmsPerRad")};
+    });
+    return out;
+}
+
+BrakeData brakes(Fields& from) {
+    BrakeData out;
+    out.most = from.number("maxTorqueNm");
+    out.frontShare = from.number("front_bias");
+    out.shareStep = from.number("ebbStep");
+    out.migration = maybe(from, "migration", [](Fields& move) {
+                        return BrakeMigration{move.number("amount"), move.number("rampStart"),
+                                              move.number("exponent", 1.0)};
+                    }).value_or(BrakeMigration{0.015, 0.0, 1.0});
+    out.byWire = from.flag("brakeByWire", out.byWire);
+    out.handbrake = from.number("handbrakeTorqueNm", out.handbrake);
+    if (from.has("discMaterial"))
+        out.kind.material =
+            from.word<DiscMaterial>("discMaterial", {{"carbon-ceramic", DiscMaterial::Carbon},
+                                                     {"endurance-carbon", DiscMaterial::EnduranceCarbon},
+                                                     {"endurance-steel", DiscMaterial::Steel}});
+    out.kind.pads = from.maybeCurve("padMuCurve").value_or(CurvePoints{});
+    out.startTemperature = from.number("discStartTempC", out.startTemperature);
+    out.garageTemperature = from.maybeNumber("garageDiscTempC");
+    out.frontThickness = usualDiscThickness(out.kind.material, true);
+    out.rearThickness = usualDiscThickness(out.kind.material, false);
+    if (from.has("discThicknessMm")) {
+        Fields thickness = from.inside("discThicknessMm");
+        out.frontThickness = thickness.number("front");
+        out.rearThickness = thickness.number("rear");
+        thickness.done();
+    }
+    out.ducts = from.number("ductShare", out.ducts);
+    out.rearDucts = from.number("rearDuctShare", out.rearDucts);
+    return out;
+}
+
+WingData wing(Fields& from) {
+    WingData out;
+    out.place = from.word<WingData::Place>("name", {{"FRONT_WING", WingData::Place::Front},
+                                                    {"VENTURI_FLOOR", WingData::Place::Floor},
+                                                    {"REAR_WING", WingData::Place::Rear}});
+    out.height = from.word<WingData::Height>("heightRef", {{"front", WingData::Height::Front},
+                                                           {"rear", WingData::Height::Rear},
+                                                           {"mean", WingData::Height::Middle}});
+    out.area = from.number("area");
+    out.forwards = from.number("positionZ");
+    out.angle = from.number("angleDeg");
+    out.lift = from.curve("lutAOA_CL");
+    out.drag = from.curve("lutAOA_CD");
+    out.liftForHeight = from.curve("lutGH_CL_mult");
+    out.dragForHeight = from.curve("lutGH_CD_mult");
+    return out;
+}
+
+AeroData aero(Fields& from) {
+    AeroData out;
+    out.frontLift = from.number("front_lift");
+    out.rearLift = from.number("rear_lift");
+    out.drag = from.number("drag");
+    out.dragHeight = from.maybeNumber("dragCentreY");
+    for (const Json& one : from.at("wings")) {
+        Fields fields(one, from.where("wings"));
+        out.wings.push_back(wing(fields));
+        fields.done();
+    }
+    out.frontHeight = from.number("front_target_height");
+    out.rearHeight = from.number("rear_target_height");
+    out.floorHeight = from.number("floorOffsetY");
+    out.tow = from.number("towDragMult", out.tow);
+    out.airDensity = from.number("airDensity");
+    out.sideArea = from.maybeNumber("sideForceSlopeArea");
+    out.sideForwards = from.maybeNumber("sideForcePosZ");
+    from.leaveOut({"drsTransitionS", "drsCloseThrottle"}); // `car` refuses cars with DRS
+    return out;
+}
+
+ElectronicsData electronics(Fields& from) {
+    ElectronicsData out;
+    out.abs = from.numbers("absLevels");
+    out.traction = from.numbers("tcLevels");
+    if (out.abs.size() != 12 || out.traction.size() != 12)
+        throw std::runtime_error(from.where("absLevels") + " and tcLevels need 12 numbers each");
+    out.absRate = from.number("absRateHz");
+    out.tractionRate = from.number("tcRateHz");
+    out.tightening = maybe(from, "tcLateralTightening", [](Fields& tight) {
+                         return ElectronicsData::Tightening{tight.number("gain"), tight.number("exponent"),
+                                                            tight.number("floor")};
+                     }).value_or(ElectronicsData::Tightening{});
+    if (from.has("tcStyle"))
+        out.roadTraction = from.word<bool>("tcStyle", {{"race", false}, {"road", true}});
+    // What the car's maker wrote down, which no car uses; and what `autopilot` reads
+    from.leaveOut({"absDefault", "tcDefault", "tcMinSpeedKmh", "autopilotTcLevels"});
+    return out;
+}
+
+/// Of a driver aid's dial
+int level(Fields& from, const char* name) {
+    const double given = from.number(name);
+    if (!(given >= 0.0 && given <= 12.0) || given != std::floor(given))
+        throw std::runtime_error(from.where(name) + " isn't a whole number from 0 to 12");
+    return static_cast<int>(given);
+}
+
+AidLevels aidLevels(Fields& from) {
+    return {level(from, "tcLevel"), level(from, "tc2Level"), level(from, "absLevel")};
+}
+
+KeyboardSteer keyboardSteer(Fields& from) {
+    return {from.number("lowSpeedRate"), from.number("highSpeedRate"), from.number("returnRate")};
+}
+
+/// The levels that the autopilot drives with, in place of those of the driver's presets
+AutopilotData autopilot(Fields& from, const CarData& car) {
+    AutopilotData out;
+    Fields braking = from.inside("braking");
+    out.braking = braking.number("lowG");
+    out.airBraking = braking.number("aeroG");
+    out.airSpeed = braking.number("refMs");
+    braking.done();
+    out.understeer = from.maybeNumber("understeerRadPerMs2");
+    if (from.has("racingLine"))
+        out.line = from.word<RacingLine>(
+            "racingLine", {{"f1", RacingLine::F1}, {"gt3", RacingLine::Gt3}, {"road", RacingLine::Road}});
+    out.dry = car.semiPro;
+    out.wet = car.assisted;
+    const auto levels = [&](const char* name) {
+        return maybe(from, name,
+                     [](Fields& two) { return std::pair(level(two, "semi_pro"), level(two, "assisted")); });
+    };
+    Fields electronics = from.inside("electronics");
+    const auto traction = levels("autopilotTc");
+    if (traction && electronics.has("autopilotTcLevels")) {
+        out.dry.traction = traction->first;
+        out.wet.traction = traction->second;
+        out.tractionSlips = electronics.numbers("autopilotTcLevels");
+        if (out.tractionSlips.size() != 12)
+            throw std::runtime_error(electronics.where("autopilotTcLevels") + " needs 12 numbers");
+    }
+    if (const auto abs = levels("autopilotAbs")) {
+        out.dry.abs = abs->first;
+        out.wet.abs = abs->second;
+    }
+    return out;
+}
+
+SpeedModel speedModel(Fields& from) {
+    return {.mass = from.number("massKg"),
+            .downforce = from.number("downforceCoef"),
+            .drag = from.number("dragCoef"),
+            .rearDownforce = from.number("rearDownforceShare"),
+            .rearWeight = from.number("rearWeightFraction"),
+            .frictionSideways = from.number("muLat"),
+            .frictionAlong = from.number("muLong"),
+            .mostBraking = from.number("maxBrakeForceN"),
+            .power = from.number("maxDrivePowerW"),
+            .fastest = from.number("vMaxMs"),
+            .loadLoss = from.number("muLoadExp", 0.0)};
+}
+
+/// What the web version keeps in tables by the car's id, not in its profile. `tools/export-car.ts` adds it.
+void tables(CarData& out, Fields& from) {
+    out.startFuel = from.number("startFuelKg");
+    // Missing as for a car the web version has no figure for
+    out.wheelLock = from.number("wheelLockDeg", CarData{}.wheelLock);
+    if (!(out.wheelLock > 0.0))
+        throw std::runtime_error(from.where("wheelLockDeg") + " has to be more than 0");
+    if (from.has("revLightsRpm")) {
+        out.revLights = from.numbers<2>("revLightsRpm");
+        if (!(out.revLights[0] > 0.0 && out.revLights[1] > out.revLights[0]))
+            throw std::runtime_error(from.where("revLightsRpm") + " has to rise from more than 0");
+    }
+    out.autopilot.limits = maybe(from, "limits", [](Fields& limits) {
+        MeasuredLimits measured{limits.numbers("speedsMs"), limits.numbers("latG"), limits.numbers("brakeG")};
+        if (measured.cornering.size() != measured.speeds.size() ||
+            measured.braking.size() != measured.speeds.size())
+            throw std::runtime_error(limits.where("speedsMs") + " and the others aren't equally long");
+        return measured;
+    });
+}
+
+void tyres(CarData& out, Fields& from) {
+    std::vector<std::string> names;
+    for (const auto& [name, value] : from.at("tyreCompounds").items()) {
+        Fields fields(value, from.where("tyreCompounds") + "." + name);
+        out.compounds.push_back(compound(fields));
+        fields.done();
+        names.push_back(name);
+    }
+    Fields slots = from.inside("compoundSlots");
+    constexpr std::array<const char*, kCompoundSlots> kSlots{"soft", "medium", "hard", "intermediate", "wet"};
+    for (std::size_t i = 0; i < kSlots.size(); i++) {
+        const auto found = std::ranges::find(names, slots.text(kSlots[i]));
+        if (found == names.end())
+            throw std::runtime_error(slots.where(kSlots[i]) + " is a tyre that the car doesn't have");
+        out.fitted[i] = static_cast<std::size_t>(found - names.begin());
+    }
+    slots.done();
+}
+
+CarData car(const Json& profile) {
+    CarData out;
+    Fields from(profile, "profile");
+    Fields config = from.inside("config");
+    out.name = config.text("screenName");
+    if (config.has("drivenAxle"))
+        out.frontWheelDrive = config.word<bool>("drivenAxle", {{"front", true}, {"rear", false}});
+
+    Fields body = config.inside("chassis");
+    out.chassis = chassis(body);
+    Fields suspensions = config.inside("suspensions");
+    out.front = axle(body, suspensions, true);
+    out.rear = axle(body, suspensions, false);
+    suspensions.done();
+    body.done();
+
+    out.engine = need(config, "engine", engine);
+    out.gearbox = need(config, "gearbox", gearbox);
+    out.clutch = need(config, "clutch", clutch);
+    out.differential = need(config, "differential", differential);
+    out.brakes = need(config, "brakes", brakes);
+    out.aero = need(config, "aero", aero);
+    tyres(out, config);
+    if (from.flag("hasErs") || from.flag("hasDrs"))
+        throw std::runtime_error("profile.hasErs, hasDrs: the desktop version can't do this yet");
+    // Those of a car without a hybrid drive do nothing: `changedCar` sees to it
+    config.leaveOut({"ers", "performanceModes"});
+    config.done();
+
+    out.chassis.steeringRatio = from.number("steerRatio", out.chassis.steeringRatio);
+    out.fuelPerSpeed = from.maybeNumber("fuelLPerS1000Rpm");
+    out.fuelFlow = from.number("fuelFlowKgS", out.fuelFlow);
+    out.electronics = need(from, "electronics", electronics);
+    Fields dials = from.inside("assistDials");
+    out.pro = need(dials, "pro", aidLevels);
+    out.semiPro = need(dials, "semi_pro", aidLevels);
+    out.assisted = need(dials, "assisted", aidLevels);
+    dials.done();
+    out.autopilot = autopilot(from, out);
+    out.planning = maybe(from, "speedProfile", speedModel);
+    out.assistGrip = from.number("padLateralMu");
+    if (const auto keys = maybe(from, "keyboardSteer", keyboardSteer))
+        out.keyboardSteer = *keys;
+    if (from.has("tables")) {
+        Fields more = from.inside("tables");
+        tables(out, more);
+        more.done();
+    }
+
+    from.leaveOut({"id", "model", "tcMinSpeedMs",
+                   "turbo", // Of no use: the last is for a display
+                   "coldPsiRange", "frontCamberRange", "rearCamberRange", "aeroPackagesDeg",
+                   "setupPressureRefC", // The garage (milestone 5)
+                   "aiMaxKerbRiseM", // The computer drivers (milestone 8), and kerbs of a model (6)
+                   "aiOwnKerbShare", "aiPlanRimSpeedDegS"});
+    from.done();
+    return out;
+}
+
+// ---- Files
+
+Json ownProfile(std::string_view id) {
+    if (id != "vw-scirocco-gtx")
+        throw std::runtime_error("No car \"" + std::string(id) + "\" in the desktop version yet");
+    return Json::parse(std::begin(kScirocco), std::end(kScirocco));
+}
+
+std::string contentsOf(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (!in.is_open() || in.bad())
+        throw std::runtime_error("Can't read " + file.string());
+    return text;
+}
+
+/// Stays in the mod's folder (the web's `isSafeModPath`)
+bool isInside(const std::string& file) {
+    const std::filesystem::path path(file);
+    return !file.empty() && file.find_first_of("\\:") == file.npos && path.is_relative() &&
+           std::ranges::none_of(path, [](const auto& part) { return part == ".." || part == "."; });
+}
+
+} // namespace
+
+CarData ownCar(std::string_view id) {
+    return car(ownProfile(id));
+}
+
+CarData wholeCar(std::string_view file) {
+    try {
+        return car(Json::parse(file));
+    } catch (const Json::exception& error) {
+        throw std::runtime_error(std::string("The car's file isn't JSON: ") + error.what());
+    }
+}
+
+CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan) {
+    Json own = ownProfile(id);
+    Json tables = own.at("tables");
+    tables.erase("limits"); // Nobody has measured the changed car
+    own.erase("tables");
+    std::vector<std::string> problems;
+    Json profile;
+    try {
+        profile = patchedProfile(own, Json::parse(physics), problems);
+    } catch (const Json::exception& error) {
+        throw std::runtime_error(std::string("The car's physics file isn't JSON: ") + error.what());
+    }
+    for (const char* name : {"ers", "performanceModes"})
+        if (profile.at("config").at(name) != own.at("config").at(name))
+            problems.push_back(std::string("profile.config.") + name +
+                               ": the desktop version can't do this yet");
+    if (!problems.empty()) {
+        std::string all = "The car's physics file can't be used:";
+        for (const std::string& problem : problems)
+            all += "\n  " + problem;
+        throw std::runtime_error(all);
+    }
+    profile["tables"] = std::move(tables);
+    CarData out = car(profile);
+    if (!plan.empty())
+        out.chassis.plan = std::move(plan);
+    return out;
+}
+
+std::optional<CarData> carOfModel(const std::filesystem::path& model) {
+    const std::filesystem::path whole = std::filesystem::weakly_canonical(model);
+    std::filesystem::path folder = whole.parent_path();
+    while (!std::filesystem::exists(folder / "mod.json")) {
+        if (folder == folder.parent_path())
+            return std::nullopt;
+        folder = folder.parent_path();
+    }
+    try {
+        const Json mod = Json::parse(contentsOf(folder / "mod.json"));
+        for (const Json& entry : mod.value("cars", Json::array())) {
+            if (entry.at("model").get<std::string>() != whole.lexically_relative(folder).generic_string())
+                continue;
+            const Json& physics = entry.at("physics");
+            if (physics.is_string())
+                return std::nullopt;
+            BodyPlan plan;
+            for (const auto& point : entry.value("bodyPlan", std::vector<std::array<double, 2>>{}))
+                plan.push_back({point[0], point[1]});
+            const auto file = physics.at("file").get<std::string>();
+            if (!isInside(file))
+                throw std::runtime_error("its physics file isn't in the mod");
+            return changedCar(physics.at("base").get<std::string>(), contentsOf(folder / file),
+                              std::move(plan));
+        }
+    } catch (const std::exception& error) {
+        throw std::runtime_error((folder / "mod.json").string() + ": " + error.what());
+    }
+    return std::nullopt;
+}
+
+std::optional<ModSound> modSoundOf(const std::filesystem::path& model) {
+    const std::filesystem::path whole = std::filesystem::weakly_canonical(model);
+    std::filesystem::path folder = whole.parent_path();
+    while (!std::filesystem::exists(folder / "mod.json")) {
+        if (folder == folder.parent_path())
+            return std::nullopt;
+        folder = folder.parent_path();
+    }
+    try {
+        const Json mod = Json::parse(contentsOf(folder / "mod.json"));
+        for (const Json& entry : mod.value("cars", Json::array())) {
+            if (entry.at("model").get<std::string>() != whole.lexically_relative(folder).generic_string())
+                continue;
+            const Json& sound = entry.value("sound", Json::object());
+            if (!sound.contains("dir"))
+                return std::nullopt;
+            const auto dir = sound.at("dir").get<std::string>();
+            if (!isInside(dir))
+                throw std::runtime_error("its sound folder isn't in the mod");
+            return ModSound{folder / dir, sound.at("limiterRpm").get<double>()};
+        }
+    } catch (const std::exception& error) {
+        throw std::runtime_error((folder / "mod.json").string() + ": " + error.what());
+    }
+    return std::nullopt;
+}
+
+} // namespace lcd

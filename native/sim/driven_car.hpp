@@ -1,0 +1,166 @@
+#pragma once
+
+#include "sim/autopilot.hpp"
+#include "sim/driver_aids.hpp"
+#include "sim/lap_timer.hpp"
+#include "sim/steering_assist.hpp"
+#include "sim/track_ground.hpp"
+#include "sim/vehicle.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+
+namespace lcd {
+
+/// What the player does now. Gear changes are made once for each time they are given.
+struct PlayerInput {
+    // Pedals, from 0 to 1
+    double throttle = 0.0;
+    double brake = 0.0;
+    double clutch = 0.0;
+    /// A steering wheel, mouse or touch: from -1, full lock to the left, to 1. It turns the wheels itself.
+    std::optional<double> steer;
+    /// `steer` is the place of a real steering wheel. Otherwise the car's turns no faster than hands can.
+    bool steeringWheel = false;
+    /// A stick, from -1 to 1, which steers through the steering assist
+    std::optional<double> stick;
+    /// The steering keys: -1 left, 1 right, 0 none held. They steer through the assist. Nothing without a
+    /// keyboard.
+    std::optional<double> keys;
+    /// Without a pedal for it the clutch works by itself
+    bool hasClutch = true;
+
+    bool shiftUp = false;
+    bool shiftDown = false;
+    bool neutral = false;
+    /// First gear (1) or reverse (-1); 0 for none
+    int select = 0;
+};
+
+/// Where the car is on the circuit, and how it moves there
+struct CarPlace {
+    /// Metres along the lap, and right of the centreline
+    double s = 0.0;
+    double lateral = 0.0;
+    // m/s, forwards and to the left
+    double forwards = 0.0;
+    double sideways = 0.0;
+    /// rad/s, positive to the right
+    double turning = 0.0;
+    /// On the ground, under the centre of mass
+    Vector3 position;
+    /// All four wheels are outside the track limits
+    bool offTrack = false;
+    /// How far the rear wheels have rolled (rad)
+    double rolled = 0.0;
+};
+
+/// A car on a circuit with its driver: the player with the aids, or the autopilot; and the lap it drives (the
+/// web's `F12026CarSim.ts`). For any frame time, it moves in steps of `kVehicleStep`.
+///
+/// For later: steering with a stick or keys (step 4.1), the garage (5), a circuit's model, kerbs and pit lane
+/// (6), and races, with rolling starts, weather and other cars (8).
+class DrivenCar {
+public:
+    /// On the first place of the grid
+    /// @param track has to live as long
+    DrivenCar(const CarData& car, const Track& track);
+    DrivenCar(const DrivenCar&) = delete;
+    DrivenCar& operator=(const DrivenCar&) = delete;
+
+    /// Puts the car on the grid with new tyres and a full start load of fuel
+    /// @param race the car comes warm from a formation lap, and the lap times start anew
+    void toGrid(std::size_t slot = 0, bool race = false);
+    /// Puts it elsewhere on the circuit, which spoils the lap
+    void toPlace(double s, double speed = 0.0, double lateral = 0.0, bool keepTyres = false);
+
+    /// kg in the tank
+    void refuel(double mass);
+
+    /// Drives on by some seconds, at most a quarter of one
+    void drive(double seconds, const PlayerInput& input);
+
+    const Vehicle& vehicle() const { return vehicle_; }
+    /// For its setup, damage and surroundings
+    Vehicle& vehicle() { return vehicle_; }
+    const CarPlace& place() const { return place_; }
+    const LapTimes& times() const { return timer_.times(); }
+    const DriverAids& electronics() const { return electronics_; }
+    Autopilot& autopilot() { return autopilot_; }
+    const Autopilot& autopilot() const { return autopilot_; }
+    /// The driver's last, from -1 to 1
+    double steering() const { return steering_; }
+    /// Of keys and sticks
+    SteeringAssist& steeringAssist() { return assist_; }
+    const SteeringAssist& steeringAssist() const { return assist_; }
+    double fuel() const { return fuel_; }
+    /// Barrier impacts since the car was made: one more with each
+    std::uint64_t wallImpacts() const { return wallImpacts_; }
+
+    // May change at any time
+    /// Of the player's aids. At first the car's `semiPro`
+    AidLevels aids;
+    bool autopilotDrives = false;
+    bool automaticGearbox = true;
+    bool automaticClutch = true;
+    /// A car that is placed at rest waits out of gear
+    bool restsInNeutral = false;
+    /// Off in every one of the web's modes: the races are short
+    bool burnsFuel = false;
+    /// Cars without tyre blankets leave the garage cold
+    bool coldStarts = true;
+    /// The stick steers through the steering assist. Without it, it turns the wheels itself.
+    bool stickAssist = true;
+
+    /// After each step of the vehicle, for recording
+    std::function<void(const DriverInput&)> onStep;
+
+private:
+    void putAt(double s, double lateral, double speed, bool keepTyres);
+    void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
+    void settle();
+    DriverInput playerInput(const PlayerInput& input, std::optional<double> direct);
+    AssistedCar assisted(double brake) const;
+    void stepOnce(DriverInput input);
+    void burnFuel(double throttle);
+    bool recoverIfLost();
+    void recoverIfStuck(double seconds);
+    void findPlace();
+    bool outsideLimits();
+
+    const Track& track_;
+    TrackGround ground_;
+    Vehicle vehicle_;
+    DriverAids electronics_;
+    Autopilot autopilot_;
+    LapTimer timer_;
+    CarPlace place_;
+    /// Where the car was, for finding it sooner
+    std::optional<double> near_;
+    /// psi, front and rear
+    double frontPressure_ = 0.0;
+    double rearPressure_ = 0.0;
+    double fuel_ = 0.0;
+    std::uint64_t wallImpacts_ = 0;
+    double steering_ = 0.0;
+    std::optional<double> lastWheel_;
+    SteeringAssist assist_;
+    // Of the last step (m/s²)
+    double along_ = 0.0;
+    double sideways_ = 0.0;
+    // Seconds
+    double waiting_ = 0.0;
+    double autopilotIdle_ = 0.0;
+    double stuck_ = 0.0;
+    /// Gear changes asked for that no step has made yet
+    struct Shifts {
+        bool up = false;
+        bool down = false;
+        bool neutral = false;
+        int select = 0;
+    };
+    Shifts shifts_;
+};
+
+} // namespace lcd

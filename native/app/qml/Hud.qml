@@ -1,0 +1,421 @@
+import QtQuick
+import QtQuick.Shapes
+
+// The web version's default HUD layout, Blade (BladeHud.tsx), as far as it is ported: the instrument across the bottom
+// centre (speed, the raised gear tile with the rev lights closing in on it, the delta to the best lap, the revs) and
+// the lap timing top right. Hard plates only: no radius, no blur. Sizes are the web's CSS pixels, scaled as its
+// `useBladeFit` scales them; colours are its palette (globals.css). The readings are HudModel's (hud_model.hpp).
+Item {
+    id: hud
+
+    required property QtObject model
+
+    // useBladeFit: past 2.4:1 the HUD keeps to a centred frame, and it shrinks with a smaller screen to 0.9
+    readonly property real frameW: Math.min(width, height * 2.4)
+    readonly property real fit: Math.round(Math.min(1, Math.max(0.9, Math.min(frameW / 1920, height / 900))) * 50) / 50
+    // EDGE: clamp(14px, 1.67cqw, 32px)
+    readonly property real edge: Math.min(32, Math.max(14, width * 0.0167))
+
+    readonly property color volt: "#ccff00"
+    readonly property color cyan: "#00e5ff"
+    readonly property color voidInk: "#08090d"
+    readonly property color plate: "#e608090d" // void at 90 %
+    readonly property color deep: "#f508090d" // void at 96 %
+    readonly property color titanium: "#1b1f2b"
+    readonly property color slate: "#8e96aa"
+    readonly property color chalk: "#f5f7fa"
+    readonly property color fog: "#c5cbd8"
+    readonly property color loss: "#ff2a3c"
+    // The skew of every slanted part: -12°
+    readonly property real slant: Math.tan(12 * Math.PI / 180)
+
+    FontLoader {
+        id: mono
+        source: "qrc:/fonts/geist-mono.woff2"
+    }
+    FontLoader {
+        id: display
+        source: "qrc:/fonts/chakra-petch-700-italic.woff2"
+    }
+
+    // Text in the HUD's mono face (lc-mono, tabular figures) at a weight of its variable font
+    component Mono: Text {
+        property int weight: 600
+        property real tracking: 0
+        font.family: mono.name
+        property real size: 16
+        font.pixelSize: size
+        font.variableAxes: ({ "wght": weight })
+        font.features: ({ "tnum": 1 })
+        font.letterSpacing: size * tracking
+        color: hud.chalk
+    }
+    // A label: 10 px, bold, tracked 0.16 em, upper case, slate (LBL)
+    component Label: Mono {
+        size: 10
+        weight: 700
+        tracking: 0.16
+        font.capitalization: Font.AllUppercase
+        color: hud.slate
+    }
+    // The slanted hairline between two cells (Rule): top-3 bottom-3, skewed -12°
+    component Rule: Shape {
+        width: 1
+        height: parent.height
+        ShapePath {
+            strokeColor: "#1fffffff"
+            strokeWidth: 1
+            fillColor: "transparent"
+            startX: (parent.height - 24) / 2 * hud.slant
+            startY: 12
+            PathLine {
+                x: -(parent.height - 24) / 2 * hud.slant
+                y: parent.height - 12
+            }
+        }
+    }
+    // A box skewed -12° about its centre, as CSS's -skew-x-12
+    component Slanted: Shape {
+        id: slanted
+        property color fill: "transparent"
+        ShapePath {
+            strokeWidth: -1
+            fillColor: slanted.fill
+            startX: slanted.height / 2 * hud.slant
+            startY: 0
+            PathLine { x: slanted.width + slanted.height / 2 * hud.slant; y: 0 }
+            PathLine { x: slanted.width - slanted.height / 2 * hud.slant; y: slanted.height }
+            PathLine { x: -slanted.height / 2 * hud.slant; y: slanted.height }
+            PathLine { x: slanted.height / 2 * hud.slant; y: 0 }
+        }
+    }
+    // A cell of the lap timing's grid: its label left, its value right
+    component TimeCell: Item {
+        property string label
+        property string value
+        property color tone: hud.chalk
+        property bool ruled: false
+        property int trend: 0
+        property bool mark: false
+        width: 196
+        height: 34
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: "#12ffffff"
+        }
+        Rectangle {
+            visible: parent.ruled
+            anchors.right: parent.right
+            width: 1
+            height: parent.height
+            color: "#12ffffff"
+        }
+        Mono {
+            x: 16
+            anchors.verticalCenter: parent.verticalCenter
+            text: parent.label
+            size: 11
+            weight: 700
+            tracking: 0.18
+            font.capitalization: Font.AllUppercase
+            color: hud.slate
+        }
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+            // Trend: an arrow, up for gaining
+            Mono {
+                visible: parent.parent.trend !== 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: parent.parent.trend > 0 ? "\u25b2" : "\u25bc"
+                size: 9
+                color: parent.parent.tone
+            }
+            // The track limits' mark on a lap that didn't count
+            Mono {
+                visible: parent.parent.mark
+                anchors.verticalCenter: parent.verticalCenter
+                text: "\u26a0"
+                size: 11
+                color: parent.parent.tone
+            }
+            Mono {
+                text: parent.parent.value
+                size: 16
+                color: parent.parent.tone
+            }
+        }
+    }
+
+    // ---- Top right: lap timing ----
+    Rectangle {
+        id: timing
+        width: 392
+        height: header.height + 68
+        color: hud.plate
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: hud.edge
+        anchors.rightMargin: hud.edge
+        transform: Scale {
+            origin.x: timing.width
+            origin.y: 0
+            xScale: hud.fit
+            yScale: hud.fit
+        }
+
+        Item {
+            id: header
+            width: parent.width
+            height: 13 + 36 + 11
+            Mono {
+                x: 16
+                y: 13
+                text: hud.model.lapClock
+                size: 40
+                tracking: -0.02
+                color: hud.model.lapInvalid ? hud.loss : hud.chalk
+            }
+            Column {
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 12
+                spacing: 7
+                Mono {
+                    anchors.right: parent.right
+                    text: "Lap time"
+                    size: 11
+                    weight: 700
+                    tracking: 0.18
+                    font.capitalization: Font.AllUppercase
+                    color: hud.slate
+                }
+                Mono {
+                    anchors.right: parent.right
+                    text: hud.model.tag === "" ? " " : hud.model.tag
+                    size: 11
+                    weight: 700
+                    tracking: 0.18
+                    color: hud.model.tagColor
+                }
+            }
+        }
+        Grid {
+            anchors.top: header.bottom
+            columns: 2
+            TimeCell {
+                label: "Last"
+                value: hud.model.last
+                tone: hud.model.lastInvalid ? hud.loss : hud.chalk
+                mark: hud.model.lastMark
+                ruled: true
+            }
+            TimeCell {
+                label: "Best"
+                value: hud.model.best
+                tone: hud.model.bestColor
+            }
+            TimeCell {
+                label: "Optimal"
+                value: hud.model.optimal
+                tone: hud.model.optimalColor
+                ruled: true
+            }
+            TimeCell {
+                label: "Pred"
+                value: hud.model.predicted
+                tone: hud.model.predictedColor
+                trend: hud.model.predictedTrend
+            }
+        }
+    }
+
+    // ---- Bottom centre: the blade ----
+    Item {
+        id: blade
+        // The gear at the centre: the speed to its left, the delta and the revs to its right
+        readonly property real gearGap: 112
+        readonly property real speedW: 152
+        readonly property real deltaW: 152
+        readonly property real rpmW: 162
+        width: 2 * (gearGap / 2 + deltaW + rpmW)
+        height: 132
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: hud.edge
+        transform: Scale {
+            origin.x: blade.width / 2
+            origin.y: blade.height
+            xScale: hud.fit
+            yScale: hud.fit
+        }
+
+        // Rev lights: two strips that fill from the ends in towards the gear
+        Row {
+            anchors.right: parent.horizontalCenter
+            anchors.rightMargin: 62
+            y: parent.height - 87 - 10
+            spacing: 4
+            Repeater {
+                model: 8
+                Slanted {
+                    required property int index
+                    width: 31
+                    height: 10
+                    fill: hud.model.leds[index] !== undefined && hud.model.leds[index].a > 0 ? hud.model.leds[index] : "#cc08090d"
+                }
+            }
+        }
+        Row {
+            anchors.left: parent.horizontalCenter
+            anchors.leftMargin: 72
+            y: parent.height - 87 - 10
+            spacing: 4
+            layoutDirection: Qt.RightToLeft
+            Repeater {
+                model: 8
+                Slanted {
+                    required property int index
+                    width: 31
+                    height: 10
+                    fill: hud.model.leds[index] !== undefined && hud.model.leds[index].a > 0 ? hud.model.leds[index] : "#cc08090d"
+                }
+            }
+        }
+
+        // The plate: slanted ends
+        Shape {
+            id: bar
+            readonly property real plateLeft: parent.width / 2 - blade.gearGap / 2 - blade.speedW
+            x: plateLeft
+            y: parent.height - 80
+            width: parent.width - plateLeft
+            height: 80
+            ShapePath {
+                strokeWidth: -1
+                fillColor: hud.plate
+                startX: 17
+                startY: 0
+                PathLine { x: bar.width; y: 0 }
+                PathLine { x: bar.width - 17; y: bar.height }
+                PathLine { x: 0; y: bar.height }
+                PathLine { x: 17; y: 0 }
+            }
+
+            // Speed (the first cell here: no rule before it)
+            Item {
+                width: blade.speedW
+                height: parent.height
+                Column {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 22
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 5
+                    Mono {
+                        anchors.right: parent.right
+                        text: hud.model.speed
+                        size: 52
+                        tracking: -0.03
+                    }
+                    Label {
+                        anchors.right: parent.right
+                        text: hud.model.speedUnit
+                    }
+                }
+            }
+            // Delta to the best lap
+            Item {
+                x: blade.speedW + blade.gearGap
+                width: blade.deltaW
+                height: parent.height
+                Label {
+                    x: 24
+                    y: 10
+                    text: "\u0394 best lap"
+                }
+                Mono {
+                    x: 24
+                    y: 10 + 10 + 5
+                    text: hud.model.delta
+                    size: 33
+                    tracking: -0.02
+                    color: hud.model.deltaColor
+                }
+                Rectangle {
+                    x: 24
+                    y: parent.height - 10 - height
+                    width: 112
+                    height: 4
+                    color: hud.titanium
+                    Rectangle {
+                        visible: hud.model.deltaBar > 0
+                        width: parent.width / 2 * hud.model.deltaBar
+                        height: parent.height
+                        x: hud.model.deltaGaining ? parent.width / 2 - width : parent.width / 2
+                        color: hud.model.deltaColor
+                    }
+                    Rectangle {
+                        x: parent.width / 2
+                        y: -3
+                        width: 1
+                        height: 10
+                        color: hud.fog
+                    }
+                }
+            }
+            // Revs: a car without a hybrid shows them in the energy's place
+            Item {
+                x: blade.speedW + blade.gearGap + blade.deltaW
+                width: blade.rpmW
+                height: parent.height
+                Rule {}
+                Label {
+                    x: 16
+                    y: 10
+                    text: "RPM"
+                }
+                Mono {
+                    x: 16
+                    y: 10 + 10 + 7
+                    text: hud.model.rpm
+                    size: 27
+                }
+                Rectangle {
+                    x: 16
+                    y: parent.height - 10 - height
+                    width: parent.width - 32
+                    height: 5
+                    color: hud.titanium
+                    clip: true
+                    Rectangle {
+                        width: parent.width * hud.model.rpmBar
+                        height: parent.height
+                        color: hud.model.rpmColor
+                    }
+                }
+            }
+        }
+
+        // The gear: a raised slanted tile, volt, the shift colour at the shift point
+        Slanted {
+            x: parent.width / 2 - 58
+            width: 116
+            height: 132
+            fill: hud.model.shift ? hud.cyan : hud.volt
+            Text {
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -2
+                text: hud.model.gear
+                font.family: display.name
+                font.pixelSize: 116
+                font.bold: true
+                font.italic: true
+                color: hud.voidInk
+            }
+        }
+    }
+}

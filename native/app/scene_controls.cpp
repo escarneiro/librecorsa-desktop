@@ -1,0 +1,719 @@
+#include "app/scene_controls.hpp"
+
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <numbers>
+#include <random>
+#include <utility>
+
+namespace lcd {
+
+namespace {
+
+constexpr double kTurn = 2.0 * std::numbers::pi;
+constexpr double kSpinPerSecond = kTurn / 24.0;
+constexpr double kPerPixel = 0.006;
+constexpr double kPerKey = kTurn / 72.0;
+/// Short of straight up, and a little from below
+constexpr double kHighest = 1.5;
+constexpr double kLowest = -0.3;
+constexpr double kNearest = 1.5;
+constexpr double kFarthest = 1500.0;
+/// Over the car's and the road's origins
+constexpr float kCarMiddle = 0.6F;
+constexpr float kOverRoad = 1.0F;
+/// 60 m/s: the Test Pad in half a minute
+constexpr double kFlightSpeed = 60.0;
+/// Closer for each click of the mouse wheel
+constexpr double kZoom = 1.12;
+/// Qt's count for one click
+constexpr double kWheelClick = 120.0;
+constexpr double kPerDegree = std::numbers::pi / 180.0;
+/// Of time that the controls count for one frame (s): the car makes up for no more after a stop
+constexpr double kLongestFrame = 0.25;
+/// As the web version's bridge to a wheel: all of its force, from nothing to all in 12 ms at the most
+constexpr ForceLimits kDrivingForce{1.0, 85.0};
+
+Vec3 single(const Vector3& v) {
+    return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
+}
+
+/// Seen from above: 0 is +z, a quarter turn +x
+double headingOf(const Vector3& way) {
+    return std::atan2(way.x, way.z);
+}
+
+} // namespace
+
+SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording,
+                             std::optional<CarData> data)
+    : track_(track), rig_(car), recordingFile_(std::move(recording)), data_(std::move(data)),
+      hud_(track.length(), data_ ? data_->revLights : std::array<double, 2>{}), view_{0.65, 0.2, 8.0} {
+    // The first place on the grid, or the start line
+    if (track.data().grid.empty()) {
+        const TrackSample start = track.sampleAt(0.0);
+        parked_ = car.atRest(start.position, headingOf(start.tangent));
+    } else {
+        const GridSlot& slot = track.data().grid[0];
+        parked_ = car.atRest(slot.position, slot.yaw);
+    }
+}
+
+SceneControls::Subject SceneControls::roadAt(double metres) const {
+    const TrackSample road = track_.sampleAt(metres);
+    return {single(road.position), headingOf(road.tangent)};
+}
+
+void SceneControls::setSpinning(bool spinning) {
+    if (spinning == spinning_)
+        return;
+    spinning_ = spinning;
+    emit spinningChanged();
+}
+
+void SceneControls::setFlying(bool flying) {
+    if (flying == flying_)
+        return;
+    if (flying) {
+        setDriving(false);
+        setAutopilot(false);
+    }
+    flying_ = flying;
+    if (flying) {
+        before_ = view_;
+        flown_ = 0.0;
+        setSpinning(false);
+        // From behind and above
+        view_ = {std::numbers::pi, 0.25, 30.0};
+    } else {
+        view_ = before_;
+    }
+    emit flyingChanged();
+}
+
+bool SceneControls::loadRecording() {
+    if (recording_)
+        return true;
+    try {
+        recording_.emplace(recordingFile_);
+        problem_.clear();
+    } catch (const std::exception& e) {
+        problem_ = QString::fromUtf8(e.what());
+    }
+    emit problemChanged();
+    return recording_.has_value();
+}
+
+void SceneControls::setDriving(bool driving) {
+    if (driving == driving_ || (driving && !loadRecording()))
+        return;
+    if (driving) {
+        setFlying(false);
+        setLive(false);
+    }
+    driving_ = driving;
+    driven_ = 0.0;
+    watch(driving);
+    emit drivingChanged();
+}
+
+void SceneControls::watch(bool driven) {
+    if (driven) {
+        before_ = view_;
+        setSpinning(false);
+        chase_.reset();
+        // Reading a recording, or setting up the car, took a moment
+        since_ = Clock::now();
+        // From behind and above
+        view_ = {std::numbers::pi, 0.2, 8.0};
+    } else {
+        view_ = before_;
+    }
+}
+
+void SceneControls::setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source) {
+    soundFiles_ = std::move(files);
+    soundSource_ = source;
+}
+
+namespace {
+
+/// What the car's sound hears of the live car, as the web's telemetry gives it
+CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused) {
+    CarSoundInputs in;
+    in.speedKmh = js::max(0.0, car.place.forwards * 3.6);
+    in.rpm = js::round(car.engineRpm);
+    in.throttle = car.throttle;
+    in.brake = car.brake;
+    in.gear = car.gear;
+    // The web's tcCutFraction, to three places
+    in.tcCut = js::round(js::max(0.0, 1.0 - car.traction) * 1000.0) / 1000.0;
+    in.stalled = car.stalled;
+    bool kerb = false;
+    for (std::size_t i = 0; i < kWheels; i++) {
+        in.slipRatios[i] = car.slips[i].ratio;
+        in.slipAnglesDeg[i] = car.slips[i].angle * (180.0 / std::numbers::pi);
+        in.loadsN[i] = car.slips[i].load;
+        in.suspensionMs[i] = car.travelSpeeds[i];
+        kerb = kerb || car.surfaces[i] == Surface::Kerb || car.surfaces[i] == Surface::Sausage;
+    }
+    const auto front = [&](auto... kinds) {
+        return ((car.surfaces[0] == kinds || car.surfaces[1] == kinds) || ...);
+    };
+    in.surface = kerb                                       ? CarSoundInputs::Surface::Kerb
+                 : front(Surface::Grass)                    ? CarSoundInputs::Surface::Grass
+                 : front(Surface::Runoff, Surface::Gravel) ? CarSoundInputs::Surface::Runoff
+                                                            : CarSoundInputs::Surface::Asphalt;
+    in.inside = inside;
+    in.paused = paused;
+    return in;
+}
+
+} // namespace
+
+void SceneControls::setLive(bool live) {
+    if (live == this->live() || (live && !data_))
+        return;
+    if (live) {
+        setFlying(false);
+        setDriving(false);
+        live_ = std::make_unique<DriveThread>(*data_, track_);
+        // A new session: the last one's best lap is no reference
+        hud_.forgetBest();
+        live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
+        controls_.reset();
+        controls_.pad = {};
+        controls_.keys = {};
+        // The player's rim turns as far as the car's steering wheel
+        controls_.wheelLock = data_->wheelLock;
+        live_->ask([settings = assistSettings(controls_.pad, controls_.keys)](DrivenCar& car) {
+            car.steeringAssist().settings = settings;
+        });
+        if (soundFiles_) {
+            try {
+                sound_ = std::make_unique<CarSoundPlayer>(*soundFiles_, soundSource_, std::random_device{}());
+                soundPlayed_ = true;
+            } catch (const std::exception& e) {
+                problem_ = QString::fromUtf8(e.what());
+                emit problemChanged();
+            }
+        }
+    } else {
+        if (sound_)
+            soundGaps_ += sound_->gaps();
+        sound_.reset();
+        live_.reset();
+        stopFeeling();
+        autopilot_ = false;
+        livePaused_ = false;
+        emit pausedChanged();
+        instruments_.clear();
+        emit instrumentsChanged();
+    }
+    instrumentsAt_ = 0;
+    watch(live);
+    emit liveChanged();
+    emit autopilotChanged();
+}
+
+void SceneControls::setForceFeedback(bool on) {
+    turnForceFeedback(on);
+    if (settings_.ffbEnabled == on)
+        return;
+    settings_.ffbEnabled = on;
+    saveSettings();
+}
+
+void SceneControls::turnForceFeedback(bool on) {
+    if (on == forceFeedback_)
+        return;
+    forceFeedback_ = on;
+    if (!on)
+        stopFeeling();
+    emit forceFeedbackChanged();
+}
+
+void SceneControls::setPaused(bool paused) {
+    if (!live_ || paused == livePaused_)
+        return;
+    livePaused_ = paused;
+    live_->setPaused(paused);
+    // The menu opens on Resume
+    if (paused)
+        setMenuChoice(0);
+    emit pausedChanged();
+}
+
+void SceneControls::restart() {
+    if (!live_)
+        return;
+    // resetRun: a new run, without the autopilot, the keys' pedals let go; then the grid, as practice's grid start
+    runId_++;
+    autopilot_ = false;
+    live_->ask([](DrivenCar& car) {
+        car.autopilotDrives = false;
+        car.toGrid();
+    });
+    controls_.reset();
+    chase_.reset();
+    emit autopilotChanged();
+    // restartAndResume
+    setPaused(false);
+}
+
+void SceneControls::setMenuChoice(int choice) {
+    choice = ((choice % kMenuItems) + kMenuItems) % kMenuItems;
+    if (choice == menuChoice_)
+        return;
+    menuChoice_ = choice;
+    emit menuChoiceChanged();
+}
+
+void SceneControls::choose(int item) {
+    switch (static_cast<MenuItem>(item)) {
+    case MenuItem::Resume:
+        setPaused(false);
+        break;
+    case MenuItem::GridStart:
+        restart();
+        break;
+    case MenuItem::Quit:
+        quit();
+        break;
+    }
+}
+
+void SceneControls::setSpeedUnit(const QString& unit) {
+    if (unit != "kmh" && unit != "mph")
+        return;
+    if (unit.toStdString() == settings_.speedUnit)
+        return;
+    settings_.speedUnit = unit.toStdString();
+    hud_.setUnit(unit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
+    saveSettings();
+    emit speedUnitChanged();
+}
+
+void SceneControls::useSettings(SettingsFile file) {
+    settingsFile_ = std::move(file);
+    settings_ = settingsFile_->load();
+    if (!settingsFile_->problem().empty()) {
+        problem_ = QString::fromStdString(settingsFile_->problem());
+        emit problemChanged();
+    }
+    // The web's views as the ones here: from the driver's seat or behind the car (the rest of them later)
+    if (settings_.camera) {
+        const std::string& view = *settings_.camera;
+        const bool inside = view == "cockpit" || view == "cockpit_shoulder" || view == "dash" || view == "nose";
+        seat_ = inside && rig_.driversEye() ? Seat::Cockpit : Seat::Chase;
+        emit seatChanged();
+    }
+    turnForceFeedback(settings_.ffbEnabled);
+    hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
+    emit speedUnitChanged();
+}
+
+void SceneControls::saveSettings() {
+    if (!settingsFile_)
+        return;
+    try {
+        settingsFile_->save(settings_);
+    } catch (const std::exception& e) {
+        problem_ = QString::fromUtf8(e.what());
+        emit problemChanged();
+    }
+}
+
+void SceneControls::stopFeeling() {
+    if (live_)
+        live_->setForce(nullptr);
+    feel_.reset();
+}
+
+void SceneControls::feel() {
+    // The force is worked out on the drive's thread while the player's hands are on the wheel; here it is
+    // only whether there is one
+    const bool wanted = forceFeedback_ && live_ && wheel_ && !wheelBusy_;
+    if (feel_ && (!wanted || feel_->failed() || feelDevice_ != wheel_->device)) {
+        const bool lost = feel_->failed();
+        stopFeeling();
+        if (lost) {
+            problem_ = "The wheel stopped taking force";
+            emit problemChanged();
+            setForceFeedback(false);
+            return;
+        }
+    }
+    if (!wanted || feel_)
+        return;
+    try {
+        feel_ = std::make_unique<ForceFeedback>(wheel_->device, kDrivingForce);
+    } catch (const std::exception& e) {
+        problem_ = QString::fromUtf8(e.what());
+        emit problemChanged();
+        setForceFeedback(false);
+        return;
+    }
+    feelDevice_ = wheel_->device;
+    live_->setForce(feel_.get(), FfbSettings{});
+}
+
+void SceneControls::setAutopilot(bool drives) {
+    if (drives == autopilot() || (drives && !data_))
+        return;
+    autopilot_ = drives;
+    if (!live_) {
+        setLive(true);
+        return;
+    }
+    live_->ask([drives](DrivenCar& car) { car.autopilotDrives = drives; });
+    emit autopilotChanged();
+}
+
+std::optional<double> SceneControls::playerSteering() const {
+    return live_ ? std::optional(live_->state().pose.steering) : std::nullopt;
+}
+
+std::optional<DriveStats> SceneControls::driveStats() const {
+    return live_ ? std::optional(live_->stats()) : std::nullopt;
+}
+
+void SceneControls::readInstruments(const DriveState& car) {
+    // Ten times a second: each change draws the interface again
+    if (car.steps < instrumentsAt_ + static_cast<std::uint64_t>(0.1 / kVehicleStep))
+        return;
+    instrumentsAt_ = car.steps;
+    const auto time = [](double ms) {
+        const int seconds = static_cast<int>(ms / 1000.0);
+        return QString("%1:%2").arg(seconds / 60).arg(ms / 1000.0 - seconds / 60 * 60, 4, 'f', 1, QChar('0'));
+    };
+    const QString gear = car.gear == 0 ? "N" : car.gear < 0 ? "R" : QString::number(car.gear);
+    instruments_ = QString("%1 km/h, gear %2, %3 rpm, lap %4: %5")
+                       .arg(std::abs(car.place.forwards) * 3.6, 0, 'f', 0)
+                       .arg(gear)
+                       .arg(car.engineRpm, 0, 'f', 0)
+                       .arg(car.times.lap)
+                       .arg(time(car.times.now));
+    if (car.times.last)
+        instruments_ += QString(" (last %1)").arg(time(*car.times.last));
+    emit instrumentsChanged();
+}
+
+QString SceneControls::seatName() const {
+    switch (seat_) {
+    case Seat::Chase:
+        return "chase";
+    case Seat::Cockpit:
+        return "cockpit";
+    case Seat::Around:
+        break;
+    }
+    return "around the car";
+}
+
+void SceneControls::changeSeat() {
+    if (seat_ == Seat::Around)
+        seat_ = Seat::Chase;
+    else
+        seat_ = seat_ == Seat::Chase && rig_.driversEye() ? Seat::Cockpit : Seat::Around;
+    emit seatChanged();
+    // The player's driving view, as the web keeps it; the view around the car is none of the web's
+    if (seat_ != Seat::Around) {
+        settings_.camera = seat_ == Seat::Chase ? "chase" : "cockpit";
+        saveSettings();
+    }
+}
+
+void SceneControls::setStatus(const QString& status) {
+    if (status == status_)
+        return;
+    status_ = status;
+    emit statusChanged();
+}
+
+void SceneControls::takePictureFrom(double yaw, double pitch, double distance, std::optional<double> metres) {
+    view_ = {yaw, std::clamp(pitch, kLowest, kHighest), std::clamp(distance, kNearest, kFarthest)};
+    setSpinning(false);
+    still_ = metres;
+    forPictures_ = true;
+    emit forPicturesChanged();
+}
+
+bool SceneControls::takePictureAt(double seconds, Seat seat) {
+    setDriving(true);
+    if (!driving_)
+        return false;
+    seat_ = seat;
+    emit seatChanged();
+    // The chase camera's place depends on the way there
+    constexpr double frame = 1.0 / 60.0;
+    for (driven_ = std::max(0.0, seconds - 10.0); driven_ < seconds; driven_ += frame)
+        chase_.update(frame, drivenPose(), recording_->shape());
+    driven_ = std::clamp(seconds, 0.0, recording_->length());
+    paused_ = true;
+    forPictures_ = true;
+    emit forPicturesChanged();
+    return true;
+}
+
+CarPose SceneControls::drivenPose() const {
+    return recording_->at(driven_);
+}
+
+Camera SceneControls::fromCockpit(const CarPose& car, const CarShape& shape) const {
+    const CarRig::Eye& eye = *rig_.driversEye();
+    const Vector3 seat = eye.position + Vector3{0.0, 0.0, shape.middle};
+    const Vector3 position = car.position + rotated(seat, car.orientation);
+    const Vector3 looking = rotated({0.0, std::sin(eye.pitch), std::cos(eye.pitch)}, car.orientation);
+    return cameraAt(single(position), single(position + looking),
+                    single(rotated({0.0, 1.0, 0.0}, car.orientation)),
+                    static_cast<float>(eye.fieldOfViewDeg * kPerDegree));
+}
+
+SceneState SceneControls::state() {
+    const auto now = Clock::now();
+    const double seconds = std::chrono::duration<double>(now - since_).count();
+    since_ = now;
+    if (spinning_)
+        view_.yaw += kSpinPerSecond * seconds;
+    view_.yaw = std::remainder(view_.yaw, kTurn);
+    if (flying_)
+        flown_ = std::fmod(flown_ + kFlightSpeed * seconds, track_.length());
+    if (driving_ && !paused_)
+        driven_ = std::fmod(driven_ + seconds, recording_->length());
+
+    const bool driven = driving_ || live_;
+    CarPose car = parked_;
+    CarShape shape;
+    if (live_)
+        padButtons();
+    if (live_) {
+        // Each frame, as the car waits without; not while the pause menu has the keys and buttons
+        if (!livePaused_) {
+            const DrivingControls::Frame frame =
+                controls_.frame(held_, pressed_, pad_, wheel_, live_->state(), std::min(seconds, kLongestFrame));
+            live_->set(frame.input, frame.rim);
+            if (frame.takesOver)
+                setAutopilot(false);
+        }
+        pressed_ = {};
+        feel();
+        car = live_->pose(now);
+        shape = live_->shape();
+        readInstruments(live_->state());
+        hud_.update(live_->state(), runId_);
+        if (sound_)
+            sound_->set(soundOf(live_->state(), seat_ == Seat::Cockpit, livePaused_));
+    } else if (driving_) {
+        car = drivenPose();
+        shape = recording_->shape();
+    }
+    if (!live_)
+        hud_.hide();
+    SceneState state;
+    for (const Matrix& node : rig_.pose(car, shape))
+        state.car.push_back(single(node));
+
+    if (driven && seat_ == Seat::Chase) {
+        const ChaseCamera::View view = chase_.update(paused_ ? 0.0 : seconds, car, shape);
+        state.camera = cameraAt(single(view.position), single(view.lookAt), single(view.up),
+                                static_cast<float>(view.fieldOfViewDeg * kPerDegree));
+        return state;
+    }
+    if (driven && seat_ == Seat::Cockpit) {
+        state.camera = fromCockpit(car, shape);
+        return state;
+    }
+    const bool road = flying_ || still_;
+    const Subject subject =
+        road ? roadAt(still_.value_or(flown_))
+             : Subject{single(car.position), headingOf(rotated({0.0, 0.0, 1.0}, car.orientation))};
+    OrbitCamera camera;
+    camera.target = subject.at;
+    camera.target[1] += road ? kOverRoad : kCarMiddle;
+    camera.yaw = static_cast<float>(std::remainder(subject.heading + view_.yaw, kTurn));
+    camera.pitch = static_cast<float>(view_.pitch);
+    camera.distance = static_cast<float>(view_.distance);
+    state.camera = camera.camera();
+    return state;
+}
+
+void SceneControls::handle(QEvent* event) {
+    const auto turn = [this](double yaw, double pitch) {
+        view_.yaw += yaw;
+        view_.pitch = std::clamp(view_.pitch + pitch, kLowest, kHighest);
+    };
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+        dragging_ = true;
+        dragFrom_ = static_cast<QMouseEvent*>(event)->position();
+        break;
+    case QEvent::MouseMove:
+        if (dragging_) {
+            const QPointF at = static_cast<QMouseEvent*>(event)->position();
+            // The car follows the mouse, so the camera goes the other way
+            turn((dragFrom_.x() - at.x()) * kPerPixel, (at.y() - dragFrom_.y()) * kPerPixel);
+            dragFrom_ = at;
+        }
+        break;
+    case QEvent::MouseButtonRelease:
+        dragging_ = false;
+        break;
+    case QEvent::Wheel: {
+        const double clicks = static_cast<QWheelEvent*>(event)->angleDelta().y() / kWheelClick;
+        view_.distance = std::clamp(view_.distance * std::pow(kZoom, -clicks), kNearest, kFarthest);
+        break;
+    }
+    case QEvent::KeyRelease: {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (!key->isAutoRepeat())
+            driveKey(key->key(), false);
+        break;
+    }
+    case QEvent::FocusOut:
+        // Their release goes to another window
+        held_ = {};
+        break;
+    case QEvent::KeyPress: {
+        const auto* press = static_cast<QKeyEvent*>(event);
+        if (press->key() == Qt::Key_Q && press->modifiers().testFlag(Qt::ControlModifier)) {
+            quit();
+            break;
+        }
+        if (live_ && menuKey(press->key()))
+            break;
+        if (press->isAutoRepeat() && live_)
+            break;
+        if (live_ && driveKey(press->key(), true))
+            break;
+        switch (press->key()) {
+        case Qt::Key_C:
+            changeSeat();
+            break;
+        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD
+        case Qt::Key_P:
+            setAutopilot(!autopilot());
+            break;
+        case Qt::Key_Escape:
+            setPaused(true);
+            break;
+        case Qt::Key_Backspace:
+            restart();
+            break;
+        case Qt::Key_H:
+            hudShown_ = !hudShown_;
+            emit hudShownChanged();
+            break;
+        case Qt::Key_Left:
+            turn(-kPerKey, 0.0);
+            break;
+        case Qt::Key_Right:
+            turn(kPerKey, 0.0);
+            break;
+        case Qt::Key_Up:
+            turn(0.0, kPerKey);
+            break;
+        case Qt::Key_Down:
+            turn(0.0, -kPerKey);
+            break;
+        default:
+            break;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+bool SceneControls::menuKey(int key) {
+    if (!livePaused_)
+        return false;
+    switch (key) {
+    case Qt::Key_Escape:
+        setPaused(false);
+        return true;
+    case Qt::Key_Up:
+    case Qt::Key_W:
+        setMenuChoice(menuChoice_ - 1);
+        return true;
+    case Qt::Key_Down:
+    case Qt::Key_S:
+        setMenuChoice(menuChoice_ + 1);
+        return true;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Space:
+        choose(menuChoice_);
+        return true;
+    default:
+        // The view still changes; the car's keys do nothing
+        return key != Qt::Key_C;
+    }
+}
+
+void SceneControls::padButtons() {
+    const PadReading now = pad_.value_or(PadReading{});
+    const auto pressed = [&](bool PadReading::*button) { return now.*button && !(padBefore_.*button); };
+    if (livePaused_) {
+        if (pressed(&PadReading::start) || pressed(&PadReading::east))
+            setPaused(false);
+        else if (pressed(&PadReading::up))
+            setMenuChoice(menuChoice_ - 1);
+        else if (pressed(&PadReading::down))
+            setMenuChoice(menuChoice_ + 1);
+        else if (pressed(&PadReading::shiftUp))
+            choose(menuChoice_);
+    } else if (pressed(&PadReading::start)) {
+        setPaused(true);
+    } else if (pressed(&PadReading::back)) {
+        restart();
+    }
+    padBefore_ = now;
+}
+
+bool SceneControls::driveKey(int key, bool down) {
+    switch (key) {
+    case Qt::Key_W:
+    case Qt::Key_Up:
+        held_.throttle = down;
+        return true;
+    case Qt::Key_S:
+    case Qt::Key_Down:
+        held_.brake = down;
+        return true;
+    case Qt::Key_A:
+    case Qt::Key_Left:
+        held_.left = down;
+        return true;
+    case Qt::Key_D:
+    case Qt::Key_Right:
+        held_.right = down;
+        return true;
+    case Qt::Key_F:
+        held_.halfThrottle = down;
+        return true;
+    case Qt::Key_G:
+        held_.halfBrake = down;
+        return true;
+    case Qt::Key_E:
+        pressed_.shiftUp = pressed_.shiftUp || down;
+        return true;
+    case Qt::Key_Q:
+        pressed_.shiftDown = pressed_.shiftDown || down;
+        return true;
+    case Qt::Key_N:
+        pressed_.neutral = pressed_.neutral || down;
+        return true;
+    default:
+        return false;
+    }
+}
+
+} // namespace lcd

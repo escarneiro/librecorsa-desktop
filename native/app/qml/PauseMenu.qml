@@ -1,0 +1,104 @@
+import QtQuick
+
+// The pause menu while the live car stands: the web version's actions for a drive alone (PauseMenu.tsx) as far as
+// they are ported, Resume and Grid start, and Quit where the web has its Main menu. In the HUD's hard style: plates,
+// no radius, the highlighted item in volt. Mouse, keys (↑ ↓, Enter, Esc) and a gamepad's D-pad, ✕ and ○ work it
+// (SceneControls).
+Item {
+    id: menu
+
+    required property QtObject scene
+
+    // Its keys are the scene's (SceneControls), not a panel button's that kept the focus: Space would press it
+    onVisibleChanged: if (visible)
+        forceActiveFocus()
+
+    readonly property color volt: "#ccff00"
+    readonly property color voidInk: "#08090d"
+    readonly property color plate: "#e608090d"
+    readonly property color slate: "#8e96aa"
+    readonly property color chalk: "#f5f7fa"
+    readonly property var items: ["Resume", "Grid start", "Quit"]
+
+    FontLoader {
+        id: mono
+        source: "qrc:/fonts/geist-mono.woff2"
+    }
+    FontLoader {
+        id: display
+        source: "qrc:/fonts/chakra-petch-700-italic.woff2"
+    }
+
+    // The game behind it, dimmed; a click there does nothing
+    Rectangle {
+        anchors.fill: parent
+        color: "#9908090d"
+        MouseArea {
+            anchors.fill: parent
+        }
+    }
+
+    Rectangle {
+        id: box
+        anchors.centerIn: parent
+        width: 360
+        height: column.height + 40
+        color: menu.plate
+
+        Column {
+            id: column
+            x: 20
+            y: 20
+            width: parent.width - 40
+            spacing: 6
+
+            Text {
+                text: "PAUSED"
+                font.family: display.name
+                font.pixelSize: 34
+                font.bold: true
+                font.italic: true
+                color: menu.chalk
+                bottomPadding: 10
+            }
+            Repeater {
+                model: menu.items
+                Rectangle {
+                    required property int index
+                    required property string modelData
+                    readonly property bool chosen: menu.scene.menuChoice === index
+                    objectName: "pauseItem" + index
+                    width: column.width
+                    height: 44
+                    color: chosen ? menu.volt : "#1b1f2b"
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 16
+                        text: parent.modelData.toUpperCase()
+                        font.family: display.name
+                        font.pixelSize: 20
+                        font.bold: true
+                        font.italic: true
+                        color: parent.chosen ? menu.voidInk : menu.chalk
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onEntered: menu.scene.menuChoice = parent.index
+                        onClicked: menu.scene.choose(parent.index)
+                    }
+                }
+            }
+            // The prompts: Move, Select, Resume
+            Text {
+                topPadding: 10
+                text: "↑ ↓ MOVE   ENTER ✕ SELECT   ESC ○ RESUME"
+                font.family: mono.name
+                font.pixelSize: 10
+                font.bold: true
+                font.letterSpacing: 1.6
+                color: menu.slate
+            }
+        }
+    }
+}
