@@ -22,6 +22,18 @@ CarData wholeCar(std::string_view file);
 /// @throws std::runtime_error with all that is wrong with the file
 CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan = {});
 
+/// A mod car's own sound bank, as its mod.json gives it
+struct ModSound {
+    std::filesystem::path folder;
+    /// The rev limiter its bank was recorded for
+    double limiterRpm = 0.0;
+};
+
+/// The sound bank of a mod's car, from the mod.json in a folder above its model; none for a model outside a mod,
+/// or a car that borrows a game car's sound
+/// @throws std::runtime_error when the mod.json is broken
+std::optional<ModSound> modSoundOf(const std::filesystem::path& model);
+
 /// The car that a model in a mod's folder belongs to, found through the `mod.json` above it. Nothing for a
 /// model that isn't in a mod, or whose car is one of the game's unchanged.
 /// @throws std::runtime_error when the mod's files can't be read

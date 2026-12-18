@@ -181,6 +181,11 @@ void SelfTest::finish(const char* problem) {
         problem = "the graphics card gave no timings";
     if (problem == nullptr && window_.sound().gaps() > 0)
         problem = "the sound had gaps";
+    const SceneControls& scene = window_.scene();
+    if (problem == nullptr && scene.hasCarSound() && !scene.carSoundPlayed())
+        problem = "the car made no sound";
+    if (problem == nullptr && scene.carSoundGaps() > 0)
+        problem = "the car's sound had gaps";
     if (const auto kept = driveStats_ ? driveStats_ : window_.scene().driveStats()) {
         std::printf("simulation: %llu steps, %.1f us each, %llu missed, %.2f ms late at most\n",
                     static_cast<unsigned long long>(kept->steps), kept->stepMs * 1000.0,
@@ -199,6 +204,8 @@ void SelfTest::finish(const char* problem) {
                     window_.overlay()->worstMs());
     if (window_.sound().playing())
         std::printf("%d gaps in the sound\n", window_.sound().gaps());
+    if (scene.carSoundPlayed())
+        std::printf("car sound: %d gaps\n", scene.carSoundGaps());
     std::fflush(stdout);
     QGuiApplication::exit(problem == nullptr ? 0 : 1);
 }

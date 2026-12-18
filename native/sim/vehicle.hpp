@@ -415,6 +415,8 @@ public:
     bool placedSinceStep() const { return placed_; }
 
     double speed() const { return length(state_.velocity); }
+    /// What the last step was given, as it took it (pedals clamped): the web's `lastInputs`
+    const DriverInput& lastInput() const { return lastInput_; }
     double engineRpm() const;
     /// A wheel's load, at rest on level ground
     double restingLoad(bool front) const;
@@ -622,6 +624,7 @@ private:
     bool placed_ = false;
     /// Asked of the steering in the step before. NaN without one
     double lastAsked_ = std::numeric_limits<double>::quiet_NaN();
+    DriverInput lastInput_;
     double askedRate_ = 0.0;
     struct Shifts {
         bool up = false;

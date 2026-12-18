@@ -899,4 +899,31 @@ std::optional<CarData> carOfModel(const std::filesystem::path& model) {
     return std::nullopt;
 }
 
+std::optional<ModSound> modSoundOf(const std::filesystem::path& model) {
+    const std::filesystem::path whole = std::filesystem::weakly_canonical(model);
+    std::filesystem::path folder = whole.parent_path();
+    while (!std::filesystem::exists(folder / "mod.json")) {
+        if (folder == folder.parent_path())
+            return std::nullopt;
+        folder = folder.parent_path();
+    }
+    try {
+        const Json mod = Json::parse(contentsOf(folder / "mod.json"));
+        for (const Json& entry : mod.value("cars", Json::array())) {
+            if (entry.at("model").get<std::string>() != whole.lexically_relative(folder).generic_string())
+                continue;
+            const Json& sound = entry.value("sound", Json::object());
+            if (!sound.contains("dir"))
+                return std::nullopt;
+            const auto dir = sound.at("dir").get<std::string>();
+            if (!isInside(dir))
+                throw std::runtime_error("its sound folder isn't in the mod");
+            return ModSound{folder / dir, sound.at("limiterRpm").get<double>()};
+        }
+    } catch (const std::exception& error) {
+        throw std::runtime_error((folder / "mod.json").string() + ": " + error.what());
+    }
+    return std::nullopt;
+}
+
 } // namespace lcd

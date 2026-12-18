@@ -308,6 +308,7 @@ Made for this project. © 2026 Alp Yalay, all rights reserved ([its licence](doc
 
 ### Third-party code
 
+* **The native version's sound nodes** (`native/audio/param.cpp`, `nodes.cpp`, `sound_graph.cpp`, `compressor.cpp`): ported to C++ from [**Chromium**](https://chromium.googlesource.com/chromium/src) 157.0.8103.38's Web Audio (`third_party/blink/renderer/modules/webaudio/`, `platform/audio/`), so that the car sounds as it does in Chrome. Copyright 2022 The Chromium Authors, Copyright (C) 2010, 2011 Google Inc.; BSD 3-Clause licences, whose full texts are in `native/audio/LICENSE.chromium` and at the top of `native/audio/compressor.cpp`.
 * **Keyboard and controller steering assist, keyboard pedal help** (`src/lib/sim/steering-assist.ts`, `src/lib/input/keyboard-pedals.ts`, the pedal slip margins in `src/lib/sim/tyre-slip.ts`, the grip-limit trigger feedback in `src/lib/sim/gamepad-haptics.ts`; ported to C++ in `native/sim/steering_assist.cpp` and `native/input/driving.cpp`): adapted from [**AC-Advanced-Gamepad-Assist**](https://github.com/adam10603/AC-Advanced-Gamepad-Assist) (v1.5.5) by **Adam D.** (`@adam10603`), licensed under the MIT License:
 
   > Copyright (c) 2023 Adam D.

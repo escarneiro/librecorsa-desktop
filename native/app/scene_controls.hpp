@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/car_sound_player.hpp"
 #include "content/car_rig.hpp"
 #include "content/recorded_drive.hpp"
 #include "input/driving.hpp"
@@ -88,6 +89,12 @@ public:
     /// The live car stands still, and the wheel goes limp
     bool paused() const { return live_ != nullptr && livePaused_; }
     void setPaused(bool paused);
+    /// What the live car sounds like: played while it is live. Without it the car is silent.
+    void setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source);
+    bool hasCarSound() const { return soundFiles_ != nullptr; }
+    /// Whether it has played since the program started, and the gaps in it so far
+    bool carSoundPlayed() const { return soundPlayed_; }
+    int carSoundGaps() const { return soundGaps_ + (sound_ ? sound_->gaps() : 0); }
     /// How the simulation keeps time, while the car is driven
     std::optional<DriveStats> driveStats() const;
     /// Speed, gear and lap time of the driven car, or empty
@@ -160,6 +167,12 @@ private:
     std::optional<RecordedDrive> recording_;
     bool driving_ = false;
     std::optional<CarData> data_;
+    std::shared_ptr<const CarSoundFiles> soundFiles_;
+    CarSoundSource soundSource_;
+    std::unique_ptr<CarSoundPlayer> sound_;
+    bool soundPlayed_ = false;
+    /// Of the players gone
+    int soundGaps_ = 0;
     /// Outlives `live_`, which uses it
     std::unique_ptr<ForceFeedback> feel_;
     std::unique_ptr<DriveThread> live_;

@@ -21,9 +21,12 @@ add_test(NAME sim COMMAND lcd_sim_tests)
 if(LCD_BUILD_APP)
     add_executable(lcd_audio_tests
         audio_test.cpp
-        main.cpp)
+        main.cpp
+        car_sound_test.cpp
+    sound_graph_test.cpp)
     target_include_directories(lcd_audio_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-    target_link_libraries(lcd_audio_tests PRIVATE lcd_audio SDL3::SDL3)
+    target_link_libraries(lcd_audio_tests PRIVATE lcd_audio SDL3::SDL3 nlohmann_json::nlohmann_json)
+    target_compile_definitions(lcd_audio_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
     add_test(NAME audio COMMAND lcd_audio_tests)
 
     add_executable(lcd_input_tests

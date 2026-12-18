@@ -8,6 +8,7 @@
 #include <cmath>
 #include <exception>
 #include <numbers>
+#include <random>
 #include <utility>
 
 namespace lcd {
@@ -135,6 +136,46 @@ void SceneControls::watch(bool driven) {
     }
 }
 
+void SceneControls::setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source) {
+    soundFiles_ = std::move(files);
+    soundSource_ = source;
+}
+
+namespace {
+
+/// What the car's sound hears of the live car, as the web's telemetry gives it
+CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused) {
+    CarSoundInputs in;
+    in.speedKmh = js::max(0.0, car.place.forwards * 3.6);
+    in.rpm = js::round(car.engineRpm);
+    in.throttle = car.throttle;
+    in.brake = car.brake;
+    in.gear = car.gear;
+    // The web's tcCutFraction, to three places
+    in.tcCut = js::round(js::max(0.0, 1.0 - car.traction) * 1000.0) / 1000.0;
+    in.stalled = car.stalled;
+    bool kerb = false;
+    for (std::size_t i = 0; i < kWheels; i++) {
+        in.slipRatios[i] = car.slips[i].ratio;
+        in.slipAnglesDeg[i] = car.slips[i].angle * (180.0 / std::numbers::pi);
+        in.loadsN[i] = car.slips[i].load;
+        in.suspensionMs[i] = car.travelSpeeds[i];
+        kerb = kerb || car.surfaces[i] == Surface::Kerb || car.surfaces[i] == Surface::Sausage;
+    }
+    const auto front = [&](auto... kinds) {
+        return ((car.surfaces[0] == kinds || car.surfaces[1] == kinds) || ...);
+    };
+    in.surface = kerb                                       ? CarSoundInputs::Surface::Kerb
+                 : front(Surface::Grass)                    ? CarSoundInputs::Surface::Grass
+                 : front(Surface::Runoff, Surface::Gravel) ? CarSoundInputs::Surface::Runoff
+                                                            : CarSoundInputs::Surface::Asphalt;
+    in.inside = inside;
+    in.paused = paused;
+    return in;
+}
+
+} // namespace
+
 void SceneControls::setLive(bool live) {
     if (live == this->live() || (live && !data_))
         return;
@@ -151,7 +192,19 @@ void SceneControls::setLive(bool live) {
         live_->ask([settings = assistSettings(controls_.pad, controls_.keys)](DrivenCar& car) {
             car.steeringAssist().settings = settings;
         });
+        if (soundFiles_) {
+            try {
+                sound_ = std::make_unique<CarSoundPlayer>(*soundFiles_, soundSource_, std::random_device{}());
+                soundPlayed_ = true;
+            } catch (const std::exception& e) {
+                problem_ = QString::fromUtf8(e.what());
+                emit problemChanged();
+            }
+        }
     } else {
+        if (sound_)
+            soundGaps_ += sound_->gaps();
+        sound_.reset();
         live_.reset();
         stopFeeling();
         autopilot_ = false;
@@ -351,6 +404,8 @@ SceneState SceneControls::state() {
         car = live_->pose(now);
         shape = live_->shape();
         readInstruments(live_->state());
+        if (sound_)
+            sound_->set(soundOf(live_->state(), seat_ == Seat::Cockpit, livePaused_));
     } else if (driving_) {
         car = drivenPose();
         shape = recording_->shape();

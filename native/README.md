@@ -15,13 +15,14 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Unpacking compressed 3D models | MIT | `meshoptimizer-devel` |
 | [nlohmann/json](https://github.com/nlohmann/json) 3 | Reading JSON | MIT | `nlohmann_json-devel` |
 | [stb_image](https://github.com/nothings/stb) | Reading JPEG and PNG pictures | Public domain or MIT | `stb-devel` |
+| [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
 
 ```sh
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
-    meshoptimizer-devel nlohmann_json-devel stb-devel
+    meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -69,7 +70,12 @@ then. With "Force feedback: on" (or `--ffb`) the wheel pulls as the web version'
 its settings for one: the steering's pull, worked out after every 2 ms step of the car, through its curve, minimum force
 and damper, with the soft lock at the car's lock, the guard against a wall's knock, and the kerb, ABS, slide, rough
 ground and gear change felt as buzzes on top. It pulls only while you drive with the wheel, never for the autopilot, and
-lets go when the game is paused (P, or the panel's button), when the car stops getting frames, and on exit. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
+lets go when the game is paused (P, or the panel's button), when the car stops getting frames, and on exit. The car
+sounds as the web version's does in Chrome, through a port of Chromium's Web Audio nodes: its engine loops follow the
+revs and the throttle, with the gear changes, lifts, tyres' squeal and scrub, the ground under them, and the wind. A
+mod car plays its own sound bank (the Bonneville's, from the folder its `mod.json` names); the Scirocco, and a car whose
+bank can't be read, play the web version's own engine loops, built into the program. The cockpit view sounds as from
+inside, and pausing stops it. "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
 time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
 

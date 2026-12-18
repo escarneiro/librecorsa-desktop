@@ -2,6 +2,7 @@
 
 #include "sim/car_pose.hpp"
 #include "sim/driven_car.hpp"
+#include "sim/surface.hpp"
 #include "sim/tyre_slip.hpp"
 
 #include <array>
@@ -31,6 +32,14 @@ struct DriveState {
     bool autopilot = false;
     /// Each tyre's slip, as the web version's telemetry has it: the load in whole newtons, all on the road
     std::array<WheelSlip, kWheels> slips{};
+    /// The pedals as the car took them, 0 to 1 (the aids' cuts come after)
+    double throttle = 0.0;
+    double brake = 0.0;
+    bool stalled = false;
+    /// How fast each wheel's suspension is compressed (m/s)
+    std::array<double, kWheels> travelSpeeds{};
+    /// What each wheel is on, or was last on when in the air
+    std::array<Surface, kWheels> surfaces{};
 
     /// Steps of `kVehicleStep` since the drive began
     std::uint64_t steps = 0;

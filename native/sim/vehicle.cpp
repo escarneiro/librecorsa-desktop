@@ -407,6 +407,7 @@ bool Vehicle::isSane() const {
 
 void Vehicle::step(const DriverInput& given) {
     const DriverInput input = checked(given);
+    lastInput_ = input;
     readShifts(input);
     const double asked = -input.steer * lock_;
     askedRate_ = std::isfinite(lastAsked_) ? (asked - lastAsked_) / kVehicleStep : 0.0;

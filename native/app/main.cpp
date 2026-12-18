@@ -1,6 +1,7 @@
 #include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
+#include "audio/car_sound_files.hpp"
 #include "content/body_floor.hpp"
 #include "content/car_file.hpp"
 #include "content/track_file.hpp"
@@ -17,6 +18,7 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -109,6 +111,7 @@ int main(int argc, char** argv) {
     lcd::Model car;
     double bodyDrop = 0.0;
     std::optional<lcd::CarData> carData;
+    std::optional<lcd::ModSound> modSound;
     std::optional<lcd::Track> track;
     try {
         track.emplace(lcd::loadTrack(options.value(trackFile).toStdString()));
@@ -116,6 +119,7 @@ int main(int argc, char** argv) {
         car = lcd::loadModel(model);
         // A model on its own is shown as it is
         carData = lcd::carOfModel(model);
+        modSound = lcd::modSoundOf(model);
         if (carData)
             bodyDrop = lcd::floorGap(car, *carData).value_or(0.0);
     } catch (const std::exception& e) {
@@ -158,6 +162,23 @@ int main(int argc, char** argv) {
         lcd::RenderWindow window(instance, std::move(car), bodyDrop, std::move(*track),
                                  options.value(recording).toStdString(), std::move(carData));
         window.setTitle("librecorsa-desktop");
+        if (carData) {
+            // The car's own bank, as the web plays it; without one, or with one that can't be read here, the
+            // engine loops built into the program
+            lcd::CarSoundSource source{.limiterRpm = carData->gearbox.limiter, .physicsLimiterRpm = std::nullopt};
+            std::shared_ptr<const lcd::CarSoundFiles> files;
+            if (modSound) {
+                try {
+                    files = std::make_shared<lcd::CarSoundFiles>(lcd::bankFiles(modSound->folder));
+                    source = {.limiterRpm = modSound->limiterRpm, .physicsLimiterRpm = carData->gearbox.limiter};
+                } catch (const std::exception& e) {
+                    std::fprintf(stderr, "%s\nThe built-in engine sound plays instead.\n", e.what());
+                }
+            }
+            if (!files)
+                files = std::make_shared<lcd::CarSoundFiles>(lcd::bundledLoops());
+            window.scene().setCarSound(std::move(files), source);
+        }
         window.resize(1280, 720);
         window.onError = [](const QString& why) {
             fail(why);

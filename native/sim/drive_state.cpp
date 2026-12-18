@@ -29,7 +29,12 @@ DriveState stateOf(const DrivenCar& car) {
                         .combined = wheel.slip,
                         .ratio = wheel.slipRatio,
                         .onRoad = true};
+        out.travelSpeeds[i] = wheel.travelSpeed;
+        out.surfaces[i] = wheel.ground.surface;
     }
+    out.throttle = vehicle.lastInput().throttle;
+    out.brake = vehicle.lastInput().brake;
+    out.stalled = from.drive.stall.stalled;
     out.pose.steering = car.steering();
     out.pose.longitudinalG = from.longitudinalG;
     // The vehicle's is + to the left

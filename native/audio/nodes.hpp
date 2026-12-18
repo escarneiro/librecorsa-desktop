@@ -1,0 +1,149 @@
+#pragma once
+
+// The sound nodes the car's sound is made of, as Chromium plays them: a biquad filter, a sine oscillator, a buffer
+// played in a loop, and the dynamics compressor
+
+#include "audio/sound_buffer.hpp"
+#include "audio/sound_graph.hpp"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace lcd {
+
+/// BiquadFilterNode, as Chromium's biquad_filter_handler.cc and platform/audio/biquad.cc
+class BiquadNode : public SoundNode {
+public:
+    enum class Type { Lowpass, Highpass, Bandpass, Lowshelf, Highshelf, Peaking, Notch, Allpass };
+
+    BiquadNode(SoundGraph& graph, Type type, float frequency = 350.0f, float q = 1.0f, float gain = 0.0f);
+    /// Hz
+    Param frequency;
+    /// The resonance: in dB for the low- and high-pass, a plain Q for the others
+    Param q;
+    /// dB, for the shelves and the peak
+    Param gain;
+
+private:
+    struct Coefficients {
+        double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
+    };
+    struct State {
+        double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+    };
+
+    void process() override;
+    void processParamsOnly() override;
+    double tail() const override { return tail_; }
+    Coefficients coefficients(float hz, float resonance, float dB) const;
+    /// Seconds until its response to an impulse is below 1/32768 (BiquadCoefficients::TailFrame)
+    double tailOf(const Coefficients& k) const;
+
+    Type type_;
+    int channels_ = 0;
+    std::array<State, 2> state_{};
+    std::array<float, kQuantum> frequencies_{};
+    std::array<float, kQuantum> qs_{};
+    std::array<float, kQuantum> gains_{};
+    std::array<Coefficients, kQuantum> each_{};
+    /// each_ holds a set of coefficients for every frame, not one for all
+    bool perFrame_ = false;
+    std::array<float, 3> previous_{};
+    bool justReset_ = true;
+    double tail_ = 0.0;
+};
+
+/// A sound that starts and stops at set times (AudioScheduledSourceNode)
+class ScheduledSource : public SoundNode {
+public:
+    using SoundNode::SoundNode;
+    /// Plays from `time` (s, or now if later); once, as a Web Audio source starts once
+    void start(double time);
+    /// Ends at `time` (s)
+    void stop(double time);
+    bool playing() const { return state_ == State::Scheduled || state_ == State::Playing; }
+    bool finished() const { return state_ == State::Finished; }
+
+protected:
+    enum class State { Unscheduled, Scheduled, Playing, Finished };
+    /// UpdateSchedulingInfo: the part of this quantum it sounds in, [from, from + count), and how far its true
+    /// start falls before its first frame (frames, 0 or less). Silences the rest of `out_`.
+    struct Span {
+        int from = 0;
+        int count = 0;
+        double startOffset = 0.0;
+    };
+    Span scheduled();
+    bool silenceCarriesOn() const override { return !playing(); }
+
+    State state_ = State::Unscheduled;
+    double startTime_ = 0.0;
+    double stopTime_ = -1.0;
+};
+
+struct SineTable;
+
+/// OscillatorNode with a sine wave, read from Chromium's wave table (the other shapes come with milestone 10)
+class OscillatorNode : public ScheduledSource {
+public:
+    explicit OscillatorNode(SoundGraph& graph, float frequency = 440.0f);
+    /// Hz
+    Param frequency;
+
+private:
+    void process() override;
+    bool silenceCarriesOn() const override { return !playing() || finished(); }
+
+    std::shared_ptr<const SineTable> table_;
+    std::array<float, kQuantum> increments_{};
+    double readIndex_ = 0.0;
+};
+
+/// AudioBufferSourceNode, played as Chromium's audio_buffer_source_handler.cc: linear interpolation, the rate
+/// taken once a quantum, a loop over the whole buffer
+class BufferSourceNode : public ScheduledSource {
+public:
+    BufferSourceNode(SoundGraph& graph, std::shared_ptr<const SoundBuffer> buffer);
+    /// Plays the buffer over and over
+    bool loop = false;
+    /// 1 its own pitch; k-rate
+    Param playbackRate;
+
+    /// `start(when, offset)`: from `offset` seconds into the buffer
+    void startAt(double time, double offset = 0.0);
+    /// Ready to be started again with another buffer of as many channels, as the new source the web version
+    /// would make (a new one's playbackRate is 1 and its loop off)
+    void renew(std::shared_ptr<const SoundBuffer> buffer);
+
+private:
+    void process() override;
+    bool render(const Span& span);
+
+    std::shared_ptr<const SoundBuffer> buffer_;
+    double readIndex_ = 0.0;
+};
+
+/// DynamicsCompressorNode, Chromium's compressor (audio/compressor.cpp). Its settings are fixed while it plays.
+class CompressorNode : public SoundNode {
+public:
+    struct Settings {
+        float threshold = -24.0f;
+        float knee = 30.0f;
+        float ratio = 12.0f;
+        float attack = 0.003f;
+        float release = 0.25f;
+    };
+    CompressorNode(SoundGraph& graph, Settings settings);
+    ~CompressorNode() override;
+
+private:
+    void process() override;
+    double latency() const override;
+    double tail() const override;
+    struct Kernel;
+    std::unique_ptr<Kernel> kernel_;
+};
+
+} // namespace lcd
