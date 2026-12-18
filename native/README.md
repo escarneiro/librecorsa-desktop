@@ -59,6 +59,8 @@ circuit's `track_data.json`, and "Fly round the lap" in the panel follows the ro
 | Throttle, brake | W or ↑, S or ↓ (F and G half way) | Right stick up, down | Pedals |
 | Steer | A or ←, D or → | Left stick | Rim |
 | Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral | Right, left paddle; both together neutral |
+| Pause menu | Esc | Options (Menu, Start) | |
+| Grid start | Backspace | Share (View, Back) | |
 
 The keys work with either, as in the web version: their pedals ramp and ease off past the tyres' grip when the car's ABS
 or traction control is off, and keys and stick steer through the web version's steering assist, with its stick curve and
@@ -70,7 +72,7 @@ then. With "Force feedback: on" (or `--ffb`) the wheel pulls as the web version'
 its settings for one: the steering's pull, worked out after every 2 ms step of the car, through its curve, minimum force
 and damper, with the soft lock at the car's lock, the guard against a wall's knock, and the kerb, ABS, slide, rough
 ground and gear change felt as buzzes on top. It pulls only while you drive with the wheel, never for the autopilot, and
-lets go when the game is paused (P, or the panel's button), when the car stops getting frames, and on exit. The car
+lets go when the game is paused, when the car stops getting frames, and on exit. The car
 sounds as the web version's does in Chrome, through a port of Chromium's Web Audio nodes: its engine loops follow the
 revs and the throttle, with the gear changes, lifts, tyres' squeal and scrub, the ground under them, and the wind. A
 mod car plays its own sound bank, from the folder its `mod.json` names: its engine loops, turbo and gearbox whine,
@@ -82,8 +84,17 @@ inside, and pausing stops it. While the car is driven, the web version's own HUD
 the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
 to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
 predicted lap. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
-same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). "Let the autopilot drive" gives the car to the autopilot, and any key, pedal or push of the stick takes it
-back. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
+same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it
+back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers Resume, Grid start and Quit (↑ ↓ or
+the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
+on the grid for a new run, as the web version's does in practice: standing, the autopilot off, the lap times and best
+lap kept. The web version's Backspace gives a flying lap; that needs its AI's planner, so it waits for milestone 8. H
+hides the HUD for the run, C changes the view, Ctrl+Q quits. The view (chase or cockpit), force feedback and the
+speed's unit ("Speed: km/h" in the panel, or mph) are kept in `settings.json` in the system's config folder
+(`~/.config/librecorsa-desktop/` on Linux; `--settings FILE` for another, `--settings ""` for none), in the web
+version's own layout and read by its rules; anything else in the file is left alone, and one that can't be read is
+moved aside to `settings.json.unreadable`. `--ffb` turns force feedback on for one run without keeping it; pictures and
+the self-test keep no settings. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
 time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
 
 ```

@@ -2,6 +2,7 @@
 
 #include "app/hud_model.hpp"
 #include "audio/car_sound_player.hpp"
+#include "content/player_settings.hpp"
 #include "content/car_rig.hpp"
 #include "content/recorded_drive.hpp"
 #include "input/driving.hpp"
@@ -43,10 +44,18 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     /// The HUD while a car is driven live (HudModel)
     Q_PROPERTY(QObject* hud READ hud CONSTANT)
+    Q_PROPERTY(bool hudShown READ hudShown NOTIFY hudShownChanged)
+    /// "kmh" or "mph"
+    Q_PROPERTY(QString speedUnit READ speedUnit WRITE setSpeedUnit NOTIFY speedUnitChanged)
+    /// The pause menu's highlighted item (`kMenu`)
+    Q_PROPERTY(int menuChoice READ menuChoice WRITE setMenuChoice NOTIFY menuChoiceChanged)
 
 public:
     /// Where a driving car is watched from
     enum class Seat { Chase, Cockpit, Around };
+    /// The pause menu's items, in order (the web's, with Quit for its Main menu until there is one)
+    enum class MenuItem { Resume, GridStart, Quit };
+    static constexpr int kMenuItems = 3;
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
@@ -85,14 +94,32 @@ public:
     /// The gamepad and the wheel to drive with now, if any: a wheel leaves the gamepad alone
     void setGamepad(const std::optional<PadReading>& pad) { pad_ = pad; }
     void setWheel(const std::optional<WheelReading>& wheel) { wheel_ = wheel; }
-    /// The wheel pulls as the car does while the player drives the live car with it
+    /// The wheel pulls as the car does while the player drives the live car with it. Kept in the settings.
     bool forceFeedback() const { return forceFeedback_; }
     void setForceFeedback(bool on);
+    /// For this run only, as from the command line
+    void turnForceFeedback(bool on);
     /// Something else has the wheel's force for now, such as its test
     void setWheelBusy(bool busy) { wheelBusy_ = busy; }
-    /// The live car stands still, and the wheel goes limp
+    /// The live car stands still, and the wheel goes limp; the pause menu is up
     bool paused() const { return live_ != nullptr && livePaused_; }
     void setPaused(bool paused);
+    /// The live car back on the grid, standing, the autopilot off and the lap times kept (the web's grid start in
+    /// practice: `resetRun("restart")` and `resetToStartGrid(false)`), and on its way
+    Q_INVOKABLE void restart();
+    /// The program closes (`quitAsked`)
+    Q_INVOKABLE void quit() { emit quitAsked(); }
+    int menuChoice() const { return menuChoice_; }
+    void setMenuChoice(int choice);
+    /// Does what the pause menu's item says
+    Q_INVOKABLE void choose(int item);
+    /// Off for this run with H, as in the web
+    bool hudShown() const { return hudShown_; }
+    QString speedUnit() const { return QString::fromStdString(settings_.speedUnit); }
+    void setSpeedUnit(const QString& unit);
+    /// Reads the player's settings from the file and keeps them there from now on: the view, force feedback, the
+    /// speed's unit. Without a call nothing is read or written (pictures, the self-test).
+    void useSettings(SettingsFile file);
     /// What the live car sounds like: played while it is live. Without it the car is silent.
     void setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source);
     bool hasCarSound() const { return soundFiles_ != nullptr; }
@@ -140,6 +167,11 @@ signals:
     void forPicturesChanged();
     void forceFeedbackChanged();
     void pausedChanged();
+    void hudShownChanged();
+    void speedUnitChanged();
+    void menuChoiceChanged();
+    /// The player asked to close the program
+    void quitAsked();
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -155,6 +187,12 @@ private:
     void watch(bool driven);
     /// @returns whether it is one of the keys to drive with
     bool driveKey(int key, bool down);
+    /// @returns whether the pause menu took it
+    bool menuKey(int key);
+    /// The gamepad's buttons for the game, not the car: pause, restart, and the menu's
+    void padButtons();
+    /// Writes the settings, if there is a file; a failure is shown as a problem
+    void saveSettings();
     void readInstruments(const DriveState& car);
     /// Opens or closes the wheel's force, as it is wanted now
     void feel();
@@ -172,6 +210,14 @@ private:
     bool driving_ = false;
     std::optional<CarData> data_;
     HudModel hud_;
+    bool hudShown_ = true;
+    /// Bumped by each restart, as the web's `runId`: the delta's trace starts over
+    std::uint64_t runId_ = 0;
+    std::optional<SettingsFile> settingsFile_;
+    PlayerSettings settings_;
+    int menuChoice_ = 0;
+    /// Last frame's buttons, for their presses
+    PadReading padBefore_;
     std::shared_ptr<const CarSoundFiles> soundFiles_;
     CarSoundSource soundSource_;
     std::unique_ptr<CarSoundPlayer> sound_;

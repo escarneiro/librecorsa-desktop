@@ -22,7 +22,7 @@ bool same(const hud::BladeReadings& a, const hud::BladeReadings& b) {
 HudModel::HudModel(double trackLengthM, std::array<double, 2> revRange, QObject* parent)
     : QObject(parent), revRange_(revRange), tracker_(trackLengthM) {}
 
-void HudModel::update(const DriveState& car) {
+void HudModel::update(const DriveState& car, std::uint64_t runId) {
     const LapTimes& times = car.times;
     // The delta as the web's HUD keeps it: no trace on the out-lap, where no lap is timed
     std::optional<double> deltaS;
@@ -33,6 +33,7 @@ void HudModel::update(const DriveState& car) {
         sample.bestLapTimeMs = times.best;
         sample.trackDistanceM = car.place.s;
         sample.currentLapTimeMs = times.now;
+        sample.runId = runId;
         tracker_.update(sample);
         deltaS = tracker_.delta(sample.trackDistanceM, sample.currentLapTimeMs);
     }
@@ -50,6 +51,7 @@ void HudModel::update(const DriveState& car) {
     in.lastLapValid = times.lastCounts;
     in.lapInvalid = !times.counts;
     in.bestSectorTimesMs = times.bestSectors;
+    in.unit = unit_;
     const hud::BladeReadings readings = hud::bladeReadings(in);
     if (shown_ && same(readings, r_))
         return;

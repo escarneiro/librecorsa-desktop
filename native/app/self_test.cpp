@@ -2,6 +2,8 @@
 
 #include <QGuiApplication>
 #include <QKeyEvent>
+
+#include <cmath>
 #include <QMouseEvent>
 #include <QThread>
 #include <QWheelEvent>
@@ -158,6 +160,27 @@ const char* SelfTest::tryInput() {
         hold(Qt::Key_W, QEvent::KeyRelease);
         if (!scene.playerSteering() || *scene.playerSteering() >= 0.0)
             return "the player's keys don't steer the car";
+        // Esc pauses, with the menu on Resume; Grid start puts the car back where it began, and it goes on
+        const auto press = [&](int which) {
+            hold(which, QEvent::KeyPress);
+            hold(which, QEvent::KeyRelease);
+            scene.state();
+        };
+        press(Qt::Key_Escape);
+        if (!scene.paused() || scene.menuChoice() != 0)
+            return "Esc didn't open the pause menu";
+        press(Qt::Key_Down);
+        if (scene.menuChoice() != 1)
+            return "the pause menu doesn't move";
+        press(Qt::Key_Return);
+        for (int i = 0; i < 30; i++) {
+            scene.state();
+            QThread::msleep(10);
+        }
+        const Vec3 back = scene.state().camera.position;
+        const double off = std::hypot(double{back[0] - onGrid[0]}, double{back[1] - onGrid[1]}, double{back[2] - onGrid[2]});
+        if (scene.paused() || off > 3.0)
+            return "Grid start didn't put the car back on the grid";
         driveStats_ = scene.driveStats();
         scene.setLive(false);
         if (scene.live() || scene.autopilot())

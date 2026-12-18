@@ -81,6 +81,12 @@ struct PadReading {
     // Held
     bool shiftUp = false;
     bool shiftDown = false;
+    // Held, for the game rather than the car (the web's defaults: Menu pauses, View restarts)
+    bool start = false;
+    bool back = false;
+    bool east = false;
+    bool up = false;
+    bool down = false;
 };
 
 /// Where a gamepad's pedals are

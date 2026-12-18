@@ -9,6 +9,7 @@
 #include <QVariantList>
 
 #include <array>
+#include <cstdint>
 #include <optional>
 
 namespace lcd {
@@ -57,7 +58,10 @@ public:
     HudModel(double trackLengthM, std::array<double, 2> revRange, QObject* parent = nullptr);
 
     /// A frame of the driven car: the delta's trace goes on, and the readings change when anything shown does
-    void update(const DriveState& car);
+    /// @param runId changes with each restart, as the web's: the lap under way starts over, the best one stays
+    void update(const DriveState& car, std::uint64_t runId);
+    /// The speed's unit, from the next frame
+    void setUnit(hud::SpeedUnit unit) { unit_ = unit; }
     /// No car driven: the HUD goes
     void hide();
     /// Another car: its laps aren't comparable with the last one's
@@ -101,6 +105,7 @@ private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
 
     std::array<double, 2> revRange_;
+    hud::SpeedUnit unit_ = hud::SpeedUnit::Kmh;
     LapDeltaTracker tracker_;
     hud::BladeReadings r_;
     bool shown_ = false;

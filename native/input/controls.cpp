@@ -96,7 +96,12 @@ std::optional<WheelReading> readWheel(const std::vector<InputDevice>& devices) {
 std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
     // As SDL numbers a gamepad's buttons: the bottom one and the left one of the four
     constexpr std::size_t kSouth = 0;
+    constexpr std::size_t kEast = 1;
     constexpr std::size_t kWest = 2;
+    constexpr std::size_t kBack = 4;
+    constexpr std::size_t kStart = 6;
+    constexpr std::size_t kDpadUp = 11;
+    constexpr std::size_t kDpadDown = 12;
     for (const InputDevice& device : devices) {
         if (!device.gamepad || layoutOf(device) != nullptr)
             continue;
@@ -111,7 +116,12 @@ std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
                           .leftTrigger = value(GamepadAxis::LeftTrigger),
                           .rightTrigger = value(GamepadAxis::RightTrigger),
                           .shiftUp = held(kSouth),
-                          .shiftDown = held(kWest)};
+                          .shiftDown = held(kWest),
+                          .start = held(kStart),
+                          .back = held(kBack),
+                          .east = held(kEast),
+                          .up = held(kDpadUp),
+                          .down = held(kDpadDown)};
     }
     return std::nullopt;
 }

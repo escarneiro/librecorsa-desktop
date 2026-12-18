@@ -18,7 +18,7 @@ Item {
     Hud {
         anchors.fill: parent
         model: root.scene.hud
-        visible: model.shown && !root.scene.forPictures
+        visible: model.shown && root.scene.hudShown && !root.scene.forPictures
     }
 
     Rectangle {
@@ -52,7 +52,9 @@ Item {
                 text: root.scene.flying ? "Back to the car" : "Fly round the lap"
                 onClicked: root.scene.flying = !root.scene.flying
             }
-            Row {
+            // Wraps: the lap timing has the top right corner
+            Flow {
+                width: 660
                 spacing: 12
 
                 Button {
@@ -80,8 +82,19 @@ Item {
                 Button {
                     objectName: "pauseButton"
                     visible: root.scene.live
-                    text: root.scene.paused ? "Go on (P)" : "Pause (P)"
-                    onClicked: root.scene.paused = !root.scene.paused
+                    text: "Pause (Esc)"
+                    onClicked: root.scene.paused = true
+                }
+                Button {
+                    objectName: "gridStartButton"
+                    visible: root.scene.live
+                    text: "Grid start (Backspace)"
+                    onClicked: root.scene.restart()
+                }
+                Button {
+                    objectName: "speedUnitButton"
+                    text: root.scene.speedUnit === "mph" ? "Speed: mph" : "Speed: km/h"
+                    onClicked: root.scene.speedUnit = root.scene.speedUnit === "mph" ? "kmh" : "mph"
                 }
                 Button {
                     objectName: "forceFeedbackButton"
@@ -113,8 +126,9 @@ Item {
                       ? "Keys: W or ↑ throttle, S or ↓ brake, A D or ← → steer, F G half pedals, E Q gears, N neutral.\n"
                         + "Gamepad: left stick steers, right stick up throttle and down brake, ✕ and □ gears.\n"
                         + "Wheel: paddles change gear, both together neutral; the clutch counts once pressed.\n"
-                        + "Force feedback pulls the wheel while you drive with it, not with the autopilot. P pauses.\n"
-                        + "Drag to look around; the mouse wheel zooms."
+                        + "Force feedback pulls the wheel while you drive with it, not with the autopilot.\n"
+                        + "Esc or the gamepad's Menu (Options) pauses; Backspace or View (Share) starts again from the grid.\n"
+                        + "P the autopilot, H the HUD, C the view, Ctrl+Q quits. Drag to look around; the mouse wheel zooms."
                       : "Drag to look around, or use the arrow keys. The mouse wheel zooms."
             }
             Row {
@@ -216,5 +230,12 @@ Item {
                 }
             }
         }
+    }
+
+    // Over everything while the live car is paused
+    PauseMenu {
+        anchors.fill: parent
+        scene: root.scene
+        visible: root.scene.paused && !root.scene.forPictures
     }
 }

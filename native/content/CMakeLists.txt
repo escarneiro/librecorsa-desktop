@@ -22,6 +22,8 @@ add_library(lcd_content STATIC
     model.hpp
     model_buffers.cpp
     model_buffers.hpp
+    player_settings.cpp
+    player_settings.hpp
     recorded_drive.cpp
     recorded_drive.hpp
     track_file.cpp
