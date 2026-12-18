@@ -1,4 +1,8 @@
-# librecorsa-desktop
+<div align="center">
+
+<img src="docs/media/desktop/banner_desktop.jpg" alt="LibreCorsa Desktop" width="100%" />
+
+</div>
 
 A native desktop version of [LibreCorsa](https://github.com/librecorsa/librecorsa), the open-source racing simulator,
 written in C++20 with Qt 6, Vulkan and SDL3. It runs on Linux first; Windows and macOS come later.
