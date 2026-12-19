@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 
 // A round button holding one icon, in the same variants as Button: `md` 44 px, `sm` 36 px
 Item {
@@ -44,6 +45,7 @@ Item {
 
         variant: button.variant
         cursor: button.cursor
+        outlineShown: button.forceCursor || Navigation.focusShown
         hovered: mouse.containsMouse
         pressed: mouse.pressed
         disabled: !button.enabled

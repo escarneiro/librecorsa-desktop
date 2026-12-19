@@ -6,6 +6,8 @@ include(GNUInstallDirs)
 add_executable(librecorsa-desktop
     content_paths.cpp
     content_paths.hpp
+    focus_nav.cpp
+    focus_nav.hpp
     force_test.cpp
     force_test.hpp
     frame_limiter.hpp

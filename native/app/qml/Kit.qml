@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import LibreCorsa.Native
 import "ui"
 import "kit"
 
@@ -23,6 +24,13 @@ Rectangle {
     }
 
     color: only === "over-scene" ? "transparent" : Theme.void_
+
+    // Every part on the page is reached by the arrows, a pad and the pointer. The page starts with no focus, as the
+    // web's does, so its pictures show only the cursors it forces.
+    FocusNav {
+        root: groups
+        autoFocus: false
+    }
 
     Flickable {
         id: page

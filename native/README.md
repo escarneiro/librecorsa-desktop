@@ -168,6 +168,18 @@ as the web's `/kit` page does, and `--kit buttons` (or `type-roles`, `setting-ro
 npx tsx native/tools/export-icons.ts
 ```
 
+The menus have one focus for the mouse, the keys and a gamepad (`app/focus_nav`, after the web's `useFocusNav`, and
+`docs/DESIGN.md` §7). A screen puts a `FocusNav` on its root; arrows, the D-pad and the left stick move the focus to
+the nearest part that way, Enter or A presses it, Esc or B goes back one level, Q / E or LB / RB switch tabs, Menu is
+the screen's main action, and the pointer focuses what it moves onto. Parts mark themselves with `Nav.zone`,
+`Nav.entry`, `Nav.skip` and `Nav.row`, and `Navigation.prompts` says whose glyphs the prompts show: the input used
+last. The kit page is driven this way. The search for the nearest part is checked against the web's own over 100,000
+made-up screens; after a change there, from the repository's root:
+
+```sh
+npx tsx native/tools/menu-nav-reference.ts > native/tests/menu_nav_reference.inc
+```
+
 The game's own cars are data files in `content/cars`, built into the program. They are written from the web version, so
 don't edit them; after a change there, from the repository's root:
 

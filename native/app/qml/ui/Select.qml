@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import LibreCorsa.Native
 import QtQuick.Controls.Basic as Controls
 
 // A 40 px pill that opens a list (the web's Select), for more than five options or long ones. Enter, Space or Alt+Down
@@ -36,6 +37,7 @@ Item {
     implicitWidth: 192
     implicitHeight: 40
     activeFocusOnTab: true
+    Nav.picker: true
     opacity: disabled ? 0.4 : 1
     scale: press.pressed && !disabled ? 0.985 : 1
 

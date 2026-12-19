@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 
 // The one row every setting uses (the web's SettingRow): label and hint on the left, the control on the right; the
 // whole row takes the cursor ring when its control has the focus. It bleeds 8 px into its card's padding, so its label
@@ -21,7 +22,14 @@ FocusScope {
 
     signal reset
 
-    readonly property bool cursor: activeFocus || forceCursor
+    /// Its control is a tile, which draws its own ring
+    readonly property bool ownRing: {
+        for (const child of slot.children)
+            if (child.ownRing === true && child.activeFocus)
+                return true;
+        return false;
+    }
+    readonly property bool cursor: forceCursor || (activeFocus && Navigation.focusShown && !ownRing)
     readonly property string shownHint: disabled && reason !== "" ? reason : hint
 
     // A control in a row reads the row: greyed out with it, and without a cursor ring of its own
@@ -34,6 +42,7 @@ FocusScope {
         }
     }
 
+    Nav.row: true
     x: -8
     width: parent ? parent.width + 16 : implicitWidth
     implicitHeight: Math.max(52, Math.max(words.height, controls.height) + 16)
@@ -114,7 +123,9 @@ FocusScope {
             icon: "reset"
             label: row.resetLabel
             visible: row.changed && row.resettable && !row.disabled
-            activeFocusOnTab: false
+            // Tab reaches it; the arrows pass it, and Delete or X press it
+            Nav.skip: true
+            Nav.rowReset: true
             onClicked: row.reset()
         }
         Item {

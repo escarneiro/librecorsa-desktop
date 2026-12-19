@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 
 // The 30 by 56 switch (the web's Toggle): on is a chalk track with a void knob, off a titanium track with a slate knob,
 // and the state written beside it. Enter or Space flips it.
@@ -54,7 +55,7 @@ Item {
             offset: 3
             thickness: 2
             colour: Theme.volt
-            visible: (toggle.forceCursor || toggle.activeFocus) && !toggle.inRow
+            visible: (toggle.forceCursor || (toggle.activeFocus && Navigation.focusShown)) && !toggle.inRow
         }
         Rectangle {
             anchors.fill: parent

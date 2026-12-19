@@ -69,6 +69,8 @@ Column {
             height: parent.height
             visible: !field.multiline
             enabled: !field.disabled
+            // Tab and the menu cursor reach it, as a browser's field
+            activeFocusOnTab: true
             verticalAlignment: TextInput.AlignVCenter
             font.family: Theme.sans
             font.pixelSize: 15
@@ -99,6 +101,7 @@ Column {
             height: parent.height - 20
             visible: field.multiline
             enabled: !field.disabled
+            activeFocusOnTab: true
             text: input.text
             onTextChanged: if (field.multiline) input.text = text
             wrapMode: TextEdit.Wrap

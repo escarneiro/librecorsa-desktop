@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import LibreCorsa.Native
 
 // A row of choices in one pill (the web's Segmented): the chosen one raised and white, the cursor volt. Left and right
 // choose the next usable option and stop at the ends.
@@ -39,9 +40,18 @@ FocusScope {
         chosen(options[i].id);
     }
 
+    /// Where the cursor is, for the menu navigation
+    function navBox() {
+        for (const child of pills.children)
+            if (child.isChosen)
+                return child.mapToItem(group, 0, 0, child.width, child.height);
+        return Qt.rect(0, 0, width, height);
+    }
+
     implicitWidth: pills.width + 8
     implicitHeight: pills.height + 8
     activeFocusOnTab: true
+    Nav.chosen: true
 
     Keys.onLeftPressed: stepBy(-1)
     Keys.onRightPressed: stepBy(1)

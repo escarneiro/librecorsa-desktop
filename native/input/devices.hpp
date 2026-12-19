@@ -35,6 +35,9 @@ struct InputDevice {
     std::vector<bool> buttons;
     /// What each button is called: as printed on a gamepad's where that is known, else a number
     std::vector<std::string> buttonNames;
+    /// A raw device's hats (a wheel's D-pad), each SDL's bits: 1 up, 2 right, 4 down, 8 left. None on a gamepad,
+    /// whose D-pad is buttons.
+    std::vector<std::uint8_t> hats;
     /// A wheel's rotation lock to lock (degrees), where its driver says it
     std::optional<double> rotation;
 };

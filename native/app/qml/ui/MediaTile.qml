@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 import QtQuick.Shapes
 
 // A picture tile (the web's MediaTile): a picture frame over a title, a line or two and badges. Chosen is the white
@@ -24,6 +25,8 @@ Item {
     signal selected
 
     readonly property bool cursor: activeFocus || forceCursor
+    /// Draws its own cursor ring, so a setting row around it doesn't
+    readonly property bool ownRing: true
     /// The 1.5 px edge, as the browser draws it
     readonly property real edge: Theme.borderWidth(1.5, Screen.devicePixelRatio)
     readonly property real frameHeight: (width - 2 * edge) / aspect
@@ -35,6 +38,7 @@ Item {
 
     implicitHeight: edge + frameHeight + words.height + 24 + edge
     activeFocusOnTab: true
+    Nav.chosen: tile.chosen
     opacity: disabled ? 0.4 : 1
 
     Keys.onReturnPressed: choose()

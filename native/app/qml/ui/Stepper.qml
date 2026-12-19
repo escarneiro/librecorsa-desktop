@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import LibreCorsa.Native
 
 // A 40 px pill with minus and plus and the value between (the web's Stepper), for small whole numbers. Left and right
 // step it; a button held repeats after 400 ms, every 90 ms.
@@ -43,7 +44,7 @@ Item {
         offset: 2
         thickness: 2
         colour: Theme.volt
-        visible: (stepper.forceCursor || stepper.activeFocus) && !stepper.inRow
+        visible: (stepper.forceCursor || (stepper.activeFocus && Navigation.focusShown)) && !stepper.inRow
     }
     Rectangle {
         anchors.fill: parent

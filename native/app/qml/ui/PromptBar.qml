@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import LibreCorsa.Native
 
 // Button prompts along the bottom of a screen (the web's prompts/PromptBar): each a glyph or key caps and a 13 px
 // label, 22 apart, on a hairline. `input` is "keyboard", or a pad family ("xbox", "playstation", "generic").
@@ -10,7 +11,8 @@ Item {
     /// [{ action, label, key, pad }]: action is move, select, back, tabs, start, adjust or pages; `key` names other
     /// keys ("Space", "Q / E", "← →"), `pad` another controller button
     property var prompts: []
-    property string input: "keyboard"
+    /// "keyboard" or a pad family: by default the input used last (the keyboard's for the pointer too)
+    property string input: Navigation.prompts
     /// The hairline above the bar
     property bool rule: true
 

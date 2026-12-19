@@ -1,5 +1,6 @@
 #include "app/qml_overlay.hpp"
 
+#include "app/focus_nav.hpp"
 #include "app/force_test.hpp"
 #include "app/glass_area.hpp"
 #include "app/input_status.hpp"
@@ -22,8 +23,15 @@ QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, const QUrl& pa
                        SoundTest& sound, ForceTest& force)
     : window_(window), renderer_(renderer), engine_(std::make_unique<QQmlEngine>()),
       control_(std::make_unique<Control>(window)), quick_(std::make_unique<QQuickWindow>(control_.get())) {
-    static const int glassType = qmlRegisterType<GlassArea>("LibreCorsa.Native", 1, 0, "GlassArea");
-    static_cast<void>(glassType);
+    static const bool registered = [] {
+        qmlRegisterType<GlassArea>("LibreCorsa.Native", 1, 0, "GlassArea");
+        qmlRegisterType<FocusNav>("LibreCorsa.Native", 1, 0, "FocusNav");
+        qmlRegisterUncreatableType<Nav>("LibreCorsa.Native", 1, 0, "Nav", "Nav only marks parts: Nav.zone and so on");
+        QJSEngine::setObjectOwnership(&Navigation::instance(), QJSEngine::CppOwnership);
+        qmlRegisterSingletonInstance("LibreCorsa.Native", 1, 0, "Navigation", &Navigation::instance());
+        return true;
+    }();
+    static_cast<void>(registered);
     QQmlComponent component(engine_.get(), page);
     QVariantMap initial = properties;
     initial.insert({{"scene", QVariant::fromValue(&scene)},
@@ -37,6 +45,7 @@ QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, const QUrl& pa
                                  component.errorString().toStdString());
     static_cast<void>(made.release());
     root_->setParentItem(quick_->contentItem());
+    Navigation::instance().attach(*quick_);
 
     quick_->setColor(Qt::transparent);
     quick_->setVulkanInstance(window.vulkanInstance());
@@ -90,7 +99,16 @@ void QmlOverlay::update() {
 }
 
 bool QmlOverlay::deliver(QEvent* event) {
-    return QCoreApplication::sendEvent(quick_.get(), event) && event->isAccepted();
+    Navigation& navigation = Navigation::instance();
+    navigation.before(*event);
+    const bool taken = QCoreApplication::sendEvent(quick_.get(), event) && event->isAccepted();
+    return navigation.after(*event, taken);
+}
+
+void QmlOverlay::menuPads(const std::vector<InputDevice>& devices, double nowMs) {
+    Navigation::instance().pads(devices, nowMs, [this](QKeyEvent& key) {
+        return QCoreApplication::sendEvent(quick_.get(), &key) && key.isAccepted();
+    });
 }
 
 } // namespace lcd

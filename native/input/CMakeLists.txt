@@ -13,6 +13,8 @@ add_library(lcd_input STATIC
     force_feedback.cpp
     force_feedback.hpp
     force_limiter.hpp
+    menu_pad.cpp
+    menu_pad.hpp
     wheel.cpp
     wheel.hpp
     wheel_driver.cpp

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import LibreCorsa.Native
 
 // The left column of a settings screen (the web's NavList): up and down choose a category as the cursor lands on it.
 // The chosen one is raised, the cursor volt; a count of changed settings may sit on the right.
@@ -11,25 +12,51 @@ FocusScope {
     property var items: []
     property string value
     property string forceCursorOn
+    /// The zone of the pane beside it: right enters it at its entry
+    property string paneZone
 
     signal chosen(string id)
 
+    /// Chooses the category that many along; false past either end, where the menu navigation carries on
     function stepBy(sign) {
         let i = -1;
         for (let k = 0; k < items.length; k++)
             if (items[k].id === value)
                 i = k;
         i += sign;
-        if (i >= 0 && i < items.length)
-            chosen(items[i].id);
+        if (i < 0 || i >= items.length)
+            return false;
+        chosen(items[i].id);
+        return true;
+    }
+    /// Where the cursor is, for the menu navigation
+    function navBox() {
+        for (const child of column.children)
+            if (child.isChosen)
+                return child.mapToItem(list, 0, 0, child.width, child.height);
+        return Qt.rect(0, 0, width, height);
     }
 
     implicitWidth: 240
     implicitHeight: column.height
     activeFocusOnTab: true
+    // Hovering would switch the pane under the pointer
+    Nav.hover: false
+    Nav.chosen: true
 
-    Keys.onUpPressed: stepBy(-1)
-    Keys.onDownPressed: stepBy(1)
+    Keys.onUpPressed: event => event.accepted = stepBy(-1)
+    Keys.onDownPressed: event => event.accepted = stepBy(1)
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Home && items.length > 0) {
+            chosen(items[0].id);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_End && items.length > 0) {
+            chosen(items[items.length - 1].id);
+            event.accepted = true;
+        }
+    }
+    // The pane sits on the right: right enters it at its own entry, not at whatever is nearest
+    Keys.onRightPressed: event => event.accepted = paneZone !== "" && Navigation.focusZone(list, paneZone)
 
     Column {
         id: column

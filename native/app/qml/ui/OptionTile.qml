@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 
 // A choice tile (the web's OptionTile): a title and a line or two under it. Chosen is a white edge with a check, the
 // cursor a volt edge and halo; Enter or Space chooses it.
@@ -14,6 +15,8 @@ Item {
     signal selected
 
     readonly property bool cursor: activeFocus || forceCursor
+    /// Draws its own cursor ring, so a setting row around it doesn't
+    readonly property bool ownRing: true
     /// The 1.5 px edge, as the browser draws it
     readonly property real edge: Theme.borderWidth(1.5, Screen.devicePixelRatio)
 
@@ -24,6 +27,7 @@ Item {
 
     implicitHeight: Math.max(56, column.height + 24 + 2 * edge)
     activeFocusOnTab: true
+    Nav.chosen: tile.checked
     opacity: disabled ? 0.4 : 1
 
     Keys.onReturnPressed: choose()

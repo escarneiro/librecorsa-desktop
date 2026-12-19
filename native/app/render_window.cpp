@@ -4,6 +4,8 @@
 #include "input/controls.hpp"
 
 #include <QPlatformSurfaceEvent>
+
+#include <chrono>
 #include <QScreen>
 #include <QVulkanInstance>
 
@@ -136,6 +138,10 @@ bool RenderWindow::tryDrawFrame() {
             {static_cast<std::uint32_t>(pixels.width()), static_cast<std::uint32_t>(pixels.height())}))
         return false;
     input_.update();
+    if (overlay_)
+        overlay_->menuPads(input_.all(), std::chrono::duration<double, std::milli>(
+                                             std::chrono::steady_clock::now().time_since_epoch())
+                                             .count());
     scene_.setGamepad(readPad(input_.all()));
     scene_.setWheel(readWheel(input_.all()));
     force_.update();

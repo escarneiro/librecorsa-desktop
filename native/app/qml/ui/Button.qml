@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 
 // The one button (the web's Button.tsx): `primary` (the screen's main action), `secondary`, `ghost` and `danger`,
 // in `lg` 52, `md` 44 and `sm` 36 pills. Greyed out with a `reason` it stays reachable; `loading` swaps the label for
@@ -59,6 +60,7 @@ Item {
 
         variant: button.variant
         cursor: button.cursor
+        outlineShown: button.forceCursor || Navigation.focusShown
         hovered: mouse.containsMouse
         pressed: mouse.pressed
         disabled: !button.enabled

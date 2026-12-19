@@ -34,6 +34,7 @@ if(LCD_BUILD_APP)
         driving_controls_test.cpp
         force_test.cpp
         input_test.cpp
+        menu_nav_test.cpp
         main.cpp
         player_lap_test.cpp)
     target_include_directories(lcd_input_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

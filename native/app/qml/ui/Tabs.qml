@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import LibreCorsa.Native
 
 // A strip of tabs (the web's Tabs): a tab is chosen as the cursor lands on it, so left and right switch pages. The
 // chosen tab is raised, the cursor volt. `wrap` lets a long strip run onto more lines in a card-cornered box.
@@ -27,18 +28,59 @@ FocusScope {
                 return i;
         return -1;
     }
+    /// Chooses the tab that many along; false past either end, where the menu navigation carries on
     function stepBy(sign) {
         const i = indexOf(value) + sign;
-        if (i >= 0 && i < tabs.length)
-            chosen(tabs[i].id);
+        if (i < 0 || i >= tabs.length)
+            return false;
+        chosen(tabs[i].id);
+        return true;
+    }
+    function entries() {
+        const all = [];
+        for (const child of (wrap ? flow : row).children)
+            if (child.modelData !== undefined)
+                all.push(child);
+        return all;
+    }
+    /// Where the cursor is, for the menu navigation
+    function navBox() {
+        for (const e of entries())
+            if (e.isChosen)
+                return e.mapToItem(bar, 0, 0, e.width, e.height);
+        return Qt.rect(0, 0, width, height);
+    }
+    /// Up or down to the nearest tab on another line of a wrapping strip
+    function across(dir) {
+        if (!wrap)
+            return false;
+        const list = entries();
+        const boxes = [];
+        let from = null;
+        for (const e of list) {
+            const box = e.mapToItem(bar, 0, 0, e.width, e.height);
+            boxes.push(box);
+            if (e.isChosen)
+                from = box;
+        }
+        const i = from ? Navigation.nearest(from, boxes, dir) : -1;
+        if (i < 0)
+            return false;
+        chosen(list[i].modelData.id);
+        return true;
     }
 
     implicitWidth: line.width
     implicitHeight: line.height
     activeFocusOnTab: true
+    // Hovering would switch the page under the pointer
+    Nav.hover: false
+    Nav.chosen: true
 
-    Keys.onLeftPressed: stepBy(-1)
-    Keys.onRightPressed: stepBy(1)
+    Keys.onLeftPressed: event => event.accepted = stepBy(-1)
+    Keys.onRightPressed: event => event.accepted = stepBy(1)
+    Keys.onUpPressed: event => event.accepted = across("up")
+    Keys.onDownPressed: event => event.accepted = across("down")
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Home && tabs.length > 0) {
             chosen(tabs[0].id);

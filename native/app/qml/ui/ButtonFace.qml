@@ -7,6 +7,8 @@ Item {
     /// "primary", "secondary", "ghost" or "danger"
     property string variant: "secondary"
     property bool cursor: false
+    /// The main action's cursor outline shows: where only the keys or a pad show the focus (focus-visible)
+    property bool outlineShown: true
     property bool hovered: false
     property bool pressed: false
     property bool disabled: false
@@ -68,7 +70,7 @@ Item {
         offset: 3
         thickness: 2
         colour: Theme.volt
-        visible: face.look.outline
+        visible: face.look.outline && face.outlineShown
     }
 
     Rectangle {

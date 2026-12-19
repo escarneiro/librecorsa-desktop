@@ -1,5 +1,6 @@
 #pragma once
 
+#include "input/devices.hpp"
 #include "render/glass.hpp"
 #include "render/renderer.hpp"
 
@@ -37,6 +38,8 @@ public:
     /// Gives it one of the window's events
     /// @returns whether something in it took the event
     bool deliver(QEvent* event);
+    /// The pads' menu buttons, each frame
+    void menuPads(const std::vector<InputDevice>& devices, double nowMs);
 
     /// For keyboards that compose text
     QObject* focusObject() const { return quick_->focusObject(); }
