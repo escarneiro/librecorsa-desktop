@@ -68,7 +68,8 @@ build/default/app/librecorsa-desktop --player
 ```
 
 It needs a graphics card with Vulkan 1.3. `--player` starts on the grid with you driving; `--autopilot` lets the
-autopilot drive. [native/README.md](native/README.md) has every option, the presets and the tests.
+autopilot drive. [native/README.md](native/README.md) has every option, the presets and the tests, and how to build
+and install it as a Flatpak, on any distribution.
 
 ## Controls
 

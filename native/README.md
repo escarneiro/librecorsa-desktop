@@ -41,6 +41,39 @@ cmake --workflow --preset default   # configure, build and test
 
 Each builds in `build/<preset>/`. Run `gcc`, `clang` and `asan` before committing.
 
+## Packaging
+
+`cmake --install build/<preset> --prefix <folder>` installs the program in `bin/`, the test car and circuit in
+`share/librecorsa-desktop/`, the desktop entry, the AppStream data and the icon under the app ID
+`io.github.escarneiro.LibreCorsaDesktop` (not the official game's, see [TRADEMARK.md](../TRADEMARK.md)), and the
+licences in `share/licenses/librecorsa-desktop/` (`-DLCD_LICENCE_DIR` changes that). The installed program reads its
+content from beside itself; run from its build folder, it reads it from the repository. The files are in
+[packaging/](packaging/).
+
+The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
+runtime 6.11, which has Qt, Vulkan, glslang and libvorbis. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
+commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
+feedback) and read the home folder (cars and circuits given with `--car` and `--track`); its settings are kept in
+`~/.var/app/io.github.escarneiro.LibreCorsaDesktop/config/`. Once only:
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.flatpak.Builder org.kde.Sdk//6.11 org.kde.Platform//6.11
+```
+
+Then, from a folder outside the repository:
+
+```sh
+flatpak run org.flatpak.Builder --user --install --force-clean build-dir \
+    <repository>/native/packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml
+flatpak run io.github.escarneiro.LibreCorsaDesktop --player
+```
+
+`--repo=<folder>` instead of `--install` fills a Flatpak repository, and `flatpak build-bundle <folder>
+librecorsa-desktop.flatpak io.github.escarneiro.LibreCorsaDesktop` makes one file of it to hand out. Packages have no
+recorded lap, so the panel has no button to play one.
+
 ## Running
 
 ```sh

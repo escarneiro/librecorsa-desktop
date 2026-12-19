@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@LCD_APP_ID@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>LibreCorsa Desktop</name>
+  <summary>Unofficial native version of the LibreCorsa racing simulator</summary>
+  <developer id="io.github.escarneiro">
+    <name>escarneiro</name>
+  </developer>
+  <description>
+    <p>
+      A native desktop version of LibreCorsa, the open-source racing simulator, written in C++ with Qt, Vulkan and
+      SDL. It is a fork in development, not the official game, and is made with the permission of LibreCorsa's author.
+    </p>
+    <p>
+      Its physics, force feedback, car sound and HUD are the web version's, checked against it to the last bit. For
+      now it has one car, the 1958 Pontiac Bonneville, on one circuit, the Test Pad.
+    </p>
+    <ul>
+      <li>Drive with the keyboard, a gamepad (DualShock 4 tested) or a Logitech G29 wheel</li>
+      <li>Force feedback on the wheel, 500 forces a second</li>
+      <li>The car's own sound bank, played as Chrome plays the web version's</li>
+      <li>The web version's Blade HUD, pause menu and grid start</li>
+      <li>Converted Assetto Corsa cars can be loaded from the command line</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">@LCD_APP_ID@.desktop</launchable>
+  <url type="homepage">https://github.com/escarneiro/librecorsa-desktop</url>
+  <url type="bugtracker">https://github.com/escarneiro/librecorsa-desktop/issues</url>
+  <url type="vcs-browser">https://github.com/escarneiro/librecorsa-desktop</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The Bonneville on the Test Pad, seen from the chase camera</caption>
+      <image>https://raw.githubusercontent.com/escarneiro/librecorsa-desktop/main/docs/media/desktop/chase.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>The cockpit view</caption>
+      <image>https://raw.githubusercontent.com/escarneiro/librecorsa-desktop/main/docs/media/desktop/cockpit.jpg</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Game</category>
+    <category>Simulation</category>
+    <category>SportsGame</category>
+  </categories>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <recommends>
+    <control>gamepad</control>
+  </recommends>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@PROJECT_VERSION@" date="2026-12-19">
+      <description>
+        <p>The first package: the first drive, the end of milestone 4.</p>
+      </description>
+    </release>
+  </releases>
+</component>

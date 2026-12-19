@@ -32,6 +32,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool spinning READ spinning WRITE setSpinning NOTIFY spinningChanged)
     Q_PROPERTY(bool flying READ flying WRITE setFlying NOTIFY flyingChanged)
     Q_PROPERTY(bool driving READ driving WRITE setDriving NOTIFY drivingChanged)
+    Q_PROPERTY(bool hasRecording READ hasRecording CONSTANT)
     Q_PROPERTY(bool canAutopilot READ canAutopilot CONSTANT)
     Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
     Q_PROPERTY(bool autopilot READ autopilot WRITE setAutopilot NOTIFY autopilotChanged)
@@ -81,6 +82,8 @@ public:
     bool driving() const { return driving_; }
     void setDriving(bool driving);
     bool canAutopilot() const { return data_.has_value(); }
+    /// Packages have no recorded lap: the trace recorder makes them
+    bool hasRecording() const { return !recordingFile_.empty(); }
     /// The car's own physics from the grid, driven by the player with the keys and a gamepad, or by the
     /// autopilot. While no pictures are drawn it waits.
     bool live() const { return live_ != nullptr; }

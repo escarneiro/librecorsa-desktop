@@ -1,3 +1,4 @@
+#include "app/content_paths.hpp"
 #include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
@@ -44,6 +45,8 @@ int main(int argc, char** argv) {
     std::setlocale(LC_NUMERIC, "C");
     QGuiApplication::setApplicationName("librecorsa-desktop");
     QGuiApplication::setApplicationVersion(LCD_VERSION);
+    // Wayland matches the window to its desktop entry, and so to its name and icon, by this
+    QGuiApplication::setDesktopFileName(LCD_APP_ID);
 
     // The interface is drawn with our Vulkan device
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
@@ -56,9 +59,10 @@ int main(int argc, char** argv) {
     const QCommandLineOption timings("timings",
                                      "Print the frame rate and the graphics card's time every second.");
     const QCommandLineOption tone("tone", "Play a quiet test tone from the start.");
-    const QCommandLineOption carFile("car", "The model to show: a GLB file.", "file", LCD_DEFAULT_CAR);
+    const QCommandLineOption carFile("car", "The model to show: a GLB file.", "file",
+                                     lcd::builtInFile(LCD_DEFAULT_CAR));
     const QCommandLineOption trackFile("track", "The circuit to show: a track_data.json file.", "file",
-                                       LCD_DEFAULT_TRACK);
+                                       lcd::builtInFile(LCD_DEFAULT_TRACK));
     const QCommandLineOption at("at", "With --view: look at the road this many metres round the lap instead.",
                                 "metres");
     const QCommandLineOption view(
@@ -67,7 +71,7 @@ int main(int argc, char** argv) {
         "and metres away, such as 0.65,0.2,8.",
         "yaw,pitch,distance");
     const QCommandLineOption recording("recording", "The drive to play: a trace of a lap.", "file",
-                                       LCD_DEFAULT_RECORDING);
+                                       lcd::builtInRecording());
     const QCommandLineOption drive("drive",
                                    "For pictures: the recorded drive from here (chase, cockpit or around), "
                                    "this many seconds in, such as chase,30.",
@@ -167,7 +171,7 @@ int main(int argc, char** argv) {
     {
         lcd::RenderWindow window(instance, std::move(car), bodyDrop, std::move(*track),
                                  options.value(recording).toStdString(), std::move(carData));
-        window.setTitle("librecorsa-desktop");
+        window.setTitle("LibreCorsa Desktop");
         if (carData) {
             // The car's own bank, as the web plays it; without one, or with one that can't be read here, the
             // engine loops built into the program

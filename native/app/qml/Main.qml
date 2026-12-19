@@ -59,6 +59,7 @@ Item {
 
                 Button {
                     objectName: "driveButton"
+                    visible: root.scene.hasRecording
                     text: root.scene.driving ? "Stop the recorded lap" : "Play the recorded lap"
                     onClicked: root.scene.driving = !root.scene.driving
                 }
