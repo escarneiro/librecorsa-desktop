@@ -33,6 +33,13 @@ public:
     /// Drawing failed for good. No more frames follow.
     std::function<void(const QString&)> onError;
 
+    /// The QML page it shows over the scene, and values for its properties; the game's own unless changed
+    /// before the first frame
+    void setPage(const QUrl& page, const QVariantMap& properties) {
+        page_ = page;
+        pageProperties_ = properties;
+    }
+
     SceneControls& scene() { return scene_; }
     SoundTest& sound() { return sound_; }
     /// Nullptr until the first frame
@@ -52,6 +59,8 @@ private:
     /// Draws again when it is time to
     void scheduleFrame();
 
+    QUrl page_{QStringLiteral("qrc:/qml/Main.qml")};
+    QVariantMap pageProperties_;
     Model car_;
     CarRig rig_;
     Track track_;

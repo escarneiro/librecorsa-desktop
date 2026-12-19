@@ -154,6 +154,18 @@ QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
 Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
 unloaded before the check. Look for `lcd::` in it: that would be ours.
 
+The interface is built from the parts in `app/qml/ui` (the web version's design system, `docs/DESIGN.md`): `Theme`
+has its colours, palettes, radii, shadows and type roles, and `Sheet`, `Card`, `Button` and the rest follow the web's
+`src/components/ui`. A sheet is frosted glass: the renderer blurs the scene behind it (`render/glass.hpp`), and the
+interface is laid over the scene in sRGB values, as a browser lays a page over its canvas. `--kit all` shows every part,
+as the web's `/kit` page does, and `--kit buttons` (or `type-roles`, `surfaces`) one group alone at the top, to compare
+pictures with that page's; `--kit over-scene` shows a sheet over the live scene. The icons are lucide's, as the web
+draws them; after adding one to the list in `tools/export-icons.ts`, from the repository's root:
+
+```sh
+npx tsx native/tools/export-icons.ts
+```
+
 The game's own cars are data files in `content/cars`, built into the program. They are written from the web version, so
 don't edit them; after a change there, from the repository's root:
 

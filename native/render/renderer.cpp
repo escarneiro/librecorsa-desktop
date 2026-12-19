@@ -2,6 +2,7 @@
 
 #include "render/barrier.hpp"
 #include "render/depth.hpp"
+#include "render/rendering.hpp"
 #include "render/scene_format.hpp"
 
 #include <limits>
@@ -35,25 +36,6 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
     return info;
 }
 
-/// Starts drawing to all of these images, which have this size
-/// @param depth may be null
-void beginRendering(VkCommandBuffer commands, VkExtent2D size, const VkRenderingAttachmentInfo& colour,
-                    const VkRenderingAttachmentInfo* depth) {
-    VkRenderingInfo rendering{};
-    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea.extent = size;
-    rendering.layerCount = 1;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachments = &colour;
-    rendering.pDepthAttachment = depth;
-    vkCmdBeginRendering(commands, &rendering);
-    const VkViewport viewport{0.0F, 0.0F, static_cast<float>(size.width), static_cast<float>(size.height),
-                              0.0F, 1.0F};
-    vkCmdSetViewport(commands, 0, 1, &viewport);
-    const VkRect2D scissor{{0, 0}, size};
-    vkCmdSetScissor(commands, 0, 1, &scissor);
-}
-
 } // namespace
 
 Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const Model& track)
@@ -67,8 +49,9 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
              VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(goldenHour()), environment_(device_, daylight_), sky_(device_),
       car_(device_, environment_, car, kFramesInFlight),
-      track_(device_, environment_, track, kFramesInFlight), toneMap_(device_, colourFormat_),
-      overlay_(device_, colourFormat_), timers_{GpuTimer(device_), GpuTimer(device_)} {
+      track_(device_, environment_, track, kFramesInFlight), glass_(device_, kFramesInFlight),
+      overlay_(device_), toneMap_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
+      timers_{GpuTimer(device_), GpuTimer(device_)} {
     try {
         for (Frame& f : frames_)
             createFrame(f);
@@ -120,6 +103,11 @@ void Renderer::attach(VkSurfaceKHR surface) {
         throw std::runtime_error("The window now takes another image format");
 }
 
+void Renderer::setGlass(std::span<const GlassPane> panes, float blur) {
+    panes_.assign(panes.begin(), panes.end());
+    blur_ = blur;
+}
+
 void Renderer::detach() {
     swapchain_.reset();
 }
@@ -135,14 +123,16 @@ bool Renderer::resize(VkExtent2D windowSize) {
     // Making the swapchain waited for the card, so the old images are free
     samples_.resize(swapchain_->extent());
     depth_.resize(swapchain_->extent());
-    if (scene_.resize(swapchain_->extent()))
+    if (scene_.resize(swapchain_->extent())) {
         toneMap_.read(scene_);
+        glass_.read(scene_);
+    }
     overlay_.resize(swapchain_->extent());
     madeFor_ = windowSize;
     return true;
 }
 
-bool Renderer::drawFrame(const SceneState& scene, bool withOverlay) {
+bool Renderer::drawFrame(const SceneState& scene) {
     if (!swapchain_ || stale_)
         return false;
 
@@ -163,7 +153,7 @@ bool Renderer::drawFrame(const SceneState& scene, bool withOverlay) {
     check(vkResetFences(device_.handle(), 1, &frame.done), "vkResetFences");
     check(vkResetCommandPool(device_.handle(), frame.pool, 0), "vkResetCommandPool");
     const Swapchain::Image& target = swapchain_->image(index);
-    record(frame.commands, target, timer, scene, withOverlay);
+    record(frame.commands, target, timer, scene);
 
     const VkSemaphoreSubmitInfo wait = atColourOutput(frame.acquired);
     const VkSemaphoreSubmitInfo signal = atColourOutput(target.drawn);
@@ -199,7 +189,7 @@ bool Renderer::drawFrame(const SceneState& scene, bool withOverlay) {
 }
 
 void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
-                      const SceneState& scene, bool withOverlay) {
+                      const SceneState& scene) {
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -214,12 +204,12 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
 
     drawScene(commands, scene);
+    glass_.prepare(frame_, panes_, blur_);
+    glass_.draw(commands, frame_, daylight_.exposure);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, kColourTarget);
-    if (withOverlay)
-        overlay_.beginReading(commands);
-    drawPicture(commands, target, withOverlay);
-    if (withOverlay)
-        overlay_.endReading(commands);
+    overlay_.beginReading(commands);
+    drawPicture(commands, target);
+    overlay_.endReading(commands);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, presenting);
     timer.end(commands);
     check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
@@ -262,7 +252,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
 }
 
-void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& target, bool withOverlay) const {
+void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& target) {
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     colour.imageView = target.view;
@@ -270,9 +260,7 @@ void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& tar
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     beginRendering(commands, extent(), colour, nullptr);
-    toneMap_.draw(commands, daylight_.exposure);
-    if (withOverlay)
-        overlay_.draw(commands);
+    toneMap_.draw(commands, daylight_.exposure, glass_.pictureSet(frame_), overlay_.set());
     vkCmdEndRendering(commands);
 }
 

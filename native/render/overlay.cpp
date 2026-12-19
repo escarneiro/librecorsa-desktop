@@ -4,14 +4,7 @@
 
 namespace lcd {
 
-namespace {
-
-#include "shaders/overlay.frag.h"
-#include "shaders/picture.vert.h"
-
-} // namespace
-
-Overlay::Overlay(const Device& device, VkFormat colourFormat)
+Overlay::Overlay(const Device& device)
     : device_(device),
       picture_(device, kFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                VK_IMAGE_ASPECT_COLOR_BIT) {
@@ -39,15 +32,6 @@ Overlay::Overlay(const Device& device, VkFormat colourFormat)
     set.descriptorSetCount = 1;
     set.pSetLayouts = &layout_;
     check(vkAllocateDescriptorSets(device_.handle(), &set, &descriptors_), "vkAllocateDescriptorSets");
-
-    PipelineOptions options;
-    options.vertex = picture_vert;
-    options.fragment = overlay_frag;
-    options.colourFormat = colourFormat;
-    options.hasDepth = false;
-    options.blend = true;
-    options.descriptors = std::span(&layout_, 1);
-    pipeline_.emplace(device_, options);
 }
 
 Overlay::~Overlay() {
@@ -77,13 +61,6 @@ void Overlay::beginReading(VkCommandBuffer commands) const {
 
 void Overlay::endReading(VkCommandBuffer commands) const {
     transition(commands, picture_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kShaderRead, kColourTarget);
-}
-
-void Overlay::draw(VkCommandBuffer commands) const {
-    pipeline_->bind(commands);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_->layout(), 0, 1,
-                            &descriptors_, 0, nullptr);
-    vkCmdDraw(commands, 3, 1, 0, 0);
 }
 
 } // namespace lcd

@@ -1,21 +1,19 @@
 #pragma once
 
 #include "render/attachment.hpp"
-#include "render/pipeline.hpp"
-
-#include <optional>
+#include "render/device.hpp"
 
 namespace lcd {
 
-/// A picture laid over the scene, pixel for pixel, for someone else to draw: the interface. Between frames
-/// its image is in VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, which is also how whoever draws to it has to
-/// leave it.
+/// A picture laid over the scene, pixel for pixel, for someone else to draw: the interface. ToneMap shows it.
+/// Between frames its image is in VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, which is also how whoever draws
+/// to it has to leave it.
 class Overlay {
 public:
     /// sRGB colours multiplied by their alpha, stored as they are
     static constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
-    Overlay(const Device& device, VkFormat colourFormat);
+    explicit Overlay(const Device& device);
     ~Overlay();
     Overlay(const Overlay&) = delete;
     Overlay& operator=(const Overlay&) = delete;
@@ -29,8 +27,9 @@ public:
     /// Around the frame's rendering: the image is read in between
     void beginReading(VkCommandBuffer commands) const;
     void endReading(VkCommandBuffer commands) const;
-    /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set
-    void draw(VkCommandBuffer commands) const;
+    /// For a fragment shader to read the image with: one sampled image, binding 0
+    VkDescriptorSetLayout layout() const { return layout_; }
+    VkDescriptorSet set() const { return descriptors_; }
 
 private:
     const Device& device_;
@@ -39,7 +38,6 @@ private:
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
     VkDescriptorSet descriptors_ = VK_NULL_HANDLE;
-    std::optional<Pipeline> pipeline_;
 };
 
 } // namespace lcd

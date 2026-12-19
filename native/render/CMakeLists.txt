@@ -23,6 +23,8 @@ add_library(lcd_render STATIC
     environment.cpp
     environment.hpp
     gpu_timer.cpp
+    glass.cpp
+    glass.hpp
     gpu_timer.hpp
     model_view.cpp
     model_view.hpp
@@ -30,6 +32,8 @@ add_library(lcd_render STATIC
     overlay.hpp
     pipeline.cpp
     pipeline.hpp
+    rendering.cpp
+    rendering.hpp
     renderer.cpp
     renderer.hpp
     scene_format.hpp
@@ -49,9 +53,10 @@ target_include_directories(lcd_render PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_render PUBLIC lcd_content lcd_options Vulkan::Vulkan)
 lcd_add_shaders(lcd_render
     shaders/filter_cube.comp
+    shaders/glass_blur.frag
+    shaders/glass_down.frag
     shaders/model.frag
     shaders/model.vert
-    shaders/overlay.frag
     shaders/picture.vert
     shaders/reflection_table.comp
     shaders/sky.frag

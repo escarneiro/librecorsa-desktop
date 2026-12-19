@@ -198,13 +198,26 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 | [ ] | **P.2** Built in CI on every tag, the bundle on GitHub Releases; then Flathub | S | A player installs it from the release page |
 | [ ] | **P.3** Windows and macOS builds in CI, so portability doesn't rot | M | Both build and pass the tests |
 
+### Milestone 5: game shell
+
+The web version's menus in QML, over the live scene, from `docs/DESIGN.md` and `src/components/`.
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **5.1** Design tokens and parts: colours (and the colour-blind palettes), type roles, radii, sheet, card and well, with the scene blurred behind the glass; Button, SettingRow, Toggle, Slider, Stepper, Segmented, Select, Tabs, NavList, MediaTile, badges, key caps and pad glyphs, the prompt bar, icons. `--kit` shows them all, as the web's `/kit`. Part 1 done: tokens, fonts, type roles laid out as CSS does, glass (`render/glass`, the overlay laid on in sRGB values as a browser does), Sheet, Card, Well, Meter, Button, IconButton, the lucide icons; the kit's type roles, buttons and surfaces within 2.6 to 4.6 of 255 of the web's pictures, mean colours within 0.5. Part 2: rows and controls. Part 3: tabs, lists, tiles, badges, prompts, the rest of the icons | L | The kit beside the web's `/kit` in pictures: same sizes, faces and colours |
+| [ ] | **5.2** Focus and navigation (§7): one focus for mouse, keys and gamepad, back one level, tabs on LB / RB (Q / E), prompts for the input last used | M | Every part of the kit reached and used by scripted keys, a virtual gamepad and the mouse |
+| [ ] | **5.3** Title menu over the live scene, its rail with what the port has (Drive, Circuit, Car, Settings, Credits); Drive to the car, Quit from the pause menu back to it. The test panel moves behind `--dev` | M | Title, drive, pause, title on all three inputs; beside the web's title screen in pictures |
+| [ ] | **5.4** Settings: Driving, Controls, Display, Audio, Profile, with the settings the port has, by the `bugesera.settings.v1` rules | M | Settings files read and written as the web's (fuzzed as in 4.6); each change takes effect while driving |
+| [ ] | **5.5** Car and circuit browsers (`ContentBrowser`): search, filters with counts, sort, grid, favourites and recents, over the built-in content and a folder of one's own mods | M | Lists, filters and sorts as the web's over the same items; choosing one loads it |
+| [ ] | **5.6** Garage: the setup screen and the garage's ranges, left out of the car data in 3.5 | M | A changed setup gives the web's car data to the last bit |
+| [ ] | **5.7** Translations: the 13 languages, read from the web's own `src/i18n/messages` | M | Every text has its key; the language changes live |
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **5. Game shell** | Design tokens and QML parts from `docs/DESIGN.md`, title menu, settings, car and circuit browsers, garage, translations, controller navigation | 4 |
 | **6. Real content** | Mod packages, GLB circuits with colliders (reading them into `GroundLayer` and `Walls`, fitting their surfaces to the road, `drawn-surfaces.ts`, drawn barriers, and the pit road of `track-colliders.ts`), KTX2, other cars one config at a time, liveries | 4 |
 | **7. Graphics** | Shadows, live reflections of the surroundings, glare, paint flake and glass at grazing angles, time of day, physical sky, rain, night, particles, mirrors, clouds last | 2, 6 |
 | **8. Racing** | AI drivers, start, flags, penalties, pit stops, weather, qualifying, results | 4, 6 |

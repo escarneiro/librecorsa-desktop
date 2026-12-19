@@ -77,15 +77,22 @@ int main(int argc, char** argv) {
                                    "this many seconds in, such as chase,30.",
                                    "view,seconds");
     const QCommandLineOption autopilot("autopilot", "Let the autopilot drive from the start.");
-    const QCommandLineOption player("player", "Drive the car yourself from the start, with the keys or a gamepad.");
-    const QCommandLineOption feedback("ffb", "Turn the wheel's force feedback on from the start, for this run.");
-    const QCommandLineOption settingsFile(
-        "settings",
-        "The file the settings are kept in, instead of settings.json in the system's config folder; empty for "
-        "none. Pictures and the self-test keep none.",
-        "file");
-    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive, autopilot,
-                        player, feedback, settingsFile});
+    const QCommandLineOption player("player",
+                                    "Drive the car yourself from the start, with the keys or a gamepad.");
+    const QCommandLineOption feedback("ffb",
+                                      "Turn the wheel's force feedback on from the start, for this run.");
+    const QCommandLineOption settingsFile("settings",
+                                          "The file the settings are kept in, instead of settings.json in "
+                                          "the system's config folder; empty for "
+                                          "none. Pictures and the self-test keep none.",
+                                          "file");
+    const QCommandLineOption kit(
+        "kit",
+        "Show the interface's parts, as the web's /kit page does, instead of the game: all of "
+        "them, or one group alone (type-roles, buttons, surfaces, over-scene).",
+        "group");
+    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive,
+                        autopilot, player, feedback, settingsFile, kit});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -172,15 +179,24 @@ int main(int argc, char** argv) {
         lcd::RenderWindow window(instance, std::move(car), bodyDrop, std::move(*track),
                                  options.value(recording).toStdString(), std::move(carData));
         window.setTitle("LibreCorsa Desktop");
+        if (options.isSet(kit)) {
+            const QString group = options.value(kit);
+            if (!QStringList{"all", "type-roles", "buttons", "surfaces", "over-scene"}.contains(group))
+                return fail("--kit takes all, type-roles, buttons, surfaces or over-scene");
+            window.setPage(QUrl(QStringLiteral("qrc:/qml/Kit.qml")),
+                           {{QStringLiteral("only"), group == "all" ? QString() : group}});
+        }
         if (carData) {
             // The car's own bank, as the web plays it; without one, or with one that can't be read here, the
             // engine loops built into the program
-            lcd::CarSoundSource source{.limiterRpm = carData->gearbox.limiter, .physicsLimiterRpm = std::nullopt};
+            lcd::CarSoundSource source{.limiterRpm = carData->gearbox.limiter,
+                                       .physicsLimiterRpm = std::nullopt};
             std::shared_ptr<const lcd::CarSoundFiles> files;
             if (modSound) {
                 try {
                     files = std::make_shared<lcd::CarSoundFiles>(lcd::bankFiles(modSound->folder));
-                    source = {.limiterRpm = modSound->limiterRpm, .physicsLimiterRpm = carData->gearbox.limiter};
+                    source = {.limiterRpm = modSound->limiterRpm,
+                              .physicsLimiterRpm = carData->gearbox.limiter};
                     for (const std::string& note : files->bank->notes)
                         std::fprintf(stderr, "Sound bank: %s\n", note.c_str());
                 } catch (const std::exception& e) {

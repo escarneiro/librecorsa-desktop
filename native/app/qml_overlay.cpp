@@ -1,6 +1,7 @@
 #include "app/qml_overlay.hpp"
 
 #include "app/force_test.hpp"
+#include "app/glass_area.hpp"
 #include "app/input_status.hpp"
 #include "app/scene_controls.hpp"
 #include "app/sound_test.hpp"
@@ -16,19 +17,24 @@
 
 namespace lcd {
 
-QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, SceneControls& scene, InputStatus& input,
+QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, const QUrl& page,
+                       const QVariantMap& properties, SceneControls& scene, InputStatus& input,
                        SoundTest& sound, ForceTest& force)
     : window_(window), renderer_(renderer), engine_(std::make_unique<QQmlEngine>()),
       control_(std::make_unique<Control>(window)), quick_(std::make_unique<QQuickWindow>(control_.get())) {
-    QQmlComponent component(engine_.get(), QUrl("qrc:/qml/Main.qml"));
-    std::unique_ptr<QObject> made(
-        component.createWithInitialProperties({{"scene", QVariant::fromValue(&scene)},
-                                               {"input", QVariant::fromValue(&input)},
-                                               {"sound", QVariant::fromValue(&sound)},
-                                               {"force", QVariant::fromValue(&force)}}));
+    static const int glassType = qmlRegisterType<GlassArea>("LibreCorsa.Native", 1, 0, "GlassArea");
+    static_cast<void>(glassType);
+    QQmlComponent component(engine_.get(), page);
+    QVariantMap initial = properties;
+    initial.insert({{"scene", QVariant::fromValue(&scene)},
+                    {"input", QVariant::fromValue(&input)},
+                    {"sound", QVariant::fromValue(&sound)},
+                    {"force", QVariant::fromValue(&force)}});
+    std::unique_ptr<QObject> made(component.createWithInitialProperties(initial));
     root_.reset(qobject_cast<QQuickItem*>(made.get()));
     if (!root_)
-        throw std::runtime_error("Main.qml: " + component.errorString().toStdString());
+        throw std::runtime_error(page.fileName().toStdString() + ": " +
+                                 component.errorString().toStdString());
     static_cast<void>(made.release());
     root_->setParentItem(quick_->contentItem());
 
@@ -72,6 +78,7 @@ void QmlOverlay::update() {
     // Before drawing: an animation asks for the next picture while this one is drawn
     changed_ = false;
     control_->polishItems();
+    glass_ = GlassArea::panesIn(*quick_, window_.devicePixelRatio());
     control_->beginFrame();
     control_->sync();
     control_->render();

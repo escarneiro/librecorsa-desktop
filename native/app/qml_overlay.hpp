@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/glass.hpp"
 #include "render/renderer.hpp"
 
 #include <QQmlEngine>
@@ -8,6 +9,7 @@
 #include <QQuickWindow>
 
 #include <memory>
+#include <vector>
 
 namespace lcd {
 
@@ -21,9 +23,11 @@ class SoundTest;
 class QmlOverlay {
 public:
     /// @param window that shows it and whose events it is given
+    /// @param page the QML file it shows, such as qrc:/qml/Main.qml
+    /// @param properties values for the page's own properties, besides scene, input, sound and force
     /// @throws std::runtime_error with QML's messages, when it doesn't load
-    QmlOverlay(QWindow& window, const Renderer& renderer, SceneControls& scene, InputStatus& input,
-               SoundTest& sound, ForceTest& force);
+    QmlOverlay(QWindow& window, const Renderer& renderer, const QUrl& page, const QVariantMap& properties,
+               SceneControls& scene, InputStatus& input, SoundTest& sound, ForceTest& force);
     ~QmlOverlay();
     QmlOverlay(const QmlOverlay&) = delete;
     QmlOverlay& operator=(const QmlOverlay&) = delete;
@@ -36,6 +40,8 @@ public:
 
     /// For keyboards that compose text
     QObject* focusObject() const { return quick_->focusObject(); }
+    /// Its panes of glass when it was last drawn, in the window's pixels
+    const std::vector<GlassPane>& glass() const { return glass_; }
     QQuickItem* root() const { return root_.get(); }
     /// How many times it was drawn, and how long this thread took for the slowest
     int timesDrawn() const { return timesDrawn_; }
@@ -62,6 +68,7 @@ private:
     std::unique_ptr<Control> control_;
     std::unique_ptr<QQuickWindow> quick_;
     std::unique_ptr<QQuickItem> root_;
+    std::vector<GlassPane> glass_;
     unsigned version_ = 0;
     bool changed_ = true;
     int timesDrawn_ = 0;

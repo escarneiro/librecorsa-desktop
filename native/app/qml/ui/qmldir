@@ -1,0 +1,14 @@
+singleton Theme 1.0 Theme.qml
+BoxShadow 1.0 BoxShadow.qml
+Button 1.0 Button.qml
+ButtonFace 1.0 ButtonFace.qml
+Card 1.0 Card.qml
+Icon 1.0 Icon.qml
+IconButton 1.0 IconButton.qml
+KeyCap 1.0 KeyCap.qml
+LoadingDots 1.0 LoadingDots.qml
+Meter 1.0 Meter.qml
+Ring 1.0 Ring.qml
+Sheet 1.0 Sheet.qml
+UiText 1.0 UiText.qml
+Well 1.0 Well.qml

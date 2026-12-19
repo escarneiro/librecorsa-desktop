@@ -1,5 +1,5 @@
 # app: the Qt program
-find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Quick QuickControls2)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Gui Quick QuickControls2 ShaderTools)
 
 include(GNUInstallDirs)
 
@@ -12,6 +12,8 @@ add_executable(librecorsa-desktop
     hud_model.cpp
     hud_model.hpp
     frame_timings.hpp
+    glass_area.cpp
+    glass_area.hpp
     input_status.cpp
     input_status.hpp
     main.cpp
@@ -40,15 +42,44 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     # Where the repository is on the computer that built it, for a program run from its build folder
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
-qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml)
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml
+    qml/Kit.qml
+    qml/kit/KitButtons.qml
+    qml/kit/KitGroup.qml
+    qml/kit/KitOverScene.qml
+    qml/kit/KitScene.qml
+    qml/kit/KitState.qml
+    qml/kit/KitSurfaces.qml
+    qml/kit/KitTypeRoles.qml
+    qml/ui/qmldir
+    qml/ui/BoxShadow.qml
+    qml/ui/Button.qml
+    qml/ui/ButtonFace.qml
+    qml/ui/Card.qml
+    qml/ui/Icon.qml
+    qml/ui/IconButton.qml
+    qml/ui/icons.js
+    qml/ui/KeyCap.qml
+    qml/ui/LoadingDots.qml
+    qml/ui/Meter.qml
+    qml/ui/Ring.qml
+    qml/ui/Sheet.qml
+    qml/ui/Theme.qml
+    qml/ui/UiText.qml
+    qml/ui/Well.qml)
+# Shaders of the QML parts, as .qsb files beside them
+qt_add_shaders(librecorsa-desktop qml-shaders PREFIX / FILES qml/ui/shaders/box_shadow.frag qml/kit/kit_scene.frag)
 # The HUD's faces, the web version's own (SIL OFL 1.1, licences beside them): Geist Mono, Chakra Petch
 set(LCD_FONTS ${PROJECT_SOURCE_DIR}/../src/app/fonts)
+set_source_files_properties(${LCD_FONTS}/geist-variable.woff2 PROPERTIES QT_RESOURCE_ALIAS geist.woff2)
 set_source_files_properties(${LCD_FONTS}/geist-mono-variable.woff2 PROPERTIES QT_RESOURCE_ALIAS geist-mono.woff2)
+set_source_files_properties(${LCD_FONTS}/chakra-petch-600-italic.woff2 PROPERTIES QT_RESOURCE_ALIAS chakra-petch-600-italic.woff2)
 set_source_files_properties(${LCD_FONTS}/chakra-petch-700-italic.woff2 PROPERTIES QT_RESOURCE_ALIAS chakra-petch-700-italic.woff2)
 set_source_files_properties(${LCD_FONTS}/OFL-Geist.txt PROPERTIES QT_RESOURCE_ALIAS OFL-Geist.txt)
 set_source_files_properties(${LCD_FONTS}/OFL-ChakraPetch.txt PROPERTIES QT_RESOURCE_ALIAS OFL-ChakraPetch.txt)
 qt_add_resources(librecorsa-desktop fonts PREFIX /fonts
-    FILES ${LCD_FONTS}/geist-mono-variable.woff2 ${LCD_FONTS}/chakra-petch-700-italic.woff2
+    FILES ${LCD_FONTS}/geist-variable.woff2 ${LCD_FONTS}/geist-mono-variable.woff2
+    ${LCD_FONTS}/chakra-petch-600-italic.woff2 ${LCD_FONTS}/chakra-petch-700-italic.woff2
     ${LCD_FONTS}/OFL-Geist.txt ${LCD_FONTS}/OFL-ChakraPetch.txt)
 
 install(TARGETS librecorsa-desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -2,6 +2,7 @@
 
 #include "render/attachment.hpp"
 #include "render/environment.hpp"
+#include "render/glass.hpp"
 #include "render/gpu_timer.hpp"
 #include "render/model_view.hpp"
 #include "render/overlay.hpp"
@@ -42,10 +43,14 @@ public:
     /// @returns false when there is nothing to draw to: no surface, or one without area
     bool resize(VkExtent2D windowSize);
 
-    /// Draws and presents one frame.
-    /// @param withOverlay shows overlay(), which has to have been drawn since its version last changed
+    /// Draws and presents one frame, with overlay() over it, which has to have been drawn since its version
+    /// last changed
     /// @returns false when nothing was shown, as the window changed meanwhile. Start again with resize().
-    bool drawFrame(const SceneState& scene, bool withOverlay);
+    bool drawFrame(const SceneState& scene);
+
+    /// The panes of glass that the next frames show, until it is called again
+    /// @param blur standard deviation of the blur behind them, in pixels
+    void setGlass(std::span<const GlassPane> panes, float blur);
 
     const Device& device() const { return device_; }
     const Overlay& overlay() const { return overlay_; }
@@ -70,9 +75,9 @@ private:
     void createFrame(Frame& frame) const;
     void destroyFrames();
     void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
-                const SceneState& scene, bool withOverlay);
+                const SceneState& scene);
     void drawScene(VkCommandBuffer commands, const SceneState& scene);
-    void drawPicture(VkCommandBuffer commands, const Swapchain::Image& target, bool withOverlay) const;
+    void drawPicture(VkCommandBuffer commands, const Swapchain::Image& target);
 
     Device device_;
     std::optional<Swapchain> swapchain_;
@@ -86,8 +91,11 @@ private:
     Sky sky_;
     ModelView car_;
     ModelView track_;
-    ToneMap toneMap_;
+    Glass glass_;
     Overlay overlay_;
+    ToneMap toneMap_;
+    std::vector<GlassPane> panes_;
+    float blur_ = 0.0F;
     std::array<GpuTimer, kFramesInFlight> timers_;
     std::optional<double> gpuMs_;
     std::array<Frame, kFramesInFlight> frames_{};

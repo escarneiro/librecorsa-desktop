@@ -18,13 +18,16 @@ namespace {
 /// A little above the screen's rate, so that presenting sets the pace wherever it does its job
 constexpr double kOverScreenRate = 1.03;
 constexpr double kUsualScreenRate = 60.0;
+/// How much the scene is blurred behind glass, in the interface's units: the web's `.lc-glass`, whose
+/// `blur(20px)` is a standard deviation
+constexpr double kGlassBlur = 20.0;
 
 } // namespace
 
 RenderWindow::RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop, Track track,
                            std::filesystem::path recording, std::optional<CarData> data)
-    : car_(std::move(car)), rig_(car_, bodyDrop, data ? data->wheelLock : CarData{}.wheelLock), track_(std::move(track)),
-      scenery_(makeTrackScenery(track_, paintTrackPictures())),
+    : car_(std::move(car)), rig_(car_, bodyDrop, data ? data->wheelLock : CarData{}.wheelLock),
+      track_(std::move(track)), scenery_(makeTrackScenery(track_, paintTrackPictures())),
       scene_(track_, rig_, std::move(recording), std::move(data)) {
     setSurfaceType(QSurface::VulkanSurface);
     setVulkanInstance(&instance);
@@ -119,7 +122,8 @@ bool RenderWindow::tryDrawFrame() {
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_, scenery_);
     }
     if (!overlay_) {
-        overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, scene_, input_, sound_, force_);
+        overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, page_, pageProperties_, scene_, input_,
+                                                sound_, force_);
         // The window may have got the keyboard before there was anything to give it to
         if (isActive()) {
             QFocusEvent focus(QEvent::FocusIn);
@@ -138,7 +142,8 @@ bool RenderWindow::tryDrawFrame() {
     scene_.setWheelBusy(force_.running());
     sound_.update();
     overlay_->update();
-    return renderer_->drawFrame(scene_.state(), true);
+    renderer_->setGlass(overlay_->glass(), static_cast<float>(kGlassBlur * devicePixelRatio()));
+    return renderer_->drawFrame(scene_.state());
 }
 
 void RenderWindow::drawFrame() {
