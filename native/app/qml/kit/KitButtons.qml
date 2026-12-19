@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import "../ui"
 
@@ -102,7 +104,7 @@ KitGroup {
                             anchors.bottom: parent.bottom
                             name: "md 44 px, icon"
                             Button {
-                                icon: "settings"
+                                icon: "lucide/settings"
                                 text: "Settings"
                             }
                         }
@@ -112,7 +114,7 @@ KitGroup {
                             Button {
                                 variant: "ghost"
                                 size: "sm"
-                                icon: "rotate-ccw"
+                                icon: "lucide/rotate-ccw"
                                 text: "Reset"
                             }
                         }
@@ -155,7 +157,7 @@ KitGroup {
                             name: "Icon, md 44"
                             IconButton {
                                 variant: "primary"
-                                icon: "play"
+                                icon: "lucide/play"
                                 label: "Resume"
                             }
                         }
@@ -164,7 +166,7 @@ KitGroup {
                             name: "Secondary"
                             IconButton {
                                 variant: "secondary"
-                                icon: "plus"
+                                icon: "lucide/plus"
                                 label: "Add a preset"
                             }
                         }
@@ -172,7 +174,7 @@ KitGroup {
                             anchors.bottom: parent.bottom
                             name: "Ghost"
                             IconButton {
-                                icon: "settings"
+                                icon: "lucide/settings"
                                 label: "Settings"
                             }
                         }
@@ -180,7 +182,7 @@ KitGroup {
                             anchors.bottom: parent.bottom
                             name: "Cursor"
                             IconButton {
-                                icon: "settings"
+                                icon: "lucide/settings"
                                 label: "Settings"
                                 forceCursor: true
                             }
@@ -191,7 +193,7 @@ KitGroup {
                             IconButton {
                                 variant: "danger"
                                 size: "sm"
-                                icon: "trash-2"
+                                icon: "lucide/trash-2"
                                 label: "Delete"
                             }
                         }
@@ -201,7 +203,7 @@ KitGroup {
                             IconButton {
                                 variant: "secondary"
                                 size: "sm"
-                                icon: "rotate-ccw"
+                                icon: "lucide/rotate-ccw"
                                 label: "Reset"
                                 enabled: false
                             }
@@ -230,7 +232,7 @@ KitGroup {
             anchors.verticalCenter: parent.verticalCenter
             variant: "ghost"
             size: "sm"
-            icon: "rotate-ccw"
+            icon: "lucide/rotate-ccw"
             text: "Reset"
         }
         Button {

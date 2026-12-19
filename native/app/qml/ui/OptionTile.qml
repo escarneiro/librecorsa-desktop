@@ -1,0 +1,105 @@
+import QtQuick
+
+// A choice tile (the web's OptionTile): a title and a line or two under it. Chosen is a white edge with a check, the
+// cursor a volt edge and halo; Enter or Space chooses it.
+Item {
+    id: tile
+
+    property bool checked: false
+    property string title
+    property string description
+    property bool disabled: false
+    property bool forceCursor: false
+
+    signal selected
+
+    readonly property bool cursor: activeFocus || forceCursor
+
+    function choose() {
+        if (!disabled && !checked)
+            selected();
+    }
+
+    implicitHeight: Math.max(56, column.height + 24 + 3)
+    activeFocusOnTab: true
+    opacity: disabled ? 0.4 : 1
+
+    Keys.onReturnPressed: choose()
+    Keys.onEnterPressed: choose()
+    Keys.onSpacePressed: choose()
+
+    Ring {
+        partRadius: Theme.tileRadius
+        thickness: Theme.haloWidth
+        colour: Theme.halo
+        visible: tile.cursor
+    }
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.tileRadius
+        color: press.pressed && !tile.disabled ? Theme.white(0.02) : tile.checked ? Theme.white(0.05) : press.containsMouse && !tile.disabled ? Theme.white(0.03) : "transparent"
+        border.width: tile.cursor ? 2.5 : 1.5
+        border.color: tile.cursor ? Theme.volt : tile.checked ? Theme.alpha(Theme.chalk, 0.6) : press.containsMouse && !tile.disabled ? Theme.keyline : Theme.line
+    }
+
+    Column {
+        id: column
+
+        x: 13.5
+        y: 13.5
+        width: parent.width - 27
+        spacing: 4
+
+        Item {
+            width: parent.width
+            height: title.height
+
+            UiText {
+                id: title
+
+                width: parent.width - (check.visible ? check.width + 8 : 0)
+                role: "body"
+                size: 15
+                weight: 600
+                lineHeightFactor: 1.25
+                color: tile.checked ? Theme.chalk : Theme.fog
+                text: tile.title
+                wrapMode: Text.Wrap
+            }
+            Icon {
+                id: check
+
+                anchors.right: parent.right
+                y: 1
+                name: "success"
+                size: 16
+                colour: Theme.chalk
+                visible: tile.checked
+            }
+        }
+        UiText {
+            width: parent.width
+            role: "body"
+            size: 12
+            lineHeightFactor: 1.4
+            color: tile.checked ? Theme.fog : Theme.slate
+            text: tile.description
+            visible: text !== ""
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+        }
+    }
+
+    MouseArea {
+        id: press
+
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: tile.disabled ? Qt.ForbiddenCursor : Qt.PointingHandCursor
+        onClicked: {
+            tile.forceActiveFocus();
+            tile.choose();
+        }
+    }
+}

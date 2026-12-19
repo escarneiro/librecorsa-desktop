@@ -45,8 +45,11 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml
     qml/Kit.qml
     qml/kit/KitButtons.qml
+    qml/kit/KitChoices.qml
+    qml/kit/KitFields.qml
     qml/kit/KitGroup.qml
     qml/kit/KitOverScene.qml
+    qml/kit/KitRows.qml
     qml/kit/KitScene.qml
     qml/kit/KitState.qml
     qml/kit/KitSurfaces.qml
@@ -62,9 +65,18 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/KeyCap.qml
     qml/ui/LoadingDots.qml
     qml/ui/Meter.qml
+    qml/ui/OptionTile.qml
+    qml/ui/PillFace.qml
     qml/ui/Ring.qml
+    qml/ui/Segmented.qml
+    qml/ui/Select.qml
+    qml/ui/SettingRow.qml
     qml/ui/Sheet.qml
+    qml/ui/Slider.qml
+    qml/ui/Stepper.qml
+    qml/ui/TextField.qml
     qml/ui/Theme.qml
+    qml/ui/Toggle.qml
     qml/ui/UiText.qml
     qml/ui/Well.qml)
 # Shaders of the QML parts, as .qsb files beside them

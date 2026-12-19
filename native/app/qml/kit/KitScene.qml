@@ -1,11 +1,12 @@
 import QtQuick
 
-// A photo-like dark block, the ground the parts live on (kit_scene.frag); its children go inside 24 px of padding
+// A photo-like dark block, the ground the parts live on (kit_scene.frag); its children go inside its 1 px border
+// and 24 px of padding
 Item {
     id: scene
 
     default property alias content: body.data
-    property real padding: 24
+    property real padding: 25
 
     implicitHeight: body.childrenRect.height + 2 * padding
 

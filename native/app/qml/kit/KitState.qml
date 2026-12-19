@@ -3,7 +3,7 @@ import "../ui"
 
 // A part with its state written under it
 Column {
-    id: state
+    id: kitState
 
     property string name
     default property alias part: slot.data
@@ -18,6 +18,6 @@ Column {
     }
     UiText {
         role: "hint"
-        text: state.name
+        text: kitState.name
     }
 }

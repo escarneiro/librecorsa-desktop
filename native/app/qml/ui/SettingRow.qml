@@ -1,0 +1,128 @@
+import QtQuick
+
+// The one row every setting uses (the web's SettingRow): label and hint on the left, the control on the right; the
+// whole row takes the cursor ring when its control has the focus. It bleeds 8 px into its card's padding, so its label
+// lines up with the card's title. A disabled row greys its control, says why in place of the hint, and stays reachable.
+FocusScope {
+    id: row
+
+    property string label
+    property string hint
+    /// The value differs from the default: a cyan dot by the label, and a reset button when `resettable`
+    property bool changed: false
+    property bool resettable: false
+    /// Spoken name of the reset button
+    property string resetLabel: "Reset " + label
+    property bool disabled: false
+    /// Shown in place of the hint while disabled
+    property string reason
+    property bool forceCursor: false
+    default property alias control: slot.data
+
+    signal reset
+
+    readonly property bool cursor: activeFocus || forceCursor
+    readonly property string shownHint: disabled && reason !== "" ? reason : hint
+
+    // A control in a row reads the row: greyed out with it, and without a cursor ring of its own
+    function tell() {
+        for (const child of slot.children) {
+            if (child.disabled !== undefined)
+                child.disabled = Qt.binding(() => row.disabled);
+            if (child.inRow !== undefined)
+                child.inRow = true;
+        }
+    }
+
+    x: -8
+    width: parent ? parent.width + 16 : implicitWidth
+    implicitHeight: Math.max(52, Math.max(words.height, controls.height) + 16)
+
+    Component.onCompleted: tell()
+
+    // The cursor: a 2 px volt outline 1 px out, and a volt tint
+    Ring {
+        partRadius: Theme.rowRadius
+        offset: 1
+        thickness: 2
+        colour: Theme.volt
+        visible: row.cursor
+    }
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.rowRadius
+        color: row.cursor ? Theme.alpha(Theme.volt, 0.06) : hover.hovered ? Theme.white(0.04) : "transparent"
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.moveMs
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.ease
+            }
+        }
+    }
+    HoverHandler {
+        id: hover
+    }
+
+    Column {
+        id: words
+
+        x: 8
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - 16 - controls.width - 16
+        spacing: 2
+
+        Row {
+            spacing: 8
+
+            UiText {
+                role: "rowLabel"
+                color: row.disabled ? Theme.fog : Theme.chalk
+                text: row.label
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6
+                height: 6
+                radius: 3
+                color: Theme.cyan
+                visible: row.changed
+            }
+        }
+        UiText {
+            width: parent.width
+            role: "hint"
+            color: row.disabled && row.reason !== "" ? Theme.fog : Theme.slate
+            text: row.shownHint
+            visible: text !== ""
+            wrapMode: Text.Wrap
+        }
+    }
+
+    Row {
+        id: controls
+
+        anchors.right: parent.right
+        anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 8
+
+        IconButton {
+            anchors.verticalCenter: parent.verticalCenter
+            size: "sm"
+            icon: "reset"
+            label: row.resetLabel
+            visible: row.changed && row.resettable && !row.disabled
+            activeFocusOnTab: false
+            onClicked: row.reset()
+        }
+        Item {
+            id: slot
+
+            anchors.verticalCenter: parent.verticalCenter
+            width: childrenRect.width
+            height: childrenRect.height
+        }
+    }
+}

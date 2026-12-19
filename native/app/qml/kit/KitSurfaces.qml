@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import "../ui"
 
@@ -26,7 +28,7 @@ KitGroup {
                     action: Button {
                         variant: "ghost"
                         size: "sm"
-                        icon: "rotate-ccw"
+                        icon: "lucide/rotate-ccw"
                         text: "Reset"
                     }
 

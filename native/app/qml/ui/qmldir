@@ -8,7 +8,16 @@ IconButton 1.0 IconButton.qml
 KeyCap 1.0 KeyCap.qml
 LoadingDots 1.0 LoadingDots.qml
 Meter 1.0 Meter.qml
+OptionTile 1.0 OptionTile.qml
+PillFace 1.0 PillFace.qml
 Ring 1.0 Ring.qml
+Segmented 1.0 Segmented.qml
+Select 1.0 Select.qml
+SettingRow 1.0 SettingRow.qml
 Sheet 1.0 Sheet.qml
+Slider 1.0 Slider.qml
+Stepper 1.0 Stepper.qml
+TextField 1.0 TextField.qml
+Toggle 1.0 Toggle.qml
 UiText 1.0 UiText.qml
 Well 1.0 Well.qml

@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 // The three dots of a loading button, each fading in and out in turn (the web's lc-dot)
