@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/desktop/banner_desktop.jpg" alt="LibreCorsa Desktop" width="100%" />
+<img src="docs/media/desktop/banner-v2.png" alt="LibreCorsa Desktop" width="100%" />
 
 </div>
 
