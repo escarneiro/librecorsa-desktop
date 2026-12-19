@@ -13,7 +13,8 @@ Rectangle {
     property var input
     property var sound
     property var force
-    /// One group's name ("type-roles", "buttons", "setting-rows", "choices", "text-fields", "surfaces", "over-scene"), or "" for all but the last
+    /// One group's name ("type-roles", "buttons", "setting-rows", "choices", "tabs-and-lists", "text-fields",
+    /// "surfaces", "badges", "prompts", "over-scene"), or "" for all but the last
     property string only
 
     function shows(name) {
@@ -58,6 +59,10 @@ Rectangle {
                 width: parent.width
                 visible: kit.shows("choices")
             }
+            KitTabs {
+                width: parent.width
+                visible: kit.shows("tabs-and-lists")
+            }
             KitFields {
                 width: parent.width
                 visible: kit.shows("text-fields")
@@ -65,6 +70,14 @@ Rectangle {
             KitSurfaces {
                 width: parent.width
                 visible: kit.shows("surfaces")
+            }
+            KitBadges {
+                width: parent.width
+                visible: kit.shows("badges")
+            }
+            KitPrompts {
+                width: parent.width
+                visible: kit.shows("prompts")
             }
             KitOverScene {
                 width: parent.width

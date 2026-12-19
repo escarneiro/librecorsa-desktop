@@ -44,17 +44,22 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml
     qml/Kit.qml
+    qml/kit/KitBadges.qml
     qml/kit/KitButtons.qml
     qml/kit/KitChoices.qml
     qml/kit/KitFields.qml
     qml/kit/KitGroup.qml
     qml/kit/KitOverScene.qml
+    qml/kit/KitPanel.qml
+    qml/kit/KitPrompts.qml
     qml/kit/KitRows.qml
     qml/kit/KitScene.qml
     qml/kit/KitState.qml
     qml/kit/KitSurfaces.qml
+    qml/kit/KitTabs.qml
     qml/kit/KitTypeRoles.qml
     qml/ui/qmldir
+    qml/ui/Badge.qml
     qml/ui/BoxShadow.qml
     qml/ui/Button.qml
     qml/ui/ButtonFace.qml
@@ -64,16 +69,22 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/icons.js
     qml/ui/KeyCap.qml
     qml/ui/LoadingDots.qml
+    qml/ui/MediaTile.qml
     qml/ui/Meter.qml
+    qml/ui/NavList.qml
     qml/ui/OptionTile.qml
+    qml/ui/PadGlyph.qml
     qml/ui/PillFace.qml
+    qml/ui/PromptBar.qml
     qml/ui/Ring.qml
     qml/ui/Segmented.qml
     qml/ui/Select.qml
     qml/ui/SettingRow.qml
     qml/ui/Sheet.qml
     qml/ui/Slider.qml
+    qml/ui/StatusDot.qml
     qml/ui/Stepper.qml
+    qml/ui/Tabs.qml
     qml/ui/TextField.qml
     qml/ui/Theme.qml
     qml/ui/Toggle.qml

@@ -14,13 +14,15 @@ Item {
     signal selected
 
     readonly property bool cursor: activeFocus || forceCursor
+    /// The 1.5 px edge, as the browser draws it
+    readonly property real edge: Theme.borderWidth(1.5, Screen.devicePixelRatio)
 
     function choose() {
         if (!disabled && !checked)
             selected();
     }
 
-    implicitHeight: Math.max(56, column.height + 24 + 3)
+    implicitHeight: Math.max(56, column.height + 24 + 2 * edge)
     activeFocusOnTab: true
     opacity: disabled ? 0.4 : 1
 
@@ -38,16 +40,16 @@ Item {
         anchors.fill: parent
         radius: Theme.tileRadius
         color: press.pressed && !tile.disabled ? Theme.white(0.02) : tile.checked ? Theme.white(0.05) : press.containsMouse && !tile.disabled ? Theme.white(0.03) : "transparent"
-        border.width: tile.cursor ? 2.5 : 1.5
+        border.width: tile.cursor ? tile.edge + 1 : tile.edge
         border.color: tile.cursor ? Theme.volt : tile.checked ? Theme.alpha(Theme.chalk, 0.6) : press.containsMouse && !tile.disabled ? Theme.keyline : Theme.line
     }
 
     Column {
         id: column
 
-        x: 13.5
-        y: 13.5
-        width: parent.width - 27
+        x: 12 + tile.edge
+        y: 12 + tile.edge
+        width: parent.width - 24 - 2 * tile.edge
         spacing: 4
 
         Item {

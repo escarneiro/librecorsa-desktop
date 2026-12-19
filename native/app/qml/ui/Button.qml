@@ -76,6 +76,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             visible: button.prompt !== ""
             text: button.prompt
+            textSize: 10
+            sidePadding: 6
         }
 
         Row {

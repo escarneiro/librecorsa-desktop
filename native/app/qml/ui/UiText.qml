@@ -15,6 +15,8 @@ Text {
     /// Line height as a multiple of the size, like CSS's; a role without one inherits the page's 1.5
     property real lineHeightFactor: spec.lineHeight || 1.5
     readonly property real lineBox: lineHeightFactor * size
+    /// Letter spacing as a share of the size, like CSS's em
+    property real tracking: spec.tracking || 0
 
     color: spec.colour !== undefined ? spec.colour : Theme.chalk
     font.family: spec.family
@@ -23,7 +25,7 @@ Text {
     font.variableAxes: spec.family === Theme.display ? ({}) : ({ "wght": weight })
     font.italic: spec.italic === true
     font.capitalization: spec.upper === true ? Font.AllUppercase : Font.MixedCase
-    font.letterSpacing: (spec.tracking || 0) * size
+    font.letterSpacing: tracking * size
     font.features: spec.tabular === true ? ({ "tnum": 1 }) : ({})
     lineHeightMode: Text.FixedHeight
     lineHeight: lineBox

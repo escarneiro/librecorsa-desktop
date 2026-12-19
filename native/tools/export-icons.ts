@@ -16,13 +16,16 @@ import { FILLED_ICONS, ICONS, type IconName } from "../../src/components/ui/icon
 
 /** Lucide icons the kit names directly, as the web's kit does (`icon20(Play)`), as "lucide/" and lucide's own name */
 const LUCIDE_BY_NAME: Record<string, keyof typeof lucide> = {
+  "gamepad-2": "Gamepad2",
   inbox: "Inbox",
+  monitor: "Monitor",
   play: "Play",
   plus: "Plus",
   "rotate-ccw": "RotateCcw",
   search: "Search",
   settings: "Settings",
   "trash-2": "Trash2",
+  "volume-2": "Volume2",
 };
 
 type Glyph = React.ComponentType<{ size?: number; strokeWidth?: number; fill?: string }>;

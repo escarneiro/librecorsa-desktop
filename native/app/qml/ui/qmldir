@@ -1,4 +1,5 @@
 singleton Theme 1.0 Theme.qml
+Badge 1.0 Badge.qml
 BoxShadow 1.0 BoxShadow.qml
 Button 1.0 Button.qml
 ButtonFace 1.0 ButtonFace.qml
@@ -7,16 +8,22 @@ Icon 1.0 Icon.qml
 IconButton 1.0 IconButton.qml
 KeyCap 1.0 KeyCap.qml
 LoadingDots 1.0 LoadingDots.qml
+MediaTile 1.0 MediaTile.qml
 Meter 1.0 Meter.qml
+NavList 1.0 NavList.qml
 OptionTile 1.0 OptionTile.qml
+PadGlyph 1.0 PadGlyph.qml
 PillFace 1.0 PillFace.qml
+PromptBar 1.0 PromptBar.qml
 Ring 1.0 Ring.qml
 Segmented 1.0 Segmented.qml
 Select 1.0 Select.qml
 SettingRow 1.0 SettingRow.qml
 Sheet 1.0 Sheet.qml
 Slider 1.0 Slider.qml
+StatusDot 1.0 StatusDot.qml
 Stepper 1.0 Stepper.qml
+Tabs 1.0 Tabs.qml
 TextField 1.0 TextField.qml
 Toggle 1.0 Toggle.qml
 UiText 1.0 UiText.qml

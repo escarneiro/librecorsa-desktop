@@ -15,6 +15,7 @@ KitGroup {
     property string demoTile: "high"
     property string choice: "race"
     property int opponents: 11
+    property string media: "Prototype"
 
     readonly property var qualityTiles: [
         { id: "low", title: "Low", detail: "No shadows or bloom, half the trees, lower resolution" },
@@ -214,6 +215,41 @@ KitGroup {
                     title: modelData.title
                     description: modelData.detail
                     onSelected: group.demoTile = modelData.id
+                }
+            }
+        }
+        Row {
+            id: media
+
+            spacing: 12
+
+            Repeater {
+                model: [["Prototype", "Open-wheel, 2026"], ["GT3", "GT3, 2024"], ["Road car", "Road, 2019"]]
+
+                MediaTile {
+                    id: car
+
+                    required property var modelData
+                    required property int index
+
+                    width: (672 - 2 * media.spacing) / 3
+                    title: modelData[0]
+                    meta: modelData[1]
+                    chosen: group.media === modelData[0]
+                    overlay: Badge {
+                        tone: "neutral"
+                        variant: "solid"
+                        size: "sm"
+                        text: "In use"
+                        visible: car.chosen
+                    }
+                    onSelected: group.media = modelData[0]
+
+                    Badge {
+                        tone: car.index === 0 ? "good" : "neutral"
+                        size: "sm"
+                        text: car.index === 0 ? "Own physics" : "Shared physics"
+                    }
                 }
             }
         }

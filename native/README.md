@@ -158,11 +158,11 @@ The interface is built from the parts in `app/qml/ui` (the web version's design 
 has its colours, palettes, radii, shadows and type roles, and `Sheet`, `Card`, `Button` and the rest follow the web's
 `src/components/ui`. A sheet is frosted glass: the renderer blurs the scene behind it (`render/glass.hpp`), and the
 interface is laid over the scene in sRGB values, as a browser lays a page over its canvas. `--kit all` shows every part,
-as the web's `/kit` page does, and `--kit buttons` (or `type-roles`, `setting-rows`, `choices`, `text-fields`,
-`surfaces`) one group alone at the top, to compare pictures with that page's; `--kit over-scene` shows a sheet over the
-live scene. The icons are the web's icon registry (`src/components/ui/icons/registry.ts`: lucide's and the project's
-own symbols), named by concept as there (`reset`, `expand`), as the web draws them; after a change to the registry,
-from the repository's root:
+as the web's `/kit` page does, and `--kit buttons` (or `type-roles`, `setting-rows`, `choices`, `tabs-and-lists`,
+`text-fields`, `surfaces`, `badges`, `prompts`) one group alone at the top, to compare pictures with that page's;
+`--kit over-scene` shows a sheet over the live scene. The icons are the web's icon registry
+(`src/components/ui/icons/registry.ts`: lucide's and the project's own symbols), named by concept as there (`reset`,
+`expand`), as the web draws them; after a change to the registry, from the repository's root:
 
 ```sh
 npx tsx native/tools/export-icons.ts

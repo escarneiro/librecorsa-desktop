@@ -77,6 +77,31 @@ QtObject {
     }
 
     // Shadows. A blur is the web's blur radius, twice the standard deviation.
+    /// A CSS border's width as Chromium draws and lays it out: whole device pixels, rounded down, at least one
+    function borderWidth(cssWidth, pixelRatio) {
+        return Math.max(1, Math.floor(cssWidth * pixelRatio)) / pixelRatio;
+    }
+    /// A badge's colours (the web's Badge SWATCH) by tone or data colour and variant: fill, ink, edge, dot, inkDot
+    function badgeLook(name, variant) {
+        const tones = { neutral: null, player: volt, info: info, good: gain, best: best, warn: caution, bad: loss };
+        const inks = { best: bestInk, bad: lossInk, crimson: crimsonHi, purple: purpleHi };
+        if (name === "neutral") {
+            return {
+                fill: variant === "solid" ? line : variant === "soft" ? alpha(slate, 0.12) : "transparent",
+                ink: variant === "solid" ? chalk : variant === "soft" ? fog : slate,
+                edge: line, dot: slate, inkDot: chalk
+            };
+        }
+        const palette = { crimson: crimson, amber: amber, lemon: lemon, green: green, cyan: cyan, purple: purple, pink: pink,
+                          chalk: chalk, slate: slate };
+        const hue = tones[name] !== undefined ? tones[name] : palette[name];
+        const lighter = inks[name] !== undefined ? inks[name] : hue;
+        return {
+            fill: variant === "solid" ? hue : variant === "soft" ? alpha(hue, 0.12) : "transparent",
+            ink: variant === "solid" ? void_ : lighter,
+            edge: hue, dot: hue, inkDot: void_
+        };
+    }
     readonly property var popShadow: ({ x: 0, y: 10, blur: 28, colour: Qt.rgba(0, 0, 0, 0.52) })
     readonly property var sheetShadow: ({ x: 0, y: 24, blur: 64, colour: Qt.rgba(0, 0, 0, 0.5) })
     /// The cursor's halo: a ring this wide outside the part
