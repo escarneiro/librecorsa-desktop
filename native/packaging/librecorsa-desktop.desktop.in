@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LibreCorsa Desktop
+GenericName=Racing simulator
+Comment=Unofficial native version of the LibreCorsa racing simulator, for keyboard, gamepad and wheel
+Exec=librecorsa-desktop
+Icon=@LCD_APP_ID@
+Terminal=false
+Categories=Game;Simulation;SportsGame;
+Keywords=racing;driving;simulator;sim racing;wheel;force feedback;
+StartupWMClass=@LCD_APP_ID@

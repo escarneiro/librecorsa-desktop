@@ -190,6 +190,14 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 
 **This is the first real checkpoint: a native sim you can drive.** Review the plan here before going wider.
 
+### Packaging
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [x] | **P.1** Linux package: a Flatpak. `cmake --install` puts the program, the test car and circuit (`share/librecorsa-desktop/`, which the installed program reads from beside itself: `app/content_paths`), the desktop entry, AppStream data, icon and licences in place, under the app ID `io.github.escarneiro.LibreCorsaDesktop`. `packaging/flatpak/` builds on the KDE runtime 6.11 with SDL 3.4.20 (the version wheels, gamepads and force feedback were checked with; the runtime has 3.2), meshoptimizer, nlohmann/json and stb from pinned commits, and this repository as committed. A package has no recorded lap, so the panel has no button for one. Left for later: building it in CI and offering the bundle on GitHub Releases, Flathub, an RPM | M | It installs and drives. It does: the self-test passes in the Flatpak on the RX 6600 (the system's validation layer lent to it), 0 validation messages and 0 sound gaps; built with the SDK's GCC 15, every test passes but the car-sound test's bank drives: 1e-6 to 3e-5 from Chromium in a few steps. The runtime's libvorbis decodes 2e-7 away from this system's (it builds with `-ffast-math`, openSUSE's for x86-64-v3), and those drives amplify that; this system's test fails the same way with the SDK's libvorbis. Open: make that test independent of the decoder's build; the desktop entry and AppStream data pass their validators |
+| [ ] | **P.2** Built in CI on every tag, the bundle on GitHub Releases; then Flathub | S | A player installs it from the release page |
+| [ ] | **P.3** Windows and macOS builds in CI, so portability doesn't rot | M | Both build and pass the tests |
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
@@ -204,7 +212,7 @@ Split into steps of the same size when we reach them.
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
 | **11. Online** | Protocol 5 wire format, rooms over WebRTC, boards, accounts | 8, constraint 4 |
 | **12. Hardware** | Triple screens, HDR output, DualShock 4 and DualSense extras (rumble, light bar, gyro steering, touchpad, DualSense triggers), other wheel brands, OpenXR | 7 |
-| **Packaging** | Linux package as soon as milestone 4 ends; Windows and macOS builds in CI from milestone 1 so portability doesn't rot | 4, constraint 2 |
+| **Packaging** | Linux Flatpak done (P.1, above); releases, Windows and macOS builds in CI so portability doesn't rot | 4, constraint 2 |
 
 ## 8. Risks
 

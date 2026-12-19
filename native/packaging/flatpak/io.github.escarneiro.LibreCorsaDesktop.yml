@@ -1,0 +1,88 @@
+# LibreCorsa Desktop as a Flatpak. See native/README.md, "Packaging", for how to build and install it.
+app-id: io.github.escarneiro.LibreCorsaDesktop
+runtime: org.kde.Platform
+# Qt 6, Vulkan, glslang and libvorbis come with the runtime and its SDK
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: librecorsa-desktop
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Gamepads and wheels, and their force feedback: /dev/input and /dev/hidraw
+  - --device=all
+  - --socket=pulseaudio
+  # Converted cars and circuits of one's own, given with --car and --track: read only
+  - --filesystem=home:ro
+# flatpak-builder copies each module's licence to /app/share/licenses/<app ID>/<module>/; the program installs
+# the rest of its own there too
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /share/cmake
+  - /share/pkgconfig
+  - '*.a'
+modules:
+  # The runtime's SDL is 3.2. Ours is the 3.4 that the G29, the DualShock 4 and force feedback were checked with
+  - name: SDL3
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DSDL_TESTS=OFF
+      - -DSDL_EXAMPLES=OFF
+      - -DSDL_STATIC=OFF
+    cleanup:
+      - /bin
+      - /share/licenses/SDL3
+    sources:
+      - type: git
+        url: https://github.com/libsdl-org/SDL.git
+        tag: release-3.4.20
+        commit: f00dc919ca35b9756316e86c4777392de442f9b2
+
+  # meshoptimizer, nlohmann/json and stb are not in the SDK; the versions are openSUSE's, which the tests ran on
+  - name: meshoptimizer
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DMESHOPT_INSTALL=ON
+    sources:
+      - type: git
+        url: https://github.com/zeux/meshoptimizer.git
+        tag: v1.2
+        commit: 9d9890c73011d75920af614485296d1e03e95448
+
+  - name: nlohmann-json
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DJSON_BuildTests=OFF
+    sources:
+      - type: git
+        url: https://github.com/nlohmann/json.git
+        tag: v3.12.0
+        commit: 55f93686c01528224f448c19128836e7df245f72
+
+  - name: stb
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 stb_image.h /app/include/stb/stb_image.h
+    sources:
+      - type: git
+        url: https://github.com/nothings/stb.git
+        commit: 21866938dc8288aec83f31bb02e655a0d3847cd7
+
+  - name: librecorsa-desktop
+    buildsystem: cmake-ninja
+    subdir: native
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - -DBUILD_TESTING=OFF
+      - -DLCD_LICENCE_DIR=share/licenses/io.github.escarneiro.LibreCorsaDesktop
+    sources:
+      # The repository this file is in, as committed on this branch: the native code, its content and the web
+      # version's fonts and sounds that are built into it
+      - type: git
+        path: ../../..
+        branch: feat/native-port
