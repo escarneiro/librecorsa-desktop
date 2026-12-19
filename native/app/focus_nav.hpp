@@ -11,6 +11,7 @@
 
 #include "input/menu_pad.hpp"
 
+#include <QJSValue>
 #include <QObject>
 #include <QPointer>
 #include <QQmlParserStatus>
@@ -89,6 +90,9 @@ class FocusNav : public QObject, public QQmlParserStatus {
     Q_PROPERTY(bool autoFocus MEMBER autoFocus_ NOTIFY optionsChanged)
     /// Delete and X put the focused row back to its default (Settings only)
     Q_PROPERTY(bool rowReset MEMBER rowReset_ NOTIFY optionsChanged)
+    /// Asked first on each arrow or pad direction, with "up", "down", "left" or "right": true when it moved the
+    /// focus itself (the web's useMoveHandler)
+    Q_PROPERTY(QJSValue moveHandler READ moveHandler WRITE setMoveHandler NOTIFY optionsChanged)
 
 public:
     explicit FocusNav(QObject* parent = nullptr);
@@ -98,6 +102,11 @@ public:
     void setRoot(QQuickItem* root);
     bool enabled() const { return enabled_; }
     void setEnabled(bool enabled);
+    QJSValue moveHandler() const { return moveHandler_; }
+    void setMoveHandler(const QJSValue& handler) {
+        moveHandler_ = handler;
+        emit optionsChanged();
+    }
 
     void classBegin() override {}
     void componentComplete() override;
@@ -105,6 +114,11 @@ public:
     /// Moves the focus into a zone, where it was left there or at its entry
     Q_INVOKABLE bool focusZone(const QString& name);
     Q_INVOKABLE bool focusInZone(const QString& name) const;
+    /// Some part of the zone lies wholly above the focused one (2 px of overlap allowed)
+    Q_INVOKABLE bool partsAbove(const QString& name) const;
+    /// A key that reached a popup's content untaken (a popup keeps every key that bubbles up to it): handled as
+    /// any key no part took. `Keys.onPressed: e => e.accepted = nav.takeKey(e.key, e.modifiers, e.isAutoRepeat)`
+    Q_INVOKABLE bool takeKey(int code, int modifiers, bool autoRepeat);
     /// What an arrow does that no part took: "up", "down", "left" or "right"
     Q_INVOKABLE bool move(const QString& dir);
 
@@ -164,6 +178,7 @@ private:
     bool keyboardBack_ = true;
     bool autoFocus_ = true;
     bool rowReset_ = false;
+    QJSValue moveHandler_;
     /// The part focused last in each zone, and in the root
     std::map<QQuickItem*, std::pair<QPointer<QQuickItem>, QPointer<QQuickItem>>> lastIn_;
     /// The part the pointer is on
@@ -187,6 +202,8 @@ class Navigation : public QObject {
 
 public:
     static Navigation& instance();
+    /// A pad's press is being sent as a key now
+    bool sendingPad() const { return sendingPad_; }
 
     QString mode() const;
     QString family() const;
@@ -196,6 +213,8 @@ public:
 
     /// Moves the focus into a zone of the screen `from` is on
     Q_INVOKABLE bool focusZone(QQuickItem* from, const QString& name);
+    /// Moves the focus onto the first part inside `box` (a Disclosure's revealed rows)
+    Q_INVOKABLE bool focusFirst(QQuickItem* box);
     /// The nearest of `boxes` ({x, y, width, height} in one item's coordinates) from `from` that way, or -1
     Q_INVOKABLE int nearest(const QRectF& from, const QVariantList& boxes, const QString& dir) const;
 
@@ -217,6 +236,7 @@ private:
     Navigation() = default;
     void set(Mode mode, PadFamily family);
     void padPress(const MenuPress& press, const std::function<bool(QKeyEvent&)>& send);
+    bool sendingPad_ = false;
 
     Mode mode_ = Mode::Pointer;
     PadFamily family_ = PadFamily::Xbox;

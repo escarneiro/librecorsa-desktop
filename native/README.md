@@ -154,13 +154,16 @@ QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
 Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
 unloaded before the check. Look for `lcd::` in it: that would be ours.
 
-The interface is built from the parts in `app/qml/ui` (the web version's design system, `docs/DESIGN.md`): `Theme`
-has its colours, palettes, radii, shadows and type roles, and `Sheet`, `Card`, `Button` and the rest follow the web's
+When its output goes to a pipe or a file, Qt writes its own messages, QML's errors among them, to the system journal
+(`journalctl --user`); `QT_FORCE_STDERR_LOGGING=1` keeps them in the output.
+
+The interface is built from the parts in `app/qml/ui` (the web version's design system, `docs/DESIGN.md`): `Theme` has
+its colours, palettes, radii, shadows and type roles, and `Sheet`, `Card`, `Button` and the rest follow the web's
 `src/components/ui`. A sheet is frosted glass: the renderer blurs the scene behind it (`render/glass.hpp`), and the
 interface is laid over the scene in sRGB values, as a browser lays a page over its canvas. `--kit all` shows every part,
 as the web's `/kit` page does, and `--kit buttons` (or `type-roles`, `setting-rows`, `choices`, `tabs-and-lists`,
-`text-fields`, `surfaces`, `badges`, `prompts`) one group alone at the top, to compare pictures with that page's;
-`--kit over-scene` shows a sheet over the live scene. The icons are the web's icon registry
+`text-fields`, `surfaces`, `badges`, `prompts`, `a-settings-screen`) one group alone at the top, to compare pictures
+with that page's; `--kit over-scene` shows a sheet over the live scene. The icons are the web's icon registry
 (`src/components/ui/icons/registry.ts`: lucide's and the project's own symbols), named by concept as there (`reset`,
 `expand`), as the web draws them; after a change to the registry, from the repository's root:
 
@@ -171,7 +174,8 @@ npx tsx native/tools/export-icons.ts
 The menus have one focus for the mouse, the keys and a gamepad (`app/focus_nav`, after the web's `useFocusNav`, and
 `docs/DESIGN.md` §7). A screen puts a `FocusNav` on its root; arrows, the D-pad and the left stick move the focus to
 the nearest part that way, Enter or A presses it, Esc or B goes back one level, Q / E or LB / RB switch tabs, Menu is
-the screen's main action, and the pointer focuses what it moves onto. Parts mark themselves with `Nav.zone`,
+the screen's main action, and the pointer focuses what it moves onto. `--kit a-settings-screen` is a whole settings
+screen built this way, with a confirm dialog and toasts. Parts mark themselves with `Nav.zone`,
 `Nav.entry`, `Nav.skip` and `Nav.row`, and `Navigation.prompts` says whose glyphs the prompts show: the input used
 last. The kit page is driven this way. The search for the nearest part is checked against the web's own over 100,000
 made-up screens; after a change there, from the repository's root:

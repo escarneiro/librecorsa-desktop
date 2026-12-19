@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
         "kit",
         "Show the interface's parts, as the web's /kit page does, instead of the game: all of "
         "them, or one group alone (type-roles, buttons, setting-rows, choices, tabs-and-lists, text-fields, "
-        "surfaces, badges, prompts, over-scene).",
+        "surfaces, badges, prompts, a-settings-screen, over-scene).",
         "group");
     options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive,
                         autopilot, player, feedback, settingsFile, kit});
@@ -183,9 +183,9 @@ int main(int argc, char** argv) {
         if (options.isSet(kit)) {
             const QString group = options.value(kit);
             if (!QStringList{"all", "type-roles", "buttons", "setting-rows", "choices", "tabs-and-lists",
-                             "text-fields", "surfaces", "badges", "prompts", "over-scene"}.contains(group))
+                             "text-fields", "surfaces", "badges", "prompts", "a-settings-screen", "over-scene"}.contains(group))
                 return fail("--kit takes all, type-roles, buttons, setting-rows, choices, tabs-and-lists, text-fields, "
-                            "surfaces, badges, prompts or over-scene");
+                            "surfaces, badges, prompts, a-settings-screen or over-scene");
             window.setPage(QUrl(QStringLiteral("qrc:/qml/Kit.qml")),
                            {{QStringLiteral("only"), group == "all" ? QString() : group}});
         }

@@ -350,7 +350,8 @@ bool FocusNav::focusZone(const QString& name) {
     if (root_ == nullptr)
         return false;
     QQuickItem* zone = zoneNamed(name);
-    QQuickItem* entry = zone != nullptr ? entryOf(zone) : nullptr;
+    // A zone may be one part itself: a nav list, a tab strip
+    QQuickItem* entry = zone == nullptr ? nullptr : zone->activeFocusOnTab() && zone->isVisible() ? zone : entryOf(zone);
     if (entry == nullptr)
         return false;
     focusOn(entry);
@@ -360,6 +361,22 @@ bool FocusNav::focusZone(const QString& name) {
 bool FocusNav::focusInZone(const QString& name) const {
     QQuickItem* zone = root_ != nullptr ? zoneNamed(name) : nullptr;
     return zone != nullptr && root_->window() != nullptr && inside(root_->window()->activeFocusItem(), zone);
+}
+
+bool FocusNav::partsAbove(const QString& name) const {
+    QQuickItem* zone = root_ != nullptr ? zoneNamed(name) : nullptr;
+    const QQuickItem* part = active();
+    if (zone == nullptr || part == nullptr)
+        return false;
+    const qreal top = part->mapRectToScene(part->boundingRect()).top();
+    return std::ranges::any_of(focusables(zone), [top](const QQuickItem* item) {
+        return item->mapRectToScene(item->boundingRect()).bottom() <= top + 2;
+    });
+}
+
+bool FocusNav::takeKey(int code, int modifiers, bool autoRepeat) {
+    QKeyEvent event(QEvent::KeyPress, code, Qt::KeyboardModifiers(modifiers), QString(), autoRepeat);
+    return key(&event, Navigation::instance().sendingPad());
 }
 
 bool FocusNav::move(const QString& dir) {
@@ -485,6 +502,11 @@ bool FocusNav::key(QKeyEvent* event, bool fromPad) {
             return false;
         if (!fromPad && text && (*dir == NavDir::Left || *dir == NavDir::Right))
             return false;
+        if (moveHandler_.isCallable()) {
+            static const QString names[] = {"up", "down", "left", "right"};
+            if (moveHandler_.call({names[static_cast<int>(*dir)]}).toBool())
+                return true;
+        }
         if (!move(*dir) && (*dir == NavDir::Up || *dir == NavDir::Down))
             scrollPast(part, *dir);
         return true;
@@ -652,6 +674,14 @@ bool Navigation::focusZone(QQuickItem* from, const QString& name) {
     return false;
 }
 
+bool Navigation::focusFirst(QQuickItem* box) {
+    const auto items = focusables(box);
+    if (items.empty())
+        return false;
+    focusOn(items.front());
+    return true;
+}
+
 int Navigation::nearest(const QRectF& from, const QVariantList& boxes, const QString& dir) const {
     const auto way = dirNamed(dir);
     if (!way)
@@ -762,7 +792,10 @@ void Navigation::padPress(const MenuPress& press, const std::function<bool(QKeyE
     }
     const Qt::KeyboardModifiers modifiers = press.big ? Qt::ShiftModifier : Qt::NoModifier;
     QKeyEvent down(QEvent::KeyPress, key, modifiers);
-    if (!send(down))
+    sendingPad_ = true;
+    const bool taken = send(down);
+    sendingPad_ = false;
+    if (!taken)
         top->key(&down, true);
     QKeyEvent up(QEvent::KeyRelease, key, modifiers);
     send(up);

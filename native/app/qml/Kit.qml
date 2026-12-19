@@ -15,7 +15,7 @@ Rectangle {
     property var sound
     property var force
     /// One group's name ("type-roles", "buttons", "setting-rows", "choices", "tabs-and-lists", "text-fields",
-    /// "surfaces", "badges", "prompts", "over-scene"), or "" for all but the last
+    /// "surfaces", "badges", "prompts", "a-settings-screen", "over-scene"), or "" for all but the last
     property string only
 
     function shows(name) {
@@ -86,6 +86,10 @@ Rectangle {
             KitPrompts {
                 width: parent.width
                 visible: kit.shows("prompts")
+            }
+            KitSettings {
+                width: parent.width
+                visible: kit.shows("a-settings-screen")
             }
             KitOverScene {
                 width: parent.width

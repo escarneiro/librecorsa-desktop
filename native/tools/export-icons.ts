@@ -17,7 +17,9 @@ import { FILLED_ICONS, ICONS, type IconName } from "../../src/components/ui/icon
 /** Lucide icons the kit names directly, as the web's kit does (`icon20(Play)`), as "lucide/" and lucide's own name */
 const LUCIDE_BY_NAME: Record<string, keyof typeof lucide> = {
   "gamepad-2": "Gamepad2",
+  accessibility: "Accessibility",
   inbox: "Inbox",
+  "key-round": "KeyRound",
   monitor: "Monitor",
   play: "Play",
   plus: "Plus",

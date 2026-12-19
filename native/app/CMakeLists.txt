@@ -56,6 +56,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/kit/KitPrompts.qml
     qml/kit/KitRows.qml
     qml/kit/KitScene.qml
+    qml/kit/KitSettings.qml
     qml/kit/KitState.qml
     qml/kit/KitSurfaces.qml
     qml/kit/KitTabs.qml
@@ -66,6 +67,8 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/Button.qml
     qml/ui/ButtonFace.qml
     qml/ui/Card.qml
+    qml/ui/ConfirmDialog.qml
+    qml/ui/Disclosure.qml
     qml/ui/Icon.qml
     qml/ui/IconButton.qml
     qml/ui/icons.js
@@ -88,6 +91,8 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/Stepper.qml
     qml/ui/Tabs.qml
     qml/ui/TextField.qml
+    qml/ui/Toast.qml
+    qml/ui/ToastRegion.qml
     qml/ui/Theme.qml
     qml/ui/Toggle.qml
     qml/ui/UiText.qml
