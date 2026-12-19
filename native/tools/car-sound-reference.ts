@@ -10,6 +10,11 @@
  * The bundled engine loops are served as made-up loops at 48 kHz (`madeUpLoop`, the test makes the same): the real
  * ones are at 44.1 kHz, and SDL converts a rate as Chromium doesn't, which tests/sound_graph_test.cpp checks apart.
  *
+ * The Bonneville's drives play its bank as its manifest has it, but with made-up files of its files' lengths
+ * (`bonnevilleBank`): libvorbis is built with -ffast-math, so each build of it decodes a little differently (within
+ * 2e-7 of Chromium's FFmpeg), and these drives, near the compressor's knee, turn that into up to 3e-5. Decoding the
+ * Ogg files is checked apart, in tests/sound_graph_test.cpp.
+ *
  * Chromium plays a sound bank's drives a little differently each time (by up to 1e-4, in high-frequency detail, in
  * some tens of steps: neither keeping every node alive nor leaving out the one-shots' `onended` changes it), so
  * those are played RUNS times and the most each step varies is stored with the drive (`spread`).
@@ -75,10 +80,10 @@ interface Drive {
   name: string;
   /**
    * scirocco: no bank, the bundled WAV loops under the synthesised voices; synth: not even those (missing);
-   * bonneville: the Bonneville's bank; madeup: a made-up bank (`bank`) of made-up files; local: the bank in
+   * madeup: a bank (`bank`: a made-up one, or the Bonneville's manifest) of made-up files; local: the bank in
    * `folder` (BANK=folder, a trial: never stored with the others)
    */
-  car: "scirocco" | "synth" | "bonneville" | "madeup" | "local";
+  car: "scirocco" | "synth" | "madeup" | "local";
   folder?: string;
   bank?: { manifest: Record<string, unknown>; files: BankFile[] };
   limiterRpm: number;
@@ -221,6 +226,33 @@ function madeUpBank(manifest: Record<string, any>): Drive["bank"] {
     tone: 90 + 37 * i,
     seed: 101 + i,
     present: !name.includes("missing"),
+  }));
+  return { manifest, files };
+}
+
+/** A sound file's frames and channels, from its Ogg pages (48 kHz only, as the made-up files are) */
+function oggShape(file: string): { frames: number; channels: number } {
+  const bytes = readFileSync(file);
+  // The identification header: "\x01vorbis", its version, then the channels and the rate
+  const id = bytes.indexOf(Buffer.from("\x01vorbis", "latin1"));
+  if (id < 0) throw new Error(`${file}: not Ogg Vorbis`);
+  const channels = bytes[id + 11];
+  const rate = bytes.readUInt32LE(id + 12);
+  if (rate !== SAMPLE_RATE) throw new Error(`${file}: ${rate} Hz, where ${SAMPLE_RATE} is wanted`);
+  // The last page's granule position: the frames in the file, as libvorbisfile counts them
+  const frames = Number(bytes.readBigUInt64LE(bytes.lastIndexOf(Buffer.from("OggS")) + 6));
+  return { frames, channels };
+}
+
+/** The Bonneville's bank as its manifest has it, each file made up at the real one's length and channels */
+function bonnevilleBank(): Drive["bank"] {
+  const manifest = JSON.parse(readFileSync(`${BANK}manifest.json`, "utf8"));
+  const files = filesOf(manifest).map((name, i) => ({
+    name,
+    ...oggShape(`${BANK}${name}`),
+    tone: 70 + 23 * i,
+    seed: 301 + i,
+    present: true,
   }));
   return { manifest, files };
 }
@@ -483,7 +515,7 @@ function drives(): Drive[] {
   list.push(
     drive(
       "the Bonneville's bank, a sweep from outside",
-      "bonneville",
+      "madeup",
       5100,
       6,
       (t) => {
@@ -498,6 +530,7 @@ function drives(): Drive[] {
         };
       },
       5100,
+      bonnevilleBank(),
     ),
   );
 
@@ -505,7 +538,7 @@ function drives(): Drive[] {
   list.push(
     drive(
       "the Bonneville's bank, inside, paused and muted",
-      "bonneville",
+      "madeup",
       5100,
       6,
       (t) => {
@@ -523,6 +556,7 @@ function drives(): Drive[] {
         };
       },
       5100,
+      bonnevilleBank(),
     ),
   );
 
@@ -548,7 +582,7 @@ function drives(): Drive[] {
   list.push(
     drive(
       "the Bonneville's bank on a quicker engine, stalling",
-      "bonneville",
+      "madeup",
       5100,
       5,
       (t) => {
@@ -566,6 +600,7 @@ function drives(): Drive[] {
         };
       },
       6200,
+      bonnevilleBank(),
     ),
   );
   // A race car's bank up the gears to the limiter, pops on the lifts and the down-shifts' blips, the turbo's
@@ -822,21 +857,13 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
   const engine = new W.CarAudioEngine();
   engine.setCar({
     id: d.car,
-    assetDir: d.car === "bonneville" || d.car === "madeup" || d.car === "local" ? "/bank/" : "/none/",
+    assetDir: d.car === "madeup" || d.car === "local" ? "/bank/" : "/none/",
     limiterRpm: d.limiterRpm,
     physicsLimiterRpm: d.physicsLimiterRpm,
   });
   engine.init();
   // Until every file is decoded: the bank (both views) or the WAV loops
   const loaded = () => {
-    if (d.car === "bonneville") {
-      const bank = engine.lc26;
-      return (
-        engine.engineVoice === "bank" &&
-        bank &&
-        ["ext", "int"].every((v) => ["on", "off"].every((l) => bank.engine[v][l].voices.every((x: any) => x.buffer)))
-      );
-    }
     if (d.car === "madeup" || d.car === "local") {
       return engine.engineVoice === "bank" && engine.lc26 && decodes === d.bank!.files.filter((f) => f.present).length;
     }
@@ -931,7 +958,7 @@ async function main() {
       )) as number[];
     const samples = Float32Array.from(await once());
     // A bank's drive again, to measure how much Chromium varies in each step
-    if (d.car === "bonneville" || d.car === "madeup" || d.car === "local") {
+    if (d.car === "madeup" || d.car === "local") {
       const spread: Record<number, number> = {};
       for (let run = 1; run < RUNS; run++) {
         const again = Float32Array.from(await once());

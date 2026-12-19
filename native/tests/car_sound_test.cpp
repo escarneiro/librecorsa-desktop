@@ -1,7 +1,7 @@
 #include "audio/car_sound.hpp"
 #include "audio/car_sound_files.hpp"
 #include "audio/sound_bank.hpp"
-#include "audio/sound_file.hpp"
+#include "audio/sound_buffer.hpp"
 #include "audio/sound_graph.hpp"
 #include "core/jsmath.hpp"
 
@@ -15,7 +15,6 @@
 #include <fstream>
 #include <iterator>
 #include <numbers>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -33,11 +32,6 @@ std::vector<char> readFile(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     REQUIRE_MESSAGE(in, path.string());
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-std::shared_ptr<const lcd::SoundBuffer> decoded(const std::filesystem::path& path) {
-    const std::vector<char> bytes = readFile(path);
-    return std::make_shared<lcd::SoundBuffer>(lcd::decodeSound(std::as_bytes(std::span(bytes))));
 }
 
 lcd::CarSoundInputs inputsOf(const Json& f) {
@@ -161,19 +155,11 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
         lcd::CarSoundFiles files;
         if (car == "scirocco") {
             files = loops;
-        } else if (car == "bonneville") {
-            if (!lcd::readsVorbis()) {
-                MESSAGE("skipped, built without libvorbis: " << name);
-                continue;
-            }
-            const std::vector<char> text = readFile(kRepository / kBank / "manifest.json");
-            files.bank = lcd::readBankManifest(std::string_view(text.data(), text.size()));
-            for (const auto& view : files.bank->engine)
-                for (const auto& loop : view)
-                    files.bankFiles[loop.file] = decoded(kRepository / kBank / loop.file);
         } else if (car == "local") {
             files = lcd::bankFiles(drive.at("folder").get<std::string>());
         } else if (car == "madeup") {
+            // A made-up bank, or the Bonneville's manifest: made-up files either way, so that no decoder's build
+            // comes into it (see the tool; decoding is checked in sound_graph_test.cpp)
             files.bank = lcd::readBankManifest(drive.at("bank").at("manifest").dump());
             for (const Json& file : drive.at("bank").at("files"))
                 if (file.at("present"))
@@ -189,7 +175,7 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
 
         lcd::SoundGraph graph(sampleRate);
         lcd::CarSound sound(graph, graph.destination(), files, source, seed);
-        CHECK(sound.usesBank() == (car == "bonneville" || car == "madeup" || car == "local"));
+        CHECK(sound.usesBank() == (car == "madeup" || car == "local"));
         Driver driver(sound, frames, step, sampleRate);
         graph.start(&driver);
         std::vector<float> stereo(static_cast<std::size_t>(step) * 2);
