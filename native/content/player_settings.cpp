@@ -1,5 +1,7 @@
 #include "content/player_settings.hpp"
 
+#include "content/json_numbers.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -62,6 +64,14 @@ Json& placeOf(Json& doc, Path path) {
 
 /// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
 /// `boolean` takes true or false, `choice` one of its words; anything else, or nothing, leaves the default
+/// An id `parseIdList` keeps: printable, at most 64 characters of `[\w.-]`, and here ":" and "/" too
+bool isLibraryId(const std::string& id) {
+    return !id.empty() && id.size() <= 64 && std::ranges::all_of(id, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' ||
+               c == '-' || c == ':' || c == '/';
+    });
+}
+
 template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"assistPreset"}, s.assistPreset, {"pro", "semi_pro", "assisted"});
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
@@ -124,6 +134,10 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});
     visit.choice({"desktop", "windowMode"}, s.windowMode, {"windowed", "fullscreen"});
+    visit.idList({"library", "favorites", "cars"}, s.library.favoriteCars, kLibraryFavoritesMost);
+    visit.idList({"library", "favorites", "circuits"}, s.library.favoriteCircuits, kLibraryFavoritesMost);
+    visit.idList({"library", "recent", "cars"}, s.library.recentCars, kLibraryRecentMost);
+    visit.idList({"library", "recent", "circuits"}, s.library.recentCircuits, kLibraryRecentMost);
 }
 
 /// Reads each field from a document, as `parsePlayerSettings` does
@@ -148,6 +162,20 @@ struct Reader {
                 if (*v == word)
                     value = word;
     }
+    /// The web's `parseIdList`, under `parseLibrary`'s rule that a group that isn't an object reads as empty
+    void idList(Path path, std::vector<std::string>& list, std::size_t most) const {
+        list.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_array())
+            return;
+        for (const Json& id : *v) {
+            if (list.size() >= most)
+                break;
+            if (!id.is_string() || !isLibraryId(id.get<std::string>()) || std::ranges::find(list, id.get<std::string>()) != list.end())
+                continue;
+            list.push_back(id.get<std::string>());
+        }
+    }
     void wheelType(WheelSettings& wheel) const {
         std::string type;
         choice({"wheel", "type"}, type, {"direct_drive", "belt_gear"});
@@ -167,6 +195,7 @@ struct Writer {
     void choice(Path path, const std::string& value, std::initializer_list<const char*>) const {
         placeOf(doc, path) = value;
     }
+    void idList(Path path, const std::vector<std::string>& list, std::size_t) const { placeOf(doc, path) = list; }
     void wheelType(const WheelSettings& wheel) const {
         // A type the player never chose stays unsaved, as the web's first-run setup would still ask for it
         if (wheel.typeChosen)
@@ -190,6 +219,7 @@ struct Lister {
     void choice(Path path, const std::string& value, std::initializer_list<const char*>) const {
         out.emplace_back(nameOf(path), value);
     }
+    void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
 };
 
@@ -219,6 +249,7 @@ struct Setter {
                     done = true;
                 }
     }
+    void idList(Path, std::vector<std::string>&, std::size_t) const {}
     void wheelType(WheelSettings& wheel) const {
         const std::string* v = std::get_if<std::string>(&value);
         if (key == "wheel.type" && v && (*v == "direct_drive" || *v == "belt_gear")) {
@@ -256,79 +287,6 @@ PlayerSettings parsed(const Json& raw) {
     return settings;
 }
 
-bool isDigit(char c) { return c >= '0' && c <= '9'; }
-
-/// The text with each number too big for a double written as null. JSON.parse reads such a number as Infinity,
-/// which no field takes (`isNum` wants it finite) and JSON.stringify writes as null; nlohmann/json refuses the
-/// whole document instead. Numbers too small become 0 in both.
-std::string withoutInfinities(const std::string& text) {
-    std::string out;
-    out.reserve(text.size());
-    bool inString = false;
-    for (std::size_t i = 0; i < text.size();) {
-        const char c = text[i];
-        if (inString) {
-            out += c;
-            if (c == '\\' && i + 1 < text.size())
-                out += text[++i];
-            else if (c == '"')
-                inString = false;
-            i++;
-            continue;
-        }
-        if (c == '"') {
-            inString = true;
-            out += c;
-            i++;
-            continue;
-        }
-        if (c != '-' && !isDigit(c)) {
-            out += c;
-            i++;
-            continue;
-        }
-        // A number, as 0.d... times ten to `magnitude + exponent`: d its first digit other than 0
-        const std::size_t start = i;
-        if (text[i] == '-')
-            i++;
-        long wholeDigits = 0;
-        long leadingZeros = 0;
-        bool nonZero = false;
-        bool afterPoint = false;
-        for (; i < text.size() && (isDigit(text[i]) || text[i] == '.'); i++) {
-            const char d = text[i];
-            if (d == '.')
-                afterPoint = true;
-            else if (!afterPoint && (nonZero || d != '0'))
-                wholeDigits++;
-            else if (afterPoint && !nonZero && d == '0')
-                leadingZeros++;
-            nonZero = nonZero || (d != '0' && d != '.');
-        }
-        long exponent = 0;
-        if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
-            std::size_t e = i + 1;
-            const bool negative = e < text.size() && text[e] == '-';
-            if (e < text.size() && (text[e] == '-' || text[e] == '+'))
-                e++;
-            for (; e < text.size() && isDigit(text[e]); e++)
-                exponent = std::min(exponent * 10 + (text[e] - '0'), 100000L);
-            if (negative)
-                exponent = -exponent;
-            i = e;
-        }
-        const std::string number = text.substr(start, i - start);
-        const long power = (wholeDigits > 0 ? wholeDigits : -leadingZeros) + exponent;
-        // Below 10^308 always a double; 10^309 and up never; between, as it rounds
-        bool tooBig = nonZero && power > 309;
-        if (nonZero && power == 309) {
-            double value = 0.0;
-            tooBig = std::from_chars(number.data(), number.data() + number.size(), value).ec == std::errc::result_out_of_range;
-        }
-        out += tooBig ? "null" : number;
-    }
-    return out;
-}
 
 /// The file's document, null when there is none
 Json read(const std::filesystem::path& path, std::string& problem) {
@@ -338,7 +296,7 @@ Json read(const std::filesystem::path& path, std::string& problem) {
     std::stringstream text;
     text << in.rdbuf();
     try {
-        return Json::parse(withoutInfinities(text.str()));
+        return Json::parse(jsonWithoutInfinities(text.str()));
     } catch (const Json::parse_error& e) {
         problem = path.string() + " isn't JSON (" + e.what() + "): the settings are the defaults";
         return nullptr;
@@ -356,7 +314,7 @@ bool isDrivingCameraMode(const std::string& mode) {
 
 PlayerSettings parsePlayerSettings(const std::string& text) {
     try {
-        return parsed(Json::parse(withoutInfinities(text)));
+        return parsed(Json::parse(jsonWithoutInfinities(text)));
     } catch (const Json::parse_error&) {
         return {};
     }
@@ -381,6 +339,45 @@ bool setSettingField(PlayerSettings& settings, const std::string& key, const Set
     bool done = false;
     eachField(settings, Setter{key, value, done});
     return done;
+}
+
+namespace {
+
+std::vector<std::string>& favoritesOf(ContentLibrary& library, LibraryKind kind) {
+    return kind == LibraryKind::Cars ? library.favoriteCars : library.favoriteCircuits;
+}
+
+std::vector<std::string>& recentOf(ContentLibrary& library, LibraryKind kind) {
+    return kind == LibraryKind::Cars ? library.recentCars : library.recentCircuits;
+}
+
+bool holds(const std::vector<std::string>& list, const std::string& id) { return std::ranges::find(list, id) != list.end(); }
+
+} // namespace
+
+ContentLibrary toggledFavorite(const ContentLibrary& library, LibraryKind kind, const std::vector<std::string>& ids) {
+    if (ids.empty())
+        return library;
+    ContentLibrary out = library;
+    std::vector<std::string>& list = favoritesOf(out, kind);
+    if (std::ranges::any_of(ids, [&](const std::string& id) { return holds(list, id); })) {
+        std::erase_if(list, [&](const std::string& id) { return holds(ids, id); });
+    } else {
+        list.push_back(ids.front());
+        if (list.size() > kLibraryFavoritesMost)
+            list.erase(list.begin(), list.end() - static_cast<std::ptrdiff_t>(kLibraryFavoritesMost));
+    }
+    return out;
+}
+
+ContentLibrary withRecent(const ContentLibrary& library, LibraryKind kind, const std::string& id) {
+    ContentLibrary out = library;
+    std::vector<std::string>& list = recentOf(out, kind);
+    std::erase(list, id);
+    list.insert(list.begin(), id);
+    if (list.size() > kLibraryRecentMost)
+        list.resize(kLibraryRecentMost);
+    return out;
 }
 
 WheelSettings withWheelType(const WheelSettings& wheel, const std::string& type) {

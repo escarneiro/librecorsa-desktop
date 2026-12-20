@@ -4,11 +4,12 @@
  * the volume, the speed's unit), read by the web's own `parsePlayerSettings` from made-up settings (whole and broken,
  * fields of every kind and out of their ranges, duplicate keys, other fields around them) as JSON.parse reads them.
  * Each case's answer has the fields that differ from the web's defaults at their places in the file, as the program
- * writes them (the wheel's type wherever the file chose one). From the repository's root:
+ * writes them (the wheel's type wherever the file chose one), and the favourites and recents (`library`) when there
+ * are any. From the repository's root:
  *
  *   npx tsx native/tools/settings-reference.ts > native/tests/settings_reference.json
  */
-import { parsePlayerSettings } from "../../src/lib/settings/player-settings";
+import { parsePlayerSettings, pushLibraryRecent, toggleLibraryFavorite, type ContentLibrary, type LibraryKind } from "../../src/lib/settings/player-settings";
 import { DRIVING_CAMERA_MODES } from "../../src/lib/render/camera-modes";
 
 /** mulberry32 from a fixed seed: the texts are written out with their answers, so any repeatable chance will do */
@@ -138,8 +139,43 @@ function documentOf(): unknown {
   if (chance(0.1)) doc.ffbEnabled = true;
   if (chance(0.1)) doc.speed = "mph";
   if (chance(0.1)) doc.deadzone = 0.2;
+  if (chance(0.3)) doc.library = libraryOf();
   if (chance(0.05)) return value([doc]);
   return doc;
+}
+
+/**
+ * An id for the favourites and recents: kept, too long, of other characters, or not a string. Never with ":" or "/",
+ * which the web drops and the program keeps (a mod's id); settings_test.cpp checks those by hand
+ */
+function idOf(): unknown {
+  return pick<unknown>([
+    "lc26", "amg-gt3", "test_pad", "rwanda_official", "a.b-c_d", "x".repeat(64), "x".repeat(65), "", " lc26", "lc 26",
+    "lc26\n", "é", "Ünïcode", "a+b", 3, null, true, ["lc26"], { id: "lc26" }, `id${Math.floor(within(0, 400))}`,
+    `id${Math.floor(within(0, 400))}`, `id${Math.floor(within(0, 20))}`,
+  ]);
+}
+
+function idsOf(): unknown {
+  if (chance(0.1)) return value([]);
+  return Array.from({ length: Math.floor(chance(0.04) ? within(250, 300) : pick([within(0, 4), within(0, 20)])) }, idOf);
+}
+
+/** A `library`: lists of ids, long and short, or groups that aren't one */
+function libraryOf(): unknown {
+  if (chance(0.05)) return value([]);
+  const group = () => {
+    if (chance(0.05)) return value([]);
+    const g: Record<string, unknown> = {};
+    if (chance(0.8)) g.cars = idsOf();
+    if (chance(0.8)) g.circuits = idsOf();
+    if (chance(0.1)) g.other = idsOf();
+    return g;
+  };
+  const lib: Record<string, unknown> = {};
+  if (chance(0.85)) lib.favorites = group();
+  if (chance(0.85)) lib.recent = group();
+  return lib;
 }
 
 /** Its text: JSON.stringify's, or written by hand (spaces, a key twice, cut short, not JSON at all) */
@@ -194,6 +230,37 @@ for (let i = 0; i < COUNT; i++) {
     const v = readOf(s, f[0]);
     if (chosenType ? typeChosen(raw) : !Object.is(v, readOf(DEFAULTS, f[0]))) place(fields, f[0], v);
   }
+  if (JSON.stringify(s.library) !== JSON.stringify(DEFAULTS.library)) fields.library = s.library;
   cases.push({ text, camera: s.camera as string | null, fields });
 }
-console.log(JSON.stringify({ tool: `settings-reference.ts with Node ${process.versions.node}`, drivingViews: DRIVING_CAMERA_MODES, cases }));
+/**
+ * Runs of starring and choosing, by the web's `toggleLibraryFavorite` and `pushLibraryRecent`: the lists after every
+ * 97th step and the last (all of them would make the file tens of megabytes)
+ */
+const libraryRuns: { steps: unknown[]; after: Record<number, ContentLibrary> }[] = [];
+for (let r = 0; r < 80; r++) {
+  let lib: ContentLibrary = { favorites: { cars: [], circuits: [] }, recent: { cars: [], circuits: [] } };
+  // Now and then long enough to pass the favourites' most: many ids, starred one by one
+  const long = r % 10 === 0;
+  const pool = long ? 400 : Math.floor(pick([within(1, 5), within(5, 30), within(250, 300)]));
+  const steps: unknown[] = [];
+  const after: Record<number, ContentLibrary> = {};
+  const count = long ? 1200 : Math.floor(pick([within(1, 20), within(200, 700)]));
+  for (let n = 0; n < count; n++) {
+    const kind: LibraryKind = long || chance(0.5) ? "cars" : "circuits";
+    const id = () => `id${Math.floor(within(0, pool))}`;
+    if (long ? chance(0.9) : chance(0.5)) {
+      const ids = long ? [`id${n % pool}`] : Array.from({ length: Math.floor(pick([0, 1, 1, 1, 2, 3, 5])) }, id);
+      steps.push({ toggle: kind, ids });
+      lib = toggleLibraryFavorite(lib, kind, ids);
+    } else {
+      const one = id();
+      steps.push({ recent: kind, id: one });
+      lib = pushLibraryRecent(lib, kind, one);
+    }
+    if (n % 97 === 0 || n === count - 1) after[n] = structuredClone(lib);
+  }
+  libraryRuns.push({ steps, after });
+}
+
+console.log(JSON.stringify({ libraryRuns, tool: `settings-reference.ts with Node ${process.versions.node}`, drivingViews: DRIVING_CAMERA_MODES, cases }));

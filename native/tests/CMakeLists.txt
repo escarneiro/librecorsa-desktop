@@ -60,12 +60,14 @@ add_test(NAME hud COMMAND lcd_hud_tests)
 
 add_executable(lcd_content_tests
     car_test.cpp
+    content_browser_test.cpp
     drive_test.cpp
     drive_thread_test.cpp
     driven_car_test.cpp
     ground_test.cpp
     main.cpp
     model_test.cpp
+    mod_manifest_test.cpp
     settings_test.cpp
     track_scenery_test.cpp
     track_test.cpp

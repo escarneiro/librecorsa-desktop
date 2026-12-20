@@ -1,7 +1,7 @@
 # LibreCorsa Desktop as a Flatpak. See native/README.md, "Packaging", for how to build and install it.
 app-id: io.github.escarneiro.LibreCorsaDesktop
 runtime: org.kde.Platform
-# Qt 6, Vulkan, glslang and libvorbis come with the runtime and its SDK
+# Qt 6, Vulkan, glslang, ICU and libvorbis come with the runtime and its SDK
 runtime-version: '6.11'
 sdk: org.kde.Sdk
 command: librecorsa-desktop

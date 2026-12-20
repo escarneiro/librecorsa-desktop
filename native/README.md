@@ -15,6 +15,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Unpacking compressed 3D models | MIT | `meshoptimizer-devel` |
 | [nlohmann/json](https://github.com/nlohmann/json) 3 | Reading JSON | MIT | `nlohmann_json-devel` |
 | [stb_image](https://github.com/nothings/stb) | Reading JPEG and PNG pictures | Public domain or MIT | `stb-devel` |
+| [ICU](https://icu.unicode.org) | Searching and sorting the car and circuit lists as the web version (and V8) does: accents folded, names in alphabetical order | Unicode licence | `libicu-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
@@ -22,7 +23,7 @@ On openSUSE, all of it at once, with the layer that `--validate` and `--self-tes
 ```sh
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
-    meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel
+    meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -51,7 +52,7 @@ content from beside itself; run from its build folder, it reads it from the repo
 [packaging/](packaging/).
 
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
-runtime 6.11, which has Qt, Vulkan, glslang and libvorbis. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+runtime 6.11, which has Qt, Vulkan, glslang, ICU and libvorbis. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
 feedback) and read the home folder (cars and circuits given with `--car` and `--track`); its settings are kept in
@@ -139,6 +140,22 @@ web's own definitions; after a change to them, from the repository's root:
 
 ```sh
 npx tsx native/tools/export-settings-rows.ts
+```
+
+The cars and circuits come from mod packages (a folder with a `mod.json`, as the web version's `npm run mod` makes
+them): the built-in content's (`test-content` in the repository: the test Bonneville three folders down, and the Test
+Pad) and those in folders of one's own mods. `content/game_content` finds, reads and checks them as the web's loader
+does (its `mod.json` rules, the package's id, its cars' physics files) and lists their cars and circuits as the web's
+registries do; a folder with an `_index.json` (the web's `public/mods/`) has the packages it lists, any other the
+packages found in it. Cars on a vehicle model the port hasn't yet (all but the Scirocco's) are listed but can't be
+driven. `content/content_browser` is the web's car and circuit browsers without the drawing: the search (accents
+folded), filters with their counts, sorts and their headings, favourites and recents (`library` in the settings; the
+port keeps a mod's ids, which the web's reader drops). After a change to the web's loader or browsers, from the
+repository's root, and check that the content test still passes:
+
+```sh
+npx tsx native/tools/mod-manifest-reference.ts > native/tests/mod_manifest_reference.json
+npx tsx native/tools/content-browser-reference.ts > native/tests/content_browser_reference.json
 ```
 
 `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps

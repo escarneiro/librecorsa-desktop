@@ -23,6 +23,11 @@ CarData wholeCar(std::string_view file);
 /// @throws std::runtime_error with all that is wrong with the file
 CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan = {});
 
+/// What the web's `modSimProfile` finds wrong with a mod's `physics.json` for one of the game's cars, word for word;
+/// none when it takes it (the desktop version may still refuse what it can't do yet: `changedCar`)
+/// @throws std::runtime_error when there is no such car; nlohmann::json's parse error when the text isn't JSON
+std::vector<std::string> physicsFileProblems(std::string_view id, std::string_view physics);
+
 /// A mod car's own sound bank, as its mod.json gives it
 struct ModSound {
     std::filesystem::path folder;

@@ -839,6 +839,14 @@ CarData wholeCar(std::string_view file) {
     }
 }
 
+std::vector<std::string> physicsFileProblems(std::string_view id, std::string_view physics) {
+    Json own = ownProfile(id);
+    own.erase("tables");
+    std::vector<std::string> problems;
+    patchedProfile(own, Json::parse(physics), problems);
+    return problems;
+}
+
 CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan) {
     Json own = ownProfile(id);
     Json tables = own.at("tables");

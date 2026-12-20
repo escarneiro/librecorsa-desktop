@@ -106,6 +106,52 @@ TEST_CASE("settings are read as the web version reads them") {
     CHECK(cases >= 2500);
 }
 
+TEST_CASE("favourites and recents change as the web's toggleLibraryFavorite and pushLibraryRecent change them") {
+    const Json ref = reference();
+    const auto listOf = [](const ContentLibrary& lib, const char* group, const char* kind) {
+        const bool cars = std::string(kind) == "cars";
+        if (std::string(group) == "favorites")
+            return cars ? lib.favoriteCars : lib.favoriteCircuits;
+        return cars ? lib.recentCars : lib.recentCircuits;
+    };
+    int steps = 0;
+    for (const Json& run : ref["libraryRuns"]) {
+        ContentLibrary lib;
+        for (std::size_t i = 0; i < run["steps"].size(); i++) {
+            const Json& step = run["steps"][i];
+            if (step.contains("toggle"))
+                lib = toggledFavorite(lib, step["toggle"] == "cars" ? LibraryKind::Cars : LibraryKind::Circuits,
+                                      step["ids"].get<std::vector<std::string>>());
+            else
+                lib = withRecent(lib, step["recent"] == "cars" ? LibraryKind::Cars : LibraryKind::Circuits,
+                                 step["id"].get<std::string>());
+            const std::string at = std::to_string(i);
+            if (!run["after"].contains(at))
+                continue;
+            const Json& after = run["after"][at];
+            for (const char* group : {"favorites", "recent"})
+                for (const char* kind : {"cars", "circuits"})
+                    REQUIRE(listOf(lib, group, kind) == after[group][kind].get<std::vector<std::string>>());
+            steps++;
+        }
+    }
+    CHECK(steps > 300);
+}
+
+TEST_CASE("a mod's car and circuit stay in the favourites and recents, unlike the web's") {
+    const PlayerSettings s = parsePlayerSettings(R"({"library": {"favorites": {"cars": ["mod:test.pontiac-1958/bonneville-58",
+        "mod:a.b/c"], "circuits": ["mod:kunos-simulazion.monza-1966/road", "test_pad"]}, "recent": {"cars": ["mod:a:b"],
+        "circuits": ["mod:x.y/z w", "mod:x.y/z"]}}})");
+    CHECK(s.library.favoriteCars == std::vector<std::string>{"mod:test.pontiac-1958/bonneville-58", "mod:a.b/c"});
+    CHECK(s.library.favoriteCircuits == std::vector<std::string>{"mod:kunos-simulazion.monza-1966/road", "test_pad"});
+    CHECK(s.library.recentCars == std::vector<std::string>{"mod:a:b"});
+    CHECK(s.library.recentCircuits == std::vector<std::string>{"mod:x.y/z"});
+    const Folder folder;
+    SettingsFile file(folder.path / "settings.json");
+    file.save(s);
+    CHECK(file.load().library == s.library);
+}
+
 TEST_CASE("the settings file keeps them, and the rest of it") {
     const Folder folder;
     // Folders that aren't there yet: as on a first run
@@ -267,9 +313,12 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
         else
             leaves++;
     };
-    count(doc);
-    // The wheel's type is listed but not written while unchosen
+    Json settingsOnly = doc;
+    settingsOnly.erase("library");
+    count(settingsOnly);
+    // The wheel's type is listed but not written while unchosen; the favourites and recents are lists, not settings
     CHECK(fields.size() == leaves + 1);
+    CHECK(doc.contains("library"));
     const auto valueOf = [](const PlayerSettings& s, const std::string& key) {
         for (const auto& [name, value] : settingFields(s))
             if (name == key)

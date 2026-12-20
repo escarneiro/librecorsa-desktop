@@ -1,0 +1,395 @@
+// The packages, cars and circuits the web version lists, and its car and circuit browsers' lists, against
+// tests/content_browser_reference.json (from tools/content-browser-reference.ts)
+#include "content/content_browser.hpp"
+#include "content/game_content.hpp"
+#include "content/locale_text.hpp"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+using namespace lcd;
+
+const fs::path kRepository = LCD_REPOSITORY;
+
+const Json& reference() {
+    static const Json ref = [] {
+        std::ifstream in(kRepository / "native/tests/content_browser_reference.json");
+        REQUIRE(in);
+        return Json::parse(in);
+    }();
+    return ref;
+}
+
+/// A folder of its own under the system's temporary one, gone afterwards
+struct Folder {
+    fs::path path;
+    Folder() {
+        std::random_device random;
+        path = fs::temp_directory_path() / ("lcd-content-" + std::to_string(random()));
+        fs::create_directories(path);
+    }
+    ~Folder() {
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+    }
+    Folder(const Folder&) = delete;
+    Folder& operator=(const Folder&) = delete;
+};
+
+/// The reference's packages written out, and read
+struct Written {
+    Folder folder;
+    GameContent content;
+
+    Written() {
+        for (const auto& [path, text] : reference()["files"].items()) {
+            const fs::path file = folder.path / path;
+            fs::create_directories(file.parent_path());
+            std::ofstream(file, std::ios::binary) << text.get<std::string>();
+        }
+        ContentPlaces places;
+        for (const Json& f : reference()["places"]["modFolders"])
+            places.modFolders.push_back(folder.path / f.get<std::string>());
+        places.builtIn = folder.path / reference()["places"]["builtIn"].get<std::string>();
+        content = readGameContent(places);
+    }
+
+    std::string local(const fs::path& path) const { return path.lexically_relative(folder.path).generic_string(); }
+};
+
+const Written& written() {
+    static const Written w;
+    return w;
+}
+
+Json optional(const std::optional<std::string>& v) { return v ? Json(*v) : Json(); }
+
+Json creditJson(const ContentCredit& c) {
+    Json out = {{"title", c.title}, {"author", c.author}, {"url", c.url}, {"license", c.license},
+                {"licenseUrl", c.licenseUrl}};
+    if (c.authorUrl)
+        out["authorUrl"] = *c.authorUrl;
+    if (c.note)
+        out["note"] = *c.note;
+    return out;
+}
+
+Json originJson(const PackageOrigin& o) {
+    return {{"packageId", o.packageId}, {"packageName", o.packageName}, {"version", o.version}};
+}
+
+/// The reference's credit without the fields JSON.stringify left out
+Json creditOf(Json c) {
+    for (const char* key : {"authorUrl", "note"})
+        if (c.contains(key) && c[key].is_null())
+            c.erase(key);
+    return c;
+}
+
+ContentLibrary libraryOf(const Json& j) {
+    ContentLibrary lib;
+    lib.favoriteCars = j["favorites"]["cars"].get<std::vector<std::string>>();
+    lib.favoriteCircuits = j["favorites"]["circuits"].get<std::vector<std::string>>();
+    lib.recentCars = j["recent"]["cars"].get<std::vector<std::string>>();
+    lib.recentCircuits = j["recent"]["circuits"].get<std::vector<std::string>>();
+    return lib;
+}
+
+Json viewJson(const BrowserDefinition& d, const BrowserView& view) {
+    const auto ids = [&](const std::vector<std::size_t>& items) {
+        Json out = Json::array();
+        for (const std::size_t i : items)
+            out.push_back(d.idOf(i));
+        return out;
+    };
+    Json groups = Json::array();
+    for (const BrowserGroup& g : view.groups) {
+        Json runs = Json::array();
+        for (const BrowserRun& r : g.runs)
+            runs.push_back({{"key", r.key}, {"items", ids(r.items)}});
+        groups.push_back({{"key", g.key}, {"label", g.label}, {"items", ids(g.items)}, {"runs", runs}});
+    }
+    Json picked = Json::array();
+    for (std::size_t g = 0; g < d.filterGroups.size(); g++)
+        picked.push_back(view.picked[g] ? Json(d.filterGroups[g].filters[*view.picked[g]].id) : Json());
+    return {{"visible", ids(view.visible)},
+            {"groups", groups},
+            {"counts", view.counts},
+            {"picked", picked},
+            {"selected", view.selected ? Json(d.idOf(*view.selected)) : Json()},
+            {"narrowLabels", view.narrowLabels},
+            {"filtered", view.filtered},
+            {"sort", d.sorts[view.sort].id}};
+}
+
+Json groupsJson(const BrowserDefinition& d) {
+    Json out = Json::array();
+    for (const BrowserFilterGroup& g : d.filterGroups) {
+        Json filters = Json::array();
+        for (const BrowserFilter& f : g.filters)
+            filters.push_back({{"id", f.id}, {"label", f.label}});
+        out.push_back({{"id", g.id}, {"label", g.label}, {"anyLabel", optional(g.anyLabel)}, {"filters", filters}});
+    }
+    return out;
+}
+
+Json sortsJson(const BrowserDefinition& d) {
+    Json out = Json::array();
+    for (const BrowserSort& s : d.sorts)
+        out.push_back({{"id", s.id}, {"label", s.label}, {"heading", optional(s.heading)}, {"groupOrder", s.groupOrder}});
+    return out;
+}
+
+BrowserState stateOf(const Json& c) {
+    BrowserState state;
+    state.query = c["query"].get<std::string>();
+    for (const Json& step : c["steps"])
+        pickFilter(state, step[0].get<std::string>(), step[1].get<std::string>());
+    state.sortId = c["sortId"].get<std::string>();
+    if (!c["selectedId"].is_null())
+        state.selectedId = c["selectedId"].get<std::string>();
+    return state;
+}
+
+} // namespace
+
+TEST_CASE("packages are found, read and checked as the web's loader reads them") {
+    const Written& w = written();
+    const Json& expected = reference()["packages"];
+    REQUIRE(w.content.packages.size() == expected.size());
+    for (std::size_t i = 0; i < expected.size(); i++) {
+        const ContentPackage& p = w.content.packages[i];
+        const Json& e = expected[i];
+        INFO("package " << e["id"]);
+        CHECK(p.id == e["id"].get<std::string>());
+        CHECK(p.name == e["name"].get<std::string>());
+        CHECK(p.version == e["version"].get<std::string>());
+        CHECK(w.local(p.folder) == e["folder"].get<std::string>());
+        CHECK(p.manifest.has_value() == e["ok"].get<bool>());
+        const std::vector<std::string> errors = e["errors"].get<std::vector<std::string>>();
+        REQUIRE(p.errors.size() == errors.size());
+        for (std::size_t k = 0; k < errors.size(); k++) {
+            // A file that isn't JSON: the parsers' words differ, only the file and that it is so are compared
+            if (const std::string notJson = ": (not JSON)"; errors[k].ends_with(notJson)) {
+                const std::string file = errors[k].substr(0, errors[k].size() - notJson.size());
+                CHECK(p.errors[k].starts_with(file + ": "));
+                CHECK(p.errors[k].find("parse_error") != std::string::npos);
+            } else {
+                CHECK(p.errors[k] == errors[k]);
+            }
+        }
+    }
+}
+
+TEST_CASE("cars, circuits and venues are listed as the web's registries list them") {
+    const Written& w = written();
+    const Json& cars = reference()["cars"];
+    REQUIRE(w.content.cars.size() == cars.size());
+    for (std::size_t i = 0; i < cars.size(); i++) {
+        const ContentCar& c = w.content.cars[i];
+        const Json& e = cars[i];
+        INFO("car " << e["id"]);
+        CHECK(c.id == e["id"].get<std::string>());
+        CHECK(c.classId == e["classId"].get<std::string>());
+        CHECK(c.title == e["title"].get<std::string>());
+        CHECK(c.sub == e["sub"].get<std::string>());
+        CHECK(c.badge == e["badge"].get<std::string>());
+        CHECK(c.quality == e["quality"].get<std::string>());
+        CHECK(creditJson(c.credit) == creditOf(e["credit"]));
+        CHECK(c.physics == e["physics"].get<std::string>());
+        CHECK(c.year == e["year"].get<double>());
+        CHECK(w.local(c.model) == e["model"].get<std::string>());
+        CHECK(originJson(c.mod) == e["mod"]);
+    }
+    const Json& tracks = reference()["tracks"];
+    REQUIRE(w.content.tracks.size() == tracks.size());
+    for (std::size_t i = 0; i < tracks.size(); i++) {
+        const ContentTrack& t = w.content.tracks[i];
+        const Json& e = tracks[i];
+        INFO("circuit " << e["id"]);
+        CHECK(t.id == e["id"].get<std::string>());
+        CHECK(t.name == e["name"].get<std::string>());
+        CHECK(t.layout == e["layout"].get<std::string>());
+        CHECK(t.country == e["country"].get<std::string>());
+        CHECK(t.city == e["city"].get<std::string>());
+        CHECK(t.lengthM == e["lengthM"].get<double>());
+        CHECK(t.turns == e["turns"].get<double>());
+        CHECK(t.direction == e["direction"].get<std::string>());
+        CHECK(optional(t.type) == e.value("type", Json()));
+        CHECK(t.quality == e["quality"].get<std::string>());
+        CHECK(optional(t.defaultTimeOfDay) == e.value("defaultTimeOfDay", Json()));
+        REQUIRE(t.credit.has_value() == e.contains("credit"));
+        if (t.credit)
+            CHECK(creditJson(*t.credit) == creditOf(e["credit"]));
+        CHECK(w.local(t.data) == e["data"].get<std::string>());
+        CHECK((t.mod ? originJson(*t.mod) : Json()) == e.value("mod", Json()));
+    }
+    const Json& venues = reference()["venues"];
+    REQUIRE(w.content.venues.size() == venues.size());
+    for (std::size_t i = 0; i < venues.size(); i++) {
+        const ContentVenue& v = w.content.venues[i];
+        Json layouts = Json::array();
+        for (const std::size_t l : v.layouts)
+            layouts.push_back(w.content.tracks[l].id);
+        CHECK(Json({{"id", v.id}, {"name", v.name}, {"country", v.country}, {"city", v.city}, {"region", v.region},
+                    {"layouts", layouts}}) == venues[i]);
+    }
+}
+
+TEST_CASE("the browsers search in the web's text of each card") {
+    const Written& w = written();
+    const BrowserDefinition cars = carBrowser(w.content, {});
+    const BrowserDefinition circuits = circuitBrowser(w.content, {});
+    const Json& carSearch = reference()["carSearch"];
+    REQUIRE(cars.count == carSearch.size());
+    for (std::size_t i = 0; i < cars.count; i++)
+        CHECK(cars.searchText(i) == carSearch[i].get<std::string>());
+    const Json& circuitSearch = reference()["circuitSearch"];
+    REQUIRE(circuits.count == circuitSearch.size());
+    for (std::size_t i = 0; i < circuits.count; i++)
+        CHECK(circuits.searchText(i) == circuitSearch[i].get<std::string>());
+}
+
+TEST_CASE("the car browser lists, counts and sorts as the web's") {
+    const Written& w = written();
+    int n = 0;
+    for (const Json& c : reference()["carCases"]) {
+        INFO("car case " << n << ": " << c.dump().substr(0, 600));
+        const BrowserDefinition d = carBrowser(w.content, libraryOf(c["library"]));
+        if (c.contains("groups")) {
+            CHECK(groupsJson(d) == c["groups"]);
+            CHECK(sortsJson(d) == c["sorts"]);
+        }
+        const Json view = viewJson(d, browse(d, stateOf(c)));
+        CHECK(view == c["view"]);
+        n++;
+    }
+    CHECK(n >= 300);
+}
+
+TEST_CASE("the circuit browser lists, counts and sorts as the web's") {
+    const Written& w = written();
+    int n = 0;
+    for (const Json& c : reference()["circuitCases"]) {
+        INFO("circuit case " << n << ": " << c.dump().substr(0, 600));
+        const BrowserDefinition d = circuitBrowser(w.content, libraryOf(c["library"]), c["trackId"].get<std::string>(),
+                                                   c["layoutOf"].get<std::map<std::string, std::string>>());
+        if (c.contains("groups")) {
+            CHECK(groupsJson(d) == c["groups"]);
+            CHECK(sortsJson(d) == c["sorts"]);
+        }
+        std::vector<std::string> favorites;
+        for (std::size_t i = 0; i < d.count; i++)
+            if (d.isFavorite(i))
+                favorites.push_back(d.idOf(i));
+        CHECK(favorites == c["favorites"].get<std::vector<std::string>>());
+        const Json view = viewJson(d, browse(d, stateOf(c)));
+        CHECK(view == c["view"]);
+        n++;
+    }
+    CHECK(n >= 300);
+}
+
+TEST_CASE("a car's lines of facts and search text are the web's") {
+    GameContent content;
+    const Json& facts = reference()["facts"];
+    for (const Json& f : facts) {
+        ContentCar car;
+        car.title = f["title"].get<std::string>();
+        car.sub = f["sub"].get<std::string>();
+        car.classId = f["classId"].get<std::string>();
+        car.year = f["year"].get<double>();
+        car.badge = "B";
+        content.cars.push_back(car);
+    }
+    const BrowserDefinition d = carBrowser(content, {});
+    for (std::size_t i = 0; i < facts.size(); i++) {
+        INFO(facts[i].dump());
+        CHECK(carCardFacts(content.cars[i]) == facts[i]["card"].get<std::string>());
+        CHECK(carDetailFacts(content.cars[i]) == facts[i]["detail"].get<std::string>());
+    }
+    CHECK(facts.size() >= 400);
+}
+
+TEST_CASE("each country is in the web's region") {
+    int n = 0;
+    for (const Json& r : reference()["regions"]) {
+        CHECK(circuitRegion(r[0].get<std::string>()) == r[1].get<std::string>());
+        n++;
+    }
+    CHECK(n > 30);
+}
+
+TEST_CASE("a filter group of one category is left out, as the web leaves it") {
+    GameContent content;
+    ContentTrack pad;
+    pad.id = "test_pad";
+    pad.name = "Test Pad";
+    pad.layout = "Full loop";
+    pad.country = "LibreCorsa";
+    pad.quality = "original";
+    ContentTrack oval = pad;
+    oval.id = "mod:a.b/oval";
+    oval.name = "Ring";
+    oval.layout = "Oval";
+    oval.quality = "mod";
+    oval.mod = PackageOrigin{"a.b", "A", "1"};
+    const auto groupIds = [&] {
+        content.venues = groupVenues(content.tracks);
+        std::vector<std::string> ids;
+        for (const BrowserFilterGroup& g : circuitBrowser(content, {}).filterGroups)
+            ids.push_back(g.id);
+        return ids;
+    };
+    content.tracks = {pad};
+    CHECK(groupIds() == std::vector<std::string>{"show"});
+    // Two types, one country, one modder (LibreCorsa's own: no credit)
+    content.tracks = {pad, oval};
+    CHECK(groupIds() == std::vector<std::string>{"show", "type"});
+    oval.country = "Italy";
+    content.tracks = {pad, oval};
+    CHECK(groupIds() == std::vector<std::string>{"show", "type", "location"});
+}
+
+TEST_CASE("search words are folded and split as JavaScript does") {
+    CHECK(foldForSearch("\u0915\u093f") == "\u0915");
+    CHECK(foldForSearch("a\u20dd") == "a");
+    CHECK(foldForSearch("Osnabrück") == "osnabruck");
+    CHECK(foldForSearch("ÅLESUND") == "alesund");
+    CHECK(searchWords("  Ñandú\u3000 street\t") == std::vector<std::string>{"nandu", "street"});
+    CHECK(searchWords("\u0301").empty());
+    CHECK(isBlank(" \u00a0\u2028"));
+    CHECK_FALSE(isBlank("\u0301"));
+    CHECK(capitalized("élan") == "Élan");
+    CHECK(capitalized("ßpeed") == "SSpeed");
+    CHECK(compareText("a", "B") < 0);
+    CHECK(compareText("Österreich", "Qatar") < 0);
+}
+
+TEST_CASE("the repository's built-in content: the test Bonneville can be driven, the Test Pad is listed") {
+    ContentPlaces places;
+    places.builtIn = kRepository / "test-content";
+    const GameContent content = readGameContent(places);
+    REQUIRE(content.packages.size() == 1);
+    CHECK(content.packages[0].errors.empty());
+    REQUIRE(content.cars.size() == 1);
+    CHECK(content.cars[0].id == "mod:test.pontiac-1958/bonneville-58");
+    CHECK_FALSE(content.cars[0].notDrivable);
+    REQUIRE(content.tracks.size() == 1);
+    CHECK(content.tracks[0].id == "test_pad");
+    CHECK(fs::is_regular_file(content.tracks[0].data));
+    REQUIRE(content.venues.size() == 1);
+    CHECK(content.venueOf("test_pad") == &content.venues[0]);
+    CHECK(content.car("mod:test.pontiac-1958/bonneville-58") == &content.cars[0]);
+    CHECK(content.track("nowhere") == nullptr);
+}

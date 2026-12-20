@@ -91,6 +91,31 @@ struct AudioSettings {
     bool operator==(const AudioSettings&) const = default;
 };
 
+/// Starred and recently chosen cars and circuits (the web's `ContentLibrary`, `library` in the file): car ids and
+/// circuit layout ids, kept even when their content is gone
+struct ContentLibrary {
+    std::vector<std::string> favoriteCars;
+    std::vector<std::string> favoriteCircuits;
+    /// Most recent first
+    std::vector<std::string> recentCars;
+    std::vector<std::string> recentCircuits;
+
+    bool operator==(const ContentLibrary&) const = default;
+};
+
+/// The web's `LIBRARY_FAVORITES_MAX` and `LIBRARY_RECENT_MAX`
+inline constexpr std::size_t kLibraryFavoritesMost = 256;
+inline constexpr std::size_t kLibraryRecentMost = 12;
+
+enum class LibraryKind { Cars, Circuits };
+
+/// Stars or unstars (the web's `toggleLibraryFavorite`): `ids` are the entry's (a venue gives every layout's, the one
+/// shown first). Starring adds the first; unstarring takes them all off.
+ContentLibrary toggledFavorite(const ContentLibrary& library, LibraryKind kind, const std::vector<std::string>& ids);
+
+/// The id moved to the front of the recents (the web's `pushLibraryRecent`)
+ContentLibrary withRecent(const ContentLibrary& library, LibraryKind kind, const std::string& id);
+
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", or none for the car's own
     std::optional<std::string> camera;
@@ -113,6 +138,9 @@ struct PlayerSettings {
     /// "windowed" or "fullscreen" (`desktop.windowMode`): the desktop version's own, which the web leaves to the
     /// browser; its rules never read a `desktop` key, so the web version leaves it alone
     std::string windowMode = "windowed";
+    /// Favourites and recents (`library`). Read as the web reads them, but for ids with ":" and "/" (a mod's
+    /// `mod:author.name/id`), which the web's reader drops, so that its favourite mods are gone on the next start
+    ContentLibrary library;
 
     bool operator==(const PlayerSettings&) const = default;
 };

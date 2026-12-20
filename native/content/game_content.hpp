@@ -1,0 +1,150 @@
+#pragma once
+
+#include "content/mod_manifest.hpp"
+
+#include <array>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace lcd {
+
+// The cars and circuits the menus offer: the built-in content's and those of mod packages in folders of one's own,
+// as the web version's registries list them (src/lib/mods/mod-loader.ts, mod-content.ts `modCarDefinition`,
+// track-registry.ts `registerModTracks` and `groupVenues`, car-registry.ts `registerModCars`). Field names are the
+// web's.
+
+/// A model's credit as the menus show it (the web's `CarCredit` and `TrackCredit`)
+struct ContentCredit {
+    std::string title;
+    std::string author;
+    /// The work's page ("" for none)
+    std::string url;
+    std::optional<std::string> authorUrl;
+    std::string license;
+    /// "" for none
+    std::string licenseUrl;
+    std::optional<std::string> note;
+};
+
+/// The mod package something comes from (the web's `ModOrigin`)
+struct PackageOrigin {
+    std::string packageId;
+    std::string packageName;
+    std::string version;
+};
+
+/// A car as the car browser lists it (the web's `CarDefinition`, of a mod car)
+struct ContentCar {
+    /// "mod:<package>/<car>"
+    std::string id;
+    /// "f1", "gt3", "proto", "classic" or "road"
+    std::string classId;
+    std::string title;
+    std::string sub;
+    std::string badge;
+    /// Always "mod" here: the game's own cars aren't in this version
+    std::string quality = "mod";
+    ContentCredit credit;
+    /// The vehicle model that drives it
+    std::string physics;
+    double year = 0.0;
+    std::filesystem::path model;
+    /// Its own physics file, changing `physics`'s
+    std::optional<std::filesystem::path> physicsFile;
+    std::optional<std::vector<std::array<double, 2>>> bodyPlan;
+    std::vector<ManifestSkin> skins;
+    ManifestSound sound;
+    PackageOrigin mod;
+    /// Why this version can't drive it yet; none when it can
+    std::optional<std::string> notDrivable;
+};
+
+/// A circuit layout as the circuit browser lists it (the web's `TrackInfo`)
+struct ContentTrack {
+    /// "mod:<package>/<track>", or the built-in's own ("test_pad")
+    std::string id;
+    std::string name;
+    std::string layout;
+    std::string country;
+    std::string city;
+    double lengthM = 0.0;
+    double turns = 0.0;
+    std::string direction;
+    std::optional<std::string> type;
+    /// "original", "sim", "sketchfab" or "mod"
+    std::string quality;
+    std::optional<std::string> defaultTimeOfDay;
+    std::optional<ContentCredit> credit;
+    /// Its `track_data.json`
+    std::filesystem::path data;
+    std::optional<PackageOrigin> mod;
+};
+
+/// One venue in the circuit browser: layouts of the same name and country from the same package share a card
+struct ContentVenue {
+    /// The first layout's id
+    std::string id;
+    std::string name;
+    std::string country;
+    std::string city;
+    /// "Africa", "Americas", "Asia", "Europe", "Middle East", "Oceania" or "Other"
+    std::string region;
+    /// Indices into `GameContent::tracks`
+    std::vector<std::size_t> layouts;
+};
+
+/// A package found, read and checked (the web's `LoadedPackage`)
+struct ContentPackage {
+    std::string id;
+    std::string name;
+    std::string version;
+    std::filesystem::path folder;
+    std::optional<Manifest> manifest;
+    /// Why it adds nothing, or what of it was left out
+    std::vector<std::string> errors;
+};
+
+struct GameContent {
+    /// In the order they were found, each id once
+    std::vector<ContentPackage> packages;
+    /// The listed cars, in the registry's order
+    std::vector<ContentCar> cars;
+    /// The listed circuits: the built-in's, then the packages'
+    std::vector<ContentTrack> tracks;
+    std::vector<ContentVenue> venues;
+
+    const ContentCar* car(const std::string& id) const;
+    const ContentTrack* track(const std::string& id) const;
+    /// The venue a layout is in
+    const ContentVenue* venueOf(const std::string& trackId) const;
+};
+
+/// Where content is
+struct ContentPlaces {
+    /// Folders of mod packages, the first first: a package in two is the first's. Each folder's `_index.json` lists
+    /// its packages (`npm run mod -- index` writes one); without it, each folder in it with a `mod.json` is one.
+    std::vector<std::filesystem::path> modFolders;
+    /// The built-in content (`test-content` in the repository): mod packages up to three folders down, after the
+    /// mod folders', and the Test Pad
+    std::optional<std::filesystem::path> builtIn;
+};
+
+/// Finds, reads and checks the packages, and lists what they add. Never throws: what can't be read is a package's
+/// errors.
+GameContent readGameContent(const ContentPlaces& places);
+
+/// The web's `circuitRegion`: by the country's name, "Other" for any not in its table
+std::string circuitRegion(const std::string& country);
+
+/// The web's `circuitType`: the track's own type, else "oval" or "street" by its name and layout, else "permanent"
+std::string circuitType(const ContentTrack& track);
+
+/// The web's `circuitModder`: the credit's author, else LibreCorsa
+std::string circuitModder(const ContentTrack& track);
+
+/// The web's `groupVenues`: same name, country and package, in list order
+std::vector<ContentVenue> groupVenues(const std::vector<ContentTrack>& tracks);
+
+} // namespace lcd

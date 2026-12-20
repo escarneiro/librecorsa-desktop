@@ -1,6 +1,8 @@
 # content: cars, tracks and what else the game reads from files. No Qt, SDL or Vulkan here.
 find_package(meshoptimizer REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
+# The web's text rules (search folding, localeCompare), as V8 does them
+find_package(ICU REQUIRED COMPONENTS uc i18n)
 find_path(LCD_STB_DIR stb_image.h PATH_SUFFIXES stb REQUIRED DOC "Folder of stb_image.h")
 
 # Apart, as our warnings are not for other people's code
@@ -16,8 +18,18 @@ add_library(lcd_content STATIC
     car_patch.hpp
     car_rig.cpp
     car_rig.hpp
+    content_browser.cpp
+    content_browser.hpp
+    game_content.cpp
+    game_content.hpp
     image.cpp
     image.hpp
+    json_numbers.cpp
+    json_numbers.hpp
+    locale_text.cpp
+    locale_text.hpp
+    mod_manifest.cpp
+    mod_manifest.hpp
     model.cpp
     model.hpp
     model_buffers.cpp
@@ -33,5 +45,5 @@ add_library(lcd_content STATIC
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
-    PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json)
+    PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
