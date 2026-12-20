@@ -66,6 +66,12 @@ public:
     void hide();
     /// Another car: its laps aren't comparable with the last one's
     void forgetBest() { tracker_.reset(); }
+    /// Another car or circuit: their rev lights and lap, and nothing kept of the last
+    void setContent(double trackLengthM, std::array<double, 2> revRange) {
+        revRange_ = revRange;
+        tracker_ = LapDeltaTracker(trackLengthM);
+        hide();
+    }
 
     /// The palette's colour for a meaning
     static QColor colour(hud::Tone tone);

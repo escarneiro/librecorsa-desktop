@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 namespace lcd {
 
@@ -8,6 +9,13 @@ namespace lcd {
 /// folder beside an installed program (`share/librecorsa-desktop/`), else from the repository it was built from.
 /// The installed one wins, so a package never reads the build machine's folders. Needs the QGuiApplication.
 QString builtInFile(const QString& relative);
+
+/// The folder of the content that comes with the program, as builtInFile finds it
+QString builtInFolder();
+
+/// The usual folders of mod packages, those that exist: the player's own (`mods` in the system's data folder for the
+/// program), and while running from the repository the web version's `public/mods`
+QStringList modFolders();
 
 /// The recorded lap the panel plays, made by the trace recorder and kept out of packages: empty when this
 /// computer has none.

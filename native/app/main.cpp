@@ -2,11 +2,9 @@
 #include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
-#include "app/title_content.hpp"
-#include "audio/car_sound_files.hpp"
-#include "content/body_floor.hpp"
-#include "content/car_file.hpp"
-#include "content/track_file.hpp"
+#include "app/loaded_scene.hpp"
+#include "content/game_content.hpp"
+#include "content/player_settings.hpp"
 #include "core/strict_fp.hpp"
 
 #include <QCommandLineParser>
@@ -14,6 +12,7 @@
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QVulkanInstance>
 
 #include <clocale>
@@ -61,10 +60,18 @@ int main(int argc, char** argv) {
     const QCommandLineOption timings("timings",
                                      "Print the frame rate and the graphics card's time every second.");
     const QCommandLineOption tone("tone", "Play a quiet test tone from the start.");
-    const QCommandLineOption carFile("car", "The model to show: a GLB file.", "file",
-                                     lcd::builtInFile(LCD_DEFAULT_CAR));
-    const QCommandLineOption trackFile("track", "The circuit to show: a track_data.json file.", "file",
-                                       lcd::builtInFile(LCD_DEFAULT_TRACK));
+    const QCommandLineOption carFile("car",
+                                     "The car to drive this time: the id of a listed one (such as "
+                                     "mod:test.pontiac-1958/bonneville-58), or a model's GLB file to show.",
+                                     "id or file");
+    const QCommandLineOption trackFile("track",
+                                       "The circuit to drive this time: the id of a listed one (such as test_pad), "
+                                       "or a track_data.json file.",
+                                       "id or file");
+    const QCommandLineOption modFolder("mods",
+                                       "A folder of mod packages to list too, before the usual ones (more than "
+                                       "one may be given).",
+                                       "folder");
     const QCommandLineOption at("at", "With --view: look at the road this many metres round the lap instead.",
                                 "metres");
     const QCommandLineOption view(
@@ -101,7 +108,7 @@ int main(int argc, char** argv) {
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
                                  "instead of the title screen.");
-    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive,
+    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, modFolder, view, at, recording, drive,
                         autopilot, player, feedback, settingsFile, kit, fullscreen, windowed, dev});
     options.addHelpOption();
     options.addVersionOption();
@@ -137,22 +144,97 @@ int main(int argc, char** argv) {
     if (options.isSet(drive) && !(momentIsGood && std::isfinite(seconds) && !options.isSet(view)))
         return fail("--drive takes a view and a number, such as chase,30, and no --view");
 
-    lcd::Model car;
-    double bodyDrop = 0.0;
-    std::optional<lcd::CarData> carData;
-    std::optional<lcd::ModSound> modSound;
-    std::optional<lcd::ModCar> modCar;
-    std::optional<lcd::Track> track;
+    // The player's settings, unless only pictures are taken or the program tests itself
+    QString settingsPath;
+    if (!options.isSet(selfTest) && !options.isSet(view) && !options.isSet(drive))
+        settingsPath = options.isSet(settingsFile)
+                           ? options.value(settingsFile)
+                           : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.json";
+    // None kept yet: the title screen offers the quick setup, as the web's first visit does
+    const bool firstRun = settingsPath.isEmpty() || !QFileInfo::exists(settingsPath);
+    // Only for the car and circuit kept: the scene reads them all again (useSettings)
+    const lcd::PlayerSettings keptChoice = settingsPath.isEmpty()
+                                         ? lcd::PlayerSettings{}
+                                         : lcd::SettingsFile(std::filesystem::path(settingsPath.toStdString())).load();
+
+    // The cars and circuits: the folders given, the player's own (none for the self-test, which is the same
+    // everywhere), the web version's while running from the repository, and the built-in content
+    lcd::ContentPlaces places;
+    // The self-test's own package, to choose: as long as the program runs
+    QTemporaryDir selfTestMods;
+    if (options.isSet(selfTest)) {
+        try {
+            if (!selfTestMods.isValid())
+                throw std::runtime_error("No temporary folder for the self-test's package");
+            lcd::SelfTest::writeContent(lcd::builtInFolder().toStdString(), selfTestMods.path().toStdString());
+        } catch (const std::exception& e) {
+            return fail(QString::fromUtf8(e.what()));
+        }
+        places.modFolders.emplace_back(selfTestMods.path().toStdString());
+    }
+    for (const QString& folder : options.values(modFolder))
+        places.modFolders.emplace_back(folder.toStdString());
+    if (!options.isSet(selfTest))
+        for (const QString& folder : lcd::modFolders())
+            places.modFolders.emplace_back(folder.toStdString());
+    places.builtIn = lcd::builtInFolder().toStdString();
+    const auto game = std::make_shared<const lcd::GameContent>(lcd::readGameContent(places));
+    for (const lcd::ContentPackage& package : game->packages)
+        for (const std::string& error : package.errors)
+            std::fprintf(stderr, "Mod %s: %s\n", package.id.c_str(), error.c_str());
+
+    std::optional<lcd::LoadedCar> car;
+    std::optional<lcd::LoadedTrack> track;
     try {
-        track.emplace(lcd::loadTrack(options.value(trackFile).toStdString()));
-        const std::filesystem::path model = options.value(carFile).toStdString();
-        car = lcd::loadModel(model);
-        // A model on its own is shown as it is
-        carData = lcd::carOfModel(model);
-        modSound = lcd::modSoundOf(model);
-        modCar = lcd::modCarOf(model);
-        if (carData)
-            bodyDrop = lcd::floorGap(car, *carData).value_or(0.0);
+        // A file, as it is (listed, it has its id); else a listed one's id
+        std::filesystem::path carPath;
+        std::string carId;
+        if (options.isSet(carFile)) {
+            const QString value = options.value(carFile);
+            if (QFileInfo(value).isFile()) {
+                carPath = value.toStdString();
+                for (const lcd::ContentCar& listed : game->cars)
+                    if (std::error_code e; std::filesystem::equivalent(listed.model, carPath, e))
+                        carId = listed.id;
+            } else if (const lcd::ContentCar* listed = game->car(value.toStdString())) {
+                if (listed->notDrivable)
+                    return fail(QString("%1: %2").arg(value, QString::fromStdString(*listed->notDrivable)));
+                carPath = listed->model;
+                carId = listed->id;
+            } else {
+                return fail(QString("--car %1: no such file, and no car listed by that id").arg(value));
+            }
+        } else if (const lcd::ContentCar* listed = lcd::startCar(*game, keptChoice.car)) {
+            carPath = listed->model;
+            carId = listed->id;
+        } else {
+            carPath = lcd::builtInFile(LCD_DEFAULT_CAR).toStdString();
+        }
+        std::filesystem::path trackPath;
+        std::string trackId;
+        if (options.isSet(trackFile)) {
+            const QString value = options.value(trackFile);
+            if (QFileInfo(value).isFile()) {
+                trackPath = value.toStdString();
+                for (const lcd::ContentTrack& listed : game->tracks)
+                    if (std::error_code e; std::filesystem::equivalent(listed.data, trackPath, e))
+                        trackId = listed.id;
+            } else if (const lcd::ContentTrack* listed = game->track(value.toStdString())) {
+                trackPath = listed->data;
+                trackId = listed->id;
+            } else {
+                return fail(QString("--track %1: no such file, and no circuit listed by that id").arg(value));
+            }
+        } else if (const lcd::ContentTrack* listed = lcd::startTrack(*game, keptChoice.track)) {
+            trackPath = listed->data;
+            trackId = listed->id;
+        } else {
+            trackPath = lcd::builtInFile(LCD_DEFAULT_TRACK).toStdString();
+        }
+        track.emplace(lcd::loadTrackScene(trackPath, trackId));
+        car.emplace(lcd::loadCar(carPath, carId));
+        for (const std::string& note : car->notes)
+            std::fprintf(stderr, "%s\n", note.c_str());
     } catch (const std::exception& e) {
         return fail(QString::fromUtf8(e.what()));
     }
@@ -188,25 +270,15 @@ int main(int argc, char** argv) {
     if (!instance.create())
         return fail(QString("No Vulkan here (error %1)").arg(instance.errorCode()));
 
-    // The player's settings, unless only pictures are taken or the program tests itself
-    QString settingsPath;
-    if (!options.isSet(selfTest) && !options.isSet(view) && !options.isSet(drive))
-        settingsPath = options.isSet(settingsFile)
-                           ? options.value(settingsFile)
-                           : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.json";
-    // None kept yet: the title screen offers the quick setup, as the web's first visit does
-    const bool firstRun = settingsPath.isEmpty() || !QFileInfo::exists(settingsPath);
-
     int exitCode = 0;
     {
-        lcd::RenderWindow window(instance, std::move(car), bodyDrop, std::move(*track),
-                                 options.value(recording).toStdString(), std::move(carData));
+        lcd::RenderWindow window(instance, game, std::move(*car), std::move(*track),
+                                 {.file = options.value(recording).toStdString(),
+                                  .car = lcd::builtInFile(LCD_DEFAULT_CAR).toStdString(),
+                                  .track = lcd::builtInFile(LCD_DEFAULT_TRACK).toStdString()});
         window.setTitle("LibreCorsa Desktop");
         window.setPage(QUrl(QStringLiteral("qrc:/qml/Main.qml")),
-                       {{QStringLiteral("content"),
-                         lcd::titleContent(window.scene().track(), options.value(trackFile).toStdString(),
-                                           options.value(carFile).toStdString(), modCar)},
-                        // The self-test goes on to the test panel after the title screen
+                       {// The self-test goes on to the test panel after the title screen
                         {QStringLiteral("dev"), options.isSet(dev) || options.isSet(selfTest)},
                         {QStringLiteral("firstRun"), firstRun}});
         // The test panel instead of the title screen
@@ -220,27 +292,6 @@ int main(int argc, char** argv) {
                             "surfaces, badges, prompts, a-settings-screen or over-scene");
             window.setPage(QUrl(QStringLiteral("qrc:/qml/Kit.qml")),
                            {{QStringLiteral("only"), group == "all" ? QString() : group}});
-        }
-        if (carData) {
-            // The car's own bank, as the web plays it; without one, or with one that can't be read here, the
-            // engine loops built into the program
-            lcd::CarSoundSource source{.limiterRpm = carData->gearbox.limiter,
-                                       .physicsLimiterRpm = std::nullopt};
-            std::shared_ptr<const lcd::CarSoundFiles> files;
-            if (modSound) {
-                try {
-                    files = std::make_shared<lcd::CarSoundFiles>(lcd::bankFiles(modSound->folder));
-                    source = {.limiterRpm = modSound->limiterRpm,
-                              .physicsLimiterRpm = carData->gearbox.limiter};
-                    for (const std::string& note : files->bank->notes)
-                        std::fprintf(stderr, "Sound bank: %s\n", note.c_str());
-                } catch (const std::exception& e) {
-                    std::fprintf(stderr, "%s\nThe built-in engine sound plays instead.\n", e.what());
-                }
-            }
-            if (!files)
-                files = std::make_shared<lcd::CarSoundFiles>(lcd::bundledLoops());
-            window.scene().setCarSound(std::move(files), source);
         }
         window.resize(1280, 720);
         window.onError = [](const QString& why) {

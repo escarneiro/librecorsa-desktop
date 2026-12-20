@@ -18,7 +18,7 @@ Item {
     // ForceTest (force_test.hpp)
     required property QtObject force
     /// What the title screen says of the circuit and the car (title_content.hpp)
-    property var content: ({})
+    readonly property var content: root.scene.content
     /// The test panel in place of the title screen
     property bool dev: false
     /// No settings were kept yet
@@ -126,11 +126,31 @@ Item {
                     text: root.scene.speedUnit === "mph" ? "Speed: mph" : "Speed: km/h"
                     onClicked: root.scene.speedUnit = root.scene.speedUnit === "mph" ? "kmh" : "mph"
                 }
+                // Until the browsers come (step 5.5, part 3): each listed in turn
+                Button {
+                    objectName: "nextCarButton"
+                    enabled: !root.scene.loading
+                    text: root.scene.loading ? "Loading…" : "Car: " + (root.content.car || {}).title + " — next"
+                    onClicked: root.scene.nextCar()
+                }
+                Button {
+                    objectName: "nextCircuitButton"
+                    enabled: !root.scene.loading
+                    text: root.scene.loading ? "Loading…" : "Circuit: " + (root.content.circuit || {}).name + " — next"
+                    onClicked: root.scene.nextCircuit()
+                }
                 Button {
                     objectName: "forceFeedbackButton"
                     text: root.scene.forceFeedback ? "Force feedback: on" : "Force feedback: off"
                     onClicked: root.scene.forceFeedback = !root.scene.forceFeedback
                 }
+            }
+            Text {
+                visible: text !== ""
+                color: "#ff8080"
+                font.pixelSize: 16
+                textFormat: Text.PlainText
+                text: root.scene.loadProblem
             }
             Text {
                 visible: text !== ""

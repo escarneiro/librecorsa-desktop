@@ -393,3 +393,39 @@ TEST_CASE("the repository's built-in content: the test Bonneville can be driven,
     CHECK(content.car("mod:test.pontiac-1958/bonneville-58") == &content.cars[0]);
     CHECK(content.track("nowhere") == nullptr);
 }
+
+TEST_CASE("the car and circuit to start with: the kept ones, else the defaults, else the first") {
+    GameContent content;
+    const auto car = [](std::string id, bool drivable) {
+        ContentCar c;
+        c.id = std::move(id);
+        if (!drivable)
+            c.notDrivable = "not yet";
+        return c;
+    };
+    const auto track = [](std::string id) {
+        ContentTrack t;
+        t.id = std::move(id);
+        return t;
+    };
+    CHECK(startCar(content, std::nullopt) == nullptr);
+    CHECK(startTrack(content, "test_pad") == nullptr);
+    content.cars = {car("mod:a.b/slow", false), car("mod:a.b/fast", true), car(kDefaultCarId, true),
+                    car("mod:a.b/other", true)};
+    content.tracks = {track("mod:a.b/ring"), track(kDefaultTrackId), track("mod:a.b/hill")};
+    CHECK(startCar(content, std::nullopt)->id == kDefaultCarId);
+    CHECK(startCar(content, "mod:a.b/other")->id == "mod:a.b/other");
+    // Gone, or one this version can't drive: the default
+    CHECK(startCar(content, "mod:x.y/gone")->id == kDefaultCarId);
+    CHECK(startCar(content, "mod:a.b/slow")->id == kDefaultCarId);
+    CHECK(startTrack(content, std::nullopt)->id == kDefaultTrackId);
+    CHECK(startTrack(content, "mod:a.b/hill")->id == "mod:a.b/hill");
+    CHECK(startTrack(content, "nowhere")->id == kDefaultTrackId);
+    // Without the defaults: the first that can be driven, the first circuit
+    content.cars.erase(content.cars.begin() + 2);
+    content.tracks.erase(content.tracks.begin() + 1);
+    CHECK(startCar(content, std::nullopt)->id == "mod:a.b/fast");
+    CHECK(startTrack(content, "nowhere")->id == "mod:a.b/ring");
+    content.cars = {car("mod:a.b/slow", false)};
+    CHECK(startCar(content, "mod:a.b/slow") == nullptr);
+}

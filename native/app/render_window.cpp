@@ -1,6 +1,6 @@
 #include "app/render_window.hpp"
 
-#include "app/track_painter.hpp"
+#include "app/title_content.hpp"
 #include "input/controls.hpp"
 
 #include <QKeyEvent>
@@ -10,6 +10,7 @@
 #include <QScreen>
 #include <QVulkanInstance>
 
+#include <cstdio>
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -27,11 +28,30 @@ constexpr double kGlassBlur = 20.0;
 
 } // namespace
 
-RenderWindow::RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop, Track track,
-                           std::filesystem::path recording, std::optional<CarData> data)
-    : car_(std::move(car)), rig_(car_, bodyDrop, data ? data->wheelLock : CarData{}.wheelLock),
-      track_(std::move(track)), scenery_(makeTrackScenery(track_, paintTrackPictures())),
-      scene_(track_, rig_, std::move(recording), std::move(data)) {
+namespace {
+
+std::unique_ptr<CarRig> rigOf(const LoadedCar& car) {
+    return std::make_unique<CarRig>(car.model, car.bodyDrop, car.data ? car.data->wheelLock : CarData{}.wheelLock);
+}
+
+bool samePlace(const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code e;
+    return !a.empty() && !b.empty() && std::filesystem::equivalent(a, b, e);
+}
+
+} // namespace
+
+RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const GameContent> game, LoadedCar car,
+                           LoadedTrack track, Recording recording)
+    : game_(std::move(game)), car_(std::make_unique<LoadedCar>(std::move(car))), rig_(rigOf(*car_)),
+      track_(std::make_unique<LoadedTrack>(std::move(track))), recording_(std::move(recording)),
+      scene_(track_->track, *rig_, {}, std::nullopt) {
+    scene_.setGameContent(game_);
+    scene_.setContent(content());
+    QObject::connect(&scene_, &SceneControls::loadAsked, this,
+                     [this](const QString& carId, const QString& trackId) {
+                         ask(carId.toStdString(), trackId.toStdString());
+                     });
     setSurfaceType(QSurface::VulkanSurface);
     setVulkanInstance(&instance);
     nextFrame_.setSingleShot(true);
@@ -111,6 +131,102 @@ void RenderWindow::windowStateChanged() {
 // Before QWindow's destructor takes the surface away. The interface goes first: it draws with the renderer's
 // device.
 RenderWindow::~RenderWindow() = default;
+
+SceneControls::Content RenderWindow::content() const {
+    const ContentTrack* listed = game_ ? game_->track(track_->id) : nullptr;
+    const bool recorded = samePlace(car_->file, recording_.car) && samePlace(track_->file, recording_.track);
+    return {.track = &track_->track,
+            .car = rig_.get(),
+            .data = car_->data,
+            .recording = recorded ? recording_.file : std::filesystem::path(),
+            .carId = car_->id,
+            .trackId = track_->id,
+            .shown = titleContent(track_->track, listed, car_->file, car_->mod),
+            .sound = car_->data ? car_->sound : nullptr,
+            .soundSource = car_->soundSource};
+}
+
+void RenderWindow::ask(const std::string& carId, const std::string& trackId) {
+    if (!carId.empty())
+        wantCar_ = carId;
+    if (!trackId.empty())
+        wantTrack_ = trackId;
+    startLoading();
+}
+
+void RenderWindow::startLoading() {
+    if (loading_.valid())
+        return;
+    // What is shown already needs no loading
+    if (wantCar_ == car_->id)
+        wantCar_.clear();
+    if (wantTrack_ == track_->id)
+        wantTrack_.clear();
+    const ContentCar* car = game_ && !wantCar_.empty() ? game_->car(wantCar_) : nullptr;
+    const ContentTrack* track = game_ && !wantTrack_.empty() ? game_->track(wantTrack_) : nullptr;
+    wantCar_.clear();
+    wantTrack_.clear();
+    if (car == nullptr && track == nullptr)
+        return;
+    std::optional<std::pair<std::filesystem::path, std::string>> carFile;
+    std::optional<std::pair<std::filesystem::path, std::string>> trackFile;
+    if (car != nullptr)
+        carFile.emplace(car->model, car->id);
+    if (track != nullptr)
+        trackFile.emplace(track->data, track->id);
+    scene_.setLoading(true);
+    loading_ = std::async(std::launch::async, [carFile, trackFile] {
+        Loaded out;
+        try {
+            if (carFile)
+                out.car.emplace(loadCar(carFile->first, carFile->second));
+            if (trackFile)
+                out.track.emplace(loadTrackScene(trackFile->first, trackFile->second));
+        } catch (const std::exception& e) {
+            out = {};
+            out.problem = e.what();
+        }
+        return out;
+    });
+}
+
+void RenderWindow::finishLoading() {
+    using namespace std::chrono_literals;
+    if (!loading_.valid() || loading_.wait_for(0s) != std::future_status::ready)
+        return;
+    Loaded loaded = loading_.get();
+    if (!loaded.problem.empty()) {
+        std::fprintf(stderr, "%s\n", loaded.problem.c_str());
+        scene_.setLoading(false, QString::fromStdString(loaded.problem));
+        startLoading();
+        return;
+    }
+    auto car = loaded.car ? std::make_unique<LoadedCar>(std::move(*loaded.car)) : nullptr;
+    auto track = loaded.track ? std::make_unique<LoadedTrack>(std::move(*loaded.track)) : nullptr;
+    auto rig = car ? rigOf(*car) : nullptr;
+    try {
+        // Onto the card first: if that fails, what is shown stays
+        if (renderer_)
+            renderer_->setModels(car ? car->model : car_->model, track ? track->scenery : track_->scenery);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        scene_.setLoading(false, QString::fromUtf8(e.what()));
+        startLoading();
+        return;
+    }
+    if (car) {
+        for (const std::string& note : car->notes)
+            std::fprintf(stderr, "%s\n", note.c_str());
+        std::swap(car_, car);
+        std::swap(rig_, rig);
+    }
+    if (track)
+        std::swap(track_, track);
+    // The scene lets go of the last ones here, before they go at the end of this
+    scene_.setContent(content());
+    scene_.setLoading(false);
+    startLoading();
+}
 
 QObject* RenderWindow::focusObject() const {
     return overlay_ ? overlay_->focusObject() : QWindow::focusObject();
@@ -202,8 +318,10 @@ bool RenderWindow::tryDrawFrame() {
         if (renderer_)
             renderer_->attach(surface);
         else
-            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_, scenery_);
+            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_->model,
+                                                   track_->scenery);
     }
+    finishLoading();
     if (!overlay_) {
         overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, page_, pageProperties_, scene_, input_,
                                                 sound_, force_);

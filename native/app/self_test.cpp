@@ -1,6 +1,10 @@
 #include "app/self_test.hpp"
 
+#include <QFile>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 
 #include <cmath>
@@ -11,13 +15,14 @@
 
 #include <array>
 #include <cstdio>
+#include <stdexcept>
 
 namespace lcd {
 
 namespace {
 
 constexpr int kFramesPerSize = 12;
-constexpr int kDeadlineMs = 30'000;
+constexpr int kDeadlineMs = 120'000;
 constexpr std::array<QSize, 6> kSizes{QSize(960, 540), QSize(640, 360), QSize(1100, 700),
                                       QSize(333, 777), QSize(1, 1),     QSize(1280, 720)};
 
@@ -49,6 +54,11 @@ void SelfTest::frameShown() {
             window_.resize(kSizes[static_cast<std::size_t>((n - dragFrames) / kFramesPerSize)]);
     } else if (!windowModeDone_) {
         if (const char* problem = windowModeStep(n - sizesEnd))
+            finish(problem);
+    } else if (!contentDone_) {
+        if (contentFrom_ < 0)
+            contentFrom_ = n;
+        if (const char* problem = contentStep(n - contentFrom_))
             finish(problem);
     } else if (reopenedAt_ < 0) {
         reopenedAt_ = n;
@@ -108,6 +118,117 @@ const char* SelfTest::windowModeStep(int k) {
         return "Alt+Enter didn't bring the window back at its size";
     }
     return nullptr;
+}
+
+void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::filesystem::path& into) {
+    namespace fs = std::filesystem;
+    const fs::path from = builtIn / "cars/pontiac-bonneville-1958";
+    const fs::path to = into / "self-test";
+    fs::create_directories(to / "tracks/pad-copy");
+    fs::copy(from / "cars", to / "cars", fs::copy_options::recursive);
+    fs::copy_file(builtIn / "tracks/test_pad/track_data.json", to / "tracks/pad-copy/track_data.json");
+    QFile file(QString::fromStdString((from / "mod.json").string()));
+    if (!file.open(QIODevice::ReadOnly))
+        throw std::runtime_error("The built-in car's mod.json can't be read");
+    QJsonObject manifest = QJsonDocument::fromJson(file.readAll()).object();
+    manifest["id"] = "lcd.self-test";
+    manifest["name"] = "Self-test copies";
+    QJsonArray cars = manifest["cars"].toArray();
+    QJsonObject car = cars.at(0).toObject();
+    car["id"] = "bonneville-copy";
+    car["title"] = car["title"].toString() + " (copy)";
+    cars = {car};
+    manifest["cars"] = cars;
+    manifest["tracks"] = QJsonArray{QJsonObject{{"id", "pad-copy"},
+                                                {"name", "Self-test Pad"},
+                                                {"layout", "Copy"},
+                                                {"country", "LibreCorsa"},
+                                                {"city", "Proving Ground"},
+                                                {"lengthM", 1800},
+                                                {"turns", 6},
+                                                {"direction", "clockwise"},
+                                                {"data", "tracks/pad-copy/track_data.json"}}};
+    QFile out(QString::fromStdString((to / "mod.json").string()));
+    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(manifest).toJson()) < 0)
+        throw std::runtime_error("The self-test's package can't be written");
+}
+
+const char* SelfTest::contentStep(int k) {
+    SceneControls& scene = window_.scene();
+    constexpr int kLoadFrames = 2000;
+    const int since = k - contentStageAt_;
+    const auto next = [&] {
+        contentStage_++;
+        contentStageAt_ = k;
+    };
+    const auto shows = [&](const char* car, const char* track) {
+        return !scene.loading() && scene.carId() == car && scene.trackId() == track;
+    };
+    switch (contentStage_) {
+    case 0:
+        if (scene.carId() != kDefaultCarId || scene.trackId() != kDefaultTrackId)
+            return "it didn't start with the default car and circuit";
+        if (scene.chooseCar("mod:nowhere/none") || scene.chooseCircuit("nowhere"))
+            return "a car or circuit that isn't listed was taken";
+        // While driving: the swap stops the car first
+        scene.setLive(true);
+        if (!scene.chooseCircuit(kCopiedTrack) || !scene.loading())
+            return "choosing a circuit didn't load it";
+        // Asked for while the circuit loads: it comes after
+        if (!scene.chooseCar(kCopiedCar))
+            return "choosing a car didn't load it";
+        next();
+        return nullptr;
+    case 1:
+        if (!scene.loadProblem().isEmpty())
+            return "the chosen car or circuit couldn't be loaded";
+        if (!shows(kCopiedCar, kCopiedTrack))
+            return since > kLoadFrames ? "the chosen car and circuit weren't shown" : nullptr;
+        if (scene.live())
+            return "the last car was still driven after the swap";
+        if (scene.content().value("circuit").toMap().value("layout") != "Copy" ||
+            !scene.content().value("car").toMap().value("title").toString().endsWith("(copy)"))
+            return "the title screen doesn't name the chosen car and circuit";
+        if (scene.hasRecording())
+            return "a recording was offered with another car and circuit";
+        scene.setLive(true);
+        if (!scene.live())
+            return "the chosen car couldn't be driven";
+        next();
+        return nullptr;
+    case 2:
+        if (since < 10)
+            return nullptr;
+        if (const auto stats = scene.driveStats(); !stats || stats->steps == 0)
+            return "the chosen car didn't drive";
+        scene.setLive(false);
+        if (!scene.chooseCar(kDefaultCarId))
+            return "the first car couldn't be chosen again";
+        next();
+        return nullptr;
+    case 3:
+        if (!scene.loadProblem().isEmpty())
+            return "the first car couldn't be loaded again";
+        if (!shows(kDefaultCarId, kCopiedTrack))
+            return since > kLoadFrames ? "the first car didn't come back" : nullptr;
+        // Its recording was made on the other circuit
+        if (scene.hasRecording())
+            return "a recording was offered on another circuit";
+        if (!scene.chooseCircuit(kDefaultTrackId))
+            return "the first circuit couldn't be chosen again";
+        next();
+        return nullptr;
+    default:
+        if (!scene.loadProblem().isEmpty())
+            return "the first car or circuit couldn't be loaded again";
+        if (!shows(kDefaultCarId, kDefaultTrackId))
+            return since > kLoadFrames ? "the first car and circuit didn't come back" : nullptr;
+        if (scene.content().value("circuit").toMap().value("layout") != "Full loop")
+            return "the title screen doesn't name the first circuit again";
+        std::printf("content: two cars and circuits swapped, %d frames\n", k);
+        contentDone_ = true;
+        return nullptr;
+    }
 }
 
 bool SelfTest::noWindowManager() const {
@@ -458,6 +579,9 @@ void SelfTest::finish(const char* problem) {
         if (problem == nullptr && kept->missed > 0)
             problem = "the simulation missed steps";
     }
+    if (contentFrom_ >= 0 && !contentDone_)
+        std::printf("content: stopped at stage %d, %d frames in, loading %s\n", contentStage_, frames_ - contentFrom_,
+                    window_.scene().loading() ? "still" : "over");
     const std::string card = window_.renderer() != nullptr ? window_.renderer()->device().name() : "no card";
     std::printf("%s on %s, %s: %d frames, %zu sizes, %d validation messages%s%s\n",
                 problem == nullptr ? "PASS" : "FAIL", qPrintable(QGuiApplication::platformName()),

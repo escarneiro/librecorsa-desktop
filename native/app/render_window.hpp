@@ -3,6 +3,7 @@
 #include "app/force_test.hpp"
 #include "app/frame_limiter.hpp"
 #include "app/input_status.hpp"
+#include "app/loaded_scene.hpp"
 #include "app/qml_overlay.hpp"
 #include "app/scene_controls.hpp"
 #include "app/sound_test.hpp"
@@ -12,6 +13,7 @@
 #include <QWindow>
 
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,12 +24,17 @@ namespace lcd {
 /// the scene.
 class RenderWindow : public QWindow {
 public:
-    /// @param car, track what to show: the car at the circuit's start
-    /// @param recording a drive to play there, as in SceneControls
-    /// @param bodyDrop as in CarRig
-    /// @param data as in SceneControls
-    RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop, Track track,
-                 std::filesystem::path recording, std::optional<CarData> data);
+    /// A drive recorded with one car on one circuit (the trace recorder's), to play while those are driven
+    struct Recording {
+        std::filesystem::path file;
+        std::filesystem::path car;
+        std::filesystem::path track;
+    };
+
+    /// @param game the menus' cars and circuits, which the scene's choices load
+    /// @param car, track what to show first: the car at the circuit's start
+    RenderWindow(QVulkanInstance& instance, std::shared_ptr<const GameContent> game, LoadedCar car,
+                 LoadedTrack track, Recording recording);
     ~RenderWindow() override;
 
     /// After each frame shown
@@ -75,13 +82,33 @@ private:
     /// The window is now fullscreen or not by the player's say (the keys, or the desktop's own controls): kept
     void keepWindowMode(bool fullscreen);
     void windowStateChanged();
+    /// A car or circuit asked for (SceneControls::loadAsked): loaded on another thread, shown once it is ready
+    void ask(const std::string& carId, const std::string& trackId);
+    /// Starts loading what is asked for and not shown, if nothing is loading
+    void startLoading();
+    /// Shows what has loaded, if it has, and goes on to what was asked for meanwhile
+    void finishLoading();
+    /// What the scene drives and the title says, of what is loaded now
+    SceneControls::Content content() const;
+
+    /// What a loading gives
+    struct Loaded {
+        std::optional<LoadedCar> car;
+        std::optional<LoadedTrack> track;
+        std::string problem;
+    };
 
     QUrl page_{QStringLiteral("qrc:/qml/Main.qml")};
     QVariantMap pageProperties_;
-    Model car_;
-    CarRig rig_;
-    Track track_;
-    Model scenery_;
+    std::shared_ptr<const GameContent> game_;
+    std::unique_ptr<LoadedCar> car_;
+    std::unique_ptr<CarRig> rig_;
+    std::unique_ptr<LoadedTrack> track_;
+    Recording recording_;
+    /// Asked for and not loading yet ("" for none)
+    std::string wantCar_;
+    std::string wantTrack_;
+    std::future<Loaded> loading_;
     SceneControls scene_;
     InputStatus input_;
     SoundTest sound_;

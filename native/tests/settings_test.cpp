@@ -140,16 +140,49 @@ TEST_CASE("favourites and recents change as the web's toggleLibraryFavorite and 
 
 TEST_CASE("a mod's car and circuit stay in the favourites and recents, unlike the web's") {
     const PlayerSettings s = parsePlayerSettings(R"({"library": {"favorites": {"cars": ["mod:test.pontiac-1958/bonneville-58",
-        "mod:a.b/c"], "circuits": ["mod:kunos-simulazion.monza-1966/road", "test_pad"]}, "recent": {"cars": ["mod:a:b"],
+        "mod:a.b/c"], "circuits": ["mod:studio-nove.lakeside/road", "test_pad"]}, "recent": {"cars": ["mod:a:b"],
         "circuits": ["mod:x.y/z w", "mod:x.y/z"]}}})");
     CHECK(s.library.favoriteCars == std::vector<std::string>{"mod:test.pontiac-1958/bonneville-58", "mod:a.b/c"});
-    CHECK(s.library.favoriteCircuits == std::vector<std::string>{"mod:kunos-simulazion.monza-1966/road", "test_pad"});
+    CHECK(s.library.favoriteCircuits == std::vector<std::string>{"mod:studio-nove.lakeside/road", "test_pad"});
     CHECK(s.library.recentCars == std::vector<std::string>{"mod:a:b"});
     CHECK(s.library.recentCircuits == std::vector<std::string>{"mod:x.y/z"});
     const Folder folder;
     SettingsFile file(folder.path / "settings.json");
     file.save(s);
     CHECK(file.load().library == s.library);
+}
+
+TEST_CASE("the car and circuit chosen are kept in the desktop's own keys") {
+    PlayerSettings s = parsePlayerSettings(R"({"desktop": {"car": "mod:a.b/c", "track": "test_pad"}})");
+    CHECK(s.car == "mod:a.b/c");
+    CHECK(s.track == "test_pad");
+    // Anything but an id is left out, as in the library
+    s = parsePlayerSettings(R"({"desktop": {"car": "mod:a.b/c d", "track": 3}})");
+    CHECK_FALSE(s.car);
+    CHECK_FALSE(s.track);
+    CHECK_FALSE(parsePlayerSettings(R"({"desktop": {"car": ""}})").car);
+    CHECK_FALSE(parsePlayerSettings(R"({"desktop": {"car": ")" + std::string(65, 'a') + R"("}})").car);
+    CHECK(parsePlayerSettings(R"({"desktop": {"car": ")" + std::string(64, 'a') + R"("}})").car);
+    // Not settings to change on the Settings screen
+    for (const auto& [name, value] : settingFields(parsePlayerSettings(R"({"desktop": {"car": "x"}})")))
+        CHECK(name != "desktop.car");
+    PlayerSettings changed;
+    CHECK_FALSE(setSettingField(changed, "desktop.car", std::string("x")));
+    // Written, beside the window mode, and read back
+    const Folder folder;
+    SettingsFile file(folder.path / "settings.json");
+    PlayerSettings mine;
+    mine.car = "mod:test.pontiac-1958/bonneville-58";
+    mine.track = "mod:a.b/ring";
+    mine.windowMode = "fullscreen";
+    file.save(mine);
+    CHECK(file.load() == mine);
+    // None chosen: none written (a file keeps what it had)
+    SettingsFile fresh(folder.path / "fresh.json");
+    fresh.save(PlayerSettings{});
+    std::ifstream in(folder.path / "fresh.json");
+    const nlohmann::json doc = nlohmann::json::parse(in);
+    CHECK_FALSE(doc["desktop"].contains("car"));
 }
 
 TEST_CASE("the settings file keeps them, and the rest of it") {

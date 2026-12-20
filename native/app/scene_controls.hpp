@@ -4,6 +4,7 @@
 #include "audio/car_sound_player.hpp"
 #include "content/player_settings.hpp"
 #include "content/car_rig.hpp"
+#include "content/game_content.hpp"
 #include "content/recorded_drive.hpp"
 #include "input/driving.hpp"
 #include "input/force_feedback.hpp"
@@ -34,14 +35,14 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool spinning READ spinning WRITE setSpinning NOTIFY spinningChanged)
     Q_PROPERTY(bool flying READ flying WRITE setFlying NOTIFY flyingChanged)
     Q_PROPERTY(bool driving READ driving WRITE setDriving NOTIFY drivingChanged)
-    Q_PROPERTY(bool hasRecording READ hasRecording CONSTANT)
-    Q_PROPERTY(bool canAutopilot READ canAutopilot CONSTANT)
+    Q_PROPERTY(bool hasRecording READ hasRecording NOTIFY contentChanged)
+    Q_PROPERTY(bool canAutopilot READ canAutopilot NOTIFY contentChanged)
     Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
     Q_PROPERTY(bool autopilot READ autopilot WRITE setAutopilot NOTIFY autopilotChanged)
     Q_PROPERTY(QString instruments READ instruments NOTIFY instrumentsChanged)
     Q_PROPERTY(QString seat READ seatName WRITE setSeatName NOTIFY seatChanged)
     /// The car has a driver's eye: the cockpit view can be chosen
-    Q_PROPERTY(bool canCockpit READ canCockpit CONSTANT)
+    Q_PROPERTY(bool canCockpit READ canCockpit NOTIFY contentChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(bool forPictures READ forPictures NOTIFY forPicturesChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -57,11 +58,20 @@ class SceneControls : public QObject {
     /// The title screen is up: the standing car turns slowly behind it
     Q_PROPERTY(bool title READ title NOTIFY titleChanged)
     /// Whether the car has physics to be driven with
-    Q_PROPERTY(bool canDrive READ canDrive CONSTANT)
+    Q_PROPERTY(bool canDrive READ canDrive NOTIFY contentChanged)
     /// The player's settings by their place in the file ("wheel.ffbGain"), and "camera" ("" for the car's own); a
     /// wheel's fields as the plugged-in base drives with them
     Q_PROPERTY(QVariantMap settingValues READ settingValues NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap settingDefaults READ settingDefaults NOTIFY settingsChanged)
+    /// What the title screen says of the circuit and the car (title_content.hpp)
+    Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged)
+    /// The ids of the car and circuit driven ("" for one given by its file alone)
+    Q_PROPERTY(QString carId READ carId NOTIFY contentChanged)
+    Q_PROPERTY(QString trackId READ trackId NOTIFY contentChanged)
+    /// Another car or circuit is being loaded: the one shown stays until it is ready
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+    /// Why the last car or circuit chosen couldn't be loaded, or empty
+    Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadingChanged)
     /// The Settings screen is open over the scene: its keys and pad are its own
     Q_PROPERTY(bool settingsOpen READ settingsOpen WRITE setSettingsOpen NOTIFY settingsOpenChanged)
 
@@ -78,6 +88,43 @@ public:
     SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording,
                   std::optional<CarData> data);
 
+    /// What is driven now
+    struct Content {
+        const Track* track;
+        const CarRig* car;
+        std::optional<CarData> data;
+        /// A recorded drive of this car on this circuit, if there is one
+        std::filesystem::path recording;
+        std::string carId;
+        std::string trackId;
+        QVariantMap shown;
+        /// What the car sounds like while live; none for a silent car
+        std::shared_ptr<const CarSoundFiles> sound;
+        CarSoundSource soundSource;
+    };
+    /// Another car or circuit from now on, on the grid and standing; the last ones may go once this returns. The
+    /// choice is kept in the settings, and in the recents.
+    void setContent(Content content);
+    QVariantMap content() const { return shown_; }
+    QString carId() const { return QString::fromStdString(carId_); }
+    QString trackId() const { return QString::fromStdString(trackId_); }
+    /// The menus' car and circuit lists: the ids `chooseCar` and `chooseCircuit` take
+    void setGameContent(std::shared_ptr<const GameContent> content) { game_ = std::move(content); }
+    const GameContent* gameContent() const { return game_.get(); }
+    /// Asks for this car (`loadAsked`), if it is listed and can be driven
+    /// @returns whether it was asked for
+    Q_INVOKABLE bool chooseCar(const QString& id);
+    /// Asks for this circuit layout (`loadAsked`), if it is listed
+    Q_INVOKABLE bool chooseCircuit(const QString& id);
+    /// The next listed car that can be driven, and the next circuit layout, after the one shown: the test panel's
+    /// until the browsers come
+    Q_INVOKABLE void nextCar();
+    Q_INVOKABLE void nextCircuit();
+    bool loading() const { return loading_; }
+    QString loadProblem() const { return loadProblem_; }
+    /// The window's loading: under way, or over, with why it failed if it did
+    void setLoading(bool loading, const QString& problem = {});
+
     /// Where the camera is around its subject
     struct View {
         double yaw;
@@ -85,7 +132,7 @@ public:
         double distance;
     };
     const View& view() const { return view_; }
-    const Track& track() const { return track_; }
+    const Track& track() const { return *track_; }
     QObject* hud() { return &hud_; }
 
     bool spinning() const { return spinning_; }
@@ -226,6 +273,11 @@ signals:
     void settingsAsked();
     /// The player asked to close the program
     void quitAsked();
+    void contentChanged();
+    void loadingChanged();
+    /// A car or circuit was chosen: the window loads them, and calls setContent once they are ready
+    /// @param carId, trackId the ones to drive, "" for those driven now
+    void loadAsked(const QString& carId, const QString& trackId);
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -259,8 +311,19 @@ private:
     CarPose drivenPose() const;
     Camera fromCockpit(const CarPose& car, const CarShape& shape) const;
 
-    const Track& track_;
-    const CarRig& rig_;
+    /// The car standing on the grid
+    void park();
+    /// The view the settings ask for, as far as this car has it
+    void seatAsKept();
+
+    const Track* track_;
+    const CarRig* rig_;
+    std::string carId_;
+    std::string trackId_;
+    QVariantMap shown_;
+    std::shared_ptr<const GameContent> game_;
+    bool loading_ = false;
+    QString loadProblem_;
     /// On the grid
     CarPose parked_;
     std::filesystem::path recordingFile_;

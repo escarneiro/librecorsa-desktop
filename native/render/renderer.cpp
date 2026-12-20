@@ -48,8 +48,9 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
              VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(goldenHour()), environment_(device_, daylight_), sky_(device_),
-      car_(device_, environment_, car, kFramesInFlight),
-      track_(device_, environment_, track, kFramesInFlight), glass_(device_, kFramesInFlight),
+      car_(std::make_unique<ModelView>(device_, environment_, car, kFramesInFlight)),
+      track_(std::make_unique<ModelView>(device_, environment_, track, kFramesInFlight)),
+      glass_(device_, kFramesInFlight),
       overlay_(device_), toneMap_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
     try {
@@ -64,6 +65,15 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
 Renderer::~Renderer() {
     device_.waitIdle();
     destroyFrames();
+}
+
+void Renderer::setModels(const Model& car, const Model& track) {
+    auto nextCar = std::make_unique<ModelView>(device_, environment_, car, kFramesInFlight);
+    auto nextTrack = std::make_unique<ModelView>(device_, environment_, track, kFramesInFlight);
+    // The frames in flight may still read the old ones
+    device_.waitIdle();
+    car_ = std::move(nextCar);
+    track_ = std::move(nextTrack);
 }
 
 void Renderer::createFrame(Frame& frame) const {
@@ -218,8 +228,8 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
 void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const VkExtent2D size = extent();
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
-    car_.prepare(frame_, scene.car, scene.camera, daylight_, aspect);
-    track_.prepare(frame_, {}, scene.camera, daylight_, aspect);
+    car_->prepare(frame_, scene.car, scene.camera, daylight_, aspect);
+    track_->prepare(frame_, {}, scene.camera, daylight_, aspect);
 
     transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
@@ -243,11 +253,11 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     depthTarget.clearValue.depthStencil.depth = depth::kFarthest;
     beginRendering(commands, size, colour, &depthTarget);
     // The nearest first, so that less is drawn only to be covered
-    car_.drawSolid(commands, frame_);
-    track_.drawSolid(commands, frame_);
+    car_->drawSolid(commands, frame_);
+    track_->drawSolid(commands, frame_);
     sky_.draw(commands, scene.camera, daylight_, aspect);
-    track_.drawSeeThrough(commands, frame_);
-    car_.drawSeeThrough(commands, frame_);
+    track_->drawSeeThrough(commands, frame_);
+    car_->drawSeeThrough(commands, frame_);
     vkCmdEndRendering(commands);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
 }

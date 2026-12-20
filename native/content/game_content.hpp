@@ -135,6 +135,18 @@ struct ContentPlaces {
 /// errors.
 GameContent readGameContent(const ContentPlaces& places);
 
+/// The built-in content's car and circuit, driven at a first start
+inline constexpr const char* kDefaultCarId = "mod:test.pontiac-1958/bonneville-58";
+inline constexpr const char* kDefaultTrackId = "test_pad";
+
+/// The car to start with, as the web's `loadCarChoice`: the one kept, if it is listed (and here, can be driven),
+/// else the default, else the first that can be driven; none if none can
+const ContentCar* startCar(const GameContent& content, const std::optional<std::string>& kept);
+
+/// The circuit to start with, as the web's `loadStoredTrackId`: the one kept, if it is listed, else the default, else
+/// the first listed; none if none is
+const ContentTrack* startTrack(const GameContent& content, const std::optional<std::string>& kept);
+
 /// The web's `circuitRegion`: by the country's name, "Other" for any not in its table
 std::string circuitRegion(const std::string& country);
 

@@ -55,7 +55,7 @@ The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCo
 runtime 6.11, which has Qt, Vulkan, glslang, ICU and libvorbis. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
-feedback) and read the home folder (cars and circuits given with `--car` and `--track`); its settings are kept in
+feedback) and read the home folder (cars and circuits given with `--car`, `--track` and `--mods`); its settings are kept in
 `~/.var/app/io.github.escarneiro.LibreCorsaDesktop/config/`. Once only:
 
 ```sh
@@ -82,10 +82,20 @@ build/default/app/librecorsa-desktop
 ```
 
 It needs a graphics card with Vulkan 1.3, and shows a car under a small panel for now: drag to look around it, and zoom
-with the mouse wheel. `--car FILE` shows another GLB model (inside a mod, next to its `mod.json`, with the body at the height
-its `physics.json` asks for), and `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
-panel, for pictures to compare; `--at 800` with it looks at the road 800 m round the lap. `--track FILE` shows another
-circuit's `track_data.json`, and "Fly round the lap" in the panel follows the road.
+with the mouse wheel. `--car` drives another car this time: the id of a listed one (`mod:author.package/car`), or a GLB
+model's file (inside a mod, next to its `mod.json`, with the body at the height its `physics.json` asks for; a model on
+its own is shown but can't be driven). `--track` does the same for a circuit (an id such as `test_pad`, or a
+`track_data.json`). `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
+panel, for pictures to compare; `--at 800` with it looks at the road 800 m round the lap. "Fly round the lap" in the
+panel follows the road.
+
+The cars and circuits listed are those of the built-in content, of `mods` in the program's data folder
+(`~/.local/share/librecorsa-desktop/mods/` on Linux), of the web version's `public/mods/` while running from the
+repository, and of any folder given with `--mods FOLDER`. A car or circuit chosen is loaded on another thread while
+the scene goes on, then swapped in between two frames, on the grid; the choice is kept in the settings
+(`desktop.car`, `desktop.track`), and the next start drives it, or the defaults if it is gone. Until the browsers
+come, "Car: … — next" and "Circuit: … — next" in the panel (`--dev`) go through them in turn. The self-test makes a
+package of copies of the built-in car and circuit, swaps both while driving, drives the copy, and swaps back.
 "Drive it yourself" starts the car's own physics, 500 steps a second on a thread of their own, on the grid:
 
 | | Keys | Gamepad | Wheel (Logitech G29) |

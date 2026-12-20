@@ -12,15 +12,6 @@ namespace lcd {
 
 namespace {
 
-/// What the web's circuit list adds to a circuit's own file (`track-registry.ts`), by its folder's name
-struct Listed {
-    const char* folder;
-    const char* layout;
-    /// original, sim, sketchfab or mod
-    const char* quality;
-};
-constexpr Listed kListed[] = {{"test_pad", "Full loop", "original"}};
-
 /// The web's cars that run on one tyre (`onlyTyre` in vehicle-models.ts), by the id a mod's physics change
 struct OnlyTyre {
     const char* base;
@@ -78,8 +69,8 @@ QVariantMap circuitOutline(const Track& track) {
     return out;
 }
 
-QVariantMap titleContent(const Track& track, const std::filesystem::path& trackFile,
-                         const std::filesystem::path& model, const std::optional<ModCar>& car) {
+QVariantMap titleContent(const Track& track, const ContentTrack* listed, const std::filesystem::path& model,
+                         const std::optional<ModCar>& car) {
     const TrackData& data = track.data();
     QVariantMap circuit;
     circuit["name"] = text(data.name);
@@ -89,12 +80,10 @@ QVariantMap titleContent(const Track& track, const std::filesystem::path& trackF
     for (const TrackDataSample& sample : data.samples)
         turns = std::max(turns, sample.turn);
     circuit["turns"] = turns;
-    const std::string folder = trackFile.parent_path().filename().string();
-    for (const Listed& listed : kListed)
-        if (folder == listed.folder) {
-            circuit["layout"] = QString(listed.layout);
-            circuit["quality"] = QString(listed.quality);
-        }
+    if (listed != nullptr) {
+        circuit["layout"] = text(listed->layout);
+        circuit["quality"] = text(listed->quality);
+    }
     circuit["outline"] = circuitOutline(track);
 
     QVariantMap shown;

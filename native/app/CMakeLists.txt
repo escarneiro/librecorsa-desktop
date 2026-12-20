@@ -18,6 +18,8 @@ add_executable(librecorsa-desktop
     glass_area.hpp
     input_status.cpp
     input_status.hpp
+    loaded_scene.cpp
+    loaded_scene.hpp
     main.cpp
     qml_overlay.cpp
     qml_overlay.hpp
@@ -34,7 +36,7 @@ add_executable(librecorsa-desktop
     track_painter.cpp
     track_painter.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
 # The content that comes with the program, installed below (see app/content_paths.hpp)
 set(LCD_DATA_DIR ${CMAKE_INSTALL_DATADIR}/librecorsa-desktop)
 cmake_path(RELATIVE_PATH LCD_DATA_DIR BASE_DIRECTORY ${CMAKE_INSTALL_BINDIR} OUTPUT_VARIABLE LCD_DATA_FROM_BIN)
@@ -45,6 +47,7 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_DEFAULT_TRACK="tracks/test_pad/track_data.json"
     # Where the repository is on the computer that built it, for a program run from its build folder
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
+    LCD_SOURCE_MODS="${PROJECT_SOURCE_DIR}/../public/mods"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml qml/Title.qml
     qml/Kit.qml

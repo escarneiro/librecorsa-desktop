@@ -11,6 +11,7 @@
 #include "render/tone_map.hpp"
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -31,6 +32,11 @@ public:
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
+
+    /// Shows another car and circuit from the next frame. The new ones are loaded onto the card first; the old ones
+    /// go once the card has finished with them. Unchanged if this throws.
+    /// @param car, track as in the constructor
+    void setModels(const Model& car, const Model& track);
 
     /// The window has a new surface
     void attach(VkSurfaceKHR surface);
@@ -89,8 +95,8 @@ private:
     Daylight daylight_;
     Environment environment_;
     Sky sky_;
-    ModelView car_;
-    ModelView track_;
+    std::unique_ptr<ModelView> car_;
+    std::unique_ptr<ModelView> track_;
     Glass glass_;
     Overlay overlay_;
     ToneMap toneMap_;

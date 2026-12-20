@@ -134,6 +134,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});
     visit.choice({"desktop", "windowMode"}, s.windowMode, {"windowed", "fullscreen"});
+    visit.id({"desktop", "car"}, s.car);
+    visit.id({"desktop", "track"}, s.track);
     visit.idList({"library", "favorites", "cars"}, s.library.favoriteCars, kLibraryFavoritesMost);
     visit.idList({"library", "favorites", "circuits"}, s.library.favoriteCircuits, kLibraryFavoritesMost);
     visit.idList({"library", "recent", "cars"}, s.library.recentCars, kLibraryRecentMost);
@@ -176,6 +178,11 @@ struct Reader {
             list.push_back(id.get<std::string>());
         }
     }
+    /// A content id, by the library's rule
+    void id(Path path, std::optional<std::string>& value) const {
+        if (const Json* v = at(doc, path); v && v->is_string() && isLibraryId(v->get<std::string>()))
+            value = v->get<std::string>();
+    }
     void wheelType(WheelSettings& wheel) const {
         std::string type;
         choice({"wheel", "type"}, type, {"direct_drive", "belt_gear"});
@@ -196,6 +203,10 @@ struct Writer {
         placeOf(doc, path) = value;
     }
     void idList(Path path, const std::vector<std::string>& list, std::size_t) const { placeOf(doc, path) = list; }
+    void id(Path path, const std::optional<std::string>& value) const {
+        if (value)
+            placeOf(doc, path) = *value;
+    }
     void wheelType(const WheelSettings& wheel) const {
         // A type the player never chose stays unsaved, as the web's first-run setup would still ask for it
         if (wheel.typeChosen)
@@ -220,6 +231,7 @@ struct Lister {
         out.emplace_back(nameOf(path), value);
     }
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
+    void id(Path, const std::optional<std::string>&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
 };
 
@@ -250,6 +262,7 @@ struct Setter {
                 }
     }
     void idList(Path, std::vector<std::string>&, std::size_t) const {}
+    void id(Path, std::optional<std::string>&) const {}
     void wheelType(WheelSettings& wheel) const {
         const std::string* v = std::get_if<std::string>(&value);
         if (key == "wheel.type" && v && (*v == "direct_drive" || *v == "belt_gear")) {

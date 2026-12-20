@@ -216,6 +216,27 @@ const ContentVenue* GameContent::venueOf(const std::string& trackId) const {
     return nullptr;
 }
 
+const ContentCar* startCar(const GameContent& content, const std::optional<std::string>& kept) {
+    const auto drivable = [&](const std::string& id) {
+        const ContentCar* car = content.car(id);
+        return car != nullptr && !car->notDrivable ? car : nullptr;
+    };
+    if (const ContentCar* car = kept ? drivable(*kept) : nullptr)
+        return car;
+    if (const ContentCar* car = drivable(kDefaultCarId))
+        return car;
+    const auto first = std::ranges::find_if(content.cars, [](const ContentCar& c) { return !c.notDrivable; });
+    return first == content.cars.end() ? nullptr : &*first;
+}
+
+const ContentTrack* startTrack(const GameContent& content, const std::optional<std::string>& kept) {
+    if (const ContentTrack* track = kept ? content.track(*kept) : nullptr)
+        return track;
+    if (const ContentTrack* track = content.track(kDefaultTrackId))
+        return track;
+    return content.tracks.empty() ? nullptr : &content.tracks.front();
+}
+
 std::string circuitRegion(const std::string& country) {
     static const std::map<std::string, std::string> kRegions{
         {"Rwanda", "Africa"},

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/car_file.hpp"
+#include "content/game_content.hpp"
 #include "sim/track.hpp"
 
 #include <QVariantMap>
@@ -12,10 +13,11 @@ namespace lcd {
 
 /// What the title screen says of the circuit and the car it drives, for QML: `circuit` (name, layout, city,
 /// lengthM, turns, quality, and its outline: points, w, h, start) and `car` (title, classId, tyres, livery,
-/// swatch). Only the loaded ones until the circuit and car lists come (step 5.5).
+/// swatch).
+/// @param listed the circuit as the menus list it, for its layout and quality; none for a file given alone
 /// @param model the car's model file; a model outside a mod is named after its file
-QVariantMap titleContent(const Track& track, const std::filesystem::path& trackFile,
-                         const std::filesystem::path& model, const std::optional<ModCar>& car);
+QVariantMap titleContent(const Track& track, const ContentTrack* listed, const std::filesystem::path& model,
+                         const std::optional<ModCar>& car);
 
 /// A circuit's outline as the web's HUD map draws it (`buildHudMap`): the samples in driving order in a box whose
 /// longer side is 1000, `w` by `h`, and where the start line is

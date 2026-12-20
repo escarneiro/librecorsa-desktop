@@ -5,6 +5,8 @@
 
 #include <QTimer>
 
+#include <filesystem>
+
 #include <optional>
 
 #include <set>
@@ -19,6 +21,13 @@ public:
     /// @param validationMessages counts up while the program runs
     SelfTest(RenderWindow& window, const int& validationMessages);
 
+    /// A package of the built-in car and circuit under other ids, for the test to choose between: written to a
+    /// folder, before the content is read
+    /// @throws std::exception when it can't be written
+    static void writeContent(const std::filesystem::path& builtIn, const std::filesystem::path& into);
+    static constexpr const char* kCopiedCar = "mod:lcd.self-test/bonneville-copy";
+    static constexpr const char* kCopiedTrack = "mod:lcd.self-test/pad-copy";
+
 private:
     void frameShown();
     /// Clicks and types as a person would, from our window's events on
@@ -28,6 +37,10 @@ private:
     /// F11 and Alt+Enter, `k` frames after the resizing ended
     /// @returns what didn't work, or nullptr
     const char* windowModeStep(int k);
+    /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k` frames
+    /// after the window mode's step
+    /// @returns what didn't work, or nullptr
+    const char* contentStep(int k);
     /// A bare X server (Xvfb): nobody to make a window fullscreen
     bool noWindowManager() const;
 
@@ -41,6 +54,10 @@ private:
     std::optional<lcd::DriveStats> driveStats_;
     std::set<std::pair<std::uint32_t, std::uint32_t>> sizes_;
     bool windowModeDone_ = false;
+    bool contentDone_ = false;
+    int contentFrom_ = -1;
+    int contentStage_ = 0;
+    int contentStageAt_ = 0;
     int modeStageFrom_ = 0;
     int reopenedAt_ = -1;
     QSize windowedSize_;
