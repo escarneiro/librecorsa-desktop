@@ -164,6 +164,9 @@ public:
 
     /// Pedals up and the rim's filter at the centre, as after a pause
     void reset();
+    /// The gear buttons held now are no presses: those that started the car or left the pause menu (the pad's A
+    /// on Drive or Resume) don't change gear
+    void holdAsBefore(const std::optional<PadReading>& gamepad, const std::optional<WheelReading>& steeringWheel);
 
 private:
     double keyThrottle_ = 0.0;

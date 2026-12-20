@@ -326,6 +326,33 @@ lcd::DrivingControls::Frame onWheel(lcd::DrivingControls& controls, int frames, 
 
 } // namespace
 
+TEST_CASE("a gear button already down when the car starts or leaves the pause menu changes no gear") {
+    // The pad's A chose Drive or Resume, and is still down
+    lcd::DrivingControls controls;
+    lcd::PadReading pad;
+    pad.shiftUp = true;
+    controls.holdAsBefore(pad, std::nullopt);
+    lcd::PlayerInput input = controls.frame({}, {}, pad, car(), kFrame).input;
+    CHECK(!input.shiftUp);
+    CHECK(!input.neutral);
+    // Let go and pressed again: a press
+    controls.frame({}, {}, lcd::PadReading{}, car(), kFrame);
+    input = controls.frame({}, {}, pad, car(), kFrame).input;
+    CHECK(input.shiftUp);
+    // Nothing held: the next press counts
+    lcd::DrivingControls fresh;
+    fresh.holdAsBefore(lcd::PadReading{}, std::nullopt);
+    CHECK(fresh.frame({}, {}, pad, car(), kFrame).input.shiftUp);
+    // A wheel's paddle the same; with a wheel, the pad beside it is not read
+    lcd::DrivingControls wheel;
+    lcd::WheelReading paddle = g29();
+    paddle.shiftDown = true;
+    wheel.holdAsBefore(pad, paddle);
+    input = wheel.frame({}, {}, pad, paddle, car(), kFrame).input;
+    CHECK(!input.shiftDown);
+    CHECK(!input.shiftUp);
+}
+
 TEST_CASE("the wheel's rim turns the rack as far as the car's steering wheel, through its dead zone and filter") {
     lcd::DrivingControls controls;
     controls.wheelLock = 900.0;

@@ -29,6 +29,8 @@ add_executable(librecorsa-desktop
     self_test.hpp
     sound_test.cpp
     sound_test.hpp
+    title_content.cpp
+    title_content.hpp
     track_painter.cpp
     track_painter.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
@@ -44,7 +46,7 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     # Where the repository is on the computer that built it, for a program run from its build folder
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
-qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml qml/Title.qml
     qml/Kit.qml
     qml/kit/KitBadges.qml
     qml/kit/KitButtons.qml
@@ -69,11 +71,15 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/Card.qml
     qml/ui/ConfirmDialog.qml
     qml/ui/Disclosure.qml
+    qml/ui/HeroAction.qml
     qml/ui/Icon.qml
     qml/ui/IconButton.qml
     qml/ui/icons.js
     qml/ui/KeyCap.qml
     qml/ui/LoadingDots.qml
+    qml/ui/Logo.qml
+    qml/ui/logo/mark.svg
+    qml/ui/logo/wordmark.svg
     qml/ui/MediaTile.qml
     qml/ui/Meter.qml
     qml/ui/NavList.qml
@@ -81,6 +87,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/PadGlyph.qml
     qml/ui/PillFace.qml
     qml/ui/PromptBar.qml
+    qml/ui/RailRow.qml
     qml/ui/Ring.qml
     qml/ui/Segmented.qml
     qml/ui/Select.qml
@@ -95,6 +102,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/ToastRegion.qml
     qml/ui/Theme.qml
     qml/ui/Toggle.qml
+    qml/ui/TrackOutline.qml
     qml/ui/UiText.qml
     qml/ui/Well.qml)
 # Shaders of the QML parts, as .qsb files beside them

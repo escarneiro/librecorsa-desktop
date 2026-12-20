@@ -66,6 +66,10 @@ QmlOverlay::~QmlOverlay() {
     control_.reset();
 }
 
+void QmlOverlay::polish() {
+    control_->polishItems();
+}
+
 void QmlOverlay::update() {
     const Attachment& picture = renderer_.overlay().picture();
     if (version_ != renderer_.overlay().version()) {

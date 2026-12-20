@@ -135,6 +135,7 @@ QtObject {
     /// weight, italic, capitals, tracking in em, colour (undefined: the parent's), tabular figures
     readonly property var roles: ({
             "h1": { family: display, size: 44, lineHeight: 0.95, weight: 700, italic: true, upper: true },
+            "disp": { family: display, size: 44, lineHeight: 0.95, weight: 700, italic: true, upper: true },
             "h2": { family: display, size: 34, lineHeight: 1, weight: 700, italic: true, upper: true },
             "h3": { family: display, size: 18, lineHeight: 1.1, weight: 700, italic: true, upper: true, colour: chalk },
             "title": { family: display, size: 16, weight: 700, italic: true, upper: true },

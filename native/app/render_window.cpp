@@ -138,17 +138,20 @@ bool RenderWindow::tryDrawFrame() {
             {static_cast<std::uint32_t>(pixels.width()), static_cast<std::uint32_t>(pixels.height())}))
         return false;
     input_.update();
+    // The game has this frame's buttons before the menus act on them: Start on the title screen starts the car,
+    // and the game must see that press as held already, not as a new one that pauses it
+    scene_.setGamepad(readPad(input_.all()));
+    scene_.setWheel(readWheel(input_.all()));
     if (overlay_)
         overlay_->menuPads(input_.all(), std::chrono::duration<double, std::milli>(
                                              std::chrono::steady_clock::now().time_since_epoch())
                                              .count());
-    scene_.setGamepad(readPad(input_.all()));
-    scene_.setWheel(readWheel(input_.all()));
     force_.update();
     scene_.setWheelBusy(force_.running());
     sound_.update();
     overlay_->update();
     renderer_->setGlass(overlay_->glass(), static_cast<float>(kGlassBlur * devicePixelRatio()));
+    scene_.setPictureSize(width(), height());
     return renderer_->drawFrame(scene_.state());
 }
 

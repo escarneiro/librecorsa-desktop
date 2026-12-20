@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace lcd {
 
@@ -33,6 +34,26 @@ struct ModSound {
 /// or a car that borrows a game car's sound
 /// @throws std::runtime_error when the mod.json is broken
 std::optional<ModSound> modSoundOf(const std::filesystem::path& model);
+
+/// How a mod's car is shown in the menus, as its mod.json gives it
+struct ModCar {
+    std::string title;
+    /// The web's class id: "road", "gt3", "formula" and so on
+    std::string classId;
+    /// The game car its physics change, if any
+    std::string physicsBase;
+    struct Skin {
+        std::string name;
+        /// Two or three colours, "#rrggbb"
+        std::vector<std::string> swatch;
+    };
+    /// Its liveries, the first the one it wears
+    std::vector<Skin> skins;
+};
+
+/// What the menus show of the car a model in a mod's folder belongs to; none for a model outside a mod
+/// @throws std::runtime_error when the mod.json is broken
+std::optional<ModCar> modCarOf(const std::filesystem::path& model);
 
 /// The car that a model in a mod's folder belongs to, found through the `mod.json` above it. Nothing for a
 /// model that isn't in a mod, or whose car is one of the game's unchanged.

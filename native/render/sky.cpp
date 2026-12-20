@@ -42,8 +42,11 @@ Sky::Sky(const Device& device) : pipeline_(device, options()) {}
 void Sky::draw(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight, float aspect) const {
     const Camera::Axes& axes = camera.axes;
     const float edge = std::tan(camera.fieldOfView / 2.0F);
-    const View view{scaled(axes.right, edge * aspect), scaled(axes.up, edge), scaled(axes.back, 1.0F),
-                    daylight};
+    // The lens shift moves the picture across: a point's ray is the one 2 × shiftX to its left
+    const float shift = 2.0F * camera.shiftX * edge * aspect;
+    const Vec3 back{axes.back[0] + shift * axes.right[0], axes.back[1] + shift * axes.right[1],
+                    axes.back[2] + shift * axes.right[2]};
+    const View view{scaled(axes.right, edge * aspect), scaled(axes.up, edge), scaled(back, 1.0F), daylight};
     pipeline_.bind(commands);
     vkCmdPushConstants(commands, pipeline_.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof view, &view);
     vkCmdDraw(commands, 3, 1, 0, 0);

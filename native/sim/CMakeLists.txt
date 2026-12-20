@@ -20,6 +20,8 @@ add_library(lcd_sim STATIC
     cell_grid.hpp
     chase_camera.cpp
     chase_camera.hpp
+    title_camera.cpp
+    title_camera.hpp
     contact_patch.cpp
     contact_patch.hpp
     drive_force.cpp

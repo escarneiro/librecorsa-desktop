@@ -6,10 +6,12 @@ ButtonFace 1.0 ButtonFace.qml
 Card 1.0 Card.qml
 ConfirmDialog 1.0 ConfirmDialog.qml
 Disclosure 1.0 Disclosure.qml
+HeroAction 1.0 HeroAction.qml
 Icon 1.0 Icon.qml
 IconButton 1.0 IconButton.qml
 KeyCap 1.0 KeyCap.qml
 LoadingDots 1.0 LoadingDots.qml
+Logo 1.0 Logo.qml
 MediaTile 1.0 MediaTile.qml
 Meter 1.0 Meter.qml
 NavList 1.0 NavList.qml
@@ -17,6 +19,7 @@ OptionTile 1.0 OptionTile.qml
 PadGlyph 1.0 PadGlyph.qml
 PillFace 1.0 PillFace.qml
 PromptBar 1.0 PromptBar.qml
+RailRow 1.0 RailRow.qml
 Ring 1.0 Ring.qml
 Segmented 1.0 Segmented.qml
 Select 1.0 Select.qml
@@ -30,5 +33,6 @@ TextField 1.0 TextField.qml
 Toast 1.0 Toast.qml
 ToastRegion 1.0 ToastRegion.qml
 Toggle 1.0 Toggle.qml
+TrackOutline 1.0 TrackOutline.qml
 UiText 1.0 UiText.qml
 Well 1.0 Well.qml

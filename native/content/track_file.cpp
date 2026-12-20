@@ -155,6 +155,7 @@ TrackData parseTrack(std::string_view json, std::string id) {
         TrackData out;
         out.id = std::move(id);
         out.name = about.at("name").get<std::string>();
+        out.city = about.value("city", std::string());
         out.length = number(about, "lengthMeters");
         out.baseAltitude = about.value("baseAltitudeM", 0.0);
         out.surfaces = surfaceTable(about);

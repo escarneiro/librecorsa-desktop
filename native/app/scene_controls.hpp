@@ -9,6 +9,7 @@
 #include "input/force_feedback.hpp"
 #include "render/renderer.hpp"
 #include "sim/chase_camera.hpp"
+#include "sim/title_camera.hpp"
 #include "sim/drive_thread.hpp"
 #include "sim/track.hpp"
 
@@ -50,12 +51,16 @@ class SceneControls : public QObject {
     Q_PROPERTY(QString speedUnit READ speedUnit WRITE setSpeedUnit NOTIFY speedUnitChanged)
     /// The pause menu's highlighted item (`kMenu`)
     Q_PROPERTY(int menuChoice READ menuChoice WRITE setMenuChoice NOTIFY menuChoiceChanged)
+    /// The title screen is up: the standing car turns slowly behind it
+    Q_PROPERTY(bool title READ title NOTIFY titleChanged)
+    /// Whether the car has physics to be driven with
+    Q_PROPERTY(bool canDrive READ canDrive CONSTANT)
 
 public:
     /// Where a driving car is watched from
     enum class Seat { Chase, Cockpit, Around };
-    /// The pause menu's items, in order (the web's, with Quit for its Main menu until there is one)
-    enum class MenuItem { Resume, GridStart, Quit };
+    /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
+    enum class MenuItem { Resume, GridStart, MainMenu };
     static constexpr int kMenuItems = 3;
 
     /// @param track, car have to last as long as this
@@ -71,6 +76,7 @@ public:
         double distance;
     };
     const View& view() const { return view_; }
+    const Track& track() const { return track_; }
     QObject* hud() { return &hud_; }
 
     bool spinning() const { return spinning_; }
@@ -116,6 +122,20 @@ public:
     void setMenuChoice(int choice);
     /// Does what the pause menu's item says
     Q_INVOKABLE void choose(int item);
+    bool title() const { return title_; }
+    /// Shows or leaves the title screen, as at the start (it is up unless asked otherwise)
+    void setTitle(bool shown);
+    /// From the title screen to the live car, driven by the player
+    Q_INVOKABLE void drive();
+    /// The live car stops and the title screen comes back
+    Q_INVOKABLE void toTitle();
+    /// Where the title screen leaves the scene clear for the car
+    /// @param frameX that part's middle, from the window's, as a share of its width
+    /// @param space that part's share of the window's width
+    Q_INVOKABLE void frameTitle(double frameX, double space);
+    bool canDrive() const { return data_.has_value(); }
+    /// The window's size in its own units, for the title camera's framing
+    void setPictureSize(double width, double height);
     /// Off for this run with H, as in the web
     bool hudShown() const { return hudShown_; }
     QString speedUnit() const { return QString::fromStdString(settings_.speedUnit); }
@@ -173,6 +193,7 @@ signals:
     void hudShownChanged();
     void speedUnitChanged();
     void menuChoiceChanged();
+    void titleChanged();
     /// The player asked to close the program
     void quitAsked();
 
@@ -219,6 +240,10 @@ private:
     std::optional<SettingsFile> settingsFile_;
     PlayerSettings settings_;
     int menuChoice_ = 0;
+    bool title_ = true;
+    TitleCamera titleCamera_;
+    double pictureWidth_ = 1280.0;
+    double pictureHeight_ = 720.0;
     /// Last frame's buttons, for their presses
     PadReading padBefore_;
     std::shared_ptr<const CarSoundFiles> soundFiles_;

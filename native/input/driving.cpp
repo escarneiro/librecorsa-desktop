@@ -183,6 +183,13 @@ DrivingControls::Frame DrivingControls::frame(const HeldKeys& held, const KeyPre
     return out;
 }
 
+void DrivingControls::holdAsBefore(const std::optional<PadReading>& gamepad,
+                                   const std::optional<WheelReading>& steeringWheel) {
+    buttonsBefore_ = steeringWheel ? Buttons::Wheel : gamepad ? Buttons::Pad : Buttons::None;
+    upBefore_ = steeringWheel ? steeringWheel->shiftUp : gamepad && gamepad->shiftUp;
+    downBefore_ = steeringWheel ? steeringWheel->shiftDown : gamepad && gamepad->shiftDown;
+}
+
 void DrivingControls::reset() {
     keyThrottle_ = 0.0;
     keyBrake_ = 0.0;

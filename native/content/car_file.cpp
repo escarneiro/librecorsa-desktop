@@ -868,7 +868,11 @@ CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan)
     return out;
 }
 
-std::optional<CarData> carOfModel(const std::filesystem::path& model) {
+namespace {
+
+/// A model's entry in the mod.json above it, and the mod's folder; none for a model outside a mod
+/// @throws std::runtime_error when the mod.json can't be read
+std::optional<std::pair<Json, std::filesystem::path>> modEntryOf(const std::filesystem::path& model) {
     const std::filesystem::path whole = std::filesystem::weakly_canonical(model);
     std::filesystem::path folder = whole.parent_path();
     while (!std::filesystem::exists(folder / "mod.json")) {
@@ -878,52 +882,78 @@ std::optional<CarData> carOfModel(const std::filesystem::path& model) {
     }
     try {
         const Json mod = Json::parse(contentsOf(folder / "mod.json"));
-        for (const Json& entry : mod.value("cars", Json::array())) {
-            if (entry.at("model").get<std::string>() != whole.lexically_relative(folder).generic_string())
-                continue;
-            const Json& physics = entry.at("physics");
-            if (physics.is_string())
-                return std::nullopt;
-            BodyPlan plan;
-            for (const auto& point : entry.value("bodyPlan", std::vector<std::array<double, 2>>{}))
-                plan.push_back({point[0], point[1]});
-            const auto file = physics.at("file").get<std::string>();
-            if (!isInside(file))
-                throw std::runtime_error("its physics file isn't in the mod");
-            return changedCar(physics.at("base").get<std::string>(), contentsOf(folder / file),
-                              std::move(plan));
-        }
+        for (const Json& entry : mod.value("cars", Json::array()))
+            if (entry.at("model").get<std::string>() == whole.lexically_relative(folder).generic_string())
+                return std::pair{entry, folder};
     } catch (const std::exception& error) {
         throw std::runtime_error((folder / "mod.json").string() + ": " + error.what());
     }
     return std::nullopt;
 }
 
-std::optional<ModSound> modSoundOf(const std::filesystem::path& model) {
-    const std::filesystem::path whole = std::filesystem::weakly_canonical(model);
-    std::filesystem::path folder = whole.parent_path();
-    while (!std::filesystem::exists(folder / "mod.json")) {
-        if (folder == folder.parent_path())
-            return std::nullopt;
-        folder = folder.parent_path();
-    }
+/// Runs `read` on a mod's entry, naming the mod.json in what it throws
+template <typename Read>
+auto fromEntry(const std::pair<Json, std::filesystem::path>& found, Read read) {
     try {
-        const Json mod = Json::parse(contentsOf(folder / "mod.json"));
-        for (const Json& entry : mod.value("cars", Json::array())) {
-            if (entry.at("model").get<std::string>() != whole.lexically_relative(folder).generic_string())
-                continue;
-            const Json& sound = entry.value("sound", Json::object());
-            if (!sound.contains("dir"))
-                return std::nullopt;
-            const auto dir = sound.at("dir").get<std::string>();
-            if (!isInside(dir))
-                throw std::runtime_error("its sound folder isn't in the mod");
-            return ModSound{folder / dir, sound.at("limiterRpm").get<double>()};
-        }
+        return read(found.first, found.second);
     } catch (const std::exception& error) {
-        throw std::runtime_error((folder / "mod.json").string() + ": " + error.what());
+        throw std::runtime_error((found.second / "mod.json").string() + ": " + error.what());
     }
-    return std::nullopt;
+}
+
+} // namespace
+
+std::optional<CarData> carOfModel(const std::filesystem::path& model) {
+    const auto found = modEntryOf(model);
+    if (!found)
+        return std::nullopt;
+    return fromEntry(*found, [](const Json& entry, const std::filesystem::path& folder) -> std::optional<CarData> {
+        const Json& physics = entry.at("physics");
+        if (physics.is_string())
+            return std::nullopt;
+        BodyPlan plan;
+        for (const auto& point : entry.value("bodyPlan", std::vector<std::array<double, 2>>{}))
+            plan.push_back({point[0], point[1]});
+        const auto file = physics.at("file").get<std::string>();
+        if (!isInside(file))
+            throw std::runtime_error("its physics file isn't in the mod");
+        return changedCar(physics.at("base").get<std::string>(), contentsOf(folder / file), std::move(plan));
+    });
+}
+
+std::optional<ModSound> modSoundOf(const std::filesystem::path& model) {
+    const auto found = modEntryOf(model);
+    if (!found)
+        return std::nullopt;
+    return fromEntry(*found, [](const Json& entry, const std::filesystem::path& folder) -> std::optional<ModSound> {
+        const Json& sound = entry.value("sound", Json::object());
+        if (!sound.contains("dir"))
+            return std::nullopt;
+        const auto dir = sound.at("dir").get<std::string>();
+        if (!isInside(dir))
+            throw std::runtime_error("its sound folder isn't in the mod");
+        return ModSound{folder / dir, sound.at("limiterRpm").get<double>()};
+    });
+}
+
+std::optional<ModCar> modCarOf(const std::filesystem::path& model) {
+    const auto found = modEntryOf(model);
+    if (!found)
+        return std::nullopt;
+    return fromEntry(*found, [](const Json& entry, const std::filesystem::path&) -> std::optional<ModCar> {
+        ModCar car;
+        car.title = entry.at("title").get<std::string>();
+        car.classId = entry.value("classId", std::string("road"));
+        const Json& physics = entry.value("physics", Json::object());
+        if (physics.is_string())
+            car.physicsBase = physics.get<std::string>();
+        else if (physics.contains("base"))
+            car.physicsBase = physics.at("base").get<std::string>();
+        for (const Json& skin : entry.value("skins", Json::array()))
+            car.skins.push_back({skin.at("name").get<std::string>(),
+                                 skin.value("swatch", std::vector<std::string>{})});
+        return car;
+    });
 }
 
 } // namespace lcd

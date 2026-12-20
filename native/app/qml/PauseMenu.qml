@@ -1,7 +1,7 @@
 import QtQuick
 
 // The pause menu while the live car stands: the web version's actions for a drive alone (PauseMenu.tsx) as far as
-// they are ported, Resume and Grid start, and Quit where the web has its Main menu. In the HUD's hard style: plates,
+// they are ported: Resume, Grid start, and Main menu back to the title screen. In the HUD's hard style: plates,
 // no radius, the highlighted item in volt. Mouse, keys (↑ ↓, Enter, Esc) and a gamepad's D-pad, ✕ and ○ work it
 // (SceneControls).
 Item {
@@ -18,7 +18,7 @@ Item {
     readonly property color plate: "#e608090d"
     readonly property color slate: "#8e96aa"
     readonly property color chalk: "#f5f7fa"
-    readonly property var items: ["Resume", "Grid start", "Quit"]
+    readonly property var items: ["Resume", "Grid start", "Main menu"]
 
     FontLoader {
         id: mono

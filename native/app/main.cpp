@@ -2,6 +2,7 @@
 #include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
+#include "app/title_content.hpp"
 #include "audio/car_sound_files.hpp"
 #include "content/body_floor.hpp"
 #include "content/car_file.hpp"
@@ -9,6 +10,7 @@
 #include "core/strict_fp.hpp"
 
 #include <QCommandLineParser>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QStandardPaths>
@@ -92,8 +94,11 @@ int main(int argc, char** argv) {
         "them, or one group alone (type-roles, buttons, setting-rows, choices, tabs-and-lists, text-fields, "
         "surfaces, badges, prompts, a-settings-screen, over-scene).",
         "group");
+    const QCommandLineOption dev("dev",
+                                 "Start at the test panel (the scene's own controls, devices, sound and force tests) "
+                                 "instead of the title screen.");
     options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive,
-                        autopilot, player, feedback, settingsFile, kit});
+                        autopilot, player, feedback, settingsFile, kit, dev});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -130,6 +135,7 @@ int main(int argc, char** argv) {
     double bodyDrop = 0.0;
     std::optional<lcd::CarData> carData;
     std::optional<lcd::ModSound> modSound;
+    std::optional<lcd::ModCar> modCar;
     std::optional<lcd::Track> track;
     try {
         track.emplace(lcd::loadTrack(options.value(trackFile).toStdString()));
@@ -138,6 +144,7 @@ int main(int argc, char** argv) {
         // A model on its own is shown as it is
         carData = lcd::carOfModel(model);
         modSound = lcd::modSoundOf(model);
+        modCar = lcd::modCarOf(model);
         if (carData)
             bodyDrop = lcd::floorGap(car, *carData).value_or(0.0);
     } catch (const std::exception& e) {
@@ -175,11 +182,30 @@ int main(int argc, char** argv) {
     if (!instance.create())
         return fail(QString("No Vulkan here (error %1)").arg(instance.errorCode()));
 
+    // The player's settings, unless only pictures are taken or the program tests itself
+    QString settingsPath;
+    if (!options.isSet(selfTest) && !options.isSet(view) && !options.isSet(drive))
+        settingsPath = options.isSet(settingsFile)
+                           ? options.value(settingsFile)
+                           : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.json";
+    // None kept yet: the title screen offers the quick setup, as the web's first visit does
+    const bool firstRun = settingsPath.isEmpty() || !QFileInfo::exists(settingsPath);
+
     int exitCode = 0;
     {
         lcd::RenderWindow window(instance, std::move(car), bodyDrop, std::move(*track),
                                  options.value(recording).toStdString(), std::move(carData));
         window.setTitle("LibreCorsa Desktop");
+        window.setPage(QUrl(QStringLiteral("qrc:/qml/Main.qml")),
+                       {{QStringLiteral("content"),
+                         lcd::titleContent(window.scene().track(), options.value(trackFile).toStdString(),
+                                           options.value(carFile).toStdString(), modCar)},
+                        // The self-test goes on to the test panel after the title screen
+                        {QStringLiteral("dev"), options.isSet(dev) || options.isSet(selfTest)},
+                        {QStringLiteral("firstRun"), firstRun}});
+        // The test panel instead of the title screen
+        if (options.isSet(dev))
+            window.scene().setTitle(false);
         if (options.isSet(kit)) {
             const QString group = options.value(kit);
             if (!QStringList{"all", "type-roles", "buttons", "setting-rows", "choices", "tabs-and-lists",
@@ -240,16 +266,9 @@ int main(int argc, char** argv) {
             !window.scene().takePictureAt(seconds,
                                           static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))
             return fail(window.scene().problem());
-        // The player's settings, unless only pictures are taken or the program tests itself
-        if (!options.isSet(selfTest) && !options.isSet(view) && !options.isSet(drive)) {
-            const QString file =
-                options.isSet(settingsFile)
-                    ? options.value(settingsFile)
-                    : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.json";
-            if (!file.isEmpty())
-                window.scene().useSettings(lcd::SettingsFile(std::filesystem::path(file.toStdString())));
-        }
-        // Quit in the pause menu (or Ctrl+Q): as the window's own close button
+        if (!settingsPath.isEmpty())
+            window.scene().useSettings(lcd::SettingsFile(std::filesystem::path(settingsPath.toStdString())));
+        // Quit on the title screen (or Ctrl+Q): as the window's own close button
         QObject::connect(&window.scene(), &lcd::SceneControls::quitAsked, &window, &QWindow::close,
                          Qt::QueuedConnection);
         if (options.isSet(feedback))

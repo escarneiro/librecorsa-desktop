@@ -106,6 +106,8 @@ struct PointToPoint {
 struct TrackData {
     std::string id;
     std::string name;
+    /// Where it is, for the menus; may be empty
+    std::string city;
     double length = 0.0;
     /// Metres above the sea at y = 0, for the air's density
     double baseAltitude = 0.0;

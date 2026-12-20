@@ -58,11 +58,14 @@ void SelfTest::frameShown() {
 }
 
 const char* SelfTest::tryInput() {
+    // A second apart: two clicks in a row are no double click
+    quint64 clock = 0;
     const auto mouse = [&](QEvent::Type type, QPointF at) {
         const bool down = type != QEvent::MouseButtonRelease;
         QMouseEvent event(type, at, window_.mapToGlobal(at),
                           type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
                           down ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+        event.setTimestamp(clock += 1000);
         QCoreApplication::sendEvent(&window_, &event);
     };
     const auto key = [&](Qt::Key which) {
@@ -72,6 +75,60 @@ const char* SelfTest::tryInput() {
         }
     };
     SceneControls& scene = window_.scene();
+    const auto press = [&](int which) {
+        for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent event(type, which, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        }
+        scene.state();
+    };
+
+    // The title screen, Drive by its key, the pause menu, back to the title, and Drive by a click. With the
+    // keyboard, as a window in front has it.
+    QFocusEvent focusIn(QEvent::FocusIn);
+    QCoreApplication::sendEvent(&window_, &focusIn);
+    const auto* driveAction = window_.overlay()->root()->findChild<QQuickItem*>("driveAction");
+    if (!scene.title() || driveAction == nullptr || !driveAction->isVisible())
+        return "the program didn't start at the title screen";
+    if (!driveAction->hasActiveFocus())
+        return "Drive doesn't have the focus on the title screen";
+    const Vec3 titleView = scene.state().camera.position;
+    QThread::msleep(20);
+    if (scene.state().camera.position == titleView)
+        return "the car doesn't turn behind the title screen";
+    if (scene.canDrive()) {
+        press(Qt::Key_Return);
+        if (scene.title() || !scene.live() || scene.autopilot())
+            return "Enter on Drive didn't start the player's car";
+        if (driveAction->isVisible())
+            return "the title screen stayed over the car";
+        press(Qt::Key_Escape);
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        if (!scene.paused() || scene.menuChoice() != 2)
+            return "the pause menu has no Main menu";
+        press(Qt::Key_Return);
+        if (!scene.title() || scene.live() || !driveAction->isVisible())
+            return "Main menu didn't go back to the title screen";
+        if (!driveAction->hasActiveFocus())
+            return "Drive didn't get the focus back";
+        const QPointF onDrive = driveAction->mapToScene(QPointF(driveAction->width() / 2, driveAction->height() / 2));
+        mouse(QEvent::MouseButtonPress, onDrive);
+        mouse(QEvent::MouseButtonRelease, onDrive);
+        if (scene.title() || !scene.live())
+            return "clicking Drive didn't start the car";
+        scene.choose(static_cast<int>(SceneControls::MenuItem::MainMenu));
+        if (!scene.title())
+            return "the pause menu's Main menu did nothing";
+    }
+
+    // The test panel (--dev) and the scene behind it, first without the keyboard, the car turning as at the start
+    scene.setTitle(false);
+    scene.setSpinning(true);
+    QFocusEvent focusOut(QEvent::FocusOut);
+    QCoreApplication::sendEvent(&window_, &focusOut);
+    // Laid out only now that it shows
+    window_.overlay()->polish();
     const auto* button = window_.overlay()->root()->findChild<QQuickItem*>("spinButton");
     if (button == nullptr)
         return "the interface has no button";
@@ -105,8 +162,7 @@ const char* SelfTest::tryInput() {
     if (scene.view().yaw == dragged)
         return "the scene didn't get the arrow key";
     // Without the keyboard, as when another window is in front, Qt gives keys to nothing in the interface
-    QFocusEvent focus(QEvent::FocusIn);
-    QCoreApplication::sendEvent(&window_, &focus);
+    QCoreApplication::sendEvent(&window_, &focusIn);
     key(Qt::Key_Space);
     if (!scene.spinning())
         return "the space bar didn't press the button";
@@ -161,11 +217,6 @@ const char* SelfTest::tryInput() {
         if (!scene.playerSteering() || *scene.playerSteering() >= 0.0)
             return "the player's keys don't steer the car";
         // Esc pauses, with the menu on Resume; Grid start puts the car back where it began, and it goes on
-        const auto press = [&](int which) {
-            hold(which, QEvent::KeyPress);
-            hold(which, QEvent::KeyRelease);
-            scene.state();
-        };
         press(Qt::Key_Escape);
         if (!scene.paused() || scene.menuChoice() != 0)
             return "Esc didn't open the pause menu";

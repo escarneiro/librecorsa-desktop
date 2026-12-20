@@ -1,7 +1,10 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "ui" as Ui
 
-// Laid over the 3D scene. Where nothing here takes a click or a key, the scene gets it.
+// Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
+// (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
+// takes a click or a key, the scene gets it.
 Item {
     id: root
 
@@ -13,6 +16,12 @@ Item {
     required property QtObject sound
     // ForceTest (force_test.hpp)
     required property QtObject force
+    /// What the title screen says of the circuit and the car (title_content.hpp)
+    property var content: ({})
+    /// The test panel in place of the title screen
+    property bool dev: false
+    /// No settings were kept yet
+    property bool firstRun: false
 
     // The HUD while a car is driven, under the panel
     Hud {
@@ -21,8 +30,20 @@ Item {
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures
     }
 
+    Title {
+        anchors.fill: parent
+        scene: root.scene
+        content: root.content
+        firstRun: root.firstRun
+        visible: root.scene.title && !root.scene.forPictures
+        onNotYet: what => toasts.show(what + " isn't in the desktop version yet", "info")
+    }
+
     Rectangle {
-        visible: !root.scene.forPictures
+        visible: root.dev && !root.scene.title && !root.scene.forPictures
+        // The keys go to its first button, as when it was the whole interface
+        onVisibleChanged: if (visible)
+            spinButton.forceActiveFocus()
         x: 24
         y: 24
         width: column.width + 32
@@ -42,8 +63,10 @@ Item {
                 text: root.scene.status
             }
             Button {
+                id: spinButton
+
                 objectName: "spinButton"
-                focus: true
+                focus: root.dev
                 text: root.scene.spinning ? "Stop" : "Spin"
                 onClicked: root.scene.spinning = !root.scene.spinning
             }
@@ -238,5 +261,20 @@ Item {
         anchors.fill: parent
         scene: root.scene
         visible: root.scene.paused && !root.scene.forPictures
+    }
+
+    Ui.ToastRegion {
+        id: toasts
+
+        anchors.fill: parent
+    }
+    // What went wrong shows in the test panel; without it, as a toast
+    Connections {
+        target: root.scene
+
+        function onProblemChanged() {
+            if (!root.dev && root.scene.problem !== "")
+                toasts.show(root.scene.problem, "warn");
+        }
     }
 }

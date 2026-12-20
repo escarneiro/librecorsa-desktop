@@ -49,10 +49,11 @@ What works now (milestones 0 to 4, "first drive"):
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
   web version does in Chrome.
 - **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times and the delta to the best lap.
-- **Pause menu, grid start, quit**, and settings kept in the system's config folder (the view, force feedback, km/h
-  or mph).
+- **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with),
+  which keys, a gamepad and the mouse all work; the **pause menu**, a grid start and back to the title screen; settings
+  kept in the system's config folder (the view, force feedback, km/h or mph).
 
-Not yet: menus, other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
+Not yet: the menus' panels (circuits, cars, settings, credits), other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
 game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
 
 ## Building and running
@@ -64,11 +65,12 @@ sudo zypper install cmake ninja gcc-c++ qt6-gui-devel qt6-quick-devel qt6-quickc
     SDL3-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel
 cd native
 cmake --workflow --preset default        # configure, build and run the tests
-build/default/app/librecorsa-desktop --player
+build/default/app/librecorsa-desktop
 ```
 
-It needs a graphics card with Vulkan 1.3. `--player` starts on the grid with you driving; `--autopilot` lets the
-autopilot drive. [native/README.md](native/README.md) has every option, the presets and the tests, and how to build
+It needs a graphics card with Vulkan 1.3. It opens on the title screen: Drive puts you on the grid. `--player` starts
+there straight away; `--autopilot` lets the autopilot drive; `--dev` opens the test panel instead of the title screen
+(the scene's controls, the devices, the sound and force feedback tests). [native/README.md](native/README.md) has every option, the presets and the tests, and how to build
 and install it as a Flatpak, on any distribution.
 
 ## Controls
@@ -78,10 +80,12 @@ and install it as a Flatpak, on any distribution.
 | Throttle, brake | W or ↑, S or ↓ (F and G half way) | Right stick up, down | Pedals |
 | Steer | A or ←, D or → | Left stick | Rim |
 | Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X) | Right, left paddle |
+| Menus: move, choose, back | Arrows, Enter, Esc | D-pad or left stick, ✕ (A), ○ (B) | |
+| Drive (title screen) | Enter on Drive | Options (Menu) | |
 | Pause menu | Esc | Options (Menu) | |
 | Grid start | Backspace | Share (View) | |
 | Autopilot, view, HUD | P, C, H | | |
-| Quit | Ctrl+Q, or Quit in the pause menu | | |
+| Quit | Ctrl+Q, or Quit on the title screen | | |
 
 ## What's in the repository
 

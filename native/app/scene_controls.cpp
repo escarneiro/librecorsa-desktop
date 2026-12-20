@@ -36,6 +36,8 @@ constexpr double kWheelClick = 120.0;
 constexpr double kPerDegree = std::numbers::pi / 180.0;
 /// Of time that the controls count for one frame (s): the car makes up for no more after a stop
 constexpr double kLongestFrame = 0.25;
+/// For framing a car without physics on the title screen (m)
+constexpr double kUsualWheelbase = 2.6;
 /// As the web version's bridge to a wheel: all of its force, from nothing to all in 12 ms at the most
 constexpr ForceLimits kDrivingForce{1.0, 85.0};
 
@@ -82,6 +84,7 @@ void SceneControls::setFlying(bool flying) {
     if (flying) {
         setDriving(false);
         setAutopilot(false);
+        setTitle(false);
     }
     flying_ = flying;
     if (flying) {
@@ -115,6 +118,7 @@ void SceneControls::setDriving(bool driving) {
     if (driving) {
         setFlying(false);
         setLive(false);
+        setTitle(false);
     }
     driving_ = driving;
     driven_ = 0.0;
@@ -182,11 +186,15 @@ void SceneControls::setLive(bool live) {
     if (live) {
         setFlying(false);
         setDriving(false);
+        setTitle(false);
+        // A button held as the car starts (Start on the title screen) is no press for the game
+        padBefore_ = pad_.value_or(PadReading{});
         live_ = std::make_unique<DriveThread>(*data_, track_);
         // A new session: the last one's best lap is no reference
         hud_.forgetBest();
         live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
         controls_.reset();
+        controls_.holdAsBefore(pad_, wheel_);
         controls_.pad = {};
         controls_.keys = {};
         // The player's rim turns as far as the car's steering wheel
@@ -243,6 +251,9 @@ void SceneControls::setPaused(bool paused) {
         return;
     livePaused_ = paused;
     live_->setPaused(paused);
+    // The button that chose Resume or Grid start is still down
+    if (!paused)
+        controls_.holdAsBefore(pad_, wheel_);
     // The menu opens on Resume
     if (paused)
         setMenuChoice(0);
@@ -282,10 +293,42 @@ void SceneControls::choose(int item) {
     case MenuItem::GridStart:
         restart();
         break;
-    case MenuItem::Quit:
-        quit();
+    case MenuItem::MainMenu:
+        toTitle();
         break;
     }
+}
+
+void SceneControls::setTitle(bool shown) {
+    if (shown == title_)
+        return;
+    title_ = shown;
+    if (shown)
+        titleCamera_.reset();
+    emit titleChanged();
+}
+
+void SceneControls::drive() {
+    if (!data_)
+        return;
+    setAutopilot(false);
+    setLive(true);
+}
+
+void SceneControls::toTitle() {
+    setLive(false);
+    setFlying(false);
+    setDriving(false);
+    setTitle(true);
+}
+
+void SceneControls::frameTitle(double frameX, double space) {
+    titleCamera_.frame(frameX, space);
+}
+
+void SceneControls::setPictureSize(double width, double height) {
+    pictureWidth_ = width;
+    pictureHeight_ = height;
 }
 
 void SceneControls::setSpeedUnit(const QString& unit) {
@@ -519,6 +562,14 @@ SceneState SceneControls::state() {
     for (const Matrix& node : rig_.pose(car, shape))
         state.car.push_back(single(node));
 
+    if (title_ && !driven && !forPictures_) {
+        const double wheelbase = data_ ? data_->chassis.wheelbase : kUsualWheelbase;
+        const TitleCamera::View view = titleCamera_.update(seconds, car, wheelbase, pictureWidth_, pictureHeight_);
+        state.camera = cameraAt(single(view.position), single(view.lookAt), single(view.up),
+                                static_cast<float>(view.fieldOfViewDeg * kPerDegree));
+        state.camera.shiftX = static_cast<float>(view.frameX);
+        return state;
+    }
     if (driven && seat_ == Seat::Chase) {
         const ChaseCamera::View view = chase_.update(paused_ ? 0.0 : seconds, car, shape);
         state.camera = cameraAt(single(view.position), single(view.lookAt), single(view.up),
@@ -586,6 +637,9 @@ void SceneControls::handle(QEvent* event) {
             quit();
             break;
         }
+        // The title screen's keys are its own; the scene behind it is only to look at
+        if (title_ && !live_)
+            break;
         if (live_ && menuKey(press->key()))
             break;
         if (press->isAutoRepeat() && live_)

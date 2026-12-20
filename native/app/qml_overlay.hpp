@@ -35,6 +35,8 @@ public:
 
     /// Draws it, if it or the overlay's size has changed. Not while the renderer records a frame.
     void update();
+    /// Lays out what changed now, before the next picture (positioners and layouts wait for it)
+    void polish();
     /// Gives it one of the window's events
     /// @returns whether something in it took the event
     bool deliver(QEvent* event);

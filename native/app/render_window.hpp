@@ -45,6 +45,7 @@ public:
     /// Nullptr until the first frame
     const Renderer* renderer() const { return renderer_.get(); }
     const QmlOverlay* overlay() const { return overlay_.get(); }
+    QmlOverlay* overlay() { return overlay_.get(); }
 
     QObject* focusObject() const override;
 
