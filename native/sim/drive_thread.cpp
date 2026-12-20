@@ -63,6 +63,11 @@ void DriveThread::setForce(ForceOutput* output, const FfbSettings& settings) {
     force_.settings = settings;
 }
 
+void DriveThread::setForceSettings(const FfbSettings& settings) {
+    const std::lock_guard lock(forceLock_);
+    force_.settings = settings;
+}
+
 void DriveThread::releaseForce() {
     if (forceOutput_ != nullptr)
         forceOutput_->release();

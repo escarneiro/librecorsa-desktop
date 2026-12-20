@@ -32,6 +32,7 @@ if(LCD_BUILD_APP)
     add_executable(lcd_input_tests
         controls_test.cpp
         driving_controls_test.cpp
+        driving_settings_test.cpp
         force_test.cpp
         input_test.cpp
         menu_nav_test.cpp

@@ -1,8 +1,10 @@
 /**
  * What the web version reads of a settings text, for `tests/settings_test.cpp` to compare `content/player_settings`
- * with: the fields this program has (the driving view, force feedback on or off, the speed's unit), read by the web's
- * own `parsePlayerSettings` from made-up settings (whole and broken, fields of every kind, duplicate keys, other
- * fields around them) as JSON.parse reads them. From the repository's root:
+ * with: the fields this program has (the driving view, the aids, the keys', pad's and wheel's tuning, force feedback,
+ * the volume, the speed's unit), read by the web's own `parsePlayerSettings` from made-up settings (whole and broken,
+ * fields of every kind and out of their ranges, duplicate keys, other fields around them) as JSON.parse reads them.
+ * Each case's answer has the fields that differ from the web's defaults at their places in the file, as the program
+ * writes them (the wheel's type wherever the file chose one). From the repository's root:
  *
  *   npx tsx native/tools/settings-reference.ts > native/tests/settings_reference.json
  */
@@ -19,7 +21,7 @@ function within(lo: number, hi: number): number {
   return lo + (((t ^ (t >>> 14)) >>> 0) / 4294967296) * (hi - lo);
 }
 
-const COUNT = 4000;
+const COUNT = 2500;
 const chance = (share: number) => within(0, 1) < share;
 const pick = <T>(list: readonly T[]): T => list[Math.floor(within(0, list.length))];
 
@@ -32,30 +34,122 @@ function value(likely: readonly unknown[]): unknown {
 const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", keys: { shiftUp: ["KeyE"] }, hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
-/** A settings document: the three fields or not, in their places or elsewhere, among others */
+/** The fields compared, at their places: [path, kind, range or words] */
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]];
+const assist = (group: string): Field[] => [
+  [[group, "selfSteerStrength"], "number", 0, 1],
+  [[group, "dampingStrength"], "number", 0, 1],
+  [[group, "speedSensitivity"], "number", 0, 1],
+  [[group, "slipLimitMargin"], "number", -0.25, 0.25],
+  [[group, "maxSelfSteerAngleDeg"], "number", 5, 30],
+];
+const FIELDS: Field[] = [
+  [["assistPreset"], "choice", ["pro", "semi_pro", "assisted"]],
+  [["gamepadAssist"], "boolean"],
+  [["autoGearbox"], "boolean"],
+  [["autoClutch"], "boolean"],
+  [["padSensitivity"], "choice", ["smooth", "default", "sharp"]],
+  [["keyboardTuning", "throttleRiseS"], "number", 0, 1],
+  [["keyboardTuning", "brakeRiseS"], "number", 0, 1],
+  [["keyboardTuning", "steerRiseS"], "number", 0.05, 1],
+  [["keyboardTuning", "steerReturnS"], "number", 0.05, 1],
+  [["keyboardTuning", "halfThrottle"], "number", 0.2, 0.9],
+  [["keyboardTuning", "halfBrake"], "number", 0.2, 0.9],
+  [["keyboardTuning", "exitAssist"], "boolean"],
+  [["keyboardTuning", "brakeAssist"], "boolean"],
+  [["keyboardTuning", "pedalAssistStrength"], "number", 0, 1],
+  ...assist("keyboardTuning"),
+  [["padTuning", "steeringRate"], "number", 0.1, 1.5],
+  [["padTuning", "deadzone"], "number", 0, 0.3],
+  [["padTuning", "outerDeadzone"], "number", 0, 0.3],
+  [["padTuning", "linearity"], "number", 0.5, 3],
+  [["padTuning", "throttleGamma"], "number", 0.5, 3],
+  [["padTuning", "brakeGamma"], "number", 0.5, 3],
+  [["padTuning", "stickPedalDeadzone"], "number", 0, 0.3],
+  ...assist("padTuning"),
+  [["wheel", "type"], "choice", ["direct_drive", "belt_gear"]],
+  [["wheel", "rotationDeg"], "number", 180, 2520],
+  [["wheel", "brakeGamma"], "number", 0.5, 3],
+  [["wheel", "steerDeadzone"], "number", 0, 0.2],
+  [["wheel", "steerSmoothingS"], "number", 0, 0.2],
+  [["wheel", "ffbEnabled"], "boolean"],
+  [["wheel", "ffbGain"], "number", 0, 2],
+  [["wheel", "ffbMinForce"], "number", 0, 0.2],
+  [["wheel", "ffbCurve"], "number", 0.5, 2],
+  [["wheel", "ffbKerb"], "number", 0, 1],
+  [["wheel", "ffbAbs"], "number", 0, 1],
+  [["wheel", "ffbSlip"], "number", 0, 1],
+  [["wheel", "ffbShift"], "number", 0, 1],
+  [["wheel", "ffbInvert"], "boolean"],
+  [["wheel", "ffbDamping"], "number", 0, 1],
+  [["wheel", "ffbFilterS"], "number", 0, 0.05],
+  [["wheel", "ffbDownforceComp"], "number", 0, 1],
+  [["wheel", "ffbCollisionGuard"], "boolean"],
+  [["audio", "volume"], "number", 0, 1],
+  [["audio", "kerbs"], "number", 0, 1.5],
+  [["audio", "muted"], "boolean"],
+  [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
+];
+
+/** Written as 1e999, which JSON.parse makes Infinity (JSON.stringify can't write it) */
+const TOO_BIG = 7.77e307;
+
+/** A value for a field: often of its kind, in its range, at its ends or past them */
+function fieldValue(f: Field): unknown {
+  if (f[1] === "boolean") return value([true, false]);
+  if (f[1] === "choice") return value([...f[2], f[2][0].toUpperCase(), ` ${f[2][0]}`]);
+  const [lo, hi] = [f[2], f[3]];
+  return value([lo, hi, lo + (hi - lo) * within(0, 1), lo + (hi - lo) * within(0, 1), lo - 1, hi * 2 + 1, -0, Math.round(lo + (hi - lo) / 2), 1e308, -1e308, TOO_BIG, -TOO_BIG]);
+}
+
+function put(doc: Record<string, unknown>, path: string[], v: unknown): void {
+  let here = doc;
+  for (const key of path.slice(0, -1)) {
+    if (typeof here[key] !== "object" || here[key] === null || Array.isArray(here[key])) here[key] = chance(0.97) ? {} : value([]);
+    if (typeof here[key] !== "object" || here[key] === null || Array.isArray(here[key])) return;
+    here = here[key] as Record<string, unknown>;
+  }
+  here[path[path.length - 1]] = v;
+}
+
+/** The same for an answer: no chance in it */
+function place(doc: Record<string, unknown>, path: string[], v: unknown): void {
+  let here = doc;
+  for (const key of path.slice(0, -1)) here = (here[key] ??= {}) as Record<string, unknown>;
+  here[path[path.length - 1]] = v;
+}
+
+/** A settings document: some of the fields or not, in their places or elsewhere, among others */
 function documentOf(): unknown {
   const doc: Record<string, unknown> = chance(0.5) ? structuredClone(OTHER) : {};
   if (chance(0.7)) doc.camera = value(VIEWS);
-  if (chance(0.7)) doc.wheel = chance(0.85) ? { ...(chance(0.5) ? { type: "belt_gear", ffbGain: 1 } : {}), ...(chance(0.8) ? { ffbEnabled: value([true, false]) } : {}) } : value([]);
-  if (chance(0.7)) {
-    const units = chance(0.85) ? { ...(chance(0.8) ? { speed: value(["kmh", "mph"]) } : {}), temperature: "c" } : value([]);
-    doc.ui = chance(0.85) ? { ...(chance(0.8) ? { units } : {}), scale: 1 } : value([]);
+  // A few fields, or a whole group's worth, or nearly all
+  const share = pick([0.05, 0.2, 0.6, 0.95]);
+  for (const f of FIELDS) if (chance(share)) put(doc, f[0], fieldValue(f));
+  // No tuning but the old sensitivity, beside a tuning that isn't one
+  if (chance(0.08)) {
+    doc.padTuning = pick<unknown>([[], "x", 3, null, true, [0.2]]);
+    doc.padSensitivity = pick(["smooth", "sharp", "default"]);
   }
+  // A group that isn't one
+  if (chance(0.05)) doc[pick(["wheel", "padTuning", "keyboardTuning", "audio", "ui"])] = value([]);
   // The fields where they don't belong: nothing reads them there
   if (chance(0.1)) doc.ffbEnabled = true;
   if (chance(0.1)) doc.speed = "mph";
+  if (chance(0.1)) doc.deadzone = 0.2;
   if (chance(0.05)) return value([doc]);
   return doc;
 }
 
 /** Its text: JSON.stringify's, or written by hand (spaces, a key twice, cut short, not JSON at all) */
 function textOf(doc: unknown): string {
-  const text = JSON.stringify(doc, null, chance(0.5) ? 2 : undefined) ?? "null";
+  const text = (JSON.stringify(doc, null, chance(0.15) ? 2 : undefined) ?? "null").replaceAll("7.77e+307", "1e999");
   const way = within(0, 1);
   if (way < 0.05) return text.slice(0, Math.floor(within(0, text.length)));
   if (way < 0.1 && text.startsWith("{") && text.length > 2) {
     // A key twice: JSON.parse keeps the last
-    const again = pick(['"camera":"cockpit"', '"camera":"nose"', '"wheel":{"ffbEnabled":true}', '"ui":{"units":{"speed":"mph"}}', '"camera":null']);
+    const again = pick(['"camera":"cockpit"', '"camera":"nose"', '"wheel":{"ffbEnabled":true}', '"ui":{"units":{"speed":"mph"}}', '"camera":null',
+      '"padTuning":{"deadzone":0.2}', '"padSensitivity":"sharp"', '"audio":{"volume":0.3}', '"assistPreset":"pro"']);
     return chance(0.5) ? `{${again},${text.slice(1)}` : `${text.slice(0, -1)},${again}}`;
   }
   if (way < 0.12) return pick(["", " ", "undefined", "{", "}", "{'camera':'chase'}", "{camera:\"chase\"}", "[1,2", "nul", "{\"camera\":\"chase\",}"]);
@@ -63,7 +157,25 @@ function textOf(doc: unknown): string {
   return text;
 }
 
-const cases: { text: string; camera: string | null; ffbEnabled: boolean; speedUnit: string }[] = [];
+/** The web's reading of a field, by its path in `PlayerSettings` (the file's names, but for padTuning and keyboardTuning) */
+function readOf(s: Record<string, unknown>, path: string[]): unknown {
+  let here: unknown = s;
+  for (const key of path) here = (here as Record<string, unknown>)[key];
+  return here;
+}
+
+const DEFAULTS = parsePlayerSettings({}) as unknown as Record<string, unknown>;
+
+/** Whether the file names a wheel type the web takes: the program keeps a chosen type apart from the default */
+function typeChosen(raw: unknown): boolean {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+  const wheel = (raw as Record<string, unknown>).wheel;
+  if (typeof wheel !== "object" || wheel === null || Array.isArray(wheel)) return false;
+  const type = (wheel as Record<string, unknown>).type;
+  return type === "direct_drive" || type === "belt_gear";
+}
+
+const cases: { text: string; camera: string | null; fields: Record<string, unknown> }[] = [];
 for (let i = 0; i < COUNT; i++) {
   const text = textOf(documentOf());
   let raw: unknown = undefined;
@@ -72,7 +184,15 @@ for (let i = 0; i < COUNT; i++) {
   } catch {
     // As loadPlayerSettings: the defaults
   }
-  const s = parsePlayerSettings(raw);
-  cases.push({ text, camera: s.camera, ffbEnabled: s.wheel.ffbEnabled, speedUnit: s.ui.units.speed });
+  const s = parsePlayerSettings(raw) as unknown as Record<string, unknown>;
+  // As the program writes them, where they differ from the defaults: each field at its place, the wheel's type
+  // wherever the file chose one
+  const fields: Record<string, unknown> = {};
+  for (const f of FIELDS) {
+    const chosenType = f[0][0] === "wheel" && f[0][1] === "type";
+    const v = readOf(s, f[0]);
+    if (chosenType ? typeChosen(raw) : !Object.is(v, readOf(DEFAULTS, f[0]))) place(fields, f[0], v);
+  }
+  cases.push({ text, camera: s.camera as string | null, fields });
 }
-console.log(JSON.stringify({ tool: `settings-reference.ts with Node ${process.versions.node}`, drivingViews: DRIVING_CAMERA_MODES, cases }, null, 1));
+console.log(JSON.stringify({ tool: `settings-reference.ts with Node ${process.versions.node}`, drivingViews: DRIVING_CAMERA_MODES, cases }));

@@ -371,3 +371,48 @@ TEST_CASE("tables are read as the web's lerpTable reads them") {
     CHECK(lcd::lerpTable(table, 1.5) == 4.5);
     CHECK(lcd::lerpTable(table, 9.0) == 4.0);
 }
+
+TEST_CASE("the player's volume scales the car's sound, and changes only when it is changed") {
+    constexpr double kRate = 48000.0;
+    constexpr int kStep = 1024;
+    lcd::CarSoundFiles loops;
+    for (std::size_t i = 0; i < loops.loops.size(); i++)
+        loops.loops[i] = madeUpLoop(i, 48000, kRate);
+    lcd::CarSoundSource source;
+    source.limiterRpm = 7000.0;
+    // A second of an engine held at 4000 rpm, at a volume
+    const auto heard = [&](double volume, bool muted) {
+        lcd::CarSoundInputs in;
+        in.rpm = 4000.0;
+        in.throttle = 0.6;
+        in.speedKmh = 80.0;
+        in.volume = volume;
+        in.muted = muted;
+        lcd::SoundGraph graph(kRate);
+        lcd::CarSound sound(graph, graph.destination(), loops, source, 7);
+        Driver driver(sound, std::vector<lcd::CarSoundInputs>(60, in), kStep, kRate);
+        graph.start(&driver);
+        std::vector<float> stereo(static_cast<std::size_t>(kStep) * 2);
+        std::vector<float> last;
+        for (int k = 0; k < 47; k++) {
+            graph.render(stereo);
+            if (k >= 40)
+                last.insert(last.end(), stereo.begin(), stereo.end());
+        }
+        return last;
+    };
+    const std::vector<float> full = heard(1.0, false);
+    const std::vector<float> half = heard(0.5, false);
+    const std::vector<float> none = heard(0.3, true);
+    double loud = 0.0;
+    double worst = 0.0;
+    for (std::size_t i = 0; i < full.size(); i++) {
+        loud = std::max(loud, std::abs(static_cast<double>(full[i])));
+        worst = std::max(worst, std::abs(static_cast<double>(half[i]) - 0.5 * static_cast<double>(full[i])));
+        CHECK(std::abs(none[i]) < 1e-6f);
+    }
+    CHECK(loud > 0.01);
+    // The compressor after the player's gain hears a quieter car: a little off half, never much
+    CHECK(worst < 0.05 * loud);
+    CHECK(heard(1.0, false) == full);
+}

@@ -1,5 +1,7 @@
 #include "app/scene_controls.hpp"
 
+#include "input/driving_settings.hpp"
+
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -148,8 +150,10 @@ void SceneControls::setCarSound(std::shared_ptr<const CarSoundFiles> files, CarS
 namespace {
 
 /// What the car's sound hears of the live car, as the web's telemetry gives it
-CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused) {
+CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused, const AudioSettings& audio) {
     CarSoundInputs in;
+    in.muted = audio.muted;
+    in.volume = audio.volume;
     in.speedKmh = js::max(0.0, car.place.forwards * 3.6);
     in.rpm = js::round(car.engineRpm);
     in.throttle = car.throttle;
@@ -195,13 +199,9 @@ void SceneControls::setLive(bool live) {
         live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
         controls_.reset();
         controls_.holdAsBefore(pad_, wheel_);
-        controls_.pad = {};
-        controls_.keys = {};
         // The player's rim turns as far as the car's steering wheel
         controls_.wheelLock = data_->wheelLock;
-        live_->ask([settings = assistSettings(controls_.pad, controls_.keys)](DrivenCar& car) {
-            car.steeringAssist().settings = settings;
-        });
+        applySettings();
         if (soundFiles_) {
             try {
                 sound_ = std::make_unique<CarSoundPlayer>(*soundFiles_, soundSource_, std::random_device{}());
@@ -231,9 +231,9 @@ void SceneControls::setLive(bool live) {
 
 void SceneControls::setForceFeedback(bool on) {
     turnForceFeedback(on);
-    if (settings_.ffbEnabled == on)
+    if (settings_.wheel.ffbEnabled == on)
         return;
-    settings_.ffbEnabled = on;
+    settings_.wheel.ffbEnabled = on;
     saveSettings();
 }
 
@@ -356,9 +356,48 @@ void SceneControls::useSettings(SettingsFile file) {
         seat_ = inside && rig_.driversEye() ? Seat::Cockpit : Seat::Chase;
         emit seatChanged();
     }
-    turnForceFeedback(settings_.ffbEnabled);
+    turnForceFeedback(settings_.wheel.ffbEnabled);
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     emit speedUnitChanged();
+    applySettings();
+}
+
+WheelSettings SceneControls::playerWheel() const {
+    // The wheels known here are all belt or gear driven (Logitech's): theirs where the player chose no type
+    return wheelForBase(settings_.wheel, "belt_gear");
+}
+
+void SceneControls::applySettings() {
+    controls_.pad = padTuning(settings_.pad);
+    controls_.keys = keyTuning(settings_.keyboard);
+    controls_.wheel.tuning = wheelTuning(playerWheel(), controls_.wheel.tuning);
+    if (!live_)
+        return;
+    live_->ask([assist = assistSettings(controls_.pad, controls_.keys), aids = aidLevels(*data_, settings_.assistPreset),
+                gearbox = settings_.autoGearbox, clutch = settings_.autoClutch,
+                stick = settings_.gamepadAssist](DrivenCar& car) {
+        car.steeringAssist().settings = assist;
+        car.aids = aids;
+        car.automaticGearbox = gearbox;
+        car.automaticClutch = clutch;
+        car.stickAssist = stick;
+    });
+    if (feel_)
+        live_->setForceSettings(ffbSettings(playerWheel()));
+}
+
+void SceneControls::changeSettings(const PlayerSettings& settings) {
+    if (settings == settings_)
+        return;
+    const PlayerSettings before = std::exchange(settings_, settings);
+    if (settings_.speedUnit != before.speedUnit) {
+        hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
+        emit speedUnitChanged();
+    }
+    if (settings_.wheel.ffbEnabled != before.wheel.ffbEnabled)
+        turnForceFeedback(settings_.wheel.ffbEnabled);
+    applySettings();
+    saveSettings();
 }
 
 void SceneControls::saveSettings() {
@@ -403,7 +442,7 @@ void SceneControls::feel() {
         return;
     }
     feelDevice_ = wheel_->device;
-    live_->setForce(feel_.get(), FfbSettings{});
+    live_->setForce(feel_.get(), ffbSettings(playerWheel()));
 }
 
 void SceneControls::setAutopilot(bool drives) {
@@ -567,7 +606,7 @@ SceneState SceneControls::state() {
         readInstruments(live_->state());
         hud_.update(live_->state(), runId_);
         if (sound_)
-            sound_->set(soundOf(live_->state(), seat_ == Seat::Cockpit, livePaused_));
+            sound_->set(soundOf(live_->state(), seat_ == Seat::Cockpit, livePaused_, settings_.audio));
     } else if (driving_) {
         car = drivenPose();
         shape = recording_->shape();

@@ -8,6 +8,8 @@ add_library(lcd_input STATIC
     direction_test.hpp
     driving.cpp
     driving.hpp
+    driving_settings.cpp
+    driving_settings.hpp
     force_buzz.cpp
     force_buzz.hpp
     force_feedback.cpp

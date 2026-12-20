@@ -51,9 +51,10 @@ What works now (milestones 0 to 4, "first drive"):
 - **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times and the delta to the best lap.
 - **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
   their panels, Settings and Credits), which keys, a gamepad and the mouse all work; the **pause menu**, a grid start
-  and back to the title screen; settings kept in the system's config folder (the view, force feedback, km/h or mph).
+  and back to the title screen; settings kept in the system's config folder, in the web version's own layout (the view, aids, gearbox, the keys', pad's
+  and wheel's tuning, force feedback, volume, km/h or mph); the full settings screen comes next.
 
-Not yet: the full settings screen, choosing among cars and circuits, other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
+Not yet: choosing among cars and circuits, other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
 game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
 
 ## Building and running

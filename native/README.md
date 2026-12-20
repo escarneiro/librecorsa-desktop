@@ -123,7 +123,9 @@ the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or 
 on the grid for a new run, as the web version's does in practice: standing, the autopilot off, the lap times and best
 lap kept. The web version's Backspace gives a flying lap; that needs its AI's planner, so it waits for milestone 8. H
 hides the HUD for the run, C changes the view, Ctrl+Q quits. The view (chase or cockpit), force feedback and the
-speed's unit ("Speed: km/h" in the panel, or mph) are kept in `settings.json` in the system's config folder
+speed's unit ("Speed: km/h" in the panel, or mph) are kept in `settings.json` in the system's config folder, with the
+rest of the web version's settings that the port has (the aid preset, gearbox and clutch, the steering assist, the
+keys', pad's and wheel's tuning, the wheel's force, the volume): a file from the web version drives the same
 (`~/.config/librecorsa-desktop/` on Linux; `--settings FILE` for another, `--settings ""` for none), in the web
 version's own layout and read by its rules; anything else in the file is left alone, and one that can't be read is
 moved aside to `settings.json.unreadable`. `--ffb` turns force feedback on for one run without keeping it; pictures and

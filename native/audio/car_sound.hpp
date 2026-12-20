@@ -54,6 +54,8 @@ struct CarSoundInputs {
     bool inside = false;
     bool paused = false;
     bool muted = false;
+    /// The player's volume, 0 to 1
+    double volume = 1.0;
 };
 
 /// The sound files a car plays, decoded
@@ -109,6 +111,8 @@ private:
     void setVoice(Voice voice);
     void setPaused(bool paused);
     void setMuted(bool muted);
+    /// 0 to 1; as the web, only a change is heard as one
+    void setVolume(double volume);
     void update(const CarSoundInputs& in, double seconds);
     Squeal tyreSqueal(const CarSoundInputs& in) const;
     double bodyworkLevel(const CarSoundInputs& in, double dt);
@@ -144,6 +148,7 @@ private:
 
     bool inside_ = false;
     bool muted_ = false;
+    double volume_ = 1.0;
     bool paused_ = false;
     double bodyworkSmoothed_ = 0.0;
     double smoothAccel_ = 0.01;

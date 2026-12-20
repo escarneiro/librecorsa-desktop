@@ -145,6 +145,11 @@ public:
     /// Reads the player's settings from the file and keeps them there from now on: the view, force feedback, the
     /// speed's unit. Without a call nothing is read or written (pictures, the self-test).
     void useSettings(SettingsFile file);
+    const PlayerSettings& settings() const { return settings_; }
+    /// The driven car's newest state, if one is driven
+    std::optional<DriveState> liveState() { return live_ ? std::optional(live_->state()) : std::nullopt; }
+    /// The player's settings changed: each takes effect at once, while driving too, and they are saved
+    void changeSettings(const PlayerSettings& settings);
     /// What the live car sounds like: played while it is live. Without it the car is silent.
     void setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source);
     bool hasCarSound() const { return soundFiles_ != nullptr; }
@@ -226,6 +231,10 @@ private:
     /// Opens or closes the wheel's force, as it is wanted now
     void feel();
     void stopFeeling();
+    /// The settings into the controls, and into the car and its force while it drives
+    void applySettings();
+    /// The wheel's settings for the base plugged in
+    WheelSettings playerWheel() const;
     /// The recording's car as it is now
     CarPose drivenPose() const;
     Camera fromCockpit(const CarPose& car, const CarShape& shape) const;

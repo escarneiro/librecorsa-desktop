@@ -6,14 +6,103 @@
 
 /// The player's settings, kept between runs in a file of the web version's own layout (its `PlayerSettings`, which
 /// the browser keeps under `bugesera.settings.v1`): the fields this program has so far, read with the web's rules
-/// (`parsePlayerSettings`), and every other field of the file left as it is.
+/// (`parsePlayerSettings`), and every other field of the file left as it is. Names and defaults are the web's.
+
 namespace lcd {
+
+/// The steering assist's sliders, the same for the keys and a gamepad (the web's `DeviceAssistTuning`)
+struct AssistSliders {
+    double selfSteerStrength = 0.5;
+    double dampingStrength = 0.5;
+    double speedSensitivity = 0.5;
+    double slipLimitMargin = 0.0;
+    double maxSelfSteerAngleDeg = 25.0;
+
+    bool operator==(const AssistSliders&) const = default;
+};
+
+/// `keyboardTuning`
+struct KeyboardSettings {
+    double throttleRiseS = 0.25;
+    double brakeRiseS = 0.17;
+    double steerRiseS = 0.22;
+    double steerReturnS = 0.14;
+    double halfThrottle = 0.5;
+    double halfBrake = 0.5;
+    bool exitAssist = true;
+    bool brakeAssist = true;
+    double pedalAssistStrength = 0.5;
+    AssistSliders assist;
+
+    bool operator==(const KeyboardSettings&) const = default;
+};
+
+/// `padTuning`: the stick, its pedals and the steering assist (pedal sources, rumble and free look are left alone)
+struct PadSettings {
+    double steeringRate = 0.5;
+    double deadzone = 0.05;
+    double outerDeadzone = 0.02;
+    double linearity = 1.0;
+    double throttleGamma = 1.0;
+    double brakeGamma = 1.8;
+    double stickPedalDeadzone = 0.1;
+    AssistSliders assist;
+
+    bool operator==(const PadSettings&) const = default;
+};
+
+/// `wheel`: the base, its pedals and its force (bindings, per-car strengths and telemetry are left alone)
+struct WheelSettings {
+    /// "direct_drive" or "belt_gear"
+    std::string type = "direct_drive";
+    /// The file names a type: the player chose one, here or in the web version's wheel setup
+    bool typeChosen = false;
+    double rotationDeg = 1080.0;
+    double brakeGamma = 2.4;
+    double steerDeadzone = 0.0;
+    double steerSmoothingS = 0.0;
+    bool ffbEnabled = false;
+    double ffbGain = 1.0;
+    double ffbMinForce = 0.0;
+    double ffbCurve = 1.0;
+    double ffbKerb = 0.35;
+    double ffbAbs = 0.2;
+    double ffbSlip = 1.0;
+    double ffbShift = 0.0;
+    bool ffbInvert = false;
+    double ffbDamping = 0.1;
+    double ffbFilterS = 0.0;
+    double ffbDownforceComp = 0.0;
+    bool ffbCollisionGuard = true;
+
+    bool operator==(const WheelSettings&) const = default;
+};
+
+/// `audio`: what this program plays so far
+struct AudioSettings {
+    double volume = 1.0;
+    /// The kerbs' roar and rumble, 0 to 1.5 (kept; their sounds come later)
+    double kerbs = 1.0;
+    bool muted = false;
+
+    bool operator==(const AudioSettings&) const = default;
+};
 
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", or none for the car's own
     std::optional<std::string> camera;
-    /// Force feedback on a wheel (`wheel.ffbEnabled`)
-    bool ffbEnabled = false;
+    /// "pro", "semi_pro" or "assisted": the car's own TC and ABS levels for each
+    std::string assistPreset = "semi_pro";
+    /// The stick steers through the steering assist
+    bool gamepadAssist = true;
+    bool autoGearbox = true;
+    bool autoClutch = true;
+    /// "smooth", "default" or "sharp": where the file has no `padTuning`, its stick rate and dead zone
+    std::string padSensitivity = "default";
+    KeyboardSettings keyboard;
+    PadSettings pad;
+    WheelSettings wheel;
+    AudioSettings audio;
     /// "kmh" or "mph" (`ui.units.speed`)
     std::string speedUnit = "kmh";
 
@@ -25,6 +114,10 @@ PlayerSettings parsePlayerSettings(const std::string& text);
 
 /// The web's driving views, those `camera` may name (`isDrivingCameraMode`)
 bool isDrivingCameraMode(const std::string& mode);
+
+/// A wheel set to `type` (the web's `wheelTypePatch`): the type's own dead zone and filter, and its rotation and
+/// minimum force unless the player set others (anything but the current type's own)
+WheelSettings withWheelType(const WheelSettings& wheel, const std::string& type);
 
 /// The settings file
 class SettingsFile {

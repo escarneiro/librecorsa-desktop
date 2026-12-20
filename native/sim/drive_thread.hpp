@@ -54,6 +54,8 @@ public:
     /// drives with the wheel, and let go otherwise. The output isn't used once this returns: it is released
     /// first.
     void setForce(ForceOutput* output, const FfbSettings& settings = {});
+    /// The force's settings from the next step on, the wheel held as it is (none let go)
+    void setForceSettings(const FfbSettings& settings);
     /// Does something to the car between two steps, such as putting it on the grid. In the order asked.
     /// @param change runs on the drive's thread, and must not throw
     void ask(std::function<void(DrivenCar&)> change);

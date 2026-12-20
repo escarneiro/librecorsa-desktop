@@ -2,7 +2,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
+#include <charconv>
+#include <cmath>
+#include <initializer_list>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -28,6 +32,160 @@ const Json* field(const Json& object, const char* key) {
     return found == object.end() ? nullptr : &*found;
 }
 
+/// A field's place in the document, from the top
+using Path = std::initializer_list<const char*>;
+
+const Json* at(const Json& doc, Path path) {
+    const Json* here = &doc;
+    for (const char* key : path)
+        if (here = field(*here, key); here == nullptr)
+            return nullptr;
+    return here;
+}
+
+/// The member `key` of `object` as an object, made one if it is missing or something else
+Json& objectAt(Json& object, const char* key) {
+    Json& member = object[key];
+    if (!member.is_object())
+        member = Json::object();
+    return member;
+}
+
+/// Where a field is written: its parents made objects on the way
+Json& placeOf(Json& doc, Path path) {
+    Json* here = &doc;
+    const char* const* key = path.begin();
+    for (; key + 1 != path.end(); ++key)
+        here = &objectAt(*here, *key);
+    return (*here)[*key];
+}
+
+/// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
+/// `boolean` takes true or false, `choice` one of its words; anything else, or nothing, leaves the default
+template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
+    visit.choice({"assistPreset"}, s.assistPreset, {"pro", "semi_pro", "assisted"});
+    visit.boolean({"gamepadAssist"}, s.gamepadAssist);
+    visit.boolean({"autoGearbox"}, s.autoGearbox);
+    visit.boolean({"autoClutch"}, s.autoClutch);
+    visit.choice({"padSensitivity"}, s.padSensitivity, {"smooth", "default", "sharp"});
+
+    const auto assist = [&visit](const char* group, AssistSliders& a) {
+        visit.number({group, "selfSteerStrength"}, a.selfSteerStrength, 0.0, 1.0);
+        visit.number({group, "dampingStrength"}, a.dampingStrength, 0.0, 1.0);
+        visit.number({group, "speedSensitivity"}, a.speedSensitivity, 0.0, 1.0);
+        visit.number({group, "slipLimitMargin"}, a.slipLimitMargin, -0.25, 0.25);
+        visit.number({group, "maxSelfSteerAngleDeg"}, a.maxSelfSteerAngleDeg, 5.0, 30.0);
+    };
+    KeyboardSettings& k = s.keyboard;
+    visit.number({"keyboardTuning", "throttleRiseS"}, k.throttleRiseS, 0.0, 1.0);
+    visit.number({"keyboardTuning", "brakeRiseS"}, k.brakeRiseS, 0.0, 1.0);
+    visit.number({"keyboardTuning", "steerRiseS"}, k.steerRiseS, 0.05, 1.0);
+    visit.number({"keyboardTuning", "steerReturnS"}, k.steerReturnS, 0.05, 1.0);
+    visit.number({"keyboardTuning", "halfThrottle"}, k.halfThrottle, 0.2, 0.9);
+    visit.number({"keyboardTuning", "halfBrake"}, k.halfBrake, 0.2, 0.9);
+    visit.boolean({"keyboardTuning", "exitAssist"}, k.exitAssist);
+    visit.boolean({"keyboardTuning", "brakeAssist"}, k.brakeAssist);
+    visit.number({"keyboardTuning", "pedalAssistStrength"}, k.pedalAssistStrength, 0.0, 1.0);
+    assist("keyboardTuning", k.assist);
+
+    PadSettings& p = s.pad;
+    visit.number({"padTuning", "steeringRate"}, p.steeringRate, 0.1, 1.5);
+    visit.number({"padTuning", "deadzone"}, p.deadzone, 0.0, 0.3);
+    visit.number({"padTuning", "outerDeadzone"}, p.outerDeadzone, 0.0, 0.3);
+    visit.number({"padTuning", "linearity"}, p.linearity, 0.5, 3.0);
+    visit.number({"padTuning", "throttleGamma"}, p.throttleGamma, 0.5, 3.0);
+    visit.number({"padTuning", "brakeGamma"}, p.brakeGamma, 0.5, 3.0);
+    visit.number({"padTuning", "stickPedalDeadzone"}, p.stickPedalDeadzone, 0.0, 0.3);
+    assist("padTuning", p.assist);
+
+    WheelSettings& w = s.wheel;
+    visit.wheelType(w);
+    visit.number({"wheel", "rotationDeg"}, w.rotationDeg, 180.0, 2520.0);
+    visit.number({"wheel", "brakeGamma"}, w.brakeGamma, 0.5, 3.0);
+    visit.number({"wheel", "steerDeadzone"}, w.steerDeadzone, 0.0, 0.2);
+    visit.number({"wheel", "steerSmoothingS"}, w.steerSmoothingS, 0.0, 0.2);
+    visit.boolean({"wheel", "ffbEnabled"}, w.ffbEnabled);
+    visit.number({"wheel", "ffbGain"}, w.ffbGain, 0.0, 2.0);
+    visit.number({"wheel", "ffbMinForce"}, w.ffbMinForce, 0.0, 0.2);
+    visit.number({"wheel", "ffbCurve"}, w.ffbCurve, 0.5, 2.0);
+    visit.number({"wheel", "ffbKerb"}, w.ffbKerb, 0.0, 1.0);
+    visit.number({"wheel", "ffbAbs"}, w.ffbAbs, 0.0, 1.0);
+    visit.number({"wheel", "ffbSlip"}, w.ffbSlip, 0.0, 1.0);
+    visit.number({"wheel", "ffbShift"}, w.ffbShift, 0.0, 1.0);
+    visit.boolean({"wheel", "ffbInvert"}, w.ffbInvert);
+    visit.number({"wheel", "ffbDamping"}, w.ffbDamping, 0.0, 1.0);
+    visit.number({"wheel", "ffbFilterS"}, w.ffbFilterS, 0.0, 0.05);
+    visit.number({"wheel", "ffbDownforceComp"}, w.ffbDownforceComp, 0.0, 1.0);
+    visit.boolean({"wheel", "ffbCollisionGuard"}, w.ffbCollisionGuard);
+
+    visit.number({"audio", "volume"}, s.audio.volume, 0.0, 1.0);
+    visit.number({"audio", "kerbs"}, s.audio.kerbs, 0.0, 1.5);
+    visit.boolean({"audio", "muted"}, s.audio.muted);
+    visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
+}
+
+/// Reads each field from a document, as `parsePlayerSettings` does
+struct Reader {
+    const Json& doc;
+
+    void number(Path path, double& value, double lo, double hi) const {
+        // isNum: a finite number; JSON.parse makes every number a double
+        if (const Json* v = at(doc, path); v && v->is_number()) {
+            const double x = v->get<double>();
+            if (std::isfinite(x))
+                value = std::min(hi, std::max(lo, x));
+        }
+    }
+    void boolean(Path path, bool& value) const {
+        if (const Json* v = at(doc, path); v && v->is_boolean())
+            value = v->get<bool>();
+    }
+    void choice(Path path, std::string& value, std::initializer_list<const char*> words) const {
+        if (const Json* v = at(doc, path); v && v->is_string())
+            for (const char* word : words)
+                if (*v == word)
+                    value = word;
+    }
+    void wheelType(WheelSettings& wheel) const {
+        std::string type;
+        choice({"wheel", "type"}, type, {"direct_drive", "belt_gear"});
+        if (!type.empty()) {
+            wheel.type = type;
+            wheel.typeChosen = true;
+        }
+    }
+};
+
+/// Writes each field into a document, keeping the rest of it
+struct Writer {
+    Json& doc;
+
+    void number(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
+    void boolean(Path path, const bool& value) const { placeOf(doc, path) = value; }
+    void choice(Path path, const std::string& value, std::initializer_list<const char*>) const {
+        placeOf(doc, path) = value;
+    }
+    void wheelType(const WheelSettings& wheel) const {
+        // A type the player never chose stays unsaved, as the web's first-run setup would still ask for it
+        if (wheel.typeChosen)
+            placeOf(doc, {"wheel", "type"}) = wheel.type;
+    }
+};
+
+/// The web's `PAD_SENSITIVITY`: a stick's rate and dead zone for a file from before `padTuning`
+void padFromSensitivity(PadSettings& pad, const std::string& sensitivity) {
+    if (sensitivity == "smooth") {
+        pad.steeringRate = 0.35;
+        pad.deadzone = 0.07;
+    } else if (sensitivity == "sharp") {
+        pad.steeringRate = 0.75;
+        pad.deadzone = 0.04;
+    } else {
+        pad.steeringRate = 0.5;
+        pad.deadzone = 0.05;
+    }
+}
+
 PlayerSettings parsed(const Json& raw) {
     PlayerSettings settings;
     if (!isObject(raw))
@@ -35,17 +193,85 @@ PlayerSettings parsed(const Json& raw) {
     if (const Json* camera = field(raw, "camera"); camera && camera->is_string() &&
                                                     isDrivingCameraMode(camera->get<std::string>()))
         settings.camera = camera->get<std::string>();
-    // parseWheel: `bool(v.ffbEnabled, d.ffbEnabled)` of an object, the defaults otherwise
-    if (const Json* wheel = field(raw, "wheel"))
-        if (const Json* on = field(*wheel, "ffbEnabled"); on && on->is_boolean())
-            settings.ffbEnabled = on->get<bool>();
-    // parseInterface: `oneOf(units.speed, ["kmh", "mph"], "kmh")`
-    if (const Json* ui = field(raw, "ui"))
-        if (const Json* units = field(*ui, "units"))
-            if (const Json* speed = field(*units, "speed");
-                speed && speed->is_string() && (*speed == "kmh" || *speed == "mph"))
-                settings.speedUnit = speed->get<std::string>();
+    eachField(settings, Reader{raw});
+    // Older saves only have the preset: the tuning starts from it
+    if (const Json* pad = field(raw, "padTuning"); pad == nullptr || !isObject(*pad))
+        padFromSensitivity(settings.pad, settings.padSensitivity);
     return settings;
+}
+
+bool isDigit(char c) { return c >= '0' && c <= '9'; }
+
+/// The text with each number too big for a double written as null. JSON.parse reads such a number as Infinity,
+/// which no field takes (`isNum` wants it finite) and JSON.stringify writes as null; nlohmann/json refuses the
+/// whole document instead. Numbers too small become 0 in both.
+std::string withoutInfinities(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    bool inString = false;
+    for (std::size_t i = 0; i < text.size();) {
+        const char c = text[i];
+        if (inString) {
+            out += c;
+            if (c == '\\' && i + 1 < text.size())
+                out += text[++i];
+            else if (c == '"')
+                inString = false;
+            i++;
+            continue;
+        }
+        if (c == '"') {
+            inString = true;
+            out += c;
+            i++;
+            continue;
+        }
+        if (c != '-' && !isDigit(c)) {
+            out += c;
+            i++;
+            continue;
+        }
+        // A number, as 0.d... times ten to `magnitude + exponent`: d its first digit other than 0
+        const std::size_t start = i;
+        if (text[i] == '-')
+            i++;
+        long wholeDigits = 0;
+        long leadingZeros = 0;
+        bool nonZero = false;
+        bool afterPoint = false;
+        for (; i < text.size() && (isDigit(text[i]) || text[i] == '.'); i++) {
+            const char d = text[i];
+            if (d == '.')
+                afterPoint = true;
+            else if (!afterPoint && (nonZero || d != '0'))
+                wholeDigits++;
+            else if (afterPoint && !nonZero && d == '0')
+                leadingZeros++;
+            nonZero = nonZero || (d != '0' && d != '.');
+        }
+        long exponent = 0;
+        if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+            std::size_t e = i + 1;
+            const bool negative = e < text.size() && text[e] == '-';
+            if (e < text.size() && (text[e] == '-' || text[e] == '+'))
+                e++;
+            for (; e < text.size() && isDigit(text[e]); e++)
+                exponent = std::min(exponent * 10 + (text[e] - '0'), 100000L);
+            if (negative)
+                exponent = -exponent;
+            i = e;
+        }
+        const std::string number = text.substr(start, i - start);
+        const long power = (wholeDigits > 0 ? wholeDigits : -leadingZeros) + exponent;
+        // Below 10^308 always a double; 10^309 and up never; between, as it rounds
+        bool tooBig = nonZero && power > 309;
+        if (nonZero && power == 309) {
+            double value = 0.0;
+            tooBig = std::from_chars(number.data(), number.data() + number.size(), value).ec == std::errc::result_out_of_range;
+        }
+        out += tooBig ? "null" : number;
+    }
+    return out;
 }
 
 /// The file's document, null when there is none
@@ -56,19 +282,11 @@ Json read(const std::filesystem::path& path, std::string& problem) {
     std::stringstream text;
     text << in.rdbuf();
     try {
-        return Json::parse(text.str());
+        return Json::parse(withoutInfinities(text.str()));
     } catch (const Json::parse_error& e) {
         problem = path.string() + " isn't JSON (" + e.what() + "): the settings are the defaults";
         return nullptr;
     }
-}
-
-/// The member `key` of `object` as an object, made one if it is missing or something else
-Json& objectAt(Json& object, const char* key) {
-    Json& member = object[key];
-    if (!member.is_object())
-        member = Json::object();
-    return member;
 }
 
 } // namespace
@@ -82,10 +300,32 @@ bool isDrivingCameraMode(const std::string& mode) {
 
 PlayerSettings parsePlayerSettings(const std::string& text) {
     try {
-        return parsed(Json::parse(text));
+        return parsed(Json::parse(withoutInfinities(text)));
     } catch (const Json::parse_error&) {
         return {};
     }
+}
+
+WheelSettings withWheelType(const WheelSettings& wheel, const std::string& type) {
+    // WHEEL_TYPE_DEFAULTS and WHEEL_TYPE_MIN_FORCE
+    struct Defaults {
+        double deadzone, smoothing, rotation, minForce;
+    };
+    const auto of = [](const std::string& t) {
+        return t == "belt_gear" ? Defaults{0.01, 0.025, 900.0, 0.05} : Defaults{0.0, 0.0, 1080.0, 0.0};
+    };
+    const Defaults now = of(wheel.type);
+    const Defaults next = of(type);
+    WheelSettings out = wheel;
+    out.type = type == "belt_gear" ? "belt_gear" : "direct_drive";
+    out.typeChosen = true;
+    out.steerDeadzone = next.deadzone;
+    out.steerSmoothingS = next.smoothing;
+    if (wheel.rotationDeg == now.rotation)
+        out.rotationDeg = next.rotation;
+    if (std::abs(wheel.ffbMinForce - now.minForce) <= 1e-9)
+        out.ffbMinForce = next.minForce;
+    return out;
 }
 
 PlayerSettings SettingsFile::load() {
@@ -109,8 +349,8 @@ void SettingsFile::save(const PlayerSettings& settings) {
         doc["camera"] = *settings.camera;
     else
         doc["camera"] = nullptr;
-    objectAt(doc, "wheel")["ffbEnabled"] = settings.ffbEnabled;
-    objectAt(objectAt(doc, "ui"), "units")["speed"] = settings.speedUnit;
+    PlayerSettings copy = settings;
+    eachField(copy, Writer{doc});
 
     std::filesystem::create_directories(path_.parent_path(), error);
     if (error)

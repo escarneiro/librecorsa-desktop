@@ -51,6 +51,31 @@ struct Folder {
     Folder& operator=(const Folder&) = delete;
 };
 
+/// The settings as the program writes them into an empty file: every kept field at its place
+Json written(const lcd::PlayerSettings& settings, const std::filesystem::path& folder) {
+    const std::filesystem::path path = folder / "written.json";
+    std::filesystem::remove(path);
+    lcd::SettingsFile(path).save(settings);
+    return Json::parse(textOf(path));
+}
+
+/// Where two documents part, for the message: the first path whose values differ
+std::string firstDifference(const Json& a, const Json& b, const std::string& at = "") {
+    if (a.is_object() && b.is_object()) {
+        for (const auto& [key, value] : a.items()) {
+            if (!b.contains(key))
+                return at + "/" + key + " only in the program's";
+            if (std::string d = firstDifference(value, b[key], at + "/" + key); !d.empty())
+                return d;
+        }
+        for (const auto& [key, value] : b.items())
+            if (!a.contains(key))
+                return at + "/" + key + " only in the web's";
+        return "";
+    }
+    return a == b ? "" : at + ": " + a.dump() + " here, " + b.dump() + " in the web's";
+}
+
 } // namespace
 
 using namespace lcd;
@@ -61,20 +86,22 @@ TEST_CASE("settings are read as the web version reads them") {
         CHECK(isDrivingCameraMode(view.get<std::string>()));
     for (const char* other : {"free", "around", "orbit", "", "Chase", "chase "})
         CHECK_FALSE(isDrivingCameraMode(other));
+    // The web's answers list what differs from its defaults: they go over the defaults as the program writes them
+    const Folder folder;
+    const Json defaults = written(PlayerSettings{}, folder.path);
     int cases = 0;
     for (const Json& c : ref["cases"]) {
         const std::string text = c["text"].get<std::string>();
         INFO(text);
         const PlayerSettings s = parsePlayerSettings(text);
-        if (c["camera"].is_null())
-            CHECK_FALSE(s.camera.has_value());
-        else
-            CHECK(s.camera == c["camera"].get<std::string>());
-        CHECK(s.ffbEnabled == c["ffbEnabled"].get<bool>());
-        CHECK(s.speedUnit == c["speedUnit"].get<std::string>());
+        Json expected = defaults;
+        expected.merge_patch(c["fields"]);
+        expected["camera"] = c["camera"];
+        const std::string difference = firstDifference(written(s, folder.path), expected);
+        CHECK_MESSAGE(difference.empty(), difference);
         cases++;
     }
-    CHECK(cases > 1000);
+    CHECK(cases >= 2500);
 }
 
 TEST_CASE("the settings file keeps them, and the rest of it") {
@@ -86,7 +113,12 @@ TEST_CASE("the settings file keeps them, and the rest of it") {
 
     PlayerSettings mine;
     mine.camera = "cockpit";
-    mine.ffbEnabled = true;
+    mine.wheel.ffbEnabled = true;
+    mine.wheel.ffbGain = 0.65;
+    mine.pad.deadzone = 0.12;
+    mine.keyboard.assist.slipLimitMargin = -0.1;
+    mine.assistPreset = "pro";
+    mine.audio.volume = 0.4;
     mine.speedUnit = "mph";
     file.save(mine);
     CHECK(SettingsFile(file.path()).load() == mine);
@@ -96,20 +128,26 @@ TEST_CASE("the settings file keeps them, and the rest of it") {
     write(file.path(), R"({"device":"wheel","camera":"chase","wheel":{"type":"belt_gear","ffbGain":0.8},"ui":{"scale":1.2,"units":{"temperature":"f"}},"hud":{"preset":"blade"}})");
     const PlayerSettings read = file.load();
     CHECK(read.camera == "chase");
-    CHECK_FALSE(read.ffbEnabled);
+    CHECK_FALSE(read.wheel.ffbEnabled);
+    CHECK(read.wheel.typeChosen);
+    CHECK(read.wheel.type == "belt_gear");
     mine.camera.reset();
     file.save(mine);
     const Json saved = Json::parse(textOf(file.path()));
     CHECK(saved["device"] == "wheel");
     CHECK(saved["camera"].is_null());
+    // A type the program's settings never chose isn't written over the file's
     CHECK(saved["wheel"]["type"] == "belt_gear");
-    CHECK(saved["wheel"]["ffbGain"] == 0.8);
+    CHECK(saved["wheel"]["ffbGain"] == 0.65);
     CHECK(saved["wheel"]["ffbEnabled"] == true);
     CHECK(saved["ui"]["scale"] == 1.2);
     CHECK(saved["ui"]["units"]["temperature"] == "f");
     CHECK(saved["ui"]["units"]["speed"] == "mph");
     CHECK(saved["hud"]["preset"] == "blade");
-    CHECK(file.load() == mine);
+    PlayerSettings typed = mine;
+    typed.wheel.type = "belt_gear";
+    typed.wheel.typeChosen = true;
+    CHECK(file.load() == typed);
 
     // Groups of the wrong kind are made groups
     write(file.path(), R"({"wheel":true,"ui":[1,2]})");
@@ -133,4 +171,58 @@ TEST_CASE("settings that can't be written say so") {
     SettingsFile file(folder.path / "taken" / "settings.json");
     CHECK(file.load() == PlayerSettings{});
     CHECK_THROWS_AS(file.save(PlayerSettings{}), std::runtime_error);
+}
+
+TEST_CASE("a wheel set to its type gets the type's own, unless the player set their own (wheelTypePatch)") {
+    WheelSettings fresh;
+    const WheelSettings belt = withWheelType(fresh, "belt_gear");
+    CHECK(belt.type == "belt_gear");
+    CHECK(belt.typeChosen);
+    CHECK(belt.rotationDeg == 900.0);
+    CHECK(belt.steerDeadzone == 0.01);
+    CHECK(belt.steerSmoothingS == 0.025);
+    CHECK(belt.ffbMinForce == 0.05);
+    // Back again
+    const WheelSettings direct = withWheelType(belt, "direct_drive");
+    CHECK(direct.rotationDeg == 1080.0);
+    CHECK(direct.steerDeadzone == 0.0);
+    CHECK(direct.steerSmoothingS == 0.0);
+    CHECK(direct.ffbMinForce == 0.0);
+    // The player's own rotation and minimum force stay; the dead zone and filter are the type's
+    WheelSettings own = fresh;
+    own.rotationDeg = 540.0;
+    own.ffbMinForce = 0.08;
+    own.steerDeadzone = 0.15;
+    const WheelSettings ownBelt = withWheelType(own, "belt_gear");
+    CHECK(ownBelt.rotationDeg == 540.0);
+    CHECK(ownBelt.ffbMinForce == 0.08);
+    CHECK(ownBelt.steerDeadzone == 0.01);
+    // Nothing else changes
+    own.ffbGain = 1.7;
+    CHECK(withWheelType(own, "belt_gear").ffbGain == 1.7);
+}
+
+TEST_CASE("numbers past a double's range are taken as JSON.parse takes them") {
+    // Infinity there: no field takes it, so the default (ffbGain's 1); the largest double is clamped (to 2)
+    const auto gain = [](const std::string& number) {
+        return parsePlayerSettings(R"({"wheel":{"ffbGain":)" + number + R"(},"camera":"nose"})").wheel.ffbGain;
+    };
+    CHECK(gain("1.7976931348623157e308") == 2.0);
+    CHECK(gain("1.7976931348623158e308") == 2.0); // rounds down to the largest
+    CHECK(gain("1.8e308") == 1.0);
+    CHECK(gain("-1e999") == 1.0);
+    CHECK(gain("1E+400") == 1.0);
+    // Checked against Node's JSON.parse
+    CHECK(gain("0.00001e314") == 1.0);
+    CHECK(gain("0.00001e313") == 2.0);
+    CHECK(gain(std::string(309, '9')) == 1.0);
+    CHECK(gain("1" + std::string(307, '0')) == 2.0);
+    // Too small: 0, as JSON.parse makes it
+    CHECK(gain("1e-999") == 0.0);
+    CHECK(gain("0.5") == 0.5);
+    // The rest of the document is read
+    CHECK(parsePlayerSettings(R"({"wheel":{"ffbGain":1e999},"camera":"nose"})").camera == "nose");
+    // Inside a string it is text, escapes and all
+    CHECK(parsePlayerSettings(R"({"x":"1e999 \" 1e999","camera":"nose"})").camera == "nose");
+    CHECK(parsePlayerSettings(R"({"camera":"1e999"})").camera == std::nullopt);
 }

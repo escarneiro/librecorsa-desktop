@@ -2,6 +2,7 @@
 
 #include "core/jsmath.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -35,9 +36,9 @@ float gateLevel(bool paused) {
     return paused ? 0.0f : 0.36f;
 }
 
-/// The player's volume (always full here), 0 while muted
-float userLevel(bool muted) {
-    return muted ? 0.0f : 1.0f;
+/// The player's volume, 0 while muted
+float userLevel(bool muted, double volume) {
+    return muted ? 0.0f : static_cast<float>(volume);
 }
 
 /// Pink noise from the chance, 2.5 s of it (`createPinkNoiseBuffer`)
@@ -98,7 +99,7 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     compressor_ = &graph.add<CompressorNode>(CompressorNode::Settings{
         .threshold = -8.0f, .knee = 12.0f, .ratio = 3.5f, .attack = 0.005f, .release = 0.12f});
     master_ = &gain(graph, gateLevel(paused_));
-    user_ = &gain(graph, userLevel(muted_));
+    user_ = &gain(graph, userLevel(muted_, volume_));
     compressor_->connect(*master_);
     master_->connect(*user_);
     user_->connect(destination);
@@ -221,15 +222,24 @@ void CarSound::setPaused(bool paused) {
     master_->gain.setTarget(gateLevel(paused_), graph_.now(), 0.025);
 }
 
+void CarSound::setVolume(double volume) {
+    const double v = std::min(1.0, std::max(0.0, volume));
+    if (v == volume_)
+        return;
+    volume_ = v;
+    user_->gain.setTarget(userLevel(muted_, volume_), graph_.now(), 0.04);
+}
+
 void CarSound::setMuted(bool muted) {
     muted_ = muted;
-    user_->gain.setTarget(userLevel(muted_), graph_.now(), 0.04);
+    user_->gain.setTarget(userLevel(muted_, volume_), graph_.now(), 0.04);
 }
 
 void CarSound::frame(const CarSoundInputs& in, double seconds) noexcept {
     inside_ = in.inside;
     setPaused(in.paused);
     setMuted(in.muted);
+    setVolume(in.volume);
     update(in, seconds);
 }
 

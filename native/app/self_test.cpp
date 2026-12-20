@@ -281,6 +281,27 @@ const char* SelfTest::tryInput() {
         hold(Qt::Key_W, QEvent::KeyRelease);
         if (!scene.playerSteering() || *scene.playerSteering() >= 0.0)
             return "the player's keys don't steer the car";
+        // A setting changed while driving reaches the car (none is saved: the self-test keeps no file)
+        {
+            const PlayerSettings before = scene.settings();
+            const auto aidsNow = [&scene] {
+                const std::optional<DriveState> car = scene.liveState();
+                return car ? std::optional(car->aids) : std::nullopt;
+            };
+            const std::optional<AidLevels> was = aidsNow();
+            PlayerSettings changed = before;
+            changed.assistPreset = before.assistPreset == "assisted" ? "pro" : "assisted";
+            changed.audio.volume = 0.5;
+            scene.changeSettings(changed);
+            for (int i = 0; i < 20; i++) {
+                scene.state();
+                QThread::msleep(10);
+            }
+            const std::optional<AidLevels> now = aidsNow();
+            if (!was || !now || (now->traction == was->traction && now->abs == was->abs))
+                return "an aid preset chosen while driving didn't reach the car";
+            scene.changeSettings(before);
+        }
         // Esc pauses, with the menu on Resume; Grid start puts the car back where it began, and it goes on
         press(Qt::Key_Escape);
         if (!scene.paused() || scene.menuChoice() != 0)
