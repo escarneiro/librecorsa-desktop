@@ -110,6 +110,9 @@ struct PlayerSettings {
     std::string speedUnit = "kmh";
     /// How many settings the screen shows, "simple" or "advanced" (`ui.detail`)
     std::string detail = "simple";
+    /// "windowed" or "fullscreen" (`desktop.windowMode`): the desktop version's own, which the web leaves to the
+    /// browser; its rules never read a `desktop` key, so the web version leaves it alone
+    std::string windowMode = "windowed";
 
     bool operator==(const PlayerSettings&) const = default;
 };

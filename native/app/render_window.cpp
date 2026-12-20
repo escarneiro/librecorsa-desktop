@@ -3,6 +3,7 @@
 #include "app/track_painter.hpp"
 #include "input/controls.hpp"
 
+#include <QKeyEvent>
 #include <QPlatformSurfaceEvent>
 
 #include <chrono>
@@ -36,6 +37,75 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, Model car, double bodyDrop
     nextFrame_.setSingleShot(true);
     nextFrame_.setTimerType(Qt::PreciseTimer);
     QObject::connect(&nextFrame_, &QTimer::timeout, this, &QWindow::requestUpdate);
+    QObject::connect(&scene_, &SceneControls::settingsChanged, this, [this] { followSettings(); });
+    QObject::connect(this, &QWindow::windowStateChanged, this, [this] { windowStateChanged(); });
+}
+
+void RenderWindow::showAsKept(std::optional<bool> fullscreen) {
+    keptMode_ = scene_.settings().windowMode;
+    const bool full = fullscreen.value_or(keptMode_ == "fullscreen");
+    if (full)
+        firstWindowedSize_ = size();
+    applyWindowMode(full);
+    if (!wantFullscreen_) {
+        show();
+        // A window opened as it was asked for: no state change comes to say so
+        reached_ = true;
+    }
+}
+
+void RenderWindow::switchWindowMode() {
+    applyWindowMode(!wantFullscreen_);
+    keepWindowMode(wantFullscreen_);
+}
+
+void RenderWindow::applyWindowMode(bool fullscreen) {
+    const bool now = windowStates().testFlag(Qt::WindowFullScreen);
+    if (fullscreen && !now)
+        windowedStates_ = windowStates() & ~Qt::WindowFullScreen;
+    wantFullscreen_ = fullscreen;
+    reached_ = fullscreen == now && isVisible();
+    if (fullscreen)
+        showFullScreen();
+    else if (now)
+        setWindowStates(windowedStates_);
+}
+
+void RenderWindow::followSettings() {
+    const std::string& mode = scene_.settings().windowMode;
+    if (mode == keptMode_)
+        return;
+    keptMode_ = mode;
+    if ((mode == "fullscreen") != wantFullscreen_)
+        applyWindowMode(mode == "fullscreen");
+}
+
+void RenderWindow::keepWindowMode(bool fullscreen) {
+    keptMode_ = fullscreen ? "fullscreen" : "windowed";
+    if (scene_.settings().windowMode == keptMode_)
+        return;
+    PlayerSettings next = scene_.settings();
+    next.windowMode = keptMode_;
+    scene_.changeSettings(next);
+}
+
+void RenderWindow::windowStateChanged() {
+    const bool now = windowStates().testFlag(Qt::WindowFullScreen);
+    if (!now && firstWindowedSize_.isValid()) {
+        QRect place(QPoint(), firstWindowedSize_);
+        place.moveCenter(screen()->availableGeometry().center());
+        firstWindowedSize_ = {};
+        setGeometry(place);
+    }
+    if (now == wantFullscreen_) {
+        reached_ = true;
+    } else if (reached_) {
+        // Not ours: the desktop's own control (a title bar button, its shortcut) took it in or out
+        wantFullscreen_ = now;
+        if (!now)
+            windowedStates_ = windowStates();
+        keepWindowMode(now);
+    }
 }
 
 // Before QWindow's destructor takes the surface away. The interface goes first: it draws with the renderer's
@@ -72,6 +142,17 @@ bool RenderWindow::event(QEvent* event) {
             break;
         default:
             break;
+        }
+    }
+    // F11 or Alt+Enter, anywhere: before the interface or the scene has a say
+    if (event->type() == QEvent::KeyPress) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        const bool altEnter = (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
+                              key->modifiers().testFlag(Qt::AltModifier);
+        if (key->key() == Qt::Key_F11 || altEnter) {
+            if (!key->isAutoRepeat())
+                switchWindowMode();
+            return true;
         }
     }
     switch (event->type()) {

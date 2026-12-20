@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <QMouseEvent>
+#include <QScreen>
 #include <QThread>
 #include <QWheelEvent>
 
@@ -46,15 +47,72 @@ void SelfTest::frameShown() {
     } else if (n < sizesEnd) {
         if ((n - dragFrames) % kFramesPerSize == 0)
             window_.resize(kSizes[static_cast<std::size_t>((n - dragFrames) / kFramesPerSize)]);
-    } else if (n == sizesEnd) {
+    } else if (!windowModeDone_) {
+        if (const char* problem = windowModeStep(n - sizesEnd))
+            finish(problem);
+    } else if (reopenedAt_ < 0) {
+        reopenedAt_ = n;
         // Takes the surface away. Later, as this runs inside the drawing of a frame.
         QTimer::singleShot(0, &window_, [this] {
             window_.destroy();
             window_.show();
         });
-    } else if (n == sizesEnd + kFramesPerSize) {
+    } else if (n == reopenedAt_ + kFramesPerSize) {
         finish(nullptr);
     }
+}
+
+const char* SelfTest::windowModeStep(int k) {
+    // F11 makes the window fullscreen, drawn at the screen's size; Alt+Enter takes it back to its size before; the
+    // settings follow each. Where the platform has no window manager to ask (a bare X server) only the asking is
+    // checked.
+    const auto key = [this](int code, Qt::KeyboardModifiers modifiers) {
+        for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent event(type, code, modifiers);
+            QCoreApplication::sendEvent(&window_, &event);
+        }
+    };
+    const VkExtent2D drawn = window_.renderer()->extent();
+    const QSize pixels = (QSizeF(window_.size()) * window_.devicePixelRatio()).toSize();
+    const QSize screen = (QSizeF(window_.screen()->size()) * window_.devicePixelRatio()).toSize();
+    const bool drawnAsWindow = static_cast<int>(drawn.width) == pixels.width() &&
+                               static_cast<int>(drawn.height) == pixels.height();
+    constexpr int kWaitFrames = 400;
+    const SceneControls& scene = window_.scene();
+    if (k == 0) {
+        windowedSize_ = window_.size();
+        key(Qt::Key_F11, Qt::NoModifier);
+        if (!window_.fullscreenWanted() || scene.settings().windowMode != "fullscreen")
+            return "F11 didn't ask for fullscreen, or the settings didn't keep it";
+        modeStageFrom_ = k;
+        return nullptr;
+    }
+    if (window_.fullscreenWanted()) {
+        if (window_.windowStates().testFlag(Qt::WindowFullScreen) && drawnAsWindow && pixels == screen) {
+            key(Qt::Key_Return, Qt::AltModifier);
+            if (window_.fullscreenWanted() || scene.settings().windowMode != "windowed")
+                return "Alt+Enter didn't ask for the window back, or the settings didn't keep it";
+            modeStageFrom_ = k;
+        } else if (k - modeStageFrom_ > kWaitFrames) {
+            if (!noWindowManager())
+                return "F11 didn't make the window fullscreen at the screen's size";
+            std::printf("window mode: no window manager here, fullscreen asked for only\n");
+            key(Qt::Key_Return, Qt::AltModifier);
+            windowModeDone_ = true;
+        }
+        return nullptr;
+    }
+    if (!window_.windowStates().testFlag(Qt::WindowFullScreen) && window_.size() == windowedSize_ && drawnAsWindow) {
+        windowModeDone_ = true;
+    } else if (k - modeStageFrom_ > kWaitFrames) {
+        return "Alt+Enter didn't bring the window back at its size";
+    }
+    return nullptr;
+}
+
+bool SelfTest::noWindowManager() const {
+    return QGuiApplication::platformName() == "xcb" && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") &&
+           qEnvironmentVariableIsEmpty("XDG_CURRENT_DESKTOP");
 }
 
 const char* SelfTest::tryInput() {

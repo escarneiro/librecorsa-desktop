@@ -94,15 +94,21 @@ int main(int argc, char** argv) {
         "them, or one group alone (type-roles, buttons, setting-rows, choices, tabs-and-lists, text-fields, "
         "surfaces, badges, prompts, a-settings-screen, over-scene).",
         "group");
+    const QCommandLineOption fullscreen("fullscreen",
+                                        "Start fullscreen this time, whatever the settings keep (F11 or Alt+Enter "
+                                        "switch, and that is kept).");
+    const QCommandLineOption windowed("windowed", "Start in a window this time, whatever the settings keep.");
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
                                  "instead of the title screen.");
     options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive,
-                        autopilot, player, feedback, settingsFile, kit, dev});
+                        autopilot, player, feedback, settingsFile, kit, fullscreen, windowed, dev});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
 
+    if (options.isSet(fullscreen) && options.isSet(windowed))
+        return fail("--fullscreen and --windowed: one or the other");
     if (const char* problem = lcd::strictFpProblem())
         return fail(QString("This build's arithmetic is wrong for the physics: ") + problem);
 
@@ -286,7 +292,9 @@ int main(int argc, char** argv) {
             if (!window.sound().playing())
                 return fail(window.sound().status());
         }
-        window.show();
+        window.showAsKept(options.isSet(fullscreen) ? std::optional(true)
+                          : options.isSet(windowed) ? std::optional(false)
+                                                    : std::nullopt);
         exitCode = QGuiApplication::exec();
     }
     // The renderer is gone by now, and validation has seen whether it cleaned up

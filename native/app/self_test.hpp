@@ -25,6 +25,11 @@ private:
     /// @returns what didn't work, or nullptr
     const char* tryInput();
     void finish(const char* problem);
+    /// F11 and Alt+Enter, `k` frames after the resizing ended
+    /// @returns what didn't work, or nullptr
+    const char* windowModeStep(int k);
+    /// A bare X server (Xvfb): nobody to make a window fullscreen
+    bool noWindowManager() const;
 
     RenderWindow& window_;
     const int& validationMessages_;
@@ -35,6 +40,10 @@ private:
     /// Of the drive, before the car was left
     std::optional<lcd::DriveStats> driveStats_;
     std::set<std::pair<std::uint32_t, std::uint32_t>> sizes_;
+    bool windowModeDone_ = false;
+    int modeStageFrom_ = 0;
+    int reopenedAt_ = -1;
+    QSize windowedSize_;
 };
 
 } // namespace lcd

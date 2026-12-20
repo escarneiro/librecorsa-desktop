@@ -123,6 +123,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"audio", "muted"}, s.audio.muted);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});
+    visit.choice({"desktop", "windowMode"}, s.windowMode, {"windowed", "fullscreen"});
 }
 
 /// Reads each field from a document, as `parsePlayerSettings` does

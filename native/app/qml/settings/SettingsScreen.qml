@@ -68,6 +68,10 @@ FocusScope {
         customRotation: { id: "customRotation", kind: "slider", key: "wheel.rotationDeg", label: texts.wheel.customRotation,
                           hint: texts.wheel.customRotationHint, min: special.rotationMin, max: special.rotationMax, step: 1, def: 1080,
                           formatText: v => `${Math.round(v)}°` },
+        // The desktop version's own (the web leaves it to the browser)
+        windowMode: { id: "windowMode", kind: "segmented", key: "desktop.windowMode", label: "Window mode",
+                      hint: "F11 or Alt+Enter switches it anywhere, while driving too", def: "windowed",
+                      options: [{ id: "windowed", label: "Windowed" }, { id: "fullscreen", label: "Fullscreen" }] },
         testDirection: { id: "testDirection", kind: "test", label: texts.forces.testDirection, hint: texts.forces.testDirectionHint }
     })
     readonly property var emptyRow: ({ id: "", kind: "", label: "", options: [], min: 0, max: 1, step: 1, labels: [] })
@@ -117,7 +121,10 @@ FocusScope {
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [{ title: texts.display.camera.title, rows: ["camera"] }] },
-            { id: "interface", label: texts.screen.tabs.display.interface, cards: [{ title: texts.display.interface.units, rows: ["speedUnit"] }] }
+            { id: "interface", label: texts.screen.tabs.display.interface, cards: [
+                { title: "Window", rows: ["windowMode"] },
+                { title: texts.display.interface.units, rows: ["speedUnit"] }
+            ] }
         ] },
         { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [
             { id: "main", label: texts.screen.tabs.audio.main, cards: [{ title: texts.audio.sound, rows: ["volume", "kerbs", "muted"] }] }

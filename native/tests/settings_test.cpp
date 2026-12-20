@@ -114,7 +114,7 @@ TEST_CASE("the settings file keeps them, and the rest of it") {
     CHECK(file.problem().empty());
 
     PlayerSettings mine;
-    mine.camera = "cockpit";
+    mine.camera.emplace("cockpit");
     mine.wheel.ffbEnabled = true;
     mine.wheel.ffbGain = 0.65;
     mine.pad.deadzone = 0.12;
@@ -164,6 +164,30 @@ TEST_CASE("the settings file keeps them, and the rest of it") {
     CHECK(textOf(std::filesystem::path(file.path()) += ".unreadable") == "{\"camera\":\"nose\",");
     CHECK(file.load() == mine);
     CHECK(file.problem().empty());
+}
+
+TEST_CASE("the window mode is kept in a key of the desktop version's own") {
+    const Folder folder;
+    SettingsFile file(folder.path / "settings.json");
+    CHECK(PlayerSettings{}.windowMode == "windowed");
+    write(file.path(), R"({"desktop":{"windowMode":"fullscreen","other":3},"ui":{"detail":"advanced"}})");
+    PlayerSettings read = file.load();
+    CHECK(read.windowMode == "fullscreen");
+    read.windowMode = "windowed";
+    file.save(read);
+    const Json saved = Json::parse(textOf(file.path()));
+    CHECK(saved["desktop"]["windowMode"] == "windowed");
+    CHECK(saved["desktop"]["other"] == 3);
+    // Anything but the two words is the default; and the web's reader, which builds its settings field by field
+    // from known keys, never looks at it
+    for (const char* text : {R"({"desktop":{"windowMode":"maximised"}})", R"({"desktop":{"windowMode":true}})",
+                             R"({"desktop":"fullscreen"})", R"({"windowMode":"fullscreen"})"})
+        CHECK(parsePlayerSettings(text).windowMode == "windowed");
+    PlayerSettings named;
+    CHECK(setSettingField(named, "desktop.windowMode", std::string("fullscreen")));
+    CHECK(named.windowMode == "fullscreen");
+    CHECK_FALSE(setSettingField(named, "desktop.windowMode", std::string("borderless")));
+    CHECK(named.windowMode == "fullscreen");
 }
 
 TEST_CASE("settings that can't be written say so") {

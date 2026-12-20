@@ -122,7 +122,10 @@ back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
 on the grid for a new run, as the web version's does in practice: standing, the autopilot off, the lap times and best
 lap kept. The web version's Backspace gives a flying lap; that needs its AI's planner, so it waits for milestone 8. H
-hides the HUD for the run, C changes the view, Ctrl+Q quits. The view (chase or cockpit), force feedback and the
+hides the HUD for the run, C changes the view, Ctrl+Q quits. F11 or Alt+Enter switch between a window and fullscreen
+(on the screen the window is on) anywhere, in the menus and while driving, as does Settings › Display › Interface and
+the desktop's own fullscreen control; the program starts as it was left (`desktop.windowMode` in the settings file, a
+key the web version never reads), and `--fullscreen` or `--windowed` start it so for one run without keeping it. The view (chase or cockpit), force feedback and the
 speed's unit ("Speed: km/h" in the panel, or mph) are kept in `settings.json` in the system's config folder, with the
 rest of the web version's settings that the port has (the aid preset, gearbox and clutch, the steering assist, the
 keys', pad's and wheel's tuning, the wheel's force, the volume): a file from the web version drives the same

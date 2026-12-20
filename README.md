@@ -53,7 +53,8 @@ What works now (milestones 0 to 4, "first drive"):
   their panels and Credits), which keys, a gamepad and the mouse all work; the **pause menu**, a grid start
   and back to the title screen; the **settings screen**, as the web version's, from either (aids, gearbox, the keys',
   pad's and wheel's tuning, force feedback, the view, km/h or mph, volume), each change taking effect while driving and
-  kept in the system's config folder in the web version's own layout.
+  kept in the system's config folder in the web version's own layout; windowed or fullscreen (F11 or Alt+Enter), as
+  it was left.
 
 Not yet: choosing among cars and circuits, other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
 game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
@@ -87,6 +88,7 @@ and install it as a Flatpak, on any distribution.
 | Pause menu | Esc | Options (Menu) | |
 | Grid start | Backspace | Share (View) | |
 | Autopilot, view, HUD | P, C, H | | |
+| Windowed or fullscreen | F11 or Alt+Enter (kept for next time) | | |
 | Quit | Ctrl+Q, or Quit on the title screen | | |
 
 ## What's in the repository
