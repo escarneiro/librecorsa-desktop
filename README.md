@@ -49,11 +49,11 @@ What works now (milestones 0 to 4, "first drive"):
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
   web version does in Chrome.
 - **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times and the delta to the best lap.
-- **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with),
-  which keys, a gamepad and the mouse all work; the **pause menu**, a grid start and back to the title screen; settings
-  kept in the system's config folder (the view, force feedback, km/h or mph).
+- **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
+  their panels, Settings and Credits), which keys, a gamepad and the mouse all work; the **pause menu**, a grid start
+  and back to the title screen; settings kept in the system's config folder (the view, force feedback, km/h or mph).
 
-Not yet: the menus' panels (circuits, cars, settings, credits), other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
+Not yet: the full settings screen, choosing among cars and circuits, other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
 game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
 
 ## Building and running

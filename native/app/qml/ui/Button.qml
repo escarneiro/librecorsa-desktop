@@ -14,6 +14,8 @@ Item {
     property string icon
     /// A key cap inside on the left
     property string prompt
+    /// A controller button (PadGlyph) in the key cap's place while a pad is in use
+    property string padPrompt
     property bool loading: false
     /// Why it can't be used now; it stays reachable and says so
     property string reason
@@ -28,6 +30,8 @@ Item {
             sm: { height: 36, padding: 16, gap: 8, label: 14, promptPadding: 6, icon: 16 }
         })
     readonly property var metrics: sizes[size] || sizes.md
+    readonly property bool padShown: padPrompt !== "" && Navigation.mode === "pad"
+    readonly property bool promptShown: prompt !== "" || padShown
     readonly property bool cursor: activeFocus || forceCursor
     readonly property bool withReason: reason !== ""
     readonly property bool inert: loading || withReason || !enabled
@@ -38,7 +42,7 @@ Item {
     }
 
     implicitHeight: metrics.height
-    implicitWidth: (prompt !== "" ? metrics.promptPadding : metrics.padding) + content.implicitWidth + metrics.padding
+    implicitWidth: (promptShown ? metrics.promptPadding : metrics.padding) + content.implicitWidth + metrics.padding
     activeFocusOnTab: true
     opacity: !enabled && variant !== "primary" && !withReason ? 0.4 : 1
     scale: mouse.pressed && enabled && !withReason ? 0.98 : 1
@@ -70,16 +74,25 @@ Item {
     Row {
         id: content
 
-        x: button.prompt !== "" ? button.metrics.promptPadding : button.metrics.padding
+        readonly property string padName: button.padShown ? button.padPrompt : ""
+
+        x: button.promptShown ? button.metrics.promptPadding : button.metrics.padding
         anchors.verticalCenter: parent.verticalCenter
         spacing: button.metrics.gap
 
         KeyCap {
             anchors.verticalCenter: parent.verticalCenter
-            visible: button.prompt !== ""
+            visible: button.prompt !== "" && !button.padShown
             text: button.prompt
             textSize: 10
             sidePadding: 6
+        }
+        PadGlyph {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: content.padName !== ""
+            // Its own `button` would hide the button's id here
+            button: content.padName
+            family: Navigation.family
         }
 
         Row {

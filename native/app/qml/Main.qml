@@ -36,7 +36,6 @@ Item {
         content: root.content
         firstRun: root.firstRun
         visible: root.scene.title && !root.scene.forPictures
-        onNotYet: what => toasts.show(what + " isn't in the desktop version yet", "info")
     }
 
     Rectangle {

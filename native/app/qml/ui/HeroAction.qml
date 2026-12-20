@@ -18,6 +18,7 @@ Item {
             slim: { minHeight: 52, gap: 12, radius: Theme.rowRadius, padStart: 12, padEnd: 12, padY: 0, disc: 32, icon: 16, label: 24, detail: false, prompt: false }
         })
     readonly property var metrics: sizes[size] || sizes.hero
+    readonly property bool slim: size === "slim"
     readonly property bool cursor: activeFocus
     readonly property bool pad: Navigation.mode === "pad"
 
@@ -39,6 +40,7 @@ Item {
         radius: hero.metrics.radius
         color: hero.cursor ? (mouse.pressed ? Theme.voltDim : Theme.volt)
              : mouse.pressed ? Theme.voltDim
+             : hero.slim ? (mouse.containsMouse ? Theme.white(0.04) : "transparent")
              : mouse.containsMouse ? Theme.alpha(Theme.volt, 0.10) : Theme.alpha(Theme.volt, 0.06)
 
         Behavior on color {
@@ -50,14 +52,14 @@ Item {
             }
         }
     }
-    // inset 2 px volt at 40 %, gone under the cursor
+    // inset 2 px volt at 40 %, gone under the cursor (the slim one has none: only its disc is volt)
     Rectangle {
         anchors.fill: parent
         radius: hero.metrics.radius
         color: "transparent"
         border.width: 2
         border.color: Theme.alpha(Theme.volt, 0.4)
-        visible: !hero.cursor
+        visible: !hero.cursor && !hero.slim
     }
 
     Rectangle {

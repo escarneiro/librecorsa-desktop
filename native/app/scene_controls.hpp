@@ -38,7 +38,9 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
     Q_PROPERTY(bool autopilot READ autopilot WRITE setAutopilot NOTIFY autopilotChanged)
     Q_PROPERTY(QString instruments READ instruments NOTIFY instrumentsChanged)
-    Q_PROPERTY(QString seat READ seatName NOTIFY seatChanged)
+    Q_PROPERTY(QString seat READ seatName WRITE setSeatName NOTIFY seatChanged)
+    /// The car has a driver's eye: the cockpit view can be chosen
+    Q_PROPERTY(bool canCockpit READ canCockpit CONSTANT)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(bool forPictures READ forPictures NOTIFY forPicturesChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -155,6 +157,9 @@ public:
     QString instruments() const { return instruments_; }
     Seat seat() const { return seat_; }
     QString seatName() const;
+    /// "chase" or "cockpit", kept as the player's view (Settings)
+    void setSeatName(const QString& name);
+    bool canCockpit() const;
     /// The next place to watch from
     Q_INVOKABLE void changeSeat();
     /// Why the recording doesn't play, or empty

@@ -5,11 +5,16 @@ import QtQuick.Layouts
 import QtQuick.Shapes
 import LibreCorsa.Native
 import "ui"
+import "title"
 
-// The title screen over the live scene (the web's TitleMenu without a panel open): the logo and the input in use at
-// the top; bottom left the rail with what the port has (Drive, the circuit and the car, Settings, Credits and Quit);
-// bottom right what Drive starts, "up next"; the prompts and links out along the bottom. The car stands on the grid
-// behind, turning slowly, framed right of the rail (SceneControls::frameTitle). Start on a pad drives too.
+// The title screen over the live scene (the web's TitleMenu): the logo and the input in use at the top; bottom left the
+// rail with what the port has (Drive, the circuit and the car, Settings, Credits and Quit); bottom right what Drive
+// starts, "up next"; the prompts and links out along the bottom. The car stands on the grid behind, turning slowly,
+// framed right of the rail (SceneControls::frameTitle). Start on a pad drives too.
+//
+// An entry of the rail opens its panel: the rail turns slim on the left, the panel's sheet beside it (below 1024 px
+// the panel takes the width). The cursor stays on the entry; B or Esc goes back to it from the panel, then closes it,
+// and LB / RB (Q / E) step to the panel before or after.
 FocusScope {
     id: title
 
@@ -19,8 +24,8 @@ FocusScope {
     /// No settings were kept yet: Drive says it is the quick setup, as the web's first visit does
     property bool firstRun: false
 
-    /// An entry that has no screen in the port yet
-    signal notYet(string what)
+    /// The open panel: circuit, garage, settings or credits; none on the title screen itself
+    property string panel: ""
 
     readonly property var circuit: content.circuit || ({})
     readonly property var car: content.car || ({})
@@ -35,6 +40,52 @@ FocusScope {
     readonly property var classNames: ({ f1: "Open-wheel", gt3: "GT3", proto: "Proto", classic: "Classic", road: "Road" })
     readonly property var classColours: ({ f1: "pink", gt3: "cyan", proto: "purple", classic: "lemon", road: "amber" })
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
+
+    /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
+    readonly property var panels: ["circuit", "garage", "settings", "credits"]
+    readonly property var panelTitles: ({ circuit: "Circuit", garage: "Garage", settings: "Settings", credits: "Credits" })
+    readonly property var panelWidths: ({ circuit: 1160, garage: 1000, settings: 1160, credits: 1160 })
+    readonly property real slimWidth: 240
+
+    function railEntry(id, slim) {
+        return ({ circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
+                  settings: slim ? slimSettings : settingsRow, credits: slim ? slimCredits : creditsRow })[id];
+    }
+    /// The cursor on a panel's entry in the rail shown (in the panel where the rail is hidden)
+    function focusEntry(id) {
+        if (panel !== "" && !wide) {
+            if (!nav.focusZone("panel"))
+                panelArea.forceActiveFocus();
+            return;
+        }
+        const entry = railEntry(id, panel !== "");
+        if (entry)
+            entry.forceActiveFocus();
+    }
+    function openPanel(id) {
+        panel = id;
+        focusEntry(id);
+    }
+    function closePanel() {
+        const from = panel;
+        panel = "";
+        focusEntry(from);
+    }
+    /// B / Esc: out of the panel to its rail entry, then closed
+    function back() {
+        if (panel === "")
+            return;
+        if (wide && nav.focusInZone("panel"))
+            focusEntry(panel);
+        else
+            closePanel();
+    }
+    /// LB / RB: the panel before or after, the cursor on its entry (with none open RB starts at the first, LB the last)
+    function cycle(step) {
+        const i = panels.indexOf(panel);
+        const from = i >= 0 ? i : step > 0 ? -1 : 0;
+        openPanel(panels[(from + step + panels.length) % panels.length]);
+    }
 
     /// "1.80 km", or in miles
     function lengthText(metres) {
@@ -57,6 +108,7 @@ FocusScope {
     onWidthChanged: frame()
     onVisibleChanged: {
         frame();
+        panel = "";
         if (visible)
             drive.forceActiveFocus();
     }
@@ -89,7 +141,13 @@ FocusScope {
         root: title
         enabled: title.activeFocus
         autoFocus: false
-        onStart: title.scene.drive()
+        onStart: {
+            if (title.panel === "")
+                title.scene.drive();
+        }
+        onBack: title.back()
+        onPreviousTab: title.cycle(-1)
+        onNextTab: title.cycle(1)
     }
 
     // The logo, and the input in use
@@ -136,6 +194,7 @@ FocusScope {
         y: footer.y - title.gap - height
         width: title.railWidth
         spacing: 20
+        visible: title.panel === ""
         Nav.zone: "rail"
 
         HeroAction {
@@ -165,32 +224,39 @@ FocusScope {
                 readonly property real cell: (width - columnSpacing) / 2
 
                 RailRow {
+                    id: circuitRow
+
+                    objectName: "railCircuit"
                     width: grid.cell
                     size: "md"
                     alignTop: true
                     icon: "circuit"
                     label: "Circuit"
                     detail: (title.circuit.name || "") + " · " + title.lengthText(title.circuit.lengthM || 0)
-                    onClicked: title.notYet("Circuit")
+                    onClicked: title.openPanel("circuit")
                 }
                 RailRow {
+                    id: garageRow
+
+                    objectName: "railGarage"
                     width: grid.cell
                     size: "md"
                     alignTop: true
                     icon: "garage"
                     label: "Garage"
                     detail: (title.car.title || "") + (title.car.tyres ? " · " + title.car.tyres : "")
-                    onClicked: title.notYet("Garage")
+                    onClicked: title.openPanel("garage")
                 }
                 RailRow {
                     id: settingsRow
 
+                    objectName: "railSettings"
                     width: grid.cell
                     size: "md"
                     alignTop: true
                     icon: "settings"
                     label: "Settings"
-                    onClicked: title.notYet("Settings")
+                    onClicked: title.openPanel("settings")
                 }
             }
 
@@ -212,10 +278,13 @@ FocusScope {
                     topPadding: 11
 
                     RailRow {
+                        id: creditsRow
+
+                        objectName: "railCredits"
                         size: "sm"
                         icon: "credits"
                         label: "Credits"
-                        onClicked: title.notYet("Credits")
+                        onClicked: title.openPanel("credits")
                     }
                     RailRow {
                         size: "sm"
@@ -235,7 +304,7 @@ FocusScope {
         x: title.width - title.padX - width
         y: footer.y - title.gap - height
         width: Math.min(380, title.width - 2 * title.padX)
-        visible: title.wide && title.height >= 560
+        visible: title.wide && title.height >= 560 && title.panel === ""
 
         Column {
             width: parent.width
@@ -442,6 +511,119 @@ FocusScope {
         }
     }
 
+    // Beside an open panel: Drive and the panels' entries, labels only
+    Column {
+        id: slimRail
+
+        x: title.padX
+        y: header.y + header.height + title.gap
+        width: title.slimWidth
+        spacing: 2
+        visible: title.panel !== "" && title.wide
+        Nav.zone: "rail"
+
+        HeroAction {
+            width: parent.width
+            size: "slim"
+            label: "Drive"
+            onClicked: title.scene.drive()
+        }
+        SlimRow {
+            id: slimCircuit
+
+            objectName: "slimCircuit"
+            panelId: "circuit"
+            icon: "circuit"
+        }
+        SlimRow {
+            id: slimGarage
+
+            objectName: "slimGarage"
+            panelId: "garage"
+            icon: "garage"
+        }
+        SlimRow {
+            id: slimSettings
+
+            objectName: "slimSettings"
+            panelId: "settings"
+            icon: "settings"
+        }
+        Item {
+            width: 1
+            height: 12
+        }
+        SlimRow {
+            id: slimCredits
+
+            objectName: "slimCredits"
+            panelId: "credits"
+            icon: "credits"
+        }
+    }
+
+    // The open panel on its sheet
+    FocusScope {
+        id: panelArea
+
+        readonly property real startY: title.wide ? slimRail.y : header.y + header.height + title.gap
+
+        objectName: "panelArea"
+        x: title.wide ? title.padX + title.slimWidth + 28 : title.padX
+        y: startY
+        width: Math.min(title.panelWidths[title.panel] || 1160, title.width - x - title.padX)
+        height: panelFrame.height
+        visible: title.panel !== ""
+        Nav.zone: "panel"
+
+        PanelFrame {
+            id: panelFrame
+
+            objectName: "panelFrame"
+            width: parent.width
+            height: implicitHeight
+            room: footer.y - title.gap - panelArea.startY
+            title: title.panelTitles[title.panel] || ""
+            onClose: title.closePanel()
+
+            Loader {
+                width: parent.width
+                sourceComponent: ({ circuit: circuitPanel, garage: garagePanel, settings: settingsPanel, credits: creditsPanel })[title.panel] || null
+            }
+        }
+    }
+
+    Component {
+        id: circuitPanel
+
+        CircuitPanel {
+            circuit: title.circuit
+            lengthText: title.lengthText(title.circuit.lengthM || 0)
+            qualityBadge: title.qualityBadges[title.circuit.quality || ""]
+        }
+    }
+    Component {
+        id: garagePanel
+
+        GaragePanel {
+            car: title.car
+            className: title.classNames[title.car.classId] || "Road"
+            classColour: title.classColours[title.car.classId] || "amber"
+        }
+    }
+    Component {
+        id: settingsPanel
+
+        SettingsPanel {
+            scene: title.scene
+        }
+    }
+    Component {
+        id: creditsPanel
+
+        CreditsPanel {}
+    }
+
     // The prompts on the left, the links out on the right
     Item {
         id: footer
@@ -464,7 +646,9 @@ FocusScope {
             rule: false
             prompts: {
                 const list = [{ action: "move", label: "Move" }, { action: "select", label: "Select" }];
-                if (Navigation.mode === "pad")
+                if (title.panel !== "")
+                    list.push({ action: "back", label: "Back" }, { action: "tabs", label: "Switch" });
+                else if (Navigation.mode === "pad")
                     list.push({ action: "start", label: "Drive" });
                 return list;
             }
@@ -505,41 +689,15 @@ FocusScope {
         }
     }
 
-    // A livery's swatch: its colours in hard bands across a pill (the web's carSkinSwatchBackground)
-    component Swatch: Shape {
-        id: swatch
+    // A panel's entry in the slim rail: the label alone, slate until chosen
+    component SlimRow: RailRow {
+        property string panelId
 
-        property var colours: []
-
-        readonly property bool three: colours.length === 3
-        /// CSS's gradient line for 130 or 135 degrees across a 28 by 12 box
-        readonly property real angle: (three ? 130 : 135) * Math.PI / 180
-        readonly property real half: (28 * Math.abs(Math.sin(angle)) + 12 * Math.abs(Math.cos(angle))) / 2
-
-        width: 28
-        height: 12
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            strokeColor: "transparent"
-            fillGradient: LinearGradient {
-                x1: 14 - Math.sin(swatch.angle) * swatch.half
-                y1: 6 + Math.cos(swatch.angle) * swatch.half
-                x2: 14 + Math.sin(swatch.angle) * swatch.half
-                y2: 6 - Math.cos(swatch.angle) * swatch.half
-                GradientStop { position: 0; color: swatch.colours[0] || Theme.chalk }
-                GradientStop { position: swatch.three ? 0.52 : 0.6; color: swatch.colours[0] || Theme.chalk }
-                GradientStop { position: swatch.three ? 0.52001 : 0.60001; color: (swatch.three ? swatch.colours[2] : swatch.colours[1]) || Theme.chalk }
-                GradientStop { position: swatch.three ? 0.64 : 1; color: (swatch.three ? swatch.colours[2] : swatch.colours[1]) || Theme.chalk }
-                GradientStop { position: swatch.three ? 0.64001 : 1; color: swatch.colours[1] || Theme.chalk }
-                GradientStop { position: 1; color: swatch.colours[1] || Theme.chalk }
-            }
-
-            PathRectangle {
-                width: 28
-                height: 12
-                radius: 6
-            }
-        }
+        width: slimRail.width
+        size: "md"
+        tone: "slate"
+        label: title.panelTitles[panelId]
+        chosen: title.panel === panelId
+        onClicked: title.openPanel(panelId)
     }
 }

@@ -459,6 +459,22 @@ QString SceneControls::seatName() const {
     return "around the car";
 }
 
+void SceneControls::setSeatName(const QString& name) {
+    if (name != "chase" && name != "cockpit")
+        return;
+    const Seat seat = name == "cockpit" && rig_.driversEye() ? Seat::Cockpit : Seat::Chase;
+    if (seat == seat_)
+        return;
+    seat_ = seat;
+    emit seatChanged();
+    settings_.camera = seat_ == Seat::Chase ? "chase" : "cockpit";
+    saveSettings();
+}
+
+bool SceneControls::canCockpit() const {
+    return rig_.driversEye().has_value();
+}
+
 void SceneControls::changeSeat() {
     if (seat_ == Seat::Around)
         seat_ = Seat::Chase;

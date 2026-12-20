@@ -187,7 +187,11 @@ npx tsx native/tools/menu-nav-reference.ts > native/tests/menu_nav_reference.inc
 The program opens on the title screen (`app/qml/Title.qml`, the web's `TitleMenu`) over the live scene: the car stands
 on the grid, turning slowly (`sim/title_camera`, the web's showroom camera for its title angle), moved by a lens shift
 into the part of the window the menu leaves clear. What it says of the circuit and the car comes from their own files
-(`app/title_content`). Drive starts the car; the pause menu's Main menu comes back. `--dev` opens the old test panel
+(`app/title_content`). Drive starts the car; the pause menu's Main menu comes back. Circuit, Garage, Settings and
+Credits open their panels beside a slim rail (`app/qml/title/`), as the web's do: the cursor stays on the entry, Esc or
+B goes back to it and then closes the panel, Q / E or LB / RB step to the panel before or after. Circuit and Garage
+show what Drive uses; Settings has the view, the speed's unit and force feedback, kept at once; Credits names who made
+what this version uses. `--dev` opens the old test panel
 instead (the self-test goes through the title screen to it). The logo is drawn from the web's own; after a change
 there, from the repository's root:
 

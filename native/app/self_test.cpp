@@ -122,6 +122,41 @@ const char* SelfTest::tryInput() {
             return "the pause menu's Main menu did nothing";
     }
 
+    // The panels: Down to Circuit, Enter opens it with the cursor kept on its entry (in the panel where the window is
+    // too narrow for the slim rail), E the next, Esc closes it onto its entry in the full rail, Q with none open the
+    // last
+    {
+        const QQuickItem* root = window_.overlay()->root();
+        const auto item = [root](const char* name) { return root->findChild<QQuickItem*>(name); };
+        const QQuickItem* panelArea = item("panelArea");
+        const bool wide = root->width() >= 1024;
+        const auto onEntry = [&](const char* entry) { return wide ? item(entry)->hasActiveFocus() : panelArea->hasActiveFocus(); };
+        if (panelArea == nullptr || item("railCircuit") == nullptr)
+            return "the title screen has no panels";
+        if (!driveAction->hasActiveFocus())
+            return "Drive doesn't have the focus back on the title screen";
+        press(Qt::Key_Down);
+        if (!item("railCircuit")->hasActiveFocus())
+            return "Down from Drive didn't reach Circuit";
+        press(Qt::Key_Return);
+        if (!panelArea->isVisible())
+            return "Enter on Circuit didn't open its panel";
+        if (!onEntry("slimCircuit"))
+            return "Enter on Circuit didn't keep the cursor on its entry";
+        press(Qt::Key_E);
+        if (!onEntry("slimGarage") || item("panelFrame")->property("title").toString() != "Garage")
+            return "E didn't step to the Garage";
+        press(Qt::Key_Escape);
+        if (panelArea->isVisible() || !item("railGarage")->hasActiveFocus())
+            return "Esc didn't close the panel onto its entry";
+        press(Qt::Key_Q);
+        if (!panelArea->isVisible() || !onEntry("slimCredits"))
+            return "Q didn't open the last panel";
+        press(Qt::Key_Escape);
+        if (panelArea->isVisible())
+            return "Esc didn't close Credits";
+    }
+
     // The test panel (--dev) and the scene behind it, first without the keyboard, the car turning as at the start
     scene.setTitle(false);
     scene.setSpinning(true);
