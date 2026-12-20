@@ -20,6 +20,17 @@ Column {
     readonly property bool multiline: rows > 1
     readonly property bool cursor: forceCursor || editor.activeFocus || input.activeFocus
 
+    /// Puts the caret in it, its text selected (a search field jumped to)
+    function takeFocus() {
+        if (multiline) {
+            editor.forceActiveFocus();
+            editor.selectAll();
+        } else {
+            input.forceActiveFocus();
+            input.selectAll();
+        }
+    }
+
     spacing: 6
 
     UiText {

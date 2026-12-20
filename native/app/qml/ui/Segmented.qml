@@ -17,6 +17,8 @@ FocusScope {
     property bool inRow: false
     /// Shows the cursor on this option without the focus (the kit)
     property string forceCursorOn
+    /// The options share the width it is given (the web's `fill`)
+    property bool fill: false
 
     signal chosen(string id)
 
@@ -80,7 +82,7 @@ FocusScope {
                 readonly property bool isChosen: modelData.id === group.value
                 readonly property bool off: group.disabled || modelData.disabled === true
 
-                width: label.width + 28
+                width: group.fill && group.options.length > 0 ? (group.width - 8) / group.options.length : label.width + 28
                 height: group.size === "md" ? 40 : 36
                 opacity: off ? 0.4 : 1
                 scale: press.pressed && !off ? 0.985 : 1

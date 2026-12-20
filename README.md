@@ -50,7 +50,9 @@ What works now (milestones 0 to 4, "first drive"):
   web version does in Chrome.
 - **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times and the delta to the best lap.
 - **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
-  their panels and Credits), which keys, a gamepad and the mouse all work; the **pause menu**, a grid start
+  their panels and Credits), which keys, a gamepad and the mouse all work; the **car and circuit browsers**, as the
+  web version's (search, filters with counts, sort, favourites), over the built-in car and circuit and the converted
+  mods in your mods folder, a choice loading while the scene goes on and kept for next time; the **pause menu**, a grid start
   and back to the title screen; the **settings screen**, as the web version's, from either (aids, gearbox, the keys',
   pad's and wheel's tuning, force feedback, the view, km/h or mph, volume), each change taking effect while driving and
   kept in the system's config folder in the web version's own layout; windowed or fullscreen (F11 or Alt+Enter), as
@@ -84,6 +86,7 @@ and install it as a Flatpak, on any distribution.
 | Steer | A or ←, D or → | Left stick | Rim |
 | Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X) | Right, left paddle |
 | Menus: move, choose, back | Arrows, Enter, Esc | D-pad or left stick, ✕ (A), ○ (B) | |
+| Browsers: favourite, search | F, / | □ (X), △ (Y) | |
 | Drive (title screen) | Enter on Drive | Options (Menu) | |
 | Pause menu | Esc | Options (Menu) | |
 | Grid start | Backspace | Share (View) | |

@@ -52,6 +52,19 @@ Item {
         }
     }
 
+    /// The prompts' width on one line
+    readonly property real oneLineWidth: {
+        let total = 0;
+        let count = 0;
+        for (const item of flow.children)
+            if (item.visible && item.width > 0) {
+                total += item.width;
+                count++;
+            }
+        return total + Math.max(0, count - 1) * flow.spacing;
+    }
+
+    implicitWidth: oneLineWidth
     implicitHeight: (rule ? 13 : 0) + flow.height
 
     Rectangle {

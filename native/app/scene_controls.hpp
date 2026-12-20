@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/browser_model.hpp"
 #include "app/hud_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/player_settings.hpp"
@@ -68,6 +69,9 @@ class SceneControls : public QObject {
     /// The ids of the car and circuit driven ("" for one given by its file alone)
     Q_PROPERTY(QString carId READ carId NOTIFY contentChanged)
     Q_PROPERTY(QString trackId READ trackId NOTIFY contentChanged)
+    /// The car and circuit browsers (BrowserModel)
+    Q_PROPERTY(QObject* carBrowser READ carBrowser CONSTANT)
+    Q_PROPERTY(QObject* circuitBrowser READ circuitBrowser CONSTANT)
     /// Another car or circuit is being loaded: the one shown stays until it is ready
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     /// Why the last car or circuit chosen couldn't be loaded, or empty
@@ -109,7 +113,9 @@ public:
     QString carId() const { return QString::fromStdString(carId_); }
     QString trackId() const { return QString::fromStdString(trackId_); }
     /// The menus' car and circuit lists: the ids `chooseCar` and `chooseCircuit` take
-    void setGameContent(std::shared_ptr<const GameContent> content) { game_ = std::move(content); }
+    void setGameContent(std::shared_ptr<const GameContent> content);
+    QObject* carBrowser() { return carBrowser_.get(); }
+    QObject* circuitBrowser() { return circuitBrowser_.get(); }
     const GameContent* gameContent() const { return game_.get(); }
     /// Asks for this car (`loadAsked`), if it is listed and can be driven
     /// @returns whether it was asked for
@@ -315,6 +321,10 @@ private:
     void park();
     /// The view the settings ask for, as far as this car has it
     void seatAsKept();
+    /// The browsers' lists after a change of the content, the library, the loading or the units
+    void refreshBrowsers();
+    /// Stars or unstars, and keeps it
+    void toggleFavorite(LibraryKind kind, const std::vector<std::string>& ids);
 
     const Track* track_;
     const CarRig* rig_;
@@ -324,6 +334,10 @@ private:
     std::shared_ptr<const GameContent> game_;
     bool loading_ = false;
     QString loadProblem_;
+    /// The circuit last asked for while loading
+    std::string loadingTrack_;
+    std::unique_ptr<BrowserModel> carBrowser_;
+    std::unique_ptr<BrowserModel> circuitBrowser_;
     /// On the grid
     CarPose parked_;
     std::filesystem::path recordingFile_;

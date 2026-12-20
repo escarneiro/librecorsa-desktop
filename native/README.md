@@ -93,9 +93,11 @@ The cars and circuits listed are those of the built-in content, of `mods` in the
 (`~/.local/share/librecorsa-desktop/mods/` on Linux), of the web version's `public/mods/` while running from the
 repository, and of any folder given with `--mods FOLDER`. A car or circuit chosen is loaded on another thread while
 the scene goes on, then swapped in between two frames, on the grid; the choice is kept in the settings
-(`desktop.car`, `desktop.track`), and the next start drives it, or the defaults if it is gone. Until the browsers
-come, "Car: … — next" and "Circuit: … — next" in the panel (`--dev`) go through them in turn. The self-test makes a
-package of copies of the built-in car and circuit, swaps both while driving, drives the copy, and swaps back.
+(`desktop.car`, `desktop.track`), and the next start drives it, or the defaults if it is gone. They are chosen in the
+title screen's browsers (below); "Car: … — next" and "Circuit: … — next" in the test panel (`--dev`) go through them
+in turn. The self-test makes a package of copies of the built-in car and circuit (the copy a venue's second layout),
+picks the layout, stars and unstars it and loads both through the browsers while driving, drives the copy, and swaps
+back.
 "Drive it yourself" starts the car's own physics, 500 steps a second on a thread of their own, on the grid:
 
 | | Keys | Gamepad | Wheel (Logitech G29) |
@@ -231,8 +233,14 @@ into the part of the window the menu leaves clear. What it says of the circuit a
 (`app/title_content`). Drive starts the car; the pause menu's Main menu comes back. Settings opens the Settings
 screen over it. Circuit, Garage and Credits open their panels beside a slim rail (`app/qml/title/`), as the web's do:
 the cursor stays on the entry, Esc or
-B goes back to it and then closes the panel, Q / E or LB / RB step to the panel before or after. Circuit and Garage
-show what Drive uses; Credits names who made
+B goes back to it and then closes the panel, Q / E or LB / RB step to the panel before or after. Circuit is the
+circuit browser, and Garage's Change car opens the car browser (`title/ContentBrowser.qml` over `app/browser_model`,
+the web's ContentBrowser with CarBrowser's and CircuitBrowser's cards): the search, a list per filter with its counts,
+the sort, the wall of cards under their headings and the detail pane with Choose car or Load circuit. Arrows or the
+D-pad walk the wall and show the card under the cursor in the pane, right off the wall goes into the pane, Enter or A
+on a card goes to its main action, Esc or B from the pane back to its card; F or X stars, / or Y goes to the search; a
+double click loads. Circuits' outlines are worked out on a thread as the browser opens; a car's picture is the
+`thumb.webp` beside its model. A car's liveries are listed, not yet chosen. Credits names who made
 what this version uses. `--dev` opens the old test panel
 instead (the self-test goes through the title screen to it). The logo is drawn from the web's own; after a change
 there, from the repository's root:

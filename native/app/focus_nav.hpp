@@ -149,6 +149,8 @@ signals:
     void back();
     /// Menu / Start: the screen's main action
     void start();
+    /// X on a pad, where no row resets (the browsers' star)
+    void secondary();
     /// Q / LB
     void previousTab();
     /// E / RB

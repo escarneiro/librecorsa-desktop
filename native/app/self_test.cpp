@@ -1,5 +1,7 @@
 #include "app/self_test.hpp"
 
+#include "app/browser_model.hpp"
+
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -139,15 +141,19 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     car["title"] = car["title"].toString() + " (copy)";
     cars = {car};
     manifest["cars"] = cars;
-    manifest["tracks"] = QJsonArray{QJsonObject{{"id", "pad-copy"},
-                                                {"name", "Self-test Pad"},
-                                                {"layout", "Copy"},
-                                                {"country", "LibreCorsa"},
-                                                {"city", "Proving Ground"},
-                                                {"lengthM", 1800},
-                                                {"turns", 6},
-                                                {"direction", "clockwise"},
-                                                {"data", "tracks/pad-copy/track_data.json"}}};
+    // Two layouts of one venue, the copy second: the browser shows it only when it is chosen
+    const auto layout = [](const char* id, const char* name) {
+        return QJsonObject{{"id", id},
+                           {"name", "Self-test Pad"},
+                           {"layout", name},
+                           {"country", "LibreCorsa"},
+                           {"city", "Proving Ground"},
+                           {"lengthM", 1800},
+                           {"turns", 6},
+                           {"direction", "clockwise"},
+                           {"data", "tracks/pad-copy/track_data.json"}};
+    };
+    manifest["tracks"] = QJsonArray{layout("pad-other", "Other"), layout("pad-copy", "Copy")};
     QFile out(QString::fromStdString((to / "mod.json").string()));
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(manifest).toJson()) < 0)
         throw std::runtime_error("The self-test's package can't be written");
@@ -170,15 +176,39 @@ const char* SelfTest::contentStep(int k) {
             return "it didn't start with the default car and circuit";
         if (scene.chooseCar("mod:nowhere/none") || scene.chooseCircuit("nowhere"))
             return "a car or circuit that isn't listed was taken";
+    {
+        // Chosen in the browsers, as the player does
+        auto* circuits = static_cast<BrowserModel*>(scene.circuitBrowser());
+        auto* cars = static_cast<BrowserModel*>(scene.carBrowser());
+        const ContentVenue* venue = scene.gameContent()->venueOf(kCopiedTrack);
+        if (venue == nullptr)
+            return "the circuit browser doesn't list the copied circuit";
+        const QString venueId = QString::fromStdString(venue->id);
+        circuits->reset();
+        circuits->select(venueId);
+        if (circuits->detail().value("layoutOptions").toList().size() != 2)
+            return "the circuit browser doesn't offer the copied circuit's two layouts";
+        circuits->setLayout(venueId, kCopiedTrack);
+        if (circuits->detail().value("layoutId") != kCopiedTrack ||
+            circuits->detail().value("action").toMap().value("label") != "Load circuit")
+            return "the circuit browser doesn't offer the copied layout";
+        circuits->toggleFavorite(venueId);
+        const bool starred = circuits->cards().value(venueId).toMap().value("favorite").toBool();
+        circuits->toggleFavorite(venueId);
+        if (!starred || circuits->cards().value(venueId).toMap().value("favorite").toBool())
+            return "the circuit browser's star didn't work";
         // While driving: the swap stops the car first
         scene.setLive(true);
-        if (!scene.chooseCircuit(kCopiedTrack) || !scene.loading())
-            return "choosing a circuit didn't load it";
+        if (!circuits->run(venueId) || !scene.loading())
+            return "loading a circuit from the browser didn't load it";
+        if (circuits->run(venueId))
+            return "the circuit browser loaded a circuit twice";
         // Asked for while the circuit loads: it comes after
-        if (!scene.chooseCar(kCopiedCar))
-            return "choosing a car didn't load it";
+        if (!cars->run(kCopiedCar))
+            return "choosing a car in the browser didn't load it";
         next();
         return nullptr;
+    }
     case 1:
         if (!scene.loadProblem().isEmpty())
             return "the chosen car or circuit couldn't be loaded";
@@ -191,6 +221,8 @@ const char* SelfTest::contentStep(int k) {
             return "the title screen doesn't name the chosen car and circuit";
         if (scene.hasRecording())
             return "a recording was offered with another car and circuit";
+        if (!static_cast<BrowserModel*>(scene.carBrowser())->cards().value(kCopiedCar).toMap().value("inUse").toBool())
+            return "the car browser doesn't show the chosen car in use";
         scene.setLive(true);
         if (!scene.live())
             return "the chosen car couldn't be driven";

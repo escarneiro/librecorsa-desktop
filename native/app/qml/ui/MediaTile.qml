@@ -21,8 +21,16 @@ Item {
     default property alias badges: badgeRow.data
     /// Over the frame's top left corner: an "In use" badge
     property alias overlay: overlaySlot.data
+    /// Drawn in the frame, over the stand-in: a picture of one's own (a car fitted in, a circuit's outline)
+    property alias media: mediaSlot.data
+    /// In the frame's top right corner: a button for the pointer (the browser's star)
+    property alias action: actionSlot.data
+    /// Lines the title may take before it is cut
+    property int titleLines: 1
 
     signal selected
+    /// A double click (the browser runs the card's main action)
+    signal doubleClicked
 
     readonly property bool cursor: activeFocus || forceCursor
     /// Draws its own cursor ring, so a setting row around it doesn't
@@ -108,6 +116,24 @@ Item {
         visible: tile.source.toString() !== ""
     }
     Item {
+        id: mediaSlot
+
+        x: tile.edge
+        y: tile.edge
+        width: tile.width - 2 * tile.edge
+        height: tile.frameHeight
+        clip: true
+    }
+    Item {
+        id: actionSlot
+
+        x: tile.width - tile.edge - 8 - width
+        y: tile.edge + 8
+        width: childrenRect.width
+        height: childrenRect.height
+        z: 1
+    }
+    Item {
         id: overlaySlot
 
         x: tile.edge + 8
@@ -136,6 +162,22 @@ Item {
                 size: 17
                 lineHeightFactor: 1.25
                 elide: Text.ElideRight
+                wrapMode: tile.titleLines > 1 ? Text.Wrap : Text.NoWrap
+                maximumLineCount: tile.titleLines
+                // A height of its lines would elide it to the one line it starts with: the lines it needs, uncut
+                height: Math.min(tile.titleLines, Math.max(1, natural.lineCount)) * lineBox
+
+                UiText {
+                    id: natural
+
+                    width: parent.width
+                    visible: false
+                    role: "title"
+                    size: 17
+                    lineHeightFactor: 1.25
+                    wrapMode: Text.Wrap
+                    text: tile.titleLines > 1 ? tile.title : ""
+                }
                 color: tile.chosen || tile.cursor || press.containsMouse ? Theme.chalk : Theme.fog
                 text: tile.title
             }
@@ -187,6 +229,10 @@ Item {
         onClicked: {
             tile.forceActiveFocus();
             tile.choose();
+        }
+        onDoubleClicked: {
+            if (!tile.disabled)
+                tile.doubleClicked();
         }
     }
 }

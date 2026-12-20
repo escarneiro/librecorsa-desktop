@@ -22,6 +22,8 @@ Item {
     readonly property real padBottom: 26
     readonly property real gap: 18
     readonly property bool pad: Navigation.mode === "pad"
+    /// The height the panel's own parts have before the sheet scrolls
+    readonly property real bodyRoom: room - padTop - head.height - gap - padBottom
 
     implicitHeight: Math.min(room, padTop + head.height + gap + body.childrenRect.height + padBottom)
 

@@ -571,6 +571,8 @@ void FocusNav::padPress(MenuButton button) {
     case MenuButton::Reset:
         if (rowReset_)
             resetRow();
+        else
+            emit secondary();
         break;
     case MenuButton::Alt:
         emit alt();

@@ -4,6 +4,8 @@ find_package(Qt6 6.9 REQUIRED COMPONENTS Gui Quick QuickControls2 ShaderTools)
 include(GNUInstallDirs)
 
 add_executable(librecorsa-desktop
+    browser_model.cpp
+    browser_model.hpp
     content_paths.cpp
     content_paths.hpp
     focus_nav.cpp
@@ -53,7 +55,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/Kit.qml
     qml/settings/SettingsScreen.qml
     qml/settings/rows.js
-    qml/title/CircuitPanel.qml
+    qml/title/ContentBrowser.qml
     qml/title/CreditsPanel.qml
     qml/title/Facts.qml
     qml/title/GaragePanel.qml

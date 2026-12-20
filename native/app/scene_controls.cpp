@@ -59,6 +59,43 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     : track_(&track), rig_(&car), recordingFile_(std::move(recording)), data_(std::move(data)),
       hud_(track.length(), data_ ? data_->revLights : std::array<double, 2>{}), view_{0.65, 0.2, 8.0} {
     park();
+    const auto hooks = [this](bool cars) {
+        return BrowserModel::Hooks{
+            .toggleFavorite = [this](LibraryKind kind, const std::vector<std::string>& ids) { toggleFavorite(kind, ids); },
+            .choose = [this, cars](const std::string& id) {
+                if (cars)
+                    chooseCar(QString::fromStdString(id));
+                else
+                    chooseCircuit(QString::fromStdString(id));
+            }};
+    };
+    carBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Cars, hooks(true));
+    circuitBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Circuits, hooks(false));
+    for (const auto signal : {&SceneControls::contentChanged, &SceneControls::settingsChanged,
+                              &SceneControls::loadingChanged, &SceneControls::speedUnitChanged})
+        QObject::connect(this, signal, this, &SceneControls::refreshBrowsers);
+}
+
+void SceneControls::setGameContent(std::shared_ptr<const GameContent> content) {
+    game_ = std::move(content);
+    refreshBrowsers();
+}
+
+void SceneControls::refreshBrowsers() {
+    const BrowserModel::World world{.content = game_,
+                                    .library = settings_.library,
+                                    .car = carId_,
+                                    .track = trackId_,
+                                    .loadingTrack = loading_ ? loadingTrack_ : std::string(),
+                                    .loading = loading_,
+                                    .speedUnit = settings_.speedUnit};
+    carBrowser_->setWorld(world);
+    circuitBrowser_->setWorld(world);
+}
+
+void SceneControls::toggleFavorite(LibraryKind kind, const std::vector<std::string>& ids) {
+    settings_.library = toggledFavorite(settings_.library, kind, ids);
+    saveSettings();
 }
 
 void SceneControls::park() {
@@ -123,6 +160,7 @@ bool SceneControls::chooseCar(const QString& id) {
 bool SceneControls::chooseCircuit(const QString& id) {
     if (game_ == nullptr || game_->track(id.toStdString()) == nullptr)
         return false;
+    loadingTrack_ = id.toStdString();
     emit loadAsked({}, id);
     return true;
 }

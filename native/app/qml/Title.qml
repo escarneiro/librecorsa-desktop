@@ -46,12 +46,16 @@ FocusScope {
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
     readonly property var panels: ["circuit", "garage", "credits"]
-    readonly property var panelTitles: ({ circuit: "Circuit", garage: "Garage", credits: "Credits" })
-    readonly property var panelWidths: ({ circuit: 1160, garage: 1000, credits: 1160 })
+    readonly property var panelTitles: ({ circuit: "Circuit", garage: "Garage", credits: "Credits", car: "Car" })
+    readonly property var panelWidths: ({ circuit: 1480, garage: 1000, credits: 1160, car: 1480 })
+    /// The car browser came back to the garage: the cursor goes to Change car
+    property bool backToChangeCar: false
     readonly property real slimWidth: 240
 
     function railEntry(id, slim) {
+        // The car browser is the garage's
         return ({ circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
+                  car: slim ? slimGarage : garageRow,
                   credits: slim ? slimCredits : creditsRow })[id];
     }
     /// The cursor on a panel's entry in the rail shown (in the panel where the rail is hidden)
@@ -74,10 +78,19 @@ FocusScope {
         panel = "";
         focusEntry(from);
     }
-    /// B / Esc: out of the panel to its rail entry, then closed
+    /// From the car browser back to the garage, the cursor on Change car
+    function toGarage() {
+        backToChangeCar = true;
+        panel = "garage";
+    }
+    /// B / Esc: out of the panel to its rail entry, then closed (the car browser to the garage)
     function back() {
         if (panel === "")
             return;
+        if (panel === "car") {
+            toGarage();
+            return;
+        }
         if (wide && nav.focusInZone("panel"))
             focusEntry(panel);
         else
@@ -85,7 +98,7 @@ FocusScope {
     }
     /// LB / RB: the panel before or after, the cursor on its entry (with none open RB starts at the first, LB the last)
     function cycle(step) {
-        const i = panels.indexOf(panel);
+        const i = panels.indexOf(panel === "car" ? "garage" : panel);
         const from = i >= 0 ? i : step > 0 ? -1 : 0;
         openPanel(panels[(from + step + panels.length) % panels.length]);
     }
@@ -151,7 +164,26 @@ FocusScope {
             if (title.panel === "")
                 title.scene.drive();
         }
-        onBack: title.back()
+        // A browser steps back inside itself first, takes the arrows at its edges, and has F / X and / / Y
+        onBack: {
+            const browser = panelLoader.item;
+            if (!(browser && browser.goBack && browser.goBack()))
+                title.back();
+        }
+        moveHandler: dir => {
+            const browser = panelLoader.item;
+            return !!(browser && browser.move && browser.move(dir));
+        }
+        onAlt: {
+            const browser = panelLoader.item;
+            if (browser && browser.focusSearch)
+                browser.focusSearch();
+        }
+        onSecondary: {
+            const browser = panelLoader.item;
+            if (browser && browser.star)
+                browser.star();
+        }
         onPreviousTab: title.cycle(-1)
         onNextTab: title.cycle(1)
     }
@@ -596,8 +628,11 @@ FocusScope {
             onClose: title.closePanel()
 
             Loader {
+                id: panelLoader
+
                 width: parent.width
-                sourceComponent: ({ circuit: circuitPanel, garage: garagePanel, credits: creditsPanel })[title.panel] || null
+                sourceComponent: ({ circuit: circuitPanel, garage: garagePanel, credits: creditsPanel,
+                                    car: carPanel })[title.panel] || null
             }
         }
     }
@@ -605,10 +640,35 @@ FocusScope {
     Component {
         id: circuitPanel
 
-        CircuitPanel {
-            circuit: title.circuit
-            lengthText: title.lengthText(title.circuit.lengthM || 0)
-            qualityBadge: title.qualityBadges[title.circuit.quality || ""]
+        ContentBrowser {
+            objectName: "circuitBrowser"
+            model: title.scene.circuitBrowser
+            label: "Circuits"
+            searchPlaceholder: "Circuits, countries, layouts"
+            room: panelFrame.bodyRoom
+            qualityBadges: title.qualityBadges
+        }
+    }
+    Component {
+        id: carPanel
+
+        ContentBrowser {
+            objectName: "carBrowser"
+            model: title.scene.carBrowser
+            label: "Cars"
+            searchPlaceholder: "Cars, classes, years"
+            room: panelFrame.bodyRoom
+            classNames: title.classNames
+            classColours: title.classColours
+            qualityBadges: title.qualityBadges
+
+            // Chosen: back to the garage, as the web's
+            Connections {
+                target: title.scene.carBrowser
+                function onRan() {
+                    title.toGarage();
+                }
+            }
         }
     }
     Component {
@@ -618,6 +678,13 @@ FocusScope {
             car: title.car
             className: title.classNames[title.car.classId] || "Road"
             classColour: title.classColours[title.car.classId] || "amber"
+            onChangeCar: title.openPanel("car")
+            Component.onCompleted: {
+                if (title.backToChangeCar) {
+                    title.backToChangeCar = false;
+                    focusChangeCar();
+                }
+            }
         }
     }
     Component {
@@ -699,7 +766,7 @@ FocusScope {
         size: "md"
         tone: "slate"
         label: title.panelTitles[panelId]
-        chosen: title.panel === panelId
+        chosen: title.panel === panelId || (panelId === "garage" && title.panel === "car")
         onClicked: title.openPanel(panelId)
     }
 }

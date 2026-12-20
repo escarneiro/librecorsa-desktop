@@ -2,14 +2,20 @@ import QtQuick
 import LibreCorsa.Native
 import "../ui"
 
-// The car Drive starts with: what it is, its tyres and livery, the assists on. Its setup and the cars to choose from
-// come in steps 5.5 and 5.6; `--car` opens another.
+// The car Drive starts with: what it is, its tyres and livery, the assists on, and Change car (the car browser). Its
+// setup comes in step 5.6.
 Column {
     id: panel
 
     property var car: ({})
     property string className
     property string classColour
+
+    signal changeCar
+
+    function focusChangeCar() {
+        change.forceActiveFocus();
+    }
 
     width: parent ? parent.width : 0
     spacing: 16
@@ -45,11 +51,13 @@ Column {
         }
     }
 
-    UiText {
-        width: parent.width
-        role: "hint"
-        size: 13
-        wrapMode: Text.Wrap
-        text: "The only car in this version so far. Another opens with --car FILE, a converted mod's model."
+    Button {
+        id: change
+
+        objectName: "changeCar"
+        icon: "car"
+        text: "Change car"
+        Nav.entry: true
+        onClicked: panel.changeCar()
     }
 }
