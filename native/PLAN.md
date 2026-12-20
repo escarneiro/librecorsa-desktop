@@ -219,7 +219,7 @@ Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **6. Real content** | Mod packages, GLB circuits with colliders (reading them into `GroundLayer` and `Walls`, fitting their surfaces to the road, `drawn-surfaces.ts`, drawn barriers, and the pit road of `track-colliders.ts`), KTX2, other cars one config at a time, liveries | 4 |
+| **6. Real content** | Mod packages, GLB circuits with colliders (reading them into `GroundLayer` and `Walls`, fitting their surfaces to the road, `drawn-surfaces.ts`, drawn barriers, and the pit road of `track-colliders.ts`), KTX2, other cars one config at a time, liveries. With the cars that need them, the garage's parts left out of step 5.6: wing trim steps (`wingClickDeg`; the Scirocco's are 0), gear sets and radiator / cooling steps, a car's own `staticToeDeg` added to the toe offsets, `rebaseSavedFuel` (a saved fuel load moved onto a new tank, AMG GT3 and LMDH only), and bars that come off in a sheet (`allowNoArb`; carried and tested, no exported car has it) | 4 |
 | **7. Graphics** | Shadows, live reflections of the surroundings, glare, paint flake and glass at grazing angles, time of day, physical sky, rain, night, particles, mirrors, clouds last | 2, 6 |
 | **8. Racing** | AI drivers, start, flags, penalties, pit stops, weather, qualifying, results | 4, 6 |
 | **9. Laps and replay** | Ghosts, telemetry analysis, replay, TV cameras, career, UDP telemetry | 8 |
