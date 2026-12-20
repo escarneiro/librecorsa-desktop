@@ -157,6 +157,36 @@ const char* SelfTest::tryInput() {
             return "Esc didn't close Credits";
     }
 
+    // Drive with a panel open (by a click on the slim rail's Drive where it shows), then Esc: the title screen must let
+    // go of the keys once it hides. As a player's run has it, without the test panel, which takes the focus itself
+    if (scene.canDrive()) {
+        QObject* page = window_.overlay()->root();
+        page->setProperty("dev", false);
+        press(Qt::Key_Q);
+        window_.overlay()->polish();
+        const auto* slimDrive = window_.overlay()->root()->findChild<QQuickItem*>("slimDrive");
+        if (slimDrive != nullptr && slimDrive->isVisible()) {
+            const QPointF at = slimDrive->mapToScene(QPointF(slimDrive->width() / 2, slimDrive->height() / 2));
+            // No move first: a click where the pointer already rests leaves the cursor on the panel's entry
+            mouse(QEvent::MouseButtonPress, at);
+            mouse(QEvent::MouseButtonRelease, at);
+            if (scene.title() || !scene.live())
+                return "clicking the slim rail's Drive didn't start the car";
+        } else {
+            scene.drive();
+        }
+        const auto* titleScreen = window_.overlay()->root()->findChild<QQuickItem*>("titleScreen");
+        if (titleScreen == nullptr || titleScreen->hasActiveFocus())
+            return "the title screen kept the focus once hidden";
+        press(Qt::Key_Escape);
+        if (!scene.paused())
+            return "Esc didn't pause the car driven from a panel";
+        scene.choose(static_cast<int>(SceneControls::MenuItem::MainMenu));
+        if (!scene.title())
+            return "the pause menu's Main menu did nothing";
+        page->setProperty("dev", true);
+    }
+
     // The test panel (--dev) and the scene behind it, first without the keyboard, the car turning as at the start
     scene.setTitle(false);
     scene.setSpinning(true);

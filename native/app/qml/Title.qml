@@ -111,6 +111,9 @@ FocusScope {
         panel = "";
         if (visible)
             drive.forceActiveFocus();
+        else
+            // A hidden item keeps the focus in Qt Quick: let it go, or its keys (Esc, Enter) never reach the game
+            focus = false;
     }
     Component.onCompleted: {
         frame();
@@ -139,7 +142,7 @@ FocusScope {
         id: nav
 
         root: title
-        enabled: title.activeFocus
+        enabled: title.visible && title.activeFocus
         autoFocus: false
         onStart: {
             if (title.panel === "")
@@ -523,6 +526,7 @@ FocusScope {
         Nav.zone: "rail"
 
         HeroAction {
+            objectName: "slimDrive"
             width: parent.width
             size: "slim"
             label: "Drive"

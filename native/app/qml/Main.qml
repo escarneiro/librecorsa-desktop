@@ -31,6 +31,7 @@ Item {
     }
 
     Title {
+        objectName: "titleScreen"
         anchors.fill: parent
         scene: root.scene
         content: root.content
