@@ -105,7 +105,19 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Escape);
         press(Qt::Key_Down);
         press(Qt::Key_Down);
-        if (!scene.paused() || scene.menuChoice() != 2)
+        press(Qt::Key_Return);
+        QCoreApplication::processEvents();
+        const auto* settingsScreen = window_.overlay()->root()->findChild<QQuickItem*>("settingsScreen");
+        if (settingsScreen == nullptr || !settingsScreen->isVisible())
+            return "the pause menu's Settings didn't open the Settings screen";
+        // Its keys are its own, even those it leaves (W isn't the pause menu's Up while it is open): Esc steps back
+        // from the categories, closed onto the pause menu
+        press(Qt::Key_W);
+        press(Qt::Key_Escape);
+        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != 2)
+            return "Esc didn't close the Settings screen onto the pause menu";
+        press(Qt::Key_Down);
+        if (!scene.paused() || scene.menuChoice() != 3)
             return "the pause menu has no Main menu";
         press(Qt::Key_Return);
         if (!scene.title() || scene.live() || !driveAction->isVisible())
@@ -155,6 +167,41 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Escape);
         if (panelArea->isVisible())
             return "Esc didn't close Credits";
+    }
+
+    // The Settings screen from the rail: Right into the pane (the assist level), Right and Enter pick Sim, Y shows Advanced, and
+    // Esc steps back (pane, categories, closed) onto the rail's Settings
+    {
+        const QQuickItem* root = window_.overlay()->root();
+        const auto item = [root](const char* name) { return root->findChild<QQuickItem*>(name); };
+        QQuickItem* screen = item("settingsScreen");
+        QQuickItem* entry = item("railSettings");
+        if (screen == nullptr || entry == nullptr)
+            return "the title screen has no Settings screen";
+        const PlayerSettings before = scene.settings();
+        entry->forceActiveFocus();
+        press(Qt::Key_Return);
+        window_.overlay()->polish();
+        if (!screen->isVisible() || !scene.property("settingsOpen").toBool())
+            return "Settings on the rail didn't open the Settings screen";
+        if (!item("settingsCategories")->hasActiveFocus())
+            return "the Settings screen didn't start on its categories";
+        press(Qt::Key_Right);
+        press(Qt::Key_Right);
+        press(Qt::Key_Return);
+        if (scene.settings().assistPreset != "pro")
+            return "Right and Enter on the assist level's tiles didn't choose Sim";
+        press(Qt::Key_Y);
+        if (scene.settings().detail != "advanced")
+            return "Y didn't switch the Settings screen to Advanced";
+        press(Qt::Key_Escape);
+        press(Qt::Key_Escape);
+        if (!screen->isVisible() || !item("settingsCategories")->hasActiveFocus())
+            return "Esc in the Settings screen didn't step back to its categories";
+        press(Qt::Key_Escape);
+        if (screen->isVisible() || scene.property("settingsOpen").toBool() || !entry->hasActiveFocus())
+            return "Esc didn't close the Settings screen onto its rail entry";
+        scene.changeSettings(before);
     }
 
     // Drive with a panel open (by a click on the slim rail's Drive where it shows), then Esc: the title screen must let

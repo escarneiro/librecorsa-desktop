@@ -5,7 +5,9 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <random>
 #include <sstream>
@@ -225,4 +227,68 @@ TEST_CASE("numbers past a double's range are taken as JSON.parse takes them") {
     // Inside a string it is text, escapes and all
     CHECK(parsePlayerSettings(R"({"x":"1e999 \" 1e999","camera":"nose"})").camera == "nose");
     CHECK(parsePlayerSettings(R"({"camera":"1e999"})").camera == std::nullopt);
+}
+
+TEST_CASE("settings by name: every field, set by the reader's rules") {
+    const PlayerSettings usual;
+    const auto fields = settingFields(usual);
+    // Every field written to a file is listed, and the view
+    const Folder folder;
+    const Json doc = written(usual, folder.path);
+    std::size_t leaves = 0;
+    const std::function<void(const Json&)> count = [&](const Json& j) {
+        if (j.is_object())
+            for (const auto& [k, v] : j.items())
+                count(v);
+        else
+            leaves++;
+    };
+    count(doc);
+    // The wheel's type is listed but not written while unchosen
+    CHECK(fields.size() == leaves + 1);
+    const auto valueOf = [](const PlayerSettings& s, const std::string& key) {
+        for (const auto& [name, value] : settingFields(s))
+            if (name == key)
+                return value;
+        FAIL("no " << key);
+        return SettingValue{};
+    };
+    CHECK(std::get<double>(valueOf(usual, "wheel.ffbGain")) == 1.0);
+    CHECK(std::get<std::string>(valueOf(usual, "ui.units.speed")) == "kmh");
+    CHECK(std::get<std::string>(valueOf(usual, "camera")).empty());
+
+    PlayerSettings s;
+    CHECK(setSettingField(s, "wheel.ffbGain", 1.4));
+    CHECK(s.wheel.ffbGain == 1.4);
+    // Clamped into the range, as read from a file
+    CHECK(setSettingField(s, "padTuning.deadzone", 0.9));
+    CHECK(s.pad.deadzone == 0.3);
+    CHECK(setSettingField(s, "keyboardTuning.slipLimitMargin", -1.0));
+    CHECK(s.keyboard.assist.slipLimitMargin == -0.25);
+    CHECK(setSettingField(s, "audio.muted", true));
+    CHECK(s.audio.muted);
+    CHECK(setSettingField(s, "ui.detail", std::string("advanced")));
+    CHECK(s.detail == "advanced");
+    CHECK(setSettingField(s, "camera", std::string("cockpit")));
+    CHECK(s.camera == "cockpit");
+    CHECK(setSettingField(s, "camera", std::string()));
+    CHECK_FALSE(s.camera);
+    // A type brings its own, as wheelTypePatch
+    CHECK(setSettingField(s, "wheel.type", std::string("belt_gear")));
+    CHECK(s.wheel.typeChosen);
+    CHECK(s.wheel.rotationDeg == 900.0);
+    // Refused: no such field, another kind, a word not its own, not a number
+    const PlayerSettings before = s;
+    CHECK_FALSE(setSettingField(s, "wheel.nothing", 1.0));
+    CHECK_FALSE(setSettingField(s, "wheel.ffbGain", true));
+    CHECK_FALSE(setSettingField(s, "ui.units.speed", std::string("knots")));
+    CHECK_FALSE(setSettingField(s, "camera", std::string("free")));
+    CHECK_FALSE(setSettingField(s, "audio.volume", std::nan("")));
+    CHECK_FALSE(setSettingField(s, "wheel", 1.0));
+    CHECK(s == before);
+    // Every listed field can be set back to what it lists
+    PlayerSettings again;
+    for (const auto& [name, value] : settingFields(before))
+        CHECK_MESSAGE(setSettingField(again, name, value), name);
+    CHECK(again == before);
 }

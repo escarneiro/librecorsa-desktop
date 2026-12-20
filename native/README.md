@@ -118,7 +118,7 @@ the speed, the gear on its tile with the rev lights closing in on it (cyan at th
 to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
 predicted lap. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it
-back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers Resume, Grid start and Main menu, back to the title screen (↑ ↓ or
+back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers Resume, Grid start, Settings and Main menu, back to the title screen (↑ ↓ or
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
 on the grid for a new run, as the web version's does in practice: standing, the autopilot off, the lap times and best
 lap kept. The web version's Backspace gives a flying lap; that needs its AI's planner, so it waits for milestone 8. H
@@ -129,7 +129,16 @@ keys', pad's and wheel's tuning, the wheel's force, the volume): a file from the
 (`~/.config/librecorsa-desktop/` on Linux; `--settings FILE` for another, `--settings ""` for none), in the web
 version's own layout and read by its rules; anything else in the file is left alone, and one that can't be read is
 moved aside to `settings.json.unreadable`. `--ffb` turns force feedback on for one run without keeping it; pictures and
-the self-test keep no settings. `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
+the self-test keep no settings. The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
+the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each
+changed row (Delete or X) and card; each change is saved and takes effect at once, while driving too. Its rows are the
+web's own definitions; after a change to them, from the repository's root:
+
+```sh
+npx tsx native/tools/export-settings-rows.ts
+```
+
+`--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps
 time. An hour of it, as a test (`LCD_DRIVE_PACE=5` makes that five times as fast):
 
 ```
@@ -189,10 +198,11 @@ npx tsx native/tools/menu-nav-reference.ts > native/tests/menu_nav_reference.inc
 The program opens on the title screen (`app/qml/Title.qml`, the web's `TitleMenu`) over the live scene: the car stands
 on the grid, turning slowly (`sim/title_camera`, the web's showroom camera for its title angle), moved by a lens shift
 into the part of the window the menu leaves clear. What it says of the circuit and the car comes from their own files
-(`app/title_content`). Drive starts the car; the pause menu's Main menu comes back. Circuit, Garage, Settings and
-Credits open their panels beside a slim rail (`app/qml/title/`), as the web's do: the cursor stays on the entry, Esc or
+(`app/title_content`). Drive starts the car; the pause menu's Main menu comes back. Settings opens the Settings
+screen over it. Circuit, Garage and Credits open their panels beside a slim rail (`app/qml/title/`), as the web's do:
+the cursor stays on the entry, Esc or
 B goes back to it and then closes the panel, Q / E or LB / RB step to the panel before or after. Circuit and Garage
-show what Drive uses; Settings has the view, the speed's unit and force feedback, kept at once; Credits names who made
+show what Drive uses; Credits names who made
 what this version uses. `--dev` opens the old test panel
 instead (the self-test goes through the title screen to it). The logo is drawn from the web's own; after a change
 there, from the repository's root:

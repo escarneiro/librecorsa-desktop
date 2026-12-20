@@ -29,7 +29,8 @@ public:
     bool running() const { return feedback_ != nullptr; }
     QString status() const { return status_; }
 
-    Q_INVOKABLE void start();
+    /// @param invert the other way round, as the player's force is with `wheel.ffbInvert` (the web's test(invert))
+    Q_INVOKABLE void start(bool invert = false);
     /// Lets go at once. Does nothing when it isn't running.
     void stop(const QString& why);
     /// Once a frame, after the input's
@@ -51,6 +52,7 @@ private:
     std::optional<double> startSteer_;
     std::vector<bool> startButtons_;
     bool available_ = false;
+    bool invert_ = false;
     QString status_;
 };
 

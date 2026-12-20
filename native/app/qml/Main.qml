@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import "ui" as Ui
+import "settings" as Settings
 
 // Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
 // (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
@@ -28,6 +29,9 @@ Item {
         anchors.fill: parent
         model: root.scene.hud
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures
+        // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
+        // focus to go back to stays where it was
+        opacity: settingsScreen.visible ? 0 : 1
     }
 
     Title {
@@ -37,6 +41,8 @@ Item {
         content: root.content
         firstRun: root.firstRun
         visible: root.scene.title && !root.scene.forPictures
+        opacity: settingsScreen.visible ? 0 : 1
+        onSettingsAsked: settingsScreen.open()
     }
 
     Rectangle {
@@ -261,6 +267,26 @@ Item {
         anchors.fill: parent
         scene: root.scene
         visible: root.scene.paused && !root.scene.forPictures
+        opacity: settingsScreen.visible ? 0 : 1
+    }
+
+    // Over the title screen or the pause menu
+    Settings.SettingsScreen {
+        id: settingsScreen
+
+        objectName: "settingsScreen"
+        scene: root.scene
+        force: root.force
+        onVisibleChanged: root.scene.settingsOpen = visible
+    }
+    Connections {
+        target: root.scene
+
+        // From the pause menu, chosen by the game's pad reading: opened after this frame, or the menus' pad reading
+        // would hand the screen the same press of A
+        function onSettingsAsked() {
+            Qt.callLater(() => settingsScreen.open());
+        }
     }
 
     Ui.ToastRegion {

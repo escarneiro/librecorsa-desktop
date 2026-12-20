@@ -19,12 +19,15 @@ FocusScope {
     id: title
 
     required property QtObject scene
+
+    /// Settings, from the rail: the whole Settings screen over this one, as the web's title menu opens it
+    signal settingsAsked
     /// titleContent (title_content.hpp): circuit and car
     property var content: ({})
     /// No settings were kept yet: Drive says it is the quick setup, as the web's first visit does
     property bool firstRun: false
 
-    /// The open panel: circuit, garage, settings or credits; none on the title screen itself
+    /// The open panel: circuit, garage or credits; none on the title screen itself
     property string panel: ""
 
     readonly property var circuit: content.circuit || ({})
@@ -42,14 +45,14 @@ FocusScope {
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
-    readonly property var panels: ["circuit", "garage", "settings", "credits"]
-    readonly property var panelTitles: ({ circuit: "Circuit", garage: "Garage", settings: "Settings", credits: "Credits" })
-    readonly property var panelWidths: ({ circuit: 1160, garage: 1000, settings: 1160, credits: 1160 })
+    readonly property var panels: ["circuit", "garage", "credits"]
+    readonly property var panelTitles: ({ circuit: "Circuit", garage: "Garage", credits: "Credits" })
+    readonly property var panelWidths: ({ circuit: 1160, garage: 1000, credits: 1160 })
     readonly property real slimWidth: 240
 
     function railEntry(id, slim) {
         return ({ circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
-                  settings: slim ? slimSettings : settingsRow, credits: slim ? slimCredits : creditsRow })[id];
+                  credits: slim ? slimCredits : creditsRow })[id];
     }
     /// The cursor on a panel's entry in the rail shown (in the panel where the rail is hidden)
     function focusEntry(id) {
@@ -259,7 +262,7 @@ FocusScope {
                     alignTop: true
                     icon: "settings"
                     label: "Settings"
-                    onClicked: title.openPanel("settings")
+                    onClicked: title.settingsAsked()
                 }
             }
 
@@ -546,12 +549,14 @@ FocusScope {
             panelId: "garage"
             icon: "garage"
         }
-        SlimRow {
-            id: slimSettings
-
+        RailRow {
             objectName: "slimSettings"
-            panelId: "settings"
+            width: slimRail.width
+            size: "md"
+            tone: "slate"
             icon: "settings"
+            label: "Settings"
+            onClicked: title.settingsAsked()
         }
         Item {
             width: 1
@@ -592,7 +597,7 @@ FocusScope {
 
             Loader {
                 width: parent.width
-                sourceComponent: ({ circuit: circuitPanel, garage: garagePanel, settings: settingsPanel, credits: creditsPanel })[title.panel] || null
+                sourceComponent: ({ circuit: circuitPanel, garage: garagePanel, credits: creditsPanel })[title.panel] || null
             }
         }
     }
@@ -613,13 +618,6 @@ FocusScope {
             car: title.car
             className: title.classNames[title.car.classId] || "Road"
             classColour: title.classColours[title.car.classId] || "amber"
-        }
-    }
-    Component {
-        id: settingsPanel
-
-        SettingsPanel {
-            scene: title.scene
         }
     }
     Component {

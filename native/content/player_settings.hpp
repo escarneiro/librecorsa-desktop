@@ -3,6 +3,9 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
+#include <variant>
+#include <vector>
 
 /// The player's settings, kept between runs in a file of the web version's own layout (its `PlayerSettings`, which
 /// the browser keeps under `bugesera.settings.v1`): the fields this program has so far, read with the web's rules
@@ -105,9 +108,22 @@ struct PlayerSettings {
     AudioSettings audio;
     /// "kmh" or "mph" (`ui.units.speed`)
     std::string speedUnit = "kmh";
+    /// How many settings the screen shows, "simple" or "advanced" (`ui.detail`)
+    std::string detail = "simple";
 
     bool operator==(const PlayerSettings&) const = default;
 };
+
+/// A setting's value: a number, true or false, or a word
+using SettingValue = std::variant<double, bool, std::string>;
+
+/// Each kept field by its place in the file, "wheel.ffbGain" or "ui.units.speed", and "camera" ("" for none)
+std::vector<std::pair<std::string, SettingValue>> settingFields(const PlayerSettings& settings);
+
+/// Sets a field by its place, by the reader's rules: a number clamped into its range, a word only one of its own. The
+/// wheel's type as `withWheelType` sets it.
+/// @returns false for no such field, or a value of another kind (nothing changes)
+bool setSettingField(PlayerSettings& settings, const std::string& key, const SettingValue& value);
 
 /// The settings in a file's text: the web's defaults for whatever is missing or not of its kind
 PlayerSettings parsePlayerSettings(const std::string& text);

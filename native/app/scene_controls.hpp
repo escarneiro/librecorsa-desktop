@@ -15,6 +15,7 @@
 
 #include <QObject>
 #include <QPointF>
+#include <QVariantMap>
 
 #include <chrono>
 #include <filesystem>
@@ -57,13 +58,19 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool title READ title NOTIFY titleChanged)
     /// Whether the car has physics to be driven with
     Q_PROPERTY(bool canDrive READ canDrive CONSTANT)
+    /// The player's settings by their place in the file ("wheel.ffbGain"), and "camera" ("" for the car's own); a
+    /// wheel's fields as the plugged-in base drives with them
+    Q_PROPERTY(QVariantMap settingValues READ settingValues NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap settingDefaults READ settingDefaults NOTIFY settingsChanged)
+    /// The Settings screen is open over the scene: its keys and pad are its own
+    Q_PROPERTY(bool settingsOpen READ settingsOpen WRITE setSettingsOpen NOTIFY settingsOpenChanged)
 
 public:
     /// Where a driving car is watched from
     enum class Seat { Chase, Cockpit, Around };
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
-    enum class MenuItem { Resume, GridStart, MainMenu };
-    static constexpr int kMenuItems = 3;
+    enum class MenuItem { Resume, GridStart, Settings, MainMenu };
+    static constexpr int kMenuItems = 4;
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
@@ -146,10 +153,19 @@ public:
     /// speed's unit. Without a call nothing is read or written (pictures, the self-test).
     void useSettings(SettingsFile file);
     const PlayerSettings& settings() const { return settings_; }
+    bool settingsOpen() const { return settingsOpen_; }
+    /// Closed by a pad button: the game sees that press as held already (it reads the pad after the menus do), so
+    /// B closing the screen does not resume the car too
+    void setSettingsOpen(bool open);
     /// The driven car's newest state, if one is driven
     std::optional<DriveState> liveState() { return live_ ? std::optional(live_->state()) : std::nullopt; }
     /// The player's settings changed: each takes effect at once, while driving too, and they are saved
     void changeSettings(const PlayerSettings& settings);
+    QVariantMap settingValues() const;
+    QVariantMap settingDefaults() const;
+    /// Changes settings by their place in the file, all at once, as `setSettingField` takes them. A wheel's first
+    /// change takes the base's type for the rest of its settings, as the web's first-run wheel setup would.
+    Q_INVOKABLE void setSettings(const QVariantMap& changes);
     /// What the live car sounds like: played while it is live. Without it the car is silent.
     void setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source);
     bool hasCarSound() const { return soundFiles_ != nullptr; }
@@ -204,6 +220,10 @@ signals:
     void speedUnitChanged();
     void menuChoiceChanged();
     void titleChanged();
+    void settingsChanged();
+    void settingsOpenChanged();
+    /// The pause menu's Settings: the interface opens its screen
+    void settingsAsked();
     /// The player asked to close the program
     void quitAsked();
 
@@ -253,6 +273,8 @@ private:
     std::uint64_t runId_ = 0;
     std::optional<SettingsFile> settingsFile_;
     PlayerSettings settings_;
+    bool settingsOpen_ = false;
+
     int menuChoice_ = 0;
     bool title_ = true;
     TitleCamera titleCamera_;

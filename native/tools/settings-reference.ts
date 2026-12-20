@@ -89,6 +89,7 @@ const FIELDS: Field[] = [
   [["audio", "kerbs"], "number", 0, 1.5],
   [["audio", "muted"], "boolean"],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
+  [["ui", "detail"], "choice", ["simple", "advanced"]],
 ];
 
 /** Written as 1e999, which JSON.parse makes Infinity (JSON.stringify can't write it) */

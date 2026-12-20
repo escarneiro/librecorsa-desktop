@@ -29,7 +29,7 @@ const InputDevice* ForceTest::wheel() const {
     return found != all.end() ? &*found : nullptr;
 }
 
-void ForceTest::start() {
+void ForceTest::start(bool invert) {
     const InputDevice* device = wheel();
     if (running() || device == nullptr)
         return;
@@ -43,6 +43,7 @@ void ForceTest::start() {
         return;
     }
     deviceId_ = id;
+    invert_ = invert;
     time_.start();
     sinceUpdate_.start();
     update();
@@ -94,7 +95,7 @@ void ForceTest::update() {
     if (startSteer_ && std::fabs(controls->steer - *startSteer_) > kFarthestTurn)
         return stop("Stopped: the wheel turned far enough");
 
-    const double force = directionTestForce(t);
+    const double force = invert_ ? -directionTestForce(t) : directionTestForce(t);
     feedback_->set(force);
     if (t < 0.0)
         setStatus(QString("Hands clear of the spokes: pulls in %1").arg(std::ceil(-t), 0, 'f', 0));

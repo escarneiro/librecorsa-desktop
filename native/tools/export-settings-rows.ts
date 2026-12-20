@@ -1,0 +1,282 @@
+/**
+ * Writes `native/app/qml/settings/rows.js`: the web version's settings rows that the desktop port has, from the web's
+ * own definitions (src/components/settings/defs.ts, the setup steps), so the port's Settings screen says what the
+ * web's does. For each row: its control, label, hint, range and step, whether Advanced shows it, its options, the
+ * text of every value a slider can take, and the saved field it changes. The field is found by writing the row in a
+ * pretend settings environment and looking at what changed, so a row's place is never retyped by hand. A few rows
+ * write more than one field, or read them back their own way (the assist level, the steering presets and feel, the
+ * wheel's type and rotation, the force's curve, the view): those are listed with what the screen needs to do it.
+ * Also the texts of the screen's cards and tabs (settings.json, setup.json). From the repository's root:
+ *
+ *     npx tsx native/tools/export-settings-rows.ts
+ *
+ * Text the port can't stand behind is changed here, each one in PORT_TEXT with its reason.
+ */
+import "./css-stub";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  assistLevel,
+  assistSliders,
+  autoClutch,
+  autoGearbox,
+  brakeHelp,
+  collisionGuard,
+  controllerFineTuning,
+  controllerSteerAssist,
+  defaultView,
+  ffbEffects,
+  ffbFineTuning,
+  ffbOn,
+  ffbStrength,
+  kerbVolume,
+  keyboardFeel,
+  masterVolume,
+  mute,
+  pedalHelpStrength,
+  speedUnit,
+  throttleHelp,
+  wheelBrakeCurve,
+  wheelSteerFilters,
+} from "../../src/components/settings/defs";
+import { choice, toggle, wheel, type ChoiceDef, type RowDef, type SliderDef } from "../../src/components/settings/fields";
+import type { SettingsEnv } from "../../src/components/settings/env";
+import { steeringFeel } from "../../src/components/menu/steps/ControllerStep";
+import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from "../../src/lib/settings/player-settings";
+import { ASSIST_PRESETS, ASSIST_SLIDERS, assistPresetDetail } from "../../src/lib/sim/steering-assist";
+import { CAR_WHEEL_LOCKS_DEG, WHEEL_ROTATION_PRESETS } from "../../src/lib/input/device-input";
+import { ROTATION_MAX_DEG, ROTATION_MIN_DEG } from "../../src/lib/input/wheel-setup";
+import { PAD_SENSITIVITY } from "../../src/lib/input/device-input";
+import settingsText from "../../src/i18n/messages/en/settings.json";
+import setupText from "../../src/i18n/messages/en/setup.json";
+
+const OUT = path.join(__dirname, "../app/qml/settings/rows.js");
+
+/** Rows and texts the port says otherwise, and why */
+const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string, string>; off?: string; options?: string[]; def?: string; why: string }> = {
+  // No racing line yet (milestone 7): the levels say what they do here
+  assistLevel: {
+    details: { beginner: "Full TC & ABS", intermediate: "TC & ABS", sim: "TC and ABS where fitted" },
+    why: "the port has no racing line",
+  },
+  // No mute key in the port
+  muted: { hint: null, why: "the port has no mute key" },
+  // The port plays these through SDL's force feedback, as every other force
+  ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
+  ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
+  kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
+  // Two views so far (milestone 7 brings the rest); with none saved the port starts behind the car
+  camera: { options: ["chase", "cockpit"], def: "chase", why: "the port has the chase and cockpit views only" },
+};
+
+/** The fields of the saved settings, flattened: "wheel.ffbGain" */
+function flat(value: unknown, at = "", out: Record<string, unknown> = {}): Record<string, unknown> {
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    for (const [k, v] of Object.entries(value)) flat(v, at ? `${at}.${k}` : k, out);
+  } else {
+    out[at] = value;
+  }
+  return out;
+}
+
+function envOf(settings: PlayerSettings, written?: (next: PlayerSettings) => void): SettingsEnv {
+  return {
+    settings,
+    update: (fn) => written?.(fn(settings)),
+    rumble: true,
+    onToggleRumble: () => {},
+    carId: "test.pontiac-1958/bonneville-58",
+    vehicleModel: "vw-scirocco-gtx",
+  } as unknown as SettingsEnv;
+}
+const DEFAULT_ENV = envOf(DEFAULT_PLAYER_SETTINGS);
+const textOf = (v: unknown) => (typeof v === "function" ? v(DEFAULT_ENV) : v) ?? null;
+
+/** The fields a row's write changes when it writes `value` over `base` */
+function changes(row: RowDef, value: unknown, base: PlayerSettings): Record<string, unknown> {
+  let next: PlayerSettings | null = null;
+  (row.write as (env: SettingsEnv, v: unknown) => void)(envOf(base, (n) => (next = n)), value);
+  if (!next) throw new Error(`${row.id} wrote nothing`);
+  const before = flat(base);
+  const after = flat(next);
+  return Object.fromEntries(Object.entries(after).filter(([k, v]) => !Object.is(before[k], v)));
+}
+
+/**
+ * The fields a row writes, and with what, whatever they were: written over the defaults and over settings with the
+ * aids moved, so a field written with its default value shows too. A field written with a value that depends on what
+ * was there (Sim keeps auto clutch as it was) is left out: the write keeps it
+ */
+function writes(row: RowDef, value: unknown): Record<string, unknown> {
+  const bases: PlayerSettings[] = [
+    DEFAULT_PLAYER_SETTINGS,
+    { ...DEFAULT_PLAYER_SETTINGS, assistPreset: "pro", autoClutch: false, gamepadAssist: false, racingLine: false },
+    { ...DEFAULT_PLAYER_SETTINGS, assistPreset: "assisted", autoClutch: false },
+  ];
+  const seen = bases.map((b) => ({ base: flat(b), changed: changes(row, value, b) }));
+  const out: Record<string, unknown> = {};
+  for (const key of new Set(seen.flatMap((s) => Object.keys(s.changed)))) {
+    // After the write, in each base
+    const after = seen.map((s) => (key in s.changed ? s.changed[key] : s.base[key]));
+    if (after.every((v) => Object.is(v, after[0]))) out[key] = after[0];
+  }
+  return out;
+}
+
+/** The one field a plain row writes: written with a value other than its default */
+function keyOf(row: RowDef): string {
+  const now = row.read(DEFAULT_ENV);
+  let other: unknown;
+  if (row.kind === "toggle") other = !now;
+  else if (row.kind === "slider") other = (now as number) === row.min ? row.min + row.step : row.min;
+  else other = optionsOf(row).find((o) => o.id !== now)!.id;
+  const changed = Object.keys(changes(row, other, DEFAULT_PLAYER_SETTINGS));
+  if (changed.length !== 1) throw new Error(`${row.id} writes ${changed.join(", ")}: not a plain row`);
+  return changed[0];
+}
+
+const optionsOf = (row: ChoiceDef) => (typeof row.options === "function" ? row.options(DEFAULT_ENV) : row.options);
+const maxOf = (row: SliderDef) => (typeof row.max === "function" ? row.max(DEFAULT_ENV) : row.max);
+
+/** A slider's values from its start, step by step, as the web's slider snaps them, with their text */
+function stepsOf(row: SliderDef): { values: number[]; labels: string[] } {
+  const values: number[] = [];
+  const labels: string[] = [];
+  const max = maxOf(row);
+  const count = Math.round((max - row.min) / row.step);
+  for (let i = 0; i <= count; i++) {
+    const v = Number((row.min + i * row.step).toFixed(6));
+    values.push(v);
+    labels.push(row.format ? row.format(v, DEFAULT_ENV) : String(v));
+  }
+  return { values, labels };
+}
+
+/** A row as the screen draws it; `key` for a plain row, `special` for one the screen writes its own way */
+function described(row: RowDef, special?: string) {
+  const own = PORT_TEXT[row.id];
+  const out: Record<string, unknown> = {
+    id: row.id,
+    kind: row.kind,
+    label: row.label,
+    hint: own && "hint" in own ? own.hint : textOf(row.hint),
+    advanced: Boolean(row.advanced),
+  };
+  if (own?.off) out.off = own.off;
+  if (special) out.special = special;
+  else out.key = keyOf(row);
+  out.def = own?.def ?? row.read(DEFAULT_ENV);
+  if (row.kind === "slider") {
+    Object.assign(out, { min: row.min, max: maxOf(row), step: row.step, ...stepsOf(row) });
+    if (row.mark !== undefined) out.mark = row.mark;
+  }
+  if (row.kind !== "toggle" && row.kind !== "slider") {
+    out.options = optionsOf(row).filter((o) => !own?.options || own.options.includes(o.id)).map((o) => ({
+      id: o.id,
+      label: o.label,
+      ...(own?.details?.[o.id] ?? o.detail ? { detail: own?.details?.[o.id] ?? o.detail } : {}),
+    }));
+    if (row.columns !== undefined) out.columns = textOf(row.columns);
+  }
+  return out;
+}
+
+const rows: Record<string, unknown> = {};
+const add = (row: RowDef, special?: string) => {
+  if (rows[row.id]) throw new Error(`${row.id} twice`);
+  rows[row.id] = described(row, special);
+};
+
+// Driving
+add(assistLevel, "assistLevel");
+const levelWrites = Object.fromEntries(
+  optionsOf(assistLevel).map((o) => [o.id, writes(assistLevel, o.id)]),
+);
+for (const row of [autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength]) add(row);
+for (const row of [...assistSliders("keyboard"), ...assistSliders("controller")]) add(row);
+// Controls
+for (const row of keyboardFeel) add(row);
+add(steeringFeel(setupText.steeringFeel.feel), "padSensitivity");
+const PAD_ROWS = ["steeringRate", "deadzone", "outerDeadzone", "linearity", "throttleGamma", "brakeGamma", "stickPedalDeadzone"];
+for (const id of PAD_ROWS) add(controllerFineTuning.find((r) => r.id === id)!);
+// The wheel step's own rows (WheelStep.tsx: wheelTypeRow, invertRow), made as it makes them
+add(
+  choice("tiles", {
+    id: "wheelType",
+    label: setupText.wheel.type,
+    columns: 2,
+    options: [
+      { id: "direct_drive", label: setupText.wheel.directDrive, detail: setupText.wheel.directDriveDetail },
+      { id: "belt_gear", label: setupText.wheel.beltGear, detail: setupText.wheel.beltGearDetail },
+    ],
+    ...wheel("type"),
+  }),
+);
+for (const row of [...wheelSteerFilters, wheelBrakeCurve]) add(row);
+// Force feedback
+add(ffbOn);
+add(ffbStrength);
+add(toggle({ id: "ffbInvert", label: setupText.forces.invert, hint: setupText.forces.invertHint, ...wheel("ffbInvert") }));
+for (const row of ffbEffects) add(row);
+for (const row of ffbFineTuning) add(row, row.id === "ffbCurve" ? "ffbCurve" : undefined);
+add(collisionGuard);
+// Display, audio
+add(defaultView, "camera");
+add(speedUnit);
+for (const row of [masterVolume, kerbVolume, mute]) add(row);
+
+// What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
+const special = {
+  // The port has no racing line, and no device setting for the controller's assist: those fields are left out
+  assistLevels: Object.fromEntries(
+    Object.entries(levelWrites).map(([id, w]) => [
+      id,
+      Object.fromEntries(Object.entries(w).filter(([k]) => k === "assistPreset" || k === "autoClutch")),
+    ]),
+  ),
+  assistSliders: ASSIST_SLIDERS.map((s) => ({ key: s.key, step: s.step })),
+  steeringPresets: [
+    ...ASSIST_PRESETS.map((p) => ({ id: p.id, label: p.label, detail: assistPresetDetail(p.tuning), tuning: p.tuning })),
+  ],
+  padSensitivity: PAD_SENSITIVITY,
+  wheelRotations: [...WHEEL_ROTATION_PRESETS],
+  rotationMin: ROTATION_MIN_DEG,
+  rotationMax: ROTATION_MAX_DEG,
+};
+
+const texts = {
+  screen: settingsText.screen,
+  field: settingsText.field,
+  values: settingsText.values,
+  driving: settingsText.driving,
+  audio: { sound: settingsText.audio.sound },
+  steeringPreset: settingsText.rows.steeringPreset,
+  steeringFeel: setupText.steeringFeel,
+  keyboard: { feel: setupText.keyboard.feel },
+  fineTuning: { title: setupText.fineTuning.title },
+  wheel: {
+    ...setupText.wheel,
+    rotationHint: setupText.wheel.rotationHint
+      .replace("{f1}", String(CAR_WHEEL_LOCKS_DEG.lc26))
+      .replace("{gt3}", String(CAR_WHEEL_LOCKS_DEG["amg-gt3"]))
+      .replace("{road}", String(CAR_WHEEL_LOCKS_DEG.liana)),
+  },
+  display: { camera: { title: settingsText.display.camera.title }, interface: settingsText.display.interface },
+  pedals: { title: setupText.pedals.title },
+  forces: setupText.forces,
+};
+
+const header = `// Written by native/tools/export-settings-rows.ts from the web version's settings rows: don't edit by hand
+.pragma library
+`;
+writeFileSync(
+  OUT,
+  `${header}
+var rows = ${JSON.stringify(rows, null, 1)};
+
+var special = ${JSON.stringify(special, null, 1)};
+
+var texts = ${JSON.stringify(texts, null, 1)};
+`,
+);
+console.log(`${Object.keys(rows).length} rows in ${path.relative(process.cwd(), OUT)}`);

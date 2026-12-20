@@ -1,0 +1,849 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls as Controls
+import LibreCorsa.Native
+import "../ui"
+import "rows.js" as Defs
+
+// The one Settings screen, from the title menu and from pause (the web's SettingsScreen.tsx): categories on the left,
+// the category's tabs and cards of rows on the right, Simple / Advanced in the header. Its rows are the web's own
+// (rows.js, from tools/export-settings-rows.ts), with the settings this version has: each change is saved and takes
+// effect at once, while driving too. B / Esc steps back one level (row, tab strip, categories, close), Q / E and
+// LB / RB switch tabs, Y switches Simple and Advanced, Delete / X resets the row the cursor is on.
+FocusScope {
+    id: screen
+
+    required property QtObject scene
+    /// The force feedback's direction test (ForceTest)
+    required property QtObject force
+
+    signal closed
+
+    readonly property var rows: Defs.rows
+    readonly property var special: Defs.special
+    readonly property var texts: Defs.texts
+    readonly property var values: scene.settingValues
+    readonly property var defaults: scene.settingDefaults
+    readonly property string detail: values["ui.detail"] === "advanced" ? "advanced" : "simple"
+    readonly property bool ffbOn: values["wheel.ffbEnabled"] === true
+
+    /// Opens on a category (and tab), with the cursor on the categories
+    function open(categoryId, tabId) {
+        opener = Window.activeFocusItem;
+        screen.categoryId = categoryId || "driving";
+        if (tabId)
+            setTab(tabId);
+        visible = true;
+        forceActiveFocus();
+        // At once when the list is there (it is, once the screen was made); else as soon as it is
+        if (!nav.focusZone("settings-nav"))
+            Qt.callLater(() => nav.focusZone("settings-nav"));
+    }
+    function close() {
+        visible = false;
+        if (opener)
+            opener.forceActiveFocus();
+        opener = null;
+        screen.closed();
+    }
+    /// Where the focus was: it goes back there on closing
+    property Item opener: null
+
+    // The rows the web's setup steps make for themselves, made here from their data
+    function presetRow(device) {
+        const group = device === "keyboard" ? "keyboardTuning" : "padTuning";
+        return {
+            id: device + "-preset", kind: "select", special: "preset", group: group, advanced: true,
+            label: texts.steeringPreset.label,
+            options: special.steeringPresets.map(p => ({ id: p.id, label: p.label, detail: p.detail }))
+                .concat([{ id: "custom", label: texts.steeringPreset.options.custom, disabled: true }]),
+            def: "balanced"
+        };
+    }
+    readonly property var ownRows: ({
+        "keyboard-preset": presetRow("keyboard"),
+        "controller-preset": presetRow("controller"),
+        rotation: { id: "rotation", kind: "rotation", key: "wheel.rotationDeg", label: texts.wheel.rotation, hint: texts.wheel.rotationHint, def: 1080 },
+        customRotation: { id: "customRotation", kind: "slider", key: "wheel.rotationDeg", label: texts.wheel.customRotation,
+                          hint: texts.wheel.customRotationHint, min: special.rotationMin, max: special.rotationMax, step: 1, def: 1080,
+                          formatText: v => `${Math.round(v)}°` },
+        testDirection: { id: "testDirection", kind: "test", label: texts.forces.testDirection, hint: texts.forces.testDirectionHint }
+    })
+    readonly property var emptyRow: ({ id: "", kind: "", label: "", options: [], min: 0, max: 1, step: 1, labels: [] })
+    function rowOf(id) {
+        return ownRows[id] || rows[id];
+    }
+
+    // What the screen shows, as the web's panes lay the rows out (with the rows this version has)
+    readonly property var categories: [
+        { id: "driving", label: texts.screen.categories.driving, icon: "assists", tabs: [
+            { id: "assists", label: texts.screen.tabs.driving.assists, cards: [
+                { title: texts.driving.drivingAids, rows: ["assistLevel", "autoGearbox", "autoClutch", "gamepadAssist"] },
+                { title: texts.driving.pedalHelp, rows: ["exitAssist", "brakeAssist"] }
+            ] },
+            { id: "steering", label: texts.screen.tabs.driving.steering, advancedOnly: texts.screen.steeringInAdvanced, cards: [
+                { title: texts.driving.keyboardSteering, rows: ["keyboard-preset", "keyboard-selfSteerStrength", "keyboard-dampingStrength",
+                    "keyboard-speedSensitivity", "keyboard-slipLimitMargin", "keyboard-maxSelfSteerAngleDeg", "pedalAssistStrength"] },
+                { title: texts.driving.controllerSteering, rows: ["controller-preset", "controller-selfSteerStrength", "controller-dampingStrength",
+                    "controller-speedSensitivity", "controller-slipLimitMargin", "controller-maxSelfSteerAngleDeg"] }
+            ] }
+        ] },
+        { id: "controls", label: texts.screen.categories.controls, icon: "controls", tabs: [
+            { id: "keyboard", label: texts.screen.tabs.controls.keyboard, cards: [
+                { title: texts.keyboard.feel, rows: ["throttleRiseS", "brakeRiseS", "steerRiseS", "steerReturnS", "halfThrottle", "halfBrake"] }
+            ] },
+            { id: "controller", label: texts.screen.tabs.controls.controller, cards: [
+                { title: texts.steeringFeel.title, rows: ["padSensitivity"] },
+                { title: texts.fineTuning.title, rows: ["steeringRate", "deadzone", "outerDeadzone", "linearity", "throttleGamma", "brakeGamma",
+                    "stickPedalDeadzone"] }
+            ] },
+            { id: "wheel", label: texts.screen.tabs.controls.wheel, cards: [
+                { title: texts.wheel.title, description: () => screen.force.available ? "" : texts.wheel.noWheel,
+                  rows: ["wheelType", "rotation", "customRotation"] },
+                { title: texts.pedals.title, rows: ["wheelBrakeGamma"] },
+                { title: texts.wheel.steeringFilters, rows: ["steerDeadzone", "steerSmoothingS"] }
+            ] }
+        ] },
+        { id: "ffb", label: texts.screen.categories.ffb, icon: "forceFeedback", tabs: [
+            { id: "main", label: texts.screen.tabs.ffb.main, cards: [
+                { title: texts.forces.title, rows: ["ffbEnabled", "ffbGain", "ffbInvert", "testDirection"] },
+                // Off, the effects have nothing to say: they come back with the switch
+                { title: texts.forces.effects, description: () => texts.forces.effectsDescription, shown: () => screen.ffbOn,
+                  rows: ["ffbDamping", "ffbKerb", "ffbAbs", "ffbSlip", "ffbShift"] },
+                { title: texts.forces.fineTuning, shown: () => screen.ffbOn,
+                  rows: ["ffbCurve", "ffbMinForce", "ffbFilterS", "ffbDownforceComp", "ffbCollisionGuard"] }
+            ] }
+        ] },
+        { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
+            { id: "camera", label: texts.screen.tabs.display.camera, cards: [{ title: texts.display.camera.title, rows: ["camera"] }] },
+            { id: "interface", label: texts.screen.tabs.display.interface, cards: [{ title: texts.display.interface.units, rows: ["speedUnit"] }] }
+        ] },
+        { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [
+            { id: "main", label: texts.screen.tabs.audio.main, cards: [{ title: texts.audio.sound, rows: ["volume", "kerbs", "muted"] }] }
+        ] }
+    ]
+
+    property string categoryId: "driving"
+    property var tabByCategory: ({})
+    readonly property var category: categories.find(c => c.id === categoryId) || categories[0]
+    readonly property var tab: category.tabs.find(t => t.id === tabByCategory[category.id]) || category.tabs[0]
+    readonly property bool hasTabs: category.tabs.length > 1
+    readonly property bool advancedOnly: detail === "simple" && tab.advancedOnly !== undefined
+    /// Set by the custom rotation's choice: the slider shows while it is on, or while the rotation is none of the presets
+    property bool customRotation: false
+
+    function setTab(id) {
+        const next = Object.assign({}, tabByCategory);
+        next[category.id] = id;
+        tabByCategory = next;
+    }
+    /// Q / E (LB / RB): from a row, the new tab starts on its first row; from the strip, the strip follows the choice
+    function switchTab(dir) {
+        if (!hasTabs)
+            return;
+        const inPane = nav.focusInZone("settings-pane");
+        const tabs = category.tabs;
+        const i = tabs.findIndex(t => t.id === tab.id);
+        setTab(tabs[(i + dir + tabs.length) % tabs.length].id);
+        if (inPane)
+            Qt.callLater(() => nav.focusZone("settings-pane"));
+    }
+    function setDetail(next) {
+        if (next === detail)
+            return;
+        const hadAdvanced = pageHasAdvanced();
+        scene.setSettings({ "ui.detail": next });
+        // Nothing on this page changes with the switch: say so, or it looks broken
+        if (!hadAdvanced)
+            toasts.show(texts.screen.noAdvancedHere, "info");
+        // A row that Simple hid took the cursor with it: back onto the pane's first row
+        // (Qt Quick leaves the focus on an item that hides: one that is no longer shown counts as lost)
+        Qt.callLater(() => {
+            const at = screen.Window.activeFocusItem;
+            if (screen.visible && (!screen.activeFocus || !at || !at.visible))
+                nav.focusZone("settings-pane");
+        });
+    }
+    function pageHasAdvanced() {
+        if (tab.advancedOnly !== undefined)
+            return true;
+        for (const c of tab.cards)
+            if (!c.shown || c.shown())
+                for (const id of c.rows)
+                    if (rowOf(id).advanced)
+                        return true;
+        return false;
+    }
+
+    // Each row's value, the web's way of reading it, and its writes
+    function same(a, b) {
+        return typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-6 : a === b;
+    }
+    readonly property var insideViews: ["cockpit", "cockpit_shoulder", "dash", "nose"]
+    function matchingPreset(group, from) {
+        for (const p of special.steeringPresets)
+            if (special.assistSliders.every(s => Math.abs(from[group + "." + s.key] - p.tuning[s.key]) < s.step / 2))
+                return p;
+        return null;
+    }
+    function valueOf(row, from) {
+        from = from || values;
+        switch (row.special) {
+        case "assistLevel": {
+            const p = from.assistPreset;
+            return p === "assisted" ? "beginner" : p === "pro" ? "sim" : "intermediate";
+        }
+        case "preset": {
+            const p = matchingPreset(row.group, from);
+            return p ? p.id : "custom";
+        }
+        case "padSensitivity":
+            return from.padSensitivity;
+        case "ffbCurve":
+            return Math.round(-50 * Math.log2(from["wheel.ffbCurve"])) + 0;
+        case "camera":
+            return insideViews.includes(from.camera) ? "cockpit" : "chase";
+        }
+        return from[row.key];
+    }
+    function write(row, v) {
+        const out = {};
+        switch (row.special) {
+        case "assistLevel":
+            Object.assign(out, special.assistLevels[v]);
+            break;
+        case "preset": {
+            const p = special.steeringPresets.find(p => p.id === v);
+            if (!p)
+                return;
+            for (const s of special.assistSliders)
+                out[row.group + "." + s.key] = p.tuning[s.key];
+            break;
+        }
+        case "padSensitivity": {
+            const feel = special.padSensitivity[v];
+            out.padSensitivity = v;
+            out["padTuning.steeringRate"] = feel.steeringRate;
+            out["padTuning.deadzone"] = feel.deadzone;
+            break;
+        }
+        case "ffbCurve":
+            out["wheel.ffbCurve"] = Math.pow(2, -v / 50);
+            break;
+        default:
+            out[row.special === "camera" ? "camera" : row.key] = v;
+        }
+        scene.setSettings(out);
+    }
+    function defaultOf(row) {
+        // The stick's speed and dead zone default to the chosen steering feel's (the web's `feel(env)`)
+        if (row.key === "padTuning.steeringRate" || row.key === "padTuning.deadzone") {
+            const feel = special.padSensitivity[values.padSensitivity] || special.padSensitivity["default"];
+            return row.key === "padTuning.steeringRate" ? feel.steeringRate : feel.deadzone;
+        }
+        return row.key && !row.special ? defaults[row.key] : row.def;
+    }
+    function isChanged(row) {
+        return row.kind !== "test" && !same(valueOf(row), defaultOf(row));
+    }
+    function reset(row) {
+        if (row.id === "rotation" || row.id === "customRotation")
+            customRotation = false;
+        write(row, defaultOf(row));
+    }
+    /// Why a row can't be used now: "" greys it quietly, as the web's Forces card does with force feedback off
+    function offOf(row) {
+        if (row.off)
+            return row.off;
+        if ((row.id === "ffbGain" || row.id === "ffbInvert") && !ffbOn)
+            return "";
+        if (row.kind === "test")
+            return !ffbOn ? "" : screen.force.available ? null : texts.forces.needsWheel;
+        return null;
+    }
+    function hintOf(row) {
+        if (row.special === "preset") {
+            const p = matchingPreset(row.group, values);
+            return p ? p.detail : texts.steeringPreset.custom;
+        }
+        return row.hint || "";
+    }
+    function textOfValue(row, v) {
+        if (row.formatText)
+            return row.formatText(v);
+        if (row.labels) {
+            const i = Math.round((v - row.min) / row.step);
+            if (i >= 0 && i < row.labels.length)
+                return row.labels[i];
+        }
+        return String(v);
+    }
+    function defaultText(row) {
+        const d = defaultOf(row);
+        switch (row.kind) {
+        case "toggle":
+            return d ? "On" : texts.values.off;
+        case "slider":
+            return textOfValue(row, d);
+        case "rotation":
+            return `${d}°`;
+        default: {
+            const o = (row.options || []).find(o => o.id === d);
+            return o ? o.label : String(d);
+        }
+        }
+    }
+    function shownRows(card) {
+        const out = [];
+        for (const id of card.rows) {
+            const row = rowOf(id);
+            if (!row || (row.advanced && detail === "simple"))
+                continue;
+            if (id === "customRotation") {
+                const r = values["wheel.rotationDeg"];
+                if (!customRotation && special.wheelRotations.includes(Math.round(r)) && Math.round(r) === r)
+                    continue;
+            }
+            out.push(row);
+        }
+        return out;
+    }
+
+    // Kept in view: the scroll follows the cursor
+    function keepInView(item) {
+        if (!item || !flick.contentItem || !isInside(item, flick.contentItem))
+            return;
+        const box = item.mapToItem(flick.contentItem, 0, 0, item.width, item.height);
+        const margin = 24;
+        if (box.y - margin < flick.contentY)
+            flick.contentY = Math.max(0, box.y - margin);
+        else if (box.y + box.height + margin > flick.contentY + flick.height)
+            flick.contentY = Math.min(flick.contentHeight - flick.height, box.y + box.height + margin - flick.height);
+    }
+    function isInside(item, outer) {
+        for (let p = item; p; p = p.parent)
+            if (p === outer)
+                return true;
+        return false;
+    }
+    Connections {
+        target: screen.Window.window
+        function onActiveFocusItemChanged() {
+            if (screen.visible)
+                screen.keepInView(screen.Window.activeFocusItem);
+        }
+    }
+
+    visible: false
+    anchors.fill: parent
+    z: 900
+
+    // What is behind, dimmed and blurred (the web's bg-lc-void/90 and backdrop blur)
+    GlassArea {
+        anchors.fill: parent
+        visible: screen.visible
+    }
+    Rectangle {
+        anchors.fill: parent
+        color: Qt.rgba(Theme.void_.r, Theme.void_.g, Theme.void_.b, 0.9)
+        MouseArea {
+            anchors.fill: parent
+            onWheel: w => w.accepted = false
+        }
+    }
+
+    FocusNav {
+        id: nav
+
+        root: screen
+        enabled: screen.visible && screen.activeFocus
+        autoFocus: false
+        rowReset: true
+        onBack: {
+            if (nav.focusInZone("settings-pane")) {
+                if (!(screen.hasTabs ? nav.focusZone("settings-tabs") : nav.focusZone("settings-nav")))
+                    nav.focusZone("settings-nav");
+            } else if (nav.focusInZone("settings-tabs")) {
+                nav.focusZone("settings-nav");
+            } else if (nav.focusInZone("settings-nav")) {
+                screen.close();
+            } else if (!nav.focusZone("settings-nav")) {
+                screen.close();
+            }
+        }
+        onPreviousTab: screen.switchTab(-1)
+        onNextTab: screen.switchTab(1)
+        onAlt: screen.setDetail(screen.detail === "simple" ? "advanced" : "simple")
+        // Right from the categories goes into the pane; up from the pane's top row goes to the tab strip, down from the
+        // strip into the pane (the nearest-box search would drift sideways between them)
+        moveHandler: dir => {
+            if (dir === "right" && nav.focusInZone("settings-nav"))
+                return nav.focusZone("settings-pane");
+            if (dir === "down" && nav.focusInZone("settings-tabs"))
+                return nav.focusZone("settings-pane");
+            if (dir === "up" && nav.focusInZone("settings-pane") && !nav.partsAbove("settings-pane"))
+                return screen.hasTabs ? nav.focusZone("settings-tabs") : true;
+            return false;
+        }
+    }
+
+    Flickable {
+        id: flick
+
+        anchors.fill: parent
+        anchors.topMargin: 24
+        anchors.bottomMargin: 16
+        contentWidth: width
+        contentHeight: page.height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        Controls.ScrollBar.vertical: Controls.ScrollBar {}
+
+        Column {
+            id: page
+
+            x: Math.max(40, (flick.width - width) / 2)
+            width: Math.min(1240, flick.width - 80)
+            spacing: 20
+
+            // Header: the title, Simple / Advanced (Y), Close
+            Item {
+                width: parent.width
+                height: Math.max(heading.height, headerControls.height) + 17
+
+                UiText {
+                    id: heading
+
+                    anchors.verticalCenter: headerControls.verticalCenter
+                    role: "h1"
+                    text: screen.texts.screen.title
+                }
+                Row {
+                    id: headerControls
+
+                    anchors.right: parent.right
+                    spacing: 12
+
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 10
+
+                        Item {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Navigation.pad ? yGlyph.width : yKey.width
+                            height: Navigation.pad ? yGlyph.height : yKey.height
+
+                            KeyCap {
+                                id: yKey
+
+                                visible: !Navigation.pad
+                                text: "Y"
+                            }
+                            PadGlyph {
+                                id: yGlyph
+
+                                visible: Navigation.pad
+                                button: "y"
+                                family: Navigation.family
+                            }
+                        }
+                        Segmented {
+                            objectName: "settingsDetail"
+                            size: "sm"
+                            value: screen.detail
+                            options: [{ id: "simple", label: screen.texts.screen.simple }, { id: "advanced", label: screen.texts.screen.advanced }]
+                            onChosen: id => screen.setDetail(id)
+                        }
+                    }
+                    Button {
+                        objectName: "settingsClose"
+                        anchors.verticalCenter: parent.verticalCenter
+                        variant: "ghost"
+                        size: "sm"
+                        icon: "close"
+                        text: screen.texts.screen.close
+                        prompt: Navigation.pad ? "" : "Esc"
+                        padPrompt: "b"
+                        Nav.skip: true
+                        onClicked: screen.close()
+                    }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: 1
+                    color: Theme.line
+                }
+            }
+
+            Row {
+                width: parent.width
+                spacing: 24
+
+                NavList {
+                    id: categoryList
+
+                    objectName: "settingsCategories"
+                    width: Math.max(220, Math.min(260, page.width * 0.22))
+                    Nav.zone: "settings-nav"
+                    paneZone: "settings-pane"
+                    value: screen.category.id
+                    items: screen.categories.map(c => ({ id: c.id, label: c.label, icon: c.icon }))
+                    onChosen: id => screen.categoryId = id
+                }
+
+                Column {
+                    width: parent.width - categoryList.width - parent.spacing
+                    spacing: 14
+
+                    Tabs {
+                        objectName: "settingsTabs"
+                        visible: screen.hasTabs
+                        Nav.zone: "settings-tabs"
+                        tabs: screen.category.tabs.map(t => ({ id: t.id, label: t.label }))
+                        value: screen.tab.id
+                        previousKey: "Q"
+                        nextKey: "E"
+                        onChosen: id => screen.setTab(id)
+                    }
+
+                    Column {
+                        objectName: "settingsPane"
+                        width: parent.width
+                        spacing: 12
+                        Nav.zone: "settings-pane"
+
+                        // Simple on a tab that is all Advanced: one line and the switch
+                        AdvancedLine {
+                            visible: screen.advancedOnly
+                            what: screen.tab.advancedOnly || ""
+                        }
+
+                        Repeater {
+                            // In Simple a card of Advanced rows alone is left out (the web's SettingsCard)
+                            model: screen.advancedOnly ? [] : screen.tab.cards.filter(c => (!c.shown || c.shown())
+                                && (screen.detail === "advanced" || !c.rows.every(id => screen.rowOf(id).advanced)))
+
+                            Card {
+                                id: card
+
+                                required property var modelData
+                                readonly property var shown: {
+                                    screen.values;
+                                    screen.detail;
+                                    screen.customRotation;
+                                    return screen.shownRows(modelData);
+                                }
+                                readonly property var changedRows: {
+                                    screen.values;
+                                    return modelData.rows.map(screen.rowOf).filter(r => r && screen.isChanged(r));
+                                }
+
+                                width: parent.width
+                                title: modelData.title
+                                description: modelData.description ? modelData.description() : ""
+                                action: Button {
+                                    variant: "ghost"
+                                    size: "sm"
+                                    icon: "reset"
+                                    text: screen.texts.field.reset
+                                    visible: card.changedRows.length > 0
+                                    Nav.skip: true
+                                    onClicked: {
+                                        resetCard.rows = card.changedRows;
+                                        resetCard.title = screen.texts.field.resetTitle.replace("{card}", card.modelData.title);
+                                        resetCard.open();
+                                    }
+                                }
+
+                                Repeater {
+                                    model: card.shown
+
+                                    AnyRow {
+                                        required property var modelData
+
+                                        row: modelData
+                                    }
+                                }
+                            }
+                        }
+
+                        AdvancedLine {
+                            visible: screen.detail === "simple" && !screen.advancedOnly && screen.pageHasAdvanced()
+                            more: true
+                            what: screen.texts.screen.moreInAdvanced
+                        }
+                    }
+                }
+            }
+
+            PromptBar {
+                width: parent.width
+                prompts: {
+                    const t = screen.texts.screen.prompts;
+                    const out = [{ action: "move", label: t.move }, { action: "adjust", label: t.change }];
+                    if (screen.hasTabs)
+                        out.push({ action: "tabs", label: t.tabs });
+                    out.push({ action: "select", label: screen.detail === "simple" ? t.showAdvanced : t.showSimple, key: "Y", pad: "y" });
+                    out.push({ action: "back", label: t.back });
+                    return out;
+                }
+            }
+        }
+    }
+
+    // "More settings in Advanced", or a tab that is all Advanced, with the switch
+    component AdvancedLine: Row {
+        property string what
+        property bool more: false
+
+        spacing: 12
+        UiText {
+            anchors.verticalCenter: parent.verticalCenter
+            role: "hint"
+            text: parent.what
+        }
+        Button {
+            anchors.verticalCenter: parent.verticalCenter
+            size: "sm"
+            variant: "secondary"
+            text: screen.texts.field.showAdvanced
+            onClicked: screen.setDetail("advanced")
+        }
+    }
+
+    // One row of the data, as its kind's row
+    component AnyRow: Loader {
+        id: any
+
+        property var row
+
+        // A row bleeds 8 px into its card's padding, so its label lines up with the card's title
+        x: -8
+        width: parent ? parent.width + 16 : 0
+        sourceComponent: ({ toggle: toggleKind, slider: sliderKind, segmented: segmentedKind, select: selectKind, tiles: tilesKind,
+                            rotation: rotationKind, test: testKind })[row.kind]
+        onLoaded: item.row = Qt.binding(() => any.row)
+    }
+
+    component RowBase: SettingRow {
+        id: base
+
+        /// Empty until the loader hands it over
+        property var row: screen.emptyRow
+        readonly property var off: {
+            screen.values;
+            return screen.offOf(row);
+        }
+
+        x: 0
+        width: parent ? parent.width : implicitWidth
+        objectName: "row-" + row.id
+        label: row.label
+        hint: {
+            screen.values;
+            return screen.hintOf(row);
+        }
+        disabled: off !== null
+        reason: off || ""
+        changed: {
+            screen.values;
+            return screen.isChanged(row);
+        }
+        resettable: row.kind !== "test"
+        resetLabel: screen.texts.field.resetRow.replace("{setting}", row.label.toLowerCase())
+        onReset: screen.reset(row)
+    }
+    Component {
+        id: toggleKind
+
+        RowBase {
+            id: r
+
+            Toggle {
+                checked: screen.valueOf(r.row) === true
+                onToggled: c => screen.write(r.row, c)
+            }
+        }
+    }
+    Component {
+        id: sliderKind
+
+        RowBase {
+            id: r
+
+            Slider {
+                value: Number(screen.valueOf(r.row))
+                from: r.row.min
+                to: r.row.max
+                step: r.row.step
+                format: v => screen.textOfValue(r.row, v)
+                defaultValue: screen.defaultOf(r.row)
+                onMoved: v => screen.write(r.row, v)
+            }
+        }
+    }
+    Component {
+        id: segmentedKind
+
+        RowBase {
+            id: r
+
+            Segmented {
+                value: String(screen.valueOf(r.row))
+                options: r.row.options
+                onChosen: id => screen.write(r.row, id)
+            }
+        }
+    }
+    Component {
+        id: selectKind
+
+        RowBase {
+            id: r
+
+            Select {
+                value: String(screen.valueOf(r.row))
+                // The cockpit only in a car with a driver's seat
+                options: r.row.special === "camera" && !screen.scene.canCockpit
+                    ? r.row.options.map(o => Object.assign({}, o, { disabled: o.id === "cockpit" })) : r.row.options
+                onChosen: id => screen.write(r.row, id)
+            }
+        }
+    }
+    Component {
+        id: rotationKind
+
+        RowBase {
+            id: r
+
+            readonly property int degrees: Math.round(Number(screen.values["wheel.rotationDeg"]))
+            readonly property bool preset: screen.special.wheelRotations.includes(degrees) && degrees === screen.values["wheel.rotationDeg"]
+
+            Segmented {
+                size: "sm"
+                value: screen.customRotation || !r.preset ? "custom" : String(r.degrees)
+                options: screen.special.wheelRotations.map(d => ({ id: String(d), label: `${d}°` }))
+                    .concat([{ id: "custom", label: screen.texts.wheel.rotationCustom }])
+                onChosen: id => {
+                    if (id === "custom") {
+                        screen.customRotation = true;
+                        return;
+                    }
+                    screen.customRotation = false;
+                    screen.write(r.row, Number(id));
+                }
+            }
+        }
+    }
+    Component {
+        id: testKind
+
+        RowBase {
+            id: r
+
+            Button {
+                size: "sm"
+                variant: "secondary"
+                text: screen.force.running ? screen.force.status || screen.texts.forces.test : screen.texts.forces.test
+                enabled: r.off === null && !screen.force.running
+                onClicked: screen.force.start(screen.values["wheel.ffbInvert"] === true)
+            }
+        }
+    }
+    // Tiles: the label and hint above, the tiles across the row below them (the web's stacked tiles)
+    Component {
+        id: tilesKind
+
+        FocusScope {
+            id: tiles
+
+            property var row: screen.emptyRow
+            readonly property int columns: row.columns || Math.min(3, row.options.length)
+            readonly property real tileWidth: (width - 16 - (columns - 1) * 8) / columns
+
+            objectName: "row-" + row.id
+            Nav.row: true
+            x: 0
+            width: parent ? parent.width : implicitWidth
+            implicitHeight: tileColumn.height + 16
+
+            Column {
+                id: tileColumn
+
+                x: 8
+                y: 8
+                width: parent.width - 16
+                spacing: 10
+
+                Row {
+                    spacing: 8
+
+                    UiText {
+                        role: "body"
+                        text: tiles.row.label
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: Theme.cyan
+                        visible: {
+                            screen.values;
+                            return screen.isChanged(tiles.row);
+                        }
+                    }
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 8
+
+                    Repeater {
+                        model: tiles.row.options
+
+                        OptionTile {
+                            required property var modelData
+                            required property int index
+
+                            objectName: "tile-" + modelData.id
+                            width: tiles.tileWidth
+                            Nav.entry: {
+                                screen.values;
+                                return screen.valueOf(tiles.row) === modelData.id;
+                            }
+                            checked: {
+                                screen.values;
+                                return screen.valueOf(tiles.row) === modelData.id;
+                            }
+                            title: modelData.label
+                            description: modelData.detail || ""
+                            onSelected: screen.write(tiles.row, modelData.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    ConfirmDialog {
+        id: resetCard
+
+        property var rows: []
+
+        text: screen.texts.field.resetBodyDefault
+        confirmLabel: screen.texts.field.resetConfirm
+        icon: "reset"
+        onConfirmed: {
+            for (const r of rows)
+                screen.reset(r);
+        }
+    }
+    ToastRegion {
+        id: toasts
+
+        anchors.fill: parent
+        z: 10
+    }
+}

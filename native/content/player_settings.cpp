@@ -122,6 +122,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"audio", "kerbs"}, s.audio.kerbs, 0.0, 1.5);
     visit.boolean({"audio", "muted"}, s.audio.muted);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
+    visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});
 }
 
 /// Reads each field from a document, as `parsePlayerSettings` does
@@ -169,6 +170,60 @@ struct Writer {
         // A type the player never chose stays unsaved, as the web's first-run setup would still ask for it
         if (wheel.typeChosen)
             placeOf(doc, {"wheel", "type"}) = wheel.type;
+    }
+};
+
+std::string nameOf(Path path) {
+    std::string out;
+    for (const char* key : path)
+        out += (out.empty() ? "" : ".") + std::string(key);
+    return out;
+}
+
+/// Lists each field by its name
+struct Lister {
+    std::vector<std::pair<std::string, SettingValue>>& out;
+
+    void number(Path path, const double& value, double, double) const { out.emplace_back(nameOf(path), value); }
+    void boolean(Path path, const bool& value) const { out.emplace_back(nameOf(path), value); }
+    void choice(Path path, const std::string& value, std::initializer_list<const char*>) const {
+        out.emplace_back(nameOf(path), value);
+    }
+    void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
+};
+
+/// Sets the field of one name, as the reader would read it
+struct Setter {
+    const std::string& key;
+    const SettingValue& value;
+    bool& done;
+
+    void number(Path path, double& field, double lo, double hi) const {
+        if (const double* v = std::get_if<double>(&value); v && nameOf(path) == key && std::isfinite(*v)) {
+            field = std::min(hi, std::max(lo, *v));
+            done = true;
+        }
+    }
+    void boolean(Path path, bool& field) const {
+        if (const bool* v = std::get_if<bool>(&value); v && nameOf(path) == key) {
+            field = *v;
+            done = true;
+        }
+    }
+    void choice(Path path, std::string& field, std::initializer_list<const char*> words) const {
+        if (const std::string* v = std::get_if<std::string>(&value); v && nameOf(path) == key)
+            for (const char* word : words)
+                if (*v == word) {
+                    field = word;
+                    done = true;
+                }
+    }
+    void wheelType(WheelSettings& wheel) const {
+        const std::string* v = std::get_if<std::string>(&value);
+        if (key == "wheel.type" && v && (*v == "direct_drive" || *v == "belt_gear")) {
+            wheel = withWheelType(wheel, *v);
+            done = true;
+        }
     }
 };
 
@@ -304,6 +359,27 @@ PlayerSettings parsePlayerSettings(const std::string& text) {
     } catch (const Json::parse_error&) {
         return {};
     }
+}
+
+std::vector<std::pair<std::string, SettingValue>> settingFields(const PlayerSettings& settings) {
+    std::vector<std::pair<std::string, SettingValue>> out;
+    out.emplace_back("camera", settings.camera.value_or(""));
+    PlayerSettings copy = settings;
+    eachField(copy, Lister{out});
+    return out;
+}
+
+bool setSettingField(PlayerSettings& settings, const std::string& key, const SettingValue& value) {
+    if (key == "camera") {
+        const std::string* v = std::get_if<std::string>(&value);
+        if (v == nullptr || (!v->empty() && !isDrivingCameraMode(*v)))
+            return false;
+        settings.camera = v->empty() ? std::nullopt : std::optional(*v);
+        return true;
+    }
+    bool done = false;
+    eachField(settings, Setter{key, value, done});
+    return done;
 }
 
 WheelSettings withWheelType(const WheelSettings& wheel, const std::string& type) {

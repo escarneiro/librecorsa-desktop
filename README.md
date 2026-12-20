@@ -50,9 +50,10 @@ What works now (milestones 0 to 4, "first drive"):
   web version does in Chrome.
 - **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times and the delta to the best lap.
 - **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
-  their panels, Settings and Credits), which keys, a gamepad and the mouse all work; the **pause menu**, a grid start
-  and back to the title screen; settings kept in the system's config folder, in the web version's own layout (the view, aids, gearbox, the keys', pad's
-  and wheel's tuning, force feedback, volume, km/h or mph); the full settings screen comes next.
+  their panels and Credits), which keys, a gamepad and the mouse all work; the **pause menu**, a grid start
+  and back to the title screen; the **settings screen**, as the web version's, from either (aids, gearbox, the keys',
+  pad's and wheel's tuning, force feedback, the view, km/h or mph, volume), each change taking effect while driving and
+  kept in the system's config folder in the web version's own layout.
 
 Not yet: choosing among cars and circuits, other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
 game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.

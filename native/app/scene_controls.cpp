@@ -293,6 +293,9 @@ void SceneControls::choose(int item) {
     case MenuItem::GridStart:
         restart();
         break;
+    case MenuItem::Settings:
+        emit settingsAsked();
+        break;
     case MenuItem::MainMenu:
         toTitle();
         break;
@@ -360,6 +363,63 @@ void SceneControls::useSettings(SettingsFile file) {
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     emit speedUnitChanged();
     applySettings();
+    emit settingsChanged();
+}
+
+namespace {
+
+QVariantMap mapOf(const PlayerSettings& settings) {
+    QVariantMap out;
+    for (const auto& [name, value] : settingFields(settings))
+        out.insert(QString::fromStdString(name), std::visit([](const auto& v) -> QVariant {
+                       if constexpr (std::is_same_v<std::decay_t<decltype(v)>, std::string>)
+                           return QString::fromStdString(v);
+                       else
+                           return QVariant(v);
+                   }, value));
+    return out;
+}
+
+} // namespace
+
+QVariantMap SceneControls::settingValues() const {
+    PlayerSettings shown = settings_;
+    shown.wheel = playerWheel();
+    return mapOf(shown);
+}
+
+QVariantMap SceneControls::settingDefaults() const {
+    // With no wheel type chosen the wheel shows as its base fills it (settingValues), and so do its defaults: a row
+    // the player never touched isn't marked as changed
+    PlayerSettings defaults;
+    if (!settings_.wheel.typeChosen)
+        defaults.wheel = wheelForBase(defaults.wheel, "belt_gear");
+    return mapOf(defaults);
+}
+
+void SceneControls::setSettings(const QVariantMap& changes) {
+    PlayerSettings next = settings_;
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        const std::string key = it.key().toStdString();
+        // The base's own values become the player's, typed, so a value set equal to the web's default stays
+        if (key.starts_with("wheel.") && key != "wheel.ffbEnabled" && key != "wheel.type" && !next.wheel.typeChosen) {
+            next.wheel = playerWheel();
+            next.wheel.typeChosen = true;
+        }
+        const QVariant& v = it.value();
+        SettingValue value;
+        if (v.typeId() == QMetaType::Bool)
+            value = v.toBool();
+        else if (v.typeId() == QMetaType::QString)
+            value = v.toString().toStdString();
+        else if (v.isNull())
+            value = std::string();
+        else
+            value = v.toDouble();
+        if (!setSettingField(next, key, value))
+            qWarning("Settings: %s can't be %s", qPrintable(it.key()), qPrintable(v.toString()));
+    }
+    changeSettings(next);
 }
 
 WheelSettings SceneControls::playerWheel() const {
@@ -396,11 +456,20 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     if (settings_.wheel.ffbEnabled != before.wheel.ffbEnabled)
         turnForceFeedback(settings_.wheel.ffbEnabled);
+    if (settings_.camera != before.camera && settings_.camera) {
+        const bool inside = *settings_.camera == "cockpit";
+        const Seat seat = inside && rig_.driversEye() ? Seat::Cockpit : Seat::Chase;
+        if (seat != seat_) {
+            seat_ = seat;
+            emit seatChanged();
+        }
+    }
     applySettings();
     saveSettings();
 }
 
 void SceneControls::saveSettings() {
+    emit settingsChanged();
     if (!settingsFile_)
         return;
     try {
@@ -692,8 +761,8 @@ void SceneControls::handle(QEvent* event) {
             quit();
             break;
         }
-        // The title screen's keys are its own; the scene behind it is only to look at
-        if (title_ && !live_)
+        // The title screen's keys are its own, and the Settings screen's; the scene behind is only to look at
+        if ((title_ && !live_) || settingsOpen_)
             break;
         if (live_ && menuKey(press->key()))
             break;
@@ -767,10 +836,21 @@ bool SceneControls::menuKey(int key) {
     }
 }
 
+void SceneControls::setSettingsOpen(bool open) {
+    if (open == settingsOpen_)
+        return;
+    settingsOpen_ = open;
+    if (!open)
+        padBefore_ = pad_.value_or(PadReading{});
+    emit settingsOpenChanged();
+}
+
 void SceneControls::padButtons() {
     const PadReading now = pad_.value_or(PadReading{});
     const auto pressed = [&](bool PadReading::*button) { return now.*button && !(padBefore_.*button); };
-    if (livePaused_) {
+    if (settingsOpen_) {
+        // Its own, through the menus' pad reading
+    } else if (livePaused_) {
         if (pressed(&PadReading::start) || pressed(&PadReading::east))
             setPaused(false);
         else if (pressed(&PadReading::up))
