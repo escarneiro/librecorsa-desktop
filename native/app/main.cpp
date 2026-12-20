@@ -4,6 +4,7 @@
 #include "app/self_test.hpp"
 #include "app/loaded_scene.hpp"
 #include "content/game_content.hpp"
+#include "content/garage_file.hpp"
 #include "content/player_settings.hpp"
 #include "core/strict_fp.hpp"
 
@@ -323,8 +324,12 @@ int main(int argc, char** argv) {
             !window.scene().takePictureAt(seconds,
                                           static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))
             return fail(window.scene().problem());
-        if (!settingsPath.isEmpty())
-            window.scene().useSettings(lcd::SettingsFile(std::filesystem::path(settingsPath.toStdString())));
+        if (!settingsPath.isEmpty()) {
+            const std::filesystem::path settings(settingsPath.toStdString());
+            window.scene().useSettings(lcd::SettingsFile(settings));
+            // The garage's setups beside them, as the web keeps them apart in the browser
+            window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
+        }
         // Quit on the title screen (or Ctrl+Q): as the window's own close button
         QObject::connect(&window.scene(), &lcd::SceneControls::quitAsked, &window, &QWindow::close,
                          Qt::QueuedConnection);

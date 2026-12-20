@@ -10,6 +10,7 @@ import { GGV_TABLES } from "../../src/lib/sim/ai/ggv";
 import { carWheelLockDeg } from "../../src/lib/input/device-input";
 import { revRangeFor } from "../../src/lib/sim/rev-range";
 import { DEFAULT_CHASSIS_SETUP, startingFuelKg } from "../../src/lib/sim/car-setup";
+import { garageTables } from "./garage-tables";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 
 const CARS = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE };
@@ -34,6 +35,8 @@ const car = {
     // Where the rev lights come on, the first and all of them: the shift warning in the wheel sits at the second
     revLightsRpm: revRangeFor(id),
     limits: { speedsMs, latG, brakeG },
+    // The engineer's garage
+    garage: garageTables(id),
   },
 };
 check(car, id);

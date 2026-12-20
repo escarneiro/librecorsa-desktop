@@ -1,6 +1,7 @@
 #include "app/scene_controls.hpp"
 
 #include "input/driving_settings.hpp"
+#include "sim/setup_sheet.hpp"
 
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -330,6 +331,7 @@ void SceneControls::setLive(bool live) {
         // The player's rim turns as far as the car's steering wheel
         controls_.wheelLock = data_->wheelLock;
         applySettings();
+        putSetupOn();
         if (soundFiles_) {
             try {
                 sound_ = std::make_unique<CarSoundPlayer>(*soundFiles_, soundSource_, std::random_device{}());
@@ -569,6 +571,24 @@ void SceneControls::setSettings(const QVariantMap& changes) {
 WheelSettings SceneControls::playerWheel() const {
     // The wheels known here are all belt or gear driven (Logitech's): theirs where the player chose no type
     return wheelForBase(settings_.wheel, "belt_gear");
+}
+
+void SceneControls::putSetupOn() {
+    if (!garageFile_ || !live_ || !data_)
+        return;
+    const std::vector<SetupGroup>& sheet = data_->garage.sheet;
+    try {
+        const ChassisSetup chassis = clampedToSheet(sheet, garageFile_->chassis(data_->model));
+        const std::optional<TyreSetup> tyres = garageFile_->tyres(data_->model, sheetTyreRanges(sheet));
+        live_->ask([chassis, tyres](DrivenCar& car) {
+            if (tyres)
+                car.setTyres(*tyres);
+            car.setChassis(chassis);
+        });
+    } catch (const std::exception& e) {
+        problem_ = QString::fromUtf8(e.what());
+        emit problemChanged();
+    }
 }
 
 void SceneControls::applySettings() {

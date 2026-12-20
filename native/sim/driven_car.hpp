@@ -78,6 +78,17 @@ public:
     /// kg in the tank
     void refuel(double mass);
 
+    /// The garage's changes to the car, put on it now (the web's `applyChassisSetup`): springs, bars, dampers, ride
+    /// heights and the rest. A new fuel load goes in the tank now and at every start; other changes leave the fuel
+    /// burnt so far. Blankets count from the next start.
+    void setChassis(const ChassisSetup& setup);
+    const ChassisSetup& chassis() const { return chassis_; }
+    /// Cold pressures and camber, kept in the car's ranges (the web's `setTyreSetup`); one that isn't a number stays
+    /// as it was
+    void setTyres(const TyreSetup& setup);
+    /// As the setup sheet states them (the web's `getTyreSetup`)
+    TyreSetup tyres() const;
+
     /// Drives on by some seconds, at most a quarter of one
     void drive(double seconds, const PlayerInput& input);
 
@@ -120,6 +131,8 @@ private:
     void putAt(double s, double lateral, double speed, bool keepTyres);
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
     void settle();
+    /// A cold pressure at the tyres' temperature as the setup sheet states it, or back
+    double sheetPressure(double pressure, bool toSheet) const;
     DriverInput playerInput(const PlayerInput& input, std::optional<double> direct);
     AssistedCar assisted(double brake) const;
     void stepOnce(DriverInput input);
@@ -138,9 +151,11 @@ private:
     CarPlace place_;
     /// Where the car was, for finding it sooner
     std::optional<double> near_;
-    /// psi, front and rear
-    double frontPressure_ = 0.0;
-    double rearPressure_ = 0.0;
+    /// The car as its data has it, without the garage's changes
+    const CarData base_;
+    ChassisSetup chassis_;
+    /// psi, at the tyres' own temperature for cold pressures: front left, front right, rear left, rear right
+    std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;
     std::uint64_t wallImpacts_ = 0;
     double steering_ = 0.0;

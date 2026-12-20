@@ -431,8 +431,9 @@ AxleData axle(Fields& chassisFrom, Fields& suspensions, bool front) {
     out.wheelInertia = chassisFrom.number(front ? "wheelInertiaFront" : "wheelInertiaRear");
 
     Fields from = suspensions.inside(front ? "front" : "rear");
-    // The first is what the links give, for people to read. The second is for the garage.
-    from.leaveOut({"rollCentreHeight", "allowNoArb"});
+    // What the links give, for people to read
+    from.leaveOut({"rollCentreHeight"});
+    out.allowNoArb = from.flag("allowNoArb", out.allowNoArb);
     out.camber = from.number("staticCamber");
     out.camberGain = from.number("camberGainKinematic");
     const auto kind = from.word<SuspensionKind>(
@@ -704,8 +705,97 @@ SpeedModel speedModel(Fields& from) {
 }
 
 /// What the web version keeps in tables by the car's id, not in its profile. `tools/export-car.ts` adds it.
+/// A list's objects, each read by `read`
+template <typename T, typename Read> std::vector<T> objects(Fields& from, const char* name, Read read) {
+    const Json& list = from.at(name);
+    if (!list.is_array())
+        throw std::runtime_error(from.where(name) + " isn't a list");
+    std::vector<T> out;
+    for (const Json& one : list) {
+        Fields fields(one, from.where(name));
+        out.push_back(read(fields));
+        fields.done();
+    }
+    return out;
+}
+
+std::vector<std::string> texts(Fields& from, const char* name) {
+    const Json& list = from.at(name);
+    if (!list.is_array() || !std::ranges::all_of(list, [](const Json& v) { return v.is_string(); }))
+        throw std::runtime_error(from.where(name) + " isn't a list of texts");
+    return list.get<std::vector<std::string>>();
+}
+
+SetupRow setupRow(Fields& from) {
+    SetupRow out;
+    out.id = from.text("id");
+    out.label = from.text("label");
+    out.kind = from.word<SetupRow::Kind>("kind", {{"chassis", SetupRow::Kind::Chassis},
+                                                  {"antiRollBar", SetupRow::Kind::AntiRollBar},
+                                                  {"blankets", SetupRow::Kind::Blankets},
+                                                  {"tyre", SetupRow::Kind::Tyre},
+                                                  {"tuner", SetupRow::Kind::Tuner}});
+    const double field = from.number("field");
+    const std::size_t fields = out.kind == SetupRow::Kind::Tuner ? kTunerDials
+                               : out.kind == SetupRow::Kind::Tyre ? kTyreSetupFields
+                                                                   : kChassisFields;
+    if (!(field >= 0.0 && field < static_cast<double>(fields) && field == std::floor(field)))
+        throw std::runtime_error(from.where("field") + " isn't one of its kind's");
+    out.field = static_cast<std::size_t>(field);
+    out.min = from.number("min");
+    out.max = from.number("max");
+    out.step = from.number("step");
+    if (!(out.min <= out.max && out.step > 0.0))
+        throw std::runtime_error(from.where("min") + ", max and step aren't a range");
+    out.base = out.kind == SetupRow::Kind::Tyre ? 0.0 : from.number("base");
+    out.perUnit = out.kind == SetupRow::Kind::Chassis ? from.number("perUnit") : 1.0;
+    if (!(out.perUnit != 0.0))
+        throw std::runtime_error(from.where("perUnit") + " can't be 0");
+    out.toggle = from.flag("toggle");
+    out.invert = from.flag("invert");
+    out.more = from.text("more");
+    out.less = from.text("less");
+    return out;
+}
+
+SetupGroup setupGroup(Fields& from) {
+    SetupGroup out;
+    out.id = from.text("id");
+    out.label = from.text("label");
+    out.shortLabel = from.text("short");
+    out.extras = texts(from, "extras");
+    out.rows = objects<SetupRow>(from, "params", setupRow);
+    return out;
+}
+
+GarageData garage(Fields& from) {
+    GarageData out;
+    const auto fuel = from.numbers<3>("fuelKg");
+    if (!(fuel[0] <= fuel[1] && fuel[1] <= fuel[2]))
+        throw std::runtime_error(from.where("fuelKg") + " isn't least, usual and most");
+    out.leastFuel = fuel[0];
+    out.usualFuel = fuel[1];
+    out.mostFuel = fuel[2];
+    out.fuelPerLitre = from.number("fuelKgPerLitre");
+    out.steeringRatio = from.number("steerRatio");
+    if (!(out.fuelPerLitre > 0.0 && out.steeringRatio > 0.0))
+        throw std::runtime_error(from.where("steerRatio") + " and fuelKgPerLitre have to be more than 0");
+    const auto clicks = from.numbers<2>("wingClickDeg");
+    out.frontWingClick = clicks[0];
+    out.rearWingClick = clicks[1];
+    out.sheet = objects<SetupGroup>(from, "sheet", setupGroup);
+    return out;
+}
+
 void tables(CarData& out, Fields& from) {
     out.startFuel = from.number("startFuelKg");
+    // Without the garage's tables the fuel stays as it is
+    out.garage.leastFuel = out.garage.usualFuel = out.garage.mostFuel = out.startFuel;
+    if (from.has("garage")) {
+        Fields own = from.inside("garage");
+        out.garage = garage(own);
+        own.done();
+    }
     // Missing as for a car the web version has no figure for
     out.wheelLock = from.number("wheelLockDeg", CarData{}.wheelLock);
     if (!(out.wheelLock > 0.0))
@@ -748,6 +838,9 @@ CarData car(const Json& profile) {
     Fields from(profile, "profile");
     Fields config = from.inside("config");
     out.name = config.text("screenName");
+    out.model = from.has("model") ? from.text("model") : from.text("id");
+    if (from.has("model"))
+        from.leaveOut({"id"});
     if (config.has("drivenAxle"))
         out.frontWheelDrive = config.word<bool>("drivenAxle", {{"front", true}, {"rear", false}});
 
@@ -792,10 +885,14 @@ CarData car(const Json& profile) {
         more.done();
     }
 
-    from.leaveOut({"id", "model", "tcMinSpeedMs",
+    out.tyreLimits.pressure = from.numbers<2>("coldPsiRange");
+    out.tyreLimits.frontCamber = from.numbers<2>("frontCamberRange");
+    out.tyreLimits.rearCamber = from.numbers<2>("rearCamberRange");
+    out.tyreLimits.pressureTemperature = from.maybeNumber("setupPressureRefC");
+
+    from.leaveOut({"tcMinSpeedMs",
                    "turbo", // Of no use: the last is for a display
-                   "coldPsiRange", "frontCamberRange", "rearCamberRange", "aeroPackagesDeg",
-                   "setupPressureRefC", // The garage (milestone 5)
+                   "aeroPackagesDeg",
                    "aiMaxKerbRiseM", // The computer drivers (milestone 8), and kerbs of a model (6)
                    "aiOwnKerbShare", "aiPlanRimSpeedDegS"});
     from.done();

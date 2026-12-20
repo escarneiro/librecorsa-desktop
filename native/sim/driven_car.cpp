@@ -1,7 +1,9 @@
 #include "sim/driven_car.hpp"
 
 #include "core/jsmath.hpp"
+#include "sim/car_setup.hpp"
 #include "sim/lap_ring.hpp"
+#include "sim/tyre_pressure.hpp"
 #include "sim/vehicle_parts.hpp"
 #include "sim/wet_tyre.hpp"
 
@@ -65,18 +67,18 @@ std::array<GroundPoint, 2> treadEdges(const Vehicle& vehicle, const VehicleWheel
 
 DrivenCar::DrivenCar(const CarData& car, const Track& track)
     : aids(car.semiPro), track_(track), ground_(track), vehicle_(car, ground_, car.fitted[0]),
-      autopilot_(car, track), timer_(track) {
+      autopilot_(car, track), timer_(track), base_(car) {
     vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
     vehicle_.onWallImpact = [this](const WallImpact&) { wallImpacts_++; };
-    frontPressure_ = vehicle_.state().wheels[0].coldPressure;
-    rearPressure_ = vehicle_.state().wheels[2].coldPressure;
+    for (std::size_t i = 0; i < coldPressures_.size(); i++)
+        coldPressures_[i] = vehicle_.state().wheels[i < 2 ? 0 : 2].coldPressure;
     toGrid();
 }
 
 void DrivenCar::toGrid(std::size_t slot, bool race) {
     const double length = track_.length();
     vehicle_.setup.coldStart = coldStarts && !race && !track_.data().pointToPoint && !autopilotDrives;
-    refuel(vehicle_.car().startFuel);
+    refuel(startingFuel(base_.garage, chassis_));
     vehicle_.refit();
     const std::vector<GridSlot>& grid = track_.data().grid;
     if (grid.empty()) {
@@ -101,6 +103,73 @@ void DrivenCar::refuel(double mass) {
     vehicle_.setFuel(mass);
 }
 
+void DrivenCar::setChassis(const ChassisSetup& setup) {
+    using F = ChassisField;
+    const ChassisSetup s = clampedChassis(setup);
+    const bool newFuel = s[F::FuelDeltaKg] != chassis_[F::FuelDeltaKg];
+    chassis_ = s;
+    // The spring preloads below are set for the load on board
+    if (newFuel)
+        refuel(startingFuel(base_.garage, s));
+    VehicleSetup& live = vehicle_.setup;
+    live.blankets = s[F::TyreBlankets] == 0.0 ? std::nullopt : std::optional(s[F::TyreBlankets] > 0.0);
+    // The tyre setup's camber stays
+    CarData car = withChassis(base_, s);
+    car.front.camber = vehicle_.car().front.camber;
+    car.rear.camber = vehicle_.car().rear.camber;
+    vehicle_.changeCar(car);
+    // On top of none of its own: the cars' data has no static toe
+    live.frontToe = (0.0 + s[F::ToeFrontDeg]) * kRadians;
+    live.rearToe = (0.0 + s[F::ToeRearDeg]) * kRadians;
+    // Never past the engine's whole overrun (1 / the coast torque scale of the RAC mode, which is 1 on every car
+    // the desktop version takes)
+    live.engineBraking = js::min(pctScale(s[F::EngineBrakingPct]), 1.0);
+    live.frontDucts = js::max(0.3, 1.0 + s[F::BrakeDuctFront] * kBrakeDuctStep);
+    live.rearDucts = js::max(0.3, 1.0 + s[F::BrakeDuctRear] * kBrakeDuctStep);
+    const double ratio = base_.garage.steeringRatio;
+    live.lock = (base_.chassis.steeringLock * kRadians * ratio) / (ratio + s[F::SteerRatioDelta]);
+    // The mean change lifts the whole body; the difference is rake
+    live.rideHeight = (s[F::RideHeightFrontMm] + s[F::RideHeightRearMm]) / 2000.0;
+    // Spring preloads follow both the rates and the heights
+    vehicle_.refit();
+}
+
+double DrivenCar::sheetPressure(double pressure, bool toSheet) const {
+    const std::optional<double>& sheet = base_.tyreLimits.pressureTemperature;
+    if (!sheet)
+        return pressure;
+    const double own = vehicle_.tyre(true).data.pressure.coldTemperature;
+    return js::round(pressureAtTemperature(pressure, toSheet ? own : *sheet, toSheet ? *sheet : own) * 10.0) / 10.0;
+}
+
+void DrivenCar::setTyres(const TyreSetup& setup) {
+    const TyreSetupLimits& limits = base_.tyreLimits;
+    const auto pick = [](double value, const std::array<double, 2>& range, double now) {
+        return std::isfinite(value) ? clamp(value, range[0], range[1]) : now;
+    };
+    for (std::size_t i = 0; i < coldPressures_.size(); i++) {
+        // Kept in range as the sheet states it, and at the tyres' own temperature
+        const double sheet = pick(setup.pressures[i], limits.pressure, sheetPressure(coldPressures_[i], true));
+        coldPressures_[i] =
+            limits.pressureTemperature ? sheetPressure(sheet, false) : js::round(sheet * 10.0) / 10.0;
+    }
+    CarData car = vehicle_.car();
+    car.front.camber = pick(setup.frontCamber, limits.frontCamber, car.front.camber);
+    car.rear.camber = pick(setup.rearCamber, limits.rearCamber, car.rear.camber);
+    vehicle_.changeCar(car);
+    for (std::size_t i = 0; i < coldPressures_.size(); i++)
+        vehicle_.setColdPressure(i, coldPressures_[i]);
+}
+
+TyreSetup DrivenCar::tyres() const {
+    TyreSetup out;
+    for (std::size_t i = 0; i < coldPressures_.size(); i++)
+        out.pressures[i] = sheetPressure(coldPressures_[i], true);
+    out.frontCamber = vehicle_.car().front.camber;
+    out.rearCamber = vehicle_.car().rear.camber;
+    return out;
+}
+
 void DrivenCar::putAt(double s, double lateral, double speed, bool keepTyres) {
     const TrackSample sample = track_.sampleAt(s);
     const Vector3& right = sample.binormal;
@@ -116,7 +185,7 @@ void DrivenCar::put(GroundPoint where, double heading, double s, double speed, b
         vehicle_.state().drive.gear = 0;
     if (!keepTyres)
         for (std::size_t i = 0; i < 4; i++)
-            vehicle_.setColdPressure(i, i < 2 ? frontPressure_ : rearPressure_);
+            vehicle_.setColdPressure(i, coldPressures_[i]);
 }
 
 /// Forgets what the driver did before the car was placed
@@ -257,7 +326,7 @@ AssistedCar DrivenCar::assisted(double brake) const {
         .toFront = data.chassis.wheelbase * (1.0 - data.chassis.frontWeight),
         .toRear = data.chassis.wheelbase * data.chassis.frontWeight,
         .wheelbase = data.chassis.wheelbase,
-        .lock = data.chassis.steeringLock * kRadians,
+        .lock = vehicle_.lock(),
         .frontPeak = frontPeakSlip(vehicle_),
         .brake = brake,
         .mostSideways = data.assistGrip * wetGripNow * (kGravity + car.air.downforce / vehicle_.mass()),

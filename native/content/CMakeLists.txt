@@ -24,6 +24,8 @@ add_library(lcd_content STATIC
     game_content.hpp
     image.cpp
     image.hpp
+    garage_file.cpp
+    garage_file.hpp
     json_numbers.cpp
     json_numbers.hpp
     locale_text.cpp

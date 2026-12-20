@@ -2,6 +2,7 @@
 
 #include "core/curve.hpp"
 #include "sim/brake_disc.hpp"
+#include "sim/setup_data.hpp"
 #include "sim/speed_plan.hpp"
 #include "sim/steering_torque.hpp"
 #include "sim/suspension.hpp"
@@ -148,6 +149,8 @@ struct AxleData {
     double droopTravel = 0.0;
     /// Anti-roll bar (N/m)
     double rollBar = 0.0;
+    /// The garage may take the bar off altogether
+    bool allowNoArb = false;
     /// None on a suspension that can't have one
     std::optional<HeaveSpring> heave = std::nullopt;
     Damper damper;
@@ -394,6 +397,8 @@ struct AutopilotData {
 
 struct CarData {
     std::string name;
+    /// The model it drives as, which the garage keeps setups by: a mod's is its base car's
+    std::string model;
     /// The axle that the engine drives
     bool frontWheelDrive = false;
     ChassisData chassis;
@@ -431,6 +436,9 @@ struct CarData {
     /// The grip that the steering assist plans with, times the road's: sideways m/s² for each 9.81
     double assistGrip = 1.75;
     KeyboardSteer keyboardSteer;
+    /// The engineer's garage
+    GarageData garage;
+    TyreSetupLimits tyreLimits;
 
     const Compound& compound(CompoundSlot slot) const {
         return compounds[fitted[static_cast<std::size_t>(slot)]];

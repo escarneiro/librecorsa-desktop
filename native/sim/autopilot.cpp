@@ -260,7 +260,7 @@ DriverInput Autopilot::drive(const Vehicle& vehicle, std::optional<double> near,
     aids.apply(input, vehicle, dials, along, sideways);
     const double flex = 0.5 * (car.wheels[0].steeringFlex + car.wheels[1].steeringFlex);
     input.steer =
-        clamp(-(steering.angle - flex) / (vehicle.car().chassis.steeringLock * kRadians), -1.0, 1.0);
+        clamp(-(steering.angle - flex) / vehicle.lock(), -1.0, 1.0);
     return input;
 }
 

@@ -13,6 +13,8 @@ add_library(lcd_sim STATIC
     brush_tyre.cpp
     brush_tyre.hpp
     car_data.hpp
+    car_setup.cpp
+    car_setup.hpp
     car_outline.cpp
     car_outline.hpp
     car_pose.hpp
@@ -54,6 +56,9 @@ add_library(lcd_sim STATIC
     rev_range.hpp
     road_texture.cpp
     road_texture.hpp
+    setup_data.hpp
+    setup_sheet.cpp
+    setup_sheet.hpp
     slip_control.cpp
     slip_control.hpp
     speed_plan.cpp

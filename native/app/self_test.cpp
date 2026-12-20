@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <QMouseEvent>
+#include <QTemporaryDir>
 #include <QScreen>
 #include <QThread>
 #include <QWheelEvent>
@@ -510,8 +511,29 @@ const char* SelfTest::tryInput() {
             return "the recorded lap stands still";
         scene.changeSeat();
     }
+    // The garage's setup kept for the car goes on it as it starts: here a lighter fuel load
+    QTemporaryDir garageFolder;
+    constexpr double kLessFuel = 12.0;
+    if (const CarData* car = scene.carData(); car && garageFolder.isValid()) {
+        GarageFile garage(std::filesystem::path(garageFolder.path().toStdString()) / "garage.json");
+        ChassisSetup lighter;
+        lighter[ChassisField::FuelDeltaKg] = -kLessFuel;
+        garage.keep(car->model, lighter);
+        scene.useGarage(garage);
+    }
     scene.setAutopilot(true);
     if (scene.autopilot()) {
+        if (const CarData* car = scene.carData()) {
+            std::optional<DriveState> now;
+            for (int i = 0; i < 50 && !(now && now->fuel < car->garage.usualFuel - 1.0); i++) {
+                scene.state();
+                QThread::msleep(10);
+                now = scene.liveState();
+            }
+            const double wanted = js::max(car->garage.leastFuel, car->garage.usualFuel - kLessFuel);
+            if (!now || std::abs(now->fuel - wanted) > 0.5)
+                return "the garage's kept setup didn't reach the car";
+        }
         if (scene.driving())
             return "the recorded lap goes on beside the autopilot";
         const Vec3 onGrid = scene.state().camera.position;

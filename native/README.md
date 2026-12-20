@@ -145,7 +145,9 @@ keys', pad's and wheel's tuning, the wheel's force, the volume): a file from the
 (`~/.config/librecorsa-desktop/` on Linux; `--settings FILE` for another, `--settings ""` for none), in the web
 version's own layout and read by its rules; anything else in the file is left alone, and one that can't be read is
 moved aside to `settings.json.unreadable`. `--ffb` turns force feedback on for one run without keeping it; pictures and
-the self-test keep no settings. The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
+the self-test keep no settings. Beside it, `garage.json` keeps the garage's setups, one per car model (a mod's is its
+base car's), each under the web version's own storage key and in its layout; the car starts with its model's, in the
+ranges of its setup sheet. The setup screen to change them comes in step 5.6, part 2. The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each
 changed row (Delete or X) and card; each change is saved and takes effect at once, while driving too. Its rows are the
 web's own definitions; after a change to them, from the repository's root:

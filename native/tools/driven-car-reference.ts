@@ -9,6 +9,9 @@
  * Drives in 2 ms frames, one step each as on the native drive's thread, also have the hash of the wheel's force as the
  * web version works it out after each (`ffb-shaper.ts`), with the settings given in the file.
  *
+ * Drives with a garage setup (`setup` events) put it on the car as the web's session does: the tyres' first, then the
+ * chassis'.
+ *
  * When a drive differs, `--traces "its name"` writes it as a trace to `native/traces/reference/` too. With that there, the
  * test names the values that differ and the first frame.
  */
@@ -23,7 +26,9 @@ import { DEFAULT_DEVICE_ASSIST_TUNING, steeringAssistSettings, type DeviceAssist
 import { KB_STEER_RETURN_S, KB_STEER_RISE_S } from "../../src/lib/input/keyboard-steer";
 import { FfbShaper, type FfbShapeSettings } from "../../src/lib/input/ffb-shaper";
 import { revRangeFor } from "../../src/lib/sim/rev-range";
-import type { RacingLineId } from "../../src/types/f1";
+import type { RacingLineId, TyreSetup } from "../../src/types/f1";
+import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP } from "../../src/lib/sim/car-setup";
+import { garageTables } from "./garage-tables";
 import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import { bonnevilleProfile } from "./trace-recorder/scenarios";
 import { StateReader } from "./trace-recorder/state-reader";
@@ -43,6 +48,9 @@ const ODD = structuredClone(VW_SCIROCCO_SIM_PROFILE) as CarSimProfile;
   // Starting temperatures that a cold start changes
   for (const tyre of Object.values(ODD.config.tyreCompounds)) if (tyre) tyre.pressureData.blanketC = 65;
   Object.assign(ODD.config.brakes, { garageDiscTempC: 35 });
+  // What a mod may bring to the garage: cold pressures stated at another temperature, and a bar that comes off
+  ODD.setupPressureRefC = 30;
+  ODD.config.suspensions.rear.allowNoArb = true;
 }
 CARS.odd = ODD;
 /** Frames in each hash */
@@ -87,6 +95,7 @@ interface Drive {
     | { fuel: number }
     | { lift: number; spin: [number, number, number] }
     | { broken: true }
+    | { setup: { tyres?: TyreSetup; chassis?: Partial<ChassisSetup> } }
   ))[];
 }
 
@@ -259,6 +268,51 @@ for (let i = 0; i < 24; i++) {
   });
 }
 
+// The engineer's garage: setups put on before the start and while driving
+/** Some of the offsets, mostly in their ranges, some at or past their ends and between their steps */
+function someChassis(share = 0.5): Partial<ChassisSetup> {
+  const out: Partial<ChassisSetup> = {};
+  for (const [key, r] of Object.entries(CHASSIS_LIMITS) as [keyof ChassisSetup, (typeof CHASSIS_LIMITS)[keyof ChassisSetup]][]) {
+    if (!some(share)) continue;
+    out[key] = some(0.15) ? pick([r.min, r.max]) : some(0.1) ? between(r.min * 1.5 - 1, r.max * 1.5 + 1) : between(r.min, r.max);
+  }
+  if (some(0.15)) out.arbFrontPct = -100;
+  if (some(0.15)) out.arbRearPct = -100;
+  return out;
+}
+function someTyres(): TyreSetup {
+  const psi = () => (some(0.1) ? between(5, 60) : between(18, 40));
+  return { coldPressurePsi: { fl: psi(), fr: psi(), rl: psi(), rr: psi() }, camberDeg: { front: between(-3.6, 0.4), rear: between(-2.6, 0.4) } };
+}
+DRIVES.push(
+  { name: "a garage setup on the Scirocco's lap", car: "vw-scirocco-gtx", track: "pad", seconds: 60, frames: EVEN, autopilot: steady(1), pace: 1, events: [{ at: 0, setup: { tyres: someTyres(), chassis: someChassis(0.8) } }] },
+  { name: "a garage setup over hills", car: "bonneville", track: "hilly", seconds: 40, frames: UNEVEN, autopilot: steady(1), pace: 1, events: [{ at: 0, setup: { tyres: someTyres(), chassis: someChassis(0.8) } }] },
+  { name: "the odd car with its bars off", car: "odd", track: "pad", seconds: 30, frames: EVEN, autopilot: steady(1), pace: 1, events: [{ at: 0, setup: { tyres: someTyres(), chassis: { arbFrontPct: -100, arbRearPct: -100, springRearPct: 20 } } }] },
+  { name: "setups changed while driving", car: "vw-scirocco-gtx", track: "pad", seconds: 30, frames: EVEN, burnsFuel: true, inputs: { throttle: steady(0.9), keys: WEAVE }, events: [
+    { at: 0, setup: { chassis: { fuelDeltaKg: 10, springFrontPct: 15 } } }, { at: 8, setup: { chassis: { fuelDeltaKg: 10, springFrontPct: -30, rideHeightFrontMm: 12, rideHeightRearMm: -9 } } },
+    { at: 14, setup: { tyres: someTyres() } }, { at: 18, grid: 2, race: false }, { at: 24, setup: { chassis: { fuelDeltaKg: -10, brakePowerPct: -20 } } }] },
+  { name: "blankets from the garage", car: "odd", track: "pad", seconds: 6, frames: EVEN, inputs: { throttle: steady(0.5) }, events: [{ at: 0, setup: { chassis: { tyreBlankets: 1 } } }, { at: 0.5, grid: 1, race: false }, { at: 3, setup: { chassis: { tyreBlankets: -1 } } }, { at: 3.5, grid: 1, race: false }] },
+  { name: "no blankets from the garage", car: "vw-scirocco-gtx", track: "pad", seconds: 3, frames: EVEN, inputs: { throttle: steady(0.5) }, events: [{ at: 0, setup: { chassis: { tyreBlankets: -1 } } }, { at: 0.5, grid: 1, race: false }] },
+  { name: "a quick steering ratio on keys", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: EVEN, inputs: { throttle: steady(1), keys: WEAVE }, events: [{ at: 0, setup: { chassis: { steerRatioDelta: -2.6 } } }] },
+  { name: "a slow steering ratio for the autopilot", car: "bonneville", track: "pad", seconds: 30, frames: EVEN, autopilot: steady(1), pace: 1, events: [{ at: 0, setup: { chassis: { steerRatioDelta: 3.4 } } }] },
+  { name: "a quick steering ratio on a stick", car: "odd", track: "pad", seconds: 14, frames: UNEVEN, inputs: { throttle: steady(0.9), stick: STICK_WEAVE }, events: [{ at: 0, setup: { chassis: { steerRatioDelta: -1.7 } } }] },
+);
+for (let i = 0; i < 12; i++) {
+  const seconds = 20;
+  const autopilot = some(0.5);
+  DRIVES.push({
+    name: `set up by chance ${i + 1}`, car: pick(["bonneville", "vw-scirocco-gtx", "odd"] as const), track: pick(["pad", "hilly"] as const), seconds, frames: pick([EVEN, UNEVEN, [0.007]]),
+    burnsFuel: some(0.5), warm: some(0.5),
+    ...(autopilot ? { autopilot: steady(1), pace: between(0.8, 1.1) } : { inputs: { throttle: course(seconds, () => (some(0.4) ? 1 : between(0, 1))), brake: course(seconds, () => (some(0.7) ? 0 : between(0, 1))), steer: course(seconds, () => (some(0.3) ? 0 : between(-0.5, 0.5))) } }),
+    events: [
+      { at: 0, setup: { tyres: someTyres(), chassis: someChassis() } },
+      { at: between(4, 9), setup: some(0.5) ? { chassis: someChassis(0.3) } : { tyres: someTyres() } },
+      some(0.5) ? { at: between(10, 14), grid: Math.floor(between(0, 8)), race: some(0.3) } : { at: between(10, 14), s: between(0, 6000), speed: between(0, 40), lateral: between(-3, 3), keepTyres: some(0.5) },
+      { at: between(15, 18), setup: { chassis: someChassis(0.3) } },
+    ],
+  });
+}
+
 // ---- Hashes, as `Hash` in tests/driven_car_test.cpp
 
 const bits = new DataView(new ArrayBuffer(8));
@@ -399,6 +453,10 @@ function run(d: Drive, index: number) {
       if ("grid" in e) sim.resetToStartGrid(false, e.grid, undefined, e.race);
       else if ("s" in e) sim.teleportToDistance(e.s, e.speed, e.lateral, e.keepTyres);
       else if ("fuel" in e) v.setFuelMass((own.fuelKg = e.fuel));
+      else if ("setup" in e) {
+        if (e.setup.tyres) sim.setTyreSetup(e.setup.tyres);
+        if (e.setup.chassis) sim.applyChassisSetup({ ...DEFAULT_CHASSIS_SETUP, ...e.setup.chassis });
+      }
       else if ("lift" in e) {
         v.position.y += e.lift;
         v.angularVelocity.add(new THREE.Vector3(...e.spin));
@@ -535,6 +593,6 @@ function guide(track: keyof typeof TRACKS, car: string | null, line: RacingLineI
 const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map((d, i) => run(d, i));
 const names = drives[0].names;
 console.log(JSON.stringify({
-  chunk: CHUNK, names, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
+  chunk: CHUNK, names, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
   guides: (["pad", "hilly"] as const).flatMap((track) => [...Object.keys(CARS), null].flatMap((car) => (["f1", "gt3", "road"] as const).map((line) => guide(track, car, line)))).concat((["pad", "hilly"] as const).flatMap((track) => [100, 180, 250].flatMap((count) => [...Object.keys(CARS), null].map((car) => guide(track, car, "gt3", count))))),
 }));

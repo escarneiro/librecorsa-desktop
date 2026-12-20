@@ -69,6 +69,7 @@ add_executable(lcd_content_tests
     model_test.cpp
     mod_manifest_test.cpp
     settings_test.cpp
+    setup_test.cpp
     track_scenery_test.cpp
     track_test.cpp
     vehicle_fields.hpp

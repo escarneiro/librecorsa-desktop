@@ -169,8 +169,34 @@ bool switchAt(const Json& drive, const char* name, double t) {
     return on;
 }
 
+/// The web's `ChassisSetup`: an offset it doesn't name is 0
+lcd::ChassisSetup chassisOf(const Json& from) {
+    lcd::ChassisSetup out;
+    for (const auto& [name, value] : from.items()) {
+        const auto field = std::ranges::find(lcd::kChassisFieldNames, name);
+        REQUIRE_MESSAGE(field != lcd::kChassisFieldNames.end(), name);
+        out.values[static_cast<std::size_t>(field - lcd::kChassisFieldNames.begin())] = value.get<double>();
+    }
+    return out;
+}
+
+/// The web's `TyreSetup`
+lcd::TyreSetup tyresOf(const Json& from) {
+    const Json& psi = from.at("coldPressurePsi");
+    return {.pressures = {psi.at("fl"), psi.at("fr"), psi.at("rl"), psi.at("rr")},
+            .frontCamber = from.at("camberDeg").at("front"),
+            .rearCamber = from.at("camberDeg").at("rear")};
+}
+
 void happen(lcd::DrivenCar& car, const Json& event) {
-    if (event.contains("grid")) {
+    if (event.contains("setup")) {
+        // As the web's session: the tyres' first
+        const Json& setup = event["setup"];
+        if (setup.contains("tyres"))
+            car.setTyres(tyresOf(setup["tyres"]));
+        if (setup.contains("chassis"))
+            car.setChassis(chassisOf(setup["chassis"]));
+    } else if (event.contains("grid")) {
         car.toGrid(event["grid"], event["race"]);
     } else if (event.contains("s")) {
         car.toPlace(event["s"], event["speed"], event["lateral"], event["keepTyres"]);

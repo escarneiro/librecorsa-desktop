@@ -329,6 +329,8 @@ struct VehicleSetup {
     std::optional<bool> blankets = std::nullopt;
     /// Cars without blankets start with cold tyres and brakes
     bool coldStart = false;
+    /// The front wheels' angle at full lock (rad), after the garage's steering ratio. Missing: the car's.
+    std::optional<double> lock = std::nullopt;
 };
 
 /// How much of the physics counts. All of it is the usual.
@@ -407,6 +409,11 @@ public:
     void fitTyres(std::size_t compound);
     /// psi
     void setColdPressure(std::size_t wheel, double pressure);
+    /// For the garage's changes to the car's data. What the vehicle worked out from the car when it was made (its
+    /// tyres, curves, brake lags and rake at rest) stays. `refit` after it.
+    void changeCar(const CarData& car) { car_ = car; }
+    /// The front wheels' angle at full lock (rad)
+    double lock() const { return setup.lock.value_or(lock_); }
     void setGround(Ground& ground) { ground_ = &ground; }
     /// Barriers, which have to live as long; none with nullptr
     void setWalls(const Walls* walls) { walls_ = walls; }

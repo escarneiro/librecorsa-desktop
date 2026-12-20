@@ -409,7 +409,7 @@ void Vehicle::step(const DriverInput& given) {
     const DriverInput input = checked(given);
     lastInput_ = input;
     readShifts(input);
-    const double asked = -input.steer * lock_;
+    const double asked = -input.steer * lock();
     askedRate_ = std::isfinite(lastAsked_) ? (asked - lastAsked_) / kVehicleStep : 0.0;
     lastAsked_ = asked;
     shift(input);
@@ -479,7 +479,7 @@ void Vehicle::part(double time, const DriverInput& input) {
     std::array<WheelStance, 4> stances;
     for (std::size_t i = 0; i < wheels.size(); i++) {
         const VehicleWheel& wheel = wheels[i];
-        footings[i].asked = wheel.front ? -input.steer * lock_ : 0.0;
+        footings[i].asked = wheel.front ? -input.steer * lock() : 0.0;
         stances[i] =
             suspensions_[wheel.front ? 0 : 1].at(wheel.travel, footings[i].asked, wheel.left,
                                                  orElse(wheel.loadedRadius, tyre(wheel).data.size.radius));

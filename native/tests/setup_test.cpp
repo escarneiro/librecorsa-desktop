@@ -1,0 +1,369 @@
+// The engineer's garage against the web version's (tools/setup-reference.ts): saved setups read back, the Scirocco's
+// setup sheet, and cars with setups on. Drives with setups are in driven_car_test.cpp.
+#include "content/car_file.hpp"
+#include "content/garage_file.hpp"
+#include "content/track_file.hpp"
+#include "sim/car_setup.hpp"
+#include "sim/driven_car.hpp"
+#include "sim/setup_sheet.hpp"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <optional>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+const std::filesystem::path kRepository = LCD_REPOSITORY;
+using Json = nlohmann::json;
+
+const Json& reference() {
+    static const Json all = [] {
+        std::ifstream in(kRepository / "native/tests/setup_reference.json");
+        REQUIRE(in);
+        return Json::parse(in);
+    }();
+    return all;
+}
+
+/// To the bit, but for -0 (JSON can't say it); NaN is the same as NaN
+bool same(double native, const Json& web) {
+    if (web.is_null())
+        return std::isnan(native);
+    return native == web.get<double>();
+}
+
+lcd::ChassisSetup chassisOf(const Json& values) {
+    lcd::ChassisSetup out;
+    for (std::size_t i = 0; i < lcd::kChassisFields; i++)
+        out.values[i] = values.at(i);
+    return out;
+}
+
+/// null for NaN, which JSON can't write
+double numberOf(const Json& value) {
+    return value.is_null() ? NAN : value.get<double>();
+}
+
+lcd::TyreSetup tyresOf(const Json& values) {
+    return {.pressures = {numberOf(values.at(0)), numberOf(values.at(1)), numberOf(values.at(2)),
+                          numberOf(values.at(3))},
+            .frontCamber = numberOf(values.at(4)),
+            .rearCamber = numberOf(values.at(5))};
+}
+
+lcd::GarageTuner tunerOf(const Json& values) {
+    lcd::GarageTuner out;
+    for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+        if (!values.at(i).is_null())
+            out[i] = values.at(i).get<double>();
+    return out;
+}
+
+std::vector<double> valuesOf(const lcd::TyreSetup& t) {
+    return {t.pressures[0], t.pressures[1], t.pressures[2], t.pressures[3], t.frontCamber, t.rearCamber};
+}
+
+const lcd::CarData& scirocco() {
+    static const lcd::CarData car = lcd::ownCar("vw-scirocco-gtx");
+    return car;
+}
+
+std::vector<lcd::SetupRow> rowsOf(const std::vector<lcd::SetupGroup>& sheet) {
+    std::vector<lcd::SetupRow> out;
+    for (const lcd::SetupGroup& group : sheet)
+        out.insert(out.end(), group.rows.begin(), group.rows.end());
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("the field names are the web version's") {
+    const Json& names = reference().at("chassisFields");
+    REQUIRE(names.size() == lcd::kChassisFields);
+    for (std::size_t i = 0; i < lcd::kChassisFields; i++)
+        CHECK(names[i] == lcd::kChassisFieldNames[i]);
+}
+
+TEST_CASE("an offset that isn't a number is none") {
+    using F = lcd::ChassisField;
+    for (const double nothing : {NAN, INFINITY, -INFINITY}) {
+        CHECK(lcd::clampedChassisValue(F::SpringFrontPct, nothing) == 0.0);
+        CHECK(lcd::clampedChassisValue(F::ArbRearPct, nothing) == 0.0);
+    }
+    CHECK(lcd::clampedChassisValue(F::ArbRearPct, -1e300) == lcd::kBarDetached);
+    CHECK(lcd::clampedChassisValue(F::SpringFrontPct, 1e300) == 30.0);
+}
+
+TEST_CASE("saved setups read back as in the web version") {
+    for (const Json& one : reference().at("saved").at("chassis")) {
+        const std::string text = one.at("text");
+        const lcd::ChassisSetup read = lcd::readChassisSetup(text);
+        for (std::size_t i = 0; i < lcd::kChassisFields; i++)
+            if (!same(read.values[i], one.at("read")[i])) {
+                FAIL_CHECK(text << ": " << lcd::kChassisFieldNames[i] << " is " << read.values[i] << ", the web's "
+                                << one.at("read")[i]);
+                break;
+            }
+        // And it reads back as itself once written
+        CHECK(lcd::readChassisSetup(lcd::chassisSetupText(read)) == read);
+    }
+    const lcd::TyreSetupLimits ranges = lcd::sheetTyreRanges(scirocco().garage.sheet);
+    for (const Json& one : reference().at("saved").at("tyres")) {
+        const std::string text = one.at("text");
+        const std::optional<lcd::TyreSetup> read = lcd::readTyreSetup(text, ranges);
+        INFO(text);
+        REQUIRE(read.has_value() == !one.at("read").is_null());
+        if (!read)
+            continue;
+        const std::vector<double> values = valuesOf(*read);
+        for (std::size_t i = 0; i < values.size(); i++)
+            CHECK(same(values[i], one.at("read")[i]));
+        CHECK(lcd::readTyreSetup(lcd::tyreSetupText(*read), ranges) == read);
+    }
+}
+
+TEST_CASE("the garage keeps a setup per model") {
+    std::random_device random;
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / ("lcd-garage-" + std::to_string(random()));
+    std::filesystem::create_directories(folder);
+    const std::filesystem::path path = folder / "garage.json";
+    const lcd::TyreSetupLimits ranges;
+    using F = lcd::ChassisField;
+
+    lcd::GarageFile garage(path);
+    CHECK(garage.chassis("vw-scirocco-gtx") == lcd::ChassisSetup{});
+    CHECK_FALSE(garage.tyres("vw-scirocco-gtx", ranges));
+
+    // Someone else's entry in it stays
+    std::ofstream(path) << R"({"other": 3, "lc.garage.chassis.lc26": "{\"springFrontPct\":6}"})";
+    lcd::ChassisSetup chassis;
+    chassis[F::SpringFrontPct] = 4.5;
+    chassis[F::TyreBlankets] = -1.0;
+    garage.keep("vw-scirocco-gtx", chassis);
+    const lcd::TyreSetup tyres{.pressures = {27.1, 27.2, 26.3, 26.4}, .frontCamber = -2.5, .rearCamber = -1.5};
+    garage.keep("vw-scirocco-gtx", tyres);
+
+    const lcd::GarageFile again(path);
+    CHECK(again.chassis("vw-scirocco-gtx") == chassis);
+    const std::optional<lcd::TyreSetup> read = again.tyres("vw-scirocco-gtx", ranges);
+    REQUIRE(read);
+    CHECK(read->pressures == tyres.pressures);
+    CHECK(read->frontCamber == tyres.frontCamber);
+    CHECK(read->rearCamber == tyres.rearCamber);
+    CHECK(again.chassis("lc26")[F::SpringFrontPct] == 6.0);
+    CHECK(again.chassis("bmw-m1-procar") == lcd::ChassisSetup{});
+    const nlohmann::json doc = nlohmann::json::parse(std::ifstream(path));
+    CHECK(doc.at("other") == 3);
+    CHECK(doc.contains("bugesera.tyreSetup.vw-scirocco-gtx"));
+    CHECK(lcd::GarageFile::tyresKey("lc26") == "bugesera.tyreSetup");
+
+    // A file that isn't JSON is as none, and keeping into it starts it again
+    std::ofstream(path) << "not json";
+    CHECK(lcd::GarageFile(path).chassis("vw-scirocco-gtx") == lcd::ChassisSetup{});
+    garage.keep("vw-scirocco-gtx", chassis);
+    CHECK(lcd::GarageFile(path).chassis("vw-scirocco-gtx") == chassis);
+
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+
+TEST_CASE("a car keeps its setups by its base model") {
+    CHECK(lcd::ownCar("vw-scirocco-gtx").model == "vw-scirocco-gtx");
+    CHECK(lcd::changedCar("vw-scirocco-gtx", R"({"format": 1, "profile": {"config": {"screenName": "Made up"}}})").model ==
+          "vw-scirocco-gtx");
+}
+
+TEST_CASE("a bar that comes off is off at a click of 0 or less") {
+    // As the web's arbParam: a hosted car's sheet starts the bar's row at 0 where the car allows it
+    lcd::SetupRow row;
+    row.id = "arbRearPct";
+    row.kind = lcd::SetupRow::Kind::AntiRollBar;
+    row.field = static_cast<std::size_t>(lcd::ChassisField::ArbRearPct);
+    row.min = 0.0;
+    row.max = 21.0;
+    row.step = 1.0;
+    const lcd::SetupState state{.chassis = {}, .tyres = {}, .tuner = {}};
+    const auto written = [&](double click) {
+        return lcd::withRowValue(row, state, click).chassis[lcd::ChassisField::ArbRearPct];
+    };
+    CHECK(written(0.0) == lcd::kBarDetached);
+    CHECK(written(0.4) == lcd::kBarDetached);
+    CHECK(written(-3.0) == lcd::kBarDetached);
+    CHECK(written(0.6) == -50.0);
+    CHECK(written(11.0) == 0.0);
+    CHECK(lcd::rowValue(row, lcd::withRowValue(row, state, 0.0)) == 0.0);
+    // Where it can't come off, 0 is the softest
+    row.min = 1.0;
+    CHECK(written(0.0) == -50.0);
+}
+
+TEST_CASE("the setup sheet is the web version's") {
+    std::size_t states = 0;
+    for (const Json& one : reference().at("sheets")) {
+        const std::vector<lcd::SetupGroup> sheet = lcd::sheetFor(scirocco().garage.sheet, tyresOf(one.at("own")));
+        const std::vector<lcd::SetupRow> rows = rowsOf(sheet);
+        const lcd::SetupState state{
+            .chassis = chassisOf(one.at("chassis")), .tyres = tyresOf(one.at("tyres")), .tuner = tunerOf(one.at("tuner"))};
+        REQUIRE(rows.size() == one.at("values").size());
+        CAPTURE(states);
+        for (std::size_t k = 0; k < rows.size(); k++) {
+            const lcd::SetupRow& row = rows[k];
+            CAPTURE(row.id);
+            CHECK(same(lcd::rowValue(row, state), one.at("values")[k]));
+            const double value = one.at("sets")[k][0];
+            const lcd::SetupState after = lcd::withRowValue(row, state, value);
+            const double written = row.kind == lcd::SetupRow::Kind::Tuner ? after.tuner[row.field].value_or(NAN)
+                                   : row.kind == lcd::SetupRow::Kind::Tyre ? valuesOf(after.tyres)[row.field]
+                                                                           : after.chassis.values[row.field];
+            CAPTURE(value);
+            CHECK(same(written, one.at("sets")[k][1]));
+        }
+        const lcd::SetupState clamped = lcd::clampedToSheet(sheet, state);
+        const Json& web = one.at("clamped");
+        for (std::size_t i = 0; i < lcd::kChassisFields; i++) {
+            CAPTURE(lcd::kChassisFieldNames[i]);
+            CHECK(same(clamped.chassis.values[i], web.at("chassis")[i]));
+            CHECK(same(lcd::clampedToSheet(sheet, state.chassis).values[i], one.at("chassisClamped")[i]));
+        }
+        CHECK(valuesOf(clamped.tyres) == web.at("tyres").get<std::vector<double>>());
+        for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+            CAPTURE(lcd::kTunerDialNames[i]);
+            CHECK(clamped.tuner[i].has_value() == !web.at("tuner")[i].is_null());
+            if (clamped.tuner[i])
+                CHECK(same(*clamped.tuner[i], web.at("tuner")[i]));
+        }
+        states++;
+    }
+    CHECK(states == 250);
+}
+
+namespace {
+
+using Car = const lcd::DrivenCar&;
+using Reading = std::function<double(Car)>;
+
+/// What `readings` in the tool reads, by its names
+const std::map<std::string, Reading>& readings() {
+    static const std::map<std::string, Reading> all = [] {
+        std::map<std::string, Reading> out;
+        for (const bool front : {true, false}) {
+            const std::string axle = front ? "front." : "rear.";
+            const auto of = [front](Car c) -> const lcd::AxleData& {
+                return front ? c.vehicle().car().front : c.vehicle().car().rear;
+            };
+            out[axle + "wheelRate"] = [of](Car c) { return of(c).springRate; };
+            out[axle + "arb"] = [of](Car c) { return of(c).rollBar; };
+            out[axle + "bumpStopRate"] = [of](Car c) { return of(c).bumpStop.rate; };
+            out[axle + "bumpStopRange"] = [of](Car c) { return of(c).bumpStop.gap; };
+            out[axle + "packerGap"] = [of](Car c) { return of(c).bumpStop.packers; };
+            out[axle + "camber"] = [of](Car c) { return of(c).camber; };
+            out[axle + "slowBump"] = [of](Car c) { return of(c).damper.slowBump; };
+            out[axle + "fastBump"] = [of](Car c) { return of(c).damper.fastBump; };
+            out[axle + "slowRebound"] = [of](Car c) { return of(c).damper.slowRebound; };
+            out[axle + "fastRebound"] = [of](Car c) { return of(c).damper.fastRebound; };
+            // NaN without a third spring
+            const auto heave = [of](Car c, double lcd::HeaveSpring::* value) {
+                const std::optional<lcd::HeaveSpring>& spring = of(c).heave;
+                return spring ? (*spring).*value : NAN;
+            };
+            const auto heaveDamper = [of](Car c, double lcd::Damper::* value) {
+                const std::optional<lcd::HeaveSpring>& spring = of(c).heave;
+                return spring ? spring->damper.*value : NAN;
+            };
+            out[axle + "heaveRate"] = [heave](Car c) { return heave(c, &lcd::HeaveSpring::rate); };
+            out[axle + "heavePackerGap"] = [heave](Car c) { return heave(c, &lcd::HeaveSpring::packerGap); };
+            out[axle + "heaveSlowBump"] = [heaveDamper](Car c) { return heaveDamper(c, &lcd::Damper::slowBump); };
+            out[axle + "heaveFastBump"] = [heaveDamper](Car c) { return heaveDamper(c, &lcd::Damper::fastBump); };
+            out[axle + "heaveSlowRebound"] = [heaveDamper](Car c) {
+                return heaveDamper(c, &lcd::Damper::slowRebound);
+            };
+            out[axle + "heaveFastRebound"] = [heaveDamper](Car c) {
+                return heaveDamper(c, &lcd::Damper::fastRebound);
+            };
+        }
+        out["brakeTorque"] = [](Car c) { return c.vehicle().car().brakes.most; };
+        out["diffPreload"] = [](Car c) { return c.vehicle().car().differential.preload; };
+        out["frontHeight"] = [](Car c) { return c.vehicle().car().aero.frontHeight; };
+        out["rearHeight"] = [](Car c) { return c.vehicle().car().aero.rearHeight; };
+        out["lock"] = [](Car c) { return c.vehicle().lock(); };
+        out["frontToe"] = [](Car c) { return c.vehicle().setup.frontToe; };
+        out["rearToe"] = [](Car c) { return c.vehicle().setup.rearToe; };
+        out["engineBraking"] = [](Car c) { return c.vehicle().setup.engineBraking; };
+        out["frontDucts"] = [](Car c) { return c.vehicle().setup.frontDucts; };
+        out["rearDucts"] = [](Car c) { return c.vehicle().setup.rearDucts; };
+        out["blankets"] = [](Car c) {
+            const std::optional<bool>& on = c.vehicle().setup.blankets;
+            return on ? static_cast<double>(*on) : -1.0;
+        };
+        out["rideHeight"] = [](Car c) { return c.vehicle().setup.rideHeight; };
+        out["fuel"] = [](Car c) { return c.vehicle().fuel(); };
+        out["mass"] = [](Car c) { return c.vehicle().mass(); };
+        const std::vector<std::string> tyres{"psiFL", "psiFR", "psiRL", "psiRR", "camberFront", "camberRear"};
+        for (std::size_t i = 0; i < tyres.size(); i++)
+            out["tyres." + tyres[i]] = [i](Car c) { return valuesOf(c.tyres())[i]; };
+        for (std::size_t i = 0; i < 4; i++) {
+            const std::string wheel = "wheel" + std::to_string(i) + ".";
+            const auto of = [i](Car c) -> const lcd::VehicleWheel& { return c.vehicle().state().wheels[i]; };
+            out[wheel + "staticHubDist"] = [of](Car c) { return of(c).restLength; };
+            out[wheel + "springPreload"] = [of](Car c) { return of(c).preload; };
+            out[wheel + "coldPressure"] = [of](Car c) { return of(c).coldPressure; };
+            out[wheel + "pressure"] = [of](Car c) { return of(c).pressure; };
+        }
+        return out;
+    }();
+    return all;
+}
+
+const lcd::CarData& carOf(const std::string& name) {
+    static const std::map<std::string, lcd::CarData> cars{
+        {"vw-scirocco-gtx", scirocco()},
+        {"odd", lcd::wholeCar(reference().at("odd").dump())},
+        {"bonneville", lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
+                                                     "/bonneville-58/bonneville-58.glb")
+                           .value()}};
+    return cars.at(name);
+}
+
+} // namespace
+
+TEST_CASE("a setup changes the car as in the web version") {
+    const lcd::Track pad(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"), 1200);
+    const Json& names = reference().at("names");
+    for (const auto& name : names)
+        REQUIRE_MESSAGE(readings().contains(name), name);
+    std::size_t index = 0;
+    for (const Json& one : reference().at("cars")) {
+        const std::string carName = one.at("car");
+        lcd::DrivenCar car(carOf(carName), pad);
+        car.toGrid();
+        std::size_t step = 0;
+        for (const Json& then : one.at("steps")) {
+            if (then.contains("tyres"))
+                car.setTyres(tyresOf(then["tyres"]));
+            if (then.contains("chassis"))
+                car.setChassis(chassisOf(then["chassis"]));
+            if (then.at("grid"))
+                car.toGrid();
+            for (std::size_t k = 0; k < names.size(); k++) {
+                const double native = readings().at(names[k])(car);
+                if (!same(native, then.at("then")[k]))
+                    FAIL_CHECK(carName << " " << index << ", setup " << step << ": " << names[k].get<std::string>()
+                                       << " is " << native << ", the web's " << then.at("then")[k]);
+            }
+            step++;
+        }
+        index++;
+    }
+    CHECK(index == 150);
+}

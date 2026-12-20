@@ -6,6 +6,7 @@
 #include "content/player_settings.hpp"
 #include "content/car_rig.hpp"
 #include "content/game_content.hpp"
+#include "content/garage_file.hpp"
 #include "content/recorded_drive.hpp"
 #include "input/driving.hpp"
 #include "input/force_feedback.hpp"
@@ -205,6 +206,10 @@ public:
     /// Reads the player's settings from the file and keeps them there from now on: the view, force feedback, the
     /// speed's unit. Without a call nothing is read or written (pictures, the self-test).
     void useSettings(SettingsFile file);
+    /// The engineer's garage setups kept there go on the car at each start. Without a call: the car's own.
+    void useGarage(GarageFile file) { garageFile_ = std::move(file); }
+    /// The car's data as loaded, before any setup (none while nothing drives)
+    const CarData* carData() const { return data_ ? &*data_ : nullptr; }
     const PlayerSettings& settings() const { return settings_; }
     bool settingsOpen() const { return settingsOpen_; }
     /// Closed by a pad button: the game sees that press as held already (it reads the pad after the menus do), so
@@ -311,6 +316,9 @@ private:
     void stopFeeling();
     /// The settings into the controls, and into the car and its force while it drives
     void applySettings();
+    /// The garage's kept setup on the live car, as the web puts it on a new car: the tyres', then the chassis' in
+    /// the car's sheet
+    void putSetupOn();
     /// The wheel's settings for the base plugged in
     WheelSettings playerWheel() const;
     /// The recording's car as it is now
@@ -349,6 +357,7 @@ private:
     /// Bumped by each restart, as the web's `runId`: the delta's trace starts over
     std::uint64_t runId_ = 0;
     std::optional<SettingsFile> settingsFile_;
+    std::optional<GarageFile> garageFile_;
     PlayerSettings settings_;
     bool settingsOpen_ = false;
 
