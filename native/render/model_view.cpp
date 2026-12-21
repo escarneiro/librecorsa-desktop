@@ -167,8 +167,21 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
 
     for (const Matrix& world : model.worldMatrices())
         rest_.push_back(single(world));
+    // A hidden node hides what hangs from it
+    std::vector<bool> hidden(model.nodes.size(), false);
+    const auto isHidden = [&](std::size_t n) {
+        for (std::optional<std::size_t> at = n; at; at = model.nodes[*at].parent)
+            if (model.nodes[*at].hidden)
+                return true;
+        return false;
+    };
+    for (std::size_t n = 0; n < model.nodes.size(); n++)
+        hidden[n] = isHidden(n);
+    for (const Material& m : model.materials)
+        orders_.push_back(m.drawOrder);
+    orders_.push_back(0);
     for (std::size_t n = 0; n < model.nodes.size(); n++) {
-        if (!model.nodes[n].mesh)
+        if (!model.nodes[n].mesh || hidden[n])
             continue;
         for (Part part : meshes[*model.nodes[n].mesh]) {
             part.node = n;
@@ -178,6 +191,8 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
             (blend ? seeThroughParts_ : solidParts_).push_back(part);
         }
     }
+    // Lower orders first, as Three.js draws them
+    std::ranges::stable_sort(solidParts_, {}, [this](const Part& part) { return orders_[part.material]; });
 }
 
 void ModelView::loadMaterials(Upload& upload, const Model& model) {
@@ -247,7 +262,7 @@ void ModelView::createDescriptors(const Environment& environment, const Model& m
             const auto& from = kHolds[t] == TextureImage::Holds::Colour ? textures_ : dataTextures_;
             descriptors_->write(set, t, texture, (used[t] ? *from[*used[t]] : *white_).descriptor());
         }
-        looks_.push_back({set, m.doubleSided});
+        looks_.push_back({set, m.doubleSided, static_cast<float>(m.depthBias), m.depthWrite});
     }
 }
 
@@ -265,6 +280,7 @@ void ModelView::createPipelines() {
     options.pushConstantBytes = sizeof(PartConstants);
     options.pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     options.descriptors = layouts;
+    options.depthSetWhileDrawing = true;
     solid_.emplace(device_, options);
     // Glass hides nothing, so that what is behind it can still be drawn
     options.depthWrite = false;
@@ -292,19 +308,23 @@ void ModelView::prepare(std::size_t frame, std::span<const Mat4> nodes, const Ca
             sum += (centre[i] - eye[i]) * (centre[i] - eye[i]);
         return sum;
     };
-    std::ranges::stable_sort(seeThroughParts_, std::ranges::greater{}, distance);
+    std::ranges::stable_sort(seeThroughParts_, [&](const Part& a, const Part& b) {
+        if (orders_[a.material] != orders_[b.material])
+            return orders_[a.material] < orders_[b.material];
+        return distance(a) > distance(b);
+    });
 }
 
 void ModelView::drawSolid(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, frame, *solid_, solidParts_);
+    draw(commands, frame, *solid_, solidParts_, true);
 }
 
 void ModelView::drawSeeThrough(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, frame, *seeThrough_, seeThroughParts_);
+    draw(commands, frame, *seeThrough_, seeThroughParts_, false);
 }
 
 void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline,
-                     const std::vector<Part>& parts) const {
+                     const std::vector<Part>& parts, bool writesDepth) const {
     const VkBuffer vertices = vertices_->handle();
     constexpr VkDeviceSize start = 0;
     pipeline.bind(commands);
@@ -313,10 +333,17 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1,
                             &frameSets_[frame], 0, nullptr);
     for (const Part& part : parts) {
+        // A circuit's part left out (content/circuit_model)
+        if (part.indexCount == 0)
+            continue;
         const Look& look = looks_[part.material];
         vkCmdSetCullMode(commands, look.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
         vkCmdSetFrontFace(commands,
                           part.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+        // Depth is reversed (1 near): towards the eye is up
+        vkCmdSetDepthBiasEnable(commands, look.depthBias != 0.0F ? VK_TRUE : VK_FALSE);
+        vkCmdSetDepthBias(commands, look.depthBias, 0.0F, look.depthBias);
+        vkCmdSetDepthWriteEnable(commands, writesDepth && look.depthWrite ? VK_TRUE : VK_FALSE);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
                                 &look.textures, 0, nullptr);
         const PartConstants constants{nodes_[part.node], part.material};

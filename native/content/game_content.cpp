@@ -394,6 +394,7 @@ GameContent readGameContent(const ContentPlaces& places) {
             info.defaultTimeOfDay = t.defaultTimeOfDay;
             info.credit = trackCredit(t.credit.value_or(m.credit), t.name + " (" + m.name + ")");
             info.data = p.folder / t.data;
+            info.package = p.folder;
             info.mod = origin;
             content.tracks.push_back(std::move(info));
         }

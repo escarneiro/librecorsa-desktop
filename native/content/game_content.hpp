@@ -79,6 +79,8 @@ struct ContentTrack {
     std::optional<ContentCredit> credit;
     /// Its `track_data.json`
     std::filesystem::path data;
+    /// Its package's folder, where the files its data names are; empty for the built-in ones
+    std::filesystem::path package;
     std::optional<PackageOrigin> mod;
 };
 

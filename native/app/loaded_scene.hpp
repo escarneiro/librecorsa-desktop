@@ -48,9 +48,14 @@ struct LoadedTrack {
     Track track;
     /// What is drawn of it
     Model scenery;
+    /// The circuit's own model, which `scenery` is; empty when it is made of the samples
+    std::filesystem::path model;
 };
 
+/// The circuit's own model where its data names one (`metadata.mesh.url`, a .glb in its package), made ready as the
+/// web's scene builder makes it; else, or when the model can't be read (said on stderr), what is made of its samples
+/// @param package the folder the data's files are named from; empty: the data's own folder
 /// @throws std::exception when the circuit's file can't be read
-LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id);
+LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package = {});
 
 } // namespace lcd

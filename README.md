@@ -41,7 +41,8 @@ compared with what the web version gives for the same inputs.
 What works now (milestones 0 to 4, "first drive"):
 
 - **Drawing**: the car and the circuit on a Vulkan 1.3 renderer, with the web version's physically based materials, a
-  sky baked into reflections, and its tone mapping; chase and cockpit views.
+  sky baked into reflections, and its tone mapping; chase and cockpit views. A converted circuit that has a model of
+  its own (stands, trees, kerbs, paint) is drawn from it, as the web version draws it.
 - **Physics**: the web version's 500 Hz vehicle model in full (tyres, suspension, brakes, aero, gearbox, walls), on a
   thread of its own, and its autopilot.
 - **Controls**: keyboard, gamepads (the DualShock 4 among them) and the Logitech G29 wheel, with the web version's
@@ -62,7 +63,7 @@ What works now (milestones 0 to 4, "first drive"):
   kept in the system's config folder in the web version's own layout; windowed or fullscreen (F11 or Alt+Enter), as
   it was left.
 
-Not yet: other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
+Not yet: driving on a circuit model's own ground and walls (the road is still the circuit's samples), other cars, AI races, weather and time of day, replays, online play, and the rest of the
 game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
 
 ## Building and running
@@ -71,7 +72,8 @@ On openSUSE (other systems need the same libraries; [native/README.md](native/RE
 
 ```sh
 sudo zypper install cmake ninja gcc-c++ qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
-    SDL3-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel
+    SDL3-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel \
+    libicu-devel libwebp-devel
 cd native
 cmake --workflow --preset default        # configure, build and run the tests
 build/default/app/librecorsa-desktop

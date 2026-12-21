@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <exception>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace lcd {
@@ -169,11 +170,11 @@ void RenderWindow::startLoading() {
     if (car == nullptr && track == nullptr)
         return;
     std::optional<std::pair<std::filesystem::path, std::string>> carFile;
-    std::optional<std::pair<std::filesystem::path, std::string>> trackFile;
+    std::optional<std::tuple<std::filesystem::path, std::string, std::filesystem::path>> trackFile;
     if (car != nullptr)
         carFile.emplace(car->model, car->id);
     if (track != nullptr)
-        trackFile.emplace(track->data, track->id);
+        trackFile.emplace(track->data, track->id, track->package);
     scene_.setLoading(true);
     loading_ = std::async(std::launch::async, [carFile, trackFile] {
         Loaded out;
@@ -181,7 +182,7 @@ void RenderWindow::startLoading() {
             if (carFile)
                 out.car.emplace(loadCar(carFile->first, carFile->second));
             if (trackFile)
-                out.track.emplace(loadTrackScene(trackFile->first, trackFile->second));
+                out.track.emplace(std::apply(loadTrackScene, *trackFile));
         } catch (const std::exception& e) {
             out = {};
             out.problem = e.what();

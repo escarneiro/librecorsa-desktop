@@ -3,6 +3,8 @@ find_package(meshoptimizer REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
 # The web's text rules (search folding, localeCompare), as V8 does them
 find_package(ICU REQUIRED COMPONENTS uc i18n)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LCD_WEBP REQUIRED IMPORTED_TARGET libwebp)
 find_path(LCD_STB_DIR stb_image.h PATH_SUFFIXES stb REQUIRED DOC "Folder of stb_image.h")
 
 # Apart, as our warnings are not for other people's code
@@ -11,6 +13,8 @@ target_include_directories(lcd_stb_image SYSTEM PUBLIC ${LCD_STB_DIR})
 
 add_library(lcd_content STATIC
     body_floor.cpp
+    circuit_model.cpp
+    circuit_model.hpp
     body_floor.hpp
     car_file.cpp
     car_file.hpp
@@ -49,6 +53,6 @@ add_library(lcd_content STATIC
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
-    PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n)
+    PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
 lcd_embed(lcd_content setup-share-cars.json kShareCars)

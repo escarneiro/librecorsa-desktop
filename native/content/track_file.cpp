@@ -146,6 +146,36 @@ void check(const TrackData& track) {
     }
 }
 
+std::vector<std::string> strings(const Json& from, const char* key) {
+    std::vector<std::string> out;
+    if (const auto found = from.find(key); found != from.end())
+        for (const Json& each : *found)
+            out.push_back(each.get<std::string>());
+    return out;
+}
+
+TrackMesh trackMesh(const Json& from) {
+    TrackMesh out;
+    out.url = from.value("url", std::string());
+    out.roadMaterials = strings(from, "roadMaterials");
+    if (const auto boxes = from.find("cutBoxes"); boxes != from.end())
+        for (const Json& box : *boxes) {
+            SceneryCutBox cut{};
+            if (box.size() != cut.size())
+                throw std::runtime_error("a scenery cut box isn't 6 numbers");
+            for (std::size_t i = 0; i < cut.size(); i++)
+                cut[i] = box.at(i).get<double>();
+            out.cutBoxes.push_back(cut);
+        }
+    out.cutMaterials = strings(from, "cutMaterials");
+    out.conformSurfaces = from.value("conformSurfaces", false);
+    out.scenery = strings(from, "scenery");
+    out.barrierMeshes = strings(from, "barrierMeshes");
+    out.noShadowMeshes = strings(from, "noShadowMeshes");
+    out.noShadowMaterials = strings(from, "noShadowMaterials");
+    return out;
+}
+
 } // namespace
 
 TrackData parseTrack(std::string_view json, std::string id) {
@@ -162,6 +192,8 @@ TrackData parseTrack(std::string_view json, std::string id) {
         if (const auto run = about.find("pointToPoint"); run != about.end())
             out.pointToPoint =
                 PointToPoint{number(*run, "finishS"), number(*run, "endS"), number(*run, "startS")};
+        if (const auto mesh = about.find("mesh"); mesh != about.end() && mesh->is_object())
+            out.mesh = trackMesh(*mesh);
         out.samples = list(file, "samples", sample);
         out.drsZones = list(file, "drsZones", drsZone);
         out.cameras = list(file, "cameras", camera);

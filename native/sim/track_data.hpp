@@ -103,6 +103,28 @@ struct PointToPoint {
     bool hasNoRoad(double s) const { return s > endS && s < startS; }
 };
 
+/// A box of the world (min x, y, z, then max x, y, z): a circuit model's scenery standing on the racing line, left out
+using SceneryCutBox = std::array<double, 6>;
+
+/// The circuit's own model, as its metadata describes it (the web's `metadata.mesh`)
+struct TrackMesh {
+    /// The model's file, from the package's folder
+    std::string url;
+    /// The scan's racing-surface materials, drawn as the road
+    std::vector<std::string> roadMaterials;
+    std::vector<SceneryCutBox> cutBoxes;
+    /// Materials whose meshes are left out
+    std::vector<std::string> cutMaterials;
+    /// The off-road surfaces and the drawn road are fitted to the road collider as the circuit loads
+    bool conformSurfaces = false;
+    /// Scenery files drawn with the circuit
+    std::vector<std::string> scenery;
+    /// Drawn barriers without colliders, by mesh name: the cars hit them as walls
+    std::vector<std::string> barrierMeshes;
+    std::vector<std::string> noShadowMeshes;
+    std::vector<std::string> noShadowMaterials;
+};
+
 struct TrackData {
     std::string id;
     std::string name;
@@ -114,6 +136,8 @@ struct TrackData {
     /// The usual ones, but for what the circuit says of its own
     SurfaceTable surfaces = kUsualSurfaces;
     std::optional<PointToPoint> pointToPoint;
+    /// None: the circuit is drawn from its samples
+    std::optional<TrackMesh> mesh;
     std::vector<TrackDataSample> samples;
     /// With the corrections of `correctDrsZones` made
     std::vector<DrsZone> drsZones;

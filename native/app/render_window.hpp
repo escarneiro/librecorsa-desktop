@@ -50,6 +50,8 @@ public:
     }
 
     SceneControls& scene() { return scene_; }
+    /// The circuit shown
+    const LoadedTrack& loadedTrack() const { return *track_; }
     SoundTest& sound() { return sound_; }
     /// Nullptr until the first frame
     const Renderer* renderer() const { return renderer_.get(); }

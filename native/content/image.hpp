@@ -14,7 +14,7 @@ struct Image {
     std::vector<std::uint8_t> pixels;
 };
 
-/// @param file a whole JPEG or PNG file
+/// @param file a whole JPEG, PNG or WebP file
 /// @throws std::runtime_error when it is something else, damaged, or larger than any graphics card takes
 Image decodeImage(std::span<const std::byte> file);
 

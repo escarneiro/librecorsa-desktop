@@ -67,7 +67,7 @@ std::optional<CarRig::Eye> eyeIn(const std::string& extras) {
 CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock)
     : bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
-        skeleton_.nodes.push_back({node.name, node.local, node.parent, std::nullopt, {}});
+        skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false});
         if (!eye_)
             eye_ = eyeIn(node.extras);
     }

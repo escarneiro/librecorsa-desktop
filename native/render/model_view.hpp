@@ -49,6 +49,8 @@ private:
     struct Look {
         VkDescriptorSet textures;
         bool doubleSided;
+        float depthBias;
+        bool depthWrite;
     };
 
     void loadGeometry(Upload& upload, const Model& model);
@@ -56,7 +58,7 @@ private:
     void createDescriptors(const Environment& environment, const Model& model, std::size_t framesInFlight);
     void createPipelines();
     void draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline,
-              const std::vector<Part>& parts) const;
+              const std::vector<Part>& parts, bool writesDepth) const;
 
     const Device& device_;
     std::optional<Buffer> vertices_;
@@ -84,6 +86,8 @@ private:
     std::vector<Mat4> nodes_;
     std::vector<Part> solidParts_;
     std::vector<Part> seeThroughParts_;
+    /// As Model::materials: drawOrder
+    std::vector<int> orders_;
 };
 
 } // namespace lcd

@@ -1,0 +1,171 @@
+// A circuit's model made ready to draw, against the web's scene builder run on the same made-up models
+// (tools/circuit-model-reference.ts), and the reading of a picture's alpha
+#include "content/circuit_model.hpp"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using namespace lcd;
+using Json = nlohmann::json;
+
+const std::filesystem::path kRepository = LCD_REPOSITORY;
+
+const Json& reference() {
+    static const Json all = [] {
+        std::ifstream in(kRepository / "native/tests/circuit_model_reference.json");
+        REQUIRE(in);
+        return Json::parse(in);
+    }();
+    return all;
+}
+
+std::vector<std::byte> decoded(const std::string& base64) {
+    static constexpr std::string_view kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::vector<std::byte> out;
+    unsigned buffer = 0;
+    int bits = 0;
+    for (const char c : base64) {
+        if (c == '=')
+            break;
+        buffer = buffer << 6 | static_cast<unsigned>(kDigits.find(c));
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<std::byte>((buffer >> bits) & 0xFF));
+        }
+    }
+    return out;
+}
+
+TrackMesh meshOf(const Json& c) {
+    TrackMesh mesh;
+    mesh.url = "made-up.glb";
+    for (const Json& name : c.at("cutMaterials"))
+        mesh.cutMaterials.push_back(name.get<std::string>());
+    for (const Json& box : c.at("cutBoxes")) {
+        SceneryCutBox b{};
+        for (std::size_t i = 0; i < 6; i++)
+            b[i] = box.at(i).get<double>();
+        mesh.cutBoxes.push_back(b);
+    }
+    return mesh;
+}
+
+/// Whether the node and all above it are drawn
+bool drawn(const Model& model, std::size_t n) {
+    for (std::optional<std::size_t> at = n; at; at = model.nodes[*at].parent)
+        if (model.nodes[*at].hidden)
+            return false;
+    return true;
+}
+
+Image picture(int width, int height, auto alphaAt) {
+    Image image;
+    image.width = width;
+    image.height = height;
+    image.pixels.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, std::uint8_t{200});
+    for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            image.pixels[(static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4 + 3] =
+                static_cast<std::uint8_t>(alphaAt(x, y));
+    return image;
+}
+
+} // namespace
+
+TEST_CASE("a circuit's model is made ready as the web's scene builder makes it") {
+    const Json& cases = reference().at("cases");
+    REQUIRE(cases.size() >= 100);
+    std::size_t parts = 0;
+    for (std::size_t c = 0; c < cases.size(); c++) {
+        CAPTURE(c);
+        const Json& expected = cases[c];
+        Model model = parseModel(decoded(expected.at("glb").get<std::string>()));
+        const TrackMesh mesh = meshOf(expected);
+        prepareCircuitModel(model, mesh);
+        const Json& nodes = expected.at("nodes");
+        REQUIRE(nodes.size() == model.nodes.size());
+        for (std::size_t n = 0; n < nodes.size(); n++) {
+            CAPTURE(n);
+            // Without a mesh, or not in the shown scene
+            if (nodes[n].is_null())
+                continue;
+            REQUIRE(model.nodes[n].mesh);
+            const Mesh& own = model.meshes[*model.nodes[n].mesh];
+            REQUIRE(own.parts.size() == nodes[n].size());
+            const bool shown = drawn(model, n);
+            for (std::size_t p = 0; p < own.parts.size(); p++) {
+                CAPTURE(p);
+                const Json& part = nodes[n][p];
+                const MeshPart& mine = own.parts[p];
+                const std::vector<std::uint32_t> triangles =
+                    shown ? mine.indices : std::vector<std::uint32_t>{};
+                CHECK(triangles == part.at("triangles").get<std::vector<std::uint32_t>>());
+                if (!part.contains("material") || triangles.empty())
+                    continue;
+                parts++;
+                const Json& look = part.at("material");
+                REQUIRE(mine.material);
+                const Material& m = model.materials[*mine.material];
+                CAPTURE(m.name);
+                if (look.at("metalness").get<double>() >= 0) {
+                    CHECK(m.metallic == look.at("metalness").get<double>());
+                    CHECK(m.roughness == look.at("roughness").get<double>());
+                } else {
+                    CHECK(m.unlit);
+                }
+                const bool blend = m.alphaMode == AlphaMode::Blend;
+                CHECK(blend == look.at("blend").get<bool>());
+                CHECK((m.alphaMode == AlphaMode::Mask ? m.alphaCutoff : 0.0) == look.at("alphaTest").get<double>());
+                CHECK((!blend && m.depthWrite) == look.at("depthWrite").get<bool>());
+                CHECK(m.depthBias == look.at("depthBias").get<double>());
+                CHECK(m.drawOrder == look.at("order").get<int>());
+            }
+        }
+    }
+    // Enough of them drawn to have tried the rules
+    CHECK(parts > 500);
+}
+
+TEST_CASE("a picture's alpha tells an opaque, a cut-out and a soft one apart") {
+    CHECK(alphaKind(picture(4, 4, [](int, int) { return 255; })) == AlphaKind::Opaque);
+    CHECK(alphaKind(picture(300, 200, [](int x, int) { return x < 150 ? 255 : 0; })) == AlphaKind::Cutout);
+    CHECK(alphaKind(picture(64, 64, [](int x, int y) { return (x * 64 + y) % 256; })) == AlphaKind::Soft);
+    // Nearly all of it gone at a cut of a half: soft, or it would vanish
+    CHECK(alphaKind(picture(128, 128, [](int x, int) { return x < 16 ? 100 : 0; })) == AlphaKind::Soft);
+    CHECK(alphaKind(Image{}) == AlphaKind::Soft);
+}
+
+TEST_CASE("a picture's alpha is read as the web reads it in Chromium") {
+    std::ifstream in(kRepository / "native/tests/alpha_kind_reference.json");
+    REQUIRE(in);
+    const Json all = Json::parse(in);
+    const Json& cases = all.at("cases");
+    REQUIRE(cases.size() > 100);
+    std::size_t same = 0;
+    std::size_t webp = 0;
+    for (const Json& c : cases) {
+        const std::string name = c.at("name").get<std::string>();
+        CAPTURE(name);
+        const std::vector<std::byte> file = decoded(c.at("file").get<std::string>());
+        const Image image = decodeImage(file);
+        // PNG and lossless WebP, at the size its name says
+        CHECK(name.ends_with(" " + std::to_string(image.width) + "x" + std::to_string(image.height)));
+        webp += std::string_view(reinterpret_cast<const char*>(file.data()) + 8, 4) == "WEBP" ? 1 : 0;
+        const AlphaKind kind = alphaKind(image);
+        const std::string said = kind == AlphaKind::Opaque ? "opaque" : kind == AlphaKind::Cutout ? "cutout" : "soft";
+        CHECK(said == c.at("kind").get<std::string>());
+        same += said == c.at("kind").get<std::string>() ? 1 : 0;
+    }
+    MESSAGE(same << " of " << cases.size() << " read alike");
+    CHECK(webp > 50);
+}

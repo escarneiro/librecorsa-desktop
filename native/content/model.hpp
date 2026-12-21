@@ -32,6 +32,8 @@ struct MeshPart {
 
 struct Mesh {
     std::string name;
+    /// JSON, or empty
+    std::string extras;
     std::vector<MeshPart> parts;
 };
 
@@ -74,6 +76,21 @@ struct Material {
     std::optional<std::size_t> normalTexture;
     std::optional<std::size_t> occlusionTexture;
     std::optional<std::size_t> emissiveTexture;
+    /// What the converter noted on it, such as a circuit's paint lying over the ground (`depthOffset`): JSON, or empty
+    std::string extras;
+    /// KHR_materials_unlit (drawn lit here): Three.js makes it a MeshBasicMaterial
+    bool unlit = false;
+    /// Three.js makes it a MeshPhysicalMaterial (clearcoat, specular and the like)
+    bool physical = false;
+
+    // How it is drawn, beyond glTF (a circuit's decals: content/circuit_model)
+    /// Pulled towards the eye by this much, as Three.js's polygonOffset with factor and units both this, negated:
+    /// paint lying on the ground beneath it
+    double depthBias = 0.0;
+    /// Whether it hides what is drawn after it and behind (glTF's see-through materials never do)
+    bool depthWrite = true;
+    /// Drawn after those of a lower order (Three.js's renderOrder), the solid ones and the see-through ones apart
+    int drawOrder = 0;
 };
 
 struct Node {
@@ -82,13 +99,27 @@ struct Node {
     Matrix local;
     /// Parents come in any order, but there are no circles
     std::optional<std::size_t> parent;
+    /// In the file's order
+    std::vector<std::size_t> children;
     std::optional<std::size_t> mesh;
     /// What the car's converter noted here, such as where the wheels are: JSON, or empty
     std::string extras;
+    /// Not drawn, nor what hangs from it (a circuit's colliders)
+    bool hidden = false;
+};
+
+/// One of a file's scenes: its top nodes, in order
+struct Scene {
+    std::string name;
+    std::vector<std::size_t> nodes;
 };
 
 struct Model {
     std::vector<Node> nodes;
+    /// All the file's scenes
+    std::vector<Scene> scenes;
+    /// The shown scene's top nodes, in order (Three.js's `gltf.scene`); every node may still be drawn
+    std::vector<std::size_t> roots;
     std::vector<Mesh> meshes;
     std::vector<Material> materials;
     std::vector<Texture> textures;

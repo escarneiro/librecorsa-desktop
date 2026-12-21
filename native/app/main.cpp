@@ -213,26 +213,31 @@ int main(int argc, char** argv) {
         }
         std::filesystem::path trackPath;
         std::string trackId;
+        std::filesystem::path trackPackage;
         if (options.isSet(trackFile)) {
             const QString value = options.value(trackFile);
             if (QFileInfo(value).isFile()) {
                 trackPath = value.toStdString();
                 for (const lcd::ContentTrack& listed : game->tracks)
-                    if (std::error_code e; std::filesystem::equivalent(listed.data, trackPath, e))
+                    if (std::error_code e; std::filesystem::equivalent(listed.data, trackPath, e)) {
                         trackId = listed.id;
+                        trackPackage = listed.package;
+                    }
             } else if (const lcd::ContentTrack* listed = game->track(value.toStdString())) {
                 trackPath = listed->data;
                 trackId = listed->id;
+                trackPackage = listed->package;
             } else {
                 return fail(QString("--track %1: no such file, and no circuit listed by that id").arg(value));
             }
         } else if (const lcd::ContentTrack* listed = lcd::startTrack(*game, keptChoice.track)) {
             trackPath = listed->data;
             trackId = listed->id;
+            trackPackage = listed->package;
         } else {
             trackPath = lcd::builtInFile(LCD_DEFAULT_TRACK).toStdString();
         }
-        track.emplace(lcd::loadTrackScene(trackPath, trackId));
+        track.emplace(lcd::loadTrackScene(trackPath, trackId, trackPackage));
         car.emplace(lcd::loadCar(carPath, carId));
         for (const std::string& note : car->notes)
             std::fprintf(stderr, "%s\n", note.c_str());

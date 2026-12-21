@@ -25,8 +25,15 @@ using glb::number;
 using glb::place;
 
 /// Quantization needs no work of its own: accessors of every number type are read anyway
-constexpr std::array<const char*, 4> kKnownExtensions{"EXT_meshopt_compression", "KHR_mesh_quantization",
-                                                      "KHR_materials_clearcoat", "KHR_materials_specular"};
+constexpr std::array<const char*, 5> kKnownExtensions{"EXT_meshopt_compression", "KHR_mesh_quantization",
+                                                      "KHR_materials_clearcoat", "KHR_materials_specular",
+                                                      "EXT_texture_webp"};
+
+/// Those that make Three.js's loader give a MeshPhysicalMaterial
+constexpr std::array<const char*, 9> kPhysicalExtensions{
+    "KHR_materials_clearcoat",    "KHR_materials_diffuse_roughness", "KHR_materials_dispersion",
+    "KHR_materials_iridescence",  "KHR_materials_sheen",             "KHR_materials_transmission",
+    "KHR_materials_volume",       "KHR_materials_ior",               "KHR_materials_specular"};
 
 constexpr Matrix kIdentity{1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
 
@@ -151,7 +158,9 @@ private:
             }
         };
         Texture out;
-        const auto image = place(texture, "source", model_.images.size());
+        // A WebP picture first, as a browser that reads WebP takes it; the plain one is its stand-in
+        const Json& webp = child(child(texture, "extensions"), "EXT_texture_webp");
+        const auto image = place(webp.empty() ? texture : webp, "source", model_.images.size());
         if (!image)
             fail("a texture without a picture");
         out.image = *image;
@@ -185,6 +194,9 @@ private:
         const Json& clearcoat = child(extensions, "KHR_materials_clearcoat");
         Material m;
         m.name = from.value("name", "");
+        // What Three.js's loader makes of it, which the web's rules for circuits look at
+        m.unlit = extensions.contains("KHR_materials_unlit");
+        m.physical = std::ranges::any_of(kPhysicalExtensions, [&](const char* e) { return extensions.contains(e); });
         m.baseColor = numbers(pbr, "baseColorFactor", m.baseColor);
         m.metallic = pbr.value("metallicFactor", m.metallic);
         m.roughness = pbr.value("roughnessFactor", m.roughness);
@@ -209,12 +221,16 @@ private:
         m.normalTexture = textureIn(from, "normalTexture");
         m.occlusionTexture = textureIn(from, "occlusionTexture");
         m.emissiveTexture = textureIn(from, "emissiveTexture");
+        if (from.contains("extras"))
+            m.extras = from["extras"].dump();
         return m;
     }
 
     Mesh readMesh(const Json& from) {
         Mesh mesh;
         mesh.name = from.value("name", "");
+        if (from.contains("extras"))
+            mesh.extras = from["extras"].dump();
         for (const Json& part : list(from, "primitives"))
             mesh.parts.push_back(readPart(part));
         return mesh;
@@ -277,6 +293,7 @@ private:
                 if (parent)
                     fail("a node with two parents");
                 parent = i;
+                model_.nodes[i].children.push_back(c.get<std::size_t>());
             }
         // With one parent each, a way up longer than there are nodes goes in a circle. Marking what is known
         // to end keeps this quick for long chains.
@@ -291,6 +308,19 @@ private:
             for (const std::size_t n : way)
                 ends[n] = true;
         }
+        for (const Json& from : list(document(), "scenes")) {
+            Scene scene;
+            scene.name = from.value("name", "");
+            for (const Json& r : list(from, "nodes")) {
+                if (!r.is_number_unsigned() || r.get<std::size_t>() >= nodes.size())
+                    fail("a scene with an impossible node");
+                scene.nodes.push_back(r.get<std::size_t>());
+            }
+            model_.scenes.push_back(std::move(scene));
+        }
+        // The scene the file names, else its first, as Three.js's loader takes
+        if (const auto shown = place(document(), "scene", model_.scenes.size()); shown || !model_.scenes.empty())
+            model_.roots = model_.scenes[shown.value_or(0)].nodes;
     }
 
     Chunks chunks_;

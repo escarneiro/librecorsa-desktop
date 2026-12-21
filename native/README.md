@@ -16,6 +16,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [nlohmann/json](https://github.com/nlohmann/json) 3 | Reading JSON | MIT | `nlohmann_json-devel` |
 | [stb_image](https://github.com/nothings/stb) | Reading JPEG and PNG pictures | Public domain or MIT | `stb-devel` |
 | [ICU](https://icu.unicode.org) | Searching and sorting the car and circuit lists as the web version (and V8) does: accents folded, names in alphabetical order | Unicode licence | `libicu-devel` |
+| [libwebp](https://chromium.googlesource.com/webm/libwebp) | Reading the WebP pictures of mod circuits | BSD 3-Clause | `libwebp-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
@@ -23,7 +24,7 @@ On openSUSE, all of it at once, with the layer that `--validate` and `--self-tes
 ```sh
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
-    meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel
+    meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel libwebp-devel
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -52,7 +53,7 @@ content from beside itself; run from its build folder, it reads it from the repo
 [packaging/](packaging/).
 
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
-runtime 6.11, which has Qt, Vulkan, glslang, ICU and libvorbis. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+runtime 6.11, which has Qt, Vulkan, glslang, ICU, libvorbis and libwebp. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
 feedback) and read the home folder (cars and circuits given with `--car`, `--track` and `--mods`); its settings are kept in
@@ -96,8 +97,8 @@ the scene goes on, then swapped in between two frames, on the grid; the choice i
 (`desktop.car`, `desktop.track`), and the next start drives it, or the defaults if it is gone. They are chosen in the
 title screen's browsers (below); "Car: … — next" and "Circuit: … — next" in the test panel (`--dev`) go through them
 in turn. The self-test makes a package of copies of the built-in car and circuit (the copy a venue's second layout),
-picks the layout, stars and unstars it and loads both through the browsers while driving, drives the copy, and swaps
-back.
+picks the layout, stars and unstars it and loads both through the browsers while driving, drives the copy (drawn
+from a model of its own, the car's), and swaps back.
 "Drive it yourself" starts the car's own physics, 500 steps a second on a thread of their own, on the grid:
 
 | | Keys | Gamepad | Wheel (Logitech G29) |
@@ -197,6 +198,21 @@ repository's root, and check that the content test still passes:
 ```sh
 npx tsx native/tools/mod-manifest-reference.ts > native/tests/mod_manifest_reference.json
 npx tsx native/tools/content-browser-reference.ts > native/tests/content_browser_reference.json
+```
+
+A circuit whose track data names a model of its own (`metadata.mesh.url`, a .glb in its package, as the web version's
+converted circuits do) is drawn from it, with WebP textures; others, or one whose model can't be read, are drawn from
+their samples as before. `content/circuit_model` makes the model ready as the web's scene builder does: colliders
+and surfaces hidden, the circuit's cut materials and scenery boxes left out, the scan's materials cleaned (a
+see-through material that is really opaque or cut out made so, its picture read at 128 × 128 as Chromium reads it),
+paint pulled over the ground. The web's shading of circuits (shadows, the asphalt's sheen, wetness, surface detail)
+comes with milestone 7, and the cars drive on the samples' ground until step 6.2. The checks: the web's own code,
+cut out of `scene-builder.ts` and run in Node on made-up models, and its picture reading run in Chromium (both
+needed only after a change to them):
+
+```sh
+npx tsx native/tools/circuit-model-reference.ts > native/tests/circuit_model_reference.json
+npx tsx native/tools/alpha-kind-reference.ts > native/tests/alpha_kind_reference.json
 ```
 
 `--player` and `--autopilot` start with either, and `--timings` then also shows how well the simulation keeps

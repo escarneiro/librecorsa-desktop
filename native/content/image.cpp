@@ -1,6 +1,9 @@
 #include "content/image.hpp"
 
 #include <stb_image.h>
+#include <webp/decode.h>
+
+#include <cstring>
 
 #include <limits>
 #include <memory>
@@ -19,11 +22,32 @@ constexpr int kChannels = 4;
     throw std::runtime_error("Can't read the picture: " + why);
 }
 
+bool isWebp(std::span<const std::byte> file) {
+    return file.size() >= 12 && std::memcmp(file.data(), "RIFF", 4) == 0 && std::memcmp(file.data() + 8, "WEBP", 4) == 0;
+}
+
+Image decodeWebp(std::span<const std::byte> file) {
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(file.data());
+    Image image;
+    if (WebPGetInfo(bytes, file.size(), &image.width, &image.height) == 0)
+        fail("a damaged WebP picture");
+    if (image.width < 1 || image.height < 1 || image.width > kLargestSide || image.height > kLargestSide)
+        fail(std::to_string(image.width) + " x " + std::to_string(image.height) + " pixels");
+    const auto count =
+        static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * kChannels;
+    image.pixels.resize(count);
+    if (WebPDecodeRGBAInto(bytes, file.size(), image.pixels.data(), count, image.width * kChannels) == nullptr)
+        fail("a damaged WebP picture");
+    return image;
+}
+
 } // namespace
 
 Image decodeImage(std::span<const std::byte> file) {
     if (file.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         fail("too large");
+    if (isWebp(file))
+        return decodeWebp(file);
     const auto* bytes = reinterpret_cast<const stbi_uc*>(file.data());
     const int size = static_cast<int>(file.size());
     Image image;

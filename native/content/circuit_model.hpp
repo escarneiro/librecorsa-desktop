@@ -1,0 +1,24 @@
+#pragma once
+
+#include "content/model.hpp"
+#include "sim/track_data.hpp"
+
+namespace lcd {
+
+/// What a see-through texture really is, from the alpha of its pixels (the web's `alphaKind` in scan-materials.ts)
+enum class AlphaKind { Opaque, Cutout, Soft };
+
+/// Looked at in 128 × 128 pixels, as the web draws it on a canvas in Chromium to read it
+AlphaKind alphaKind(const Image& image);
+
+/// A circuit's model made ready to draw as the web's scene builder makes it (`loadTrack` in scene-builder.ts): its
+/// colliders hidden (`Track_Collider_*`, `Track_Surface_*`: nodes with `collider` or `hidden` extras), the meshes of
+/// `cutMaterials` and the triangles in `cutBoxes` left out, the old red and white kerbs (`Track_Kerbs_Visual`) hidden,
+/// the scan's materials cleaned (scan-materials.ts: no metal but what is named so, rough enough, a see-through material
+/// that is really opaque or cut out made so), and paint over the ground pulled towards the eye (the decal nodes, a
+/// material's `depthOffset`). The rest of the web's rules are for the graphics of milestone 7: shadows, the rough
+/// diffuse of concrete, the asphalt's sheen, wetness, surface and leaf detail, alpha to coverage, wires.
+/// Nodes are taken in the order Three.js takes them, as a material's copy for paint keeps what it was then.
+void prepareCircuitModel(Model& model, const TrackMesh& mesh);
+
+} // namespace lcd

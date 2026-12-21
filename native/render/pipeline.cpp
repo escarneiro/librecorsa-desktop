@@ -72,6 +72,9 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     std::vector<VkDynamicState> dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     if (hasVertices)
         dynamicStates.insert(dynamicStates.end(), {VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE});
+    if (options.depthSetWhileDrawing)
+        dynamicStates.insert(dynamicStates.end(), {VK_DYNAMIC_STATE_DEPTH_BIAS, VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE,
+                                                   VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE});
     VkPipelineDynamicStateCreateInfo dynamic{};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
     dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamicStates.size());

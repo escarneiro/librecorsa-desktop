@@ -245,8 +245,8 @@ TEST_CASE("a car's wheels and steering wheel move the right way") {
 
 TEST_CASE("a model without a car's parts stays as it is") {
     lcd::Model model;
-    model.nodes.push_back({"thing", lcd::placement({1.0, 2.0, 3.0}, {}), std::nullopt, std::nullopt,
-                           R"({"cameras":{"cockpit":{"pos":"here"}}})"});
+    model.nodes.push_back({"thing", lcd::placement({1.0, 2.0, 3.0}, {}), std::nullopt, {}, std::nullopt,
+                           R"({"cameras":{"cockpit":{"pos":"here"}}})", false});
     const lcd::CarRig rig(model);
     CHECK_FALSE(rig.driversEye());
     CHECK(rig.pose(rig.atRest({}, 0.0), {})[0] == model.nodes[0].local);

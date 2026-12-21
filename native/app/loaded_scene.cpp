@@ -2,10 +2,16 @@
 
 #include "app/track_painter.hpp"
 #include "content/body_floor.hpp"
+#include "content/circuit_model.hpp"
+#include "content/mod_manifest.hpp"
 #include "content/track_file.hpp"
 #include "content/track_scenery.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
 #include <exception>
+#include <stdexcept>
 #include <utility>
 
 namespace lcd {
@@ -40,8 +46,27 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id) {
     return out;
 }
 
-LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id) {
-    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}};
+LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package) {
+    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}};
+    if (const std::optional<TrackMesh>& mesh = out.track.data().mesh; mesh && !mesh->url.empty()) {
+        try {
+            // Only a model of its own package (the web's `resolveModPath`)
+            std::string lower = mesh->url;
+            std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (!isSafeModPath(mesh->url) || !lower.ends_with(".glb"))
+                throw std::runtime_error("a circuit names its model by its path in the package (a .glb file), not \"" +
+                                         mesh->url + "\"");
+            const std::filesystem::path file = (package.empty() ? data.parent_path() : package) / mesh->url;
+            Model model = loadModel(file);
+            prepareCircuitModel(model, *mesh);
+            out.scenery = std::move(model);
+            out.model = file;
+            return out;
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "%s: its model can't be read (%s); drawing it from its samples\n",
+                         data.string().c_str(), e.what());
+        }
+    }
     out.scenery = makeTrackScenery(out.track, paintTrackPictures());
     return out;
 }

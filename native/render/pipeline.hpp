@@ -23,6 +23,9 @@ struct PipelineOptions {
     bool depthTest = false;
     /// Hides what is drawn later and lies behind
     bool depthWrite = false;
+    /// The depth bias and depth writing are set while drawing (vkCmdSetDepthBiasEnable, vkCmdSetDepthBias,
+    /// vkCmdSetDepthWriteEnable), and depthWrite is only where they start
+    bool depthSetWhileDrawing = false;
     /// Blends colours that were already multiplied by their alpha, rather than replacing what is there
     bool blend = false;
     std::uint32_t pushConstantBytes = 0;

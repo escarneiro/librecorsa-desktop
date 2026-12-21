@@ -66,7 +66,7 @@ public:
         node.name = material.name;
         node.local = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         node.mesh = model.meshes.size();
-        model.meshes.push_back({material.name, {}});
+        model.meshes.push_back({material.name, {}, {}});
         model.meshes.back().parts.push_back(std::move(part));
         model.materials.push_back(std::move(material));
         model.nodes.push_back(std::move(node));

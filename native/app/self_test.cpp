@@ -145,7 +145,18 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     const fs::path to = into / "self-test";
     fs::create_directories(to / "tracks/pad-copy");
     fs::copy(from / "cars", to / "cars", fs::copy_options::recursive);
-    fs::copy_file(builtIn / "tracks/test_pad/track_data.json", to / "tracks/pad-copy/track_data.json");
+    // The copy is drawn from a model of its own (any model does: the car's), as a mod circuit is
+    QFile data(QString::fromStdString((builtIn / "tracks/test_pad/track_data.json").string()));
+    if (!data.open(QIODevice::ReadOnly))
+        throw std::runtime_error("The built-in circuit's track_data.json can't be read");
+    QJsonObject track = QJsonDocument::fromJson(data.readAll()).object();
+    QJsonObject metadata = track["metadata"].toObject();
+    metadata["mesh"] = QJsonObject{{"url", kCopiedModel}, {"cutMaterials", QJsonArray{"nothing"}}};
+    track["metadata"] = metadata;
+    QFile copied(QString::fromStdString((to / "tracks/pad-copy/track_data.json").string()));
+    if (!copied.open(QIODevice::WriteOnly) || copied.write(QJsonDocument(track).toJson()) < 0)
+        throw std::runtime_error("The self-test's circuit can't be written");
+    fs::copy_file(from / "cars/bonneville-58/bonneville-58.glb", to / kCopiedModel);
     QFile file(QString::fromStdString((from / "mod.json").string()));
     if (!file.open(QIODevice::ReadOnly))
         throw std::runtime_error("The built-in car's mod.json can't be read");
@@ -238,6 +249,9 @@ const char* SelfTest::contentStep(int k) {
             return "the title screen doesn't name the chosen car and circuit";
         if (scene.hasRecording())
             return "a recording was offered with another car and circuit";
+        if (window_.loadedTrack().model.filename() != std::filesystem::path(kCopiedModel).filename() ||
+            window_.loadedTrack().scenery.nodes.empty())
+            return "the copied circuit wasn't drawn from its own model";
         if (!static_cast<BrowserModel*>(scene.carBrowser())->cards().value(kCopiedCar).toMap().value("inUse").toBool())
             return "the car browser doesn't show the chosen car in use";
         scene.setLive(true);
@@ -274,6 +288,8 @@ const char* SelfTest::contentStep(int k) {
             return since > kLoadFrames ? "the first car and circuit didn't come back" : nullptr;
         if (scene.content().value("circuit").toMap().value("layout") != "Full loop")
             return "the title screen doesn't name the first circuit again";
+        if (!window_.loadedTrack().model.empty())
+            return "the first circuit wasn't drawn from its samples again";
         std::printf("content: two cars and circuits swapped, %d frames\n", k);
         contentDone_ = true;
         return nullptr;
