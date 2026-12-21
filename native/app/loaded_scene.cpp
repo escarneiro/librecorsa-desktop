@@ -2,6 +2,7 @@
 
 #include "app/track_painter.hpp"
 #include "content/body_floor.hpp"
+#include "content/circuit_ground.hpp"
 #include "content/circuit_model.hpp"
 #include "content/mod_manifest.hpp"
 #include "content/track_file.hpp"
@@ -47,7 +48,7 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id) {
 }
 
 LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package) {
-    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}};
+    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}};
     if (const std::optional<TrackMesh>& mesh = out.track.data().mesh; mesh && !mesh->url.empty()) {
         try {
             // Only a model of its own package (the web's `resolveModPath`)
@@ -58,6 +59,9 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
                                          mesh->url + "\"");
             const std::filesystem::path file = (package.empty() ? data.parent_path() : package) / mesh->url;
             Model model = loadModel(file);
+            // Read before the model is made ready: the web finds the colliders before its scene builder cuts it
+            if (std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model, mesh->conformSurfaces))
+                out.ground = std::make_shared<MeshGround>(*layers, out.track.data().surfaces, mesh->conformSurfaces);
             prepareCircuitModel(model, *mesh);
             out.scenery = std::move(model);
             out.model = file;

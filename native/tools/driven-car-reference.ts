@@ -29,14 +29,16 @@ import { revRangeFor } from "../../src/lib/sim/rev-range";
 import type { LiveTunerPatch, RacingLineId, TyreSetup } from "../../src/types/f1";
 import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP } from "../../src/lib/sim/car-setup";
 import { garageTables } from "./garage-tables";
-import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
+import { getActiveSurfaceTable, getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { TrackColliderQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
 import { bonnevilleProfile } from "./trace-recorder/scenarios";
 import { StateReader } from "./trace-recorder/state-reader";
 import { packTrace, writeTrace } from "./trace-recorder/trace-format";
 
 const ROOT = path.resolve(__dirname, "../..");
 const CARS: Record<string, CarSimProfile> = { bonneville: bonnevilleProfile(), "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE };
-const TRACKS = { pad: "test-content/tracks/test_pad/track_data.json", hilly: "native/tests/hilly_track.json" };
+const TRACKS = { pad: "test-content/tracks/test_pad/track_data.json", hilly: "native/tests/hilly_track.json", padModel: "test-content/tracks/test_pad/track_data.json" };
 /** A Scirocco with what neither of them has: race-style traction control, downforce, no tyre blankets, nothing measured */
 const ODD = structuredClone(VW_SCIROCCO_SIM_PROFILE) as CarSimProfile;
 {
@@ -337,12 +339,22 @@ class Hash {
   }
 }
 
+// On the Test Pad's made-up model (tools/pad-model.ts): its fitted road, kerbs, run-off, gravel and grass
+DRIVES.push(
+  { name: "keys round the pad's model", car: "vw-scirocco-gtx", track: "padModel", seconds: 45, frames: UNEVEN, inputs: { throttle: [[0, 0], [0.5, 0.8], [20, 0.8], [20.2, 0.3], [22, 1]], brake: [[19, 0], [19.2, 0.6], [20, 0]], keys: WEAVE } },
+  { name: "onto the model's grass", car: "bonneville", track: "padModel", seconds: 20, frames: EVEN, inputs: { throttle: steady(0.5), steer: [[0, 0], [4, 0.05], [9, -0.05]] }, events: [{ at: 0.2, s: 300, speed: 20, lateral: 11, keepTyres: true }, { at: 10, s: 1200, speed: 25, lateral: -13, keepTyres: true }] },
+  { name: "over the model's kerbs", car: "bonneville", track: "padModel", seconds: 24, frames: STEPS, wheel: true, inputs: { throttle: steady(0.3), steer: [[0, 0], [3, 0.03], [8, -0.03], [14, 0.03], [20, -0.02]] }, events: [{ at: 0.2, s: 200, speed: 14, lateral: 6.5, keepTyres: true }, { at: 12, s: 600, speed: 14, lateral: -6.5, keepTyres: true }] },
+  { name: "into the model's gravel", car: "vw-scirocco-gtx", track: "padModel", seconds: 16, frames: EVEN, inputs: { throttle: steady(0.4) }, events: [{ at: 0.1, s: 800, speed: 22, lateral: 12, keepTyres: true }, { at: 8, s: 1600, speed: 22, lateral: -12, keepTyres: true }] },
+  { name: "grid places on the model", car: "vw-scirocco-gtx", track: "padModel", seconds: 10, frames: EVEN, inputs: { throttle: steady(0.7) }, events: [{ at: 2, grid: 3, race: true }, { at: 6, grid: 12, race: false }] },
+  { name: "the autopilot on the pad's model", car: "vw-scirocco-gtx", track: "padModel", seconds: 60, frames: EVEN, autopilot: steady(1), pace: 1 },
+);
+
 // ---- Driving them
 
 function circuit(track: keyof typeof TRACKS, climb?: Climb, samples?: number) {
   const raw = JSON.parse(readFileSync(path.join(ROOT, TRACKS[track]), "utf8"));
   if (climb) raw.metadata.pointToPoint = climb;
-  setActiveTrack(track === "pad" ? "test_pad" : "hilly", raw as RawTrackJson);
+  setActiveTrack(track === "hilly" ? "hilly" : "test_pad", raw as RawTrackJson);
   return getActiveTrackData(samples);
 }
 
@@ -374,6 +386,9 @@ function run(d: Drive, index: number) {
   const sim = new F12026CarSim(circuit(d.track, d.climb), null, CARS[d.car]);
   const own = sim as unknown as Insides;
   const v = sim.vehicle;
+  // On the Test Pad's made-up model (tools/pad-model.ts): the car on its fitted ground, as attachColliders puts it, the
+  // rest of the car as on the samples (the autopilot's edges and kerbs from the model come with step 6.2, part 3)
+  if (d.track === "padModel") v.setGround(padGround());
   const t = sim.telemetry;
   if (d.aids) [sim.tcLevel, sim.tc2Level, sim.absLevel] = [d.aids.traction, d.aids.tractionCut, d.aids.abs];
   sim.autoGearbox = !d.manual;
@@ -595,6 +610,22 @@ function guide(track: keyof typeof TRACKS, car: string | null, line: RacingLineI
   return { track, ...(car ? { car } : {}), ...(count ? { samples: count } : {}), line, hash: hash.text };
 }
 
+// The Test Pad's made-up model's ground, read once as the game reads a circuit's model
+let padModelGround: TrackColliderQuery | null = null;
+function padGround(): TrackColliderQuery {
+  if (!padModelGround) throw new Error("the pad's model isn't loaded");
+  return padModelGround;
+}
+void (async () => {
+{
+  const glb = readFileSync(path.join(ROOT, "native/tests/pad_model.glb"));
+  const root = (await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer, "")).scene;
+  root.name = "CircuitTrack";
+  root.updateMatrixWorld(true);
+  circuit("pad");
+  padModelGround = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: true });
+}
+
 // The short ones first: they show most mistakes
 const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map((d, i) => run(d, i));
 const names = drives[0].names;
@@ -602,3 +633,4 @@ console.log(JSON.stringify({
   chunk: CHUNK, names, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
   guides: (["pad", "hilly"] as const).flatMap((track) => [...Object.keys(CARS), null].flatMap((car) => (["f1", "gt3", "road"] as const).map((line) => guide(track, car, line)))).concat((["pad", "hilly"] as const).flatMap((track) => [100, 180, 250].flatMap((count) => [...Object.keys(CARS), null].map((car) => guide(track, car, "gt3", count))))),
 }));
+})();

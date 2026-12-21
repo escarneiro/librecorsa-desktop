@@ -29,6 +29,8 @@ public:
     static constexpr const char* kCopiedTrack = "mod:lcd.self-test/pad-copy";
     /// The copied circuit's own model, in its package
     static constexpr const char* kCopiedModel = "tracks/pad-copy/model.glb";
+    /// m: the road collider in the copied circuit's model lies this much above the samples' ground
+    static constexpr double kCopiedRoadLift = 0.4;
 
 private:
     void frameShown();

@@ -41,7 +41,8 @@ public:
     /// On the grid, where it waits for the first `set`. What was asked until then is done before it drives.
     /// @param track has to live as long
     /// @param pace simulated seconds for each real one. Other than 1 is for tests.
-    DriveThread(const CarData& car, const Track& track, double pace = 1.0);
+    /// @param ground the circuit's model's, if it has one (see DrivenCar); has to live as long
+    DriveThread(const CarData& car, const Track& track, double pace = 1.0, Ground* ground = nullptr);
     ~DriveThread();
     DriveThread(const DriveThread&) = delete;
     DriveThread& operator=(const DriveThread&) = delete;

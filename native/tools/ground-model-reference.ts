@@ -4,8 +4,10 @@
  * and read by the web's own code. They have what the reading looks at: the road collider named once, twice, nested, by
  * its mesh's name alone, or missing; surface extras of every kind on nodes, meshes and the scene, good and bad; colliders
  * that name a surface; meshes of several parts, meshes shared by nodes; turned, mirrored and sheared nodes, as
- * translation, rotation and scale or as a matrix; two scenes. Half are read as fitted (`conformSurfaces`, the fitting
- * itself left out: `skipConformPass`), which changes what the grass and kerbs do.
+ * translation, rotation and scale or as a matrix; two scenes. Half are laid out as a converted circuit: one or two
+ * stretches of road with their collider, run-off, gravel, grass and kerbs, the second near enough that its bands lie over
+ * the first's road. Half are read as fitted (`conformSurfaces`): the bands and collider fitted to the road and taken off
+ * it where they lie on it, and the grass and kerbs then count otherwise.
  *
  * For each model: its layers (name, road collider, surface named, triangles and a hash of their corners as the web keeps
  * them, in float32) and the ground under places all over it, by `query`, `queryMany` and `queryBase`.
@@ -25,9 +27,9 @@ import { createGroundHit, TrackColliderQuery, type GroundHit } from "../../src/l
 import { DEFAULT_SURFACE_TABLE, type SurfaceProps, type TrackSurfaceKind } from "../../src/lib/sim/track-surfaces";
 
 const CASES = 160;
-const QUERIES = 240;
-const MANY = 60;
-const BASE = 60;
+const QUERIES = 150;
+const MANY = 40;
+const BASE = 40;
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -175,6 +177,90 @@ function placeNode(node: Record<string, unknown>): void {
   node.matrix = Array.from(m.elements);
 }
 
+
+/** A stretch of a converted circuit's lap: a curve, its road, collider and bands, as the porter lays them */
+interface Strip {
+  name: string;
+  extras: unknown;
+  shape: Shape;
+}
+
+function stretch(): Strip[] {
+  const x0 = between(-30, 0);
+  const z0 = between(-30, 0);
+  const heading = between(0, 2 * Math.PI);
+  const bend = between(-0.04, 0.04);
+  const length = between(20, 45);
+  const width = between(8, 12);
+  const climb = pick([0, 0, between(-0.05, 0.05)]);
+  const bank = pick([0, between(-0.04, 0.04), between(-0.04, 0.04), between(-0.9, 0.9)]);
+  const base = pick([0, between(-2, 3)]);
+  // Along the lap every `step` m: the centre, its heading
+  const at = (d: number) => {
+    const h = heading + bend * d;
+    // (the curve's place, integrated roughly: good enough for made-up ground)
+    const x = x0 + (Math.abs(bend) < 1e-9 ? d * Math.cos(heading) : (Math.sin(h) - Math.sin(heading)) / bend);
+    const z = z0 + (Math.abs(bend) < 1e-9 ? d * Math.sin(heading) : (Math.cos(heading) - Math.cos(h)) / bend);
+    return { x, z, y: base + climb * d, rx: -Math.sin(h), rz: Math.cos(h) };
+  };
+  /** A band from `near` to `far` m off the centre (negative: the other side), `across` columns */
+  const band = (near: number, far: number, step: number, across: number, lift: () => number): Shape => {
+    const out: Shape = { position: [], uv: [], triangles: [] };
+    const rows = Math.max(1, Math.round(length / step));
+    for (let r = 0; r <= rows; r++) {
+      const c = at((r * length) / rows);
+      for (let k = 0; k <= across; k++) {
+        const off = near + ((far - near) * k) / across;
+        out.position.push(c.x + c.rx * off, c.y + bank * off + lift(), c.z + c.rz * off);
+        out.uv.push((r * length) / rows / 6, k / across);
+      }
+    }
+    for (let r = 0; r < rows; r++)
+      for (let k = 0; k < across; k++) {
+        const a = r * (across + 1) + k;
+        const b = a + 1;
+        const d = a + across + 1;
+        const e = d + 1;
+        out.triangles.push(a, d, e, a, e, b);
+      }
+    return out;
+  };
+  const rough = pick([0, 0.01, 0.05, 0.15]);
+  const bump = () => between(-rough, rough);
+  const half = width / 2;
+  const roadStep = pick([3, 4]);
+  const margin = pick([1.6, 1.6, between(0.5, 2.6), between(1.9, 2.4)]);
+  const strips: Strip[] = [
+    { name: "Track_Surface_Road", extras: { surface: "road", grip: 1, hidden: true }, shape: band(-half, half, roadStep, 3, bump) },
+    { name: "Track_Collider_Road", extras: { collider: "road", hidden: true }, shape: band(-half - margin, half + margin, 6, pick([2, 2, 4]), () => between(-0.05, 0.05)) },
+  ];
+  // The road's skirt down from an edge, at any slope: no ground to fit to when it is steep
+  if (chance(0.4)) {
+    const side = pick([-1, 1]);
+    const drop = between(0.5, 3);
+    // (often near the steepest a road's face may be to count: 0.5 up)
+    const reach = drop * (chance(0.5) ? between(0.45, 0.62) : between(0.3, 2.5));
+    const skirt = band(side * half, side * (half + reach), roadStep, 1, bump);
+    for (let i = 0; i < skirt.position.length; i += 6) skirt.position[i + 4] -= drop;
+    // In the road's own mesh, as the porter builds it (a node of another name isn't the road to the fitting)
+    const road = strips[0].shape;
+    const first = road.position.length / 3;
+    road.position.push(...skirt.position);
+    road.uv.push(...skirt.uv);
+    road.triangles.push(...skirt.triangles.map((t) => t + first));
+  }
+  for (const side of [-1, 1]) {
+    const runoff = between(0, 4);
+    const gravel = chance(0.5) ? between(2, 6) : 0;
+    const off = () => between(-0.3, 0.3) * pick([0, 0.1, 1]);
+    if (runoff > 0.5) strips.push({ name: "Track_Surface_Runoff", extras: { surface: "runoff", hidden: true }, shape: band(side * half, side * (half + runoff), 3, 2, off) });
+    if (gravel > 0) strips.push({ name: "Track_Surface_Gravel", extras: { surface: "gravel", hidden: true }, shape: band(side * (half + runoff), side * (half + runoff + gravel), 3, 2, off) });
+    strips.push({ name: "Track_Surface_Grass", extras: { surface: "grass", hidden: true }, shape: chance(0.2) ? band(side * (half + runoff + gravel), side * (half + runoff + gravel + between(25, 45)), between(20, 40), 1, off) : band(side * (half + runoff + gravel), side * (half + runoff + gravel + between(6, 16)), 5, 2, off) });
+    if (chance(0.6)) strips.push({ name: "Track_Surface_Kerb", extras: { surface: "kerb", uvScaleM: 6, hidden: true }, shape: band(side * (half - 0.3), side * (half + 0.9), 3, 2, () => between(0, 0.04)) });
+  }
+  return strips;
+}
+
 interface Built {
   glb: Buffer;
   fitted: boolean;
@@ -220,6 +306,11 @@ function makeModel(): Built {
 
   json.materials = [{ name: "plain" }];
   const meshes: Record<string, unknown>[] = [];
+  // Half are laid out as a converted circuit's lap, one or two stretches of it, the second crossing near the first;
+  // their parts may also be gathered into one node of several parts, or nested
+  const converted = chance(0.5);
+  const strips = converted ? [...stretch(), ...(chance(0.7) ? stretch() : [])] : [];
+  const stripMeshes: number[] = [];
   for (let i = count(2, 7); i > 0; i--) {
     const primitives: Record<string, unknown>[] = [];
     for (let p = chance(0.7) ? 1 : count(2, 3); p > 0; p--) {
@@ -250,6 +341,13 @@ function makeModel(): Built {
     if (chance(0.2)) mesh.extras = pick(SURFACE_EXTRAS);
     meshes.push(mesh);
   }
+  for (const strip of strips) {
+    const normal = strip.shape.position.map((_, k) => (k % 3 === 1 ? 1 : 0));
+    const attributes: Record<string, number> = { POSITION: floats(strip.shape.position, "VEC3", true), NORMAL: floats(normal, "VEC3") };
+    if (chance(0.95)) attributes.TEXCOORD_0 = floats(strip.shape.uv, "VEC2");
+    meshes.push({ name: strip.name, primitives: [{ attributes, indices: indices(strip.shape.triangles), material: 0 }] });
+    stripMeshes.push(meshes.length - 1);
+  }
   json.meshes = meshes;
 
   const nodes: Record<string, unknown>[] = [];
@@ -272,7 +370,23 @@ function makeModel(): Built {
   const scenes: Record<string, unknown>[] = [];
   for (let s = chance(0.85) ? 1 : 2; s > 0; s--) {
     const roots: number[] = [];
-    for (let r = count(1, 7); r > 0; r--) roots.push(makeNode(pick(NODE_NAMES), 0));
+    if (strips.length && s === 1) {
+      const holder: Record<string, unknown> | null = chance(0.2) ? { name: pick(["Track_Surfaces", "", "Track_Model"]), children: [] } : null;
+      if (holder) {
+        nodes.push(holder);
+        roots.push(nodes.length - 1);
+        if (chance(0.5)) placeNode(holder);
+      }
+      strips.forEach((strip, i) => {
+        const node: Record<string, unknown> = { mesh: stripMeshes[i], extras: strip.extras };
+        if (chance(0.97)) node.name = strip.name;
+        if (chance(0.1)) placeNode(node);
+        nodes.push(node);
+        if (holder) (holder.children as number[]).push(nodes.length - 1);
+        else roots.push(nodes.length - 1);
+      });
+      for (let r = count(0, 2); r > 0; r--) roots.push(makeNode(pick(NODE_NAMES), 0));
+    } else for (let r = count(1, 7); r > 0; r--) roots.push(makeNode(pick(NODE_NAMES), 0));
     // A node named twice in a scene, or a child that is also at the top
     if (chance(0.1)) roots.push(pick(roots));
     if (chance(0.1) && nodes.length > roots.length) roots.push(Math.floor(random() * nodes.length));
@@ -303,7 +417,7 @@ function makeModel(): Built {
     head.writeUInt32LE(type, 4);
     return Buffer.concat([head, body]);
   };
-  return { glb: Buffer.concat([header, chunk(0x4e4f534a, text), chunk(0x004e4942, bin)]), fitted: chance(0.5) };
+  return { glb: Buffer.concat([header, chunk(0x4e4f534a, text), chunk(0x004e4942, bin)]), fitted: chance(converted ? 0.85 : 0.3) };
 }
 
 /** FNV-1a over the float32 corners' bytes */
@@ -337,7 +451,7 @@ async function run(built: Built) {
   root.updateMatrixWorld(true);
   // As trackColliders: no ground without a road collider
   if (!root.getObjectByName(ROAD)) return { ground: null };
-  const ground = TrackColliderQuery.fromTrackRoot(root, DEFAULT_SURFACE_TABLE, { conformSurfaces: built.fitted, skipConformPass: true });
+  const ground = TrackColliderQuery.fromTrackRoot(root, DEFAULT_SURFACE_TABLE, { conformSurfaces: built.fitted });
   const buffers = ground.toBuffers();
   const layers = buffers.layers.map((layer, i) => {
     const own: number[] = [];

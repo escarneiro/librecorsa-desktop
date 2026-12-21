@@ -59,8 +59,8 @@ struct CarPlace {
 /// A car on a circuit with its driver: the player with the aids, or the autopilot; and the lap it drives (the
 /// web's `F12026CarSim.ts`). For any frame time, it moves in steps of `kVehicleStep`.
 ///
-/// For later: steering with a stick or keys (step 4.1), the garage (5), a circuit's model, kerbs and pit lane
-/// (6), and races, with rolling starts, weather and other cars (8).
+/// For later: the autopilot's edges and kerbs from a circuit's model (step 6.2, part 3), the pit lane (6.4), and
+/// races, with rolling starts, weather and other cars (8).
 /// The tyre setup a car comes with, as its setup sheet states it (a new `DrivenCar`'s `tyres()`)
 TyreSetup ownTyreSetup(const CarData& car);
 /// The dials as they stand with these aids and this setup (`DrivenCar::tuner`); with a new `VehicleSetup`, the car's own
@@ -72,7 +72,9 @@ class DrivenCar {
 public:
     /// On the first place of the grid
     /// @param track has to live as long
-    DrivenCar(const CarData& car, const Track& track);
+    /// @param ground what it drives on, the circuit's model (`MeshGround`); without one, the ground its samples
+    /// describe. Has to live as long.
+    DrivenCar(const CarData& car, const Track& track, Ground* ground = nullptr);
     DrivenCar(const DrivenCar&) = delete;
     DrivenCar& operator=(const DrivenCar&) = delete;
 
@@ -156,7 +158,9 @@ private:
     bool outsideLimits();
 
     const Track& track_;
-    TrackGround ground_;
+    TrackGround samplesGround_;
+    /// What the car drives on and its limits are judged on
+    Ground* ground_;
     Vehicle vehicle_;
     DriverAids electronics_;
     Autopilot autopilot_;

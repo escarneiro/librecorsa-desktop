@@ -36,8 +36,8 @@ double seconds(DriveThread::Clock::duration time) {
 
 } // namespace
 
-DriveThread::DriveThread(const CarData& car, const Track& track, double pace)
-    : pace_(pace), shape_(shapeOf(car)), car_(car, track) {
+DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Ground* ground)
+    : pace_(pace), shape_(shapeOf(car)), car_(car, track, ground) {
     publish(Clock::now(), true);
     thread_ = std::thread([this] { run(); });
 }

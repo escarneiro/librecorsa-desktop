@@ -5,6 +5,7 @@
 #include "content/car_file.hpp"
 #include "content/model.hpp"
 #include "sim/car_data.hpp"
+#include "sim/mesh_ground.hpp"
 #include "sim/track.hpp"
 
 #include <filesystem>
@@ -50,10 +51,14 @@ struct LoadedTrack {
     Model scenery;
     /// The circuit's own model, which `scenery` is; empty when it is made of the samples
     std::filesystem::path model;
+    /// What the cars drive on: the ground in the circuit's model (its colliders and surfaces, fitted where the
+    /// circuit asks), else none, and they drive on the ground its samples describe
+    std::shared_ptr<MeshGround> ground;
 };
 
 /// The circuit's own model where its data names one (`metadata.mesh.url`, a .glb in its package), made ready as the
-/// web's scene builder makes it; else, or when the model can't be read (said on stderr), what is made of its samples
+/// web's scene builder makes it, and its ground where it has a road collider; else, or when the model can't be read
+/// (said on stderr), what is made of its samples
 /// @param package the folder the data's files are named from; empty: the data's own folder
 /// @throws std::exception when the circuit's file can't be read
 LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package = {});

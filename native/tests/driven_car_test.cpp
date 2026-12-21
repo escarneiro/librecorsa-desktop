@@ -1,4 +1,6 @@
 #include "content/car_file.hpp"
+#include "content/circuit_ground.hpp"
+#include "content/model.hpp"
 #include "content/track_file.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/driven_car.hpp"
@@ -57,8 +59,8 @@ const lcd::CarData& carOf(const std::string& name) {
 /// With what a drive or a way round changes about it
 lcd::Track trackOf(const Json& of) {
     const std::filesystem::path file =
-        kRepository / (of.at("track") == "pad" ? "test-content/tracks/test_pad/track_data.json"
-                                               : "native/tests/hilly_track.json");
+        kRepository / (of.at("track") == "hilly" ? "native/tests/hilly_track.json"
+                                                 : "test-content/tracks/test_pad/track_data.json");
     if (!of.contains("climb"))
         return lcd::Track(lcd::loadTrack(file), of.value("samples", std::size_t{1200}));
     std::ifstream in(file);
@@ -235,9 +237,20 @@ std::optional<Trace> traceOf(const std::string& name) {
     return std::optional<Trace>(std::in_place, path);
 }
 
+/// The ground of the Test Pad's made-up model (tools/pad-model.ts), fitted as the circuit asks
+lcd::Ground* groundOf(const Json& drive, const lcd::Track& track) {
+    if (drive.at("track") != "padModel")
+        return nullptr;
+    static lcd::MeshGround ground = [&] {
+        const lcd::Model model = lcd::loadModel(kRepository / "native/tests/pad_model.glb");
+        return lcd::MeshGround(lcd::modelGroundLayers(model, true).value(), track.data().surfaces, true);
+    }();
+    return &ground;
+}
+
 void follow(const Json& drive) {
     const lcd::Track track = trackOf(drive);
-    lcd::DrivenCar car(carOf(drive.at("car")), track);
+    lcd::DrivenCar car(carOf(drive.at("car")), track, groundOf(drive, track));
     if (drive.contains("aids"))
         car.aids = {.traction = drive["aids"]["traction"],
                     .tractionCut = drive["aids"]["tractionCut"],

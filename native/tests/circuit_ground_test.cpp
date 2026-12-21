@@ -110,7 +110,8 @@ TEST_CASE("a circuit model's ground is the web's") {
         CAPTURE(c);
         const Model model = expected.contains("file") ? loadModel(expected.at("file").get<std::string>())
                                                       : parseModel(decoded(expected.at("glb").get<std::string>()));
-        const std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model);
+        const bool fitted = expected.at("fitted").get<bool>();
+        const std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model, fitted);
         REQUIRE(layers.has_value() == !expected.at("ground").is_null());
         if (!layers)
             continue;
@@ -131,7 +132,7 @@ TEST_CASE("a circuit model's ground is the web's") {
             CHECK(hashOf(layer.corners) == w.at("corners").get<std::uint32_t>());
         }
 
-        MeshGround ground(*layers, kUsualSurfaces, expected.at("fitted").get<bool>());
+        MeshGround ground(*layers, kUsualSurfaces, fitted);
         for (const Json& q : web.at("hits")) {
             GroundHit hit;
             const Json& at = q.at("at");

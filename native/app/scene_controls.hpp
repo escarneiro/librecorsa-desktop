@@ -100,6 +100,8 @@ public:
     /// What is driven now
     struct Content {
         const Track* track;
+        /// What the car drives on, if the circuit's model has a ground; else that of its samples
+        Ground* ground;
         const CarRig* car;
         std::optional<CarData> data;
         /// A recorded drive of this car on this circuit, if there is one
@@ -353,6 +355,7 @@ private:
     void toggleFavorite(LibraryKind kind, const std::vector<std::string>& ids);
 
     const Track* track_;
+    Ground* ground_ = nullptr;
     const CarRig* rig_;
     std::string carId_;
     std::string trackId_;

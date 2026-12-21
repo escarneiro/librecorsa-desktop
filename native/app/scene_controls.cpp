@@ -151,6 +151,7 @@ void SceneControls::setContent(Content content) {
     setDriving(false);
     setFlying(false);
     track_ = content.track;
+    ground_ = content.ground;
     rig_ = content.car;
     setCarSound(std::move(content.sound), content.soundSource);
     data_ = std::move(content.data);
@@ -358,7 +359,7 @@ void SceneControls::setLive(bool live) {
         setTitle(false);
         // A button held as the car starts (Start on the title screen) is no press for the game
         padBefore_ = pad_.value_or(PadReading{});
-        live_ = std::make_unique<DriveThread>(*data_, *track_);
+        live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_);
         // A new session: the last one's best lap is no reference
         hud_.forgetBest();
         live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });

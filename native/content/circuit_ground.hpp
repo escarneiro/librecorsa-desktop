@@ -12,7 +12,9 @@ namespace lcd {
 /// the road collider (`Track_Collider_Road`, the last object of that name) first, then every object that names a
 /// surface (`surface` in its extras) and isn't a collider, in Three.js's order, each with the triangles of all the
 /// meshes under it. Nothing when there is no road collider: the cars stay on the ground of the circuit's samples.
-/// Not done here yet: fitting the surfaces to the road (`conformSurfaces`), a circuit's rules for its drawn surfaces.
-std::optional<std::vector<GroundLayer>> modelGroundLayers(const Model& model);
+/// `fitted`: the circuit's surfaces are fitted to its road first (`metadata.mesh.conformSurfaces`), as
+/// `conformTrackSurfaceColliders` and `clearOffroadOverRoad` do. A circuit's rules for its drawn surfaces
+/// (drawn-surfaces.ts) are left out: only hosted circuits have any.
+std::optional<std::vector<GroundLayer>> modelGroundLayers(const Model& model, bool fitted = false);
 
 } // namespace lcd

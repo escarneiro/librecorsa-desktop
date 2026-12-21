@@ -66,8 +66,9 @@ std::array<GroundPoint, 2> treadEdges(const Vehicle& vehicle, const VehicleWheel
 
 } // namespace
 
-DrivenCar::DrivenCar(const CarData& car, const Track& track)
-    : aids(car.semiPro), track_(track), ground_(track), vehicle_(car, ground_, car.fitted[0]),
+DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground)
+    : aids(car.semiPro), track_(track), samplesGround_(track), ground_(ground ? ground : &samplesGround_),
+      vehicle_(car, *ground_, car.fitted[0]),
       autopilot_(car, track), timer_(track), base_(car) {
     vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
     vehicle_.onWallImpact = [this](const WallImpact&) { wallImpacts_++; };
@@ -489,7 +490,7 @@ bool DrivenCar::outsideLimits() {
             if (wheel.grounded)
                 continue;
             GroundHit hit = wheel.ground;
-            ground_.at({wheel.mountPlace.x, wheel.mountPlace.z}, wheel.mountPlace.y + kLookFrom, hit);
+            ground_->at({wheel.mountPlace.x, wheel.mountPlace.z}, wheel.mountPlace.y + kLookFrom, hit);
             if (hit.traits.onTrack)
                 return false;
         }
@@ -498,7 +499,7 @@ bool DrivenCar::outsideLimits() {
             continue;
         for (const GroundPoint& edge : treadEdges(vehicle_, wheel)) {
             GroundHit hit;
-            if (ground_.at(edge, wheel.mountPlace.y + kLookFrom, hit) && hit.traits.onTrack)
+            if (ground_->at(edge, wheel.mountPlace.y + kLookFrom, hit) && hit.traits.onTrack)
                 return false;
         }
     }

@@ -21,6 +21,7 @@
 #include <QWheelEvent>
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <stdexcept>
 
@@ -139,13 +140,75 @@ const char* SelfTest::windowModeStep(int k) {
     return nullptr;
 }
 
+namespace {
+
+/// A circuit's model with only a road collider: one level square `lift` m up, over the whole Test Pad
+QByteArray colliderModel(double lift) {
+    constexpr float kLow = -600.0f;
+    constexpr float kHigh = 700.0f;
+    const auto y = static_cast<float>(lift);
+    const std::array<float, 12> positions{kLow, y, kLow, kLow, y, kHigh, kHigh, y, kHigh, kHigh, y, kLow};
+    const std::array<float, 12> normals{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
+    const std::array<float, 8> uvs{0, 0, 0, 1, 1, 1, 1, 0};
+    const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
+    QByteArray binary;
+    QJsonArray views;
+    const auto add = [&](const void* data, qsizetype bytes) {
+        views.append(QJsonObject{{"buffer", 0}, {"byteOffset", binary.size()}, {"byteLength", bytes}});
+        binary.append(static_cast<const char*>(data), bytes);
+        return views.size() - 1;
+    };
+    const QJsonArray accessors{
+        QJsonObject{{"bufferView", add(positions.data(), sizeof positions)}, {"componentType", 5126}, {"count", 4},
+                    {"type", "VEC3"}, {"min", QJsonArray{kLow, y, kLow}}, {"max", QJsonArray{kHigh, y, kHigh}}},
+        QJsonObject{{"bufferView", add(normals.data(), sizeof normals)}, {"componentType", 5126}, {"count", 4},
+                    {"type", "VEC3"}},
+        QJsonObject{{"bufferView", add(uvs.data(), sizeof uvs)}, {"componentType", 5126}, {"count", 4},
+                    {"type", "VEC2"}},
+        QJsonObject{{"bufferView", add(indices.data(), sizeof indices)}, {"componentType", 5125}, {"count", 6},
+                    {"type", "SCALAR"}}};
+    const QJsonObject primitive{{"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
+                                {"indices", 3}};
+    const QJsonObject gltf{
+        {"asset", QJsonObject{{"version", "2.0"}}},
+        {"meshes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"}, {"primitives", QJsonArray{primitive}}}}},
+        {"nodes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"},
+                                         {"mesh", 0},
+                                         {"extras", QJsonObject{{"collider", "road"}, {"hidden", true}}}}}},
+        {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0}}}}},
+        {"scene", 0},
+        {"bufferViews", views},
+        {"accessors", accessors},
+        {"buffers", QJsonArray{QJsonObject{{"byteLength", binary.size()}}}}};
+    QByteArray text = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
+    while (text.size() % 4 != 0)
+        text.append(' ');
+    const auto word = [](QByteArray& to, std::uint32_t value) {
+        for (int i = 0; i < 4; i++)
+            to.append(static_cast<char>((value >> (8 * i)) & 0xffu));
+    };
+    QByteArray out;
+    word(out, 0x46546c67u);
+    word(out, 2);
+    word(out, static_cast<std::uint32_t>(12 + 8 + text.size() + 8 + binary.size()));
+    word(out, static_cast<std::uint32_t>(text.size()));
+    word(out, 0x4e4f534au);
+    out.append(text);
+    word(out, static_cast<std::uint32_t>(binary.size()));
+    word(out, 0x004e4942u);
+    out.append(binary);
+    return out;
+}
+
+} // namespace
+
 void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::filesystem::path& into) {
     namespace fs = std::filesystem;
     const fs::path from = builtIn / "cars/pontiac-bonneville-1958";
     const fs::path to = into / "self-test";
     fs::create_directories(to / "tracks/pad-copy");
     fs::copy(from / "cars", to / "cars", fs::copy_options::recursive);
-    // The copy is drawn from a model of its own (any model does: the car's), as a mod circuit is
+    // The copy is drawn from a model of its own, as a mod circuit is, and driven on its road collider
     QFile data(QString::fromStdString((builtIn / "tracks/test_pad/track_data.json").string()));
     if (!data.open(QIODevice::ReadOnly))
         throw std::runtime_error("The built-in circuit's track_data.json can't be read");
@@ -156,7 +219,9 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     QFile copied(QString::fromStdString((to / "tracks/pad-copy/track_data.json").string()));
     if (!copied.open(QIODevice::WriteOnly) || copied.write(QJsonDocument(track).toJson()) < 0)
         throw std::runtime_error("The self-test's circuit can't be written");
-    fs::copy_file(from / "cars/bonneville-58/bonneville-58.glb", to / kCopiedModel);
+    QFile model(QString::fromStdString((to / kCopiedModel).string()));
+    if (!model.open(QIODevice::WriteOnly) || model.write(colliderModel(kCopiedRoadLift)) < 0)
+        throw std::runtime_error("The self-test's circuit model can't be written");
     QFile file(QString::fromStdString((from / "mod.json").string()));
     if (!file.open(QIODevice::ReadOnly))
         throw std::runtime_error("The built-in car's mod.json can't be read");
@@ -264,6 +329,11 @@ const char* SelfTest::contentStep(int k) {
             return nullptr;
         if (const auto stats = scene.driveStats(); !stats || stats->steps == 0)
             return "the chosen car didn't drive";
+        // On the model's road, not on the samples' ground below it
+        if (const auto state = scene.liveState();
+            !state || !window_.loadedTrack().ground ||
+            !(std::abs(state->pose.position.y - kCopiedRoadLift) < 0.05))
+            return "the chosen car didn't drive on its circuit's model";
         scene.setLive(false);
         if (!scene.chooseCar(kDefaultCarId))
             return "the first car couldn't be chosen again";

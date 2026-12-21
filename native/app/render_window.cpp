@@ -137,6 +137,7 @@ SceneControls::Content RenderWindow::content() const {
     const ContentTrack* listed = game_ ? game_->track(track_->id) : nullptr;
     const bool recorded = samePlace(car_->file, recording_.car) && samePlace(track_->file, recording_.track);
     return {.track = &track_->track,
+            .ground = track_->ground.get(),
             .car = rig_.get(),
             .data = car_->data,
             .recording = recorded ? recording_.file : std::filesystem::path(),
