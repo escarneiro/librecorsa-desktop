@@ -13,6 +13,8 @@ target_include_directories(lcd_stb_image SYSTEM PUBLIC ${LCD_STB_DIR})
 
 add_library(lcd_content STATIC
     body_floor.cpp
+    circuit_ground.cpp
+    circuit_ground.hpp
     circuit_model.cpp
     circuit_model.hpp
     body_floor.hpp
@@ -45,6 +47,8 @@ add_library(lcd_content STATIC
     recorded_drive.cpp
     setup_share.cpp
     setup_share.hpp
+    three_tree.cpp
+    three_tree.hpp
     recorded_drive.hpp
     track_file.cpp
     track_file.hpp

@@ -92,8 +92,9 @@ std::array<double, N> numbers(const Json& object, const char* key, std::array<do
 }
 
 Matrix localMatrix(const Json& node) {
+    // Three.js's loader takes a matrix apart into the node's place, turn and scale, and its own comes of those
     if (node.contains("matrix"))
-        return numbers<16>(node, "matrix", kIdentity);
+        return recomposed(multiply(numbers<16>(node, "matrix", kIdentity), kIdentity));
     const auto [tx, ty, tz] = numbers<3>(node, "translation", {0.0, 0.0, 0.0});
     const auto [x, y, z, w] = numbers<4>(node, "rotation", {0.0, 0.0, 0.0, 1.0});
     const auto [sx, sy, sz] = numbers<3>(node, "scale", {1.0, 1.0, 1.0});
@@ -311,6 +312,8 @@ private:
         for (const Json& from : list(document(), "scenes")) {
             Scene scene;
             scene.name = from.value("name", "");
+            if (from.contains("extras"))
+                scene.extras = from["extras"].dump();
             for (const Json& r : list(from, "nodes")) {
                 if (!r.is_number_unsigned() || r.get<std::size_t>() >= nodes.size())
                     fail("a scene with an impossible node");
@@ -319,8 +322,10 @@ private:
             model_.scenes.push_back(std::move(scene));
         }
         // The scene the file names, else its first, as Three.js's loader takes
-        if (const auto shown = place(document(), "scene", model_.scenes.size()); shown || !model_.scenes.empty())
-            model_.roots = model_.scenes[shown.value_or(0)].nodes;
+        if (const auto shown = place(document(), "scene", model_.scenes.size()); shown || !model_.scenes.empty()) {
+            model_.shownScene = shown.value_or(0);
+            model_.roots = model_.scenes[*model_.shownScene].nodes;
+        }
     }
 
     Chunks chunks_;

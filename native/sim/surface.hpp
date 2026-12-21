@@ -3,11 +3,25 @@
 #include <array>
 #include <cstddef>
 #include <limits>
+#include <optional>
+#include <string_view>
 
 namespace lcd {
 
 enum class Surface { Road, Kerb, Sausage, Runoff, PitLane, Grass, Gravel };
 inline constexpr std::size_t kSurfaces = 7;
+
+/// Each kind's name in the web's files (`TrackSurfaceKind`), in the order of `Surface`
+inline constexpr std::array<std::string_view, kSurfaces> kSurfaceNames{"road",    "kerb",  "sausage", "runoff",
+                                                                       "pitlane", "grass", "gravel"};
+
+/// The kind a file names, if it is one
+inline std::optional<Surface> surfaceNamed(std::string_view name) {
+    for (std::size_t i = 0; i < kSurfaces; i++)
+        if (kSurfaceNames[i] == name)
+            return static_cast<Surface>(i);
+    return std::nullopt;
+}
 
 /// What a kind of ground does to a tyre
 struct SurfaceTraits {

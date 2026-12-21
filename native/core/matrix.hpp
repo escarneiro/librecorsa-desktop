@@ -24,6 +24,10 @@ inline Matrix multiply(const Matrix& a, const Matrix& b) {
 /// From a thing's space to that of what it is in: scaled, then turned, then moved
 Matrix placement(const Vector3& position, const Quaternion& turn, const Vector3& scale = {1.0, 1.0, 1.0});
 
+/// Taken apart into a place, a turn and a scale, and put together again, as Three.js's `Matrix4.decompose` and
+/// `compose` do with a glTF node's matrix
+Matrix recomposed(const Matrix& m);
+
 /// All zeros when there is no way back
 Matrix inverted(const Matrix& m);
 

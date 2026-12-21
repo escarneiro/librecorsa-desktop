@@ -111,6 +111,8 @@ struct Node {
 /// One of a file's scenes: its top nodes, in order
 struct Scene {
     std::string name;
+    /// JSON, or empty
+    std::string extras;
     std::vector<std::size_t> nodes;
 };
 
@@ -120,6 +122,8 @@ struct Model {
     std::vector<Scene> scenes;
     /// The shown scene's top nodes, in order (Three.js's `gltf.scene`); every node may still be drawn
     std::vector<std::size_t> roots;
+    /// The scene that `roots` come from, if there is one
+    std::optional<std::size_t> shownScene;
     std::vector<Mesh> meshes;
     std::vector<Material> materials;
     std::vector<Texture> textures;

@@ -1,5 +1,7 @@
 #include "core/matrix.hpp"
 
+#include <cmath>
+
 namespace lcd {
 
 Matrix placement(const Vector3& position, const Quaternion& turn, const Vector3& scale) {
@@ -24,6 +26,43 @@ Matrix placement(const Vector3& position, const Quaternion& turn, const Vector3&
             position.y,
             position.z,
             1.0};
+}
+
+Matrix recomposed(const Matrix& m) {
+    const Vector3 position{m[12], m[13], m[14]};
+    const double det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) +
+                       m[8] * (m[1] * m[6] - m[5] * m[2]);
+    if (det == 0.0)
+        return placement(position, {});
+    const auto length = [&](std::size_t c) {
+        return std::sqrt(m[c] * m[c] + m[c + 1] * m[c + 1] + m[c + 2] * m[c + 2]);
+    };
+    double sx = length(0);
+    const double sy = length(4);
+    const double sz = length(8);
+    if (det < 0.0)
+        sx = -sx;
+    const double ix = 1.0 / sx, iy = 1.0 / sy, iz = 1.0 / sz;
+    const double m11 = m[0] * ix, m21 = m[1] * ix, m31 = m[2] * ix;
+    const double m12 = m[4] * iy, m22 = m[5] * iy, m32 = m[6] * iy;
+    const double m13 = m[8] * iz, m23 = m[9] * iz, m33 = m[10] * iz;
+    // Quaternion.setFromRotationMatrix
+    const double trace = m11 + m22 + m33;
+    Quaternion q;
+    if (trace > 0.0) {
+        const double s = 0.5 / std::sqrt(trace + 1.0);
+        q = {(m32 - m23) * s, (m13 - m31) * s, (m21 - m12) * s, 0.25 / s};
+    } else if (m11 > m22 && m11 > m33) {
+        const double s = 2.0 * std::sqrt(1.0 + m11 - m22 - m33);
+        q = {0.25 * s, (m12 + m21) / s, (m13 + m31) / s, (m32 - m23) / s};
+    } else if (m22 > m33) {
+        const double s = 2.0 * std::sqrt(1.0 + m22 - m11 - m33);
+        q = {(m12 + m21) / s, 0.25 * s, (m23 + m32) / s, (m13 - m31) / s};
+    } else {
+        const double s = 2.0 * std::sqrt(1.0 + m33 - m11 - m22);
+        q = {(m13 + m31) / s, (m23 + m32) / s, 0.25 * s, (m21 - m12) / s};
+    }
+    return placement(position, q, {sx, sy, sz});
 }
 
 Matrix inverted(const Matrix& m) {

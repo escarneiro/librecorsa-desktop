@@ -1,5 +1,7 @@
 #include "content/circuit_model.hpp"
 
+#include "content/three_tree.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -32,14 +34,6 @@ constexpr double kMostSoftShare = 0.45;
 constexpr double kLeastKeptShare = 0.5;
 constexpr int kSamplePx = 128;
 
-/// An object's extras as Three.js keeps them: only an object's, merged
-Json extrasOf(const std::string& text) {
-    if (text.empty())
-        return Json::object();
-    Json out = Json::parse(text, nullptr, false);
-    return out.is_object() ? out : Json::object();
-}
-
 /// As JavaScript's `if (value)`
 bool truthy(const Json& value) {
     if (value.is_boolean())
@@ -54,36 +48,6 @@ bool truthy(const Json& value) {
 bool flag(const Json& extras, const char* key) {
     const auto found = extras.find(key);
     return found != extras.end() && truthy(*found);
-}
-
-/// Three.js's `PropertyBinding.sanitizeNodeName`: JavaScript's white space to "_", and no "[", "]", ".", ":" or "/"
-std::string sanitized(const std::string& name) {
-    // JavaScript's \s beyond ASCII, in UTF-8
-    static const std::vector<std::string> kWideSpaces{
-        "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007",
-        "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff"};
-    std::string out;
-    for (std::size_t i = 0; i < name.size();) {
-        const char c = name[i];
-        if (c == ' ' || (c >= '\t' && c <= '\r')) {
-            out += '_';
-            i++;
-            continue;
-        }
-        if (c == '[' || c == ']' || c == '.' || c == ':' || c == '/') {
-            i++;
-            continue;
-        }
-        const auto wide = std::ranges::find_if(kWideSpaces, [&](const std::string& w) { return name.compare(i, w.size(), w) == 0; });
-        if (wide != kWideSpaces.end()) {
-            out += '_';
-            i += wide->size();
-            continue;
-        }
-        out += c;
-        i++;
-    }
-    return out;
 }
 
 /// Whether the name has one of the words, letters' case aside, as the web's regular expressions match
@@ -103,7 +67,11 @@ public:
     }
 
     void run() {
-        const std::vector<std::string> tops = topNames();
+        // What Three.js's loader names the shown scene's top nodes
+        const ThreeTree tree = threeTree(model_, "");
+        std::vector<std::string> tops;
+        for (const std::size_t top : tree.objects.front().children)
+            tops.push_back(tree.objects[top].name);
         // Three.js's loader gives the parts without a material all the same one: cleaned for one, it is for all
         for (Mesh& mesh : model_.meshes)
             for (MeshPart& part : mesh.parts)
@@ -120,63 +88,13 @@ public:
     }
 
 private:
-    /// What Three.js's loader names the shown scene's top nodes (`createUniqueName`): a name already taken gets a
-    /// number, so only the first of a name is that name. The scenes' names are taken first, each scene's own and then its
-    /// nodes, depth first; the meshes' names after all of them. A top node without a name that is one mesh part takes
-    /// its mesh's name.
-    std::vector<std::string> topNames() const {
-        std::set<std::string> taken;
-        std::vector<std::optional<std::string>> named(model_.nodes.size());
-        std::vector<bool> seen(model_.nodes.size(), false);
-        const auto claim = [&](const std::string& raw) {
-            const std::string name = sanitized(raw);
-            return taken.insert(name).second ? name : name + "_1";
-        };
-        std::vector<std::size_t> order;
-        for (const Scene& scene : model_.scenes) {
-            if (!scene.name.empty())
-                claim(scene.name);
-            std::vector<std::size_t> stack(scene.nodes.rbegin(), scene.nodes.rend());
-            while (!stack.empty()) {
-                const std::size_t n = stack.back();
-                stack.pop_back();
-                if (seen[n])
-                    continue;
-                seen[n] = true;
-                order.push_back(n);
-                if (!model_.nodes[n].name.empty())
-                    named[n] = claim(model_.nodes[n].name);
-                const auto& children = model_.nodes[n].children;
-                stack.insert(stack.end(), children.rbegin(), children.rend());
-            }
-        }
-        // The meshes are named as they finish loading: taken here in the nodes' order
-        std::map<std::size_t, std::string> meshNames;
-        for (const std::size_t n : order)
-            if (const auto& m = model_.nodes[n].mesh; m && !meshNames.contains(*m)) {
-                const std::string& name = model_.meshes[*m].name;
-                meshNames[*m] = claim(name.empty() ? "mesh_" + std::to_string(*m) : name);
-            }
-        std::vector<std::string> out;
-        for (const std::size_t r : model_.roots) {
-            const Node& node = model_.nodes[r];
-            if (named[r])
-                out.push_back(*named[r]);
-            else if (node.mesh && model_.meshes[*node.mesh].parts.size() == 1)
-                out.push_back(meshNames[*node.mesh]);
-            else
-                out.emplace_back();
-        }
-        return out;
-    }
-
     /// The node's extras as Three.js keeps them on its object: a node of one part is that part's mesh, with the mesh's
     /// extras under its own
     Json nodeExtras(std::size_t n) const {
         const Node& node = model_.nodes[n];
         const bool onePart = node.mesh && model_.meshes[*node.mesh].parts.size() == 1;
-        Json extras = onePart ? extrasOf(model_.meshes[*node.mesh].extras) : Json::object();
-        extras.update(extrasOf(node.extras));
+        Json extras = onePart ? extrasObject(model_.meshes[*node.mesh].extras) : Json::object();
+        extras.update(extrasObject(node.extras));
         return extras;
     }
 
@@ -188,7 +106,7 @@ private:
         const bool collider = colliderAbove || hides(nodeExtras(n));
         if (node.mesh) {
             Mesh& mesh = model_.meshes[*node.mesh];
-            const bool partCollider = mesh.parts.size() > 1 && hides(extrasOf(mesh.extras));
+            const bool partCollider = mesh.parts.size() > 1 && hides(extrasObject(mesh.extras));
             if (!collider && !partCollider)
                 for (MeshPart& part : mesh.parts)
                     if (!cutAway(part))
@@ -210,7 +128,7 @@ private:
             if (collider)
                 model_.nodes[n].hidden = true;
             if (parts > 1) {
-                const Json own = extrasOf(model_.meshes[*node.mesh].extras);
+                const Json own = extrasObject(model_.meshes[*node.mesh].extras);
                 const bool partCollider = collider || hides(own);
                 const bool partDecal = decal || flag(own, "decal");
                 for (std::size_t p = 0; p < parts; p++)
@@ -291,7 +209,7 @@ private:
         // A converted circuit's paint, a millimetre or two over the ground under it
         if (model_.materials[*material].unlit)
             return;
-        const Json extras = extrasOf(model_.materials[*material].extras);
+        const Json extras = extrasObject(model_.materials[*material].extras);
         if (const auto depth = extras.find("depthOffset"); depth != extras.end() && depth->is_number())
             model_.materials[*material].depthBias = -depth->get<double>();
     }
@@ -359,7 +277,7 @@ private:
             m.roughness = std::max(m.roughness, says(m.name, kGround) ? 0.8 : 0.65);
         }
         if (m.alphaMode == AlphaMode::Blend && m.baseColorTexture && m.baseColor[3] >= 0.99) {
-            const Json extras = extrasOf(m.extras);
+            const Json extras = extrasObject(m.extras);
             std::optional<AlphaKind> kind;
             if (const auto stored = extras.find("alphaKind"); stored != extras.end() && stored->is_string()) {
                 const std::string said = stored->get<std::string>();
