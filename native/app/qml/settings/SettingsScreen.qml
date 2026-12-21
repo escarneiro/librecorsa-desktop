@@ -123,7 +123,7 @@ FocusScope {
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [{ title: texts.display.camera.title, rows: ["camera"] }] },
             { id: "interface", label: texts.screen.tabs.display.interface, cards: [
                 { title: "Window", rows: ["windowMode"] },
-                { title: texts.display.interface.units, rows: ["speedUnit"] }
+                { title: texts.display.interface.units, rows: ["speedUnit", "pressureUnit"] }
             ] }
         ] },
         { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [

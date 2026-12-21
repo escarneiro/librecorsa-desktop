@@ -34,6 +34,7 @@ import {
   masterVolume,
   mute,
   pedalHelpStrength,
+  pressureUnit,
   speedUnit,
   throttleHelp,
   wheelBrakeCurve,
@@ -223,6 +224,7 @@ add(collisionGuard);
 // Display, audio
 add(defaultView, "camera");
 add(speedUnit);
+add(pressureUnit);
 for (const row of [masterVolume, kerbVolume, mute]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'

@@ -3803,6 +3803,25 @@ var rows = {
    }
   ]
  },
+ "pressureUnit": {
+  "id": "pressureUnit",
+  "kind": "segmented",
+  "label": "Tyre pressure",
+  "hint": null,
+  "advanced": false,
+  "key": "ui.units.pressure",
+  "def": "bar",
+  "options": [
+   {
+    "id": "bar",
+    "label": "bar"
+   },
+   {
+    "id": "psi",
+    "label": "psi"
+   }
+  ]
+ },
  "volume": {
   "id": "volume",
   "kind": "slider",
