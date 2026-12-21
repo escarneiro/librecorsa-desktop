@@ -675,7 +675,10 @@ FocusScope {
         id: garagePanel
 
         GaragePanel {
+            scene: title.scene
             car: title.car
+            qualityBadges: title.qualityBadges
+            onOpenSettings: title.settingsAsked()
             className: title.classNames[title.car.classId] || "Road"
             classColour: title.classColours[title.car.classId] || "amber"
             onChangeCar: title.openPanel("car")

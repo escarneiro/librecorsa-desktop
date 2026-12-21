@@ -755,6 +755,11 @@ SetupRow setupRow(Fields& from) {
     out.invert = from.flag("invert");
     out.more = from.text("more");
     out.less = from.text("less");
+    if (from.has("texts")) {
+        out.texts = texts(from, "texts");
+        if (out.texts.size() != static_cast<std::size_t>(std::round((out.max - out.min) / out.step)) + 1)
+            throw std::runtime_error(from.where("texts") + " has to have one for each value from min to max");
+    }
     return out;
 }
 
@@ -783,6 +788,23 @@ GarageData garage(Fields& from) {
     const auto clicks = from.numbers<2>("wingClickDeg");
     out.frontWingClick = clicks[0];
     out.rearWingClick = clicks[1];
+    const auto oldLevels = [&from](const char* name) -> std::optional<std::array<int, 13>> {
+        if (!from.has(name))
+            return std::nullopt;
+        const auto each = from.numbers<13>(name);
+        std::array<int, 13> levels{};
+        for (std::size_t i = 0; i < each.size(); i++) {
+            if (!(each[i] >= 0.0 && each[i] <= 12.0 && each[i] == std::floor(each[i])))
+                throw std::runtime_error(from.where(name) + " has to hold levels from 0 to 12");
+            levels[i] = static_cast<int>(each[i]);
+        }
+        return levels;
+    };
+    out.oldTractionLevels = oldLevels("oldTcLevels");
+    out.oldAbsLevels = oldLevels("oldAbsLevels");
+    if (from.has("onlyTyre"))
+        out.onlyTyre = from.text("onlyTyre");
+    out.oneAeroPackage = from.flag("oneAeroPackage", true);
     out.sheet = objects<SetupGroup>(from, "sheet", setupGroup);
     return out;
 }

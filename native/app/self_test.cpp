@@ -1,6 +1,7 @@
 #include "app/self_test.hpp"
 
 #include "app/browser_model.hpp"
+#include "sim/setup_sheet.hpp"
 
 #include <QFile>
 #include <QGuiApplication>
@@ -23,6 +24,18 @@
 namespace lcd {
 
 namespace {
+
+/// The item of that name under `from` in the item tree (where a Repeater's items are), if any
+QQuickItem* shownItem(QQuickItem* from, const QString& name) {
+    if (from == nullptr)
+        return nullptr;
+    if (from->objectName() == name)
+        return from;
+    for (QQuickItem* child : from->childItems())
+        if (QQuickItem* found = shownItem(child, name))
+            return found;
+    return nullptr;
+}
 
 constexpr int kFramesPerSize = 12;
 constexpr int kDeadlineMs = 120'000;
@@ -319,6 +332,45 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Down);
         press(Qt::Key_Return);
         QCoreApplication::processEvents();
+        // The Garage: on its pages, Right to the next page, its TC a level up, Esc back to the pages, then closed onto
+        // the pause menu
+        {
+            const QQuickItem* root = window_.overlay()->root();
+            const auto item = [root](const char* name) { return root->findChild<QQuickItem*>(name); };
+            auto* garageScreen = item("garageScreen");
+            if (garageScreen == nullptr || !garageScreen->isVisible() || !scene.property("settingsOpen").toBool())
+                return "the pause menu's Garage didn't open the Garage screen";
+            window_.overlay()->polish();
+            if (!item("garagePages")->hasActiveFocus())
+                return "the Garage didn't start on its pages";
+            press(Qt::Key_Right);
+            window_.overlay()->polish();
+            // Made by a Repeater: in the item tree, not among the QObject children
+            QQuickItem* tc = shownItem(item("garagePage"), "row-tcLevel");
+            if (tc == nullptr || !tc->isVisible())
+                return "Right on the Garage's pages didn't show the electronics";
+            const QObject* garage = scene.garage();
+            const auto tcLevel = [garage] {
+                return garage->property("values").toMap().value("tcLevel").toMap().value("value").toDouble();
+            };
+            const double was = tcLevel();
+            QQuickItem* slider = shownItem(tc, "control-tcLevel");
+            if (slider == nullptr)
+                return "the Garage's TC has no slider";
+            slider->forceActiveFocus();
+            press(was < 12.0 ? Qt::Key_Right : Qt::Key_Left);
+            if (std::abs(tcLevel() - was) != 1.0)
+                return "Right on the Garage's TC didn't change it";
+            press(Qt::Key_Escape);
+            if (!garageScreen->isVisible() || !item("garagePages")->hasActiveFocus())
+                return "Esc in the Garage didn't step back to its pages";
+            press(Qt::Key_Escape);
+            if (garageScreen->isVisible() || !scene.paused() || scene.menuChoice() != 2)
+                return "Esc didn't close the Garage onto the pause menu";
+        }
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QCoreApplication::processEvents();
         const auto* settingsScreen = window_.overlay()->root()->findChild<QQuickItem*>("settingsScreen");
         if (settingsScreen == nullptr || !settingsScreen->isVisible())
             return "the pause menu's Settings didn't open the Settings screen";
@@ -326,10 +378,10 @@ const char* SelfTest::tryInput() {
         // from the categories, closed onto the pause menu
         press(Qt::Key_W);
         press(Qt::Key_Escape);
-        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != 2)
+        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != 3)
             return "Esc didn't close the Settings screen onto the pause menu";
         press(Qt::Key_Down);
-        if (!scene.paused() || scene.menuChoice() != 3)
+        if (!scene.paused() || scene.menuChoice() != 4)
             return "the pause menu has no Main menu";
         press(Qt::Key_Return);
         if (!scene.title() || scene.live() || !driveAction->isVisible())
@@ -533,6 +585,48 @@ const char* SelfTest::tryInput() {
             const double wanted = js::max(car->garage.leastFuel, car->garage.usualFuel - kLessFuel);
             if (!now || std::abs(now->fuel - wanted) > 0.5)
                 return "the garage's kept setup didn't reach the car";
+            // Saved setups: a pressure raised, saved by name, all reset and undone, loaded back, deleted and undone,
+            // each kept in the file
+            QObject* model = scene.garage();
+            const auto value = [model](const char* id) {
+                return model->property("values").toMap().value(id).toMap().value("value").toDouble();
+            };
+            const auto presets = [model] { return model->property("presets").toList(); };
+            const auto call = [model](const char* method, const QString& argument = {}) {
+                if (argument.isNull())
+                    QMetaObject::invokeMethod(model, method);
+                else
+                    QMetaObject::invokeMethod(model, method, Q_ARG(QString, argument));
+            };
+            const GarageFile file(std::filesystem::path(garageFolder.path().toStdString()) / "garage.json");
+            const double base = value("psiFL");
+            QMetaObject::invokeMethod(model, "setValue", Q_ARG(QString, "psiFL"), Q_ARG(double, base + 1.0));
+            const double raised = value("psiFL");
+            call("savePreset", "Self test");
+            if (raised <= base || presets().size() != 1 ||
+                presets().front().toMap().value("name").toString() != "Self test" ||
+                file.presets(car->model, car->garage).size() != 1)
+                return "the Garage didn't save a setup by name";
+            const QString id = presets().front().toMap().value("id").toString();
+            call("resetAll");
+            if (value("psiFL") == raised || !model->property("note").toMap().value("undo").toBool())
+                return "the Garage's Reset all didn't reset with an Undo";
+            call("undo");
+            if (value("psiFL") != raised)
+                return "the Garage's Undo didn't bring the setup back";
+            call("resetAll");
+            call("loadPreset", id);
+            if (value("psiFL") != raised || !file.tyres(car->model, sheetTyreRanges(car->garage.sheet)))
+                return "the Garage didn't load a saved setup";
+            call("deletePreset", id);
+            if (!presets().empty() || !file.presets(car->model, car->garage).empty())
+                return "the Garage didn't delete a saved setup";
+            call("undo");
+            if (presets().size() != 1 || file.presets(car->model, car->garage).size() != 1)
+                return "the Garage's Undo didn't bring a deleted setup back";
+            call("deletePreset", id);
+            call("resetAll");
+            call("dismissNote");
         }
         if (scene.driving())
             return "the recorded lap goes on beside the autopilot";
@@ -580,6 +674,18 @@ const char* SelfTest::tryInput() {
             const std::optional<AidLevels> now = aidsNow();
             if (!was || !now || (now->traction == was->traction && now->abs == was->abs))
                 return "an aid preset chosen while driving didn't reach the car";
+            // The Garage's ABS dial reaches the car, and stays through another setting's change
+            const int abs = now->abs == 4 ? 5 : 4;
+            QMetaObject::invokeMethod(scene.garage(), "setValue", Q_ARG(QString, "absLevel"), Q_ARG(double, abs));
+            changed.audio.volume = 0.6;
+            scene.changeSettings(changed);
+            for (int i = 0; i < 20; i++) {
+                scene.state();
+                QThread::msleep(10);
+            }
+            const std::optional<AidLevels> dialled = aidsNow();
+            if (!dialled || dialled->abs != abs || dialled->traction != now->traction)
+                return "the Garage's ABS dial didn't stay on the car";
             scene.changeSettings(before);
         }
         // Esc pauses, with the menu on Resume; Grid start puts the car back where it began, and it goes on

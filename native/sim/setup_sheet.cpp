@@ -5,6 +5,10 @@
 #include "sim/car_setup.hpp"
 
 #include <cmath>
+#include <optional>
+#include <regex>
+#include <utility>
+#include <string>
 
 namespace lcd {
 
@@ -69,6 +73,46 @@ double rowValue(const SetupRow& row, const SetupState& state) {
     return row.base;
 }
 
+namespace {
+
+/// How a row writes its numbers when it writes them all alike (`60.0%`, `24.5 psi`, `3`): their decimals and what
+/// follows them. Missing for words, or a different ending each (`OFF`, `1 · Max`)
+std::optional<std::pair<int, std::string>> plainNumbers(const std::vector<std::string>& texts) {
+    static const std::regex number(R"(^-?\d+(?:\.(\d+))?(.*)$)");
+    std::optional<std::pair<int, std::string>> out;
+    for (const std::string& text : texts) {
+        std::smatch parts;
+        if (!std::regex_match(text, parts, number))
+            return std::nullopt;
+        const std::pair<int, std::string> way{static_cast<int>(parts[1].length()), parts[2].str()};
+        if (out && *out != way)
+            return std::nullopt;
+        out = way;
+    }
+    return out;
+}
+
+} // namespace
+
+std::string rowText(const SetupRow& row, double value) {
+    if (row.texts.empty() || !std::isfinite(value))
+        return js::text(value);
+    const double place = (value - row.min) / row.step;
+    const double nearest = std::round(place);
+    const double last = static_cast<double>(row.texts.size() - 1);
+    if (nearest >= 0.0 && nearest <= last && std::abs(place - nearest) < 1e-6)
+        return row.texts[static_cast<std::size_t>(nearest)];
+    // Between two steps: a dial kept to 3 places, or a tyre setup the car came with. A row of plain numbers writes it
+    // as it writes them; a dial's words (OFF, an engine map's names) stand for whole values only, and between them
+    // the web writes the whole number (not so the differential's percentages, a dial no car here has). A chassis row
+    // of a setup in the sheet is always on a step
+    if (row.kind == SetupRow::Kind::Chassis)
+        return row.texts[static_cast<std::size_t>(clamp(js::round(place), 0.0, last))];
+    if (const auto way = plainNumbers(row.texts))
+        return js::toFixed(value, way->first) + way->second;
+    return js::text(js::round(value));
+}
+
 SetupState withRowValue(const SetupRow& row, SetupState state, double value) {
     switch (row.kind) {
     case Kind::Chassis:
@@ -129,6 +173,15 @@ SetupState clampedToSheet(const std::vector<SetupGroup>& sheet, const SetupState
 
 ChassisSetup clampedToSheet(const std::vector<SetupGroup>& sheet, const ChassisSetup& chassis) {
     return clampedToSheet(sheet, SetupState{.chassis = chassis, .tyres = {}, .tuner = {}}).chassis;
+}
+
+SetupState withPreset(const std::vector<SetupGroup>& sheet, const SetupState& current, const ChassisSetup& chassis,
+                      const std::optional<TyreSetup>& tyres, const GarageTuner& tuner) {
+    SetupState state{.chassis = chassis, .tyres = tyres.value_or(current.tyres), .tuner = current.tuner};
+    for (std::size_t i = 0; i < kTunerDials; i++)
+        if (tuner[i])
+            state.tuner[i] = tuner[i];
+    return clampedToSheet(sheet, state);
 }
 
 } // namespace lcd

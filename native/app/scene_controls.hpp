@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/browser_model.hpp"
+#include "app/garage_model.hpp"
 #include "app/hud_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/player_settings.hpp"
@@ -22,6 +23,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -77,15 +79,17 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     /// Why the last car or circuit chosen couldn't be loaded, or empty
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadingChanged)
-    /// The Settings screen is open over the scene: its keys and pad are its own
+    /// The Garage (GarageModel): the car's setup
+    Q_PROPERTY(QObject* garage READ garage CONSTANT)
+    /// A screen (Settings, Garage) is open over the scene: its keys and pad are its own
     Q_PROPERTY(bool settingsOpen READ settingsOpen WRITE setSettingsOpen NOTIFY settingsOpenChanged)
 
 public:
     /// Where a driving car is watched from
     enum class Seat { Chase, Cockpit, Around };
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
-    enum class MenuItem { Resume, GridStart, Settings, MainMenu };
-    static constexpr int kMenuItems = 4;
+    enum class MenuItem { Resume, GridStart, Garage, Settings, MainMenu };
+    static constexpr int kMenuItems = 5;
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
@@ -207,7 +211,8 @@ public:
     /// speed's unit. Without a call nothing is read or written (pictures, the self-test).
     void useSettings(SettingsFile file);
     /// The engineer's garage setups kept there go on the car at each start. Without a call: the car's own.
-    void useGarage(GarageFile file) { garageFile_ = std::move(file); }
+    void useGarage(GarageFile file);
+    QObject* garage() { return garage_.get(); }
     /// The car's data as loaded, before any setup (none while nothing drives)
     const CarData* carData() const { return data_ ? &*data_ : nullptr; }
     const PlayerSettings& settings() const { return settings_; }
@@ -282,6 +287,8 @@ signals:
     void settingsOpenChanged();
     /// The pause menu's Settings: the interface opens its screen
     void settingsAsked();
+    /// The pause menu's Garage
+    void garageAsked();
     /// The player asked to close the program
     void quitAsked();
     void contentChanged();
@@ -319,6 +326,14 @@ private:
     /// The garage's kept setup on the live car, as the web puts it on a new car: the tyres', then the chassis' in
     /// the car's sheet
     void putSetupOn();
+    /// The setup kept for the car (and the player's own aid levels for it on the assist preset), into the Garage
+    void loadSetup();
+    /// What the car's dials show with the aids of the assist preset and the player's own dials
+    GarageTuner shownTuner() const;
+    /// The Garage's dial change: on the car, and the aid levels it touched kept
+    void setDials(const GarageTuner& dials);
+    /// Writes to the garage file; what goes wrong is told as the problem
+    bool keepSetup(const std::function<void(GarageFile&)>& keep);
     /// The wheel's settings for the base plugged in
     WheelSettings playerWheel() const;
     /// The recording's car as it is now
@@ -358,6 +373,12 @@ private:
     std::uint64_t runId_ = 0;
     std::optional<SettingsFile> settingsFile_;
     std::optional<GarageFile> garageFile_;
+    std::unique_ptr<GarageModel> garage_;
+    /// The car's setup as the Garage has it, and the dials the player set (the others the assist preset's)
+    SetupState setup_;
+    /// A tyre setup was kept or changed: it goes on the car at its start
+    bool tyresSet_ = false;
+    GarageTuner dials_{};
     PlayerSettings settings_;
     bool settingsOpen_ = false;
 

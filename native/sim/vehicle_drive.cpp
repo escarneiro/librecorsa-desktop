@@ -239,8 +239,10 @@ void Vehicle::brake(double time, const DriverInput& input, double engineBraking)
     const BrakeData& data = car_.brakes;
     const double set = clamp(data.frontShare + data.shareStep * setup.brakeShareSteps,
                              js::min(0.3, data.frontShare), js::max(0.8, data.frontShare));
+    BrakeMigration migration = data.migration;
+    migration.most = setup.brakeMigration.value_or(data.migration.most);
     const double front =
-        data.byWire || data.migration.most > 0.0 ? frontBrakeShare(set, input.brake, data.migration) : set;
+        data.byWire || migration.most > 0.0 ? frontBrakeShare(set, input.brake, migration) : set;
     state_.drive.brakeShare = front;
     for (std::size_t i = 0; i < state_.wheels.size(); i++) {
         VehicleWheel& wheel = state_.wheels[i];

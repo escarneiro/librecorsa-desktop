@@ -1,5 +1,6 @@
 #include "sim/driven_car.hpp"
 
+#include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 #include "sim/car_setup.hpp"
 #include "sim/lap_ring.hpp"
@@ -134,12 +135,35 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     vehicle_.refit();
 }
 
-double DrivenCar::sheetPressure(double pressure, bool toSheet) const {
-    const std::optional<double>& sheet = base_.tyreLimits.pressureTemperature;
+namespace {
+
+/// A cold pressure in the sheet's terms (stated at its own temperature, to a tenth) or from them
+double pressureOnSheet(const CarData& car, double ownTemperature, double pressure, bool toSheet) {
+    const std::optional<double>& sheet = car.tyreLimits.pressureTemperature;
     if (!sheet)
         return pressure;
-    const double own = vehicle_.tyre(true).data.pressure.coldTemperature;
-    return js::round(pressureAtTemperature(pressure, toSheet ? own : *sheet, toSheet ? *sheet : own) * 10.0) / 10.0;
+    return js::round(pressureAtTemperature(pressure, toSheet ? ownTemperature : *sheet,
+                                           toSheet ? *sheet : ownTemperature) *
+                     10.0) /
+           10.0;
+}
+
+} // namespace
+
+TyreSetup ownTyreSetup(const CarData& car) {
+    const Compound& fitted = car.compounds.at(car.fitted[0]);
+    const double temperature = fitted.front.pressure.coldTemperature;
+    TyreSetup out;
+    for (std::size_t i = 0; i < 4; i++)
+        out.pressures[i] =
+            pressureOnSheet(car, temperature, usualColdPressure(i < 2 ? fitted.front : fitted.rear), true);
+    out.frontCamber = car.front.camber;
+    out.rearCamber = car.rear.camber;
+    return out;
+}
+
+double DrivenCar::sheetPressure(double pressure, bool toSheet) const {
+    return pressureOnSheet(base_, vehicle_.tyre(true).data.pressure.coldTemperature, pressure, toSheet);
 }
 
 void DrivenCar::setTyres(const TyreSetup& setup) {
@@ -167,6 +191,59 @@ TyreSetup DrivenCar::tyres() const {
         out.pressures[i] = sheetPressure(coldPressures_[i], true);
     out.frontCamber = vehicle_.car().front.camber;
     out.rearCamber = vehicle_.car().rear.camber;
+    return out;
+}
+
+void DrivenCar::setTuner(const GarageTuner& dials) {
+    tune(base_, aids, vehicle_.setup, dials);
+}
+
+void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials) {
+    using D = TunerDial;
+    const auto at = [&dials](D dial) -> std::optional<double> {
+        const std::optional<double>& value = dials[static_cast<std::size_t>(dial)];
+        return value && std::isfinite(*value) ? value : std::nullopt;
+    };
+    const auto level = [](double value, int least, int most) {
+        return static_cast<int>(clamp(js::round(value), static_cast<double>(least), static_cast<double>(most)));
+    };
+    if (const auto value = at(D::TractionLevel))
+        aids.traction = level(*value, 0, 12);
+    if (const auto value = at(D::TractionCutLevel))
+        aids.tractionCut = level(*value, 1, 12);
+    if (const auto value = at(D::AbsLevel))
+        aids.abs = level(*value, 0, 12);
+    const BrakeData& brakes = car.brakes;
+    // A car braking on its rear axle alone has no bias to dial. The share wanted is kept as steps on top of the
+    // car's own, as the web keeps the driver's EBB offset
+    if (const auto value = at(D::BrakeBiasPct); value && brakes.frontShare >= 0.05) {
+        const double wanted = clamp(clamp(*value / 100.0, 0.45, 0.78), js::min(0.3, brakes.frontShare),
+                                    js::max(0.8, brakes.frontShare));
+        setup.brakeShareSteps = (wanted - brakes.frontShare) / brakes.shareStep;
+    }
+    if (const auto value = at(D::BrakeMigrationPct))
+        setup.brakeMigration = clamp(*value / 100.0, 0.0, 0.06);
+    if (const auto value = at(D::EngineMap))
+        setup.engineMap = level(*value, 1, 5);
+}
+
+GarageTuner DrivenCar::tuner() const {
+    return tunerOf(vehicle_.car(), aids, vehicle_.setup);
+}
+
+GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetup& setup) {
+    using D = TunerDial;
+    const BrakeData& brakes = car.brakes;
+    const double share = clamp(brakes.frontShare + brakes.shareStep * setup.brakeShareSteps,
+                               js::min(0.3, brakes.frontShare), js::max(0.8, brakes.frontShare));
+    GarageTuner out;
+    const auto put = [&out](D dial, double value) { out[static_cast<std::size_t>(dial)] = value; };
+    put(D::TractionLevel, aids.traction);
+    put(D::TractionCutLevel, aids.tractionCut);
+    put(D::AbsLevel, aids.abs);
+    put(D::BrakeBiasPct, js::fixed(share * 100.0, 1));
+    put(D::BrakeMigrationPct, js::fixed(setup.brakeMigration.value_or(brakes.migration.most) * 100.0, 1));
+    put(D::EngineMap, setup.engineMap);
     return out;
 }
 

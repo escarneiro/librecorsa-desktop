@@ -132,6 +132,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"audio", "kerbs"}, s.audio.kerbs, 0.0, 1.5);
     visit.boolean({"audio", "muted"}, s.audio.muted);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
+    visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});
     visit.choice({"desktop", "windowMode"}, s.windowMode, {"windowed", "fullscreen"});
     visit.id({"desktop", "car"}, s.car);

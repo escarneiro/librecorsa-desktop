@@ -314,6 +314,8 @@ struct VehicleSetup {
     double rearToe = 0.0;
     /// Steps of `BrakeData::shareStep`
     double brakeShareSteps = 0.0;
+    /// The front share's move under a hard pedal, as the driver dials it. Missing: the car's own
+    std::optional<double> brakeMigration = std::nullopt;
     // 1 as usual
     double frontDucts = 1.0;
     double rearDucts = 1.0;

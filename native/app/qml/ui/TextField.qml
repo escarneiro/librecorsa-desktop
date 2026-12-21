@@ -17,6 +17,9 @@ Column {
     property int rows: 1
     property int maximumLength: 32767
 
+    /// Enter in a one-line field
+    signal accepted
+
     readonly property bool multiline: rows > 1
     readonly property bool cursor: forceCursor || editor.activeFocus || input.activeFocus
 
@@ -75,6 +78,7 @@ Column {
         TextInput {
             id: input
 
+            onAccepted: field.accepted()
             x: icon.visible ? 14 + 16 + 10 : 14
             width: parent.width - x - 14
             height: parent.height

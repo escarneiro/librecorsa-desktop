@@ -150,4 +150,7 @@ private:
     std::jthread outliner_;
 };
 
+/// A car's picture beside its model (the web's `carThumbUrl` for a mod's car), if it has one
+QString carPicture(const ContentCar& car);
+
 } // namespace lcd

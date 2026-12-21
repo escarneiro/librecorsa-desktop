@@ -133,6 +133,8 @@ struct PlayerSettings {
     AudioSettings audio;
     /// "kmh" or "mph" (`ui.units.speed`)
     std::string speedUnit = "kmh";
+    /// "bar" or "psi" (`ui.units.pressure`): the garage's tyre pressures
+    std::string pressureUnit = "bar";
     /// How many settings the screen shows, "simple" or "advanced" (`ui.detail`)
     std::string detail = "simple";
     /// "windowed" or "fullscreen" (`desktop.windowMode`): the desktop version's own, which the web leaves to the

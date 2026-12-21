@@ -9,6 +9,8 @@ add_executable(librecorsa-desktop
     content_paths.cpp
     content_paths.hpp
     focus_nav.cpp
+    garage_model.cpp
+    garage_model.hpp
     focus_nav.hpp
     force_test.cpp
     force_test.hpp
@@ -58,6 +60,9 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/title/ContentBrowser.qml
     qml/title/CreditsPanel.qml
     qml/title/Facts.qml
+    qml/garage/GarageScreen.qml
+    qml/garage/GarageSheet.qml
+    qml/garage/texts.js
     qml/title/GaragePanel.qml
     qml/title/PanelFrame.qml
     qml/title/Swatch.qml

@@ -56,14 +56,6 @@ std::string directionWord(const std::string& direction) {
     return lower;
 }
 
-/// A car's picture beside its model (the web's `carThumbUrl` for a mod's car), if it has one
-QString pictureOf(const ContentCar& car) {
-    std::error_code e;
-    const std::filesystem::path thumb = car.model.parent_path() / "thumb.webp";
-    return std::filesystem::is_regular_file(thumb, e) ? QUrl::fromLocalFile(QString::fromStdString(thumb.string())).toString()
-                                                      : QString();
-}
-
 QVariantMap action(const std::string& label, bool disabled, bool current = false, const std::string& note = {}) {
     return {{"label", text(label)}, {"disabled", disabled}, {"current", current}, {"note", text(note)}};
 }
@@ -176,7 +168,7 @@ QVariantMap BrowserModel::cardOf(std::size_t item) const {
         const ContentCar& car = content.cars[item];
         card["title"] = text(car.title);
         card["meta"] = text(carCardFacts(car));
-        card["picture"] = pictureOf(car);
+        card["picture"] = carPicture(car);
         card["classId"] = text(car.classId);
         card["quality"] = text(car.quality);
         card["inUse"] = car.id == world_.car;
@@ -415,6 +407,13 @@ void BrowserModel::startOutlines() {
                 Qt::QueuedConnection);
         }
     });
+}
+
+QString carPicture(const ContentCar& car) {
+    std::error_code e;
+    const std::filesystem::path thumb = car.model.parent_path() / "thumb.webp";
+    return std::filesystem::is_regular_file(thumb, e) ? QUrl::fromLocalFile(QString::fromStdString(thumb.string())).toString()
+                                                      : QString();
 }
 
 } // namespace lcd

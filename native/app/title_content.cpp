@@ -1,5 +1,8 @@
 #include "app/title_content.hpp"
 
+#include "app/browser_model.hpp"
+#include "core/js_text.hpp"
+
 #include <QPointF>
 #include <QString>
 #include <QVariantList>
@@ -70,7 +73,7 @@ QVariantMap circuitOutline(const Track& track) {
 }
 
 QVariantMap titleContent(const Track& track, const ContentTrack* listed, const std::filesystem::path& model,
-                         const std::optional<ModCar>& car) {
+                         const std::optional<ModCar>& car, const ContentCar* listedCar) {
     const TrackData& data = track.data();
     QVariantMap circuit;
     circuit["name"] = text(data.name);
@@ -103,6 +106,11 @@ QVariantMap titleContent(const Track& track, const ContentTrack* listed, const s
     } else {
         shown["title"] = text(model.stem().string());
         shown["classId"] = QString("road");
+    }
+    if (listedCar) {
+        shown["year"] = QString::fromStdString(js::text(listedCar->year));
+        shown["quality"] = text(listedCar->quality);
+        shown["picture"] = carPicture(*listedCar);
     }
     return {{"circuit", circuit}, {"car", shown}};
 }

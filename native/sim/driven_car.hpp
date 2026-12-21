@@ -61,6 +61,13 @@ struct CarPlace {
 ///
 /// For later: steering with a stick or keys (step 4.1), the garage (5), a circuit's model, kerbs and pit lane
 /// (6), and races, with rolling starts, weather and other cars (8).
+/// The tyre setup a car comes with, as its setup sheet states it (a new `DrivenCar`'s `tyres()`)
+TyreSetup ownTyreSetup(const CarData& car);
+/// The dials as they stand with these aids and this setup (`DrivenCar::tuner`); with a new `VehicleSetup`, the car's own
+GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetup& setup);
+/// The dials set on these aids and this setup (`DrivenCar::setTuner`): one missing or not a number stays as it is
+void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials);
+
 class DrivenCar {
 public:
     /// On the first place of the grid
@@ -88,6 +95,12 @@ public:
     void setTyres(const TyreSetup& setup);
     /// As the setup sheet states them (the web's `getTyreSetup`)
     TyreSetup tyres() const;
+    /// The electronics' dials, as the web's `setLiveTuner` turns them: the aids' levels, the brakes' front share and
+    /// migration, the engine map. Those the car has no dial for (slip angle TC, the cockpit's differential, a
+    /// hybrid's kW) and any that isn't a number are left as they are.
+    void setTuner(const GarageTuner& dials);
+    /// Where they stand (the web's `getLiveTunerState`), those the car has
+    GarageTuner tuner() const;
 
     /// Drives on by some seconds, at most a quarter of one
     void drive(double seconds, const PlayerInput& input);

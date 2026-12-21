@@ -786,6 +786,10 @@
    "fuelKgPerLitre": 0.74,
    "steerRatio": 14,
    "wingClickDeg": [ 0, 0 ],
+   "oldTcLevels": [ 0, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 10 ],
+   "oldAbsLevels": [ 0, 2, 3, 3, 3, 4, 4, 5, 6, 7, 8, 9, 10 ],
+   "onlyTyre": "Street tyres",
+   "oneAeroPackage": true,
    "sheet": [
     {
      "id": "tyres",
@@ -805,7 +809,8 @@
        "toggle": true,
        "invert": false,
        "more": "Warm tyres from the first corner",
-       "less": "Cold out of the garage, warm them on the out-lap"
+       "less": "Cold out of the garage, warm them on the out-lap",
+       "texts": [ "Off", "On" ]
       },
       {
        "id": "psiFL",
@@ -818,7 +823,8 @@
        "toggle": false,
        "invert": false,
        "more": "Warms up faster, less peak grip",
-       "less": "More grip, slower to warm up"
+       "less": "More grip, slower to warm up",
+       "texts": [ "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi", "30.5 psi", "31.0 psi", "31.5 psi", "32.0 psi", "32.5 psi", "33.0 psi", "33.5 psi", "34.0 psi", "34.5 psi", "35.0 psi", "35.5 psi", "36.0 psi", "36.5 psi", "37.0 psi", "37.5 psi", "38.0 psi", "38.5 psi", "39.0 psi", "39.5 psi", "40.0 psi", "40.5 psi", "41.0 psi", "41.5 psi", "42.0 psi", "42.5 psi", "43.0 psi", "43.5 psi", "44.0 psi", "44.5 psi", "45.0 psi", "45.5 psi", "46.0 psi", "46.5 psi", "47.0 psi", "47.5 psi", "48.0 psi" ]
       },
       {
        "id": "psiFR",
@@ -831,7 +837,8 @@
        "toggle": false,
        "invert": false,
        "more": "Warms up faster, less peak grip",
-       "less": "More grip, slower to warm up"
+       "less": "More grip, slower to warm up",
+       "texts": [ "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi", "30.5 psi", "31.0 psi", "31.5 psi", "32.0 psi", "32.5 psi", "33.0 psi", "33.5 psi", "34.0 psi", "34.5 psi", "35.0 psi", "35.5 psi", "36.0 psi", "36.5 psi", "37.0 psi", "37.5 psi", "38.0 psi", "38.5 psi", "39.0 psi", "39.5 psi", "40.0 psi", "40.5 psi", "41.0 psi", "41.5 psi", "42.0 psi", "42.5 psi", "43.0 psi", "43.5 psi", "44.0 psi", "44.5 psi", "45.0 psi", "45.5 psi", "46.0 psi", "46.5 psi", "47.0 psi", "47.5 psi", "48.0 psi" ]
       },
       {
        "id": "psiRL",
@@ -844,7 +851,8 @@
        "toggle": false,
        "invert": false,
        "more": "Warms up faster, less peak grip",
-       "less": "More grip, slower to warm up"
+       "less": "More grip, slower to warm up",
+       "texts": [ "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi", "30.5 psi", "31.0 psi", "31.5 psi", "32.0 psi", "32.5 psi", "33.0 psi", "33.5 psi", "34.0 psi", "34.5 psi", "35.0 psi", "35.5 psi", "36.0 psi", "36.5 psi", "37.0 psi", "37.5 psi", "38.0 psi", "38.5 psi", "39.0 psi", "39.5 psi", "40.0 psi", "40.5 psi", "41.0 psi", "41.5 psi", "42.0 psi", "42.5 psi", "43.0 psi", "43.5 psi", "44.0 psi", "44.5 psi", "45.0 psi", "45.5 psi", "46.0 psi", "46.5 psi", "47.0 psi", "47.5 psi", "48.0 psi" ]
       },
       {
        "id": "psiRR",
@@ -857,7 +865,8 @@
        "toggle": false,
        "invert": false,
        "more": "Warms up faster, less peak grip",
-       "less": "More grip, slower to warm up"
+       "less": "More grip, slower to warm up",
+       "texts": [ "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi", "30.5 psi", "31.0 psi", "31.5 psi", "32.0 psi", "32.5 psi", "33.0 psi", "33.5 psi", "34.0 psi", "34.5 psi", "35.0 psi", "35.5 psi", "36.0 psi", "36.5 psi", "37.0 psi", "37.5 psi", "38.0 psi", "38.5 psi", "39.0 psi", "39.5 psi", "40.0 psi", "40.5 psi", "41.0 psi", "41.5 psi", "42.0 psi", "42.5 psi", "43.0 psi", "43.5 psi", "44.0 psi", "44.5 psi", "45.0 psi", "45.5 psi", "46.0 psi", "46.5 psi", "47.0 psi", "47.5 psi", "48.0 psi" ]
       },
       {
        "id": "toeFrontDeg",
@@ -872,7 +881,8 @@
        "toggle": false,
        "invert": false,
        "more": "Steadier on the straights, lazier turn-in",
-       "less": "Sharper turn-in, twitchy at speed"
+       "less": "Sharper turn-in, twitchy at speed",
+       "texts": [ "0.40° out", "0.39° out", "0.38° out", "0.37° out", "0.36° out", "0.35° out", "0.34° out", "0.33° out", "0.32° out", "0.31° out", "0.30° out", "0.29° out", "0.28° out", "0.27° out", "0.26° out", "0.25° out", "0.24° out", "0.23° out", "0.22° out", "0.21° out", "0.20° out", "0.19° out", "0.18° out", "0.17° out", "0.16° out", "0.15° out", "0.14° out", "0.13° out", "0.12° out", "0.11° out", "0.10° out", "0.09° out", "0.08° out", "0.07° out", "0.06° out", "0.05° out", "0.04° out", "0.03° out", "0.02° out", "0.01° out", "0.00°", "0.01° in", "0.02° in", "0.03° in", "0.04° in", "0.05° in", "0.06° in", "0.07° in", "0.08° in", "0.09° in", "0.10° in", "0.11° in", "0.12° in", "0.13° in", "0.14° in", "0.15° in", "0.16° in", "0.17° in", "0.18° in", "0.19° in", "0.20° in", "0.21° in", "0.22° in", "0.23° in", "0.24° in", "0.25° in", "0.26° in", "0.27° in", "0.28° in", "0.29° in", "0.30° in", "0.31° in", "0.32° in", "0.33° in", "0.34° in", "0.35° in", "0.36° in", "0.37° in", "0.38° in", "0.39° in", "0.40° in" ]
       },
       {
        "id": "toeRearDeg",
@@ -887,7 +897,8 @@
        "toggle": false,
        "invert": false,
        "more": "Stable rear, a little more drag",
-       "less": "Rotates more, less stable"
+       "less": "Rotates more, less stable",
+       "texts": [ "0.40° out", "0.39° out", "0.38° out", "0.37° out", "0.36° out", "0.35° out", "0.34° out", "0.33° out", "0.32° out", "0.31° out", "0.30° out", "0.29° out", "0.28° out", "0.27° out", "0.26° out", "0.25° out", "0.24° out", "0.23° out", "0.22° out", "0.21° out", "0.20° out", "0.19° out", "0.18° out", "0.17° out", "0.16° out", "0.15° out", "0.14° out", "0.13° out", "0.12° out", "0.11° out", "0.10° out", "0.09° out", "0.08° out", "0.07° out", "0.06° out", "0.05° out", "0.04° out", "0.03° out", "0.02° out", "0.01° out", "0.00°", "0.01° in", "0.02° in", "0.03° in", "0.04° in", "0.05° in", "0.06° in", "0.07° in", "0.08° in", "0.09° in", "0.10° in", "0.11° in", "0.12° in", "0.13° in", "0.14° in", "0.15° in", "0.16° in", "0.17° in", "0.18° in", "0.19° in", "0.20° in", "0.21° in", "0.22° in", "0.23° in", "0.24° in", "0.25° in", "0.26° in", "0.27° in", "0.28° in", "0.29° in", "0.30° in", "0.31° in", "0.32° in", "0.33° in", "0.34° in", "0.35° in", "0.36° in", "0.37° in", "0.38° in", "0.39° in", "0.40° in" ]
       },
       {
        "id": "camberFront",
@@ -900,7 +911,8 @@
        "toggle": false,
        "invert": true,
        "more": "More front grip mid-corner",
-       "less": "Better braking, even wear"
+       "less": "Better braking, even wear",
+       "texts": [ "-3.0°", "-2.9°", "-2.8°", "-2.7°", "-2.6°", "-2.5°", "-2.4°", "-2.3°", "-2.2°", "-2.1°", "-2.0°", "-1.9°", "-1.8°", "-1.7°", "-1.6°", "-1.5°", "-1.4°", "-1.3°", "-1.2°", "-1.1°", "-1.0°", "-0.9°", "-0.8°", "-0.7°", "-0.6°", "-0.5°", "-0.4°", "-0.3°", "-0.2°", "-0.1°", "0.0°" ]
       },
       {
        "id": "camberRear",
@@ -913,7 +925,8 @@
        "toggle": false,
        "invert": true,
        "more": "More rear lateral grip",
-       "less": "Better traction out of slow corners"
+       "less": "Better traction out of slow corners",
+       "texts": [ "-2.0°", "-1.9°", "-1.8°", "-1.7°", "-1.6°", "-1.5°", "-1.4°", "-1.3°", "-1.2°", "-1.1°", "-1.0°", "-0.9°", "-0.8°", "-0.7°", "-0.6°", "-0.5°", "-0.4°", "-0.3°", "-0.2°", "-0.1°", "0.0°" ]
       }
      ]
     },
@@ -935,7 +948,8 @@
        "toggle": false,
        "invert": false,
        "more": "Less wheelspin, slower exits",
-       "less": "Faster exits, rear can step out"
+       "less": "Faster exits, rear can step out",
+       "texts": [ "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
       },
       {
        "id": "tc2Level",
@@ -949,7 +963,8 @@
        "toggle": false,
        "invert": false,
        "more": "Hard cut: catches slides firmly",
-       "less": "Soft cut: keeps more drive"
+       "less": "Soft cut: keeps more drive",
+       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
       },
       {
        "id": "absLevel",
@@ -963,7 +978,8 @@
        "toggle": false,
        "invert": false,
        "more": "No lock-ups, longer stops",
-       "less": "Shorter stops if you are precise"
+       "less": "Shorter stops if you are precise",
+       "texts": [ "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
       },
       {
        "id": "engineMap",
@@ -977,7 +993,8 @@
        "toggle": false,
        "invert": false,
        "more": "Softer throttle, less power",
-       "less": "Full power, sharper throttle"
+       "less": "Full power, sharper throttle",
+       "texts": [ "1 · Max", "2 · Race", "3 · Smooth", "4 · Lean", "5 · Save" ]
       }
      ]
     },
@@ -999,7 +1016,8 @@
        "toggle": false,
        "invert": false,
        "more": "Quick direction changes, understeer",
-       "less": "More front grip mid-corner"
+       "less": "More front grip mid-corner",
+       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21" ]
       },
       {
        "id": "arbRearPct",
@@ -1013,7 +1031,8 @@
        "toggle": false,
        "invert": false,
        "more": "More rotation, less exit traction",
-       "less": "More rear grip, more understeer"
+       "less": "More rear grip, more understeer",
+       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21" ]
       },
       {
        "id": "brakePowerPct",
@@ -1028,7 +1047,8 @@
        "toggle": false,
        "invert": false,
        "more": "Shorter stops, locks sooner",
-       "less": "Easier to modulate, longer stops"
+       "less": "Easier to modulate, longer stops",
+       "texts": [ "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%", "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%" ]
       },
       {
        "id": "brakeBiasPct",
@@ -1042,7 +1062,8 @@
        "toggle": false,
        "invert": false,
        "more": "Stable braking, fronts lock first",
-       "less": "Rotates on entry, rears lock first"
+       "less": "Rotates on entry, rears lock first",
+       "texts": [ "60.0%", "60.5%", "61.0%", "61.5%", "62.0%", "62.5%", "63.0%", "63.5%", "64.0%", "64.5%", "65.0%", "65.5%", "66.0%", "66.5%", "67.0%", "67.5%", "68.0%", "68.5%", "69.0%", "69.5%", "70.0%", "70.5%", "71.0%", "71.5%", "72.0%", "72.5%", "73.0%", "73.5%", "74.0%", "74.5%", "75.0%", "75.5%", "76.0%", "76.5%", "77.0%", "77.5%", "78.0%" ]
       },
       {
        "id": "steerRatioDelta",
@@ -1057,7 +1078,8 @@
        "toggle": false,
        "invert": false,
        "more": "Slower steering, less lock",
-       "less": "Quicker steering, more lock"
+       "less": "Quicker steering, more lock",
+       "texts": [ "11.4", "11.6", "11.8", "12.0", "12.2", "12.4", "12.6", "12.8", "13.0", "13.2", "13.4", "13.6", "13.8", "14.0", "14.2", "14.4", "14.6", "14.8", "15.0", "15.2", "15.4", "15.6", "15.8", "16.0" ]
       },
       {
        "id": "springFrontPct",
@@ -1072,7 +1094,8 @@
        "toggle": false,
        "invert": false,
        "more": "Sharper front, less bump grip",
-       "less": "More front grip over bumps"
+       "less": "More front grip over bumps",
+       "texts": [ "39 N/mm", "40 N/mm", "40 N/mm", "41 N/mm", "42 N/mm", "43 N/mm", "44 N/mm", "45 N/mm", "45 N/mm", "46 N/mm", "47 N/mm", "48 N/mm", "49 N/mm", "49 N/mm", "50 N/mm", "51 N/mm", "52 N/mm", "53 N/mm", "54 N/mm", "54 N/mm", "55 N/mm", "56 N/mm", "57 N/mm", "58 N/mm", "59 N/mm", "59 N/mm", "60 N/mm", "61 N/mm", "62 N/mm", "63 N/mm", "64 N/mm", "64 N/mm", "65 N/mm", "66 N/mm", "67 N/mm", "68 N/mm", "69 N/mm", "69 N/mm", "70 N/mm", "71 N/mm", "72 N/mm" ]
       },
       {
        "id": "springRearPct",
@@ -1087,7 +1110,8 @@
        "toggle": false,
        "invert": false,
        "more": "Rotates more, less traction",
-       "less": "More traction, lazier rotation"
+       "less": "More traction, lazier rotation",
+       "texts": [ "26 N/mm", "26 N/mm", "27 N/mm", "28 N/mm", "28 N/mm", "29 N/mm", "29 N/mm", "30 N/mm", "30 N/mm", "31 N/mm", "31 N/mm", "32 N/mm", "33 N/mm", "33 N/mm", "34 N/mm", "34 N/mm", "35 N/mm", "35 N/mm", "36 N/mm", "36 N/mm", "37 N/mm", "38 N/mm", "38 N/mm", "39 N/mm", "39 N/mm", "40 N/mm", "40 N/mm", "41 N/mm", "41 N/mm", "42 N/mm", "43 N/mm", "43 N/mm", "44 N/mm", "44 N/mm", "45 N/mm", "45 N/mm", "46 N/mm", "46 N/mm", "47 N/mm", "48 N/mm", "48 N/mm" ]
       },
       {
        "id": "bumpStopRateFrontPct",
@@ -1102,7 +1126,8 @@
        "toggle": false,
        "invert": false,
        "more": "Firmer when it hits the stops",
-       "less": "Softer landing on the stops"
+       "less": "Softer landing on the stops",
+       "texts": [ "20 N/mm", "25 N/mm", "30 N/mm", "35 N/mm", "40 N/mm", "45 N/mm", "50 N/mm", "55 N/mm", "60 N/mm", "65 N/mm", "70 N/mm", "75 N/mm", "80 N/mm", "85 N/mm", "90 N/mm", "95 N/mm", "100 N/mm" ]
       },
       {
        "id": "bumpStopRateRearPct",
@@ -1117,7 +1142,8 @@
        "toggle": false,
        "invert": false,
        "more": "Firmer when it hits the stops",
-       "less": "Softer landing on the stops"
+       "less": "Softer landing on the stops",
+       "texts": [ "20 N/mm", "25 N/mm", "30 N/mm", "35 N/mm", "40 N/mm", "45 N/mm", "50 N/mm", "55 N/mm", "60 N/mm", "65 N/mm", "70 N/mm", "75 N/mm", "80 N/mm", "85 N/mm", "90 N/mm", "95 N/mm", "100 N/mm" ]
       },
       {
        "id": "bumpStopRangeFrontMm",
@@ -1132,7 +1158,8 @@
        "toggle": false,
        "invert": false,
        "more": "More travel before the stops",
-       "less": "Hits the stops sooner, flatter platform"
+       "less": "Hits the stops sooner, flatter platform",
+       "texts": [ "125 mm", "126 mm", "127 mm", "128 mm", "129 mm", "130 mm", "131 mm", "132 mm", "133 mm", "134 mm", "135 mm", "136 mm", "137 mm", "138 mm", "139 mm", "140 mm", "141 mm", "142 mm", "143 mm", "144 mm", "145 mm", "146 mm", "147 mm", "148 mm", "149 mm", "150 mm" ]
       },
       {
        "id": "bumpStopRangeRearMm",
@@ -1147,7 +1174,8 @@
        "toggle": false,
        "invert": false,
        "more": "More travel before the stops",
-       "less": "Hits the stops sooner, flatter platform"
+       "less": "Hits the stops sooner, flatter platform",
+       "texts": [ "177 mm", "178 mm", "179 mm", "180 mm", "181 mm", "182 mm", "183 mm", "184 mm", "185 mm", "186 mm", "187 mm", "188 mm", "189 mm", "190 mm", "191 mm", "192 mm", "193 mm", "194 mm", "195 mm", "196 mm", "197 mm", "198 mm", "199 mm", "200 mm", "201 mm", "202 mm" ]
       },
       {
        "id": "diffPreloadNm",
@@ -1162,7 +1190,8 @@
        "toggle": false,
        "invert": false,
        "more": "Stable in fast corners, pushes slow",
-       "less": "Rotates on entry, looser exits"
+       "less": "Rotates on entry, looser exits",
+       "texts": [ "0 Nm", "10 Nm", "20 Nm", "30 Nm", "40 Nm", "50 Nm", "60 Nm", "70 Nm", "80 Nm", "90 Nm", "100 Nm", "110 Nm", "120 Nm", "130 Nm", "140 Nm", "150 Nm", "160 Nm", "170 Nm", "180 Nm", "190 Nm", "200 Nm" ]
       },
       {
        "id": "cornerPackerFrontMm",
@@ -1177,7 +1206,8 @@
        "toggle": false,
        "invert": false,
        "more": "The stops come sooner, flatter in the corners",
-       "less": "More free travel, more roll"
+       "less": "More free travel, more roll",
+       "texts": [ "0 mm", "1 mm", "2 mm", "3 mm", "4 mm", "5 mm", "6 mm", "7 mm", "8 mm", "9 mm", "10 mm", "11 mm", "12 mm", "13 mm", "14 mm", "15 mm", "16 mm", "17 mm", "18 mm", "19 mm", "20 mm", "21 mm", "22 mm", "23 mm", "24 mm", "25 mm" ]
       },
       {
        "id": "cornerPackerRearMm",
@@ -1192,7 +1222,8 @@
        "toggle": false,
        "invert": false,
        "more": "The stops come sooner, flatter in the corners",
-       "less": "More free travel, more roll"
+       "less": "More free travel, more roll",
+       "texts": [ "0 mm", "1 mm", "2 mm", "3 mm", "4 mm", "5 mm", "6 mm", "7 mm", "8 mm", "9 mm", "10 mm", "11 mm", "12 mm", "13 mm", "14 mm", "15 mm", "16 mm", "17 mm", "18 mm", "19 mm", "20 mm", "21 mm", "22 mm", "23 mm", "24 mm", "25 mm" ]
       }
      ]
     },
@@ -1215,7 +1246,8 @@
        "toggle": false,
        "invert": false,
        "more": "Body moves less, harsher on bumps",
-       "less": "Rides bumps, platform moves more"
+       "less": "Rides bumps, platform moves more",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
        "id": "bumpRearPct",
@@ -1230,7 +1262,8 @@
        "toggle": false,
        "invert": false,
        "more": "Body moves less, harsher on bumps",
-       "less": "Rides bumps, platform moves more"
+       "less": "Rides bumps, platform moves more",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
        "id": "fastBumpFrontPct",
@@ -1245,7 +1278,8 @@
        "toggle": false,
        "invert": false,
        "more": "Firm over kerbs",
-       "less": "Soaks up kerbs"
+       "less": "Soaks up kerbs",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
        "id": "fastBumpRearPct",
@@ -1260,7 +1294,8 @@
        "toggle": false,
        "invert": false,
        "more": "Firm over kerbs",
-       "less": "Soaks up kerbs"
+       "less": "Soaks up kerbs",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
        "id": "reboundFrontPct",
@@ -1275,7 +1310,8 @@
        "toggle": false,
        "invert": false,
        "more": "Weight returns slowly, steady exits",
-       "less": "Tyres follow the road better"
+       "less": "Tyres follow the road better",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
        "id": "reboundRearPct",
@@ -1290,7 +1326,8 @@
        "toggle": false,
        "invert": false,
        "more": "Weight returns slowly, steady exits",
-       "less": "Tyres follow the road better"
+       "less": "Tyres follow the road better",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
        "id": "fastReboundFrontPct",
@@ -1305,7 +1342,8 @@
        "toggle": false,
        "invert": false,
        "more": "Wheel stays down slower after kerbs",
-       "less": "Wheel drops back quickly"
+       "less": "Wheel drops back quickly",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
        "id": "fastReboundRearPct",
@@ -1320,7 +1358,8 @@
        "toggle": false,
        "invert": false,
        "more": "Wheel stays down slower after kerbs",
-       "less": "Wheel drops back quickly"
+       "less": "Wheel drops back quickly",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       }
      ]
     },
@@ -1343,7 +1382,8 @@
        "toggle": false,
        "invert": false,
        "more": "Safer over kerbs, less downforce",
-       "less": "More downforce, floor can stall"
+       "less": "More downforce, floor can stall",
+       "texts": [ "122 mm", "123 mm", "124 mm", "125 mm", "126 mm", "127 mm", "128 mm", "129 mm", "130 mm", "131 mm", "132 mm", "133 mm", "134 mm", "135 mm", "136 mm", "137 mm", "138 mm", "139 mm", "140 mm", "141 mm", "142 mm", "143 mm", "144 mm", "145 mm", "146 mm", "147 mm", "148 mm", "149 mm", "150 mm", "151 mm", "152 mm" ]
       },
       {
        "id": "rideHeightRearMm",
@@ -1358,7 +1398,8 @@
        "toggle": false,
        "invert": false,
        "more": "More rake: sharper, looser rear",
-       "less": "Calmer rear, more understeer"
+       "less": "Calmer rear, more understeer",
+       "texts": [ "193 mm", "194 mm", "195 mm", "196 mm", "197 mm", "198 mm", "199 mm", "200 mm", "201 mm", "202 mm", "203 mm", "204 mm", "205 mm", "206 mm", "207 mm", "208 mm", "209 mm", "210 mm", "211 mm", "212 mm", "213 mm", "214 mm", "215 mm", "216 mm", "217 mm", "218 mm", "219 mm", "220 mm", "221 mm", "222 mm", "223 mm" ]
       },
       {
        "id": "brakeDuctFront",
@@ -1373,7 +1414,8 @@
        "toggle": false,
        "invert": false,
        "more": "Cooler front brakes, more drag",
-       "less": "Hotter front brakes, less drag"
+       "less": "Hotter front brakes, less drag",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6" ]
       },
       {
        "id": "brakeDuctRear",
@@ -1388,7 +1430,8 @@
        "toggle": false,
        "invert": false,
        "more": "Cooler rear brakes, more drag",
-       "less": "Hotter rear brakes, less drag"
+       "less": "Hotter rear brakes, less drag",
+       "texts": [ "0", "1", "2", "3", "4", "5", "6" ]
       }
      ]
     },
@@ -1411,7 +1454,8 @@
        "toggle": false,
        "invert": false,
        "more": "Longer stint, heavier and slower",
-       "less": "Lighter and quicker, shorter stint"
+       "less": "Lighter and quicker, shorter stint",
+       "texts": [ "5 L · 4 kg", "7 L · 5 kg", "8 L · 6 kg", "9 L · 7 kg", "11 L · 8 kg", "12 L · 9 kg", "14 L · 10 kg", "15 L · 11 kg", "16 L · 12 kg", "18 L · 13 kg", "19 L · 14 kg", "20 L · 15 kg", "22 L · 16 kg", "23 L · 17 kg", "24 L · 18 kg", "26 L · 19 kg", "27 L · 20 kg", "28 L · 21 kg", "30 L · 22 kg", "31 L · 23 kg", "32 L · 24 kg", "34 L · 25 kg", "35 L · 26 kg", "36 L · 27 kg", "38 L · 28 kg", "39 L · 29 kg", "41 L · 30 kg", "42 L · 31 kg", "43 L · 32 kg", "45 L · 33 kg", "46 L · 34 kg", "47 L · 35 kg", "49 L · 36 kg", "50 L · 37 kg", "51 L · 38 kg", "53 L · 39 kg", "54 L · 40 kg", "55 L · 41 kg" ]
       }
      ]
     }

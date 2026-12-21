@@ -52,13 +52,15 @@ What works now (milestones 0 to 4, "first drive"):
 - **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
   their panels and Credits), which keys, a gamepad and the mouse all work; the **car and circuit browsers**, as the
   web version's (search, filters with counts, sort, favourites), over the built-in car and circuit and the converted
-  mods in your mods folder, a choice loading while the scene goes on and kept for next time; the **pause menu**, a grid start
+  mods in your mods folder, a choice loading while the scene goes on and kept for next time; the **garage**, as the
+  web version's, from the title screen and the pause menu (the car's setup sheet page by page, the electronics' dials,
+  setups saved by name, each change on the car at once and kept per car); the **pause menu**, a grid start
   and back to the title screen; the **settings screen**, as the web version's, from either (aids, gearbox, the keys',
   pad's and wheel's tuning, force feedback, the view, km/h or mph, volume), each change taking effect while driving and
   kept in the system's config folder in the web version's own layout; windowed or fullscreen (F11 or Alt+Enter), as
   it was left.
 
-Not yet: choosing among cars and circuits, other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
+Not yet: other cars and circuits, AI races, weather and time of day, replays, online play, and the rest of the
 game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
 
 ## Building and running

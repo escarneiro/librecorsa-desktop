@@ -196,6 +196,13 @@ void happen(lcd::DrivenCar& car, const Json& event) {
             car.setTyres(tyresOf(setup["tyres"]));
         if (setup.contains("chassis"))
             car.setChassis(chassisOf(setup["chassis"]));
+        if (setup.contains("tuner")) {
+            lcd::GarageTuner dials;
+            for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+                if (const std::string name(lcd::kTunerDialNames[i]); setup["tuner"].contains(name))
+                    dials[i] = setup["tuner"][name].get<double>();
+            car.setTuner(dials);
+        }
     } else if (event.contains("grid")) {
         car.toGrid(event["grid"], event["race"]);
     } else if (event.contains("s")) {

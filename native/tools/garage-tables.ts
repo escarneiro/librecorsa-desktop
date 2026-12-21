@@ -7,6 +7,10 @@ import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP, FUEL_KG_PER_L
 import { setupSheet, type SetupParam, type SetupState } from "../../src/lib/sim/setup-sheet";
 import { TYRE_SETUP_LIMITS } from "../../src/lib/sim/tyre-setup";
 import type { VehicleModelId } from "../../src/types/f1";
+import { OLD_TC_LEVEL_ON_SCALE } from "../../src/lib/sim/tc-levels";
+import { OLD_ABS_LEVEL_ON_SCALE } from "../../src/lib/sim/abs-levels";
+import { vehicleModelSpec } from "../../src/lib/cars/vehicle-models";
+import { hasOneAeroPackage } from "../../src/lib/sim/aero-package";
 
 /** The dials a setup sheet can show, in the order the native version numbers them (`TunerDial`) */
 export const TUNER_DIALS = ["tcLevel", "tc2Level", "tcSlipAngleLevel", "absLevel", "brakeBiasPct", "brakeMigrationPct", "diffEntry", "diffMid", "diffExit", "engineMap", "motorDeployKw", "regenKw"];
@@ -25,6 +29,7 @@ const TYRE = { coldPressurePsi: { fl: 25, fr: 25, rl: 25, rr: 25 }, camberDeg: {
 /** The garage's tables (`car-setup.ts`) and the car's setup sheet (`setup-sheet.ts`) with its English words */
 export function garageTables(car: VehicleModelId) {
   const fuel = FUEL_LOAD[car];
+  const spec = vehicleModelSpec(car);
   const sheet = setupSheet(car, TYRE_SETUP_LIMITS[car], TYRE).map((group) => ({
     id: group.id,
     label: group.label,
@@ -50,6 +55,8 @@ export function garageTables(car: VehicleModelId) {
         invert: p.invert ?? false,
         more: p.fx.more,
         less: p.fx.less,
+        // What the row shows at each value on its grid, from min by step
+        texts: Array.from({ length: Math.round((p.max - p.min) / p.step) + 1 }, (_, k) => p.format(Number((p.min + k * p.step).toFixed(6)))),
       };
     }),
   }));
@@ -58,6 +65,12 @@ export function garageTables(car: VehicleModelId) {
     fuelKgPerLitre: FUEL_KG_PER_L,
     steerRatio: STEER_RATIO_BASE[car],
     wingClickDeg: [WING_CLICK_DEG[car].front, WING_CLICK_DEG[car].rear],
+    // A saved TC or ABS level from before the scales (a preset without `tcScale`, `absScale`) on this one
+    oldTcLevels: OLD_TC_LEVEL_ON_SCALE[car],
+    oldAbsLevels: OLD_ABS_LEVEL_ON_SCALE[car],
+    // The garage's extras: a car on one tyre names it; one with a single aero package offers no choice
+    ...(spec.onlyTyre ? { onlyTyre: spec.onlyTyre } : {}),
+    oneAeroPackage: spec.simProfile ? hasOneAeroPackage(spec.simProfile.aeroPackagesDeg) : true,
     sheet,
   };
 }

@@ -147,7 +147,19 @@ version's own layout and read by its rules; anything else in the file is left al
 moved aside to `settings.json.unreadable`. `--ffb` turns force feedback on for one run without keeping it; pictures and
 the self-test keep no settings. Beside it, `garage.json` keeps the garage's setups, one per car model (a mod's is its
 base car's), each under the web version's own storage key and in its layout; the car starts with its model's, in the
-ranges of its setup sheet. The setup screen to change them comes in step 5.6, part 2. The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
+ranges of its setup sheet; it also keeps the setups saved by name and the player's own TC and ABS levels per assist
+preset. The Garage (`app/qml/garage/`, the web's EngineersGarage over `app/garage_model`) changes them: in the title
+screen's Garage panel and as the pause menu's Garage, it shows the car, the saved setups (a name and Save, Reset all,
+each one to load or delete, the last action's note with Undo) and the setup sheet page by page (Tyres, Electronics,
+Mechanical, Dampers, Aero, Fuel: a dot on a page with changes, Reset page, a dot and a reset on each changed row, the
+hint for the way a row moved, both ways with the cursor on it); each change goes on the car at once, while driving
+too, and is kept. Its words are the web's `menu.garage` texts; after a change there, from the repository's root:
+
+```sh
+npx tsx native/tools/export-garage-texts.ts
+```
+
+The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each
 changed row (Delete or X) and card; each change is saved and takes effect at once, while driving too. Its rows are the
 web's own definitions; after a change to them, from the repository's root:

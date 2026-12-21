@@ -12,11 +12,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
-import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP, type GarageTuner, loadChassisSetup } from "../../src/lib/sim/car-setup";
+import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP, type GaragePreset, type GarageTuner, loadChassisSetup, loadGaragePresets, saveGaragePresets } from "../../src/lib/sim/car-setup";
 import { clampChassisToCarSheet, clampSetupToSheet, setupSheet, type SetupState } from "../../src/lib/sim/setup-sheet";
 import { loadTyreSetup, TYRE_SETUP_LIMITS } from "../../src/lib/sim/tyre-setup";
-import type { TyreSetup } from "../../src/types/f1";
+import type { LiveTunerPatch, TyreSetup } from "../../src/types/f1";
 import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
+import { AID_DIALS, forgetAidLevels, loadAidLevels, saveAidLevels } from "../../src/lib/sim/player-aids";
 import { bonnevilleProfile } from "./trace-recorder/scenarios";
 import { garageTables, TUNER_DIALS, TYRE_FIELDS } from "./garage-tables";
 
@@ -131,12 +132,15 @@ function sheets() {
       return [value, written];
     });
     const clamped = clampSetupToSheet(MODEL, state, TYRE_SETUP_LIMITS[MODEL], own);
+    // What each row shows of a setup in the sheet, as the garage only holds those
+    const texts = params.map((p) => p.format(p.get(clamped)));
     out.push({
       own: tyreValues(own),
       chassis: CHASSIS_FIELDS.map((k) => state.chassis[k]),
       tyres: tyreValues(state.tyre),
       tuner: tunerValues(state.tuner),
       values,
+      texts,
       sets,
       clamped: { chassis: CHASSIS_FIELDS.map((k) => clamped.chassis[k]), tyres: tyreValues(clamped.tyre), tuner: tunerValues(clamped.tuner) },
       chassisClamped: (() => {
@@ -225,7 +229,14 @@ function readings(sim: F12026CarSim): Record<string, number> {
     rideHeight: v.rideHeightOffsetM,
     fuel: v.fuelMassKg,
     mass: v.totalMassKg,
+    brakeSteps: v.ebbUser,
+    migration: v.liveBrakeMigrationAmount,
+    engineMap: v.engineMap,
   });
+  // The dials as the garage reads them back
+  const tuner = sim.getLiveTunerState();
+  for (const dial of ["tcLevel", "tc2Level", "absLevel", "brakeBiasPct", "brakeMigrationPct", "engineMap"] as const)
+    out[`tuner.${dial}`] = tuner[dial];
   tyreValues(t).forEach((x, i) => (out[`tyres.${TYRE_FIELDS[i]}`] = x));
   v.wheels.forEach((w, i) => {
     Object.assign(out, { [`wheel${i}.staticHubDist`]: w.staticHubDist, [`wheel${i}.springPreload`]: w.springPreload, [`wheel${i}.coldPressure`]: w.coldPressurePsi, [`wheel${i}.pressure`]: w.pressurePsi });
@@ -250,14 +261,136 @@ function cars() {
           else tyres.camberDeg[which === 4 ? "front" : "rear"] = NaN;
         }
         const chassis = k === 0 || some(0.7) ? someChassis(some(0.5) ? 0.2 : 0.7) : undefined;
+        // The electronics' dials, as the garage turns them
+        const dials = some(0.6) ? someTuner() : undefined;
         if (tyres) sim.setTyreSetup(tyres);
         if (chassis) sim.applyChassisSetup(chassis);
+        if (dials) sim.setLiveTuner(dials as LiveTunerPatch);
         const grid = some(0.3);
         if (grid) sim.resetToStartGrid(false);
-        return { ...(tyres ? { tyres: tyreValues(tyres) } : {}), ...(chassis ? { chassis: CHASSIS_FIELDS.map((key) => chassis[key]) } : {}), grid, then: readings(sim) };
+        return {
+          ...(tyres ? { tyres: tyreValues(tyres) } : {}),
+          ...(chassis ? { chassis: CHASSIS_FIELDS.map((key) => chassis[key]) } : {}),
+          ...(dials ? { tuner: tunerValues(dials) } : {}),
+          grid,
+          then: readings(sim),
+        };
       });
       out.push({ car, steps });
     }
+  return out;
+}
+
+/** A saved dial: a level, a share, out of range, or not a number */
+const savedDial = () => (some(0.85) ? (some(0.6) ? Math.round(between(-2, 14)) : rounded(between(-5, 90), pick([1, 3]))) : pick([null, "5", true]));
+
+/** One saved setup as a player's browser may hold it: whole, from before the scales, or damaged */
+function savedPreset(): unknown {
+  if (some(0.05)) return pick([null, 3, "setup", [], { id: "a" }, { name: 7 }]);
+  const tuner: Record<string, unknown> = {};
+  for (const dial of TUNER_DIALS) if (some(0.5)) tuner[dial] = savedDial();
+  if (some(0.1)) tuner.ersMode = "BAL";
+  const preset: Record<string, unknown> = {
+    id: some(0.95) ? Math.floor(between(1e11, 1e12)).toString(36) : 42,
+    name: pick(["Setup 1", "Monza low", "wet", "", "Quali “fast”"]),
+    savedAt: Math.floor(between(1.7e12, 1.8e12)),
+    vehicle: pick([MODEL, "amg-gt3"]),
+    chassis: savedChassis(),
+    tyre: some(0.9) ? savedTyres() : undefined,
+    compound: pick(["soft", "medium", "hard"]),
+    aero: pick(["balanced", "low_downforce"]),
+    tuner: some(0.92) ? tuner : pick([null, 4, "x"]),
+  };
+  if (some(0.6)) preset.tcScale = some(0.9) ? 2 : 1;
+  if (some(0.6)) preset.absScale = some(0.9) ? 2 : "2";
+  if (some(0.1)) preset.notes = "kept as it was";
+  return preset;
+}
+
+/** The dials as JSON can hold them: missing as null, not a number as the text "NaN" */
+const dialsOf = (t: unknown) => TUNER_DIALS.map((d) => {
+  const v = t && typeof t === "object" ? (t as Record<string, unknown>)[d] : undefined;
+  return v === undefined ? null : typeof v === "number" ? (Number.isNaN(v) ? "NaN" : v) : "NaN";
+});
+const tyreNumber = (v: unknown) => (typeof v === "number" ? v : "NaN");
+
+/** Lists of saved setups read as the web reads them, written back, and each loaded onto a made-up setup */
+function presets() {
+  const out = [];
+  for (let i = 0; i < 400; i++) {
+    const text = some(0.04) ? pick(["[", "", "{}", "5", "null"]) : JSON.stringify(Array.from({ length: Math.floor(between(0, 7)) }, savedPreset));
+    stored.set(`lc.garage.presets.${MODEL}`, text);
+    const loaded = loadGaragePresets(MODEL);
+    saveGaragePresets(MODEL, loaded);
+    const written = stored.get(`lc.garage.presets.${MODEL}`);
+    const own = someTyreSetup();
+    const current: SetupState = { chassis: someChassis(0.3), tyre: someTyreSetup(), tuner: someTuner() };
+    out.push({
+      text,
+      own: tyreValues(own),
+      current: { chassis: CHASSIS_FIELDS.map((k) => current.chassis[k]), tyres: tyreValues(current.tyre), tuner: tunerValues(current.tuner) },
+      loaded: loaded.map((x: GaragePreset) => {
+        const tyre = x.tyre as unknown;
+        const t = tyre && typeof tyre === "object" ? (tyre as { coldPressurePsi?: Record<string, unknown>; camberDeg?: Record<string, unknown> }) : null;
+        // As the garage loads it onto the car (`loadPreset`): a damaged one may throw
+        let applied: unknown = null;
+        try {
+          const s = clampSetupToSheet(MODEL, { chassis: x.chassis ?? current.chassis, tyre: x.tyre ?? current.tyre, tuner: { ...current.tuner, ...(x.tuner ?? {}) } }, TYRE_SETUP_LIMITS[MODEL], own);
+          applied = { chassis: CHASSIS_FIELDS.map((k) => s.chassis[k]), tyres: tyreValues(s.tyre), tuner: tunerValues(s.tuner) };
+        } catch {
+          applied = "throws";
+        }
+        return {
+          name: x.name,
+          chassis: CHASSIS_FIELDS.map((k) => x.chassis[k]),
+          tyres: t ? [t.coldPressurePsi?.fl, t.coldPressurePsi?.fr, t.coldPressurePsi?.rl, t.coldPressurePsi?.rr, t.camberDeg?.front, t.camberDeg?.rear].map(tyreNumber) : null,
+          tuner: dialsOf(x.tuner),
+          applied,
+        };
+      }),
+      written,
+    });
+  }
+  return out;
+}
+
+const ASSIST_PRESETS = ["pro", "semi_pro", "assisted"] as const;
+/** Some aid dials, as a player set them or a file holds them */
+const someAidDials = () => Object.fromEntries(AID_DIALS.filter(() => some(0.5)).map((d) => [d, savedDial()]));
+
+/** A player's own TC and ABS levels as a browser may hold them: on today's scales, from before them, or damaged */
+function savedAids(): unknown {
+  if (some(0.05)) return pick([null, 3, "x", [], [{}]]);
+  const presets: Record<string, unknown> = {};
+  for (const p of [...ASSIST_PRESETS, "other"]) if (some(0.5)) presets[p] = some(0.9) ? someAidDials() : pick([null, 5, []]);
+  const out: Record<string, unknown> = { presets: some(0.95) ? presets : pick([null, [], 4]) };
+  if (some(0.6)) out.tcScale = some(0.85) ? 2 : pick([1, "2", null]);
+  if (some(0.6)) out.absScale = some(0.85) ? 2 : pick([1, "2", null]);
+  return out;
+}
+
+/** The aid levels kept per car and preset (player-aids.ts): read for each preset, then kept and forgotten in turn */
+function aids() {
+  const key = `lc.garage.aids.${MODEL}`;
+  const out = [];
+  for (let i = 0; i < 400; i++) {
+    const text = some(0.04) ? pick(["{", "", "nope"]) : JSON.stringify(savedAids());
+    stored.set(key, text);
+    const read = ASSIST_PRESETS.map((p) => dialsOf(loadAidLevels(MODEL, p) ?? {}));
+    const steps = [];
+    for (let k = 0; k < 3; k++) {
+      const preset = pick(ASSIST_PRESETS);
+      if (some(0.3)) {
+        forgetAidLevels(MODEL, preset);
+        steps.push({ preset, forget: true, then: stored.get(key) ?? null });
+      } else {
+        const levels = someAidDials();
+        saveAidLevels(MODEL, preset, levels);
+        steps.push({ preset, levels: dialsOf(levels), then: stored.get(key) ?? null });
+      }
+    }
+    out.push({ text, read, steps });
+  }
   return out;
 }
 
@@ -267,6 +400,8 @@ console.log(JSON.stringify({
   names,
   odd: { ...ODD, tables: { startFuelKg: 22, garage: garageTables(MODEL) } },
   saved: saved(),
+  presets: presets(),
+  aids: aids(),
   sheets: sheets(),
   cars: cars().map(({ car, steps }) => ({ car, steps: steps.map(({ then, ...s }) => ({ ...s, then: names.map((n) => then[n]) })) })),
 }));

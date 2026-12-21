@@ -31,6 +31,8 @@ FocusScope {
     }
     readonly property bool cursor: forceCursor || (activeFocus && Navigation.focusShown && !ownRing)
     readonly property string shownHint: disabled && reason !== "" ? reason : hint
+    /// The pointer is over the row
+    readonly property bool hovered: hover.hovered
 
     // A control in a row reads the row: greyed out with it, and without a cursor ring of its own
     function tell() {

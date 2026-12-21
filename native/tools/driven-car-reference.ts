@@ -26,7 +26,7 @@ import { DEFAULT_DEVICE_ASSIST_TUNING, steeringAssistSettings, type DeviceAssist
 import { KB_STEER_RETURN_S, KB_STEER_RISE_S } from "../../src/lib/input/keyboard-steer";
 import { FfbShaper, type FfbShapeSettings } from "../../src/lib/input/ffb-shaper";
 import { revRangeFor } from "../../src/lib/sim/rev-range";
-import type { RacingLineId, TyreSetup } from "../../src/types/f1";
+import type { LiveTunerPatch, RacingLineId, TyreSetup } from "../../src/types/f1";
 import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP } from "../../src/lib/sim/car-setup";
 import { garageTables } from "./garage-tables";
 import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
@@ -95,7 +95,7 @@ interface Drive {
     | { fuel: number }
     | { lift: number; spin: [number, number, number] }
     | { broken: true }
-    | { setup: { tyres?: TyreSetup; chassis?: Partial<ChassisSetup> } }
+    | { setup: { tyres?: TyreSetup; chassis?: Partial<ChassisSetup>; tuner?: LiveTunerPatch } }
   ))[];
 }
 
@@ -295,6 +295,10 @@ DRIVES.push(
   { name: "no blankets from the garage", car: "vw-scirocco-gtx", track: "pad", seconds: 3, frames: EVEN, inputs: { throttle: steady(0.5) }, events: [{ at: 0, setup: { chassis: { tyreBlankets: -1 } } }, { at: 0.5, grid: 1, race: false }] },
   { name: "a quick steering ratio on keys", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: EVEN, inputs: { throttle: steady(1), keys: WEAVE }, events: [{ at: 0, setup: { chassis: { steerRatioDelta: -2.6 } } }] },
   { name: "a slow steering ratio for the autopilot", car: "bonneville", track: "pad", seconds: 30, frames: EVEN, autopilot: steady(1), pace: 1, events: [{ at: 0, setup: { chassis: { steerRatioDelta: 3.4 } } }] },
+  // The electronics' dials, turned before the start and between two stops: the brakes' share and migration, the aids
+  { name: "the electronics dialled between stops", car: "vw-scirocco-gtx", track: "pad", seconds: 20, frames: EVEN, inputs: { throttle: [[0, 0], [0.5, 1], [6, 1], [6.1, 0], [11, 0], [11.1, 1], [16, 1], [16.1, 0]], brake: [[6, 0], [6.2, 1], [8.5, 1], [8.6, 0], [16, 0], [16.2, 0.8], [19, 0.8], [19.1, 0]], keys: WEAVE }, events: [
+    { at: 0, setup: { tuner: { brakeBiasPct: 61.5, brakeMigrationPct: 4, tcLevel: 2, tc2Level: 9, absLevel: 9, engineMap: 4 } } },
+    { at: 10, setup: { tuner: { brakeBiasPct: 52, brakeMigrationPct: 0, tcLevel: 0, absLevel: 0, engineMap: 1 } } }] },
   { name: "a quick steering ratio on a stick", car: "odd", track: "pad", seconds: 14, frames: UNEVEN, inputs: { throttle: steady(0.9), stick: STICK_WEAVE }, events: [{ at: 0, setup: { chassis: { steerRatioDelta: -1.7 } } }] },
 );
 for (let i = 0; i < 12; i++) {
@@ -456,6 +460,8 @@ function run(d: Drive, index: number) {
       else if ("setup" in e) {
         if (e.setup.tyres) sim.setTyreSetup(e.setup.tyres);
         if (e.setup.chassis) sim.applyChassisSetup({ ...DEFAULT_CHASSIS_SETUP, ...e.setup.chassis });
+        // The electronics' dials last, as the garage turns them
+        if (e.setup.tuner) sim.setLiveTuner(e.setup.tuner);
       }
       else if ("lift" in e) {
         v.position.y += e.lift;

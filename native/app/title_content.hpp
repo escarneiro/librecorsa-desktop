@@ -13,11 +13,12 @@ namespace lcd {
 
 /// What the title screen says of the circuit and the car it drives, for QML: `circuit` (name, layout, city,
 /// lengthM, turns, quality, and its outline: points, w, h, start) and `car` (title, classId, tyres, livery,
-/// swatch).
+/// swatch, year, quality, picture).
 /// @param listed the circuit as the menus list it, for its layout and quality; none for a file given alone
 /// @param model the car's model file; a model outside a mod is named after its file
+/// @param listedCar the car as the menus list it, for its year, quality and picture; none for a file given alone
 QVariantMap titleContent(const Track& track, const ContentTrack* listed, const std::filesystem::path& model,
-                         const std::optional<ModCar>& car);
+                         const std::optional<ModCar>& car, const ContentCar* listedCar = nullptr);
 
 /// A circuit's outline as the web's HUD map draws it (`buildHudMap`): the samples in driving order in a box whose
 /// longer side is 1000, `w` by `h`, and where the start line is

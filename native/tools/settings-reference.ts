@@ -90,6 +90,7 @@ const FIELDS: Field[] = [
   [["audio", "kerbs"], "number", 0, 1.5],
   [["audio", "muted"], "boolean"],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
+  [["ui", "units", "pressure"], "choice", ["bar", "psi"]],
   [["ui", "detail"], "choice", ["simple", "advanced"]],
 ];
 

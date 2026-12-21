@@ -150,6 +150,9 @@ struct SetupRow {
     // What raising and lowering it does
     std::string more;
     std::string less;
+    /// What it shows at each value of its grid, from `min` by `step`, as the web's sheet writes it. Empty: the
+    /// value as a number
+    std::vector<std::string> texts;
 };
 
 struct SetupGroup {
@@ -174,6 +177,14 @@ struct GarageData {
     /// Degrees of a wing click
     double frontWingClick = 0.0;
     double rearWingClick = 0.0;
+    /// A TC or ABS level saved before the web's levels were put on one scale, by the old level 0–12 (a saved setup
+    /// without `tcScale` or `absScale`). Missing: kept as it is
+    std::optional<std::array<int, 13>> oldTractionLevels;
+    std::optional<std::array<int, 13>> oldAbsLevels;
+    /// The tyre a car on one compound has, by its name. Empty: it has a choice of compounds
+    std::string onlyTyre;
+    /// No choice of aero package
+    bool oneAeroPackage = true;
     /// Empty: the car has no setup sheet
     std::vector<SetupGroup> sheet;
 };

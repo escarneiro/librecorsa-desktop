@@ -8,7 +8,7 @@ import LibreCorsa.Native
 FocusScope {
     id: bar
 
-    /// [{ id, label, icon, badge }]: `badge` is a short figure after the label
+    /// [{ id, label, icon, badge, dot }]: `badge` is a short figure after the label, `dot` a status dot's colour there
     property var tabs: []
     property string value
     /// "md" 40 px or "sm" 36 px tabs
@@ -206,6 +206,11 @@ FocusScope {
                     color: face.ink
                     text: entry.modelData.badge || ""
                     visible: text !== ""
+                }
+                StatusDot {
+                    anchors.verticalCenter: parent.verticalCenter
+                    colour: entry.modelData.dot || Theme.slate
+                    visible: !!entry.modelData.dot
                 }
             }
             MouseArea {

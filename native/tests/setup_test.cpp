@@ -184,6 +184,141 @@ TEST_CASE("a car keeps its setups by its base model") {
           "vw-scirocco-gtx");
 }
 
+/// A tyre value or dial as the reference writes it, "NaN" for one that isn't a number, as `same` takes NaN (null)
+Json orNaN(const Json& value) {
+    return value.is_number() ? value : Json();
+}
+
+/// The same numbers written the same way: whole ones as integers, as JSON.stringify writes them
+bool sameKinds(const Json& a, const Json& b) {
+    if (a.is_number() && b.is_number())
+        return a.is_number_float() == b.is_number_float();
+    if (a.is_object() && b.is_object()) {
+        for (const auto& [key, value] : a.items())
+            if (b.contains(key) && !sameKinds(value, b.at(key)))
+                return false;
+        return true;
+    }
+    if (a.is_array() && b.is_array() && a.size() == b.size()) {
+        for (std::size_t i = 0; i < a.size(); i++)
+            if (!sameKinds(a[i], b[i]))
+                return false;
+        return true;
+    }
+    return true;
+}
+
+TEST_CASE("saved setups are read, written and loaded as in the web version") {
+    const lcd::GarageData& garage = scirocco().garage;
+    std::size_t lists = 0;
+    std::size_t loads = 0;
+    for (const Json& one : reference().at("presets")) {
+        CAPTURE(lists);
+        const std::vector<lcd::GaragePreset> read = lcd::readGaragePresets(one.at("text").get<std::string>(), garage);
+        const Json& web = one.at("loaded");
+        REQUIRE(read.size() == web.size());
+        const std::vector<lcd::SetupGroup> sheet = lcd::sheetFor(garage.sheet, tyresOf(one.at("own")));
+        const Json& now = one.at("current");
+        const lcd::SetupState current{
+            .chassis = chassisOf(now.at("chassis")), .tyres = tyresOf(now.at("tyres")), .tuner = tunerOf(now.at("tuner"))};
+        for (std::size_t k = 0; k < read.size(); k++) {
+            const lcd::GaragePreset& preset = read[k];
+            const Json& their = web[k];
+            CAPTURE(k);
+            CHECK(preset.name == their.at("name").get<std::string>());
+            for (std::size_t i = 0; i < lcd::kChassisFields; i++)
+                CHECK(same(preset.chassis.values[i], their.at("chassis")[i]));
+            CHECK(preset.tyres.has_value() == !their.at("tyres").is_null());
+            if (preset.tyres && !their.at("tyres").is_null()) {
+                const std::vector<double> values = valuesOf(*preset.tyres);
+                for (std::size_t i = 0; i < values.size(); i++)
+                    CHECK(same(values[i], orNaN(their.at("tyres")[i])));
+            }
+            for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+                const Json& dial = their.at("tuner")[i];
+                CHECK(preset.tuner[i].has_value() == !dial.is_null());
+                if (preset.tuner[i] && !dial.is_null())
+                    CHECK(same(*preset.tuner[i], orNaN(dial)));
+            }
+            // Loaded onto the car: where the web's own throws (damaged tyres), the car's own values instead
+            const lcd::SetupState loaded = lcd::withPreset(sheet, current, preset.chassis, preset.tyres, preset.tuner);
+            if (their.at("applied").is_string())
+                continue;
+            const Json& applied = their.at("applied");
+            for (std::size_t i = 0; i < lcd::kChassisFields; i++)
+                CHECK(same(loaded.chassis.values[i], applied.at("chassis")[i]));
+            CHECK(valuesOf(loaded.tyres) == applied.at("tyres").get<std::vector<double>>());
+            for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+                CHECK(same(loaded.tuner[i].value_or(NAN), applied.at("tuner")[i]));
+            loads++;
+        }
+        // Written back as the web writes them (the same JSON, whatever its order)
+        const Json written = Json::parse(lcd::garagePresetsText(read, "vw-scirocco-gtx"));
+        const Json theirs = Json::parse(one.at("written").get<std::string>());
+        CHECK(written == theirs);
+        CHECK(sameKinds(written, theirs));
+        lists++;
+    }
+    CHECK(lists == 400);
+    CHECK(loads > 800);
+}
+
+TEST_CASE("the player's own aid levels are kept per car and preset as in the web version") {
+    std::random_device random;
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / ("lcd-aids-" + std::to_string(random()));
+    std::filesystem::create_directories(folder);
+    const std::filesystem::path path = folder / "garage.json";
+    const std::string key = lcd::GarageFile::aidsKey("vw-scirocco-gtx");
+    const lcd::GarageData& garage = scirocco().garage;
+    // The entry as the file holds it, null for none
+    const auto entry = [&path, &key]() {
+        const Json doc = Json::parse(std::ifstream(path), nullptr, false);
+        return doc.is_object() && doc.contains(key) ? doc.at(key) : Json();
+    };
+    // Text that isn't JSON (left as it was) as itself
+    const auto parsedOrNull = [](const Json& text) {
+        if (!text.is_string())
+            return Json();
+        const Json doc = Json::parse(text.get<std::string>(), nullptr, false);
+        return doc.is_discarded() ? text : doc;
+    };
+    lcd::GarageFile file(path);
+    std::size_t cases = 0;
+    for (const Json& one : reference().at("aids")) {
+        CAPTURE(cases);
+        std::ofstream(path) << Json{{key, one.at("text")}}.dump();
+        for (std::size_t p = 0; p < 3; p++) {
+            const std::string preset = std::array{"pro", "semi_pro", "assisted"}[p];
+            const lcd::GarageTuner levels = file.aidLevels("vw-scirocco-gtx", preset, garage);
+            for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+                const Json& web = one.at("read")[p][i];
+                CHECK(levels[i].has_value() == !web.is_null());
+                if (levels[i] && !web.is_null())
+                    CHECK(*levels[i] == web.get<double>());
+            }
+        }
+        for (const Json& step : one.at("steps")) {
+            const std::string preset = step.at("preset");
+            if (step.contains("forget")) {
+                file.forgetAidLevels("vw-scirocco-gtx", preset, garage);
+            } else {
+                lcd::GarageTuner levels{};
+                for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+                    if (const Json& v = step.at("levels")[i]; !v.is_null())
+                        levels[i] = v.is_number() ? v.get<double>() : NAN;
+                file.keepAidLevels("vw-scirocco-gtx", preset, levels, garage);
+            }
+            // Its text the web's but for its numbers' writing: compared as JSON
+            CHECK(parsedOrNull(entry()) == parsedOrNull(step.at("then")));
+        }
+        cases++;
+    }
+    CHECK(cases == 400);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+
 TEST_CASE("a bar that comes off is off at a click of 0 or less") {
     // As the web's arbParam: a hosted car's sheet starts the bar's row at 0 where the car allows it
     lcd::SetupRow row;
@@ -221,6 +356,9 @@ TEST_CASE("the setup sheet is the web version's") {
             const lcd::SetupRow& row = rows[k];
             CAPTURE(row.id);
             CHECK(same(lcd::rowValue(row, state), one.at("values")[k]));
+            // What the garage shows of it once in the sheet; a dial the state hasn't set has no text
+            if (const double shown = lcd::rowValue(row, lcd::clampedToSheet(sheet, state)); std::isfinite(shown))
+                CHECK(lcd::rowText(row, shown) == one.at("texts")[k].get<std::string>());
             const double value = one.at("sets")[k][0];
             const lcd::SetupState after = lcd::withRowValue(row, state, value);
             const double written = row.kind == lcd::SetupRow::Kind::Tuner ? after.tuner[row.field].value_or(NAN)
@@ -309,6 +447,17 @@ const std::map<std::string, Reading>& readings() {
         out["rideHeight"] = [](Car c) { return c.vehicle().setup.rideHeight; };
         out["fuel"] = [](Car c) { return c.vehicle().fuel(); };
         out["mass"] = [](Car c) { return c.vehicle().mass(); };
+        out["brakeSteps"] = [](Car c) { return c.vehicle().setup.brakeShareSteps; };
+        out["migration"] = [](Car c) {
+            return c.vehicle().setup.brakeMigration.value_or(c.vehicle().car().brakes.migration.most);
+        };
+        out["engineMap"] = [](Car c) { return static_cast<double>(c.vehicle().setup.engineMap); };
+        using D = lcd::TunerDial;
+        for (const D dial : {D::TractionLevel, D::TractionCutLevel, D::AbsLevel, D::BrakeBiasPct,
+                             D::BrakeMigrationPct, D::EngineMap}) {
+            const auto i = static_cast<std::size_t>(dial);
+            out["tuner." + std::string(lcd::kTunerDialNames[i])] = [i](Car c) { return c.tuner()[i].value_or(NAN); };
+        }
         const std::vector<std::string> tyres{"psiFL", "psiFR", "psiRL", "psiRR", "camberFront", "camberRear"};
         for (std::size_t i = 0; i < tyres.size(); i++)
             out["tyres." + tyres[i]] = [i](Car c) { return valuesOf(c.tyres())[i]; };
@@ -353,6 +502,8 @@ TEST_CASE("a setup changes the car as in the web version") {
                 car.setTyres(tyresOf(then["tyres"]));
             if (then.contains("chassis"))
                 car.setChassis(chassisOf(then["chassis"]));
+            if (then.contains("tuner"))
+                car.setTuner(tunerOf(then["tuner"]));
             if (then.at("grid"))
                 car.toGrid();
             for (std::size_t k = 0; k < names.size(); k++) {
@@ -366,4 +517,15 @@ TEST_CASE("a setup changes the car as in the web version") {
         index++;
     }
     CHECK(index == 150);
+}
+
+TEST_CASE("a car's own tyres and dials are a new car's") {
+    const lcd::Track pad(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"), 1200);
+    for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville"}) {
+        CAPTURE(name);
+        const lcd::CarData data = carOf(name);
+        const lcd::DrivenCar car(data, pad);
+        CHECK(valuesOf(lcd::ownTyreSetup(data)) == valuesOf(car.tyres()));
+        CHECK(lcd::tunerOf(data, data.semiPro, lcd::VehicleSetup{}) == car.tuner());
+    }
 }

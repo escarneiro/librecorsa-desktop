@@ -72,6 +72,25 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     };
     carBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Cars, hooks(true));
     circuitBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Circuits, hooks(false));
+    garage_ = std::make_unique<GarageModel>(GarageModel::Hooks{
+        .chassis = [this](const ChassisSetup& chassis) {
+            setup_.chassis = chassis;
+            if (live_)
+                live_->ask([chassis](DrivenCar& driven) { driven.setChassis(chassis); });
+            keepSetup([&](GarageFile& file) { file.keep(data_->model, chassis); });
+        },
+        .tyres = [this](const TyreSetup& tyres) {
+            setup_.tyres = tyres;
+            tyresSet_ = true;
+            if (live_)
+                live_->ask([tyres](DrivenCar& driven) { driven.setTyres(tyres); });
+            keepSetup([&](GarageFile& file) { file.keep(data_->model, tyres); });
+        },
+        .dials = [this](const GarageTuner& dials) { setDials(dials); },
+        .keepPresets = [this](const std::vector<GaragePreset>& presets) {
+            return keepSetup([&](GarageFile& file) { file.keep(data_->model, presets); });
+        }});
+    loadSetup();
     for (const auto signal : {&SceneControls::contentChanged, &SceneControls::settingsChanged,
                               &SceneControls::loadingChanged, &SceneControls::speedUnitChanged})
         QObject::connect(this, signal, this, &SceneControls::refreshBrowsers);
@@ -124,6 +143,7 @@ void SceneControls::setContent(Content content) {
     problem_.clear();
     emit problemChanged();
     hud_.setContent(track_->length(), data_ ? data_->revLights : std::array<double, 2>{});
+    loadSetup();
     park();
     titleCamera_.reset();
     seatAsKept();
@@ -423,6 +443,9 @@ void SceneControls::choose(int item) {
     case MenuItem::GridStart:
         restart();
         break;
+    case MenuItem::Garage:
+        emit garageAsked();
+        break;
     case MenuItem::Settings:
         emit settingsAsked();
         break;
@@ -508,6 +531,8 @@ void SceneControls::useSettings(SettingsFile file) {
     turnForceFeedback(settings_.wheel.ffbEnabled);
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     emit speedUnitChanged();
+    // The player's own aid levels are kept per assist preset
+    loadSetup();
     applySettings();
     emit settingsChanged();
 }
@@ -573,22 +598,103 @@ WheelSettings SceneControls::playerWheel() const {
     return wheelForBase(settings_.wheel, "belt_gear");
 }
 
-void SceneControls::putSetupOn() {
-    if (!garageFile_ || !live_ || !data_)
+void SceneControls::useGarage(GarageFile file) {
+    garageFile_ = std::move(file);
+    loadSetup();
+}
+
+void SceneControls::loadSetup() {
+    if (!data_) {
+        setup_ = {};
+        dials_ = {};
+        garage_->setWorld({});
         return;
+    }
     const std::vector<SetupGroup>& sheet = data_->garage.sheet;
+    const TyreSetup own = ownTyreSetup(*data_);
+    setup_ = {.chassis = ChassisSetup{}, .tyres = own};
+    tyresSet_ = false;
+    dials_ = {};
+    std::vector<GaragePreset> presets;
+    if (garageFile_) {
+        try {
+            setup_.chassis = clampedToSheet(sheet, garageFile_->chassis(data_->model));
+            const std::optional<TyreSetup> tyres = garageFile_->tyres(data_->model, sheetTyreRanges(sheet));
+            setup_.tyres = tyres.value_or(own);
+            tyresSet_ = tyres.has_value();
+            presets = garageFile_->presets(data_->model, data_->garage);
+            // The player's own levels for the car on its preset go on top of the preset's (the web's `onCar`)
+            dials_ = garageFile_->aidLevels(data_->model, settings_.assistPreset, data_->garage);
+        } catch (const std::exception& e) {
+            problem_ = QString::fromUtf8(e.what());
+            emit problemChanged();
+        }
+    }
+    setup_.tuner = shownTuner();
+    garage_->setWorld({.car = &*data_,
+                       .ownTyres = own,
+                       .setup = setup_,
+                       .presets = std::move(presets),
+                       .pressureUnit = settings_.pressureUnit});
+}
+
+bool SceneControls::keepSetup(const std::function<void(GarageFile&)>& keep) {
+    if (!garageFile_ || !data_)
+        return true;
     try {
-        const ChassisSetup chassis = clampedToSheet(sheet, garageFile_->chassis(data_->model));
-        const std::optional<TyreSetup> tyres = garageFile_->tyres(data_->model, sheetTyreRanges(sheet));
-        live_->ask([chassis, tyres](DrivenCar& car) {
-            if (tyres)
-                car.setTyres(*tyres);
-            car.setChassis(chassis);
-        });
+        keep(*garageFile_);
+        return true;
     } catch (const std::exception& e) {
         problem_ = QString::fromUtf8(e.what());
         emit problemChanged();
+        return false;
     }
+}
+
+GarageTuner SceneControls::shownTuner() const {
+    if (!data_)
+        return {};
+    AidLevels aids = aidLevels(*data_, settings_.assistPreset);
+    VehicleSetup setup;
+    tune(*data_, aids, setup, dials_);
+    return tunerOf(*data_, aids, setup);
+}
+
+void SceneControls::setDials(const GarageTuner& dials) {
+    if (!data_)
+        return;
+    for (std::size_t i = 0; i < kTunerDials; i++)
+        if (dials[i] && std::isfinite(*dials[i]))
+            dials_[i] = dials[i];
+    if (live_)
+        live_->ask([dials](DrivenCar& car) { car.setTuner(dials); });
+    setup_.tuner = shownTuner();
+    // The aid levels it touched, as the car then has them (the web's `onPlayer`)
+    GarageTuner touched{};
+    bool any = false;
+    for (const TunerDial dial : kAidDials) {
+        const auto i = static_cast<std::size_t>(dial);
+        if (dials[i] && setup_.tuner[i]) {
+            touched[i] = setup_.tuner[i];
+            any = true;
+        }
+    }
+    if (any)
+        keepSetup([&](GarageFile& file) {
+            file.keepAidLevels(data_->model, settings_.assistPreset, touched, data_->garage);
+        });
+    garage_->setTuner(setup_.tuner);
+}
+
+void SceneControls::putSetupOn() {
+    if (!live_ || !data_)
+        return;
+    // The car's own pressures stay as they are unless a tyre setup was kept or changed (the sheet's are rounded)
+    live_->ask([setup = setup_, tyres = tyresSet_](DrivenCar& car) {
+        if (tyres)
+            car.setTyres(setup.tyres);
+        car.setChassis(setup.chassis);
+    });
 }
 
 void SceneControls::applySettings() {
@@ -599,9 +705,10 @@ void SceneControls::applySettings() {
         return;
     live_->ask([assist = assistSettings(controls_.pad, controls_.keys), aids = aidLevels(*data_, settings_.assistPreset),
                 gearbox = settings_.autoGearbox, clutch = settings_.autoClutch,
-                stick = settings_.gamepadAssist](DrivenCar& car) {
+                stick = settings_.gamepadAssist, dials = dials_](DrivenCar& car) {
         car.steeringAssist().settings = assist;
         car.aids = aids;
+        car.setTuner(dials);
         car.automaticGearbox = gearbox;
         car.automaticClutch = clutch;
         car.stickAssist = stick;
@@ -620,6 +727,14 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     if (settings_.wheel.ffbEnabled != before.wheel.ffbEnabled)
         turnForceFeedback(settings_.wheel.ffbEnabled);
+    // Another preset chosen: its own levels on the car, now and next time (the web's `presetChosen`)
+    if (settings_.assistPreset != before.assistPreset && data_) {
+        keepSetup([&](GarageFile& file) { file.forgetAidLevels(data_->model, settings_.assistPreset, data_->garage); });
+        for (const TunerDial dial : kAidDials)
+            dials_[static_cast<std::size_t>(dial)] = std::nullopt;
+    }
+    if (settings_.pressureUnit != before.pressureUnit)
+        garage_->setPressureUnit(settings_.pressureUnit);
     if (settings_.camera != before.camera && settings_.camera) {
         const bool inside = *settings_.camera == "cockpit";
         const Seat seat = inside && rig_->driversEye() ? Seat::Cockpit : Seat::Chase;
@@ -630,6 +745,8 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     applySettings();
     saveSettings();
+    setup_.tuner = shownTuner();
+    garage_->setTuner(setup_.tuner);
 }
 
 void SceneControls::saveSettings() {

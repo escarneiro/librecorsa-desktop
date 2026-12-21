@@ -8,6 +8,8 @@ Item {
     /// "neutral", "info", "good", "warn" or "bad"
     property string tone: "neutral"
     property string text
+    /// Room kept at its end for buttons laid over it
+    property real endRoom: 0
 
     readonly property var looks: ({
             neutral: { icon: "info", colour: Theme.slate, edge: Theme.line },
@@ -47,7 +49,7 @@ Item {
 
         x: 14 + 20 + 10
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, toast.width - x - 20)
+        width: Math.min(implicitWidth, toast.width - x - 20 - toast.endRoom)
         size: 14
         weight: 600
         lineHeightFactor: 1.375

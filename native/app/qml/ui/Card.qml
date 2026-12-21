@@ -14,7 +14,8 @@ Item {
     property real padding: 18
     property alias spacing: body.spacing
 
-    readonly property bool hasHeader: title !== "" || actionSlot.children.length > 0
+    /// A hidden action makes no header (the web leaves it out)
+    readonly property bool hasHeader: title !== "" || Array.from(actionSlot.children).some(c => c.visible)
 
     implicitHeight: column.implicitHeight + 2 * padding
 

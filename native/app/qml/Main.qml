@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "ui" as Ui
 import "settings" as Settings
+import "garage" as Garage
 
 // Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
 // (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
@@ -31,10 +32,12 @@ Item {
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
-        opacity: settingsScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
     }
 
     Title {
+        id: titleScreen
+
         objectName: "titleScreen"
         anchors.fill: parent
         scene: root.scene
@@ -287,17 +290,36 @@ Item {
         anchors.fill: parent
         scene: root.scene
         visible: root.scene.paused && !root.scene.forPictures
-        opacity: settingsScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
     }
 
-    // Over the title screen or the pause menu
+    // Over the pause menu
+    Garage.GarageScreen {
+        id: garageScreen
+
+        objectName: "garageScreen"
+        scene: root.scene
+        className: titleScreen.classNames[(root.scene.content.car || {}).classId] || "Road"
+        classColour: titleScreen.classColours[(root.scene.content.car || {}).classId] || "amber"
+        qualityBadges: titleScreen.qualityBadges
+        // Under the Settings screen only the scene shows (hidden by opacity: the focus to go back to stays)
+        opacity: settingsScreen.visible ? 0 : 1
+        onSettingsAsked: settingsScreen.open("driving")
+    }
+
+    // Over the title screen, the pause menu or the Garage
     Settings.SettingsScreen {
         id: settingsScreen
 
         objectName: "settingsScreen"
         scene: root.scene
         force: root.force
-        onVisibleChanged: root.scene.settingsOpen = visible
+    }
+    // Their keys and pad are their own
+    Binding {
+        target: root.scene
+        property: "settingsOpen"
+        value: settingsScreen.visible || garageScreen.visible
     }
     Connections {
         target: root.scene
@@ -306,6 +328,9 @@ Item {
         // would hand the screen the same press of A
         function onSettingsAsked() {
             Qt.callLater(() => settingsScreen.open());
+        }
+        function onGarageAsked() {
+            Qt.callLater(() => garageScreen.open());
         }
     }
 
