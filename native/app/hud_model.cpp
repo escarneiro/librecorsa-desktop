@@ -2,6 +2,10 @@
 
 #include "core/jsmath.hpp"
 #include "sim/drive_state.hpp"
+#include "sim/track.hpp"
+
+#include <algorithm>
+#include <string>
 
 namespace lcd {
 
@@ -19,8 +23,50 @@ bool same(const hud::BladeReadings& a, const hud::BladeReadings& b) {
 
 } // namespace
 
-HudModel::HudModel(double trackLengthM, std::array<double, 2> revRange, QObject* parent)
-    : QObject(parent), revRange_(revRange), tracker_(trackLengthM) {}
+static bool sameView(const hud::BladeMapView& a, const hud::BladeMapView& b) {
+    return a.local == b.local && a.viewBox == b.viewBox && a.width == b.width && a.height == b.height &&
+           a.unitsPerPx == b.unitsPerPx && a.rotation == b.rotation && a.car == b.car && a.radius == b.radius &&
+           a.startLine == b.startLine;
+}
+
+HudModel::HudModel(const Track& track, std::array<double, 2> revRange, QObject* parent)
+    : QObject(parent), revRange_(revRange), tracker_(track.length()) {
+    setContent(track, revRange);
+}
+
+void HudModel::setContent(const Track& track, std::array<double, 2> revRange) {
+    revRange_ = revRange;
+    tracker_ = LapDeltaTracker(track.length());
+    trackLength_ = track.length();
+    pointToPoint_ = track.data().pointToPoint.has_value();
+    map_ = hud::buildHudMap(track);
+    mapPath_ = QString::fromStdString(map_.path);
+    progress_ = 0.0;
+    view_ = map_.points.empty() ? hud::BladeMapView{} : hud::bladeMap(map_, progress_, mapLocal_);
+    lapRun_.reset();
+    lapBase_ = 0;
+    hide();
+    emit mapChanged();
+    emit mapMoved();
+}
+
+void HudModel::setMapLocal(bool local) {
+    if (local == mapLocal_)
+        return;
+    mapLocal_ = local;
+    if (!map_.points.empty())
+        view_ = hud::bladeMap(map_, progress_, local);
+    emit mapChanged();
+    emit mapMoved();
+}
+
+double HudModel::mapRotation() const {
+    return view_.rotation.empty() ? 0.0 : std::stod(view_.rotation);
+}
+
+QVariantList HudModel::mapStart() const {
+    return {view_.startLine[0], view_.startLine[1], view_.startLine[2], view_.startLine[3]};
+}
 
 void HudModel::update(const DriveState& car, std::uint64_t runId) {
     const LapTimes& times = car.times;
@@ -53,9 +99,30 @@ void HudModel::update(const DriveState& car, std::uint64_t runId) {
     in.bestSectorTimesMs = times.bestSectors;
     in.unit = unit_;
     const hud::BladeReadings readings = hud::bladeReadings(in);
-    if (shown_ && same(readings, r_))
+
+    // The car on the map, by its lap fraction (the web's `trackProgress`)
+    if (!map_.points.empty()) {
+        progress_ = car.place.s / trackLength_;
+        const hud::BladeMapView view = hud::bladeMap(map_, progress_, mapLocal_);
+        if (!sameView(view, view_)) {
+            view_ = view;
+            emit mapMoved();
+        }
+    }
+    // The lap counted from the run's first (`displayLapNumber` over `useSessionLapBase`)
+    if (lapRun_ != runId) {
+        lapRun_ = runId;
+        lapBase_ = std::max(0, times.lap - 1);
+    } else if (times.lap - 1 < lapBase_) {
+        lapBase_ = std::max(0, times.lap - 1);
+    }
+    const QString lapWord = times.outLap ? QStringLiteral("Out lap")
+                                         : (pointToPoint_ ? QStringLiteral("Run %1") : QStringLiteral("Lap %1"))
+                                               .arg(std::max(1, times.lap - lapBase_));
+    if (shown_ && same(readings, r_) && lapWord == lapWord_)
         return;
     r_ = readings;
+    lapWord_ = lapWord;
     shown_ = true;
     emit changed();
 }

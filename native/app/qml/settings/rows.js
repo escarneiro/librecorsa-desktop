@@ -3841,6 +3841,25 @@ var rows = {
    }
   ]
  },
+ "mapMode": {
+  "id": "mapMode",
+  "kind": "segmented",
+  "label": "Map mode",
+  "hint": null,
+  "advanced": true,
+  "key": "hud.mapMode",
+  "def": "full",
+  "options": [
+   {
+    "id": "full",
+    "label": "Full lap"
+   },
+   {
+    "id": "local",
+    "label": "Zoomed"
+   }
+  ]
+ },
  "volume": {
   "id": "volume",
   "kind": "slider",
@@ -4278,6 +4297,9 @@ var texts = {
    "language": "Language",
    "units": "Units",
    "sizeColour": "Size and colour"
+  },
+  "hud": {
+   "title": "What the HUD shows"
   }
  },
  "pedals": {

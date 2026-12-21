@@ -48,7 +48,8 @@ What works now (milestones 0 to 4, "first drive"):
   steering assist, pedal curves and force feedback.
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
   web version does in Chrome.
-- **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times and the delta to the best lap.
+- **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times, the delta to the best lap,
+  and the circuit's map, whole or zoomed round the car.
 - **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
   their panels and Credits), which keys, a gamepad and the mouse all work; the **car and circuit browsers**, as the
   web version's (search, filters with counts, sort, favourites), over the built-in car and circuit and the converted

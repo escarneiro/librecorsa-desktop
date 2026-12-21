@@ -1,9 +1,11 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Shapes
+import "ui" as Ui
 
 // The web version's default HUD layout, Blade (BladeHud.tsx), as far as it is ported: the instrument across the bottom
 // centre (speed, the raised gear tile with the rev lights closing in on it, the delta to the best lap, the revs) and
-// the lap timing top right. Hard plates only: no radius, no blur. Sizes are the web's CSS pixels, scaled as its
+// the lap timing top right, the order window's header and the circuit's map top left. Hard plates only: no radius, no blur. Sizes are the web's CSS pixels, scaled as its
 // `useBladeFit` scales them; colours are its palette (globals.css). The readings are HudModel's (hud_model.hpp).
 Item {
     id: hud
@@ -146,6 +148,266 @@ Item {
                 text: parent.parent.value
                 size: 16
                 color: parent.parent.tone
+            }
+        }
+    }
+
+    // ---- Top left: the order window's header, and the circuit under it ----
+    // (the order window's rows come with racing; its footer, the weather and track limits, with the weather and the
+    // circuits' limits: its room is kept, so the map is where the web's is)
+    Column {
+        id: topLeft
+        x: hud.edge
+        y: hud.edge
+        width: 408
+        transform: Scale {
+            xScale: hud.fit
+            yScale: hud.fit
+        }
+
+        // OrderHeader: the session, the lap, and the chip of a lap that won't count
+        Rectangle {
+            objectName: "hudOrderHeader"
+            width: parent.width
+            height: 36
+            color: hud.plate
+
+            Item {
+                id: sessionCell
+                width: sessionWord.implicitWidth + 28
+                height: parent.height
+                Text {
+                    id: sessionWord
+                    x: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: hud.model.session
+                    font.family: display.name
+                    font.pixelSize: 17
+                    font.bold: true
+                    font.italic: true
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 17 * 0.01
+                    color: hud.chalk
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    width: 1
+                    height: parent.height
+                    color: "#1fffffff" // white at 12 %
+                }
+            }
+            Mono {
+                objectName: "hudLapWord"
+                anchors.left: sessionCell.right
+                anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                text: hud.model.lapWord
+                size: 16
+                weight: 700
+                font.capitalization: Font.AllUppercase
+            }
+            Rectangle {
+                visible: hud.model.lapInvalid
+                anchors.right: parent.right
+                height: parent.height
+                width: invalidRow.implicitWidth + 28
+                color: hud.loss
+                Row {
+                    id: invalidRow
+                    x: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    Ui.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "trackLimits"
+                        size: 14
+                        colour: hud.voidInk
+                    }
+                    Mono {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Invalid"
+                        size: 11
+                        weight: 800
+                        tracking: 0.14
+                        font.capitalization: Font.AllUppercase
+                        color: hud.voidInk
+                    }
+                }
+            }
+        }
+
+        // OrderFooter's room (26 px: the weather and the track limits, not ported yet), then the map's 24 px margin
+        Item {
+            width: 1
+            height: 26 + 24
+        }
+
+        // BladeMap: the circuit in map units, shown through its viewBox; zoomed, turned about the car and cut to
+        // a circle round it
+        Item {
+            id: map
+            objectName: "hudMap"
+            x: 8
+            width: hud.model.mapWidth
+            height: hud.model.mapHeight
+
+            readonly property real u: hud.model.mapUnit
+            readonly property rect box: hud.model.mapViewBox
+            readonly property point car: hud.model.mapCar
+            readonly property bool local: hud.model.mapLocal
+            readonly property var start: hud.model.mapStart
+
+            // From map units to the box: the viewBox's corner to 0, then pixels
+            component InMap: Item {
+                id: inMap
+                property bool turned: false
+                transform: [
+                    Rotation {
+                        origin.x: map.car.x
+                        origin.y: map.car.y
+                        angle: inMap.turned && map.local ? hud.model.mapRotation : 0
+                    },
+                    Translate {
+                        x: -map.box.x
+                        y: -map.box.y
+                    },
+                    Scale {
+                        xScale: 1 / map.u
+                        yScale: 1 / map.u
+                    }
+                ]
+            }
+            component Road: ShapePath {
+                fillColor: "transparent"
+                joinStyle: ShapePath.RoundJoin
+                capStyle: ShapePath.RoundCap
+                PathSvg {
+                    path: hud.model.mapPath
+                }
+            }
+            component StartLine: ShapePath {
+                fillColor: "transparent"
+                capStyle: ShapePath.FlatCap
+                startX: map.start[0]
+                startY: map.start[1]
+                PathLine {
+                    x: map.start[2]
+                    y: map.start[3]
+                }
+            }
+
+            Item {
+                id: drawing
+                width: map.width
+                height: map.height
+                // Zoomed, only the circle round the car shows
+                layer.enabled: map.local
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: circleMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
+
+                // The road's dark edge: one stroke at 72 %, its overlaps not darker (as an SVG path's). The strokes
+                // are triangles drawn at 4 times the size and shrunk, for smooth edges: the curve renderer leaves
+                // specks where the path's many short pieces meet, and Qt's multisampled layers trip Vulkan's
+                // synchronisation checks when redrawn every frame
+                Item {
+                    width: map.width
+                    height: map.height
+                    opacity: 0.72
+                    layer.enabled: true
+                    layer.textureSize: Qt.size(width * 4, height * 4)
+                    layer.mipmap: true
+                    layer.smooth: true
+                    InMap {
+                        turned: true
+                        Shape {
+                            Road {
+                                strokeColor: hud.voidInk
+                                strokeWidth: 11 * map.u
+                            }
+                        }
+                    }
+                }
+                Item {
+                    width: map.width
+                    height: map.height
+                    layer.enabled: true
+                    layer.textureSize: Qt.size(width * 4, height * 4)
+                    layer.mipmap: true
+                    layer.smooth: true
+                InMap {
+                    turned: true
+                    Shape {
+                        Road {
+                            strokeColor: hud.chalk
+                            strokeWidth: 4 * map.u
+                        }
+                        StartLine {
+                            strokeColor: hud.voidInk
+                            strokeWidth: 7 * map.u
+                        }
+                        StartLine {
+                            strokeColor: hud.chalk
+                            strokeWidth: 4 * map.u
+                        }
+                    }
+                }
+                }
+            }
+            Item {
+                id: circleMask
+                width: map.width
+                height: map.height
+                visible: false
+                layer.enabled: true
+                Rectangle {
+                    // r × 0.98 round the car, which is in the middle
+                    readonly property real d: 2 * map.u > 0 ? 2 * hud.model.mapRadius * 0.98 / map.u : 0
+                    x: (map.width - d) / 2
+                    y: (map.height - d) / 2
+                    width: d
+                    height: d
+                    radius: d / 2
+                    antialiasing: true
+                    color: "black"
+                }
+            }
+
+            InMap {
+                Shape {
+                    preferredRendererType: Shape.CurveRenderer
+                    // Zoomed: the ring round what is shown
+                    ShapePath {
+                        fillColor: "transparent"
+                        strokeColor: map.local ? Qt.rgba(0xf5 / 255, 0xf7 / 255, 0xfa / 255, 0.16) : "transparent"
+                        strokeWidth: 1.5 * map.u
+                        PathAngleArc {
+                            centerX: map.car.x
+                            centerY: map.car.y
+                            radiusX: hud.model.mapRadius * 0.98
+                            radiusY: hud.model.mapRadius * 0.98
+                            startAngle: 0
+                            sweepAngle: 360
+                        }
+                    }
+                    // The car
+                    ShapePath {
+                        fillColor: hud.volt
+                        strokeColor: hud.voidInk
+                        strokeWidth: 2.5 * map.u
+                        PathAngleArc {
+                            centerX: map.car.x
+                            centerY: map.car.y
+                            radiusX: 12 * map.u
+                            radiusY: 12 * map.u
+                            startAngle: 0
+                            sweepAngle: 360
+                        }
+                    }
+                }
             }
         }
     }

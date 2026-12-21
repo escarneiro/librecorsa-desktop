@@ -59,7 +59,7 @@ double headingOf(const Vector3& way) {
 SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording,
                              std::optional<CarData> data)
     : track_(&track), rig_(&car), recordingFile_(std::move(recording)), data_(std::move(data)),
-      hud_(track.length(), data_ ? data_->revLights : std::array<double, 2>{}), view_{0.65, 0.2, 8.0} {
+      hud_(track, data_ ? data_->revLights : std::array<double, 2>{}), view_{0.65, 0.2, 8.0} {
     park();
     const auto hooks = [this](bool cars) {
         return BrowserModel::Hooks{
@@ -158,7 +158,7 @@ void SceneControls::setContent(Content content) {
     recording_.reset();
     problem_.clear();
     emit problemChanged();
-    hud_.setContent(track_->length(), data_ ? data_->revLights : std::array<double, 2>{});
+    hud_.setContent(*track_, data_ ? data_->revLights : std::array<double, 2>{});
     loadSetup();
     park();
     titleCamera_.reset();
@@ -546,6 +546,7 @@ void SceneControls::useSettings(SettingsFile file) {
     }
     turnForceFeedback(settings_.wheel.ffbEnabled);
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
+    hud_.setMapLocal(settings_.mapMode == "local");
     emit speedUnitChanged();
     // The player's own aid levels are kept per assist preset
     loadSetup();
@@ -742,6 +743,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
         hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
         emit speedUnitChanged();
     }
+    hud_.setMapLocal(settings_.mapMode == "local");
     if (settings_.wheel.ffbEnabled != before.wheel.ffbEnabled)
         turnForceFeedback(settings_.wheel.ffbEnabled);
     // Another preset chosen: its own levels on the car, now and next time (the web's `presetChosen`)

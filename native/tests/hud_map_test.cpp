@@ -1,0 +1,101 @@
+// The HUD's circuit map against the web's own, the Blade's map rendered (tools/hud-map-reference.ts)
+#include "content/track_file.hpp"
+#include "core/js_text.hpp"
+#include "hud/hud_map.hpp"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace {
+
+using namespace lcd;
+using namespace lcd::hud;
+using Json = nlohmann::json;
+
+const std::filesystem::path kRepository = LCD_REPOSITORY;
+
+const Json& reference() {
+    static const Json all = [] {
+        std::ifstream in(kRepository / "native/tests/hud_map_reference.json");
+        REQUIRE(in);
+        return Json::parse(in);
+    }();
+    return all;
+}
+
+double numberOf(const Json& value) {
+    return value.is_number() ? value.get<double>() : -0.0;
+}
+
+std::string text(double x) {
+    return js::text(x);
+}
+
+/// The Blade map as the reference reads it out of the web's SVG
+Json shown(const BladeMapView& v) {
+    Json out;
+    out["viewBox"] = text(v.viewBox[0]) + " " + text(v.viewBox[1]) + " " + text(v.viewBox[2]) + " " + text(v.viewBox[3]);
+    out["width"] = text(v.width);
+    out["height"] = text(v.height);
+    out["rotation"] = v.local ? Json(v.rotation) : Json(nullptr);
+    out["strokes"] = Json::array({text(v.outlineWidth), text(v.roadWidth)});
+    const Json line = Json::array({text(v.startLine[0]), text(v.startLine[1]), text(v.startLine[2]), text(v.startLine[3])});
+    Json outlined = line;
+    outlined.push_back(text(v.startOutlineWidth));
+    Json drawn = line;
+    drawn.push_back(text(v.startWidth));
+    out["startLine"] = Json::array({outlined, drawn});
+    const Json round = Json::array({text(v.car[0]), text(v.car[1]), text(v.radius * 0.98)});
+    out["clip"] = v.local ? round : Json(nullptr);
+    Json ring = round;
+    ring.push_back(text(v.ringWidth));
+    out["ring"] = v.local ? ring : Json(nullptr);
+    out["car"] = Json::array({text(v.car[0]), text(v.car[1]), text(v.carRadius), text(v.carEdge)});
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("the HUD map is the web's, and the Blade draws it as the web's") {
+    int views = 0;
+    for (const Json& circuit : reference()) {
+        const std::string id = circuit.at("id").get<std::string>();
+        INFO("circuit ", id);
+        const Track track(parseTrack(circuit.at("track").get<std::string>(), id));
+        const HudMap map = buildHudMap(track);
+        const Json& want = circuit.at("map");
+        CHECK(map.w == want.at("w").get<double>());
+        CHECK(map.h == want.at("h").get<double>());
+        CHECK(map.lengthM == want.at("lengthM").get<double>());
+        CHECK(map.unitsPerM == want.at("unitsPerM").get<double>());
+        CHECK(map.path == want.at("path").get<std::string>());
+        REQUIRE(map.points.size() == want.at("points").size());
+        for (std::size_t i = 0; i < map.points.size(); i++) {
+            CHECK(map.points[i][0] == want.at("points")[i][0].get<double>());
+            CHECK(map.points[i][1] == want.at("points")[i][1].get<double>());
+        }
+        for (const Json& place : circuit.at("places")) {
+            const double progress = numberOf(place.at("progress"));
+            INFO("progress ", place.at("progress").dump());
+            const auto point = mapPoint(map, progress);
+            CHECK(point[0] == place.at("point")[0].get<double>());
+            CHECK(point[1] == place.at("point")[1].get<double>());
+            CHECK(mapHeading(map, progress) == place.at("heading").get<double>());
+        }
+        for (const Json& view : circuit.at("views")) {
+            const double progress = numberOf(view.at("progress"));
+            const bool local = view.at("local").get<bool>();
+            const Json mine = shown(bladeMap(map, progress, local));
+            for (const auto& [key, value] : view.at("shown").items()) {
+                INFO("progress ", view.at("progress").dump(), local ? ", zoomed, " : ", whole, ", key);
+                CHECK(mine.at(key).dump() == value.dump());
+            }
+            views++;
+        }
+    }
+    CHECK(views == 6 * 300);
+}

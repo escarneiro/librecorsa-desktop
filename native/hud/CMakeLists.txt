@@ -2,6 +2,8 @@
 add_library(lcd_hud STATIC
     blade.cpp
     blade.hpp
+    hud_map.cpp
+    hud_map.hpp
     hud_format.cpp
     hud_format.hpp
     tyre_card.cpp

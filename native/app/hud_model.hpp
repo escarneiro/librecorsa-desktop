@@ -1,10 +1,13 @@
 #pragma once
 
 #include "hud/blade.hpp"
+#include "hud/hud_map.hpp"
 #include "sim/lap_delta.hpp"
 
 #include <QColor>
 #include <QObject>
+#include <QPointF>
+#include <QRectF>
 #include <QString>
 #include <QVariantList>
 
@@ -15,10 +18,12 @@
 namespace lcd {
 
 struct DriveState;
+class Track;
 
 /// The HUD as Hud.qml draws it: the web version's default layout (`hud/blade`), read from the car each frame, and
 /// the delta to the best lap kept here (`LapDeltaTracker`, out-laps left out as the web's HUD leaves them).
-/// Colours are the web's palette (`globals.css`).
+/// Colours are the web's palette (`globals.css`). Top left, the circuit's map (`hud/hud_map`), whole or zoomed round
+/// the car as the `hud.mapMode` setting says, under the order window's header (the session and the lap).
 class HudModel : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool shown READ shown NOTIFY changed)
@@ -52,10 +57,33 @@ class HudModel : public QObject {
     /// 1 up (gaining), -1 down, 0 none
     Q_PROPERTY(int predictedTrend READ predictedTrend NOTIFY changed)
 
+    /// The order window's header: the session ("Practice") and the lap ("Lap 2", "Out lap"; a point-to-point
+    /// course's "Run 2"), both shown upper case
+    Q_PROPERTY(QString session READ session CONSTANT)
+    Q_PROPERTY(QString lapWord READ lapWord NOTIFY changed)
+
+    /// The circuit as SVG path data, in map units (`HudMap`)
+    Q_PROPERTY(QString mapPath READ mapPath NOTIFY mapChanged)
+    /// Zoomed round the car, heading up
+    Q_PROPERTY(bool mapLocal READ mapLocal NOTIFY mapChanged)
+    /// What of the map is shown (map units), and its size on the screen (px)
+    Q_PROPERTY(QRectF mapViewBox READ mapViewBox NOTIFY mapMoved)
+    Q_PROPERTY(double mapWidth READ mapWidth NOTIFY mapMoved)
+    Q_PROPERTY(double mapHeight READ mapHeight NOTIFY mapMoved)
+    /// Map units a pixel: stroke widths are so many pixels times this
+    Q_PROPERTY(double mapUnit READ mapUnit NOTIFY mapMoved)
+    /// Zoomed: the road turned about the car (degrees, to 2 places as the web's)
+    Q_PROPERTY(double mapRotation READ mapRotation NOTIFY mapMoved)
+    Q_PROPERTY(QPointF mapCar READ mapCar NOTIFY mapMoved)
+    /// Zoomed: the shown circle's radius (map units)
+    Q_PROPERTY(double mapRadius READ mapRadius NOTIFY mapMoved)
+    /// The start line: x1, y1, x2, y2 (map units)
+    Q_PROPERTY(QVariantList mapStart READ mapStart NOTIFY mapMoved)
+
 public:
-    /// @param trackLengthM the circuit's, for the delta's traces
+    /// @param track the circuit: its length for the delta's traces, and its map
     /// @param revRange the car's rev lights: first and all lit (`CarData::revLights`)
-    HudModel(double trackLengthM, std::array<double, 2> revRange, QObject* parent = nullptr);
+    HudModel(const Track& track, std::array<double, 2> revRange, QObject* parent = nullptr);
 
     /// A frame of the driven car: the delta's trace goes on, and the readings change when anything shown does
     /// @param runId changes with each restart, as the web's: the lap under way starts over, the best one stays
@@ -66,12 +94,10 @@ public:
     void hide();
     /// Another car: its laps aren't comparable with the last one's
     void forgetBest() { tracker_.reset(); }
-    /// Another car or circuit: their rev lights and lap, and nothing kept of the last
-    void setContent(double trackLengthM, std::array<double, 2> revRange) {
-        revRange_ = revRange;
-        tracker_ = LapDeltaTracker(trackLengthM);
-        hide();
-    }
+    /// Another car or circuit: their rev lights, lap and map, and nothing kept of the last
+    void setContent(const Track& track, std::array<double, 2> revRange);
+    /// The map zoomed round the car (the `hud.mapMode` setting's "local"), from the next frame
+    void setMapLocal(bool local);
 
     /// The palette's colour for a meaning
     static QColor colour(hud::Tone tone);
@@ -103,9 +129,25 @@ public:
     QString predicted() const { return text(r_.predicted); }
     QColor predictedColor() const { return colour(r_.predictedTone); }
     int predictedTrend() const { return r_.predictedTrend; }
+    QString session() const { return QStringLiteral("Practice"); }
+    QString lapWord() const { return lapWord_; }
+    QString mapPath() const { return mapPath_; }
+    bool mapLocal() const { return view_.local; }
+    QRectF mapViewBox() const { return {view_.viewBox[0], view_.viewBox[1], view_.viewBox[2], view_.viewBox[3]}; }
+    double mapWidth() const { return view_.width; }
+    double mapHeight() const { return view_.height; }
+    double mapUnit() const { return view_.unitsPerPx; }
+    double mapRotation() const;
+    QPointF mapCar() const { return {view_.car[0], view_.car[1]}; }
+    double mapRadius() const { return view_.radius; }
+    QVariantList mapStart() const;
 
 signals:
     void changed();
+    /// Another circuit or mode
+    void mapChanged();
+    /// The car moved on the map
+    void mapMoved();
 
 private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
@@ -114,6 +156,17 @@ private:
     hud::SpeedUnit unit_ = hud::SpeedUnit::Kmh;
     LapDeltaTracker tracker_;
     hud::BladeReadings r_;
+    QString lapWord_;
+    // The session's first lap, so a run starts at lap 1 (the web's `useSessionLapBase`)
+    std::optional<std::uint64_t> lapRun_;
+    int lapBase_ = 0;
+    bool pointToPoint_ = false;
+    double trackLength_ = 0.0;
+    hud::HudMap map_;
+    QString mapPath_;
+    bool mapLocal_ = false;
+    double progress_ = 0.0;
+    hud::BladeMapView view_;
     bool shown_ = false;
 };
 

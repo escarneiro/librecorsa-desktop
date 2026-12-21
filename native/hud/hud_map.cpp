@@ -1,0 +1,132 @@
+#include "hud/hud_map.hpp"
+
+#include "core/js_text.hpp"
+#include "core/jsmath.hpp"
+
+#include <cmath>
+#include <limits>
+
+namespace lcd::hud {
+
+namespace {
+
+constexpr double kPi = 3.141592653589793;
+// BladeOrder.tsx
+constexpr double kMapPad = 60.0;
+constexpr double kMapMostWidth = 300.0;
+constexpr double kMapMostHeight = 236.0;
+constexpr double kLocalPx = 204.0;
+constexpr double kLocalRadiusM = 360.0;
+
+} // namespace
+
+HudMap buildHudMap(const Track& track) {
+    const std::vector<TrackSample>& samples = track.samples();
+    const std::size_t n = samples.size();
+    const std::optional<PointToPoint>& course = track.data().pointToPoint;
+    const double length = track.length();
+    HudMap out;
+    out.lengthM = length;
+    if (n == 0)
+        return out;
+    // In driving order: a point-to-point course's road from before its start, a circuit's whole lap
+    const std::size_t first =
+        course ? static_cast<std::size_t>(std::fmod(std::ceil(course->startS / length * static_cast<double>(n)),
+                                                     static_cast<double>(n)))
+               : 0;
+    std::vector<std::size_t> order;
+    for (std::size_t k = 0; k < n; k++) {
+        const std::size_t i = (first + k) % n;
+        if (!course || !course->hasNoRoad(static_cast<double>(i) / static_cast<double>(n) * length))
+            order.push_back(i);
+    }
+    double minX = std::numeric_limits<double>::infinity();
+    double maxX = -minX;
+    double minZ = minX;
+    double maxZ = -minX;
+    for (const std::size_t i : order) {
+        minX = js::min(minX, samples[i].position.x);
+        maxX = js::max(maxX, samples[i].position.x);
+        minZ = js::min(minZ, samples[i].position.z);
+        maxZ = js::max(maxZ, samples[i].position.z);
+    }
+    double span = js::max(maxX - minX, maxZ - minZ);
+    // `|| 1`
+    if (span == 0.0 || std::isnan(span))
+        span = 1.0;
+    out.points.reserve(n);
+    for (const TrackSample& s : samples)
+        out.points.push_back({(s.position.x - minX) / span * 1000.0, (s.position.z - minZ) / span * 1000.0});
+    for (std::size_t k = 0; k < order.size(); k++) {
+        const auto& [x, y] = out.points[order[k]];
+        out.path += (k ? "L" : "M") + js::toFixed(x, 1) + " " + js::toFixed(y, 1);
+    }
+    if (!course)
+        out.path += "Z";
+    out.w = js::round((maxX - minX) / span * 1000.0);
+    out.h = js::round((maxZ - minZ) / span * 1000.0);
+    out.unitsPerM = 1000.0 / span;
+    return out;
+}
+
+std::array<double, 2> mapPoint(const HudMap& map, double progress) {
+    const auto& points = map.points;
+    const double n = static_cast<double>(points.size());
+    const double f = std::fmod(std::fmod(progress, 1.0) + 1.0, 1.0) * n;
+    const double i = std::floor(f);
+    const auto& a = points[static_cast<std::size_t>(std::fmod(i, n))];
+    const auto& b = points[static_cast<std::size_t>(std::fmod(i + 1.0, n))];
+    const double u = f - i;
+    return {a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u};
+}
+
+double mapHeading(const HudMap& map, double progress) {
+    const double look = 40.0 / js::max(1.0, map.lengthM);
+    const auto [ax, ay] = mapPoint(map, progress - look);
+    const auto [bx, by] = mapPoint(map, progress + look);
+    return js::atan2(by - ay, bx - ax);
+}
+
+BladeMapView bladeMap(const HudMap& map, double progress, bool local) {
+    BladeMapView out;
+    out.local = local;
+    // The whole lap's box: as wide as the order window's text, no taller than the map's shape needs
+    const double vbW = map.w + kMapPad * 2.0;
+    const double vbH = map.h + kMapPad * 2.0;
+    const double aspect = vbH / vbW;
+    const double wPx = kMapMostWidth * aspect > kMapMostHeight ? kMapMostHeight / aspect : kMapMostWidth;
+    const auto start = mapPoint(map, 0.0);
+    const double a = mapHeading(map, 0.0) + kPi / 2.0;
+    const double nx = js::cos(a);
+    const double ny = js::sin(a);
+
+    const auto [cx, cy] = mapPoint(map, progress);
+    const double r = kLocalRadiusM * map.unitsPerM;
+    const double u = local ? (2.0 * r) / kLocalPx : vbW / wPx;
+    out.car = {cx, cy};
+    out.radius = r;
+    out.unitsPerPx = u;
+    if (local) {
+        const double rot = -kPi / 2.0 - mapHeading(map, progress);
+        out.viewBox = {cx - r, cy - r, 2.0 * r, 2.0 * r};
+        out.width = kLocalPx;
+        out.height = kLocalPx;
+        out.rotation = js::toFixed((rot * 180.0) / kPi, 2);
+    } else {
+        out.viewBox = {-kMapPad, -kMapPad, vbW, vbH};
+        out.width = wPx;
+        out.height = wPx * aspect;
+    }
+    const double sfLen = 9.0 * u;
+    out.startLine = {start[0] - nx * sfLen, start[1] - ny * sfLen, start[0] + nx * sfLen, start[1] + ny * sfLen};
+    out.outlineWidth = 11.0 * u;
+    out.roadWidth = 4.0 * u;
+    out.startOutlineWidth = 7.0 * u;
+    out.startWidth = 4.0 * u;
+    out.ringWidth = 1.5 * u;
+    out.carRadius = 12.0 * u;
+    out.carEdge = 2.5 * u;
+    return out;
+}
+
+} // namespace lcd::hud

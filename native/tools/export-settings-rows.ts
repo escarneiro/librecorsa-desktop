@@ -26,6 +26,7 @@ import {
   controllerSteerAssist,
   defaultView,
   ffbEffects,
+  hudAdvanced,
   ffbFineTuning,
   ffbOn,
   ffbStrength,
@@ -227,6 +228,8 @@ add(defaultView, "camera");
 add(speedUnit);
 add(temperatureUnit);
 add(pressureUnit);
+// The HUD's: only the map's mode so far (the circuit map, step 5.7)
+add(hudAdvanced.find((row) => row.id === "mapMode")!);
 for (const row of [masterVolume, kerbVolume, mute]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
@@ -265,7 +268,11 @@ const texts = {
       .replace("{gt3}", String(CAR_WHEEL_LOCKS_DEG["amg-gt3"]))
       .replace("{road}", String(CAR_WHEEL_LOCKS_DEG.liana)),
   },
-  display: { camera: { title: settingsText.display.camera.title }, interface: settingsText.display.interface },
+  display: {
+    camera: { title: settingsText.display.camera.title },
+    interface: settingsText.display.interface,
+    hud: { title: settingsText.display.hud.title },
+  },
   pedals: { title: setupText.pedals.title },
   forces: setupText.forces,
 };

@@ -708,6 +708,36 @@ const char* SelfTest::tryInput() {
             if (!corners().isEmpty())
                 return "the Garage's live tyres card is worked out while nobody watches it";
         }
+        // The HUD's circuit map: drawn as the web's, the car moving on it, zoomed round the car by its setting
+        {
+            const auto* map = window_.overlay()->root()->findChild<QQuickItem*>("hudMap");
+            QObject* hud = scene.hud();
+            const auto car = [hud] { return hud->property("mapCar").toPointF(); };
+            if (!map || map->width() <= 0.0 || map->width() > 300.0 || map->height() > 236.0 ||
+                hud->property("mapPath").toString().size() < 100 || hud->property("mapLocal").toBool())
+                return "the HUD's circuit map isn't drawn whole";
+            const QPointF was = car();
+            for (int i = 0; i < 30; i++) {
+                scene.state();
+                QThread::msleep(10);
+            }
+            if (car() == was)
+                return "the car doesn't move on the HUD's map";
+            const PlayerSettings before = scene.settings();
+            PlayerSettings zoomed = before;
+            zoomed.mapMode = "local";
+            scene.changeSettings(zoomed);
+            scene.state();
+            QCoreApplication::processEvents();
+            if (!hud->property("mapLocal").toBool() || map->width() != 204.0 || map->height() != 204.0 ||
+                hud->property("mapRotation").toDouble() == 0.0)
+                return "the HUD's map didn't zoom round the car by the map mode setting";
+            scene.changeSettings(before);
+            scene.state();
+            QCoreApplication::processEvents();
+            if (hud->property("mapLocal").toBool() || map->width() == 204.0)
+                return "the HUD's map didn't go back to the whole lap";
+        }
         // A setting changed while driving reaches the car (none is saved: the self-test keeps no file)
         {
             const PlayerSettings before = scene.settings();

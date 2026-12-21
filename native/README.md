@@ -129,7 +129,8 @@ version's own engine loops, built into the program, as the Scirocco does. The co
 inside, and pausing stops it. While the car is driven, the web version's own HUD, its default layout (Blade), shows
 the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
 to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
-predicted lap. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+predicted lap; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
+round the car with the road ahead pointing up (Settings › Display › HUD, in Advanced). They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers Resume, Grid start, Settings and Main menu, back to the title screen (↑ ↓ or
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back

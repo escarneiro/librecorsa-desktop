@@ -53,11 +53,12 @@ endif()
 
 add_executable(lcd_hud_tests
     hud_test.cpp
+    hud_map_test.cpp
     main.cpp
     tyre_card_test.cpp)
 target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
-target_link_libraries(lcd_hud_tests PRIVATE lcd_hud nlohmann_json::nlohmann_json)
+target_link_libraries(lcd_hud_tests PRIVATE lcd_hud lcd_content nlohmann_json::nlohmann_json)
 target_compile_definitions(lcd_hud_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME hud COMMAND lcd_hud_tests)
 
