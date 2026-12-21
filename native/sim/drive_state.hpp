@@ -11,6 +11,30 @@
 namespace lcd {
 
 /// What others need of a driven car at one moment: to draw it, and for the instruments
+/// One tyre and its brake as the web version's telemetry has them, rounded as there (°C, psi)
+struct TyreReading {
+    /// Of the tread: 0.6 of its surface and 0.4 of its core, whole
+    double temp = 0.0;
+    /// The surface's strips, left to right as seen from behind
+    std::array<double, 3> bands{};
+    /// Of the most worn strip, whole
+    double wearPct = 0.0;
+    // From 0 to 1, to 3 places
+    double flatSpot = 0.0;
+    double graining = 0.0;
+    double blistering = 0.0;
+    double dirt = 0.0;
+    /// To 1 place
+    double psi = 0.0;
+    /// Hot, for the most grip
+    double bestPsi = 0.0;
+    // The disc's, whole
+    double brake = 0.0;
+    double brakeCore = 0.0;
+    /// The pads' grip as a share of the best, to 3 places
+    double padGrip = 1.0;
+};
+
 struct DriveState {
     CarPose pose;
     /// Where and how it moves along the circuit
@@ -40,6 +64,9 @@ struct DriveState {
     std::array<double, kWheels> travelSpeeds{};
     /// What each wheel is on, or was last on when in the air
     std::array<Surface, kWheels> surfaces{};
+    std::array<TyreReading, kWheels> tyres{};
+    /// The front tyres' best temperatures, low and high
+    std::array<double, 2> tyreWindow{};
 
     /// Steps of `kVehicleStep` since the drive began
     std::uint64_t steps = 0;

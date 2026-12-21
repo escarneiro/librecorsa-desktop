@@ -62,6 +62,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/title/Facts.qml
     qml/garage/GarageScreen.qml
     qml/garage/GarageSheet.qml
+    qml/garage/TyreCard.qml
     qml/garage/texts.js
     qml/title/GaragePanel.qml
     qml/title/PanelFrame.qml

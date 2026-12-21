@@ -21,7 +21,14 @@ const CHASSIS_FIELDS = Object.keys(CHASSIS_LIMITS) as (keyof ChassisSetup)[];
 /** How the sheet shows a chassis offset: its value is `base` + offset × this (`chassisParam`'s `perUnit`) */
 function perUnit(p: SetupParam, key: keyof ChassisSetup): number {
   const at = (offset: number): number => p.get({ chassis: { ...DEFAULT_CHASSIS_SETUP, [key]: offset }, tyre: TYRE, tuner: {} } as SetupState);
-  return (at(10) - at(0)) / 10;
+  // Measured far out, then as the fraction it is (the sheet's own are 1 / 1.5, 1 / 5, b / 100): the same double as
+  // the web's, which a value read back to 4 places isn't
+  const rough = (at(1e6) - at(0)) / 1e6;
+  for (let d = 1; d <= 1000; d++) {
+    const n = Math.round(rough * d);
+    if (Math.abs(n / d - rough) < 1e-9) return n / d;
+  }
+  return rough;
 }
 /** A tyre setup only for reading the sheet: each car brings its own defaults, the bases of the tyre rows */
 const TYRE = { coldPressurePsi: { fl: 25, fr: 25, rl: 25, rr: 25 }, camberDeg: { front: -1, rear: -1 } };

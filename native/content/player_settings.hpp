@@ -133,6 +133,8 @@ struct PlayerSettings {
     AudioSettings audio;
     /// "kmh" or "mph" (`ui.units.speed`)
     std::string speedUnit = "kmh";
+    /// "c" or "f" (`ui.units.temperature`)
+    std::string temperatureUnit = "c";
     /// "bar" or "psi" (`ui.units.pressure`): the garage's tyre pressures
     std::string pressureUnit = "bar";
     /// How many settings the screen shows, "simple" or "advanced" (`ui.detail`)

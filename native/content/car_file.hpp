@@ -65,4 +65,7 @@ std::optional<ModCar> modCarOf(const std::filesystem::path& model);
 /// @throws std::runtime_error when the mod's files can't be read
 std::optional<CarData> carOfModel(const std::filesystem::path& model);
 
+/// A car's garage tables (`tables.garage` of its file) from their JSON object; throws on what it can't read
+GarageData garageTablesOf(std::string_view json, const std::string& where);
+
 } // namespace lcd

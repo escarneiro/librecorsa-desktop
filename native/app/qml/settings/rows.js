@@ -3803,6 +3803,25 @@ var rows = {
    }
   ]
  },
+ "temperatureUnit": {
+  "id": "temperatureUnit",
+  "kind": "segmented",
+  "label": "Temperature",
+  "hint": null,
+  "advanced": false,
+  "key": "ui.units.temperature",
+  "def": "c",
+  "options": [
+   {
+    "id": "c",
+    "label": "°C"
+   },
+   {
+    "id": "f",
+    "label": "°F"
+   }
+  ]
+ },
  "pressureUnit": {
   "id": "pressureUnit",
   "kind": "segmented",

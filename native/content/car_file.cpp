@@ -1083,4 +1083,12 @@ std::optional<ModCar> modCarOf(const std::filesystem::path& model) {
     });
 }
 
+GarageData garageTablesOf(std::string_view json, const std::string& where) {
+    const Json object = Json::parse(json);
+    Fields from(object, where);
+    GarageData out = garage(from);
+    from.done();
+    return out;
+}
+
 } // namespace lcd

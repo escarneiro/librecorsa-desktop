@@ -2,7 +2,11 @@
 
 #include "core/js_text.hpp"
 
+#include <QClipboard>
+#include <QColor>
 #include <QDateTime>
+#include <QFile>
+#include <QGuiApplication>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -51,9 +55,15 @@ constexpr int kNoteMs = 2400;
 
 } // namespace
 
-GarageModel::GarageModel(Hooks hooks, QObject* parent) : QObject(parent), hooks_(std::move(hooks)) {
+GarageModel::GarageModel(Hooks hooks, Folders folders, QObject* parent)
+    : QObject(parent), hooks_(std::move(hooks)), folders_(std::move(folders)) {
     noteTimer_.setSingleShot(true);
     connect(&noteTimer_, &QTimer::timeout, this, &GarageModel::dismissNote);
+    copiedTimer_.setSingleShot(true);
+    connect(&copiedTimer_, &QTimer::timeout, this, [this] {
+        copied_.clear();
+        emit copiedChanged();
+    });
 }
 
 void GarageModel::setWorld(World world) {
@@ -64,6 +74,7 @@ void GarageModel::setWorld(World world) {
     state_ = world.setup;
     presets_ = std::move(world.presets);
     pressureUnit_ = world.pressureUnit;
+    temperatureUnit_ = world.temperatureUnit;
     sheet_ = car_ ? sheetFor(car_->garage.sheet, ownTyres_) : std::vector<SetupGroup>{};
     pages_.clear();
     for (const SetupGroup& group : sheet_) {
@@ -106,6 +117,82 @@ void GarageModel::setTuner(const GarageTuner& tuner) {
         return;
     state_.tuner = tuner;
     emit valuesChanged();
+}
+
+void GarageModel::setTemperatureUnit(const std::string& unit) {
+    temperatureUnit_ = unit;
+}
+
+namespace {
+
+QColor colourOf(const hud::Rgb& c) {
+    if (std::isnan(c.r) || std::isnan(c.g) || std::isnan(c.b))
+        return Qt::transparent;
+    return QColor::fromRgb(static_cast<int>(c.r), static_cast<int>(c.g), static_cast<int>(c.b));
+}
+
+QString toneName(hud::CardTone tone) {
+    switch (tone) {
+    case hud::CardTone::Fog: return "fog";
+    case hud::CardTone::Slate: return "slate";
+    case hud::CardTone::Ideal: return "ideal";
+    case hud::CardTone::Caution: return "caution";
+    case hud::CardTone::Loss: return "loss";
+    }
+    return "slate";
+}
+
+QString conditionName(hud::TyreCondition condition) {
+    switch (condition) {
+    case hud::TyreCondition::Grain: return "grain";
+    case hud::TyreCondition::Blister: return "blister";
+    case hud::TyreCondition::FlatSpot: return "flat";
+    case hud::TyreCondition::Dirt: return "dirt";
+    }
+    return "dirt";
+}
+
+} // namespace
+
+void GarageModel::setLive(const std::optional<DriveState>& car) {
+    if (!car || !watching_) {
+        if (!liveTyres_.isEmpty()) {
+            liveTyres_.clear();
+            emit liveTyresChanged();
+        }
+        return;
+    }
+    const hud::TyreCardReadings card = hud::tyreCardReadings(
+        car->tyres, car->tyreWindow,
+        temperatureUnit_ == "f" ? hud::TemperatureUnit::Fahrenheit : hud::TemperatureUnit::Celsius,
+        pressureUnit_ == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);
+    QVariantList corners;
+    for (const hud::TyreCornerReadings& c : card.corners) {
+        QVariantList conditions;
+        for (const hud::TyreCondition k : c.conditions)
+            conditions.append(conditionName(k));
+        corners.append(QVariantMap{{"edge", colourOf(c.edge)},
+                                   {"bands", QVariantList{colourOf(c.bands[0]), colourOf(c.bands[1]),
+                                                          colourOf(c.bands[2])}},
+                                   {"treadFill", c.treadFill},
+                                   {"innerLeft", c.innerLeft},
+                                   {"flatSpot", c.flatSpot.value_or(-1.0)},
+                                   {"brakeFill", c.brakeFill},
+                                   {"brakeColour", colourOf(c.brakeColour)},
+                                   {"coreTick", c.coreTick.value_or(-1.0)},
+                                   {"life", qs(c.life)},
+                                   {"lifeTone", toneName(c.lifeTone)},
+                                   {"temperature", qs(c.temperature)},
+                                   {"temperatureColour", colourOf(c.temperatureColour)},
+                                   {"pressure", qs(c.pressure)},
+                                   {"pressureDelta", qs(c.pressureDelta)},
+                                   {"deltaTone", toneName(c.deltaTone)},
+                                   {"brake", qs(c.brake)},
+                                   {"padGrip", qs(c.padGrip)},
+                                   {"conditions", conditions}});
+    }
+    liveTyres_ = QVariantMap{{"window", qs(card.window)}, {"compound", qs(compound())}, {"corners", corners}};
+    emit liveTyresChanged();
 }
 
 void GarageModel::setPressureUnit(const std::string& unit) {
@@ -268,7 +355,7 @@ void GarageModel::savePreset(const QString& name) {
                         .chassis = state_.chassis,
                         .tyres = state_.tyres,
                         .tuner = state_.tuner,
-                        .compound = "medium",
+                        .compound = compound(),
                         .aero = "balanced",
                         .kept = {}};
     std::vector<GaragePreset> next{preset};
@@ -288,10 +375,14 @@ void GarageModel::loadPreset(const QString& id) {
     const auto preset = std::ranges::find_if(presets_, [&wanted](const GaragePreset& p) { return p.id == wanted; });
     if (preset == presets_.end())
         return;
+    loadSetup(*preset);
+}
+
+void GarageModel::loadSetup(const GaragePreset& preset) {
     const SetupState before = state_;
     // Every value back through the sheet's own ranges, as the sliders would give them
-    put(withPreset(sheet_, state_, preset->chassis, preset->tyres, preset->tuner), true, true, true);
-    setNote({{"key", "loaded"}, {"name", qs(preset->name)}}, [this, before] { restore(before); });
+    put(withPreset(sheet_, state_, preset.chassis, preset.tyres, preset.tuner), true, true, true);
+    setNote({{"key", "loaded"}, {"name", qs(preset.name)}}, [this, before] { restore(before); });
 }
 
 void GarageModel::keepPresets(std::vector<GaragePreset> presets) {
@@ -341,6 +432,195 @@ void GarageModel::dismissNote() {
         return;
     note_.clear();
     emit noteChanged();
+}
+
+std::string GarageModel::compound() const {
+    const ShareCar* car = shareCar(model_);
+    return car ? car->compound : "soft";
+}
+
+SharedSetup GarageModel::currentShared(const QString& name) const {
+    return buildSharedSetup(model_, name.trimmed().toStdU16String(), state_.chassis, state_.tyres, compound(),
+                            "balanced", state_.tuner);
+}
+
+void GarageModel::copyCode(const QString& presetId, const QString& name) {
+    if (!available())
+        return;
+    SharedSetup setup;
+    QVariantMap note;
+    if (presetId.isEmpty()) {
+        setup = currentShared(name);
+        note = {{"key", "copiedCurrent"}};
+    } else {
+        const std::string wanted = presetId.toStdString();
+        const auto preset =
+            std::ranges::find_if(presets_, [&wanted](const GaragePreset& p) { return p.id == wanted; });
+        if (preset == presets_.end())
+            return;
+        // A word the file didn't have is left out, as the web leaves out what is undefined
+        const auto word = [](const std::string& w) { return w.empty() ? std::nullopt : std::optional(w); };
+        setup = buildSharedSetup(model_, qs(preset->name).toStdU16String(), preset->chassis, preset->tyres,
+                                 word(preset->compound), word(preset->aero), preset->tuner);
+        note = {{"key", "copiedPreset"}, {"name", qs(preset->name)}};
+    }
+    const std::u16string code = encodeSetupShareCode(setup);
+    QClipboard* clipboard = QGuiApplication::clipboard();
+    if (code.empty() || !clipboard) {
+        copied_.clear();
+        emit copiedChanged();
+        setNote({{"key", "copyFailed"}});
+        return;
+    }
+    clipboard->setText(QString::fromStdU16String(code));
+    copied_ = presetId.isEmpty() ? QStringLiteral("current") : presetId;
+    emit copiedChanged();
+    copiedTimer_.start(2000);
+    setNote(note);
+}
+
+void GarageModel::exportFile(const QString& name, const QString& fallback) {
+    if (!available())
+        return;
+    const SharedSetup setup = currentShared(name);
+    // The name the web's download gets, in the exports folder; a car title with a slash can't name a file
+    std::string fileName = setupFileName(setup, fallback.toStdString());
+    std::ranges::replace(fileName, '/', '-');
+    std::error_code error;
+    std::filesystem::create_directories(folders_.exports, error);
+    const std::filesystem::path path = folders_.exports / fileName;
+    QFile file(QString::fromStdString(path.string()));
+    if (folders_.exports.empty() || !file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        setNote({{"key", "port.exportFailed"}, {"path", QString::fromStdString(path.string())}});
+        return;
+    }
+    file.write(QByteArray::fromStdString(sharedSetupJson(setup, 2)));
+    file.close();
+    setNote({{"key", "port.exportedTo"},
+             {"file", QString::fromStdString(fileName)},
+             {"folder", QString::fromStdString(folders_.exports.string())}});
+}
+
+QVariantMap GarageModel::preview(const QString& text) const {
+    const std::optional<SharedSetup> shared = decodeSetupShareCode(text.toStdU16String());
+    if (!shared)
+        return {{"valid", false}};
+    const ShareCar* car = shareCar(shared->vehicle);
+    const SharedSetupSummary summary = summaryOf(*shared);
+    return {{"valid", true},
+            {"name", shared->name ? QString::fromStdU16String(*shared->name) : QString()},
+            {"car", car ? qs(car->label) : qs(shared->vehicle)},
+            {"differentCar", shared->vehicle != model_},
+            {"aero", summary.aero ? qs(*summary.aero) : QString()},
+            {"compound", summary.compound ? qs(*summary.compound) : QString()},
+            {"chassisChanges", static_cast<int>(summary.chassisChanges)},
+            {"brakeBias", summary.brakeBias ? qs(*summary.brakeBias) : QString()}};
+}
+
+void GarageModel::applyCode(const QString& text, bool save) {
+    if (!available())
+        return;
+    const std::optional<SharedSetup> shared = decodeSetupShareCode(text.toStdU16String());
+    if (!shared)
+        return;
+    const ShareCar* own = shareCar(model_);
+    const auto fuel = static_cast<std::size_t>(
+        std::ranges::find(kChassisFieldNames, std::string_view("fuelDeltaKg")) - kChassisFieldNames.begin());
+    const ResolvedSetup resolved =
+        resolveSetupForCar(*shared, model_, car_->garage, own && own->f1, state_.tyres, car_->tyreLimits,
+                           state_.tuner, state_.chassis.values[fuel]);
+    const ShareCar* from = shareCar(shared->vehicle);
+    // Its own name, or what car it came from; then, saved, one not taken: "Name (2)" and on
+    const QString rawLabel =
+        (shared->name ? QString::fromStdU16String(*shared->name)
+                      : QStringLiteral("Imported (%1)").arg(from ? qs(from->label) : qs(shared->vehicle)))
+            .left(32);
+    QString label = rawLabel;
+    if (save) {
+        std::set<QString> taken;
+        for (const GaragePreset& preset : presets_)
+            taken.insert(qs(preset.name).toLower());
+        if (taken.contains(label.toLower()))
+            for (int n = 2; n < 100; n++) {
+                const QString suffix = QStringLiteral(" (%1)").arg(n);
+                const QString candidate = rawLabel.left(32 - suffix.size()) + suffix;
+                if (!taken.contains(candidate.toLower())) {
+                    label = candidate;
+                    break;
+                }
+            }
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const GaragePreset preset{.id = QString::number(now, 36).toStdString(),
+                              .name = label.toStdString(),
+                              .savedAt = static_cast<double>(now),
+                              .chassis = resolved.chassis,
+                              .tyres = resolved.tyres,
+                              .tuner = resolved.tuner,
+                              .compound = shared->compound.value_or(compound()),
+                              .aero = shared->aero.value_or("balanced"),
+                              .kept = {}};
+    const SetupState before = state_;
+    loadSetup(preset);
+    if (!save)
+        return;
+    if (presets_.size() >= kGaragePresetsMost) {
+        setNote({{"key", "appliedListFull"}, {"name", label}, {"max", static_cast<int>(kGaragePresetsMost)}},
+                [this, before] { restore(before); });
+        return;
+    }
+    std::vector<GaragePreset> next{preset};
+    next.insert(next.end(), presets_.begin(), presets_.end());
+    presets_ = std::move(next);
+    emit presetsChanged();
+    if (hooks_.keepPresets && !hooks_.keepPresets(presets_))
+        setNote({{"key", "appliedSaveBlocked"}, {"name", label}}, [this, before] { restore(before); });
+}
+
+QVariantList GarageModel::importFiles() const {
+    struct Found {
+        std::filesystem::path path;
+        std::filesystem::file_time_type when;
+        QString folder;
+    };
+    std::vector<Found> found;
+    for (const std::filesystem::path& folder : folders_.imports) {
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+            std::error_code fileError;
+            if (entry.path().extension() == ".json" && entry.is_regular_file(fileError))
+                found.push_back({entry.path(), entry.last_write_time(fileError),
+                                 QString::fromStdString(folder.filename().string())});
+        }
+    }
+    std::ranges::sort(found, std::greater<>{}, &Found::when);
+    QVariantList out;
+    for (std::size_t i = 0; i < found.size() && i < 40; i++)
+        out.append(QVariantMap{{"path", QString::fromStdString(found[i].path.string())},
+                               {"name", QString::fromStdString(found[i].path.filename().string())},
+                               {"folder", found[i].folder}});
+    return out;
+}
+
+QString GarageModel::readFile(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        setNote({{"key", "fileUnreadable"}});
+        return {};
+    }
+    if (file.size() > static_cast<qint64>(kSetupFileMost)) {
+        setNote({{"key", "fileTooLarge"}});
+        return {};
+    }
+    // As a browser reads a file's text: UTF-8, its BOM gone
+    const QByteArray bytes = file.readAll();
+    const std::optional<SharedSetup> parsed =
+        decodeSetupShareCode(fromUtf8(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size()))));
+    if (!parsed) {
+        setNote({{"key", "fileInvalid"}});
+        return {};
+    }
+    return QString::fromStdU16String(encodeSetupShareCode(*parsed));
 }
 
 } // namespace lcd

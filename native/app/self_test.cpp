@@ -1,8 +1,11 @@
 #include "app/self_test.hpp"
 
 #include "app/browser_model.hpp"
+#include "app/garage_model.hpp"
+#include "content/setup_share.hpp"
 #include "sim/setup_sheet.hpp"
 
+#include <QClipboard>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -624,7 +627,40 @@ const char* SelfTest::tryInput() {
             call("undo");
             if (presets().size() != 1 || file.presets(car->model, car->garage).size() != 1)
                 return "the Garage's Undo didn't bring a deleted setup back";
-            call("deletePreset", id);
+            // Shared: the setup exported to a file, found and read back, applied and saved under its name (then
+            // "Name (2)"), and its code on the clipboard
+            {
+                auto* garage = qobject_cast<GarageModel*>(model);
+                QTemporaryDir exports;
+                const std::filesystem::path folder(exports.path().toStdString());
+                garage->setFolders({.exports = folder, .imports = {folder}});
+                garage->exportFile("Shared", "Self test car");
+                const QVariantList files = garage->importFiles();
+                if (files.size() != 1 ||
+                    files.front().toMap().value("name").toString() !=
+                        QString::fromStdString("setup-" + car->model + "-Shared.json"))
+                    return "the Garage's exported setup wasn't found in its folder";
+                const QString code = garage->readFile(files.front().toMap().value("path").toString());
+                const std::optional<SharedSetup> read = decodeSetupShareCode(code.toStdU16String());
+                if (!read || read->name != u"Shared" || read->vehicle != car->model)
+                    return "the Garage's exported setup didn't read back";
+                call("resetAll");
+                garage->applyCode(code, true);
+                if (std::abs(value("psiFL") - raised) > 0.051 || presets().size() != 2 ||
+                    presets().front().toMap().value("name").toString() != "Shared")
+                    return "the Garage didn't apply and save a shared setup";
+                garage->applyCode(code, true);
+                if (presets().size() != 3 || presets().front().toMap().value("name").toString() != "Shared (2)")
+                    return "the Garage saved a shared setup over one of the same name";
+                garage->copyCode("", "Clipped");
+                const QString clipped = QGuiApplication::clipboard()->text();
+                const std::optional<SharedSetup> back = decodeSetupShareCode(clipped.toStdU16String());
+                if (!back || back->name != u"Clipped" || garage->property("copied").toString() != "current")
+                    return "the Garage's share code didn't reach the clipboard";
+                while (!presets().empty())
+                    call("deletePreset", presets().front().toMap().value("id").toString());
+                garage->setFolders({});
+            }
             call("resetAll");
             call("dismissNote");
         }
@@ -655,6 +691,23 @@ const char* SelfTest::tryInput() {
         hold(Qt::Key_W, QEvent::KeyRelease);
         if (!scene.playerSteering() || *scene.playerSteering() >= 0.0)
             return "the player's keys don't steer the car";
+        // The Garage's live tyres card: the four corners from the car while it's watched, nothing while it isn't
+        {
+            QObject* garage = scene.garage();
+            const auto corners = [garage] {
+                return garage->property("liveTyres").toMap().value("corners").toList();
+            };
+            garage->setProperty("watching", true);
+            scene.state();
+            const QVariantList four = corners();
+            if (four.size() != 4 || four.front().toMap().value("temperature").toString().isEmpty() ||
+                garage->property("liveTyres").toMap().value("window").toString().isEmpty())
+                return "the Garage's live tyres card didn't get the car's tyres";
+            garage->setProperty("watching", false);
+            scene.state();
+            if (!corners().isEmpty())
+                return "the Garage's live tyres card is worked out while nobody watches it";
+        }
         // A setting changed while driving reaches the car (none is saved: the self-test keeps no file)
         {
             const PlayerSettings before = scene.settings();

@@ -39,7 +39,8 @@ struct GaragePreset {
     /// Missing: none saved, the car's current tyres stay
     std::optional<TyreSetup> tyres;
     GarageTuner tuner;
-    /// The web's tyre compound and aero package, kept but not used (the port's cars have one of each)
+    /// The web's tyre compound and aero package, kept for sharing (the port's cars have one of each); read from a
+    /// file, "" when it has none and "?" when it isn't a word
     std::string compound = "medium";
     std::string aero = "balanced";
     /// The object read, to write back as the web does (empty for one made here)

@@ -162,6 +162,13 @@ std::vector<GaragePreset> readGaragePresets(std::string_view text, const GarageD
         preset.name = saved["name"].get<std::string>();
         preset.id = saved.value("id", Json()).is_string() ? saved["id"].get<std::string>() : "";
         preset.chassis = chassisOf(saved.value("chassis", Json()));
+        // As saved, for sharing it: "" for none, "?" for one that isn't a word (which a share refuses)
+        const auto word = [&saved](const char* key) {
+            const auto found = saved.find(key);
+            return found == saved.end() ? std::string() : found->is_string() ? found->get<std::string>() : "?";
+        };
+        preset.compound = word("compound");
+        preset.aero = word("aero");
         // Per wheel, or per axle as saved before; a value that isn't a number goes back to the car's own when loaded
         // A list in its place has none of its values, as the web reads it
         if (const Json tyre = saved.value("tyre", Json()); tyre.is_object() || tyre.is_array()) {

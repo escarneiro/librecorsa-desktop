@@ -36,6 +36,7 @@ import {
   pedalHelpStrength,
   pressureUnit,
   speedUnit,
+  temperatureUnit,
   throttleHelp,
   wheelBrakeCurve,
   wheelSteerFilters,
@@ -224,6 +225,7 @@ add(collisionGuard);
 // Display, audio
 add(defaultView, "camera");
 add(speedUnit);
+add(temperatureUnit);
 add(pressureUnit);
 for (const row of [masterVolume, kerbVolume, mute]) add(row);
 

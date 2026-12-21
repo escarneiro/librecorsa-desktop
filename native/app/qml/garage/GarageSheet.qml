@@ -33,6 +33,33 @@ Column {
             out = out.split("{" + name + "}").join(String(args[name]));
         return out;
     }
+    /// The import panel, and its list of files
+    property bool importOpen: false
+    property bool filesOpen: false
+    property var files: []
+    readonly property var preview: importOpen ? model.preview(codeField.text) : ({ valid: false })
+    /// The summary line of a shared setup (`summarizeSharedSetup`)
+    function summary(p) {
+        const parts = [];
+        const aero = { low_downforce: "share.aeroLow", balanced: "share.aeroBalanced", high_downforce: "share.aeroHigh" };
+        if (p.aero)
+            parts.push(texts[aero[p.aero]]);
+        if (p.compound)
+            parts.push(texts["share." + p.compound]);
+        if (p.chassisChanges > 0)
+            parts.push(tx(p.chassisChanges === 1 ? "share.chassisChange" : "share.chassisChanges", { count: p.chassisChanges }));
+        if (p.brakeBias)
+            parts.push(tx("share.brakeBias", { bias: p.brakeBias }));
+        if (parts.length === 0)
+            parts.push(texts["share.baseline"]);
+        return parts.join(" · ");
+    }
+    function applyImport(save) {
+        model.applyCode(codeField.text, save);
+        codeField.text = "";
+        importOpen = false;
+        filesOpen = false;
+    }
     function focusChangeCar() {
         change.forceActiveFocus();
     }
@@ -135,30 +162,260 @@ Column {
             onClicked: sheet.model.resetAll()
         }
 
-        Row {
+        // The name and Save, then the share buttons beside them, or below on a narrow sheet
+        Flow {
+            id: saveFlow
+
             width: parent.width
             spacing: 8
 
-            TextField {
-                id: nameField
+            // 18rem at least for the name and Save, as the web's
+            readonly property bool oneLine: width - shareRow.width - spacing >= 288 + save.width + 8
 
-                objectName: "garageName"
-                width: parent.width - save.width - parent.spacing
-                label: sheet.texts.name
-                placeholder: sheet.texts.namePlaceholder
-                maximumLength: 32
-                onAccepted: sheet.save()
+            Row {
+                width: saveFlow.oneLine ? saveFlow.width - shareRow.width - saveFlow.spacing : saveFlow.width
+                spacing: 8
+
+                TextField {
+                    id: nameField
+
+                    objectName: "garageName"
+                    width: parent.width - save.width - parent.spacing
+                    label: sheet.texts.name
+                    placeholder: sheet.texts.namePlaceholder
+                    maximumLength: 32
+                    onAccepted: sheet.save()
+                }
+                Button {
+                    id: save
+
+                    objectName: "garageSave"
+                    anchors.bottom: parent.bottom
+                    size: "md"
+                    variant: "secondary"
+                    icon: "add"
+                    text: sheet.texts.save
+                    onClicked: sheet.save()
+                }
             }
-            Button {
-                id: save
+            // The field's height, so the row reads as one line beside it
+            Item {
+                width: shareRow.width
+                height: saveFlow.oneLine ? nameField.height : shareRow.height
 
-                objectName: "garageSave"
-                anchors.bottom: parent.bottom
-                size: "md"
-                variant: "secondary"
-                icon: "add"
-                text: sheet.texts.save
-                onClicked: sheet.save()
+                Row {
+                    id: shareRow
+
+                    anchors.bottom: parent.bottom
+                    spacing: 8
+
+                    Button {
+                        objectName: "garageShareCode"
+                        size: "md"
+                        variant: "secondary"
+                        icon: sheet.model.copied === "current" ? "copied" : "share"
+                        text: sheet.model.copied === "current" ? sheet.texts.shareCodeCopied : sheet.texts.shareCode
+                        onClicked: sheet.model.copyCode("", nameField.text)
+                    }
+                    Button {
+                        objectName: "garageImport"
+                        size: "md"
+                        variant: sheet.importOpen ? "primary" : "secondary"
+                        icon: "copy"
+                        text: sheet.texts["import"]
+                        onClicked: {
+                            sheet.importOpen = !sheet.importOpen;
+                            sheet.filesOpen = false;
+                        }
+                    }
+                    IconButton {
+                        objectName: "garageExport"
+                        size: "md"
+                        variant: "secondary"
+                        icon: "download"
+                        label: sheet.texts.exportAria
+                        onClicked: sheet.model.exportFile(nameField.text, sheet.car.title || "")
+                    }
+                }
+            }
+        }
+        // A code or JSON pasted, or a file read, and what it holds
+        Item {
+            objectName: "garageImportPanel"
+            width: parent.width
+            height: visible ? importWell.height + 8 : 0
+            visible: sheet.importOpen
+
+            Well {
+                id: importWell
+
+                y: 8
+                width: parent.width
+                height: importColumn.height + 24
+                color: Qt.rgba(Theme.well.r, Theme.well.g, Theme.well.b, 0.8)
+                radius: Theme.tileRadius
+
+                Column {
+                    id: importColumn
+
+                    x: 12
+                    y: 12
+                    width: parent.width - 24
+                    spacing: 8
+
+                    Row {
+                        width: parent.width
+                        spacing: 8
+
+                        TextField {
+                            id: codeField
+
+                            objectName: "garageCode"
+                            width: parent.width - loadFile.width - parent.spacing
+                            label: sheet.texts.pasteLabel
+                            placeholder: "LC1-..."
+                        }
+                        Button {
+                            id: loadFile
+
+                            objectName: "garageLoadFile"
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 6
+                            size: "sm"
+                            variant: sheet.filesOpen ? "primary" : "secondary"
+                            text: sheet.texts.loadFile
+                            onClicked: {
+                                sheet.files = sheet.model.importFiles();
+                                sheet.filesOpen = !sheet.filesOpen;
+                            }
+                        }
+                    }
+                    // The port's own: the .json files of the usual folders, where a browser would open a picker
+                    Column {
+                        objectName: "garageFiles"
+                        width: parent.width
+                        visible: sheet.filesOpen
+                        spacing: 2
+
+                        UiText {
+                            width: parent.width
+                            role: "hint"
+                            wrapMode: Text.Wrap
+                            text: sheet.files.length > 0 ? sheet.tx("port.filesHint") : sheet.tx("port.noFiles")
+                        }
+                        Repeater {
+                            model: sheet.filesOpen ? sheet.files : []
+
+                            Button {
+                                id: fileEntry
+
+                                required property var modelData
+
+                                objectName: "garageFile-" + modelData.name
+                                width: parent.width
+                                size: "sm"
+                                variant: "ghost"
+                                text: modelData.name + "  ·  " + modelData.folder
+                                onClicked: {
+                                    const code = sheet.model.readFile(fileEntry.modelData.path);
+                                    sheet.filesOpen = false;
+                                    if (code !== "")
+                                        codeField.text = code;
+                                }
+                            }
+                        }
+                    }
+                    // What the text holds, with Apply and Save & apply
+                    Rectangle {
+                        objectName: "garagePreview"
+                        width: parent.width
+                        height: previewColumn.height + 20
+                        visible: codeField.text.trim() !== "" && sheet.preview.valid === true
+                        radius: Theme.rowRadius
+                        color: Qt.rgba(Theme.carbon.r, Theme.carbon.g, Theme.carbon.b, 0.8)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.1)
+
+                        Column {
+                            id: previewColumn
+
+                            x: 10
+                            y: 10
+                            width: parent.width - 20
+                            spacing: 8
+
+                            Item {
+                                width: parent.width
+                                height: Math.max(previewName.height, previewCar.height)
+
+                                UiText {
+                                    id: previewName
+
+                                    width: parent.width - previewCar.width - 8
+                                    role: "body"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    color: Theme.chalk
+                                    elide: Text.ElideRight
+                                    text: sheet.preview.name || sheet.texts.sharedSetup
+                                }
+                                UiText {
+                                    id: previewCar
+
+                                    anchors.right: parent.right
+                                    role: "mono"
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    color: Theme.fog
+                                    text: sheet.preview.car || ""
+                                }
+                            }
+                            UiText {
+                                width: parent.width
+                                role: "hint"
+                                wrapMode: Text.Wrap
+                                text: sheet.summary(sheet.preview)
+                            }
+                            UiText {
+                                width: parent.width
+                                visible: sheet.preview.differentCar === true
+                                role: "body"
+                                font.pixelSize: 12
+                                color: Theme.caution
+                                wrapMode: Text.Wrap
+                                text: sheet.tx("builtFor", { car: sheet.preview.car || "" })
+                            }
+                            Row {
+                                spacing: 6
+
+                                Button {
+                                    objectName: "garageApply"
+                                    size: "sm"
+                                    variant: "primary"
+                                    text: sheet.texts.apply
+                                    onClicked: sheet.applyImport(false)
+                                }
+                                Button {
+                                    objectName: "garageSaveApply"
+                                    size: "sm"
+                                    variant: "secondary"
+                                    text: sheet.texts.saveApply
+                                    onClicked: sheet.applyImport(true)
+                                }
+                            }
+                        }
+                    }
+                    UiText {
+                        objectName: "garageInvalidCode"
+                        width: parent.width
+                        visible: codeField.text.trim() !== "" && sheet.preview.valid !== true
+                        role: "body"
+                        font.pixelSize: 12
+                        color: Theme.loss
+                        wrapMode: Text.Wrap
+                        text: sheet.texts.invalidCode
+                    }
+                }
             }
         }
         // Two columns, so a row isn't a line of empty button
@@ -184,11 +441,21 @@ Column {
 
                     Button {
                         objectName: "preset-" + entry.modelData.name
-                        width: parent.width - remove.width - parent.spacing
+                        width: parent.width - copy.width - remove.width - 2 * parent.spacing
                         size: "sm"
                         variant: "ghost"
                         text: entry.modelData.name
                         onClicked: sheet.model.loadPreset(entry.modelData.id)
+                    }
+                    IconButton {
+                        id: copy
+
+                        objectName: "sharePreset-" + entry.modelData.name
+                        size: "sm"
+                        variant: "ghost"
+                        icon: sheet.model.copied === entry.modelData.id ? "copied" : "share"
+                        label: sheet.tx("copyAria", { name: entry.modelData.name })
+                        onClicked: sheet.model.copyCode(entry.modelData.id, "")
                     }
                     IconButton {
                         id: remove
@@ -323,6 +590,22 @@ Column {
             }
         }
     }
+
+    // The live car's tyres and brakes, on a page that has them, while a car is out
+    Card {
+        objectName: "garageTyresNow"
+        visible: sheet.page.extras.includes("liveTyres") && sheet.model.liveTyres.corners !== undefined
+        width: parent.width
+        title: sheet.texts.tyresNow
+
+        TyreCard {
+            width: parent.width
+            readings: sheet.model.liveTyres
+            texts: sheet.texts
+        }
+    }
+    readonly property bool watchesTyres: visible && page.extras.includes("liveTyres")
+    onWatchesTyresChanged: model.watching = watchesTyres
 
     function save() {
         model.savePreset(nameField.text);

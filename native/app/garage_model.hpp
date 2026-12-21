@@ -1,6 +1,8 @@
 #pragma once
 
 #include "content/garage_file.hpp"
+#include "content/setup_share.hpp"
+#include "hud/tyre_card.hpp"
 #include "sim/car_data.hpp"
 #include "sim/setup_sheet.hpp"
 
@@ -10,6 +12,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -39,6 +42,16 @@ class GarageModel : public QObject {
     /// The last thing done, for the note under the saved setups: {key (a menu.garage text), name, page, max, undo,
     /// seq}; empty for none
     Q_PROPERTY(QVariantMap note READ note NOTIFY noteChanged)
+    /// What a share code was just copied for, for 2 s: "current", a saved setup's id, or ""
+    Q_PROPERTY(QString copied READ copied NOTIFY copiedChanged)
+    /// The live car's tyres and brakes for the card of a page with the `liveTyres` extra (`hud::tyreCardReadings`):
+    /// {window, compound, corners: [{edge, bands, treadFill, innerLeft, flatSpot (-1 for none), brakeFill,
+    /// brakeColour, coreTick, life, lifeTone, temperature, temperatureColour, pressure, pressureDelta, deltaTone,
+    /// brake, padGrip, conditions: [grain, blister, flat, dirt]}]}, colours as colours and tones by name; empty
+    /// without a live car. Worked out only while `watching`
+    Q_PROPERTY(QVariantMap liveTyres READ liveTyres NOTIFY liveTyresChanged)
+    /// The card is on the screen
+    Q_PROPERTY(bool watching MEMBER watching_ NOTIFY watchingChanged)
 
 public:
     /// Where the changes go
@@ -61,15 +74,27 @@ public:
         std::vector<GaragePreset> presets;
         /// "bar" or "psi"
         std::string pressureUnit = "bar";
+        /// "c" or "f"
+        std::string temperatureUnit = "c";
     };
 
-    explicit GarageModel(Hooks hooks, QObject* parent = nullptr);
+    /// Where an exported setup goes, and where Load .json looks
+    struct Folders {
+        std::filesystem::path exports;
+        std::vector<std::filesystem::path> imports;
+    };
+
+    explicit GarageModel(Hooks hooks, Folders folders = {}, QObject* parent = nullptr);
 
     /// Again on another car or another of its setups from outside: the note goes with another car
     void setWorld(World world);
     /// What the car's dials show now
     void setTuner(const GarageTuner& tuner);
     void setPressureUnit(const std::string& unit);
+    void setTemperatureUnit(const std::string& unit);
+    /// The live car each frame, none without one
+    void setLive(const std::optional<DriveState>& car);
+    void setFolders(Folders folders) { folders_ = std::move(folders); }
 
     bool available() const { return car_ != nullptr && !sheet_.empty(); }
     QVariantList pages() const { return pages_; }
@@ -79,6 +104,8 @@ public:
     bool listFull() const { return presets_.size() >= kGaragePresetsMost; }
     QString onlyTyre() const;
     QVariantMap note() const { return note_; }
+    QString copied() const { return copied_; }
+    QVariantMap liveTyres() const { return liveTyres_; }
 
     /// What the row shows for a value (the slider's text while it moves)
     Q_INVOKABLE QString textOf(const QString& rowId, double value) const;
@@ -96,11 +123,28 @@ public:
     Q_INVOKABLE void undo();
     Q_INVOKABLE void dismissNote();
 
+    /// The share code of the setup as it stands, under the name typed, or of a saved setup, to the clipboard
+    Q_INVOKABLE void copyCode(const QString& presetId, const QString& name);
+    /// The setup as it stands, as a .json file in the exports folder; `fallback` names it when `name` is empty
+    Q_INVOKABLE void exportFile(const QString& name, const QString& fallback);
+    /// What a pasted code or JSON holds: {valid, name, car, differentCar, aero, compound, chassisChanges, brakeBias};
+    /// `valid` false for text that is neither
+    Q_INVOKABLE QVariantMap preview(const QString& text) const;
+    /// The setup a code or JSON holds on the car; saved too when `save`
+    Q_INVOKABLE void applyCode(const QString& text, bool save);
+    /// The .json files Load .json offers, newest first: [{path, name, folder}]
+    Q_INVOKABLE QVariantList importFiles() const;
+    /// A file's setup as a code for the import field, or "" with a note of what was wrong
+    Q_INVOKABLE QString readFile(const QString& path);
+
 signals:
     void carChanged();
     void valuesChanged();
     void presetsChanged();
     void noteChanged();
+    void copiedChanged();
+    void liveTyresChanged();
+    void watchingChanged();
 
 private:
     Hooks hooks_;
@@ -111,11 +155,17 @@ private:
     SetupState state_;
     std::vector<GaragePreset> presets_;
     std::string pressureUnit_ = "bar";
+    std::string temperatureUnit_ = "c";
+    bool watching_ = false;
+    QVariantMap liveTyres_;
     QVariantList pages_;
     QVariantMap note_;
     int noteSeq_ = 0;
     std::function<void()> undo_;
     QTimer noteTimer_;
+    Folders folders_;
+    QString copied_;
+    QTimer copiedTimer_;
 
     const SetupRow* rowOf(const QString& id) const;
     QString shown(const SetupRow& row, double value) const;
@@ -124,6 +174,11 @@ private:
     void restore(const SetupState& before);
     void setNote(QVariantMap note, std::function<void()> undo = {});
     void keepPresets(std::vector<GaragePreset> presets);
+    /// The car's own compound, which a setup saved or shared names
+    std::string compound() const;
+    SharedSetup currentShared(const QString& name) const;
+    /// A saved setup put on the car as Load does
+    void loadSetup(const GaragePreset& preset);
 };
 
 } // namespace lcd

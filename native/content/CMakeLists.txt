@@ -39,6 +39,8 @@ add_library(lcd_content STATIC
     player_settings.cpp
     player_settings.hpp
     recorded_drive.cpp
+    setup_share.cpp
+    setup_share.hpp
     recorded_drive.hpp
     track_file.cpp
     track_file.hpp
@@ -49,3 +51,4 @@ target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
     PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
+lcd_embed(lcd_content setup-share-cars.json kShareCars)

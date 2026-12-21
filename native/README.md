@@ -153,11 +153,25 @@ screen's Garage panel and as the pause menu's Garage, it shows the car, the save
 each one to load or delete, the last action's note with Undo) and the setup sheet page by page (Tyres, Electronics,
 Mechanical, Dampers, Aero, Fuel: a dot on a page with changes, Reset page, a dot and a reset on each changed row, the
 hint for the way a row moved, both ways with the cursor on it); each change goes on the car at once, while driving
-too, and is kept. Its words are the web's `menu.garage` texts; after a change there, from the repository's root:
+too, and is kept. A setup is shared as the web version shares it (`content/setup_share`, the web's `setup-share.ts`):
+Share code puts an `LC1-` code of the setup as it stands, or of a saved one, on the clipboard; Import takes a code or
+the JSON pasted, or a `.json` file from the list of those in the Downloads, Documents and Desktop folders (where a
+browser would open a file picker), says what it holds and puts it on the car, saved too with Save & apply; the
+download button writes `setup-<car>-<name>.json` to the Downloads folder. Codes from the web version work here and the
+other way round. While a car is out, the Tyres page ends with the web's Tyres and brakes now card (`hud/tyre_card`, the
+web's `TyreBrakeGrid`): each corner's tread heat across its strips, the tread left, the pressure against the best, the
+brake disc's heat and the pads' grip, the tyres' conditions, in °C or °F and bar or psi as the settings say. Its words
+are the web's `menu.garage` texts; after a change there, from the repository's root:
 
 ```sh
 npx tsx native/tools/export-garage-texts.ts
 ```
+
+The share code's knowledge of the web version's cars (each model's name, sheet and first compound) is in
+`content/setup-share-cars.json`; after a change to the cars, `npx tsx native/tools/export-share-sheets.ts`. The share
+code and the card are checked against the web's own code, the card rendered with React
+(`tools/share-reference.ts` and `tools/tyre-card-reference.ts`; their outputs are `tests/share_reference.json` and
+`tests/tyre_card_reference.json`).
 
 The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each

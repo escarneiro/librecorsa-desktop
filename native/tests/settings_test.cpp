@@ -206,12 +206,13 @@ TEST_CASE("the settings file keeps them, and the rest of it") {
     CHECK_FALSE(std::filesystem::exists(std::filesystem::path(file.path()) += ".new"));
 
     // The web's other fields, and fields of the same groups, stay as they were
-    write(file.path(), R"({"device":"wheel","camera":"chase","wheel":{"type":"belt_gear","ffbGain":0.8},"ui":{"scale":1.2,"units":{"temperature":"f"}},"hud":{"preset":"blade"}})");
+    write(file.path(), R"({"device":"wheel","camera":"chase","wheel":{"type":"belt_gear","ffbGain":0.8},"ui":{"scale":1.2,"palette":"tritan","units":{"temperature":"f"}},"hud":{"preset":"blade"}})");
     const PlayerSettings read = file.load();
     CHECK(read.camera == "chase");
     CHECK_FALSE(read.wheel.ffbEnabled);
     CHECK(read.wheel.typeChosen);
     CHECK(read.wheel.type == "belt_gear");
+    CHECK(read.temperatureUnit == "f");
     mine.camera.reset();
     file.save(mine);
     const Json saved = Json::parse(textOf(file.path()));
@@ -222,7 +223,9 @@ TEST_CASE("the settings file keeps them, and the rest of it") {
     CHECK(saved["wheel"]["ffbGain"] == 0.65);
     CHECK(saved["wheel"]["ffbEnabled"] == true);
     CHECK(saved["ui"]["scale"] == 1.2);
-    CHECK(saved["ui"]["units"]["temperature"] == "f");
+    CHECK(saved["ui"]["palette"] == "tritan");
+    // A field the program keeps is written as the program has it
+    CHECK(saved["ui"]["units"]["temperature"] == "c");
     CHECK(saved["ui"]["units"]["speed"] == "mph");
     CHECK(saved["hud"]["preset"] == "blade");
     PlayerSettings typed = mine;

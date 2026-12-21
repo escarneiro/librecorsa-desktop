@@ -54,9 +54,10 @@ What works now (milestones 0 to 4, "first drive"):
   web version's (search, filters with counts, sort, favourites), over the built-in car and circuit and the converted
   mods in your mods folder, a choice loading while the scene goes on and kept for next time; the **garage**, as the
   web version's, from the title screen and the pause menu (the car's setup sheet page by page, the electronics' dials,
-  setups saved by name, each change on the car at once and kept per car); the **pause menu**, a grid start
+  setups saved by name, share codes and setup files that work with the web version's, the live tyres and brakes, each
+  change on the car at once and kept per car); the **pause menu**, a grid start
   and back to the title screen; the **settings screen**, as the web version's, from either (aids, gearbox, the keys',
-  pad's and wheel's tuning, force feedback, the view, km/h or mph, volume), each change taking effect while driving and
+  pad's and wheel's tuning, force feedback, the view, km/h or mph, °C or °F, bar or psi, volume), each change taking effect while driving and
   kept in the system's config folder in the web version's own layout; windowed or fullscreen (F11 or Alt+Enter), as
   it was left.
 

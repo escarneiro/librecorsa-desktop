@@ -298,6 +298,9 @@ signals:
     void loadAsked(const QString& carId, const QString& trackId);
 
 private:
+    /// Where the Garage's setup files go and come from
+    static GarageModel::Folders garageFolders();
+
     using Clock = std::chrono::steady_clock;
     /// What the camera looks at, and which way that faces
     struct Subject {

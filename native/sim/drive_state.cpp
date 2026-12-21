@@ -31,7 +31,26 @@ DriveState stateOf(const DrivenCar& car) {
                         .onRoad = true};
         out.travelSpeeds[i] = wheel.travelSpeed;
         out.surfaces[i] = wheel.ground.surface;
+        // As the web's F12026CarSim telemetry
+        TyreReading& tyre = out.tyres[i];
+        const auto thousandths = [](double x) { return js::round(x * 1000.0) / 1000.0; };
+        tyre.temp = js::round(0.6 * wheel.heat.meanSurface + 0.4 * wheel.heat.core);
+        const Strips& bands = wheel.heat.surface;
+        tyre.bands = wheel.left ? std::array{js::round(bands[2]), js::round(bands[1]), js::round(bands[0])}
+                                : std::array{js::round(bands[0]), js::round(bands[1]), js::round(bands[2])};
+        const Strips& worn = wheel.wear.strips;
+        tyre.wearPct = js::round(js::max(js::max(worn[0], worn[1]), worn[2]) * 100.0);
+        tyre.flatSpot = thousandths(wheel.wear.flatSpot);
+        tyre.graining = thousandths(wheel.wear.graining);
+        tyre.blistering = thousandths(wheel.wear.blistering);
+        tyre.dirt = thousandths(wheel.wear.dirt);
+        tyre.psi = js::round(wheel.pressure * 10.0) / 10.0;
+        tyre.bestPsi = vehicle.tyre(wheel.front).data.pressure.best;
+        tyre.brake = js::round(wheel.disc.surface);
+        tyre.brakeCore = js::round(wheel.disc.core);
+        tyre.padGrip = thousandths(wheel.disc.grip);
     }
+    out.tyreWindow = vehicle.tyre(true).data.heat.best;
     out.throttle = vehicle.lastInput().throttle;
     out.brake = vehicle.lastInput().brake;
     out.stalled = from.drive.stall.stalled;

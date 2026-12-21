@@ -3,6 +3,8 @@ add_library(lcd_hud STATIC
     blade.cpp
     blade.hpp
     hud_format.cpp
-    hud_format.hpp)
+    hud_format.hpp
+    tyre_card.cpp
+    tyre_card.hpp)
 target_include_directories(lcd_hud PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_hud PUBLIC lcd_sim)

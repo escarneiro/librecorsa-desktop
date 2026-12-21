@@ -1,6 +1,6 @@
 /**
  * Writes `native/app/qml/garage/texts.js`: the English words of the web version's Garage (`menu.garage` in
- * src/i18n/messages/en/menu.json, and the pause menu's name for it), so the port's Garage says what the web's does.
+ * src/i18n/messages/en/menu.json, `game.setupShare` for a shared setup's summary, and the pause menu's name for it), so the port's Garage says what the web's does.
  * Their plurals are English ones (`{n, plural, other {# setups}}`): each is written as its one form, with `{n}` for
  * `#`. The setup sheet's own words (rows, hints, values) come with the car's file (tools/garage-tables.ts). From the
  * repository's root:
@@ -30,6 +30,34 @@ const registry = readFileSync(path.join(root, "src/lib/cars/car-registry.ts"), "
 const liveryNote = /export const FACTORY_LIVERY_NOTE = "([^"]*)";/.exec(registry);
 if (!liveryNote) throw new Error("FACTORY_LIVERY_NOTE not found");
 texts.factoryLivery = liveryNote[1];
+// The summary of a shared setup (`summarizeSharedSetup`, game.setupShare): a plural with one and other written as
+// `chassisChange` and `chassisChanges`
+const share = messages("game.json").setupShare as Record<string, string>;
+for (const [key, value] of Object.entries(share)) {
+  const forms = /^\{(\w+), plural, one \{([^{}]*)\} other \{([^{}]*)\}\}$/.exec(value);
+  if (forms) {
+    texts[`share.${key.replace(/s$/, "")}`] = forms[2].replaceAll("#", `{${forms[1]}}`);
+    texts[`share.${key}`] = forms[3].replaceAll("#", `{${forms[1]}}`);
+  } else if (/plural|select/.test(value)) {
+    throw new Error(`game.setupShare.${key}: a form this tool doesn't write`);
+  } else {
+    texts[`share.${key}`] = value;
+  }
+}
+// The port's own: a browser downloads and picks files for the web, the desktop version names the folder
+Object.assign(texts, {
+  "port.exportedTo": "Exported {file} to {folder}",
+  "port.exportFailed": "Could not write {path}",
+  "port.filesTitle": "Setup files",
+  "port.filesHint": "The .json files in your Downloads, Documents and Desktop folders, newest first",
+  "port.noFiles": "No .json files in your Downloads, Documents or Desktop folders",
+});
+// The live tyres card's words (TyreBrakeGrid, hud.tyreBrakeWidget): the corners, the tread strips, the conditions, the
+// window. Its tooltips are left out
+const widget = messages("hud.json").tyreBrakeWidget;
+for (const [key, value] of Object.entries({ ...widget.corner, ...widget.tread, ...widget.condition }))
+  if (!/[Tt]itle$/.test(key)) texts[`tyres.${key}`] = value as string;
+texts["tyres.window"] = widget.window;
 // The pause menu's name for it
 texts.title = messages("hud.json").pauseMenu.tabs.garage;
 

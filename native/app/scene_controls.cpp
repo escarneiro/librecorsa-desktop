@@ -4,6 +4,7 @@
 #include "sim/setup_sheet.hpp"
 
 #include <QKeyEvent>
+#include <QStandardPaths>
 #include <QMouseEvent>
 #include <QWheelEvent>
 
@@ -89,11 +90,26 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
         .dials = [this](const GarageTuner& dials) { setDials(dials); },
         .keepPresets = [this](const std::vector<GaragePreset>& presets) {
             return keepSetup([&](GarageFile& file) { file.keep(data_->model, presets); });
-        }});
+        }}, garageFolders());
     loadSetup();
     for (const auto signal : {&SceneControls::contentChanged, &SceneControls::settingsChanged,
                               &SceneControls::loadingChanged, &SceneControls::speedUnitChanged})
         QObject::connect(this, signal, this, &SceneControls::refreshBrowsers);
+}
+
+GarageModel::Folders SceneControls::garageFolders() {
+    // An exported setup goes where a browser's download would; Load .json looks there and in the usual places
+    const auto place = [](QStandardPaths::StandardLocation where) {
+        return std::filesystem::path(QStandardPaths::writableLocation(where).toStdString());
+    };
+    GarageModel::Folders out{.exports = place(QStandardPaths::DownloadLocation), .imports = {}};
+    for (const auto where : {QStandardPaths::DownloadLocation, QStandardPaths::DocumentsLocation,
+                             QStandardPaths::DesktopLocation}) {
+        const std::filesystem::path folder = place(where);
+        if (!folder.empty() && std::ranges::find(out.imports, folder) == out.imports.end())
+            out.imports.push_back(folder);
+    }
+    return out;
 }
 
 void SceneControls::setGameContent(std::shared_ptr<const GameContent> content) {
@@ -635,7 +651,8 @@ void SceneControls::loadSetup() {
                        .ownTyres = own,
                        .setup = setup_,
                        .presets = std::move(presets),
-                       .pressureUnit = settings_.pressureUnit});
+                       .pressureUnit = settings_.pressureUnit,
+                       .temperatureUnit = settings_.temperatureUnit});
 }
 
 bool SceneControls::keepSetup(const std::function<void(GarageFile&)>& keep) {
@@ -735,6 +752,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     if (settings_.pressureUnit != before.pressureUnit)
         garage_->setPressureUnit(settings_.pressureUnit);
+    garage_->setTemperatureUnit(settings_.temperatureUnit);
     if (settings_.camera != before.camera && settings_.camera) {
         const bool inside = *settings_.camera == "cockpit";
         const Seat seat = inside && rig_->driversEye() ? Seat::Cockpit : Seat::Chase;
@@ -955,14 +973,17 @@ SceneState SceneControls::state() {
         shape = live_->shape();
         readInstruments(live_->state());
         hud_.update(live_->state(), runId_);
+        garage_->setLive(live_->state());
         if (sound_)
             sound_->set(soundOf(live_->state(), seat_ == Seat::Cockpit, livePaused_, settings_.audio));
     } else if (driving_) {
         car = drivenPose();
         shape = recording_->shape();
     }
-    if (!live_)
+    if (!live_) {
         hud_.hide();
+        garage_->setLive(std::nullopt);
+    }
     SceneState state;
     for (const Matrix& node : rig_->pose(car, shape))
         state.car.push_back(single(node));
