@@ -4,6 +4,7 @@
 #include "content/body_floor.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/circuit_model.hpp"
+#include "content/circuit_walls.hpp"
 #include "content/mod_manifest.hpp"
 #include "content/seam_fill.hpp"
 #include "content/track_file.hpp"
@@ -50,7 +51,7 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id) {
 }
 
 LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package) {
-    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}};
+    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}, {}};
     if (const std::optional<TrackMesh>& mesh = out.track.data().mesh; mesh && !mesh->url.empty()) {
         try {
             // Only a model of its own package (the web's `resolveModPath`)
@@ -64,6 +65,9 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             // Read before the model is made ready: the web finds the colliders before its scene builder cuts it
             if (std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model, mesh->conformSurfaces))
                 out.ground = std::make_shared<MeshGround>(*layers, out.track.data().surfaces, mesh->conformSurfaces);
+            // Its barriers too, before the fit moves what is drawn (the web's `trackColliders`)
+            if (out.ground)
+                out.walls = std::make_shared<const Walls>(circuitWalls(model, out.track));
             // The drawn road laid on that ground, so the wheels sit on what is seen
             if (mesh->conformSurfaces && out.ground) {
                 fitVisualRoad(model, *out.ground, mesh->roadMaterials);

@@ -6,6 +6,7 @@
 #include "content/model.hpp"
 #include "sim/car_data.hpp"
 #include "sim/mesh_ground.hpp"
+#include "sim/walls.hpp"
 #include "sim/track.hpp"
 
 #include <filesystem>
@@ -54,6 +55,8 @@ struct LoadedTrack {
     /// What the cars drive on: the ground in the circuit's model (its colliders and surfaces, fitted where the
     /// circuit asks), else none, and they drive on the ground its samples describe
     std::shared_ptr<MeshGround> ground;
+    /// Its barriers, read from the model beside its ground (the cars meet them only on it)
+    std::shared_ptr<const Walls> walls;
 };
 
 /// The circuit's own model where its data names one (`metadata.mesh.url`, a .glb in its package), made ready as the

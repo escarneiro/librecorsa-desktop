@@ -4,8 +4,13 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
+#include <charconv>
+#include <cctype>
 #include <cmath>
+#include <limits>
+#include <string_view>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
@@ -176,6 +181,107 @@ TrackMesh trackMesh(const Json& from) {
     return out;
 }
 
+/// The value, when it is a number
+std::optional<double> numberIn(const Json& from, const char* key) {
+    const auto found = from.find(key);
+    return found != from.end() && found->is_number() ? std::optional(found->get<double>()) : std::nullopt;
+}
+
+/// Of `list`, the arrays at least `least` long and all numbers (`Array.isArray(p) && p.length >= least &&
+/// p.every(Number.isFinite)`)
+std::vector<std::vector<double>> numberRows(const Json& list, std::size_t least) {
+    std::vector<std::vector<double>> out;
+    if (!list.is_array())
+        return out;
+    for (const Json& row : list) {
+        if (!row.is_array() || row.size() < least ||
+            !std::ranges::all_of(row, [](const Json& v) { return v.is_number(); }))
+            continue;
+        std::vector<double>& kept = out.emplace_back();
+        for (const Json& v : row)
+            kept.push_back(v.get<double>());
+    }
+    return out;
+}
+
+/// A value as JavaScript's `ToNumber` (`Math.round(value)`) reads it; none for null, which `??` passes over.
+/// Strings in decimal, `Infinity` or 0x, 0o and 0b whole numbers, with white space round them
+std::optional<double> jsNumber(const Json& value) {
+    constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+    if (value.is_null())
+        return std::nullopt;
+    if (value.is_number())
+        return value.get<double>();
+    if (value.is_boolean())
+        return value.get<bool>() ? 1.0 : 0.0;
+    // An array reads as its elements joined by commas: none is "", one as its own text
+    if (value.is_array() && value.empty())
+        return 0.0;
+    if (value.is_array() && value.size() == 1 && (value[0].is_null() || value[0].is_number() || value[0].is_string() || value[0].is_array()))
+        return value[0].is_null() ? 0.0 : jsNumber(value[0]).value_or(0.0);
+    if (!value.is_string())
+        return kNaN;
+    std::string text = value.get<std::string>();
+    const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'; };
+    while (!text.empty() && space(text.back()))
+        text.pop_back();
+    std::size_t from = 0;
+    while (from < text.size() && space(text[from]))
+        from++;
+    text.erase(0, from);
+    if (text.empty())
+        return 0.0;
+    for (const auto& [name, sign] : {std::pair{"Infinity", 1.0}, std::pair{"+Infinity", 1.0}, std::pair{"-Infinity", -1.0}})
+        if (text == name)
+            return sign * std::numeric_limits<double>::infinity();
+    if (text.size() > 2 && text[0] == '0' && std::string_view("xXoObB").find(text[1]) != std::string_view::npos) {
+        const int radix = text[1] == 'x' || text[1] == 'X' ? 16 : text[1] == 'o' || text[1] == 'O' ? 8 : 2;
+        double out = 0.0;
+        for (std::size_t i = 2; i < text.size(); i++) {
+            const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(text[i])));
+            const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : 99;
+            if (digit >= radix)
+                return kNaN;
+            out = out * radix + digit;
+        }
+        return out;
+    }
+    // A decimal literal and nothing else
+    const bool plus = text[0] == '+';
+    const std::string_view number = std::string_view(text).substr(plus ? 1 : 0);
+    if (number.empty() || number.find_first_not_of("0123456789.eE+-") != std::string_view::npos)
+        return kNaN;
+    double out = 0.0;
+    const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), out);
+    if (end != number.data() + number.size() || (error != std::errc() && error != std::errc::result_out_of_range))
+        return kNaN;
+    return out;
+}
+
+/// What the web's `PitLaneModel.build` reads of a circuit's `pitLane`
+PitLaneData pitLane(const Json& from) {
+    PitLaneData out;
+    if (const auto none = from.find("none"); none != from.end())
+        out.none = none->is_boolean()  ? none->get<bool>()
+                   : none->is_number() ? none->get<double>() != 0.0
+                   : none->is_string() ? !none->get<std::string>().empty()
+                                       : !none->is_null();
+    out.entryS = numberIn(from, "entryS");
+    out.version = numberIn(from, "v");
+    out.leaveM = numberIn(from, "leaveM");
+    out.rejoinM = numberIn(from, "rejoinM");
+    out.limitStartM = numberIn(from, "limitStartM");
+    out.limitEndM = numberIn(from, "limitEndM");
+    out.limitKmh = numberIn(from, "limitKmh");
+    if (const auto line = from.find("centerline"); line != from.end())
+        out.centreline = numberRows(*line, 3);
+    if (const auto boxes = from.find("boxes"); boxes != from.end() && boxes->is_array()) {
+        out.listsBoxes = !boxes->empty();
+        out.boxes = numberRows(*boxes, 4);
+    }
+    return out;
+}
+
 } // namespace
 
 TrackData parseTrack(std::string_view json, std::string id) {
@@ -199,6 +305,10 @@ TrackData parseTrack(std::string_view json, std::string id) {
         out.cameras = list(file, "cameras", camera);
         out.turns = list(file, "turns", turn);
         out.grid = list(file, "spawnGrid", gridSlot);
+        if (const auto lane = file.find("pitLane"); lane != file.end() && lane->is_object())
+            out.pitLane = pitLane(*lane);
+        if (const auto boxes = about.find("pitboxes"); boxes != about.end())
+            out.pitBoxes = jsNumber(*boxes);
         check(out);
         correctDrsZones(out);
         return out;

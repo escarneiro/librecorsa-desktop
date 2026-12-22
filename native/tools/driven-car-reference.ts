@@ -31,7 +31,8 @@ import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP } from "../../
 import { garageTables } from "./garage-tables";
 import { getActiveSurfaceTable, getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { TrackColliderQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
+import { pitLaneWallExcluder, TrackColliderQuery, TrackWallQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
+import { roadFacing } from "../../src/lib/sim/track-colliders";
 import { bonnevilleProfile } from "./trace-recorder/scenarios";
 import { StateReader } from "./trace-recorder/state-reader";
 import { packTrace, writeTrace } from "./trace-recorder/trace-format";
@@ -348,6 +349,12 @@ DRIVES.push(
   { name: "grid places on the model", car: "vw-scirocco-gtx", track: "padModel", seconds: 10, frames: EVEN, inputs: { throttle: steady(0.7) }, events: [{ at: 2, grid: 3, race: true }, { at: 6, grid: 12, race: false }] },
   { name: "the autopilot where the model's road is short", car: "vw-scirocco-gtx", track: "padModel", seconds: 36, frames: EVEN, autopilot: steady(1), pace: 1, events: [{ at: 0.1, s: 930, speed: 25, lateral: -4, keepTyres: true }, { at: 15, s: 1010, speed: 15, lateral: -5, keepTyres: true }, { at: 26, s: 1440, speed: 20, lateral: 3, keepTyres: true }] },
   { name: "the autopilot on the pad's model", car: "vw-scirocco-gtx", track: "padModel", seconds: 60, frames: EVEN, autopilot: steady(1), pace: 1 },
+  // Into the pad's model's walls (pad-model.ts): its right collider 15 m out from 80 to 620 m, its left 13.5 m out from
+  // 1640 to 1780 m, its drawn rail 11.5 m right from 1000 to 1300 m and the rail's other piece 11 m left from 300 to 500 m
+  { name: "into the model's right wall", car: "bonneville", track: "padModel", seconds: 14, frames: EVEN, inputs: { throttle: steady(0.6), steer: [[0, 0], [0.5, 0.12], [2.5, 0.12], [3, 0], [7, 0], [7.5, -0.12], [9.5, -0.12], [10, 0]] }, events: [{ at: 0.2, s: 150, speed: 24, lateral: 11, keepTyres: true }, { at: 7, s: 450, speed: 30, lateral: 12, keepTyres: true }] },
+  { name: "along the model's drawn rail", car: "vw-scirocco-gtx", track: "padModel", seconds: 12, frames: UNEVEN, inputs: { throttle: steady(0.7), steer: [[0, 0], [0.4, 0.05], [6, 0.03], [6.5, -0.05]] }, events: [{ at: 0.1, s: 1020, speed: 26, lateral: 9, keepTyres: true }, { at: 6, s: 1180, speed: 18, lateral: 10.5, keepTyres: true }] },
+  { name: "the wheel into the model's left wall", car: "bonneville", track: "padModel", seconds: 10, frames: STEPS, wheel: true, inputs: { throttle: steady(0.5), steer: [[0, 0], [0.5, -0.15], [2, -0.15], [2.5, 0.1], [5, 0.15], [6, -0.2]] }, events: [{ at: 0.1, s: 1650, speed: 20, lateral: -10, keepTyres: true }] },
+  { name: "keys into the model's rail piece", car: "vw-scirocco-gtx", track: "padModel", seconds: 9, frames: EVEN, inputs: { throttle: steady(0.6), keys: [[0, 0], [0.5, -1], [1.6, -1], [1.7, 0], [4, 0], [4.1, 1], [5, 1], [5.1, 0]] }, events: [{ at: 0.1, s: 320, speed: 22, lateral: -7, keepTyres: true }] },
 );
 
 // ---- Driving them
@@ -395,9 +402,11 @@ function run(d: Drive, index: number) {
   const own = sim as unknown as Insides;
   const v = sim.vehicle;
   // On the Test Pad's made-up model (tools/pad-model.ts): the car on its fitted ground and the autopilot's edges from it,
-  // as attachColliders puts them (its walls are step 6.3's)
+  // as attachColliders puts them, and its walls
   if (d.track === "padModel") {
     v.setGround(padGround());
+    v.setWalls(padModelWalls!);
+    (sim as unknown as { walls: TrackWallQuery | null }).walls = padModelWalls!.segments.length > 0 ? padModelWalls : null;
     (sim as unknown as { collider: TrackColliderQuery }).collider = padGround();
   }
   const t = sim.telemetry;
@@ -456,6 +465,7 @@ function run(d: Drive, index: number) {
   const hashes: string[] = [];
   const seen = { off: 0, least: 1, leastAbs: 1, moves: 0 };
   let frames = 0;
+  let walled = 0;
   const look = () => {
     const row = new Float64Array(reader.columns.length);
     reader.read(row, 0);
@@ -528,11 +538,13 @@ function run(d: Drive, index: number) {
     }
     now += dt;
     frames++;
+    if ((v as unknown as { wallContactNow: boolean }).wallContactNow) walled++;
     look();
   }
   hashes.push(hash.text);
   if (keep) writeTrace(path.join(tracesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track, car: d.car, tickS: 0, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, []));
   if (force) console.error(`${d.name}: force ${JSON.stringify(felt)}`);
+  if (walled) console.error(`${d.name}: against a wall ${walled} frames`);
   console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
   // The sliders as the assist got them; JSON has no NaN, so a broken one is written as null
   return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), names: reader.columns.map((c) => c.name) };
@@ -623,6 +635,9 @@ function guide(track: keyof typeof TRACKS, car: string | null, line: RacingLineI
 
 // The Test Pad's made-up model's ground, read once as the game reads a circuit's model
 let padModelGround: TrackColliderQuery | null = null;
+/** And its walls, its drawn rail among them, as `trackColliders` reads them (the Test Pad has no pit lane) */
+const PAD_BARRIERS = ["Pad_Armco"];
+let padModelWalls: TrackWallQuery | null = null;
 function padGround(): TrackColliderQuery {
   if (!padModelGround) throw new Error("the pad's model isn't loaded");
   return padModelGround;
@@ -635,6 +650,8 @@ void (async () => {
   root.updateMatrixWorld(true);
   circuit("pad");
   padModelGround = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: true });
+  padModelWalls = TrackWallQuery.fromTrackRoot(root, PAD_BARRIERS, roadFacing, pitLaneWallExcluder(getActiveTrackData(1200).pitLane));
+  console.error(`the pad's model: ${padModelWalls.segmentCount} wall faces`);
 }
 
 // The autopilot's edges on the pad's model, as a car there reads them (every value, to the bit)
@@ -653,7 +670,7 @@ if (process.env.EDGES_ONLY) process.exit(0);
 const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map((d, i) => run(d, i));
 const names = drives[0].names;
 console.log(JSON.stringify({
-  chunk: CHUNK, names, padEdges, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
+  chunk: CHUNK, names, padEdges, padBarriers: PAD_BARRIERS, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
   guides: (["pad", "hilly"] as const).flatMap((track) => [...Object.keys(CARS), null].flatMap((car) => (["f1", "gt3", "road"] as const).map((line) => guide(track, car, line)))).concat((["pad", "hilly"] as const).flatMap((track) => [100, 180, 250].flatMap((count) => [...Object.keys(CARS), null].map((car) => guide(track, car, "gt3", count))))),
 }));
 })();

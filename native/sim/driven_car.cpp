@@ -66,7 +66,7 @@ std::array<GroundPoint, 2> treadEdges(const Vehicle& vehicle, const VehicleWheel
 
 } // namespace
 
-DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground)
+DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, const Walls* walls)
     : aids(car.semiPro), track_(track), samplesGround_(track), ground_(ground ? ground : &samplesGround_),
       vehicle_(car, *ground_, car.fitted[0]),
       edges_(ground ? std::optional(autopilotEdges(track, *ground)) : std::nullopt),
@@ -76,6 +76,8 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground)
     for (std::size_t i = 0; i < coldPressures_.size(); i++)
         coldPressures_[i] = vehicle_.state().wheels[i < 2 ? 0 : 2].coldPressure;
     toGrid();
+    if (ground)
+        vehicle_.setWalls(walls);
 }
 
 void DrivenCar::toGrid(std::size_t slot, bool race) {

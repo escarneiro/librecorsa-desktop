@@ -5,6 +5,7 @@
 #include "sim/ground.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <span>
 #include <utility>
@@ -19,12 +20,27 @@ struct WallFace {
     float low, high;
 };
 
+/// Whether a wall collider's face from (ax, az) to (bx, bz) is left out
+using WallFilter = std::function<bool(double ax, double az, double bx, double bz)>;
+/// Whether a face at (x, z) whose level normal is (nx, nz) faces the road
+using RoadFacing = std::function<bool(double x, double z, double nx, double nz)>;
+
+/// A triangle of a barrier's model, in the world: of a wall collider, or of a barrier drawn for the eye
+struct WallTriangle {
+    Vector3 a, b, c;
+    bool drawn = false;
+};
+
 /// A circuit's barriers. Nothing in it changes once made, so threads can share it.
 class Walls {
 public:
     /// `corners` has three for each triangle of the barriers' model. Both halves of a rectangle make one
     /// face. Throws std::runtime_error when they are spread too far.
     explicit Walls(std::span<const Vector3> corners);
+    /// The same, of colliders and drawn barriers (the web's `TrackWallQuery`). A drawn barrier keeps only its
+    /// upright faces at least half a metre long, and with `facesRoad` those facing the road; `leftOut` drops
+    /// faces of colliders only
+    Walls(std::span<const WallTriangle> triangles, const RoadFacing& facesRoad, const WallFilter& leftOut);
 
     const std::vector<WallFace>& faces() const { return faces_; }
 
@@ -37,7 +53,8 @@ private:
         std::vector<WallFace> faces;
         std::vector<std::optional<LevelBox>> boxes;
     };
-    static Made make(std::span<const Vector3> corners);
+    static Made make(std::span<const WallTriangle> triangles, const RoadFacing& facesRoad,
+                     const WallFilter& leftOut);
     explicit Walls(Made made) : faces_(std::move(made.faces)), grid_(made.boxes) {}
 
     std::vector<WallFace> faces_;

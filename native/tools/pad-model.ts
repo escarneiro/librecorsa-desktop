@@ -137,6 +137,34 @@ nodes.push({
   shape: bothSides((side) => band((_, h) => side * (h + 3), (_, h) => side * (h + 25), 4, 4, (s, off) => -0.1 + 0.05 * Math.sin(s / 2.3 + off), notShort(side))),
 });
 
+// ---- Barriers (step 6.3): two wall colliders, as the porter writes them, and a rail drawn for the eye that the circuit
+// names among its `barrierMeshes` (driven-car-reference.ts)
+/**
+ * An upright strip `off` m off the centre line from `from` to `to` m round the lap, every `step` m, `low` to `high` m
+ * over the road; `facing` +1 turns its faces' fronts (their winding) to the right of the lap, -1 to the left
+ */
+function upright(off: (s: number, half: number) => number, from: number, to: number, step: number, low: number, high: number, facing: 1 | -1): Shape {
+  const out: Shape = { position: [], uv: [], triangles: [] };
+  const rows = Math.max(1, Math.round((to - from) / step));
+  for (let r = 0; r <= rows; r++) {
+    const s = from + ((to - from) * r) / rows;
+    const q = track.getSampleAtDistance(s);
+    const bl = Math.hypot(q.binormal.x, q.binormal.z) || 1;
+    const o = off(s, q.width / 2);
+    for (const y of [low, high]) {
+      out.position.push(q.position.x + (q.binormal.x / bl) * o, q.position.y + y, q.position.z + (q.binormal.z / bl) * o);
+      out.uv.push(s / 6, y);
+    }
+  }
+  for (let r = 0; r < rows; r++) {
+    const [a, b, d, e] = [2 * r, 2 * r + 1, 2 * r + 2, 2 * r + 3];
+    out.triangles.push(...(facing > 0 ? [a, d, e, a, e, b] : [a, e, d, a, b, e]));
+  }
+  return out;
+}
+nodes.push({ name: "Track_Collider_Wall_Right", extras: { collider: "wall", hidden: true }, shape: upright((_, h) => h + 8, 80, 620, 4, -0.5, 1.2, 1) });
+nodes.push({ name: "Track_Collider_Wall_Left", extras: { collider: "wall", hidden: true }, shape: upright((_, h) => -(h + 6.5), 1640, 1780, 5, -0.5, 1.2, 1) });
+
 // ---- What is drawn (`Track_Model`), a few centimetres off the ground, for `fitVisualRoad`: the asphalt in the road's
 // material (in triangles 12 m and 5 m long along two stretches, drawn 30 cm low along another), paint lines on it (7.5 cm
 // over the coarse asphalt along part of it), a groove in the asphalt's material, arrows whose depth offset isn't a
@@ -162,6 +190,21 @@ nodes.push(
   { name: "Kerb_Decal", extras: { decal: true }, material: 4, drawn: true, shape: band((_, h) => h - 0.2, (_, h) => h + 0.6, 1, 2, (s, off) => roll(s, off) + kerbTop(1)(s) + 0.2, (s) => s > 1505 && s < 1545) },
   { name: "Window_Decal", extras: { decal: true }, material: 4, drawn: true, shape: band(() => -5, () => 5, 2, 10, (s, off) => roll(s, off) + 0.3 + 0.004 * off, (s) => s > 200 && s < 260) },
   { name: "Terrain", extras: {}, material: 3, drawn: true, shape: bothSides((side) => band((_, h) => side * h, (_, h) => side * (h + 6), 2, 6, (s, off) => roll(s, off) - 0.03)) },
+  // The drawn rail, 4.5 m right of the road: its front faces the road, its back faces away, its top and its 15 cm end
+  // caps are no walls; a second stretch, as an exported part of it, on the left
+  {
+    name: "Pad_Armco",
+    extras: {},
+    material: 0,
+    drawn: true,
+    shape: merged(
+      upright((_, h) => h + 4.5, 1000, 1300, 4, 0.3, 1.0, -1),
+      upright((_, h) => h + 4.65, 1000, 1300, 4, 0.3, 1.0, 1),
+      band((_, h) => h + 4.5, (_, h) => h + 4.65, 4, 1, () => 1.0, (s) => s > 1000 && s < 1300),
+      ...[1000, 1300].map((s) => upright((_, h) => h + 4.5 + (s > 1100 ? 0.15 : 0), s, s + 0.15, 0.15, 0.3, 1.0, 1))
+    ),
+  },
+  { name: "Pad_Armco_chunk0", extras: {}, material: 0, drawn: true, shape: upright((_, h) => -(h + 4), 300, 500, 5, 0.2, 0.9, 1) },
   { name: "Start_Decal", extras: { decal: true }, material: 4, drawn: true, shape: band(() => -3, () => 3, 2, 3, (s, off) => roll(s, off) + 0.08, (s) => s > 1740 && s < 1790) }
 );
 

@@ -25,8 +25,15 @@ constexpr double kRoundTo = 50.0;
 /// A face that comes this near (m) to a wall's end meets it there
 constexpr double kJoint = 0.06;
 
-/// The triangle's two corners that are furthest apart seen from above, unless another triangle had the same
+/// A drawn barrier's face steeper than this (|normal.y|) is a top or an underside, and one shorter than this
+/// (m) a rounded end or a cap, not a wall
+constexpr double kDrawnMostUp = 0.5;
+constexpr double kDrawnShortest = 0.5;
+
+/// The triangle's two corners that are furthest apart seen from above, unless they are nearer than `shortest`,
+/// `leftOut` drops them, or another triangle had the same
 std::optional<std::pair<Vector3, Vector3>> footOf(const Vector3& a, const Vector3& b, const Vector3& c,
+                                                  double shortest, const WallFilter* leftOut,
                                                   std::set<std::array<double, 4>>& seen) {
     const std::array<std::pair<const Vector3*, const Vector3*>, 3> sides{{{&a, &b}, {&b, &c}, {&a, &c}}};
     double longest = -1.0;
@@ -40,11 +47,13 @@ std::optional<std::pair<Vector3, Vector3>> footOf(const Vector3& a, const Vector
             end = to;
         }
     }
-    if (longest < kShortest)
+    if (longest < shortest)
         return std::nullopt;
     // The same way round for both halves of a rectangle
     if (start->x > end->x || (start->x == end->x && start->z > end->z))
         std::swap(start, end);
+    if (leftOut && (*leftOut)(start->x, start->z, end->x, end->z))
+        return std::nullopt;
     const auto rounded = [](double v) { return js::round(v * kRoundTo); };
     if (!seen.insert({rounded(start->x), rounded(start->z), rounded(end->x), rounded(end->z)}).second)
         return std::nullopt;
@@ -78,19 +87,40 @@ bool isLevelWith(const WallFace& face, double height, double slack) {
 
 } // namespace
 
-Walls::Walls(std::span<const Vector3> corners) : Walls(make(corners)) {}
+namespace {
 
-Walls::Made Walls::make(std::span<const Vector3> corners) {
+std::vector<WallTriangle> trianglesOf(std::span<const Vector3> corners) {
+    std::vector<WallTriangle> out;
+    for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+        out.push_back({corners[i], corners[i + 1], corners[i + 2], false});
+    return out;
+}
+
+} // namespace
+
+Walls::Walls(std::span<const Vector3> corners) : Walls(make(trianglesOf(corners), {}, {})) {}
+
+Walls::Walls(std::span<const WallTriangle> triangles, const RoadFacing& facesRoad, const WallFilter& leftOut)
+    : Walls(make(triangles, facesRoad, leftOut)) {}
+
+Walls::Made Walls::make(std::span<const WallTriangle> triangles, const RoadFacing& facesRoad,
+                        const WallFilter& leftOut) {
     Made made;
     std::set<std::array<double, 4>> seen;
     const auto narrow = [](double v) { return static_cast<float>(v); };
-    for (std::size_t i = 0; i + 2 < corners.size(); i += 3) {
-        const Vector3& a = corners[i];
-        const Vector3& b = corners[i + 1];
-        const Vector3& c = corners[i + 2];
+    for (const auto& [a, b, c, drawn] : triangles) {
         if (!isFinite(a) || !isFinite(b) || !isFinite(c))
             continue;
-        const auto foot = footOf(a, b, c, seen);
+        if (drawn) {
+            // Upright, and with `facesRoad` facing the road: as a collider's one face along it
+            const Vector3 e = cross(b - a, c - a);
+            const double size = std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
+            if (!(size > 0) || std::abs(e.y) / size > kDrawnMostUp)
+                continue;
+            if (facesRoad && !facesRoad((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3, e.x / size, e.z / size))
+                continue;
+        }
+        const auto foot = footOf(a, b, c, drawn ? kDrawnShortest : kShortest, !drawn && leftOut ? &leftOut : nullptr, seen);
         if (!foot)
             continue;
         const auto& [start, end] = *foot;

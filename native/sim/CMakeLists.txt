@@ -105,6 +105,7 @@ add_library(lcd_sim STATIC
     vehicle_tyres.cpp
     vehicle_walls.cpp
     walls.cpp
+    pit_lane.cpp
     walls.hpp
     wet_tyre.cpp
     wet_tyre.hpp)

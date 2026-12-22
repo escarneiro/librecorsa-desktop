@@ -74,7 +74,9 @@ public:
     /// @param track has to live as long
     /// @param ground what it drives on, the circuit's model (`MeshGround`); without one, the ground its samples
     /// describe. Has to live as long.
-    DrivenCar(const CarData& car, const Track& track, Ground* ground = nullptr);
+    /// @param walls the circuit's model's barriers, met only on its ground (as the web's `attachColliders`); has
+    /// to live as long
+    DrivenCar(const CarData& car, const Track& track, Ground* ground = nullptr, const Walls* walls = nullptr);
     DrivenCar(const DrivenCar&) = delete;
     DrivenCar& operator=(const DrivenCar&) = delete;
 

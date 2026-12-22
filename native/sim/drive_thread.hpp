@@ -42,7 +42,8 @@ public:
     /// @param track has to live as long
     /// @param pace simulated seconds for each real one. Other than 1 is for tests.
     /// @param ground the circuit's model's, if it has one (see DrivenCar); has to live as long
-    DriveThread(const CarData& car, const Track& track, double pace = 1.0, Ground* ground = nullptr);
+    DriveThread(const CarData& car, const Track& track, double pace = 1.0, Ground* ground = nullptr,
+                const Walls* walls = nullptr);
     ~DriveThread();
     DriveThread(const DriveThread&) = delete;
     DriveThread& operator=(const DriveThread&) = delete;

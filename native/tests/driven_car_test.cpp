@@ -1,5 +1,6 @@
 #include "content/car_file.hpp"
 #include "content/circuit_ground.hpp"
+#include "content/circuit_walls.hpp"
 #include "content/model.hpp"
 #include "core/jsmath.hpp"
 #include "content/track_file.hpp"
@@ -268,9 +269,22 @@ lcd::Ground* groundOf(const Json& drive, const lcd::Track& track) {
     return &ground;
 }
 
+/// And its walls, its drawn rail among them (`padBarriers`), read as `trackColliders` reads them
+const lcd::Walls* wallsOf(const Json& drive, const lcd::Track& track) {
+    if (drive.at("track") != "padModel")
+        return nullptr;
+    static const lcd::Walls walls = [&] {
+        lcd::TrackData data = track.data();
+        data.mesh.emplace().barrierMeshes = reference().at("padBarriers").get<std::vector<std::string>>();
+        const lcd::Track withRail(std::move(data));
+        return lcd::circuitWalls(lcd::loadModel(kRepository / "native/tests/pad_model.glb"), withRail);
+    }();
+    return &walls;
+}
+
 void follow(const Json& drive) {
     const lcd::Track track = trackOf(drive);
-    lcd::DrivenCar car(carOf(drive.at("car")), track, groundOf(drive, track));
+    lcd::DrivenCar car(carOf(drive.at("car")), track, groundOf(drive, track), wallsOf(drive, track));
     if (drive.contains("aids"))
         car.aids = {.traction = drive["aids"]["traction"],
                     .tractionCut = drive["aids"]["tractionCut"],

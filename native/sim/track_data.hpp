@@ -103,6 +103,25 @@ struct PointToPoint {
     bool hasNoRoad(double s) const { return s > endS && s < startS; }
 };
 
+/// A circuit's pit lane as its file gives it (`pitLane`), what the web reads of it kept: `sim/pit_lane` places it
+/// against the lap. Numbers only where the file has numbers
+struct PitLaneData {
+    /// The layout has none (`none`, any true value)
+    bool none = false;
+    /// The lap position the lane starts near, a hint for placing it
+    std::optional<double> entryS;
+    /// The export script's version: 2 gives the fields below
+    std::optional<double> version;
+    std::optional<double> leaveM, rejoinM;
+    std::optional<double> limitStartM, limitEndM;
+    std::optional<double> limitKmh;
+    /// The centreline's points with at least x, y, z, all numbers
+    std::vector<std::vector<double>> centreline;
+    /// Whether the file lists boxes at all, and those of at least x, y, z, heading, all numbers
+    bool listsBoxes = false;
+    std::vector<std::vector<double>> boxes;
+};
+
 /// A box of the world (min x, y, z, then max x, y, z): a circuit model's scenery standing on the racing line, left out
 using SceneryCutBox = std::array<double, 6>;
 
@@ -144,6 +163,10 @@ struct TrackData {
     std::vector<TracksideCamera> cameras;
     std::vector<Turn> turns;
     std::vector<GridSlot> grid;
+    /// None when the file has no `pitLane` object
+    std::optional<PitLaneData> pitLane;
+    /// How many boxes the pits have (`metadata.pitboxes`), as JavaScript reads it as a number (NaN for what isn't one)
+    std::optional<double> pitBoxes;
 };
 
 /// Moves the zones of the circuits whose published ones are wrong (the web's `drs-zone-fixes.ts`)

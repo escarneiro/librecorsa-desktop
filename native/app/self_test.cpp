@@ -145,7 +145,8 @@ namespace {
 
 /// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road drawn as
 /// a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`) around the lap's start, which the fit lays
-/// on the collider; terrain beside it `kCopiedTerrainBelow` m under the collider, a gap the seams are filled over
+/// on the collider; terrain beside it `kCopiedTerrainBelow` m under the collider, a gap the seams are filled over; and
+/// a wall collider along the first grid place at `kCopiedWallZ`, through the car's right side
 QByteArray colliderModel(double lift) {
     constexpr float kLow = -600.0f;
     constexpr float kHigh = 700.0f;
@@ -158,6 +159,9 @@ QByteArray colliderModel(double lift) {
     const auto low = static_cast<float>(lift - SelfTest::kCopiedTerrainBelow);
     const std::array<float, 12> terrain{-kTerrain, low, -kTerrain, -kTerrain, low, kTerrain,
                                         kTerrain,  low, kTerrain,  kTerrain,  low, -kTerrain};
+    const auto wallZ = static_cast<float>(SelfTest::kCopiedWallZ);
+    const std::array<float, 12> wall{-15.0f, y - 0.5f, wallZ, -15.0f, y + 1.5f, wallZ,
+                                     5.0f,   y + 1.5f, wallZ, 5.0f,   y - 0.5f, wallZ};
     const std::array<float, 12> normals{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
     const std::array<float, 8> uvs{0, 0, 0, 1, 1, 1, 1, 0};
     const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
@@ -188,12 +192,20 @@ QByteArray colliderModel(double lift) {
                     {"count", 4},
                     {"type", "VEC3"},
                     {"min", QJsonArray{-kTerrain, low, -kTerrain}},
-                    {"max", QJsonArray{kTerrain, low, kTerrain}}}};
+                    {"max", QJsonArray{kTerrain, low, kTerrain}}},
+        QJsonObject{{"bufferView", add(wall.data(), sizeof wall)},
+                    {"componentType", 5126},
+                    {"count", 4},
+                    {"type", "VEC3"},
+                    {"min", QJsonArray{-15.0f, y - 0.5f, wallZ}},
+                    {"max", QJsonArray{5.0f, y + 1.5f, wallZ}}}};
     const QJsonObject primitive{{"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                                 {"indices", 3}};
     const QJsonObject drawn{{"attributes", QJsonObject{{"POSITION", 4}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                             {"indices", 3},
                             {"material", 0}};
+    const QJsonObject barrier{{"attributes", QJsonObject{{"POSITION", 6}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
+                              {"indices", 3}};
     const QJsonObject ground{{"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                              {"indices", 3},
                              {"material", 1}};
@@ -202,7 +214,8 @@ QByteArray colliderModel(double lift) {
         {"materials", QJsonArray{QJsonObject{{"name", SelfTest::kCopiedRoadMaterial}}, QJsonObject{{"name", "terrain"}}}},
         {"meshes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"}, {"primitives", QJsonArray{primitive}}},
                               QJsonObject{{"name", "Road_Asphalt"}, {"primitives", QJsonArray{drawn}}},
-                              QJsonObject{{"name", "Terrain"}, {"primitives", QJsonArray{ground}}}}},
+                              QJsonObject{{"name", "Terrain"}, {"primitives", QJsonArray{ground}}},
+                              QJsonObject{{"name", "Track_Collider_Wall_Left"}, {"primitives", QJsonArray{barrier}}}}},
         {"nodes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"},
                                          {"mesh", 0},
                                          {"extras", QJsonObject{{"collider", "road"}, {"hidden", true}}}},
@@ -210,8 +223,11 @@ QByteArray colliderModel(double lift) {
                              QJsonObject{{"name", "Road_Asphalt"},
                                          {"mesh", 1},
                                          {"translation", QJsonArray{0, SelfTest::kCopiedRoadDrawn, 0}}},
-                             QJsonObject{{"name", "Terrain"}, {"mesh", 2}}}},
-        {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0, 1}}}}},
+                             QJsonObject{{"name", "Terrain"}, {"mesh", 2}},
+                             QJsonObject{{"name", "Track_Collider_Wall_Left"},
+                                         {"mesh", 3},
+                                         {"extras", QJsonObject{{"collider", "wall"}, {"hidden", true}}}}}},
+        {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0, 1, 4}}}}},
         {"scene", 0},
         {"bufferViews", views},
         {"accessors", accessors},
@@ -373,6 +389,11 @@ const char* SelfTest::contentStep(int k) {
             !state || !window_.loadedTrack().ground ||
             !(std::abs(state->pose.position.y - kCopiedRoadLift) < 0.05))
             return "the chosen car didn't drive on its circuit's model";
+        // And meets its walls: the one through its right side has pushed it out to its left
+        if (!window_.loadedTrack().walls || window_.loadedTrack().walls->faces().empty())
+            return "the copied circuit's walls weren't read from its model";
+        if (const auto state = scene.liveState(); !state || !(state->pose.position.z < kCopiedWallZ - 0.6))
+            return "the chosen car didn't meet its circuit's walls";
         // And the road is drawn where it is driven on: laid on the collider, not left above it
         for (const Mesh& mesh : window_.loadedTrack().scenery.meshes)
             if (mesh.name == "Road_Asphalt")

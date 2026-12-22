@@ -102,6 +102,8 @@ public:
         const Track* track;
         /// What the car drives on, if the circuit's model has a ground; else that of its samples
         Ground* ground;
+        /// Its barriers, met on that ground
+        const Walls* walls;
         const CarRig* car;
         std::optional<CarData> data;
         /// A recorded drive of this car on this circuit, if there is one
@@ -356,6 +358,7 @@ private:
 
     const Track* track_;
     Ground* ground_ = nullptr;
+    const Walls* walls_ = nullptr;
     const CarRig* rig_;
     std::string carId_;
     std::string trackId_;

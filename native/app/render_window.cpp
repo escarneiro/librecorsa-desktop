@@ -138,6 +138,7 @@ SceneControls::Content RenderWindow::content() const {
     const bool recorded = samePlace(car_->file, recording_.car) && samePlace(track_->file, recording_.track);
     return {.track = &track_->track,
             .ground = track_->ground.get(),
+            .walls = track_->walls.get(),
             .car = rig_.get(),
             .data = car_->data,
             .recording = recorded ? recording_.file : std::filesystem::path(),
