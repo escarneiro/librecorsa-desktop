@@ -5479,13 +5479,35 @@ def centre_on_confirmed_road(R, road, xz, ai, iters=2, sigma=1.0):
     return xz
 
 
-def ray_over_ground(soup, ground, p0, direction, y0, bank_slope, d_from, d_to, step=1.0):
+def lap_road_finder(xz, width, margin_m=0.5):
+    """`on_other_road(p, i)`: whether the point `p` (xz) lies on the lap's own road somewhere other than sample `i`'s
+    stretch: its nearest sample is more than the stretch a ray from `i` could reach along the lap (90 m) away, and
+    `p` is within that sample's half width. A ray from a hairpin's entry crossing the infield to the lap's other
+    straight met that straight's far barrier, 54 m out (Vallelunga)"""
+    xz = np.asarray(xz, float)
+    n = len(xz)
+    tree = cKDTree(xz)
+    step = float(np.median(np.linalg.norm(np.diff(xz, axis=0), axis=1))) if n > 1 else 1.0
+    apart = max(2, int(math.ceil(90.0 / max(step, 0.1))))
+    half = np.asarray(width, float) / 2 + margin_m
+
+    def on_other_road(p, i):
+        d, j = tree.query(p)
+        gap = abs(int(j) - int(i))
+        return min(gap, n - gap) > apart and d < half[j]
+
+    return on_other_road
+
+
+def ray_over_ground(soup, ground, p0, direction, y0, bank_slope, d_from, d_to, step=1.0, off_lap=None):
     """Whether the mod's ground along a ray from `p0` (xz) runs from `d_from` to `d_to` m out over kinds in `ground`
     with no gap, its height followed out from the road a metre at a time (`y0` at the road, `bank_slope` per metre
-    while none is found yet)"""
+    while none is found yet). `off_lap(p)`: false where the point is on another part of the lap's road, which stops it"""
     last = None
     for d in np.arange(2.0, d_to - 0.25, step):
         p = p0 + direction * d
+        if off_lap is not None and not off_lap(p):
+            return False
         if last is None:
             h = soup.height_near(p[0], p[1], y0 - bank_slope * d, 3.0)
         else:
@@ -5500,21 +5522,23 @@ def ray_over_ground(soup, ground, p0, direction, y0, bank_slope, d_from, d_to, s
     return True
 
 
-def walls_past_cap(wall, wall_cap, T_wall, soup, ground, xz, rgt, yc, bank, reach_m=30.0, banked=False):
+def walls_past_cap(wall, wall_cap, T_wall, soup, ground, xz, rgt, yc, bank, width, reach_m=30.0, banked=False):
     """A sample whose ray met none of the mod's walls within `wallCapM` was given a wall straight between the hits
     either side of it (fill_short_wall_gaps), there in the middle of the ground a car drives on where the mod's wall
     lies farther out (Spa's La Source, the escape road's far corner 55-60 m out, its wall put 29-35 m out). Its ray is
-    cast `reach_m` farther: a wall of the mod's met there, over ground of `ground`'s kinds all the way, is its wall.
+    cast `reach_m` farther: a wall of the mod's met there, over ground of `ground`'s kinds all the way and never over
+    another part of the lap's road (`width`, the samples' widths), is its wall.
     In place, on `wall`; returns the samples so found (n, 2), counted as hits"""
     found = np.zeros(wall.shape, bool)
     miss = wall >= wall_cap - 0.05
     if not miss.any() or not len(T_wall):
         return found
     far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, banked=banked)
+    on_other_road = lap_road_finder(xz, width)
     for si, sgn in ((0, -1.0), (1, 1.0)):
         for i in np.where(miss[:, si] & (far[:, si] < wall_cap + reach_m - 0.05))[0]:
             if ray_over_ground(soup, ground, xz[i], rgt[i] * sgn, yc[i], sgn * math.sin(bank[i]), 2.0,
-                               float(far[i, si])):
+                               float(far[i, si]), off_lap=lambda p, i=i: not on_other_road(p, i)):
                 wall[i, si] = far[i, si]
                 found[i, si] = True
     return found
@@ -5530,8 +5554,8 @@ def walls_round_corners(k, xz, rgt, bank, width, wall, wall_open, closure, yc, w
     to it; where it meets one nearer than that line, the line ran past the mod's wall, and the row's wall moves in to
     it, never onto the road (`width`, the rows' widths). Only between two samples that met the mod's walls (`wall_s`,
     their distances), and within `spread_m` of those: a row's ray slipping past a barrier's end found walls 90 m out
-    (Spa's escape road beside the final chicane), and its wall drawn to them crossed the road. `yc`: the samples' heights. In place, on `wall`; returns how
-    many rows moved"""
+    (Spa's escape road beside the final chicane), and its wall drawn to them crossed the road. Never over another part
+    of the lap's road (lap_road_finder). `yc`: the samples' heights. In place, on `wall`; returns how many rows moved"""
     n_rows = len(xz)
     n = n_rows // k
     f = np.arange(n_rows) / k
@@ -5540,6 +5564,7 @@ def walls_round_corners(k, xz, rgt, bank, width, wall, wall_open, closure, yc, w
     t = f - np.floor(f)
     yc_r = yc[i0] * (1 - t) + yc[i1] * t
     far = raycast_walls_3d(T_wall, xz, rgt, yc_r, bank, float(np.max(wall)) + 40.0, banked=banked)
+    on_other_road = lap_road_finder(xz, width)
     moved = 0
     for si, sgn in ((0, -1.0), (1, 1.0)):
         lo = np.minimum(wall_s[i0, si], wall_s[i1, si]) - spread_m
@@ -5550,7 +5575,8 @@ def walls_round_corners(k, xz, rgt, bank, width, wall, wall_open, closure, yc, w
         cand = both & ~wall_open[:, si] & ~closure[:, si] & (far[:, si] > wall[:, si] + margin_m) & (far[:, si] <= hi)
         for r in np.where(cand)[0]:
             ok = ray_over_ground(soup, ground, xz[r], rgt[r] * sgn, yc_r[r], sgn * math.sin(bank[r]),
-                                 float(wall[r, si]), float(far[r, si]))
+                                 float(wall[r, si]), float(far[r, si]),
+                                 off_lap=lambda p, r=r: not on_other_road(p, r))
             if ok:
                 wall[r, si] = far[r, si]
                 moved += 1
@@ -6961,7 +6987,7 @@ def build_from_sources(tid, cfg, args, src):
     ground_mats = road_set | kerb_mats | paved_mats | ({MAT_GRASS, MAT_GRAVEL} if fill_reach > 0 else set())
     past_cap = None
     if cfg.get('wallsPastCap', True):
-        past_cap = walls_past_cap(wall, wall_cap, T_wall, soup, ground_mats, xz, rgt2, yc, bank,
+        past_cap = walls_past_cap(wall, wall_cap, T_wall, soup, ground_mats, xz, rgt2, yc, bank, width,
                                   banked=bool(cfg.get('bankedWalls')))
         if past_cap.any():
             log(f'  walls past the cap: {int(past_cap.sum())} rays met walls of the mod farther out, over its ground')
