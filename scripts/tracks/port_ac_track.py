@@ -5311,6 +5311,7 @@ def build_ac_track(tid, cfg, args):
     rgt_ai = cl.rights(cl.tangents(xz_ai))
     n_ai = len(xz_ai)
     min_w = float(cfg.get('minWidthM', 8.5))
+    ai_sides = None
     if cfg.get('fixedWidthM'):
         sh_ai = np.zeros(n_ai)
         w_ai = np.full(n_ai, float(cfg['fixedWidthM']))
@@ -5338,6 +5339,8 @@ def build_ac_track(tid, cfg, args):
         w_ai = np.interp(idx_a, idx_a[valid], w_ai[valid], period=period)
         sh_ai = ndimage.gaussian_filter1d(ndimage.median_filter(sh_ai, 15, mode=fmode), 6.0, mode=fmode)
         w_ai = ndimage.gaussian_filter1d(ndimage.median_filter(w_ai, 15, mode=fmode), 4.0, mode=fmode)
+        ai_sides = {'xz': xz_ai, 'rgt': rgt_ai, 'left': sl, 'right': sr, 'shift': sh_ai, 'width': w_ai,
+                    'wrap': not cfg.get('pointToPoint')}
 
     xz0 = xz_ai + rgt_ai * sh_ai[:, None]
     start_pt = xz0[0].copy()
@@ -5349,6 +5352,7 @@ def build_ac_track(tid, cfg, args):
         'road_mat_names': road_mat_names,
         'xz0': xz0,
         'w_ai': w_ai,
+        'ai_sides': ai_sides,
         'y_ai': y_ai,
         'start_pt': start_pt,
         'ahead_pt': ahead_pt,
@@ -5363,6 +5367,38 @@ def build_ac_track(tid, cfg, args):
         ),
     }
     return build_from_sources(tid, cfg, args, src)
+
+
+def ai_sides_where_road(R, road, ai, tol_m=1.0, max_m=40.0):
+    """The lane's centre and width from fast_lane.ai's own side distances wherever they stay on the road. The lane's
+    sides are otherwise trusted only near the circuit's usual width (a pit merge or a junction widens them), so a
+    hairpin that fans out past it (Spa's La Source: 23.5 m at the apex, the line 2 m off the inside) kept the racing
+    line's place, and the centreline cut across the apex and its wall. Where both of the lane's edges lie on the road
+    and kerbs (`road`, cut by the walls), within `tol_m` of where they end, for a run of points, the lane's own centre
+    and width are used; elsewhere the filtered lane stands"""
+    xz, rgt, sl, sr = ai['xz'], ai['rgt'], ai['left'], ai['right']
+    ed = cl.edge_distances(R, road, xz, rgt, max_m=max_m)
+    agree = (sl <= ed[:, 0] + tol_m) & (sr <= ed[:, 1] + tol_m) & (sl >= 0.2) & (sr >= 0.2) \
+        & (sl < max_m - 1) & (sr < max_m - 1)
+    # only runs of agreement (a lone point is chance)
+    agree = ndimage.binary_opening(agree, np.ones(5), border_value=0) if agree.any() else agree
+    mode = 'wrap' if ai['wrap'] else 'nearest'
+    sigma = 3.0
+
+    def blend(old, raw):
+        # the old values moved toward the raw ones where they agree, smoothly (normalised convolution)
+        wgt = ndimage.gaussian_filter1d(agree.astype(float), sigma, mode=mode)
+        num = ndimage.gaussian_filter1d(np.where(agree, raw - old, 0.0), sigma, mode=mode)
+        return old + np.where(wgt > 1e-3, num / np.maximum(wgt, 1e-3), 0.0) * np.clip(wgt * 2.0, 0.0, 1.0)
+
+    sl = ndimage.median_filter(sl, 5, mode=mode)
+    sr = ndimage.median_filter(sr, 5, mode=mode)
+    shift = blend(ai['shift'], 0.5 * (sr - sl))
+    width = blend(ai['width'], sl + sr)
+    moved = np.abs(shift - ai['shift'])
+    log(f'  lane sides: the road agrees at {int(agree.sum())} of {len(xz)} lane points; the centre moved by up to '
+        f'{moved.max():.1f} m ({int((moved > 1.0).sum())} points over 1 m), width up to {width.max():.1f} m')
+    return xz + rgt * shift[:, None], width
 
 
 # `modRoadSurface`: the other surfaces follow the mod's road where they meet it, in full within this far past the road's
@@ -6392,6 +6428,16 @@ def build_from_sources(tid, cfg, args, src):
     R, trace, road = cl.build_masks(T_road, np.zeros(len(T_road), np.int32), [0], [])
     if len(T_wall):
         bt.cut_masks(R, trace, road, {}, 1.0, T_wall_feet)
+    if src.get('ai_sides') is not None and cfg.get('aiSidesWhereRoad', True):
+        # the lane's sides reach over the kerbs: its edges are checked on the road and kerbs, cut by the walls as the road
+        track = road.copy()
+        if phys_tris['kerb']:
+            T_kerb = np.concatenate(phys_tris['kerb'], 0)
+            track = cv2.morphologyEx(R.fill(track, T_kerb[cl.horizontal(T_kerb)][:, :, [0, 2]]), cv2.MORPH_CLOSE,
+                                     np.ones((5, 5), np.uint8))
+            if len(T_wall):
+                bt.cut_masks(R, track.copy(), track, {}, 1.0, T_wall_feet)
+        xz0, w_ai = ai_sides_where_road(R, track, src['ai_sides'])
     p2p = None
     if cfg.get('pointToPoint'):
         p2p, xz0, w_ai, y_ai = (mod_p2p_loop if '_auto' in cfg else p2p_loop)(cfg, base, xz0, w_ai, y_ai, R, road, T_road)

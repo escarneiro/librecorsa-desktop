@@ -895,12 +895,46 @@ def test_physics_patch_path_containment():
             pat.ROOT = saved_root
 
 
+def test_ai_sides_where_road():
+    """A 12 m stadium (-6..+6) whose bottom straight widens to 24 m (-6..+18), its lane 4 m left of the centre line
+    with fast_lane.ai's side distances to the road's edges, and on the top straight a side 30 m long (past the road):
+    the lane's own centre is used where its edges lie on the road (+6 m on the wide stretch, 0 elsewhere), and the
+    filtered lane (here 4 m right of the lane, the 12 m road's centre) stands where they don't"""
+    import port_ac_track as pat
+
+    P, Rt, s = stadium(120.0, 200.0, n=2400)
+    t = np.clip(np.minimum((s - 100.0) / 30.0, (300.0 - s) / 30.0), 0.0, 1.0)
+    oR = 6.0 + 12.0 * t * t * (3.0 - 2.0 * t)
+    V, F = band(P, Rt, (-6.0, 0.0), (0.0, 0.0))
+    T = V[F]
+    n = len(P)
+    V2 = np.empty((2 * n, 3))
+    V2[0::2] = np.column_stack([P[:, 0], np.zeros(n), P[:, 1]])
+    V2[1::2] = np.column_stack([P[:, 0] + Rt[:, 0] * oR, np.zeros(n), P[:, 1] + Rt[:, 1] * oR])
+    T = np.concatenate([T, V2[F]])
+    R, _, road = cl.build_masks(T, np.zeros(len(T), np.int32), [0], [])
+    lane = P - Rt * 4.0
+    junk = (s > 2 * 400.0 + np.pi * 120.0 + 100) & (s < 2 * 400.0 + np.pi * 120.0 + 300)
+    ai = {'xz': lane, 'rgt': Rt, 'left': np.full(n, 2.0), 'right': np.where(junk, 30.0, oR + 4.0),
+          'shift': np.full(n, 4.0), 'width': np.full(n, 12.0), 'wrap': True}
+    with contextlib.redirect_stdout(io.StringIO()):
+        xz, w = pat.ai_sides_where_road(R, road, ai)
+    off = np.einsum('ij,ij->i', xz - P, Rt)
+    wide = (s > 150) & (s < 250)
+    assert np.abs(off[wide] - 6.0).max() < 0.3, off[wide].min()
+    assert np.abs(w[wide] - 24.0).max() < 0.6, w[wide].min()
+    plain = (s > 400) & (s < 700)
+    assert np.abs(off[plain]).max() < 0.3, np.abs(off[plain]).max()
+    mid_junk = (s > 2 * 400.0 + np.pi * 120.0 + 130) & (s < 2 * 400.0 + np.pi * 120.0 + 270)
+    assert np.abs(off[mid_junk]).max() < 0.05 and np.abs(w[mid_junk] - 12.0).max() < 0.05, off[mid_junk].max()
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
          test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment,
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
-         test_erp_texture_warnings, test_erp_profile_and_extraction]
+         test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road]
 
 if __name__ == '__main__':
     failed = 0
