@@ -70,6 +70,7 @@ add_executable(lcd_content_tests
     walls_test.cpp
     pit_road_test.cpp
     probe_slope_test.cpp
+    drive_probe_test.cpp
     circuit_model_test.cpp
     content_browser_test.cpp
     drive_test.cpp
