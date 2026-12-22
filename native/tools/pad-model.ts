@@ -34,7 +34,8 @@ function band(
   step: number,
   across: number,
   height: (s: number, off: number) => number,
-  kept: (s: number) => boolean = () => true
+  kept: (s: number) => boolean = () => true,
+  columns?: (half: number) => number[]
 ): Shape {
   const out: Shape = { position: [], uv: [], triangles: [] };
   const rows = Math.round(length / step);
@@ -44,7 +45,7 @@ function band(
     const bl = Math.hypot(q.binormal.x, q.binormal.z) || 1;
     const half = q.width / 2;
     for (let k = 0; k <= across; k++) {
-      const off = near(s, half) + ((far(s, half) - near(s, half)) * k) / across;
+      const off = columns ? columns(half)[k] : near(s, half) + ((far(s, half) - near(s, half)) * k) / across;
       out.position.push(q.position.x + (q.binormal.x / bl) * off, q.position.y + height(s, off), q.position.z + (q.binormal.z / bl) * off);
       out.uv.push(s / 6, k / across);
     }
@@ -62,14 +63,35 @@ function band(
   return out;
 }
 
+/** How far inside the circuit's width the ground on the left ends (m; 0: it doesn't), no collider nor surface past it:
+ * 1 m along one stretch, 0.3 m along another */
+const inset = (s: number) => (s > 1000 && s < 1100 ? 1 : s > 1150 && s < 1190 ? 0.3 : 0);
+const short = (s: number) => inset(s) > 0;
+const notShort = (side: 1 | -1) => (s: number) => !(side < 0 && short(s));
+/** Where a kerb stands up as a lip: on the right 7.5 cm over the road rising to 12.5 cm, and from halfway starting
+ * 1.5 m inside the width; on the left 14 cm, between kerbs that don't */
+const tall = (side: 1 | -1) => (s: number) => (side > 0 ? s > 1500 && s < 1550 : s > 822 && s < 828);
+const kerbTop = (side: 1 | -1) => (s: number) => 0.025 + (!tall(side)(s) ? 0 : side > 0 ? 0.05 + 0.001 * (s - 1500) : 0.115);
+/** Where the right kerb starts past the width: asphalt runs 0.5 m past it first */
+const roadPast = (s: number) => s > 660 && s < 710;
+/** Where the left kerb runs 3.5 m past the width, beyond the farthest look for one, climbing 18 cm a metre past it:
+ * 0.63 m over the road at its end */
+const wideKerb = (s: number) => s > 405 && s < 450;
+const kerbFrom = (side: 1 | -1) => (s: number) => (side > 0 && roadPast(s) ? 0.5 : tall(side)(s) && s > 1525 ? -1.5 : -0.3);
+const kerbTo = (side: 1 | -1) => (s: number) => (side < 0 && wideKerb(s) ? 3.5 : 0.9);
 const roll = (s: number, off: number) => 0.015 * Math.sin(s / 9) + 0.01 * Math.cos(off * 1.3);
 const kerbed = (side: 1 | -1) => (s: number) => {
   const q = track.getSampleAtDistance(s);
   return side > 0 ? !!q.kerbRight : !!q.kerbLeft;
 };
-const nodes: { name: string; extras: Record<string, unknown>; shape: Shape }[] = [
-  { name: "Track_Collider_Road", extras: { collider: "road", hidden: true }, shape: band((_, h) => -h - 1.6, (_, h) => h + 1.6, 6, 2, (s) => 0.03 * Math.sin(s / 40)) },
-  { name: "Track_Surface_Road", extras: { surface: "road", grip: 1, hidden: true }, shape: band((_, h) => -h, (_, h) => h, 3, 4, roll) },
+const nodes: { name: string; extras: Record<string, unknown>; shape: Shape; material?: number; drawn?: boolean }[] = [
+  // Coarse, a few centimetres off the road, and as narrow as the road where the left side is short
+  {
+    name: "Track_Collider_Road",
+    extras: { collider: "road", hidden: true },
+    shape: band((s, h) => (short(s) ? inset(s) - h : -h - 1.6), (_, h) => h + 1.6, 6, 2, (s) => 0.03 * Math.sin(s / 40)),
+  },
+  { name: "Track_Surface_Road", extras: { surface: "road", grip: 1, hidden: true }, shape: band((s, h) => (short(s) ? inset(s) - h : -h), (s, h) => h + (roadPast(s) ? 0.5 : 0), 3, 4, roll) },
 ];
 /** Both sides in one mesh, as the porter writes each surface */
 function merged(...shapes: Shape[]): Shape {
@@ -86,12 +108,21 @@ const bothSides = (make: (side: 1 | -1) => Shape) => merged(make(-1), make(1));
 nodes.push({
   name: "Track_Surface_Kerb",
   extras: { surface: "kerb", uvScaleM: 6, hidden: true },
-  shape: bothSides((side) => band((_, h) => side * (h - 0.3), (_, h) => side * (h + 0.9), 1.5, 2, (s, off) => roll(s, off) + 0.025, kerbed(side))),
+  shape: bothSides((side) =>
+      band(
+        (s, h) => side * (h + kerbFrom(side)(s)),
+        (s, h) => side * (h + kerbTo(side)(s)),
+        1.5,
+        side < 0 ? 8 : 2,
+        (s, off) => roll(s, off) + kerbTop(side)(s) + (side < 0 && wideKerb(s) ? 0.18 * Math.max(0, -off - track.getSampleAtDistance(s).width / 2) : 0),
+        (s) => kerbed(side)(s) && notShort(side)(s)
+      )
+  ),
 });
 nodes.push({
   name: "Track_Surface_Runoff",
   extras: { surface: "runoff", hidden: true },
-  shape: bothSides((side) => band((_, h) => side * h, (_, h) => side * (h + 3), 3, 2, (s, off) => roll(s, off) - 0.04)),
+  shape: bothSides((side) => band((_, h) => side * h, (_, h) => side * (h + 3), 3, 2, (s, off) => roll(s, off) - 0.04, notShort(side))),
 });
 nodes.push({
   name: "Track_Surface_Gravel",
@@ -103,11 +134,39 @@ nodes.push({
 nodes.push({
   name: "Track_Surface_Grass",
   extras: { surface: "grass", hidden: true },
-  shape: bothSides((side) => band((_, h) => side * (h + 3), (_, h) => side * (h + 25), 4, 4, (s, off) => -0.1 + 0.05 * Math.sin(s / 2.3 + off))),
+  shape: bothSides((side) => band((_, h) => side * (h + 3), (_, h) => side * (h + 25), 4, 4, (s, off) => -0.1 + 0.05 * Math.sin(s / 2.3 + off), notShort(side))),
 });
 
-// ---- As a GLB, every node at the top, one mesh each
-const json: Record<string, unknown> = { asset: { version: "2.0" }, materials: [{ name: "plain" }] };
+// ---- What is drawn (`Track_Model`), a few centimetres off the ground, for `fitVisualRoad`: the asphalt in the road's
+// material (in triangles 12 m and 5 m long along two stretches, drawn 30 cm low along another), paint lines on it (7.5 cm
+// over the coarse asphalt along part of it), a groove in the asphalt's material, arrows whose depth offset isn't a
+// number, decals by the start, over the tall kerb and astride the fit's window, terrain beside the road
+const MATERIALS = [
+  { name: "plain" },
+  { name: "asph" },
+  { name: "lines", extras: { depthOffset: 1 } },
+  { name: "terrain" },
+  { name: "decal-paint" },
+  { name: "arrows", extras: { depthOffset: "2" } },
+];
+const coarse = (s: number) => s > 1200 && s < 1400;
+const mid = (s: number) => s > 1400 && s < 1480;
+const sunk = (s: number) => s > 400 && s < 500;
+nodes.push(
+  { name: "Road_Asphalt", extras: {}, material: 1, drawn: true, shape: band((_, h) => -h, (_, h) => h, 2, 7, (s, off) => roll(s, off) + 0.05 + 0.02 * Math.sin(off) - (sunk(s) ? 0.3 : 0), (s) => !coarse(s) && !mid(s)) },
+  { name: "Road_Asphalt_Coarse", extras: {}, material: 1, drawn: true, shape: band((_, h) => -h, (_, h) => h, 12, 2, (s, off) => roll(s, off) + 0.04, coarse) },
+  { name: "Road_Asphalt_Mid", extras: {}, material: 1, drawn: true, shape: band((_, h) => -h, (_, h) => h, 4.5, 4, (s, off) => roll(s, off) + 0.045, mid) },
+  { name: "Road_Lines", extras: {}, material: 2, drawn: true, shape: bothSides((side) => band((_, h) => side * (h - 0.4), (_, h) => side * (h - 0.25), 1.5, 1, (s, off) => roll(s, off) + 0.055 + (sunk(s) ? 0.15 : 0) + (s > 1300 && s < 1400 ? 0.06 : 0))) },
+  { name: "Road_Groove", extras: { groove: true }, material: 1, drawn: true, shape: band(() => -1, () => 1, 2, 2, (s, off) => roll(s, off) + 0.045, (s) => s > 600 && s < 650) },
+  { name: "Road_Arrows", extras: {}, material: 5, drawn: true, shape: band(() => -2, () => 2, 1, 2, (s, off) => roll(s, off) + 0.06, (s) => s > 1220 && s < 1280) },
+  { name: "Kerb_Decal", extras: { decal: true }, material: 4, drawn: true, shape: band((_, h) => h - 0.2, (_, h) => h + 0.6, 1, 2, (s, off) => roll(s, off) + kerbTop(1)(s) + 0.2, (s) => s > 1505 && s < 1545) },
+  { name: "Window_Decal", extras: { decal: true }, material: 4, drawn: true, shape: band(() => -5, () => 5, 2, 10, (s, off) => roll(s, off) + 0.3 + 0.004 * off, (s) => s > 200 && s < 260) },
+  { name: "Terrain", extras: {}, material: 3, drawn: true, shape: bothSides((side) => band((_, h) => side * h, (_, h) => side * (h + 6), 2, 6, (s, off) => roll(s, off) - 0.03)) },
+  { name: "Start_Decal", extras: { decal: true }, material: 4, drawn: true, shape: band(() => -3, () => 3, 2, 3, (s, off) => roll(s, off) + 0.08, (s) => s > 1740 && s < 1790) }
+);
+
+// ---- As a GLB: the colliders and surfaces at the top, the drawn meshes under `Track_Model`, one mesh each
+const json: Record<string, unknown> = { asset: { version: "2.0" }, materials: MATERIALS };
 const chunks: Buffer[] = [];
 let size = 0;
 const bufferViews: Record<string, unknown>[] = [];
@@ -137,7 +196,7 @@ const floats = (values: number[], type: string) => {
   accessors.push(accessor);
   return accessors.length - 1;
 };
-const meshes = nodes.map(({ name, shape }) => ({
+const meshes = nodes.map(({ name, shape, material }) => ({
   name,
   primitives: [{
     attributes: {
@@ -146,12 +205,43 @@ const meshes = nodes.map(({ name, shape }) => ({
       TEXCOORD_0: floats(shape.uv, "VEC2"),
     },
     indices: (accessors.push({ bufferView: view(Buffer.from(Uint32Array.from(shape.triangles).buffer)), componentType: 5125, count: shape.triangles.length, type: "SCALAR" }), accessors.length - 1),
-    material: 0,
+    material: material ?? 0,
   }],
 }));
+// A patch on the road kept as Three.js keeps a compressed model's positions: 16-bit whole numbers for fractions of the
+// node's scale (KHR_mesh_quantization), 4 to a vertex; and a second mesh drawing the same numbers, which Three.js
+// gives one geometry, 0.5 m higher
+const patch = band((_, h) => -h + 1, (_, h) => h - 1, 2, 5, (s, off) => roll(s, off) + 0.05, (s) => s > 100 && s < 260);
+const low = [0, 1, 2].map((c) => Math.min(...patch.position.filter((_, k) => k % 3 === c)));
+const high = [0, 1, 2].map((c) => Math.max(...patch.position.filter((_, k) => k % 3 === c)));
+const centre = low.map((l, c) => (l + high[c]) / 2);
+const reach = Math.max(...high.map((h, c) => h - centre[c])) * 1.01;
+const whole = new Int16Array((patch.position.length / 3) * 4);
+patch.position.forEach((v, k) => (whole[Math.floor(k / 3) * 4 + (k % 3)] = Math.round(((v - centre[k % 3]) / reach) * 32767)));
+const patchView = view(Buffer.from(whole.buffer));
+(bufferViews[patchView] as Record<string, unknown>).byteStride = 8;
+accessors.push({ bufferView: patchView, componentType: 5122, normalized: true, count: whole.length / 4, type: "VEC3", min: [-1, -1, -1], max: [1, 1, 1] });
+const patchPrimitive = {
+  attributes: {
+    POSITION: accessors.length - 1,
+    NORMAL: floats(patch.position.map((_, k) => (k % 3 === 1 ? 1 : 0)), "VEC3"),
+    TEXCOORD_0: floats(patch.uv, "VEC2"),
+  },
+  indices: (accessors.push({ bufferView: view(Buffer.from(Uint32Array.from(patch.triangles).buffer)), componentType: 5125, count: patch.triangles.length, type: "SCALAR" }), accessors.length - 1),
+  material: 4,
+};
+meshes.push({ name: "Road_Patch", primitives: [patchPrimitive] }, { name: "Road_Patch_Copy", primitives: [{ ...patchPrimitive }] });
+json.extensionsUsed = ["KHR_mesh_quantization"];
 json.meshes = meshes;
-json.nodes = nodes.map(({ name, extras }, i) => ({ name, mesh: i, extras }));
-json.scenes = [{ nodes: nodes.map((_, i) => i) }];
+const drawn = nodes.flatMap((n, i) => (n.drawn ? [i] : []));
+const scale = [reach, reach, reach];
+json.nodes = [
+  ...nodes.map(({ name, extras }, i) => ({ name, mesh: i, extras })),
+  { name: "Track_Model", children: [...drawn, nodes.length + 1, nodes.length + 2] },
+  { name: "Road_Patch", mesh: nodes.length, translation: centre, scale },
+  { name: "Road_Patch_Copy", mesh: nodes.length + 1, translation: [centre[0], centre[1] + 0.5, centre[2]], scale },
+];
+json.scenes = [{ nodes: [...nodes.flatMap((n, i) => (n.drawn ? [] : [i])), nodes.length] }];
 json.scene = 0;
 json.bufferViews = bufferViews;
 json.accessors = accessors;

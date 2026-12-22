@@ -56,8 +56,8 @@ double wetShare(const Vehicle& vehicle, double speed) {
 
 } // namespace
 
-Autopilot::Autopilot(const CarData& car, const Track& track)
-    : track_(track), line_(car, track), toFront_(car.chassis.wheelbase * (1.0 - car.chassis.frontWeight)),
+Autopilot::Autopilot(const CarData& car, const Track& track, const AutopilotEdges* edges)
+    : track_(track), line_(car, track, edges), toFront_(car.chassis.wheelbase * (1.0 - car.chassis.frontWeight)),
       toRear_(car.chassis.wheelbase * car.chassis.frontWeight) {}
 
 void Autopilot::reset() {

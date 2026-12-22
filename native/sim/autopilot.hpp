@@ -16,7 +16,8 @@ double frontPeakSlip(const Vehicle& vehicle);
 class Autopilot {
 public:
     /// @param track has to live as long
-    Autopilot(const CarData& car, const Track& track);
+    /// @param edges see OwnLine
+    Autopilot(const CarData& car, const Track& track, const AutopilotEdges* edges = nullptr);
 
     /// Forgets all. For when the car is placed.
     void reset();

@@ -48,6 +48,7 @@ add_library(lcd_content STATIC
     setup_share.cpp
     setup_share.hpp
     three_tree.cpp
+    visual_road.cpp
     three_tree.hpp
     recorded_drive.hpp
     track_file.cpp

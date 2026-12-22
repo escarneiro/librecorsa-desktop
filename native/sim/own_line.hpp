@@ -1,5 +1,6 @@
 #pragma once
 
+#include "sim/autopilot_edges.hpp"
 #include "sim/car_data.hpp"
 #include "sim/track.hpp"
 
@@ -8,11 +9,13 @@
 namespace lcd {
 
 /// The line that the autopilot follows round a circuit, and how fast it may go there (the web's
-/// `autopilotProfile` and `ownRangeAt`). It stays on the road: kerbs and the edges of a circuit's model come
-/// with milestone 6.
+/// `autopilotProfile` and `ownRangeAt`). It stays on the road, short of the lips where a circuit's model has them;
+/// a line out onto the kerbs comes with the computer drivers (milestone 8).
 class OwnLine {
 public:
-    OwnLine(const CarData& car, const Track& track);
+    /// @param edges where the road ends on a circuit's model; none on the ground its samples describe. Has to live
+    /// as long.
+    OwnLine(const CarData& car, const Track& track, const AutopilotEdges* edges = nullptr);
 
     /// Metres right of the centreline
     double at(const TrackSample& sample) const;
@@ -33,6 +36,7 @@ private:
     double cornering(double speed) const;
 
     double length_;
+    const AutopilotEdges* edges_;
     RacingLine line_;
     /// From the road's edge to the middle of the car
     double margin_;

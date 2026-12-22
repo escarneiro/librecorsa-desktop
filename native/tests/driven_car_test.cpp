@@ -1,6 +1,7 @@
 #include "content/car_file.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/model.hpp"
+#include "core/jsmath.hpp"
 #include "content/track_file.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/driven_car.hpp"
@@ -23,6 +24,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
@@ -61,12 +63,30 @@ lcd::Track trackOf(const Json& of) {
     const std::filesystem::path file =
         kRepository / (of.at("track") == "hilly" ? "native/tests/hilly_track.json"
                                                  : "test-content/tracks/test_pad/track_data.json");
-    if (!of.contains("climb"))
+    const bool model = of.at("track") == "padModel";
+    if (!of.contains("climb") && !model)
         return lcd::Track(lcd::loadTrack(file), of.value("samples", std::size_t{1200}));
     std::ifstream in(file);
     Json data = Json::parse(in);
-    data["metadata"]["pointToPoint"] = of["climb"];
-    return lcd::Track(lcd::parseTrack(data.dump(), "hill_climb"));
+    if (of.contains("climb"))
+        data["metadata"]["pointToPoint"] = of["climb"];
+    // As driven-car-reference.ts gives the pad's model's circuit: its lines swing out left where the road is short, and
+    // right past the tall kerb
+    if (model)
+        for (Json& sample : data["samples"]) {
+            const double s = sample["s"];
+            std::optional<double> swing;
+            if (s > 900.0 && s < 1300.0)
+                swing = -6.5 * lcd::js::sin((std::numbers::pi * (s - 900.0)) / 400.0);
+            else if (s > 1420.0 && s < 1620.0)
+                swing = 6.5 * lcd::js::sin((std::numbers::pi * (s - 1420.0)) / 200.0);
+            if (swing)
+                for (const char* key : {"ro", "roGt3", "roRoad"})
+                    if (std::string_view(key) == "ro" || sample.contains(key))
+                        sample[key] = *swing;
+        }
+    return lcd::Track(lcd::parseTrack(data.dump(), model ? "test_pad" : "hill_climb"),
+                      of.value("samples", std::size_t{1200}));
 }
 
 /// As `Hash` in tools/driven-car-reference.ts
@@ -448,6 +468,26 @@ TEST_CASE("drivers, aids and laps are the web version's") {
             follow(drive);
         }
     }
+}
+
+TEST_CASE("the autopilot's edges on a circuit's model are the web version's") {
+    const lcd::Track track = trackOf(Json{{"track", "padModel"}});
+    const lcd::AutopilotEdges edges = lcd::autopilotEdges(track, *groundOf(Json{{"track", "padModel"}}, track));
+    const Json& expected = reference().at("padEdges");
+    std::size_t narrowed = 0;
+    for (const auto& [name, ours] : {std::pair{"left", &edges.left}, std::pair{"right", &edges.right},
+                                     std::pair{"leftKerb", &edges.leftKerb}, std::pair{"rightKerb", &edges.rightKerb}}) {
+        const Json& theirs = expected.at(name);
+        REQUIRE(ours->size() == theirs.size());
+        for (std::size_t i = 0; i < ours->size(); i++) {
+            INFO(std::string(name) << " " << i);
+            CHECK(std::bit_cast<std::uint32_t>((*ours)[i]) ==
+                  std::bit_cast<std::uint32_t>(static_cast<float>(theirs[i].get<double>())));
+            narrowed += std::string(name) == "left" && (*ours)[i] < 6.99f;
+        }
+    }
+    // The case it is there for: the road ends short of the width along one stretch
+    CHECK(narrowed > 10);
 }
 
 TEST_CASE("an aid whose level stands for no slip is off") {

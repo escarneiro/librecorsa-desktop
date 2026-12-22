@@ -7,6 +7,7 @@
 #include "content/mod_manifest.hpp"
 #include "content/track_file.hpp"
 #include "content/track_scenery.hpp"
+#include "content/visual_road.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -62,6 +63,9 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             // Read before the model is made ready: the web finds the colliders before its scene builder cuts it
             if (std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model, mesh->conformSurfaces))
                 out.ground = std::make_shared<MeshGround>(*layers, out.track.data().surfaces, mesh->conformSurfaces);
+            // The drawn road laid on that ground, so the wheels sit on what is seen
+            if (mesh->conformSurfaces && out.ground)
+                fitVisualRoad(model, *out.ground, mesh->roadMaterials);
             prepareCircuitModel(model, *mesh);
             out.scenery = std::move(model);
             out.model = file;

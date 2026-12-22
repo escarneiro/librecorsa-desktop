@@ -28,6 +28,13 @@ struct MeshPart {
     std::vector<std::uint32_t> indices;
     /// In Model::materials; nothing for glTF's plain white
     std::optional<std::size_t> material;
+    /// Which accessors it was read from, as Three.js's GLTFLoader keys them (`createPrimitiveKey`): parts with one key
+    /// share one geometry there, even across meshes, so a change made to one reaches them all
+    std::string geometry;
+    /// How the file stores the positions (glTF's componentType, 5126 for 32-bit numbers, and whether whole numbers stand
+    /// for fractions): what is written into them must be rounded as Three.js rounds it there
+    std::uint32_t positionType = 5126;
+    bool positionNormalized = false;
 };
 
 struct Mesh {

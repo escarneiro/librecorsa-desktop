@@ -1,0 +1,190 @@
+{
+ "madeBy": "native/tools/visual-road-reference.ts",
+ "cases": [
+  {
+   "roadMaterials": [
+    "asph"
+   ],
+   "meshes": [
+    {
+     "name": "Road_Asphalt",
+     "count": 7208,
+     "hash": 2461304673
+    },
+    {
+     "name": "Road_Asphalt_Coarse",
+     "count": 453,
+     "hash": 2774021283
+    },
+    {
+     "name": "Road_Asphalt_Mid",
+     "count": 2005,
+     "hash": 1393851007
+    },
+    {
+     "name": "Road_Lines",
+     "count": 4804,
+     "hash": 3330075583
+    },
+    {
+     "name": "Road_Groove",
+     "count": 2703,
+     "hash": 964019099
+    },
+    {
+     "name": "Road_Arrows",
+     "count": 5403,
+     "hash": 3858972602
+    },
+    {
+     "name": "Kerb_Decal",
+     "count": 5403,
+     "hash": 382871666
+    },
+    {
+     "name": "Window_Decal",
+     "count": 9911,
+     "hash": 212701520
+    },
+    {
+     "name": "Terrain",
+     "count": 12614,
+     "hash": 2746113773
+    },
+    {
+     "name": "Start_Decal",
+     "count": 3604,
+     "hash": 2179516826
+    },
+    {
+     "name": "Road_Patch",
+     "count": 5406,
+     "hash": 3869445616
+    }
+   ]
+  },
+  {
+   "roadMaterials": [],
+   "meshes": [
+    {
+     "name": "Road_Asphalt",
+     "count": 7208,
+     "hash": 2461304673
+    },
+    {
+     "name": "Road_Asphalt_Coarse",
+     "count": 453,
+     "hash": 2774021283
+    },
+    {
+     "name": "Road_Asphalt_Mid",
+     "count": 2005,
+     "hash": 1393851007
+    },
+    {
+     "name": "Road_Lines",
+     "count": 4804,
+     "hash": 221247269
+    },
+    {
+     "name": "Road_Groove",
+     "count": 2703,
+     "hash": 1443129564
+    },
+    {
+     "name": "Road_Arrows",
+     "count": 5403,
+     "hash": 1851692166
+    },
+    {
+     "name": "Kerb_Decal",
+     "count": 5403,
+     "hash": 3835745717
+    },
+    {
+     "name": "Window_Decal",
+     "count": 9911,
+     "hash": 3556051384
+    },
+    {
+     "name": "Terrain",
+     "count": 12614,
+     "hash": 1265627040
+    },
+    {
+     "name": "Start_Decal",
+     "count": 3604,
+     "hash": 3434856744
+    },
+    {
+     "name": "Road_Patch",
+     "count": 5406,
+     "hash": 1758021262
+    }
+   ]
+  },
+  {
+   "roadMaterials": [
+    "asph"
+   ],
+   "keepShape": "Road_Lines",
+   "meshes": [
+    {
+     "name": "Road_Asphalt",
+     "count": 7208,
+     "hash": 95640093
+    },
+    {
+     "name": "Road_Asphalt_Coarse",
+     "count": 453,
+     "hash": 3909167569
+    },
+    {
+     "name": "Road_Asphalt_Mid",
+     "count": 2005,
+     "hash": 1504388681
+    },
+    {
+     "name": "Road_Lines",
+     "count": 4804,
+     "hash": 842107187
+    },
+    {
+     "name": "Road_Groove",
+     "count": 2703,
+     "hash": 964019099
+    },
+    {
+     "name": "Road_Arrows",
+     "count": 5403,
+     "hash": 3858972602
+    },
+    {
+     "name": "Kerb_Decal",
+     "count": 5403,
+     "hash": 1993050874
+    },
+    {
+     "name": "Window_Decal",
+     "count": 9911,
+     "hash": 426062134
+    },
+    {
+     "name": "Terrain",
+     "count": 12614,
+     "hash": 1663469597
+    },
+    {
+     "name": "Start_Decal",
+     "count": 3604,
+     "hash": 3979276926
+    },
+    {
+     "name": "Road_Patch",
+     "count": 5406,
+     "hash": 520881466
+    }
+   ]
+  }
+ ]
+}

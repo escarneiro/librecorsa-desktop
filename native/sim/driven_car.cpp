@@ -69,7 +69,8 @@ std::array<GroundPoint, 2> treadEdges(const Vehicle& vehicle, const VehicleWheel
 DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground)
     : aids(car.semiPro), track_(track), samplesGround_(track), ground_(ground ? ground : &samplesGround_),
       vehicle_(car, *ground_, car.fitted[0]),
-      autopilot_(car, track), timer_(track), base_(car) {
+      edges_(ground ? std::optional(autopilotEdges(track, *ground)) : std::nullopt),
+      autopilot_(car, track, edges_ ? &*edges_ : nullptr), timer_(track), base_(car) {
     vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
     vehicle_.onWallImpact = [this](const WallImpact&) { wallImpacts_++; };
     for (std::size_t i = 0; i < coldPressures_.size(); i++)

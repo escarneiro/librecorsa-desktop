@@ -346,6 +346,7 @@ DRIVES.push(
   { name: "over the model's kerbs", car: "bonneville", track: "padModel", seconds: 24, frames: STEPS, wheel: true, inputs: { throttle: steady(0.3), steer: [[0, 0], [3, 0.03], [8, -0.03], [14, 0.03], [20, -0.02]] }, events: [{ at: 0.2, s: 200, speed: 14, lateral: 6.5, keepTyres: true }, { at: 12, s: 600, speed: 14, lateral: -6.5, keepTyres: true }] },
   { name: "into the model's gravel", car: "vw-scirocco-gtx", track: "padModel", seconds: 16, frames: EVEN, inputs: { throttle: steady(0.4) }, events: [{ at: 0.1, s: 800, speed: 22, lateral: 12, keepTyres: true }, { at: 8, s: 1600, speed: 22, lateral: -12, keepTyres: true }] },
   { name: "grid places on the model", car: "vw-scirocco-gtx", track: "padModel", seconds: 10, frames: EVEN, inputs: { throttle: steady(0.7) }, events: [{ at: 2, grid: 3, race: true }, { at: 6, grid: 12, race: false }] },
+  { name: "the autopilot where the model's road is short", car: "vw-scirocco-gtx", track: "padModel", seconds: 36, frames: EVEN, autopilot: steady(1), pace: 1, events: [{ at: 0.1, s: 930, speed: 25, lateral: -4, keepTyres: true }, { at: 15, s: 1010, speed: 15, lateral: -5, keepTyres: true }, { at: 26, s: 1440, speed: 20, lateral: 3, keepTyres: true }] },
   { name: "the autopilot on the pad's model", car: "vw-scirocco-gtx", track: "padModel", seconds: 60, frames: EVEN, autopilot: steady(1), pace: 1 },
 );
 
@@ -354,6 +355,13 @@ DRIVES.push(
 function circuit(track: keyof typeof TRACKS, climb?: Climb, samples?: number) {
   const raw = JSON.parse(readFileSync(path.join(ROOT, TRACKS[track]), "utf8"));
   if (climb) raw.metadata.pointToPoint = climb;
+  // The pad's model's circuit: its lines (m) swing out to the left past where the model's road is short, and to the
+  // right past its tall kerb (pad-model.ts)
+  if (track === "padModel")
+    for (const p of raw.samples) {
+      const swing = p.s > 900 && p.s < 1300 ? -6.5 * Math.sin((Math.PI * (p.s - 900)) / 400) : p.s > 1420 && p.s < 1620 ? 6.5 * Math.sin((Math.PI * (p.s - 1420)) / 200) : null;
+      if (swing !== null) for (const key of ["ro", "roGt3", "roRoad"]) if (key === "ro" || key in p) p[key] = swing;
+    }
   setActiveTrack(track === "hilly" ? "hilly" : "test_pad", raw as RawTrackJson);
   return getActiveTrackData(samples);
 }
@@ -386,9 +394,12 @@ function run(d: Drive, index: number) {
   const sim = new F12026CarSim(circuit(d.track, d.climb), null, CARS[d.car]);
   const own = sim as unknown as Insides;
   const v = sim.vehicle;
-  // On the Test Pad's made-up model (tools/pad-model.ts): the car on its fitted ground, as attachColliders puts it, the
-  // rest of the car as on the samples (the autopilot's edges and kerbs from the model come with step 6.2, part 3)
-  if (d.track === "padModel") v.setGround(padGround());
+  // On the Test Pad's made-up model (tools/pad-model.ts): the car on its fitted ground and the autopilot's edges from it,
+  // as attachColliders puts them (its walls are step 6.3's)
+  if (d.track === "padModel") {
+    v.setGround(padGround());
+    (sim as unknown as { collider: TrackColliderQuery }).collider = padGround();
+  }
   const t = sim.telemetry;
   if (d.aids) [sim.tcLevel, sim.tc2Level, sim.absLevel] = [d.aids.traction, d.aids.tractionCut, d.aids.abs];
   sim.autoGearbox = !d.manual;
@@ -626,11 +637,23 @@ void (async () => {
   padModelGround = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: true });
 }
 
+// The autopilot's edges on the pad's model, as a car there reads them (every value, to the bit)
+const edgesOn = (ground: TrackColliderQuery, what: string) => {
+  const sim = new F12026CarSim(circuit("padModel"), null, CARS["vw-scirocco-gtx"]);
+  (sim as unknown as { collider: TrackColliderQuery }).collider = ground;
+  const e = (sim as unknown as { autopilotEdges(): { neg: Float32Array; pos: Float32Array; negOut: Float32Array; posOut: Float32Array } }).autopilotEdges();
+  const list = (a: Float32Array) => Array.from(a);
+  console.error(`${what} edges: ${e.pos.filter((x) => x < 6.99).length} pieces narrowed on the right, ${e.neg.filter((x) => x < 6.99).length} on the left, kerbs past the width ${e.posOut.filter((x) => x > 0).length} + ${e.negOut.filter((x) => x > 0).length}`);
+  return { left: list(e.neg), right: list(e.pos), leftKerb: list(e.negOut), rightKerb: list(e.posOut) };
+};
+const padEdges = edgesOn(padGround(), "pad model's");
+if (process.env.EDGES_ONLY) process.exit(0);
+
 // The short ones first: they show most mistakes
 const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map((d, i) => run(d, i));
 const names = drives[0].names;
 console.log(JSON.stringify({
-  chunk: CHUNK, names, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
+  chunk: CHUNK, names, padEdges, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
   guides: (["pad", "hilly"] as const).flatMap((track) => [...Object.keys(CARS), null].flatMap((car) => (["f1", "gt3", "road"] as const).map((line) => guide(track, car, line)))).concat((["pad", "hilly"] as const).flatMap((track) => [100, 180, 250].flatMap((count) => [...Object.keys(CARS), null].map((car) => guide(track, car, "gt3", count))))),
 }));
 })();

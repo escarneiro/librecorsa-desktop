@@ -142,12 +142,17 @@ const char* SelfTest::windowModeStep(int k) {
 
 namespace {
 
-/// A circuit's model with only a road collider: one level square `lift` m up, over the whole Test Pad
+/// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road drawn as
+/// a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`), which the fit lays on the collider
 QByteArray colliderModel(double lift) {
     constexpr float kLow = -600.0f;
     constexpr float kHigh = 700.0f;
     const auto y = static_cast<float>(lift);
     const std::array<float, 12> positions{kLow, y, kLow, kLow, y, kHigh, kHigh, y, kHigh, kHigh, y, kLow};
+    // The drawn road 100 m inside the collider: a point on its far edges finds no ground
+    constexpr float kIn = 100.0f;
+    const std::array<float, 12> inside{kLow + kIn, y, kLow + kIn, kLow + kIn, y, kHigh - kIn,
+                                       kHigh - kIn, y, kHigh - kIn, kHigh - kIn, y, kLow + kIn};
     const std::array<float, 12> normals{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
     const std::array<float, 8> uvs{0, 0, 0, 1, 1, 1, 1, 0};
     const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
@@ -166,16 +171,31 @@ QByteArray colliderModel(double lift) {
         QJsonObject{{"bufferView", add(uvs.data(), sizeof uvs)}, {"componentType", 5126}, {"count", 4},
                     {"type", "VEC2"}},
         QJsonObject{{"bufferView", add(indices.data(), sizeof indices)}, {"componentType", 5125}, {"count", 6},
-                    {"type", "SCALAR"}}};
+                    {"type", "SCALAR"}},
+        QJsonObject{{"bufferView", add(inside.data(), sizeof inside)},
+                    {"componentType", 5126},
+                    {"count", 4},
+                    {"type", "VEC3"},
+                    {"min", QJsonArray{kLow + kIn, y, kLow + kIn}},
+                    {"max", QJsonArray{kHigh - kIn, y, kHigh - kIn}}}};
     const QJsonObject primitive{{"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                                 {"indices", 3}};
+    const QJsonObject drawn{{"attributes", QJsonObject{{"POSITION", 4}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
+                            {"indices", 3},
+                            {"material", 0}};
     const QJsonObject gltf{
         {"asset", QJsonObject{{"version", "2.0"}}},
-        {"meshes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"}, {"primitives", QJsonArray{primitive}}}}},
+        {"materials", QJsonArray{QJsonObject{{"name", SelfTest::kCopiedRoadMaterial}}}},
+        {"meshes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"}, {"primitives", QJsonArray{primitive}}},
+                              QJsonObject{{"name", "Road_Asphalt"}, {"primitives", QJsonArray{drawn}}}}},
         {"nodes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"},
                                          {"mesh", 0},
-                                         {"extras", QJsonObject{{"collider", "road"}, {"hidden", true}}}}}},
-        {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0}}}}},
+                                         {"extras", QJsonObject{{"collider", "road"}, {"hidden", true}}}},
+                             QJsonObject{{"name", "Track_Model"}, {"children", QJsonArray{2}}},
+                             QJsonObject{{"name", "Road_Asphalt"},
+                                         {"mesh", 1},
+                                         {"translation", QJsonArray{0, SelfTest::kCopiedRoadDrawn, 0}}}}},
+        {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0, 1}}}}},
         {"scene", 0},
         {"bufferViews", views},
         {"accessors", accessors},
@@ -214,7 +234,10 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
         throw std::runtime_error("The built-in circuit's track_data.json can't be read");
     QJsonObject track = QJsonDocument::fromJson(data.readAll()).object();
     QJsonObject metadata = track["metadata"].toObject();
-    metadata["mesh"] = QJsonObject{{"url", kCopiedModel}, {"cutMaterials", QJsonArray{"nothing"}}};
+    metadata["mesh"] = QJsonObject{{"url", kCopiedModel},
+                                   {"cutMaterials", QJsonArray{"nothing"}},
+                                   {"conformSurfaces", true},
+                                   {"roadMaterials", QJsonArray{kCopiedRoadMaterial}}};
     track["metadata"] = metadata;
     QFile copied(QString::fromStdString((to / "tracks/pad-copy/track_data.json").string()));
     if (!copied.open(QIODevice::WriteOnly) || copied.write(QJsonDocument(track).toJson()) < 0)
@@ -334,6 +357,13 @@ const char* SelfTest::contentStep(int k) {
             !state || !window_.loadedTrack().ground ||
             !(std::abs(state->pose.position.y - kCopiedRoadLift) < 0.05))
             return "the chosen car didn't drive on its circuit's model";
+        // And the road is drawn where it is driven on: laid on the collider, not left above it
+        for (const Mesh& mesh : window_.loadedTrack().scenery.meshes)
+            if (mesh.name == "Road_Asphalt")
+                for (const MeshPart& part : mesh.parts)
+                    for (const Vertex& v : part.vertices)
+                        if (!(std::abs(v.position[1] - (kCopiedRoadLift - kCopiedRoadDrawn)) < 1e-4))
+                            return "the circuit's drawn road wasn't laid on its ground";
         scene.setLive(false);
         if (!scene.chooseCar(kDefaultCarId))
             return "the first car couldn't be chosen again";

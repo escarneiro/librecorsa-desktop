@@ -31,6 +31,9 @@ public:
     static constexpr const char* kCopiedModel = "tracks/pad-copy/model.glb";
     /// m: the road collider in the copied circuit's model lies this much above the samples' ground
     static constexpr double kCopiedRoadLift = 0.4;
+    /// How far above the collider the copy's road is drawn, and in which material, before the fit lays it on it
+    static constexpr double kCopiedRoadDrawn = 0.1;
+    static constexpr const char* kCopiedRoadMaterial = "asph";
 
 private:
     void frameShown();

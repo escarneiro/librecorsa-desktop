@@ -237,6 +237,29 @@ private:
         return mesh;
     }
 
+    /// `createPrimitiveKey`: a value as JavaScript writes it into a string ("undefined" when it isn't there)
+    static std::string geometryKey(const Json& from) {
+        const auto text = [](const Json& object, const char* key) -> std::string {
+            if (!object.is_object() || !object.contains(key))
+                return "undefined";
+            const Json& value = object[key];
+            return value.is_string() ? value.get<std::string>() : value.dump();
+        };
+        const auto attributesKey = [&](const Json& attributes) {
+            std::string out;
+            if (attributes.is_object())
+                for (const auto& [name, value] : attributes.items()) // nlohmann keeps keys sorted, as `.sort()`
+                    out += name + ":" + (value.is_string() ? value.get<std::string>() : value.dump()) + ";";
+            return out;
+        };
+        std::string key = text(from, "indices") + ":" + attributesKey(from.value("attributes", Json::object())) + ":" +
+                          text(from, "mode");
+        if (from.contains("targets") && from["targets"].is_array())
+            for (const Json& target : from["targets"])
+                key += ":" + attributesKey(target);
+        return key;
+    }
+
     MeshPart readPart(const Json& from) {
         constexpr std::size_t triangles = 4;
         if (number(from, "mode").value_or(triangles) != triangles)
@@ -257,6 +280,10 @@ private:
             fail("a mesh whose lists don't match");
 
         MeshPart part;
+        part.geometry = geometryKey(from);
+        const Json& positionAccessor = list(document(), "accessors").at(*position);
+        part.positionType = positionAccessor.value("componentType", 5126u);
+        part.positionNormalized = positionAccessor.value("normalized", false);
         part.vertices.resize(count);
         for (std::size_t i = 0; i < count; i++)
             part.vertices[i] = {{positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]},

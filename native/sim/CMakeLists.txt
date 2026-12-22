@@ -6,6 +6,8 @@ add_library(lcd_sim STATIC
     auto_gearbox.hpp
     autopilot.cpp
     autopilot.hpp
+    autopilot_edges.cpp
+    autopilot_edges.hpp
     brake_disc.cpp
     brake_disc.hpp
     brake_pressure.cpp

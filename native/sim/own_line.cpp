@@ -79,8 +79,8 @@ struct OwnLine::Bends {
     std::vector<double> helping;
 };
 
-OwnLine::OwnLine(const CarData& car, const Track& track)
-    : length_(track.length()), line_(drivenLine(car)),
+OwnLine::OwnLine(const CarData& car, const Track& track, const AutopilotEdges* edges)
+    : length_(track.length()), edges_(edges), line_(drivenLine(car)),
       margin_(0.5 * js::max(car.front.track, car.rear.track) + kEdgeRoom),
       air_(airDensityAt(track.data().baseAltitude)), braking_(car.autopilot.braking),
       airBraking_((car.autopilot.airBraking * air_) / kUsualAir), airSpeed_(car.autopilot.airSpeed),
@@ -95,9 +95,15 @@ OwnLine::OwnLine(const CarData& car, const Track& track)
 }
 
 double OwnLine::at(const TrackSample& sample) const {
-    const double half = sample.width / 2.0;
-    const double low = -(half - margin_);
-    const double high = half - margin_;
+    double left = sample.width / 2.0;
+    double right = left;
+    if (edges_) {
+        const std::size_t i = edges_->at(sample.s, length_);
+        left = js::min(left, static_cast<double>(edges_->left[i]));
+        right = js::min(right, static_cast<double>(edges_->right[i]));
+    }
+    const double low = -(left - margin_);
+    const double high = right - margin_;
     if (!(low <= high))
         return 0.5 * (low + high);
     return std::clamp(lineOffset(sample, line_), low, high);

@@ -59,8 +59,8 @@ struct CarPlace {
 /// A car on a circuit with its driver: the player with the aids, or the autopilot; and the lap it drives (the
 /// web's `F12026CarSim.ts`). For any frame time, it moves in steps of `kVehicleStep`.
 ///
-/// For later: the autopilot's edges and kerbs from a circuit's model (step 6.2, part 3), the pit lane (6.4), and
-/// races, with rolling starts, weather and other cars (8).
+/// For later: the pit lane (6.4), and races, with rolling starts, weather and other cars, and the lines out onto
+/// the kerbs that some cars take (8).
 /// The tyre setup a car comes with, as its setup sheet states it (a new `DrivenCar`'s `tyres()`)
 TyreSetup ownTyreSetup(const CarData& car);
 /// The dials as they stand with these aids and this setup (`DrivenCar::tuner`); with a new `VehicleSetup`, the car's own
@@ -163,6 +163,8 @@ private:
     Ground* ground_;
     Vehicle vehicle_;
     DriverAids electronics_;
+    /// Where the road ends, on a circuit's model only
+    std::optional<AutopilotEdges> edges_;
     Autopilot autopilot_;
     LapTimer timer_;
     CarPlace place_;
