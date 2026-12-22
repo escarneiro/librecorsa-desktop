@@ -35,6 +35,13 @@ struct MeshPart {
     /// for fractions): what is written into them must be rounded as Three.js rounds it there
     std::uint32_t positionType = 5126;
     bool positionNormalized = false;
+    /// The same for the normals, and for the picture's places (0: the file has none, and `uv` is all 0)
+    std::uint32_t normalType = 5126;
+    bool normalNormalized = false;
+    std::uint32_t uvType = 5126;
+    bool uvNormalized = false;
+    /// Carries the web's `_DRIFT` attribute: its vertices are moved as they are drawn (drifting-objects.ts)
+    bool drifting = false;
 };
 
 struct Mesh {

@@ -33,6 +33,8 @@ public:
     static constexpr double kCopiedRoadLift = 0.4;
     /// How far above the collider the copy's road is drawn, and in which material, before the fit lays it on it
     static constexpr double kCopiedRoadDrawn = 0.1;
+    /// How far under the road collider the copied circuit's terrain lies: a gap at the drawn road's edges
+    static constexpr double kCopiedTerrainBelow = 0.05;
     static constexpr const char* kCopiedRoadMaterial = "asph";
 
 private:

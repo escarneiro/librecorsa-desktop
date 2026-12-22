@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 
+#include <algorithm>
 #include <cmath>
 #include <QMouseEvent>
 #include <QTemporaryDir>
@@ -143,16 +144,20 @@ const char* SelfTest::windowModeStep(int k) {
 namespace {
 
 /// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road drawn as
-/// a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`), which the fit lays on the collider
+/// a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`) around the lap's start, which the fit lays
+/// on the collider; terrain beside it `kCopiedTerrainBelow` m under the collider, a gap the seams are filled over
 QByteArray colliderModel(double lift) {
     constexpr float kLow = -600.0f;
     constexpr float kHigh = 700.0f;
     const auto y = static_cast<float>(lift);
     const std::array<float, 12> positions{kLow, y, kLow, kLow, y, kHigh, kHigh, y, kHigh, kHigh, y, kLow};
-    // The drawn road 100 m inside the collider: a point on its far edges finds no ground
-    constexpr float kIn = 100.0f;
-    const std::array<float, 12> inside{kLow + kIn, y, kLow + kIn, kLow + kIn, y, kHigh - kIn,
-                                       kHigh - kIn, y, kHigh - kIn, kHigh - kIn, y, kLow + kIn};
+    // The drawn road on the start of the lap (its first sample at 0, 0), its edges within the lap's reach
+    constexpr float kRoad = 20.0f;
+    const std::array<float, 12> inside{-kRoad, y, -kRoad, -kRoad, y, kRoad, kRoad, y, kRoad, kRoad, y, -kRoad};
+    constexpr float kTerrain = 40.0f;
+    const auto low = static_cast<float>(lift - SelfTest::kCopiedTerrainBelow);
+    const std::array<float, 12> terrain{-kTerrain, low, -kTerrain, -kTerrain, low, kTerrain,
+                                        kTerrain,  low, kTerrain,  kTerrain,  low, -kTerrain};
     const std::array<float, 12> normals{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
     const std::array<float, 8> uvs{0, 0, 0, 1, 1, 1, 1, 0};
     const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
@@ -176,25 +181,36 @@ QByteArray colliderModel(double lift) {
                     {"componentType", 5126},
                     {"count", 4},
                     {"type", "VEC3"},
-                    {"min", QJsonArray{kLow + kIn, y, kLow + kIn}},
-                    {"max", QJsonArray{kHigh - kIn, y, kHigh - kIn}}}};
+                    {"min", QJsonArray{-kRoad, y, -kRoad}},
+                    {"max", QJsonArray{kRoad, y, kRoad}}},
+        QJsonObject{{"bufferView", add(terrain.data(), sizeof terrain)},
+                    {"componentType", 5126},
+                    {"count", 4},
+                    {"type", "VEC3"},
+                    {"min", QJsonArray{-kTerrain, low, -kTerrain}},
+                    {"max", QJsonArray{kTerrain, low, kTerrain}}}};
     const QJsonObject primitive{{"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                                 {"indices", 3}};
     const QJsonObject drawn{{"attributes", QJsonObject{{"POSITION", 4}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                             {"indices", 3},
                             {"material", 0}};
+    const QJsonObject ground{{"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
+                             {"indices", 3},
+                             {"material", 1}};
     const QJsonObject gltf{
         {"asset", QJsonObject{{"version", "2.0"}}},
-        {"materials", QJsonArray{QJsonObject{{"name", SelfTest::kCopiedRoadMaterial}}}},
+        {"materials", QJsonArray{QJsonObject{{"name", SelfTest::kCopiedRoadMaterial}}, QJsonObject{{"name", "terrain"}}}},
         {"meshes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"}, {"primitives", QJsonArray{primitive}}},
-                              QJsonObject{{"name", "Road_Asphalt"}, {"primitives", QJsonArray{drawn}}}}},
+                              QJsonObject{{"name", "Road_Asphalt"}, {"primitives", QJsonArray{drawn}}},
+                              QJsonObject{{"name", "Terrain"}, {"primitives", QJsonArray{ground}}}}},
         {"nodes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"},
                                          {"mesh", 0},
                                          {"extras", QJsonObject{{"collider", "road"}, {"hidden", true}}}},
-                             QJsonObject{{"name", "Track_Model"}, {"children", QJsonArray{2}}},
+                             QJsonObject{{"name", "Track_Model"}, {"children", QJsonArray{2, 3}}},
                              QJsonObject{{"name", "Road_Asphalt"},
                                          {"mesh", 1},
-                                         {"translation", QJsonArray{0, SelfTest::kCopiedRoadDrawn, 0}}}}},
+                                         {"translation", QJsonArray{0, SelfTest::kCopiedRoadDrawn, 0}}},
+                             QJsonObject{{"name", "Terrain"}, {"mesh", 2}}}},
         {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0, 1}}}}},
         {"scene", 0},
         {"bufferViews", views},
@@ -364,6 +380,15 @@ const char* SelfTest::contentStep(int k) {
                     for (const Vertex& v : part.vertices)
                         if (!(std::abs(v.position[1] - (kCopiedRoadLift - kCopiedRoadDrawn)) < 1e-4))
                             return "the circuit's drawn road wasn't laid on its ground";
+        // With its seam to the terrain filled: a strip from the road's edge down to the terrain, drawn as it
+        if (std::ranges::none_of(window_.loadedTrack().scenery.meshes, [](const Mesh& mesh) {
+                return mesh.name == "Terrain_seam_fill" && !mesh.parts.front().indices.empty() &&
+                       std::ranges::all_of(mesh.parts.front().vertices, [](const Vertex& v) {
+                           return v.position[1] < kCopiedRoadLift &&
+                                  v.position[1] >= kCopiedRoadLift - kCopiedTerrainBelow - 0.011;
+                       });
+            }))
+            return "the seam between the circuit's drawn road and its terrain wasn't filled";
         scene.setLive(false);
         if (!scene.chooseCar(kDefaultCarId))
             return "the first car couldn't be chosen again";

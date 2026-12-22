@@ -1,5 +1,6 @@
 #include "content/visual_road.hpp"
 
+#include "content/stored_number.hpp"
 #include "content/three_tree.hpp"
 #include "core/jsmath.hpp"
 #include "core/matrix.hpp"
@@ -57,43 +58,14 @@ bool tagged(const ThreeTree& tree, std::size_t object, const char* key) {
     return false;
 }
 
-/// A stored position number as Three.js reads it (`getX`): a whole number scaled back to a fraction in doubles, which
-/// our 32-bit copy of it stands for exactly
+/// A stored position number as Three.js reads it (`getX`)
 double readStored(float value, const MeshPart& part) {
-    if (part.positionType == 5126)
-        return value;
-    const bool signedType = part.positionType == 5120 || part.positionType == 5122;
-    const double scale = part.positionType == 5120 ? 127.0 : part.positionType == 5121 ? 255.0
-                         : part.positionType == 5122                                    ? 32767.0
-                                                                                        : 65535.0;
-    if (!part.positionNormalized)
-        return value;
-    const double whole = std::round(static_cast<double>(value) * scale) + 0.0; // as stored: no -0
-    return signedType ? js::max(whole / scale, -1.0) : whole / scale;
+    return storedValue(value, part.positionType, part.positionNormalized);
 }
 
-/// A number written into the stored positions as Three.js writes it (`setXYZ`): rounded to a whole number when the
-/// file keeps fractions so (`normalize`), then wrapped into the integer type as a typed array wraps it; given back as
-/// read
+/// A number written into the stored positions as Three.js writes it (`setXYZ`)
 float writeStored(double value, const MeshPart& part) {
-    if (part.positionType == 5126)
-        return static_cast<float>(value);
-    const bool signedType = part.positionType == 5120 || part.positionType == 5122;
-    const int bits = part.positionType == 5120 || part.positionType == 5121 ? 8 : 16;
-    const double scale = bits == 8 ? (signedType ? 127.0 : 255.0) : (signedType ? 32767.0 : 65535.0);
-    double whole = part.positionNormalized ? js::round(value * scale) : value;
-    // ToInt16 and its kin: not a finite number is 0; the rest truncated and taken modulo 2^bits
-    whole = std::isfinite(whole) ? std::trunc(whole) : 0.0;
-    const double span = std::ldexp(1.0, bits);
-    whole = std::fmod(whole, span);
-    if (whole < 0.0)
-        whole += span;
-    if (signedType && whole >= span / 2.0)
-        whole -= span;
-    whole += 0.0; // a whole number keeps no sign: -0 is stored as 0
-    if (!part.positionNormalized)
-        return static_cast<float>(whole);
-    return static_cast<float>(signedType ? js::max(whole / scale, -1.0) : whole / scale);
+    return storedWrite(value, part.positionType, part.positionNormalized);
 }
 
 /// One drawn mesh part, as its first object draws it

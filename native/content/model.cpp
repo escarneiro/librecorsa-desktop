@@ -3,6 +3,7 @@
 #include "content/model_buffers.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -274,7 +275,8 @@ private:
         const std::vector<float> normals = buffers_.floats(*normal, 3);
         const std::size_t count = positions.size() / 3;
         std::vector<float> uvs(count * 2, 0.0F);
-        if (const auto uv = place(attributes, "TEXCOORD_0", accessors))
+        const auto uv = place(attributes, "TEXCOORD_0", accessors);
+        if (uv)
             uvs = buffers_.floats(*uv, 2);
         if (normals.size() != count * 3 || uvs.size() != count * 2)
             fail("a mesh whose lists don't match");
@@ -284,6 +286,23 @@ private:
         const Json& positionAccessor = list(document(), "accessors").at(*position);
         part.positionType = positionAccessor.value("componentType", 5126u);
         part.positionNormalized = positionAccessor.value("normalized", false);
+        const Json& normalAccessor = list(document(), "accessors").at(*normal);
+        part.normalType = normalAccessor.value("componentType", 5126u);
+        part.normalNormalized = normalAccessor.value("normalized", false);
+        if (uv) {
+            const Json& uvAccessor = list(document(), "accessors").at(*uv);
+            part.uvType = uvAccessor.value("componentType", 5126u);
+            part.uvNormalized = uvAccessor.value("normalized", false);
+        } else {
+            part.uvType = 0;
+        }
+        // Three.js names an attribute it doesn't know by its name in small letters
+        if (attributes.is_object())
+            for (const auto& [name, value] : attributes.items()) {
+                std::string small = name;
+                std::ranges::transform(small, small.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                part.drifting = part.drifting || small == "_drift";
+            }
         part.vertices.resize(count);
         for (std::size_t i = 0; i < count; i++)
             part.vertices[i] = {{positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]},
