@@ -968,12 +968,68 @@ def test_walls_off_paving():
     assert (wall[rest, 1] == 25.0).all() and not opened[rest, 1].any()
 
 
+def test_centre_on_confirmed_road():
+    """A 24 m road round a stadium with 15 m hairpins (inside edge 3 m from the turn's centre), its lane's centre 4 m
+    off the road's middle toward the inside on the hairpins and 1 m on the straights, the lane's sides as wide as the
+    road: the hairpins' samples move to the road's middle, the straights' stay (no tight bend there). A junction's paving
+    on a hairpin's outside, part of it in the lane's sides, keeps that hairpin out"""
+    import port_ac_track as pat
+
+    r0, half = 15.0, 150.0
+    P, Rt, s = stadium(r0, half, n=4000)
+    L1, La = 2 * half, np.pi * r0
+    arc = ((s > L1) & (s < L1 + La)) | (s > 2 * L1 + La)
+    # the lane's offset from the road's middle: -4 m (inside) round the hairpins, +1 m on the straights, eased between
+    # over 25 m before and after each hairpin
+    total = 2 * L1 + 2 * La
+    into = np.minimum.reduce([np.abs(s - c) for c in (L1, L1 + La, 2 * L1 + La, total, 0.0)])
+    t = np.where(arc, 1.0, np.clip(1.0 - into / 25.0, 0.0, 1.0))
+    off_lane = 1.0 - 5.0 * t * t * (3.0 - 2.0 * t)
+    V, F = band(P, Rt, (-12.0, 0.0), (12.0, 0.0))
+    T = V[F]
+
+    def run(T, sides_left):
+        R, _, road = cl.build_masks(T, np.zeros(len(T), np.int32), [0], [])
+        off = off_lane  # the stadium's right is the turns' outside: the lane sits left, inside, on them
+        lane = P + Rt * off[:, None]
+        ai = {'xz': lane, 'rgt': Rt, 'left': sides_left + off, 'right': 12.0 - off, 'shift': np.zeros(len(P)),
+              'width': np.full(len(P), 24.0), 'wrap': True}
+        xz, _ = cl.resample_closed(lane, 5.0)
+        out = pat.centre_on_confirmed_road(R, road, xz, ai)
+        j = np.argmin(np.linalg.norm(P[None, :, :] - out[:, None, :], axis=2), axis=1)
+        return out, np.einsum('ij,ij->i', out - P[j], Rt[j]), s[j]
+
+    _, d, sj = run(T, np.full(len(P), 12.0))
+    mid_arc = ((sj > L1 + 0.3 * La) & (sj < L1 + 0.7 * La)) | ((sj > 2 * L1 + 1.3 * La) & (sj < 2 * L1 + 1.7 * La))
+    assert np.abs(d[mid_arc]).max() < 0.8, np.abs(d[mid_arc]).max()
+    straight = ((sj > 0.2 * L1) & (sj < 0.8 * L1)) | ((sj > L1 + La + 0.2 * L1) & (sj < L1 + La + 0.8 * L1))
+    assert np.abs(off_lane[arc] + 4.0).max() < 1e-9
+    assert np.abs(d[straight] - 1.0).max() < 0.05, d[straight]
+
+    # a junction's paving, 15 m wide, on the outside of the first hairpin and 20 m either side of it, the lane's sides
+    # taking in only the hairpin's middle (as at Monza 1966's junior layout turning off): that hairpin is not
+    # confirmed, the other is
+    pad = (s > L1 - 20.0) & (s < L1 + La + 20.0)
+    taken = (s > L1 + La / 3) & (s < L1 + 2 * La / 3)
+    Vp, Fp = band(P, Rt, (12.0, 0.0), (27.0, 0.0), keep=pad)
+    R, _, road = cl.build_masks(np.concatenate([T, Vp[Fp]]), np.zeros(len(T) + len(Fp), np.int32), [0], [])
+    lane = P + Rt * off_lane[:, None]
+    ai = {'xz': lane, 'rgt': Rt, 'left': 12.0 + off_lane, 'right': np.where(taken, 27.0, 12.0) - off_lane,
+          'shift': np.zeros(len(P)), 'width': np.full(len(P), 24.0), 'wrap': True}
+    xz, _ = cl.resample_closed(lane, 5.0)
+    ok, _ = pat.lane_confirmed_road(R, road, xz, cl.rights(cl.tangents(xz)), ai)
+    sj = s[np.argmin(np.linalg.norm(P[None, :, :] - xz[:, None, :], axis=2), axis=1)]
+    assert not ok[(sj > L1) & (sj < L1 + La)].any(), sj[ok & (sj > L1) & (sj < L1 + La)]
+    assert ok[(sj > 2 * L1 + 1.3 * La) & (sj < 2 * L1 + 1.7 * La)].all()
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
          test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment,
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
-         test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving]
+         test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
+         test_centre_on_confirmed_road]
 
 if __name__ == '__main__':
     failed = 0

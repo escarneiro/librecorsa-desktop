@@ -5408,6 +5408,53 @@ def walls_off_paving(wall, wall_hit, wall_open, closure, wall_lim, wall_cap, sou
         log(f'  walls off paving: {moved} moved past the paving they stood on, {opened} left open')
 
 
+def lane_confirmed_road(R, road, xz, rgt, ai, tol_m=3.0, max_m=40.0):
+    """The points of `xz` in a tight bend where the road's raster across them is as wide as fast_lane.ai's sides say
+    the road is there: within `tol_m` narrower, or a quarter of the width wider (the lane's sides reach over the kerbs,
+    the raster's road stops at them, and across a bend's fanned points the raster reads wider). There the raster's
+    edges can be trusted past the circuit's usual width (a hairpin that fans out); a pit merge or a junction, which
+    widens the raster and not the lane, cannot. Returns the mask and the raster's edge distances, (N, 2) left, right"""
+    ed = cl.edge_distances(R, road, xz, rgt, max_m=max_m)
+    _, j = cKDTree(ai['xz']).query(xz)
+    mode = 'wrap' if ai['wrap'] else 'nearest'
+    w_lane = ndimage.median_filter(ai['left'] + ai['right'], 5, mode=mode)[j]
+    # across a bend's own points the raster reads wider than the lane's sides, measured across the racing line: up to a
+    # quarter of the width more (5 m across La Source's apex); a pit merge adds far more
+    w_road = ed.sum(1)
+    # ... and against the lane's widest within two points either side (a bend's points fan round its apex, and the
+    # lane's point nearest each one was measured across another part of the bend)
+    w_near = ndimage.maximum_filter1d(w_lane, 5, mode=mode)
+    wider = w_road - w_near > np.maximum(tol_m, 0.25 * w_lane)
+    ok = ~wider & (w_lane - w_road <= tol_m) & (ed < max_m - 1).all(1) & (ed > 0.5).all(1)
+    # a junction's paving can be in the lane's sides too (Monza 1966's junior layout turning off): there the raster is
+    # far wider than the lane just before or after it, so nothing within three points of a raster wider than the lane
+    if wider.any():
+        ok &= ~ndimage.binary_dilation(wider, np.ones(7))
+    # only in tight bends (radius within about three widths), where the lane's centre and the road's middle part: a
+    # straight's or a gentle bend's raster widens at junction mouths and crossings, and its lane centre stands
+    k = ndimage.gaussian_filter1d(np.abs(bt.curvature(xz, 2)), 1.0, mode=mode)
+    tight = ndimage.binary_dilation(k * w_lane > 0.3, np.ones(5)) if (k * w_lane > 0.3).any() else k < 0
+    ok &= tight
+    ok = ndimage.binary_opening(ok, np.ones(3), border_value=0) if ok.any() else ok
+    return ok, ed
+
+
+def centre_on_confirmed_road(R, road, xz, ai, iters=2, sigma=1.0):
+    """The centreline moved to the middle of the road's raster wherever the lane confirms the raster's width there
+    (lane_confirmed_road). fast_lane.ai's centre is the middle of its sides measured across the racing line; across a
+    hairpin's own samples, which fan round the apex, the road's middle lies further out (Spa's La Source: 4.5 m), and
+    the road's edge on the outside stopped 5-9 m short of the kerb"""
+    mode = 'wrap' if ai['wrap'] else 'nearest'
+    for _ in range(iters):
+        rgt = cl.rights(cl.tangents(xz))
+        ok, ed = lane_confirmed_road(R, road, xz, rgt, ai)
+        wgt = ndimage.gaussian_filter1d(ok.astype(float), sigma, mode=mode)
+        num = ndimage.gaussian_filter1d(np.where(ok, 0.5 * (ed[:, 1] - ed[:, 0]), 0.0), sigma, mode=mode)
+        off = np.where(wgt > 1e-3, num / np.maximum(wgt, 1e-3), 0.0) * np.clip(wgt * 2.0, 0.0, 1.0)
+        xz = xz + rgt * off[:, None]
+    return xz
+
+
 def ai_sides_where_road(R, road, ai, tol_m=1.0, max_m=40.0):
     """The lane's centre and width from fast_lane.ai's own side distances wherever they stay on the road. The lane's
     sides are otherwise trusted only near the circuit's usual width (a pit merge or a junction widens them), so a
@@ -6493,6 +6540,10 @@ def build_from_sources(tid, cfg, args, src):
             r = float(cfg['maxWidthRatio'])
             rc_kw = {'max_width_ratio': r, 'max_local_ratio': r}
         xz = cl.recentre(R, road, xz, sample_ds, iters=2, max_shift=1.5, keep_radius=True, **rc_kw)
+    lane_road = src.get('ai_sides') is not None and cfg.get('aiSidesWhereRoad', True) and not cfg.get('fixedWidthM') \
+        and not p2p
+    if lane_road:
+        xz = centre_on_confirmed_road(R, road, xz, src['ai_sides'])
     xz = bt.roll_to_start(xz, start_pt, ahead_pt)
     xz, L = cl.resample_closed(xz, sample_ds)
     xz = bt.roll_to_start(xz, start_pt, ahead_pt)
@@ -6524,6 +6575,18 @@ def build_from_sources(tid, cfg, args, src):
         # Use raster width where valid, blended with fast_lane.ai width where the mesh is narrow
         width = np.where(np.abs(w_rast - width_ai) < 3.0, w_rast, width_ai)
         width = np.clip(ndimage.gaussian_filter1d(width, 2.0, mode='wrap'), min_w, max_w)
+        if lane_road:
+            # the road's own width where the lane confirms it, past `maxWidthM` too (a hairpin's apex), and the cap
+            # raised there for the edges' refinement
+            ok, ed_c = lane_confirmed_road(R, road, xz, rgt2, src['ai_sides'])
+            w_ok = np.where(ok, ed_c.sum(1), 0.0)
+            wide = ok & (w_ok > max_w)
+            max_w = np.where(ndimage.binary_dilation(wide, np.ones(5)) if wide.any() else wide,
+                             np.maximum(max_w, ndimage.maximum_filter1d(w_ok, 5, mode='wrap') + 0.5), max_w)
+            width = np.where(ok, np.clip(w_ok, min_w, max_w), width)
+            if wide.any():
+                log(f'  road confirmed past {float(cfg.get("maxWidthM", 22.0)):.0f} m wide at {int(wide.sum())} samples '
+                    f'(to {w_ok.max():.1f} m)')
 
     log(f'  centreline: {L:.1f} m ({n} samples, ds={ds:.3f} m), width median={np.median(width):.1f} m ({width.min():.1f}..{width.max():.1f} m)')
 
@@ -6563,7 +6626,7 @@ def build_from_sources(tid, cfg, args, src):
                                                 crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
                                                 sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
     wall_cap = float(cfg.get('wallCapM', bt.WALL_CAP_M))
-    refine_wall_cap = min(wall_cap, max(11.5, 0.5 * max_w + 0.5))
+    refine_wall_cap = min(wall_cap, max(11.5, 0.5 * float(np.max(max_w)) + 0.5))
 
     if cfg.get('refineEdges', True):
         r_passes = int(cfg.get('refinePasses', 2))
@@ -6596,6 +6659,10 @@ def build_from_sources(tid, cfg, args, src):
             yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
                                                 crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
                                                 sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
+        if lane_road:
+            # a bend's inside edge must not run backwards: the half width stays under the centreline's radius
+            k_abs = ndimage.gaussian_filter1d(np.abs(bt.curvature(xz, 2)), 1.0, mode='wrap')
+            width = np.minimum(width, np.maximum(min_w, 1.9 / np.maximum(k_abs, 1e-6)))
         log(f'  refined width: median={np.median(width):.1f} m ({width.min():.1f}..{width.max():.1f} m)')
     log(f'  elevation: {yc.min():.1f}..{yc.max():.1f} m, closure={yc[-1] - yc[0]:+.2f} m')
     if p2p:
