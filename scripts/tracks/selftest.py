@@ -929,12 +929,51 @@ def test_ai_sides_where_road():
     assert np.abs(off[mid_junk]).max() < 0.05 and np.abs(w[mid_junk] - 12.0).max() < 0.05, off[mid_junk].max()
 
 
+def test_walls_off_paving():
+    """Barriers with none of the mod's walls near, put 25 m right of a 12 m road, stand on another road beside it
+    (20..32 m right) along the bottom straight: they move to 1 m past that road; where a bend's limit (28 m) is
+    nearer than its far edge they are left open; where one of the mod's walls stands across it (29 m) they stand
+    at that wall. The left side's barriers, on no paving, stay"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    P, Rt, s = stadium(120.0, 200.0, n=1600)
+    other = s < 400.0
+    road = [band(P, Rt, (-6.0, 0.0), (6.0, 0.0)), band(P, Rt, (20.0, 0.0), (32.0, 0.0), keep=other)]
+    T = np.concatenate([V[F] for V, F in road])
+    soup = TriSoup(T, np.zeros(len(T), np.int32), np.zeros((len(T), 3), np.uint8))
+    own = (s > 250.0) & (s < 300.0)
+    Vw, Fw = band(P, Rt, (29.0, 0.0), (29.0, 1.5), keep=own)
+    T_wall = Vw[Fw]
+    sel = np.arange(0, len(P), 4)
+    xz, rgt, s5 = P[sel], Rt[sel], s[sel]
+    n = len(xz)
+    wall = np.column_stack([np.full(n, 10.0), np.full(n, 25.0)])
+    hit = np.zeros((n, 2), bool)
+    opened = np.zeros((n, 2), bool)
+    lim = np.full((n, 2), 1000.0)
+    tight = (s5 > 100.0) & (s5 < 150.0)
+    lim[tight, 1] = 28.0
+    with contextlib.redirect_stdout(io.StringIO()):
+        pat.walls_off_paving(wall, hit, opened, np.zeros((n, 2), bool), lim, 45.0, soup, {0}, T_wall, xz, rgt,
+                             np.zeros(n), np.zeros(n), True)
+    assert (wall[:, 0] == 10.0).all() and not opened[:, 0].any()
+    beside = other[sel] & ~tight & ~own[sel] & (s5 > 5.0) & (s5 < 395.0)
+    assert ((wall[beside, 1] > 32.4) & (wall[beside, 1] < 34.1)).all(), wall[beside, 1]
+    assert not opened[beside, 1].any()
+    assert opened[tight, 1].all()
+    at_own = own[sel] & (s5 > 255.0) & (s5 < 295.0)
+    assert (np.abs(wall[at_own, 1] - 29.0) < 0.2).all(), wall[at_own, 1]
+    rest = ~other[sel] & (s5 > 405.0)
+    assert (wall[rest, 1] == 25.0).all() and not opened[rest, 1].any()
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
          test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment,
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
-         test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road]
+         test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving]
 
 if __name__ == '__main__':
     failed = 0

@@ -5369,6 +5369,45 @@ def build_ac_track(tid, cfg, args):
     return build_from_sources(tid, cfg, args, src)
 
 
+def walls_off_paving(wall, wall_hit, wall_open, closure, wall_lim, wall_cap, soup, paved, T_wall, xz, rgt, yc, bank,
+                     allow_open, banked=False, reach_m=30.0):
+    """A barrier with none of the mod's walls to stand at is put at a set distance (`wallCapM`, nearer on a bend's
+    inside), and there it may stand on paved ground: a run-off's mouth, another layout's road beside the lap
+    (Silverstone's), the far side of the circuit. Such a wall moves out past that ground to where it ends, within the
+    same limit (a bend's inside) and `reach_m` past the cap, or to a wall of the mod's found on the way; with neither it
+    is left open (no barrier, as the mod has none). In place, on `wall` and `wall_open`"""
+    cand = ~wall_hit & ~wall_open & ~closure
+    if not cand.any():
+        return
+    far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, min_d=0.8, banked=banked) if len(T_wall) else \
+        np.full(wall.shape, np.inf)
+    moved = opened = 0
+    for si, sgn in ((0, -1.0), (1, 1.0)):
+        for i in np.where(cand[:, si])[0]:
+            def on_paving(d):
+                p = xz[i] + rgt[i] * sgn * d
+                h = soup.height_near(p[0], p[1], yc[i] - sgn * math.sin(bank[i]) * d, 3.0)
+                return h is not None and h[1] in paved
+            d = float(wall[i, si])
+            if not on_paving(d):
+                continue
+            stop = min(float(wall_lim[i, si]), wall_cap + reach_m)
+            own = float(far[i, si])
+            while d < stop and d < own and (on_paving(d) or on_paving(d + 0.5)):
+                d += 0.5
+            if own <= d and own < wall_cap + reach_m - 0.05:
+                wall[i, si] = own
+                moved += 1
+            elif d < stop:
+                wall[i, si] = min(d + 1.0, own)
+                moved += 1
+            elif allow_open:
+                wall_open[i, si] = True
+                opened += 1
+    if moved or opened:
+        log(f'  walls off paving: {moved} moved past the paving they stood on, {opened} left open')
+
+
 def ai_sides_where_road(R, road, ai, tol_m=1.0, max_m=40.0):
     """The lane's centre and width from fast_lane.ai's own side distances wherever they stay on the road. The lane's
     sides are otherwise trusted only near the circuit's usual width (a pit merge or a junction widens them), so a
@@ -6753,9 +6792,11 @@ def build_from_sources(tid, cfg, args, src):
     ks = ndimage.gaussian_filter1d(bt.curvature(xz, 2), 1.0, mode='wrap')
     wall_open = np.zeros((n, 2), bool)
     allow_open_walls = bool(cfg.get('openWalls', True))
+    wall_lim = np.zeros((n, 2))
     for si, sgn in ((0, -1.0), (1, 1.0)):
         k_in = ndimage.maximum_filter1d(np.clip(sgn * ks, 0, None), 17, mode='wrap')
         lim = np.maximum(0.85 / np.maximum(k_in, 1e-6), width / 2 + max(0.35, wall_gap))
+        wall_lim[:, si] = lim
         if allow_open_walls:
             wall_open[:, si] = (~wall_hit[:, si]) & (wall[:, si] > lim + 1.0)
         wall[:, si] = np.where(wall_hit[:, si], wall[:, si], np.minimum(wall[:, si], lim))
@@ -6781,6 +6822,11 @@ def build_from_sources(tid, cfg, args, src):
         wall_open[sel, si] = True
         closure[sel, si] = False
         log(f'  walls opened {side_} {s0:.0f}..{s1:.0f} m ({int(sel.sum())} samples)')
+
+    if cfg.get('wallsOffPaving', True):
+        walls_off_paving(wall, wall_hit, wall_open, closure, wall_lim, wall_cap, soup,
+                         road_set | kerb_mats | paved_mats, T_wall, xz, rgt2, yc, bank, allow_open_walls,
+                         banked=bool(cfg.get('bankedWalls')))
 
     use_scan_kerbs =bool(phys_tris['kerb']) and bool(cfg.get('scanKerbs', True))
     kerbL = ndimage.binary_closing(kerbL, np.ones(3), border_value=0) & ndimage.binary_opening(kerbL | np.roll(kerbL, 1), np.ones(2))
