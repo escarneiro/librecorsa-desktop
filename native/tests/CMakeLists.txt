@@ -66,6 +66,7 @@ add_executable(lcd_content_tests
     car_test.cpp
     circuit_ground_test.cpp
     visual_road_test.cpp
+    probe_slope_test.cpp
     circuit_model_test.cpp
     content_browser_test.cpp
     drive_test.cpp
