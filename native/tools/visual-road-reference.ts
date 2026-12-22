@@ -13,6 +13,7 @@
  * For a circuit of one's own (never commit what comes of a mod), with the autopilot's edges on its ground too (the
  * private `autopilotEdges` of F12026CarSim, as a Scirocco reads them), which the made-up pad can't give on banked road:
  *   CIRCUIT=path/to/track_data.json MODEL=path/to.glb npx tsx native/tools/visual-road-reference.ts > that.json
+ * COLLIDERS=1 lays it on the ground the game does (`trackColliders`, with the pit road's ground) in place of the model's own
  */
 import * as THREE from "three";
 import { readFileSync } from "node:fs";
@@ -21,6 +22,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { TrackColliderQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
 import { fitVisualRoad } from "../../src/lib/render/fit-visual-road";
+import { trackColliders } from "../../src/lib/sim/track-colliders";
 import { getActiveSurfaceTable, getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import { F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
@@ -77,10 +79,11 @@ function edgesOn(ground: TrackColliderQuery) {
   return { left: list(e.neg), right: list(e.pos), leftKerb: list(e.negOut), rightKerb: list(e.posOut) };
 }
 
-async function run(glb: Buffer, roadMaterials: string[], keepShape?: string, withEdges = false) {
+async function run(glb: Buffer, roadMaterials: string[], keepShape?: string, withEdges = false, colliders = false) {
   const root = await load(glb);
   if (keepShape) root.getObjectByName(keepShape)!.userData.keepShape = true;
-  const ground = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: true });
+  // With `colliders`, the ground the game fits the road on: `trackColliders`', with the pit road's ground in it
+  const ground = colliders ? trackColliders(root).ground! : TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: true });
   const drawn = (): Map<THREE.BufferGeometry, { name: string; before: Float32Array }> => {
     const out = new Map<THREE.BufferGeometry, { name: string; before: Float32Array }>();
     root.traverse((o) => {
@@ -118,8 +121,9 @@ void (async () => {
     const raw = JSON.parse(readFileSync(circuit, "utf8")) as RawTrackJson & { metadata: { mesh?: { roadMaterials?: string[] } } };
     setActiveTrack("own", raw);
     const file = resolve(process.env.MODEL);
-    const result = await run(readFileSync(file), raw.metadata.mesh?.roadMaterials ?? [], undefined, true);
-    process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/visual-road-reference.ts", cases: [{ circuit, file, ...result }] })}\n`);
+    const colliders = !!process.env.COLLIDERS;
+    const result = await run(readFileSync(file), raw.metadata.mesh?.roadMaterials ?? [], undefined, true, colliders);
+    process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/visual-road-reference.ts", cases: [{ circuit, file, ...(colliders ? { colliders } : {}), ...result }] })}\n`);
     return;
   }
   setActiveTrack("test_pad", JSON.parse(readFileSync("test-content/tracks/test_pad/track_data.json", "utf8")) as RawTrackJson);

@@ -51,6 +51,7 @@ add_library(lcd_content STATIC
     visual_road.cpp
     seam_fill.cpp
     circuit_walls.cpp
+    pit_road.cpp
     three_tree.hpp
     recorded_drive.hpp
     track_file.cpp

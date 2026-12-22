@@ -1,5 +1,6 @@
 #include "content/circuit_ground.hpp"
 #include "content/model.hpp"
+#include "content/pit_road.hpp"
 #include "content/three_tree.hpp"
 #include "content/track_file.hpp"
 #include "content/visual_road.hpp"
@@ -60,7 +61,11 @@ TEST_CASE("a circuit's drawn road is laid on its ground as the web lays it") {
                 if (node.name == expected["keepShape"].get<std::string>())
                     node.extras = R"({"keepShape":true})";
         const lcd::TrackData data = lcd::loadTrack(circuit);
-        lcd::MeshGround ground(lcd::modelGroundLayers(model, true).value(), data.surfaces, true);
+        // With "colliders", the ground the game lays it on (the pit road's in it), else the model's own
+        const lcd::CircuitColliders colliders =
+            expected.value("colliders", false) ? lcd::circuitColliders(model, lcd::Track(data)) : lcd::CircuitColliders{};
+        lcd::MeshGround modelGround(lcd::modelGroundLayers(model, true).value(), data.surfaces, true);
+        lcd::MeshGround& ground = colliders.ground ? *colliders.ground : modelGround;
         // A circuit of one's own also gives the autopilot's edges on that ground (its road may be banked)
         if (expected.contains("edges")) {
             const lcd::Track track(data);

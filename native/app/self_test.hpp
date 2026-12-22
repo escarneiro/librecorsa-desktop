@@ -37,6 +37,8 @@ public:
     static constexpr double kCopiedTerrainBelow = 0.05;
     /// Where a wall collider runs along the copied circuit's first grid place (at z 2.8), through a car's right side
     static constexpr double kCopiedWallZ = 3.3;
+    /// How far off the start straight the copied circuit's pit lane runs (x 30 to 190 m), on its left
+    static constexpr double kCopiedPitZ = -14.0;
     static constexpr const char* kCopiedRoadMaterial = "asph";
 
 private:

@@ -68,6 +68,7 @@ add_executable(lcd_content_tests
     visual_road_test.cpp
     seam_fill_test.cpp
     walls_test.cpp
+    pit_road_test.cpp
     probe_slope_test.cpp
     circuit_model_test.cpp
     content_browser_test.cpp

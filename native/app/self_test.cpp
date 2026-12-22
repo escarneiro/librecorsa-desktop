@@ -155,7 +155,8 @@ QByteArray colliderModel(double lift) {
     // The drawn road on the start of the lap (its first sample at 0, 0), its edges within the lap's reach
     constexpr float kRoad = 20.0f;
     const std::array<float, 12> inside{-kRoad, y, -kRoad, -kRoad, y, kRoad, kRoad, y, kRoad, kRoad, y, -kRoad};
-    constexpr float kTerrain = 40.0f;
+    // Wide enough for the pit lane beside the start
+    constexpr float kTerrain = 200.0f;
     const auto low = static_cast<float>(lift - SelfTest::kCopiedTerrainBelow);
     const std::array<float, 12> terrain{-kTerrain, low, -kTerrain, -kTerrain, low, kTerrain,
                                         kTerrain,  low, kTerrain,  kTerrain,  low, -kTerrain};
@@ -271,6 +272,12 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
                                    {"conformSurfaces", true},
                                    {"roadMaterials", QJsonArray{kCopiedRoadMaterial}}};
     track["metadata"] = metadata;
+    // A pit lane down the start straight past the drawn road, `kCopiedPitZ` m off the lap: the pit road is laid on
+    // the terrain there
+    QJsonArray centreline;
+    for (double x = 30; x <= 190; x += 4)
+        centreline.append(QJsonArray{x, 0.0, kCopiedPitZ * std::clamp(std::min(x - 30, 190 - x) / 30, 0.0, 1.0)});
+    track["pitLane"] = QJsonObject{{"v", 2}, {"leaveM", 15}, {"rejoinM", 145}, {"centerline", centreline}};
     QFile copied(QString::fromStdString((to / "tracks/pad-copy/track_data.json").string()));
     if (!copied.open(QIODevice::WriteOnly) || copied.write(QJsonDocument(track).toJson()) < 0)
         throw std::runtime_error("The self-test's circuit can't be written");
@@ -394,6 +401,10 @@ const char* SelfTest::contentStep(int k) {
             return "the copied circuit's walls weren't read from its model";
         if (const auto state = scene.liveState(); !state || !(state->pose.position.z < kCopiedWallZ - 0.6))
             return "the chosen car didn't meet its circuit's walls";
+        // Its pit lane has a pit road of its own, laid as ground over the terrain
+        if (GroundHit hit; !window_.loadedTrack().ground->at({110.0, kCopiedPitZ}, 5.0, hit) ||
+                           window_.loadedTrack().ground->layerName(hit.layer) != "Track_Surface_Pitlane_Road")
+            return "the copied circuit's pit lane has no pit road";
         // And the road is drawn where it is driven on: laid on the collider, not left above it
         for (const Mesh& mesh : window_.loadedTrack().scenery.meshes)
             if (mesh.name == "Road_Asphalt")
