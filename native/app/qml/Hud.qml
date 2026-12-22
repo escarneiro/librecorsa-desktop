@@ -11,6 +11,8 @@ Item {
     id: hud
 
     required property QtObject model
+    /// The odometer, for testing (SceneControls::odometerShown)
+    property bool odometerShown: false
 
     // useBladeFit: past 2.4:1 the HUD keeps to a centred frame, and it shrinks with a smaller screen to 0.9
     readonly property real frameW: Math.min(width, height * 2.4)
@@ -678,6 +680,26 @@ Item {
                 font.italic: true
                 color: hud.voidInk
             }
+        }
+    }
+    // The odometer, for finding a place on the circuit while testing: not the web's, top centre
+    Rectangle {
+        objectName: "hudOdometer"
+        visible: hud.odometerShown
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: hud.edge
+        width: odometerText.implicitWidth + 28
+        height: 36
+        color: hud.plate
+        transformOrigin: Item.Top
+        scale: hud.fit
+
+        Mono {
+            id: odometerText
+            anchors.centerIn: parent
+            text: hud.model.odometer
+            size: 16
+            weight: 600
         }
     }
 }

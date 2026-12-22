@@ -505,6 +505,13 @@ void SceneControls::setPictureSize(double width, double height) {
     pictureHeight_ = height;
 }
 
+void SceneControls::setOdometerShown(bool shown) {
+    if (shown == odometerShown_)
+        return;
+    odometerShown_ = shown;
+    emit odometerShownChanged();
+}
+
 void SceneControls::setSpeedUnit(const QString& unit) {
     if (unit != "kmh" && unit != "mph")
         return;
@@ -1080,7 +1087,7 @@ void SceneControls::handle(QEvent* event) {
         case Qt::Key_C:
             changeSeat();
             break;
-        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD
+        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD; and O the odometer
         case Qt::Key_P:
             setAutopilot(!autopilot());
             break;
@@ -1093,6 +1100,9 @@ void SceneControls::handle(QEvent* event) {
         case Qt::Key_H:
             hudShown_ = !hudShown_;
             emit hudShownChanged();
+            break;
+        case Qt::Key_O:
+            setOdometerShown(!odometerShown_);
             break;
         case Qt::Key_Left:
             turn(-kPerKey, 0.0);

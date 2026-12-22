@@ -5,6 +5,7 @@
 #include "sim/track.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace lcd {
@@ -115,6 +116,19 @@ void HudModel::update(const DriveState& car, std::uint64_t runId) {
         lapBase_ = std::max(0, times.lap - 1);
     } else if (times.lap - 1 < lapBase_) {
         lapBase_ = std::max(0, times.lap - 1);
+    }
+    // Tenths of a metre: the odometer changes only when the text does
+    const QString odometer =
+        QStringLiteral("%1 m of %2 · %3 m %4 · x %5 z %6")
+            .arg(car.place.s, 0, 'f', 1)
+            .arg(trackLength_, 0, 'f', 0)
+            .arg(std::abs(car.place.lateral), 0, 'f', 1)
+            .arg(car.place.lateral >= 0 ? QStringLiteral("right") : QStringLiteral("left"))
+            .arg(car.pose.position.x, 0, 'f', 1)
+            .arg(car.pose.position.z, 0, 'f', 1);
+    if (odometer != odometer_) {
+        odometer_ = odometer;
+        emit odometerChanged();
     }
     const QString lapWord = times.outLap ? QStringLiteral("Out lap")
                                          : (pointToPoint_ ? QStringLiteral("Run %1") : QStringLiteral("Lap %1"))

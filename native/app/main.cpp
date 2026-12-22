@@ -105,12 +105,15 @@ int main(int argc, char** argv) {
     const QCommandLineOption fullscreen("fullscreen",
                                         "Start fullscreen this time, whatever the settings keep (F11 or Alt+Enter "
                                         "switch, and that is kept).");
+    const QCommandLineOption odometer("odometer",
+                                      "Show the HUD's odometer from the start (O shows and hides it): metres along "
+                                      "the lap, the offset from the centreline and the place in the world.");
     const QCommandLineOption windowed("windowed", "Start in a window this time, whatever the settings keep.");
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
                                  "instead of the title screen.");
     options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, modFolder, view, at, recording, drive,
-                        autopilot, player, feedback, settingsFile, kit, fullscreen, windowed, dev});
+                        autopilot, player, feedback, settingsFile, kit, fullscreen, windowed, dev, odometer});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -340,6 +343,8 @@ int main(int argc, char** argv) {
                          Qt::QueuedConnection);
         if (options.isSet(feedback))
             window.scene().turnForceFeedback(true);
+        if (options.isSet(odometer))
+            window.scene().setOdometerShown(true);
         if (options.isSet(autopilot) || options.isSet(player)) {
             if (options.isSet(autopilot))
                 window.scene().setAutopilot(true);

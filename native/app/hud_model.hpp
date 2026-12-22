@@ -61,6 +61,9 @@ class HudModel : public QObject {
     /// course's "Run 2"), both shown upper case
     Q_PROPERTY(QString session READ session CONSTANT)
     Q_PROPERTY(QString lapWord READ lapWord NOTIFY changed)
+    /// For finding a place on the circuit while testing: metres along the lap (as the probes count them), the
+    /// offset from the centreline and the place in the world
+    Q_PROPERTY(QString odometer READ odometer NOTIFY odometerChanged)
 
     /// The circuit as SVG path data, in map units (`HudMap`)
     Q_PROPERTY(QString mapPath READ mapPath NOTIFY mapChanged)
@@ -131,6 +134,7 @@ public:
     int predictedTrend() const { return r_.predictedTrend; }
     QString session() const { return QStringLiteral("Practice"); }
     QString lapWord() const { return lapWord_; }
+    QString odometer() const { return odometer_; }
     QString mapPath() const { return mapPath_; }
     bool mapLocal() const { return view_.local; }
     QRectF mapViewBox() const { return {view_.viewBox[0], view_.viewBox[1], view_.viewBox[2], view_.viewBox[3]}; }
@@ -148,6 +152,7 @@ signals:
     void mapChanged();
     /// The car moved on the map
     void mapMoved();
+    void odometerChanged();
 
 private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
@@ -157,6 +162,7 @@ private:
     LapDeltaTracker tracker_;
     hud::BladeReadings r_;
     QString lapWord_;
+    QString odometer_;
     // The session's first lap, so a run starts at lap 1 (the web's `useSessionLapBase`)
     std::optional<std::uint64_t> lapRun_;
     int lapBase_ = 0;

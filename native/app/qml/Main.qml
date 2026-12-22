@@ -29,6 +29,7 @@ Item {
     Hud {
         anchors.fill: parent
         model: root.scene.hud
+        odometerShown: root.scene.odometerShown
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was

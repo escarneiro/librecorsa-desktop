@@ -55,6 +55,8 @@ class SceneControls : public QObject {
     /// The HUD while a car is driven live (HudModel)
     Q_PROPERTY(QObject* hud READ hud CONSTANT)
     Q_PROPERTY(bool hudShown READ hudShown NOTIFY hudShownChanged)
+    /// The HUD's odometer, for testing: O shows and hides it
+    Q_PROPERTY(bool odometerShown READ odometerShown WRITE setOdometerShown NOTIFY odometerShownChanged)
     /// "kmh" or "mph"
     Q_PROPERTY(QString speedUnit READ speedUnit WRITE setSpeedUnit NOTIFY speedUnitChanged)
     /// The pause menu's highlighted item (`kMenu`)
@@ -209,6 +211,8 @@ public:
     void setPictureSize(double width, double height);
     /// Off for this run with H, as in the web
     bool hudShown() const { return hudShown_; }
+    bool odometerShown() const { return odometerShown_; }
+    void setOdometerShown(bool shown);
     QString speedUnit() const { return QString::fromStdString(settings_.speedUnit); }
     void setSpeedUnit(const QString& unit);
     /// Reads the player's settings from the file and keeps them there from now on: the view, force feedback, the
@@ -284,6 +288,7 @@ signals:
     void forceFeedbackChanged();
     void pausedChanged();
     void hudShownChanged();
+    void odometerShownChanged();
     void speedUnitChanged();
     void menuChoiceChanged();
     void titleChanged();
@@ -378,6 +383,7 @@ private:
     std::optional<CarData> data_;
     HudModel hud_;
     bool hudShown_ = true;
+    bool odometerShown_ = false;
     /// Bumped by each restart, as the web's `runId`: the delta's trace starts over
     std::uint64_t runId_ = 0;
     std::optional<SettingsFile> settingsFile_;
