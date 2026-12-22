@@ -603,6 +603,39 @@ def test_read_kn5_full_empty_texture_record():
         assert len(m2) == 1 and m2[0]['name'] == 'MAT_A' and len(n2) == 1
 
 
+def test_kn5_draw_distances():
+    """A kn5's mesh carries the distances it is drawn between (lodIn, lodOut, after its material): read_kn5_full gives
+    them, and drawn_near leaves out a mesh drawn only from afar (Spa's coarse terrain, its lodIn 680 m, cut through
+    the road up close) and keeps one drawn from 0 m"""
+    import port_ac_track as pat
+
+    def mesh_node(name, lod_in, lod_out):
+        v = np.zeros((3, 11), np.float32)
+        v[1, 0], v[2, 2] = 1.0, 1.0
+        return (struct.pack('<i', 2) + _pack_kn5_str(name) + struct.pack('<iB', 0, 1)
+                + struct.pack('<BBB', 1, 1, 0) + struct.pack('<i', 3) + v.tobytes()
+                + struct.pack('<i', 3) + np.array([0, 1, 2], '<u2').tobytes()
+                + struct.pack('<ii', 0, 0) + struct.pack('<ff', lod_in, lod_out)
+                + b'\0' * 16 + struct.pack('<B', 1))
+
+    buf = bytearray(_make_minimal_kn5(struct.pack('<i', 0)))
+    # the root gets two children, a mesh drawn near and one drawn only past 680 m
+    root = _pack_kn5_str('ROOT') + struct.pack('<iB', 0, 1)
+    at = bytes(buf).index(root)
+    buf[at:at + len(root)] = _pack_kn5_str('ROOT') + struct.pack('<iB', 2, 1)
+    buf += mesh_node('near', 0.0, 500.0) + mesh_node('far', 680.0, 1800.0)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, 'lods.kn5')
+        open(path, 'wb').write(bytes(buf))
+        _, _, nodes = pat.read_kn5_full(path)
+    meshes = {n['name']: n['mesh'] for n in nodes if n['mesh'] is not None}
+    assert set(meshes) == {'near', 'far'}, [n['name'] for n in nodes]
+    assert (meshes['near']['lod_in'], meshes['near']['lod_out']) == (0.0, 500.0)
+    assert (meshes['far']['lod_in'], meshes['far']['lod_out']) == (680.0, 1800.0)
+    assert pat.drawn_near(meshes['near']) and not pat.drawn_near(meshes['far'])
+    assert pat.drawn_near({})
+
+
 def _make_dds_header(w, h, pfflags, fourcc=b'\x00\x00\x00\x00', bitcount=0, masks=(0, 0, 0, 0)):
     hdr = bytearray(128)
     hdr[0:4] = b'DDS '
@@ -968,6 +1001,37 @@ def test_walls_off_paving():
     assert (wall[rest, 1] == 25.0).all() and not opened[rest, 1].any()
 
 
+def test_walls_off_paving_up_a_slope():
+    """Grass beside a 12 m road climbing 6 m over the 34 m out to its edge (Spa's field inside the Bus Stop chicane,
+    3.5 m above the road's camber carried out): barriers 25 m right, on that grass, move past its far edge when
+    grass is a kind given, followed up the slope; with only the road given they stay"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    P, Rt, s = stadium(120.0, 200.0, n=1600)
+    parts = [band(P, Rt, (-6.0, 0.0), (6.0, 0.0)), band(P, Rt, (6.0, 0.0), (40.0, 6.0), keep=s < 400.0)]
+    T = np.concatenate([V[F] for V, F in parts])
+    mats = np.concatenate([np.zeros(len(parts[0][1]), np.int32), np.full(len(parts[1][1]), 4, np.int32)])
+    soup = TriSoup(T, mats, np.zeros((len(T), 3), np.uint8))
+    sel = np.arange(0, len(P), 4)
+    xz, rgt, s5 = P[sel], Rt[sel], s[sel]
+    n = len(xz)
+    along = (s5 > 5.0) & (s5 < 395.0)
+
+    def run(kinds):
+        wall = np.column_stack([np.full(n, 10.0), np.full(n, 25.0)])
+        with contextlib.redirect_stdout(io.StringIO()):
+            pat.walls_off_paving(wall, np.zeros((n, 2), bool), np.zeros((n, 2), bool), np.zeros((n, 2), bool),
+                                 np.full((n, 2), 1000.0), 45.0, soup, kinds, np.zeros((0, 3, 3)), xz, rgt,
+                                 np.zeros(n), np.zeros(n), True)
+        return wall
+
+    wall = run({0, 4})
+    assert ((wall[along, 1] > 40.4) & (wall[along, 1] < 42.1)).all(), wall[along, 1]
+    wall = run({0})
+    assert (wall[along, 1] == 25.0).all(), wall[along, 1]
+
+
 def test_centre_on_confirmed_road():
     """A 24 m road round a stadium with 15 m hairpins (inside edge 3 m from the turn's centre), its lane's centre 4 m
     off the road's middle toward the inside on the hairpins and 1 m on the straights, the lane's sides as wide as the
@@ -1023,13 +1087,93 @@ def test_centre_on_confirmed_road():
     assert ok[(sj > 2 * L1 + 1.3 * La) & (sj < 2 * L1 + 1.7 * La)].all()
 
 
+def test_walls_past_cap():
+    """A 12 m road round a stadium with run-off on its right along the bottom straight, out to 70 m for s < 250 and to
+    30 m from there to 400; one of the mod's walls 55 m right for 100 < s < 350, past the 45 m cap. Rays that missed
+    within the cap: over the wide run-off they meet that wall and take it (counted as hits); over the narrow one the
+    ground ends before it, over ground of a kind not given (another stretch, the same wall) it isn't ground a car
+    reaches, and with no wall within 75 m: they stay"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    P, Rt, s = stadium(120.0, 200.0, n=1600)
+    wide, narrow = s < 250.0, (s >= 250.0) & (s < 400.0)
+    other = (s > 500.0) & (s < 700.0)
+    parts = [band(P, Rt, (-6.0, 0.0), (6.0, 0.0)), band(P, Rt, (6.0, 0.0), (70.0, 0.0), keep=wide),
+             band(P, Rt, (6.0, 0.0), (30.0, 0.0), keep=narrow)]
+    T = np.concatenate([V[F] for V, F in parts])
+    # and ground of a kind not given, out to 70 m along another stretch with a wall 55 m out: the ray stays there too
+    Vo, Fo = band(P, Rt, (6.0, 0.0), (70.0, 0.0), keep=other)
+    mats = np.concatenate([np.zeros(len(T), np.int32), np.full(len(Fo), 4, np.int32)])
+    T = np.concatenate([T, Vo[Fo]])
+    soup = TriSoup(T, mats, np.zeros((len(T), 3), np.uint8))
+    own = ((s > 100.0) & (s < 350.0)) | other
+    Vw, Fw = band(P, Rt, (55.0, 0.0), (55.0, 1.5), keep=own)
+    sel = np.arange(0, len(P), 4)
+    xz, rgt, s5 = P[sel], Rt[sel], s[sel]
+    n = len(xz)
+    wall = np.column_stack([np.full(n, 10.0), np.full(n, 45.0)])
+    found = pat.walls_past_cap(wall, 45.0, Vw[Fw], soup, {0}, xz, rgt, np.zeros(n), np.zeros(n))
+    take = (s5 > 105.0) & (s5 < 245.0)
+    assert found[take, 1].all() and (np.abs(wall[take, 1] - 55.0) < 0.3).all(), wall[take, 1]
+    stay = ((s5 > 255.0) & (s5 < 345.0)) | ((s5 > 5.0) & (s5 < 95.0)) | ((s5 > 505.0) & (s5 < 695.0))
+    assert not found[stay, 1].any() and (wall[stay, 1] == 45.0).all()
+    assert not found[:, 0].any() and (wall[:, 0] == 10.0).all()
+
+
+def test_walls_round_corners():
+    """Collider rows a metre apart (5 to a sample) along a stadium, all its samples' walls met 20 m right, the mod's
+    wall there with four gaps a few metres long: behind one a bay to 24 m, behind another one 60 m out, a third with
+    a wall 17 m out in front of it, a fourth with one 4 m out (on the 12 m road). The rows there move out to 24 m,
+    stay (60 m is past their samples' 20 m and 5 m more: a ray slipping past a barrier's end), move in to 17 m, and
+    stay (never onto the road). The rest stay at 20 m"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    P, Rt, s = stadium(120.0, 200.0, n=1550)
+    k = 5
+    parts = [band(P, Rt, (-6.0, 0.0), (6.0, 0.0)), band(P, Rt, (6.0, 0.0), (70.0, 0.0))]
+    T = np.concatenate([V[F] for V, F in parts])
+    soup = TriSoup(T, np.zeros(len(T), np.int32), np.zeros((len(T), 3), np.uint8))
+    gaps = {'bay': (100.0, 104.0), 'far': (200.0, 204.0), 'near': (300.0, 304.0), 'road': (350.0, 354.0)}
+    in_gap = np.zeros(len(P), bool)
+    for a, b in gaps.values():
+        in_gap |= (s > a - 0.6) & (s < b + 0.6)
+    walls = [band(P, Rt, (20.0, 0.0), (20.0, 1.5), keep=~in_gap)]
+    for name, at in (('bay', 24.0), ('far', 60.0), ('near', 17.0), ('road', 4.0)):
+        a, b = gaps[name]
+        walls.append(band(P, Rt, (at, 0.0), (at, 1.5), keep=(s > a - 1.5) & (s < b + 1.5)))
+    T_wall = np.concatenate([V[F] for V, F in walls])
+    n_rows = len(P)
+    n = n_rows // k
+    wall = np.column_stack([np.full(n_rows, 10.0), np.full(n_rows, 20.0)])
+    wall_s = np.column_stack([np.full(n, 10.0), np.full(n, 20.0)])
+    hit = np.ones((n, 2), bool)
+    none = np.zeros((n_rows, 2), bool)
+    pat.walls_round_corners(k, P, Rt, np.zeros(n_rows), np.full(n_rows, 12.0), wall, none, none, np.zeros(n),
+                            wall_s, hit, soup, {0}, T_wall)
+    mid = {name: (s > a + 0.5) & (s < b - 0.5) for name, (a, b) in gaps.items()}
+    assert (np.abs(wall[mid['bay'], 1] - 24.0) < 0.3).all(), wall[mid['bay'], 1]
+    assert (wall[mid['far'], 1] == 20.0).all(), wall[mid['far'], 1]
+    assert (np.abs(wall[mid['near'], 1] - 17.0) < 0.3).all(), wall[mid['near'], 1]
+    assert (wall[mid['road'], 1] == 20.0).all(), wall[mid['road'], 1]
+    away = ~in_gap & np.all([np.abs(s - c) > 3.0 for ab in gaps.values() for c in ab], axis=0)
+    assert (np.abs(wall[away, 1] - 20.0) < 0.3).all(), wall[away, 1][np.abs(wall[away, 1] - 20.0) >= 0.3]
+    # with the samples' bounds wide enough to take it (25 m), the wall 4 m out still isn't taken: it's on the road
+    wall = np.column_stack([np.full(n_rows, 10.0), np.full(n_rows, 20.0)])
+    pat.walls_round_corners(k, P, Rt, np.zeros(n_rows), np.full(n_rows, 12.0), wall, none, none, np.zeros(n),
+                            wall_s, hit, soup, {0}, T_wall, spread_m=25.0)
+    assert (wall[mid['road'], 1] == 20.0).all(), wall[mid['road'], 1]
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
          test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment,
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
          test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
-         test_centre_on_confirmed_road]
+         test_centre_on_confirmed_road, test_walls_past_cap, test_walls_round_corners,
+         test_kn5_draw_distances, test_walls_off_paving_up_a_slope]
 
 if __name__ == '__main__':
     failed = 0

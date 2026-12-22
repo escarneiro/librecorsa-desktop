@@ -1847,7 +1847,8 @@ def read_kn5_full(path):
             idx = np.frombuffer(r.take(r.i32() * 2), '<u2').copy()
             mat_idx = r.i32()
             r.i32()
-            r.take(8)
+            # the distances from the camera it is drawn between (lodIn, lodOut; 0 for none)
+            lod_in, lod_out = (float(x) for x in np.frombuffer(bytes(r.take(8)), '<f4'))
             renderable = True
             if kind == 2:
                 r.take(16)
@@ -1862,6 +1863,8 @@ def read_kn5_full(path):
                 'transparent': transparent,
                 'renderable': renderable,
                 'cast_shadow': cast_shadow,
+                'lod_in': lod_in,
+                'lod_out': lod_out,
             }
         nodes.append({
             'name': name,
@@ -1875,6 +1878,12 @@ def read_kn5_full(path):
 
     parse_node(np.eye(4), True)
     return textures, materials, nodes
+
+
+def drawn_near(m):
+    """Whether the game draws a mesh close up: one drawn only from `lodIn` metres away is a stand-in for others at a
+    distance (Spa's terrain from 680 m, a coarse copy that cut through the road where it was drawn near)"""
+    return not (m.get('lod_in', 0.0) > 0.0)
 
 
 # Set by a mod's import (mod_main): the files of a mod no one has looked at are read as leniently as the game reads them
@@ -2092,7 +2101,7 @@ def extra_model_items(cfg, tex_pool, materials, seen_mat_names):
             if m is None or not re.search(spec['nodes'], nd['name']):
                 continue
             mat = mats[m['mat']]
-            if not (nd['active'] and m['visible'] and m['renderable']) or mat['shader'].lower() == 'ksgrass':
+            if not (nd['active'] and m['visible'] and m['renderable'] and drawn_near(m)) or mat['shader'].lower() == 'ksgrass':
                 continue
             if spec.get('hideTextures') and re.search(spec['hideTextures'], mat['maps'].get('txDiffuse', ''), re.I):
                 continue
@@ -2173,7 +2182,7 @@ def drifting_object_items(cfg, tex_pool, materials, seen_mat_names):
             meshes = []
             for nd in nodes:
                 m = nd['mesh']
-                if m is None or not (nd['active'] and m['visible'] and m['renderable']):
+                if m is None or not (nd['active'] and m['visible'] and m['renderable'] and drawn_near(m)):
                     continue
                 if mats[m['mat']]['shader'].lower() == 'ksflags':
                     continue
@@ -4240,11 +4249,14 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False):
     return out
 
 
-def fill_short_wall_gaps(wall, wall_cap, max_gap=4):
-    """Interpolate short (<= max_gap) raycast miss runs linearly between adjacent barrier hits."""
+def fill_short_wall_gaps(wall, wall_cap, max_gap=4, past_cap=None):
+    """Interpolate short (<= max_gap) raycast miss runs linearly between adjacent barrier hits. `past_cap`: hits
+    beyond the cap (walls_past_cap)"""
     n = len(wall)
     for si in range(2):
         hit = wall[:, si] < (wall_cap - 0.1)
+        if past_cap is not None:
+            hit = hit | past_cap[:, si]
         if not hit.any() or hit.all():
             continue
         i = 0
@@ -5221,6 +5233,7 @@ def build_ac_track(tid, cfg, args):
                 and nd['active']
                 and m['visible']
                 and m['renderable']
+                and drawn_near(m)
                 and mat_name.lower() != 'node'
                 and sh_name != 'ksgrass'
                 and not is_ac_editor_marker(name)
@@ -5384,10 +5397,21 @@ def walls_off_paving(wall, wall_hit, wall_open, closure, wall_lim, wall_cap, sou
     moved = opened = 0
     for si, sgn in ((0, -1.0), (1, 1.0)):
         for i in np.where(cand[:, si])[0]:
+            # the ground's height followed out from the road a metre at a time, not the road's camber carried out
+            # tens of metres (Spa's field inside the final chicane lies 3.5 m over that)
+            last = [None]
+
             def on_paving(d):
                 p = xz[i] + rgt[i] * sgn * d
-                h = soup.height_near(p[0], p[1], yc[i] - sgn * math.sin(bank[i]) * d, 3.0)
+                if last[0] is None:
+                    h = soup.height_near(p[0], p[1], yc[i] - sgn * math.sin(bank[i]) * d, 3.0)
+                else:
+                    h = soup.height_near(p[0], p[1], last[0], 1.5)
+                if h is not None:
+                    last[0] = h[0]
                 return h is not None and h[1] in paved
+            for dd in np.arange(2.0, float(wall[i, si]), 1.0):
+                on_paving(float(dd))
             d = float(wall[i, si])
             if not on_paving(d):
                 continue
@@ -5453,6 +5477,89 @@ def centre_on_confirmed_road(R, road, xz, ai, iters=2, sigma=1.0):
         off = np.where(wgt > 1e-3, num / np.maximum(wgt, 1e-3), 0.0) * np.clip(wgt * 2.0, 0.0, 1.0)
         xz = xz + rgt * off[:, None]
     return xz
+
+
+def ray_over_ground(soup, ground, p0, direction, y0, bank_slope, d_from, d_to, step=1.0):
+    """Whether the mod's ground along a ray from `p0` (xz) runs from `d_from` to `d_to` m out over kinds in `ground`
+    with no gap, its height followed out from the road a metre at a time (`y0` at the road, `bank_slope` per metre
+    while none is found yet)"""
+    last = None
+    for d in np.arange(2.0, d_to - 0.25, step):
+        p = p0 + direction * d
+        if last is None:
+            h = soup.height_near(p[0], p[1], y0 - bank_slope * d, 3.0)
+        else:
+            h = soup.height_near(p[0], p[1], last, 1.5)
+        if h is None:
+            if d > d_from:
+                return False
+            continue
+        last = h[0]
+        if d > d_from and h[1] not in ground:
+            return False
+    return True
+
+
+def walls_past_cap(wall, wall_cap, T_wall, soup, ground, xz, rgt, yc, bank, reach_m=30.0, banked=False):
+    """A sample whose ray met none of the mod's walls within `wallCapM` was given a wall straight between the hits
+    either side of it (fill_short_wall_gaps), there in the middle of the ground a car drives on where the mod's wall
+    lies farther out (Spa's La Source, the escape road's far corner 55-60 m out, its wall put 29-35 m out). Its ray is
+    cast `reach_m` farther: a wall of the mod's met there, over ground of `ground`'s kinds all the way, is its wall.
+    In place, on `wall`; returns the samples so found (n, 2), counted as hits"""
+    found = np.zeros(wall.shape, bool)
+    miss = wall >= wall_cap - 0.05
+    if not miss.any() or not len(T_wall):
+        return found
+    far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, banked=banked)
+    for si, sgn in ((0, -1.0), (1, 1.0)):
+        for i in np.where(miss[:, si] & (far[:, si] < wall_cap + reach_m - 0.05))[0]:
+            if ray_over_ground(soup, ground, xz[i], rgt[i] * sgn, yc[i], sgn * math.sin(bank[i]), 2.0,
+                               float(far[i, si])):
+                wall[i, si] = far[i, si]
+                found[i, si] = True
+    return found
+
+
+def walls_round_corners(k, xz, rgt, bank, width, wall, wall_open, closure, yc, wall_s, wall_hit, soup, ground, T_wall,
+                        banked=False, margin_m=0.75, spread_m=5.0):
+    """The collider's rows cut `k` times between the samples (upsample_rows) take their walls straight between the
+    samples' and across their directions: round the outside of a hairpin, between two samples whose rays met the mod's
+    walls on two sides of a run-off's corner (Spa's La Source, the escape road straight on), that line cut the corner
+    off 20-25 m before the mod's barrier. A row's own ray finds the wall there: where it meets one of the mod's walls
+    farther out, over ground of `ground`'s kinds all the way (followed out a metre at a time), the row's wall moves out
+    to it; where it meets one nearer than that line, the line ran past the mod's wall, and the row's wall moves in to
+    it, never onto the road (`width`, the rows' widths). Only between two samples that met the mod's walls (`wall_s`,
+    their distances), and within `spread_m` of those: a row's ray slipping past a barrier's end found walls 90 m out
+    (Spa's escape road beside the final chicane), and its wall drawn to them crossed the road. `yc`: the samples' heights. In place, on `wall`; returns how
+    many rows moved"""
+    n_rows = len(xz)
+    n = n_rows // k
+    f = np.arange(n_rows) / k
+    i0 = np.floor(f).astype(int) % n
+    i1 = (i0 + 1) % n
+    t = f - np.floor(f)
+    yc_r = yc[i0] * (1 - t) + yc[i1] * t
+    far = raycast_walls_3d(T_wall, xz, rgt, yc_r, bank, float(np.max(wall)) + 40.0, banked=banked)
+    moved = 0
+    for si, sgn in ((0, -1.0), (1, 1.0)):
+        lo = np.minimum(wall_s[i0, si], wall_s[i1, si]) - spread_m
+        hi = np.maximum(wall_s[i0, si], wall_s[i1, si]) + spread_m
+        # the samples' own rows too: their distance was measured along the sample's direction, and the row's own (a
+        # curve through the samples) differs by a few degrees in a hairpin, metres 40-60 m out
+        both = wall_hit[i0, si] & wall_hit[i1, si]
+        cand = both & ~wall_open[:, si] & ~closure[:, si] & (far[:, si] > wall[:, si] + margin_m) & (far[:, si] <= hi)
+        for r in np.where(cand)[0]:
+            ok = ray_over_ground(soup, ground, xz[r], rgt[r] * sgn, yc_r[r], sgn * math.sin(bank[r]),
+                                 float(wall[r, si]), float(far[r, si]))
+            if ok:
+                wall[r, si] = far[r, si]
+                moved += 1
+        # and the straight line past the mod's wall (a corner's other side): the row's wall in to the one it meets
+        inward = both & ~wall_open[:, si] & ~closure[:, si] & (far[:, si] < wall[:, si] - margin_m) \
+            & (far[:, si] >= np.asarray(width) / 2 - 0.05) & (far[:, si] >= lo)
+        wall[inward, si] = far[inward, si]
+        moved += int(inward.sum())
+    return moved
 
 
 def ai_sides_where_road(R, road, ai, tol_m=1.0, max_m=40.0):
@@ -5923,6 +6030,10 @@ FILL_GROUND_CELL_M = 0.25
 # `fillGround`: a face of the mod's ground standing this far or more over another (m) is the top of a wall or a post
 # the mod's drivable meshes have (Daytona's SAFER barrier 0.9 m up, its posts 4.7 m), not ground
 FILL_GROUND_OVER_M = 0.3
+# `fillGround` when a circuit's settings don't give it (m past the lap's edge): as far as a barrier with none of the
+# mod's walls to stand at can move out over the mod's ground (walls_off_paving: `wallCapM` and 30 m), so a car let past
+# one finds the ground the mod has there. 0 leaves the ground to the bands
+FILL_GROUND_DEFAULT_M = 70.0
 
 
 def indexed_tris(V):
@@ -6846,9 +6957,19 @@ def build_from_sources(tid, cfg, args, src):
     for a in (run, grav):
         for si in range(2):
             a[:, si] = ndimage.median_filter(a[:, si], 5, mode='wrap')
-    fill_short_wall_gaps(wall, wall_cap, max_gap=4)
+    fill_reach = float(cfg.get('fillGround', FILL_GROUND_DEFAULT_M) or 0.0)
+    ground_mats = road_set | kerb_mats | paved_mats | ({MAT_GRASS, MAT_GRAVEL} if fill_reach > 0 else set())
+    past_cap = None
+    if cfg.get('wallsPastCap', True):
+        past_cap = walls_past_cap(wall, wall_cap, T_wall, soup, ground_mats, xz, rgt2, yc, bank,
+                                  banked=bool(cfg.get('bankedWalls')))
+        if past_cap.any():
+            log(f'  walls past the cap: {int(past_cap.sum())} rays met walls of the mod farther out, over its ground')
+    fill_short_wall_gaps(wall, wall_cap, max_gap=4, past_cap=past_cap)
     wall_gap = float(cfg.get('wallMinGapM', 1.2))
     wall_hit = wall < (wall_cap - 0.1)
+    if past_cap is not None:
+        wall_hit |= past_cap
     for si in range(2):
         w_med = ndimage.median_filter(wall[:, si], 3, mode='wrap')
         wall[:, si] = np.where(
@@ -6891,9 +7012,9 @@ def build_from_sources(tid, cfg, args, src):
         log(f'  walls opened {side_} {s0:.0f}..{s1:.0f} m ({int(sel.sum())} samples)')
 
     if cfg.get('wallsOffPaving', True):
+        # with the mod's ground filled in, its grass and gravel are ground a car reaches too (a field inside a chicane)
         walls_off_paving(wall, wall_hit, wall_open, closure, wall_lim, wall_cap, soup,
-                         road_set | kerb_mats | paved_mats, T_wall, xz, rgt2, yc, bank, allow_open_walls,
-                         banked=bool(cfg.get('bankedWalls')))
+                         ground_mats, T_wall, xz, rgt2, yc, bank, allow_open_walls, banked=bool(cfg.get('bankedWalls')))
 
     use_scan_kerbs =bool(phys_tris['kerb']) and bool(cfg.get('scanKerbs', True))
     kerbL = ndimage.binary_closing(kerbL, np.ones(3), border_value=0) & ndimage.binary_opening(kerbL | np.roll(kerbL, 1), np.ones(2))
@@ -7099,6 +7220,13 @@ def build_from_sources(tid, cfg, args, src):
             rows = bt.upsample_rows(k_rows, *rows)
             log(f'  collider rows: {len(xz)} -> {len(rows[0])}, heights curved between the samples')
         c_xz, c_rgt, c_yprof, c_width, c_bank, c_kL, c_kR, c_run, c_grav, c_wall, c_open, c_closure = rows
+        if k_rows > 1 and not p2p and cfg.get('wallsRoundCorners', True) and len(T_wall):
+            c_wall = np.array(c_wall, float)
+            moved = walls_round_corners(k_rows, c_xz, c_rgt, c_bank, c_width, c_wall, np.asarray(c_open, bool),
+                                        np.asarray(c_closure, bool), yc, wall, wall_hit, soup, ground_mats, T_wall,
+                                        banked=bool(cfg.get('bankedWalls')))
+            if moved:
+                log(f'  walls round corners: {moved} collider rows to walls of the mod their straight line missed')
         c_apron = None
         if paving_apron is not None:
             f_r = np.arange(len(c_xz)) * (n / len(c_xz))
@@ -7158,8 +7286,8 @@ def build_from_sources(tid, cfg, args, src):
             # after the heights are final: the faces are only renamed and cut, their surface kept
             extra = ground_kinds(extra, soup, off, c_xz, c_rgt, c_width,
                                  (MAT_ROAD, MAT_KERB) if cfg.get('pavedOffLap') else (), c_apron)
-        if cfg.get('fillGround'):
-            extra = fill_ground(extra, soup, off, c_xz, c_width, float(cfg['fillGround']))
+        if fill_reach > 0:
+            extra = fill_ground(extra, soup, off, c_xz, c_width, fill_reach)
         if physics_only:
             write_physics_glb(extra, os.path.join(out_dir, f'{tid}.physics.glb'))
             return data
