@@ -28,7 +28,12 @@ layout(set = 0, binding = 1, std430) readonly buffer Materials {
     Material materials[];
 };
 
+const uint kNoBones = 0xFFFFFFFFu;
 layout(push_constant) uniform Part {
     mat4 world;
     uint material;
+    // Where its skin's bones start in `bones`, or kNoBones for a part that follows its node
+    uint firstBone;
+    // From a vertex's number to its place in `skinned`
+    int toSkinned;
 };

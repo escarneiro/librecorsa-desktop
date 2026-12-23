@@ -2,6 +2,7 @@
 
 #include "app/track_painter.hpp"
 #include "content/body_floor.hpp"
+#include "content/car_driver.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/circuit_model.hpp"
 #include "content/pit_road.hpp"
@@ -25,6 +26,7 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id) {
     out.file = model;
     out.id = std::move(id);
     out.model = loadModel(model);
+    hideDistantDriver(out.model);
     // A model on its own is shown as it is
     out.data = carOfModel(model);
     out.mod = modCarOf(model);

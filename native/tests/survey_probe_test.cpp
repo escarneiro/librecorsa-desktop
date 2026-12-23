@@ -260,7 +260,7 @@ TEST_CASE("survey probe") {
                 const double x = q.position.x + q.binormal.x * sign * l;
                 const double z = q.position.z + q.binormal.z * sign * l;
                 if (crossesWall(walls, prevX, prevZ, x, z, prevY)) {
-                    out[side] = l - 0.5;
+                    out[static_cast<std::size_t>(side)] = l - 0.5;
                     break;
                 }
                 lcd::GroundHit hit;
@@ -321,7 +321,7 @@ TEST_CASE("survey probe") {
             for (int side = 0; side < 2; side++) {
                 const double sign = side == 0 ? -1.0 : 1.0;
                 for (const double past : {-1.0, 0.5, 2.0, 4.0, 7.0, 11.0, 16.0, 22.0, 30.0}) {
-                    if (q.width / 2 + past > out[side] - 2.5)
+                    if (q.width / 2 + past > out[static_cast<std::size_t>(side)] - 2.5)
                         break;
                     car.toPlace(s, speed, sign * (q.width / 2 + past));
                     lines++;

@@ -26,7 +26,8 @@ public:
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
     /// @param nodes from each of the model's nodes to the world, or none to leave them as the model has them
-    void prepare(std::size_t frame, std::span<const Mat4> nodes, const Camera& camera,
+    /// @param hidden of Model::nodes: their own meshes aren't drawn in this frame
+    void prepare(std::size_t frame, std::span<const Mat4> nodes, std::span<const std::size_t> hidden, const Camera& camera,
                  const Daylight& daylight, float aspect);
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set
     void drawSolid(VkCommandBuffer commands, std::size_t frame) const;
@@ -45,12 +46,23 @@ private:
         /// In the node's space
         Vec3 centre;
         bool mirrored;
+        /// In skins_, if it follows bones
+        std::optional<std::size_t> skin;
+        /// From a vertex's number to its place in skinned_
+        std::int32_t toSkinned;
     };
     struct Look {
         VkDescriptorSet textures;
         bool doubleSided;
         float depthBias;
         bool depthWrite;
+    };
+
+    /// As Skin, with its bones' place in the buffer of all
+    struct Bones {
+        std::uint32_t first;
+        std::vector<std::size_t> joints;
+        std::vector<Mat4> toJoint;
     };
 
     void loadGeometry(Upload& upload, const Model& model);
@@ -64,6 +76,8 @@ private:
     std::optional<Buffer> vertices_;
     std::optional<Buffer> indices_;
     std::optional<Buffer> materials_;
+    std::optional<Buffer> skinned_;
+    std::vector<std::unique_ptr<Buffer>> bones_;
     std::vector<std::unique_ptr<Buffer>> frameConstants_;
     /// As Model::textures; empty where nothing uses one
     std::vector<std::unique_ptr<TextureImage>> textures_;
@@ -84,6 +98,9 @@ private:
     /// Where the model has its nodes, and where the frame being drawn has them
     std::vector<Mat4> rest_;
     std::vector<Mat4> nodes_;
+    std::vector<bool> hidden_;
+    std::vector<Bones> skins_;
+    std::vector<Mat4> boneMatrices_;
     std::vector<Part> solidParts_;
     std::vector<Part> seeThroughParts_;
     /// As Model::materials: drawOrder

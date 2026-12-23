@@ -154,6 +154,7 @@ void SceneControls::setContent(Content content) {
     ground_ = content.ground;
     walls_ = content.walls;
     rig_ = content.car;
+    driver_ = {};
     setCarSound(std::move(content.sound), content.soundSource);
     data_ = std::move(content.data);
     recordingFile_ = std::move(content.recording);
@@ -1010,7 +1011,21 @@ SceneState SceneControls::state() {
         garage_->setLive(std::nullopt);
     }
     SceneState state;
-    for (const Matrix& node : rig_->pose(car, shape))
+    std::vector<CarDriver::Posed> figure;
+    if (rig_->driver()) {
+        CarDriver::Frame frame{.rimDeg = rig_->rimDegrees(car), .movement = {}, .seconds = livePaused_ ? 0.0 : seconds};
+        if (live_)
+            frame.movement = {live_->state().gear, car.lateralG, car.longitudinalG};
+        figure = rig_->driver()->pose(driver_, frame);
+        // From the driver's own eye: never the head, and the body as the setting says
+        if (driven && seat_ == Seat::Cockpit) {
+            state.carHidden = rig_->driver()->head();
+            if (!settings_.driverBody)
+                state.carHidden.insert(state.carHidden.end(), rig_->driver()->body().begin(),
+                                       rig_->driver()->body().end());
+        }
+    }
+    for (const Matrix& node : rig_->pose(car, shape, figure))
         state.car.push_back(single(node));
 
     if (title_ && !driven && !forPictures_) {

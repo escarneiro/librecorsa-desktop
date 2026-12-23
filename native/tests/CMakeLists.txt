@@ -64,6 +64,7 @@ target_compile_definitions(lcd_hud_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURC
 add_test(NAME hud COMMAND lcd_hud_tests)
 
 add_executable(lcd_content_tests
+    car_driver_test.cpp
     car_test.cpp
     circuit_ground_test.cpp
     visual_road_test.cpp

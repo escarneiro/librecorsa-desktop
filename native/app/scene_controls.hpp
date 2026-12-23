@@ -374,6 +374,7 @@ private:
     Ground* ground_ = nullptr;
     const Walls* walls_ = nullptr;
     const CarRig* rig_;
+    CarDriver::Memory driver_;
     std::string carId_;
     std::string trackId_;
     QVariantMap shown_;

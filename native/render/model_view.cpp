@@ -47,7 +47,11 @@ struct MaterialConstants {
 struct PartConstants {
     Mat4 world;
     std::uint32_t material;
+    std::uint32_t firstBone;
+    std::int32_t toSkinned;
 };
+constexpr std::uint32_t kNoBones = 0xFFFFFFFF;
+static_assert(sizeof(SkinnedVertex) == 32, "as model.vert's Skinned");
 
 constexpr std::array<VkVertexInputAttributeDescription, 3> kVertexAttributes{{
     {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)},
@@ -103,6 +107,16 @@ Vec3 transform(const Mat4& m, const Vec3& p) {
     return out;
 }
 
+/// First `b`, then `a`
+Mat4 multiplied(const Mat4& a, const Mat4& b) {
+    Mat4 out{};
+    for (std::size_t column = 0; column < 16; column += 4)
+        for (std::size_t row = 0; row < 4; row++)
+            for (std::size_t i = 0; i < 4; i++)
+                out[column + row] += a[4 * i + row] * b[column + i];
+    return out;
+}
+
 /// The middle of the box around them
 Vec3 centreOf(const std::vector<Vertex>& vertices) {
     Vec3 low = vertices.front().position;
@@ -139,6 +153,7 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
     // All meshes in one buffer, one after the other
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
+    std::vector<SkinnedVertex> skinned;
     std::vector<std::vector<Part>> meshes;
     for (const Mesh& mesh : model.meshes) {
         std::vector<Part>& parts = meshes.emplace_back();
@@ -149,6 +164,12 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
             part.firstVertex = static_cast<std::int32_t>(vertices.size());
             part.material = static_cast<std::uint32_t>(from.material.value_or(model.materials.size()));
             part.centre = centreOf(from.vertices);
+            // As many as it has vertices, or none
+            if (!from.skinned.empty()) {
+                part.toSkinned = static_cast<std::int32_t>(skinned.size()) - part.firstVertex;
+                part.skin = 0;
+                skinned.insert(skinned.end(), from.skinned.begin(), from.skinned.end());
+            }
             vertices.insert(vertices.end(), from.vertices.begin(), from.vertices.end());
             indices.insert(indices.end(), from.indices.begin(), from.indices.end());
             parts.push_back(part);
@@ -164,6 +185,20 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
     indices_.emplace(device_, std::span(indices).size_bytes(), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | kFilled,
                      Buffer::Memory::Card);
     upload.fill(*indices_, std::as_bytes(std::span(indices)));
+
+    // A buffer has to have something in it
+    skinned.resize(std::max<std::size_t>(skinned.size(), 1));
+    skinned_.emplace(device_, std::span(skinned).size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | kFilled,
+                     Buffer::Memory::Card);
+    upload.fill(*skinned_, std::as_bytes(std::span(skinned)));
+    std::uint32_t bones = 0;
+    for (const Skin& skin : model.skins) {
+        Bones& made = skins_.emplace_back(Bones{bones, skin.joints, {}});
+        for (const Matrix& m : skin.toJoint)
+            made.toJoint.push_back(single(m));
+        bones += static_cast<std::uint32_t>(skin.joints.size());
+    }
+    boneMatrices_.resize(std::max(bones, 1U));
 
     for (const Matrix& world : model.worldMatrices())
         rest_.push_back(single(world));
@@ -186,6 +221,7 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
         for (Part part : meshes[*model.nodes[n].mesh]) {
             part.node = n;
             part.mirrored = mirrors(rest_[n]);
+            part.skin = part.skin ? model.nodes[n].skin : std::nullopt;
             const bool blend = part.material < model.materials.size() &&
                                model.materials[part.material].alphaMode == AlphaMode::Blend;
             (blend ? seeThroughParts_ : solidParts_).push_back(part);
@@ -229,7 +265,7 @@ void ModelView::createDescriptors(const Environment& environment, const Model& m
     const auto frames = static_cast<std::uint32_t>(framesInFlight);
     const auto looks = static_cast<std::uint32_t>(model.materials.size() + 1);
     const std::array sizes{
-        VkDescriptorPoolSize{uniform, frames}, VkDescriptorPoolSize{storage, frames},
+        VkDescriptorPoolSize{uniform, frames}, VkDescriptorPoolSize{storage, frames * 3},
         VkDescriptorPoolSize{texture, frames * 2 + looks * static_cast<std::uint32_t>(kTextures)}};
     descriptors_.emplace(device_, frames + looks, sizes);
 
@@ -237,7 +273,9 @@ void ModelView::createDescriptors(const Environment& environment, const Model& m
         VkDescriptorSetLayoutBinding{0, uniform, 1, VK_SHADER_STAGE_VERTEX_BIT | fragment, nullptr},
         VkDescriptorSetLayoutBinding{1, storage, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{2, texture, 1, fragment, nullptr},
-        VkDescriptorSetLayoutBinding{3, texture, 1, fragment, nullptr}};
+        VkDescriptorSetLayoutBinding{3, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{4, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+        VkDescriptorSetLayoutBinding{5, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
     frameLayout_ = descriptors_->layout(frameBindings);
     std::array<VkDescriptorSetLayoutBinding, kTextures> textureBindings{};
     for (std::uint32_t i = 0; i < kTextures; i++)
@@ -253,6 +291,10 @@ void ModelView::createDescriptors(const Environment& environment, const Model& m
         descriptors_->write(set, 1, storage, VkDescriptorBufferInfo{materials_->handle(), 0, VK_WHOLE_SIZE});
         descriptors_->write(set, 2, texture, environment.surroundings());
         descriptors_->write(set, 3, texture, environment.reflectionTable());
+        bones_.push_back(std::make_unique<Buffer>(device_, std::span(boneMatrices_).size_bytes(),
+                                                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Memory::Shared));
+        descriptors_->write(set, 4, storage, VkDescriptorBufferInfo{skinned_->handle(), 0, VK_WHOLE_SIZE});
+        descriptors_->write(set, 5, storage, VkDescriptorBufferInfo{bones_.back()->handle(), 0, VK_WHOLE_SIZE});
     }
     for (std::size_t i = 0; i <= model.materials.size(); i++) {
         const Material m = i < model.materials.size() ? model.materials[i] : Material{};
@@ -288,12 +330,21 @@ void ModelView::createPipelines() {
     seeThrough_.emplace(device_, options);
 }
 
-void ModelView::prepare(std::size_t frame, std::span<const Mat4> nodes, const Camera& camera,
-                        const Daylight& daylight, float aspect) {
+void ModelView::prepare(std::size_t frame, std::span<const Mat4> nodes, std::span<const std::size_t> hidden,
+                        const Camera& camera, const Daylight& daylight, float aspect) {
     if (!nodes.empty() && nodes.size() != rest_.size())
         throw std::logic_error("These aren't the model's nodes");
     const std::span<const Mat4> from = nodes.empty() ? std::span<const Mat4>(rest_) : nodes;
     nodes_.assign(from.begin(), from.end());
+    hidden_.assign(nodes_.size(), false);
+    for (const std::size_t node : hidden)
+        hidden_.at(node) = true;
+    if (!skins_.empty()) {
+        for (const Bones& skin : skins_)
+            for (std::size_t i = 0; i < skin.joints.size(); i++)
+                boneMatrices_[skin.first + i] = multiplied(nodes_[skin.joints[i]], skin.toJoint[i]);
+        bones_[frame]->write(std::as_bytes(std::span(boneMatrices_)));
+    }
     const Camera::Axes& axes = camera.axes;
     const Vec3 eye = camera.position;
     const FrameConstants constants{
@@ -334,7 +385,7 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
                             &frameSets_[frame], 0, nullptr);
     for (const Part& part : parts) {
         // A circuit's part left out (content/circuit_model)
-        if (part.indexCount == 0)
+        if (part.indexCount == 0 || hidden_[part.node])
             continue;
         const Look& look = looks_[part.material];
         vkCmdSetCullMode(commands, look.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
@@ -346,7 +397,8 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
         vkCmdSetDepthWriteEnable(commands, writesDepth && look.depthWrite ? VK_TRUE : VK_FALSE);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
                                 &look.textures, 0, nullptr);
-        const PartConstants constants{nodes_[part.node], part.material};
+        const PartConstants constants{nodes_[part.node], part.material,
+                                      part.skin ? skins_[*part.skin].first : kNoBones, part.toSkinned};
         vkCmdPushConstants(commands, pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                            &constants);

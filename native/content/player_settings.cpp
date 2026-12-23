@@ -133,6 +133,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"audio", "muted"}, s.audio.muted);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
+    visit.boolean({"graphics", "driverBody"}, s.driverBody);
     visit.choice({"ui", "units", "temperature"}, s.temperatureUnit, {"c", "f"});
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});

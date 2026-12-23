@@ -25,6 +25,7 @@ import {
   controllerFineTuning,
   controllerSteerAssist,
   defaultView,
+  driverBody,
   ffbEffects,
   hudAdvanced,
   ffbFineTuning,
@@ -64,6 +65,10 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   },
   // No mute key in the port
   muted: { hint: null, why: "the port has no mute key" },
+  driverBody: {
+    hint: "In the view from inside the car. From outside the driver always shows.",
+    why: "the port has no replays or Trackside TV yet",
+  },
   // The port plays these through SDL's force feedback, as every other force
   ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
@@ -225,6 +230,7 @@ for (const row of ffbFineTuning) add(row, row.id === "ffbCurve" ? "ffbCurve" : u
 add(collisionGuard);
 // Display, audio
 add(defaultView, "camera");
+add(driverBody);
 add(speedUnit);
 add(temperatureUnit);
 add(pressureUnit);

@@ -118,6 +118,9 @@ public:
         for (const Json& mesh : list(document(), "meshes"))
             model_.meshes.push_back(readMesh(mesh));
         readNodes();
+        readSkins();
+        for (const Json& animation : list(document(), "animations"))
+            model_.animations.push_back(readAnimation(animation));
         return std::move(model_);
     }
 
@@ -308,6 +311,7 @@ private:
             part.vertices[i] = {{positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]},
                                 {normals[3 * i], normals[3 * i + 1], normals[3 * i + 2]},
                                 {uvs[2 * i], uvs[2 * i + 1]}};
+        readSkinned(attributes, count, part);
         if (const auto indices = place(from, "indices", accessors)) {
             part.indices = buffers_.indices(*indices);
         } else {
@@ -319,6 +323,100 @@ private:
             fail("a mesh with impossible triangles");
         part.material = place(from, "material", model_.materials.size());
         return part;
+    }
+
+    void readSkinned(const Json& attributes, std::size_t count, MeshPart& part) {
+        const std::size_t accessors = list(document(), "accessors").size();
+        const auto joints = place(attributes, "JOINTS_0", accessors);
+        const auto weights = place(attributes, "WEIGHTS_0", accessors);
+        if (!joints || !weights)
+            return;
+        const std::vector<float> which = buffers_.floats(*joints, 4);
+        const std::vector<float> much = buffers_.floats(*weights, 4);
+        if (which.size() != count * 4 || much.size() != count * 4)
+            fail("a mesh whose lists don't match");
+        part.skinned.resize(count);
+        for (std::size_t i = 0; i < count; i++) {
+            SkinnedVertex& v = part.skinned[i];
+            // Three.js's SkinnedMesh.normalizeSkinWeights
+            double sum = 0.0;
+            for (std::size_t c = 0; c < 4; c++)
+                sum += std::abs(double{much[4 * i + c]});
+            const double scale = 1.0 / sum;
+            for (std::size_t c = 0; c < 4; c++) {
+                const float joint = which[4 * i + c];
+                if (!(joint >= 0.0F && joint <= 65535.0F))
+                    fail("a mesh with impossible bones");
+                v.joints[c] = static_cast<std::uint32_t>(joint);
+                v.weights[c] = std::isfinite(scale) ? static_cast<float>(much[4 * i + c] * scale) : c == 0 ? 1.0F : 0.0F;
+            }
+        }
+    }
+
+    void readSkins() {
+        for (const Json& from : list(document(), "skins")) {
+            Skin skin;
+            for (const Json& joint : list(from, "joints")) {
+                if (!joint.is_number_unsigned() || joint.get<std::size_t>() >= model_.nodes.size())
+                    fail("a skin with an impossible bone");
+                skin.joints.push_back(joint.get<std::size_t>());
+            }
+            skin.toJoint.assign(skin.joints.size(), kIdentity);
+            if (const auto fitted = place(from, "inverseBindMatrices", list(document(), "accessors").size())) {
+                const std::vector<float> all = buffers_.floats(*fitted, 16);
+                if (all.size() < skin.joints.size() * 16)
+                    fail("a skin whose lists don't match");
+                for (std::size_t i = 0; i < skin.joints.size() * 16; i++)
+                    skin.toJoint[i / 16][i % 16] = double{all[i]};
+            }
+            model_.skins.push_back(std::move(skin));
+        }
+        const Json& nodes = list(document(), "nodes");
+        for (std::size_t n = 0; n < nodes.size(); n++) {
+            const auto skin = place(nodes[n], "skin", model_.skins.size());
+            if (!skin || !model_.nodes[n].mesh)
+                continue;
+            // Nothing may reach past the skin's bones when it is drawn
+            const std::size_t bones = model_.skins[*skin].joints.size();
+            for (const MeshPart& part : model_.meshes[*model_.nodes[n].mesh].parts)
+                for (const SkinnedVertex& v : part.skinned)
+                    if (std::ranges::any_of(v.joints, [&](std::uint32_t j) { return j >= bones; }))
+                        fail("a mesh with impossible bones");
+            model_.nodes[n].skin = skin;
+        }
+    }
+
+    Animation readAnimation(const Json& from) {
+        Animation out;
+        out.name = from.value("name", "");
+        const Json& samplers = list(from, "samplers");
+        const std::size_t accessors = list(document(), "accessors").size();
+        for (const Json& moved : list(from, "channels")) {
+            const Json& target = child(moved, "target");
+            const auto node = place(target, "node", model_.nodes.size());
+            const auto which = place(moved, "sampler", samplers.size());
+            const std::string path = target.value("path", "");
+            if (!node || !which || (path != "translation" && path != "rotation" && path != "scale"))
+                continue;
+            const Json& sampler = samplers[*which];
+            const std::string between = sampler.value("interpolation", "LINEAR");
+            const auto input = place(sampler, "input", accessors);
+            const auto output = place(sampler, "output", accessors);
+            if (!input || !output || (between != "LINEAR" && between != "STEP"))
+                continue;
+            AnimationChannel channel{*node,
+                                     path == "rotation"      ? AnimationChannel::Path::Turn
+                                     : path == "translation" ? AnimationChannel::Path::Position
+                                                             : AnimationChannel::Path::Scale,
+                                     between == "STEP",
+                                     buffers_.floats(*input, 1),
+                                     {}};
+            channel.values = buffers_.floats(*output, channel.width());
+            if (channel.times.empty() || channel.values.size() != channel.times.size() * channel.width())
+                fail("an animation whose lists don't match");
+            out.channels.push_back(std::move(channel));
+        }
+        return out;
     }
 
     void readNodes() {

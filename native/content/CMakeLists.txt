@@ -18,6 +18,8 @@ add_library(lcd_content STATIC
     circuit_model.cpp
     circuit_model.hpp
     body_floor.hpp
+    car_driver.cpp
+    car_driver.hpp
     car_file.cpp
     car_file.hpp
     car_patch.cpp

@@ -21,9 +21,19 @@ struct Vertex {
     std::array<float, 2> uv;
 };
 
+/// How a vertex follows the bones of a skin (a driver's suit): up to four, by how much
+struct SkinnedVertex {
+    /// In Skin::joints
+    std::array<std::uint32_t, 4> joints;
+    /// They add up to 1
+    std::array<float, 4> weights;
+};
+
 /// Triangles of one material
 struct MeshPart {
     std::vector<Vertex> vertices;
+    /// For each vertex, or empty where the file has none
+    std::vector<SkinnedVertex> skinned;
     /// Three for each triangle, all within `vertices`
     std::vector<std::uint32_t> indices;
     /// In Model::materials; nothing for glTF's plain white
@@ -120,6 +130,37 @@ struct Node {
     std::string extras;
     /// Not drawn, nor what hangs from it (a circuit's colliders)
     bool hidden = false;
+    /// In Model::skins: its mesh follows those bones wherever they are, and not this node
+    std::optional<std::size_t> skin;
+};
+
+/// Bones that a mesh bends with
+struct Skin {
+    /// In Model::nodes
+    std::vector<std::size_t> joints;
+    /// For each, from the mesh's space to the bone's, as they were when the mesh was fitted to them
+    std::vector<Matrix> toJoint;
+};
+
+/// One thing a clip moves: a node's place, turn or scale, by time
+struct AnimationChannel {
+    enum class Path { Position, Turn, Scale };
+    /// In Model::nodes
+    std::size_t node;
+    Path path;
+    /// Keeps each key's value until the next, rather than blend
+    bool steps;
+    /// Seconds; at least one
+    std::vector<float> times;
+    /// `width()` for each time
+    std::vector<float> values;
+
+    std::size_t width() const { return path == Path::Turn ? 4 : 3; }
+};
+
+struct Animation {
+    std::string name;
+    std::vector<AnimationChannel> channels;
 };
 
 /// One of a file's scenes: its top nodes, in order
@@ -142,6 +183,9 @@ struct Model {
     std::vector<Material> materials;
     std::vector<Texture> textures;
     std::vector<Image> images;
+    std::vector<Skin> skins;
+    /// Without what we don't move: morph targets, and curves between keys
+    std::vector<Animation> animations;
     /// glTF extensions the file would like but can do without, and which we don't know
     std::vector<std::string> ignoredExtensions;
 

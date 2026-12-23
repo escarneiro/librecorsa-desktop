@@ -65,9 +65,9 @@ std::optional<CarRig::Eye> eyeIn(const std::string& extras) {
 
 // The steering wheel on the screen turns like the player's own, as far as the car's turns
 CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock)
-    : bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
+    : driver_(CarDriver::in(model)), bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
-        skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false});
+        skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
         if (!eye_)
             eye_ = eyeIn(node.extras);
     }
@@ -102,8 +102,15 @@ CarPose CarRig::atRest(const Vector3& position, double yaw) const {
     return out;
 }
 
-std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape) const {
+double CarRig::rimDegrees(const CarPose& car) const {
+    return car.steering * steeringLock_ / kPerDegree;
+}
+
+std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
+                                 std::span<const CarDriver::Posed> driver) const {
     Model posed = skeleton_;
+    for (const CarDriver::Posed& part : driver)
+        posed.nodes[part.node].local = part.local;
     const Vector3 forward{0.0, 0.0, shape.middle};
     const Vector3 up = rotated({0.0, 1.0, 0.0}, car.orientation);
     for (std::size_t i = 0; i < kWheels; i++) {

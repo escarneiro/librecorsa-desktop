@@ -28,12 +28,12 @@ Matrix placement(const Vector3& position, const Quaternion& turn, const Vector3&
             1.0};
 }
 
-Matrix recomposed(const Matrix& m) {
+Placement takenApart(const Matrix& m) {
     const Vector3 position{m[12], m[13], m[14]};
     const double det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) +
                        m[8] * (m[1] * m[6] - m[5] * m[2]);
     if (det == 0.0)
-        return placement(position, {});
+        return {position, {}, {1.0, 1.0, 1.0}};
     const auto length = [&](std::size_t c) {
         return std::sqrt(m[c] * m[c] + m[c + 1] * m[c + 1] + m[c + 2] * m[c + 2]);
     };
@@ -62,7 +62,12 @@ Matrix recomposed(const Matrix& m) {
         const double s = 2.0 * std::sqrt(1.0 + m33 - m11 - m22);
         q = {(m13 + m31) / s, (m23 + m32) / s, 0.25 * s, (m21 - m12) / s};
     }
-    return placement(position, q, {sx, sy, sz});
+    return {position, q, {sx, sy, sz}};
+}
+
+Matrix recomposed(const Matrix& m) {
+    const Placement parts = takenApart(m);
+    return placement(parts.position, parts.turn, parts.scale);
 }
 
 Matrix inverted(const Matrix& m) {

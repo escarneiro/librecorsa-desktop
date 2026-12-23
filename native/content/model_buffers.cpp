@@ -187,6 +187,7 @@ Buffers::Elements Buffers::elements(std::size_t accessor, std::size_t components
                             : shape == "VEC2" ? 2
                             : shape == "VEC3" ? 3
                             : shape == "VEC4" ? 4
+                            : shape == "MAT4" ? 16
                                               : 0;
     if (has != components)
         fail("numbers of an unexpected shape");

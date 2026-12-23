@@ -3784,6 +3784,15 @@ var rows = {
    }
   ]
  },
+ "driverBody": {
+  "id": "driverBody",
+  "kind": "toggle",
+  "label": "Driver body",
+  "hint": "In the view from inside the car. From outside the driver always shows.",
+  "advanced": false,
+  "key": "graphics.driverBody",
+  "def": false
+ },
  "speedUnit": {
   "id": "speedUnit",
   "kind": "segmented",

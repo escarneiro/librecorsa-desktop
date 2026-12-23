@@ -1,9 +1,11 @@
 #pragma once
 
+#include "content/car_driver.hpp"
 #include "content/model.hpp"
 #include "sim/car_pose.hpp"
 
 #include <optional>
+#include <span>
 
 namespace lcd {
 
@@ -18,7 +20,13 @@ public:
 
     /// From each node's space to the world
     /// @param shape has the place of the axles
-    std::vector<Matrix> pose(const CarPose& car, const CarShape& shape) const;
+    /// @param driver what of the driver moves (CarDriver::pose)
+    std::vector<Matrix> pose(const CarPose& car, const CarShape& shape,
+                             std::span<const CarDriver::Posed> driver = {}) const;
+    /// How far the steering wheel is turned, in degrees, + to the right
+    double rimDegrees(const CarPose& car) const;
+    /// The figure in the seat, if the model has one
+    const std::optional<CarDriver>& driver() const { return driver_; }
     /// On level ground at this place, with its wheels straight
     CarPose atRest(const Vector3& position, double yaw) const;
 
@@ -45,6 +53,7 @@ private:
     std::array<Corner, kWheels> corners_;
     std::optional<std::size_t> steeringWheel_;
     std::optional<Eye> eye_;
+    std::optional<CarDriver> driver_;
     double bodyDrop_ = 0.0;
     /// Each way
     double steeringLock_ = 0.0;

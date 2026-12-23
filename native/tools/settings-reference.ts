@@ -91,6 +91,7 @@ const FIELDS: Field[] = [
   [["audio", "muted"], "boolean"],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
   [["hud", "mapMode"], "choice", ["full", "local"]],
+  [["graphics", "driverBody"], "boolean"],
   [["ui", "units", "temperature"], "choice", ["c", "f"]],
   [["ui", "units", "pressure"], "choice", ["bar", "psi"]],
   [["ui", "detail"], "choice", ["simple", "advanced"]],

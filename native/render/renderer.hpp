@@ -22,6 +22,8 @@ struct SceneState {
     Camera camera;
     /// From each of the car model's nodes to the world
     std::vector<Mat4> car;
+    /// Of those nodes, the ones not drawn: the driver's head, from the driver's eye
+    std::vector<std::size_t> carHidden;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
