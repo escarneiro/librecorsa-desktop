@@ -171,6 +171,138 @@ TEST_CASE("a car's rig puts the driver in the car") {
     CHECK(rig.pose(away, {}, figure)[hand][12] - rig.pose(at, {}, figure)[hand][12] == doctest::Approx(10.0));
 }
 
+namespace {
+
+/// A made-up car whose driver works a gear lever: a clip for the right arm, and one for the car's lever
+Model leverCar() {
+    // One whose steering moves the arm's nodes too, and not only turns them
+    Model model = modelOf(reference()["cars"][1]);
+    const auto number = [&](std::string_view name) {
+        const auto found = std::ranges::find(model.nodes, name, &Node::name);
+        REQUIRE(found != model.nodes.end());
+        return static_cast<std::size_t>(found - model.nodes.begin());
+    };
+    const auto turned = [](double angle) {
+        const Quaternion q = aroundAxis({1.0, 0.0, 0.0}, angle);
+        return std::array{static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z), static_cast<float>(q.w)};
+    };
+    const auto clip = [&](const char* name, std::size_t node, double first, double last, float end) {
+        AnimationChannel c{node, AnimationChannel::Path::Turn, false, {0.0F, end}, {}};
+        for (const double angle : {first, last})
+            for (const float v : turned(angle))
+                c.values.push_back(v);
+        model.animations.push_back({name, {c}});
+    };
+    clip("shift_lever", number("DRV_RIG_HAND_R"), 1.0, 2.0, 2.0F);
+    clip("shift_car", number("MIRROR"), 0.0, 0.5, 1.0F);
+    model.animations[model.animations.size() - 2].channels.push_back(
+        {number("DRV_RIG_Finger_R"), AnimationChannel::Path::Position, false, {0.0F}, {1.0F, 2.0F, 3.0F}});
+    // Not the driver's to move
+    model.animations[model.animations.size() - 2].channels.push_back(
+        {number("MIRROR"), AnimationChannel::Path::Position, false, {0.0F}, {9.0F, 9.0F, 9.0F}});
+    model.nodes[number("DRIVER")].extras =
+        R"({"hide":[],"steer":{"clip":"steer","clipLockDeg":300},"shift":{"blendMs":100,"positiveMs":300,)"
+        R"("staticMs":50,"negativeMs":200,"lever":{"clip":"shift_lever","hand":"R","car":"shift_car"}}})";
+    return model;
+}
+
+Matrix placeOf(const Model& model, const std::vector<CarDriver::Posed>& figure, std::string_view name) {
+    for (const auto& part : figure)
+        if (model.nodes[part.node].name == name)
+            return part.local;
+    FAIL("not moved");
+    return {};
+}
+
+double apart(const Matrix& a, const Matrix& b) {
+    double most = 0.0;
+    for (std::size_t i = 0; i < 16; i++)
+        most = std::max(most, std::abs(a[i] - b[i]));
+    return most;
+}
+
+} // namespace
+
+TEST_CASE("the hand goes to the gear lever and back") {
+    const Model model = leverCar();
+    const auto driver = CarDriver::in(model);
+    REQUIRE(driver);
+    const auto turnOf = [](double angle, const Matrix& like) {
+        const Placement at = takenApart(like);
+        return placement(at.position, aroundAxis({1.0, 0.0, 0.0}, angle), at.scale);
+    };
+    // The same at any frame rate: how far on, after this many milliseconds
+    for (const int frame : {1, 5, 10, 50}) {
+        CAPTURE(frame);
+        CarDriver::Memory memory;
+        CarDriver::Memory steering;
+        for (int ms = -frame; ms <= 900; ms += frame) {
+            CAPTURE(ms);
+            const double rim = 40.0;
+            const auto figure = driver->pose(memory, {rim, CarDriver::Movement{ms < 0 ? 1 : 2, 0.0, 0.0}, ms <= 0 ? 0.0 : frame / 1000.0});
+            const auto wheel = driver->pose(steering, {rim, CarDriver::Movement{1, 0.0, 0.0}, 0.0});
+            const Matrix hand = placeOf(model, figure, "DRV_RIG_HAND_R");
+            const Matrix lever = placeOf(model, figure, "MIRROR");
+            const auto isAt = [&](double lever01) {
+                CHECK(apart(hand, turnOf(1.0 + lever01, hand)) < 1e-6);
+                CHECK(apart(lever, turnOf(0.5 * lever01, lever)) < 1e-6);
+            };
+            // Gone from the wheel at 100, the lever moved at 400, held to 450, back at 650, on the wheel at 750
+            if (ms <= 0 || ms >= 750)
+                CHECK(apart(hand, placeOf(model, wheel, "DRV_RIG_HAND_R")) < 1e-9);
+            else if (ms == 50 || ms == 700) {
+                CHECK(apart(hand, placeOf(model, wheel, "DRV_RIG_HAND_R")) > 0.05);
+                CHECK(apart(hand, turnOf(1.0, hand)) > 0.05);
+            } else if (ms >= 100 && ms <= 400)
+                isAt((ms - 100) / 300.0);
+            else if (ms > 400 && ms <= 450)
+                isAt(1.0);
+            else if (ms > 450 && ms <= 650)
+                isAt(1.0 - (ms - 450) / 200.0);
+            // Slowly off the wheel and slowly on to it, the finger's place too; what the clip leaves alone stays as steered
+            const double off = std::clamp(std::min(ms, 750 - ms) / 100.0, 0.0, 1.0);
+            const double share = off * off * (3.0 - 2.0 * off);
+            const Vector3 finger = column(placeOf(model, wheel, "DRV_RIG_Finger_R"), 3);
+            const Vector3 there = finger + (Vector3{1.0, 2.0, 3.0} - finger) * share;
+            CHECK(length(column(placeOf(model, figure, "DRV_RIG_Finger_R"), 3) - there) < 1e-6);
+            CHECK(length(column(hand, 3) - column(placeOf(model, wheel, "DRV_RIG_HAND_R"), 3)) < 1e-9);
+            CHECK(apart(placeOf(model, figure, "DRV_RIG_HAND_L"), placeOf(model, wheel, "DRV_RIG_HAND_L")) == 0.0);
+        }
+    }
+}
+
+TEST_CASE("gears that follow quickly keep the hand at the lever, without a jump") {
+    const Model model = leverCar();
+    const auto driver = CarDriver::in(model);
+    REQUIRE(driver);
+    // The next gear comes at each moment of the first one's way
+    for (int next = 20; next < 800; next += 40) {
+        CAPTURE(next);
+        CarDriver::Memory memory;
+        std::optional<Matrix> before;
+        double furthest = 0.0;
+        int back = 0;
+        for (int ms = 0; ms < 2000; ms += 4) {
+            const int gear = ms < 4 ? 4 : ms < next ? 3 : 2;
+            const auto figure = driver->pose(memory, {0.0, CarDriver::Movement{gear, 0.0, 0.0}, 0.004});
+            const Matrix hand = placeOf(model, figure, "DRV_RIG_HAND_R");
+            if (before)
+                CHECK(apart(hand, *before) < 0.12);
+            before = hand;
+            if (ms > next)
+                furthest = std::max(furthest, memory.onLever);
+            if (memory.hand != CarDriver::Memory::Hand::OnWheel)
+                back = ms;
+        }
+        // It got to the lever for the second one too, and home in the end
+        CHECK(furthest == 1.0);
+        CHECK(back > next + 200);
+        CHECK(back < next + 760);
+        CHECK(memory.offWheel == 0.0);
+        CHECK(memory.onLever == 0.0);
+    }
+}
+
 TEST_CASE("a car without a driver, or with damaged notes on one") {
     CHECK_FALSE(CarDriver::in(Model{}));
     const Json& car = reference()["cars"][0];
@@ -184,7 +316,8 @@ TEST_CASE("a car without a driver, or with damaged notes on one") {
     }
     for (const char* notes :
          {R"({"hide":[1,null]})", R"({"hide":[],"steer":{"clip":"steer","clipLockDeg":0}})",
-          R"({"hide":[],"steer":{"clip":7,"clipLockDeg":100},"shift":[],"head":{"node":"DRIVER"},"lod":3})",
+          R"({"hide":[],"shift":{"lever":{"clip":"steer","car":4}}})",
+          R"({"hide":[],"shift":{"blendMs":-1,"lever":{"clip":"nothing","car":"steer"}}})", R"({"hide":[],"steer":{"clip":7,"clipLockDeg":100},"shift":[],"head":{"node":"DRIVER"},"lod":3})",
           R"({"hide":["DRIVER"],"steer":7,"shift":{"positiveMs":-5,"negativeMs":"x"},"head":{"node":"nowhere"}})"}) {
         CAPTURE(notes);
         node->extras = notes;

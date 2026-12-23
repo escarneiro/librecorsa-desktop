@@ -3144,6 +3144,10 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
             ext_cfg, data, nodes, materials, shift, to_steer=to_steer, car_dir=car_dir,
             material_fx=ext_material_fx, tyres_fx=ext_tyres_info.get('tyresFx'),
         )
+        # The car's own gear lever, for the driver's hand to move (ac_driver.py); paddles aren't animated
+        lever = ac_ext_config.gear_lever_clip(car_dir)
+        if lever:
+            ext_clip_paths = {**ext_clip_paths, 'shift_car': lever}
         ext_anim_plan = ac_ext_config.plan_ksanim_clips(ext_clip_paths, nodes)
         if ext_fx is not None and ext_anim_plan.get('animatedNodes'):
             # By name, as the manifest's other node lists (the plan holds the kn5's node indices)
@@ -3523,7 +3527,8 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     driver = None
     if preset.get('driver', True):
         import ac_driver
-        driver = ac_driver.add_driver(sys.modules[__name__], writer, pool, car_dir, data, shift, M_steer, skin)
+        driver = ac_driver.add_driver(sys.modules[__name__], writer, pool, car_dir, data, shift, M_steer, skin,
+                                      lever_clip=next((a['name'] for a in writer.j.get('animations', []) if a['name'] == 'shift_car'), None))
 
     # Cameras. The driver's eyes from car.ini (DRIVEREYES is in the kn5's frame: 27 cm over and 47 cm behind the
     # steering wheel); the others from the geometry (car.ini's bonnet / bumper positions land inside the dash and the

@@ -18,7 +18,9 @@ Output, a child of the GLB's CAR node (read by src/lib/render/ported-driver.ts):
       DRV_GLOVES
       DRV_LOD           the low-detail model at rest, one mesh per material, hidden until a far opponent shows it
     animations: `steer` (time 0 to 1 is full left lock to full right, 0.5 straight), `shift_up`, `shift_dw` (the
-    fingers' turn from each animation's first frame, to add on top of the steering)
+    fingers' turn from each animation's first frame, to add on top of the steering); or, in a car with a gear lever,
+    `shift_lever` (the shifting arm's own pose, in place of the steering's: time 0 just off the wheel, 1 with the lever
+    moved; `shift.lever` in the extras)
 
 The steering animation spans the steering wheel's rotation from its centre frame to either end, LOCK degrees each
 way: AC plays it at 0.5 + angle / (2 LOCK) (with LOCK=360 the hands turn 7.3 degrees a frame of 100, as the wheel
@@ -278,6 +280,7 @@ def driver_setup(pac, car_dir, data, quiet=False):
         'lock': pac._atof(cp.get('STEER_ANIMATION', 'LOCK', fallback='360')) or 360.0,
         'shift_up': os.path.join(anim, 'shift_up.ksanim'),
         'shift_dw': os.path.join(anim, 'shift_dw.ksanim'),
+        'shift_lever': os.path.join(anim, 'shift.ksanim'),
         'shift': shift,
         'hide': hide,
         'head': head,
@@ -309,6 +312,35 @@ def worlds_of(nodes, locals_):
     for n, loc in zip(nodes, locals_):
         out.append((out[n['parent']] if n['parent'] is not None else np.eye(4)) @ loc)
     return out
+
+
+def shifting_arm(nodes, clip):
+    """The arm that works the gear lever in a shift animation: ('L' or 'R', the names of its nodes, from the collarbone
+    down), or None when neither arm moves. AC takes that arm alone from the clip: many clips carry the rest of the
+    body too, in some other place (the Scirocco's sits 10 cm higher), and only with the steering animation's body does
+    the hand find the lever"""
+    parent = {i: n['parent'] for i, n in enumerate(nodes)}
+
+    def line(i):
+        out = [i]
+        while parent[out[-1]] is not None:
+            out.append(parent[out[-1]])
+        return out
+
+    wrists = [next((i for i, n in enumerate(nodes) if n['kind'] == 1 and re.search(rf'HAND_?{side}$', n['name'], re.I)), None)
+              for side in 'LR']
+    if None in wrists:
+        return None
+    lines = [line(w) for w in wrists]
+    best = None
+    for side, mine, other in (('L', *lines), ('R', *reversed(lines))):
+        top = [i for i in mine if i not in other][-1]
+        names = {n['name'] for i, n in enumerate(nodes) if n['kind'] == 1 and top in line(i)}
+        turns = [abs(float(np.dot(q[0], x))) for name, (q, _, _) in clip.items() if name in names for x in q]
+        most = math.degrees(2 * math.acos(min(1.0, min(turns)))) if turns else 0.0
+        if most > 1 and (best is None or most > best[0]):
+            best = (most, side, names)
+    return best and best[1:]
 
 
 def fit_steer(nodes, knh, clip, to_steer):
@@ -466,10 +498,10 @@ def skin_textures(car_dir, skin, textures):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def add_driver(pac, writer, pool, car_dir, data, shift, steer_frame, skin):
+def add_driver(pac, writer, pool, car_dir, data, shift, steer_frame, skin, lever_clip=None):
     """Write the car's driver into `writer` (its textures through `pool`, the body's): returns (DRIVER node index,
     {gltf material: livery file}) or None. `shift` moves the car's kn5 frame to the model's; `steer_frame` is the STEER
-    node's 4x4 in the model's frame"""
+    node's 4x4 in the model's frame; `lever_clip` the GLB's animation of the car's own gear lever, if it has one"""
     try:
         setup = driver_setup(pac, car_dir, data)
         if setup is None:
@@ -702,6 +734,43 @@ def add_driver(pac, writer, pool, car_dir, data, shift, steer_frame, skin):
             if channels:
                 animations.append({'name': key, 'samplers': samplers, 'channels': channels})
                 shift_info[key] = sorted({gl_nodes[c['target']['node']]['name'] for c in channels})
+    elif setup['shift'] and os.path.isfile(setup['shift_lever']):
+        # A gear lever: the arm's whole pose, still nodes too, as the steering has them elsewhere at other angles
+        try:
+            lever = read_clip(setup['shift_lever'])
+        except (ValueError, IndexError, struct.error) as err:
+            print(f"  driver gear lever: {os.path.basename(setup['shift_lever'])} not read ({err}); left out")
+            lever = {}
+        arm = shifting_arm(nodes, lever)
+        if arm:
+            hand, names = arm
+            samplers, channels, times = [], [], {}
+
+            def time_of(keys):
+                if keys not in times:
+                    times[keys] = writer.add_accessor(np.linspace(0, 1, keys, dtype=np.float32).reshape(-1, 1), 'SCALAR', 5126,
+                                                      with_bounds=True)
+                return times[keys]
+
+            for name in sorted(names & set(lever) & set(gl_index)):
+                q, t, _ = lever[name]
+                steered = clip[name][1] if clip and name in clip else trs_of(rest[next(i for i, n in enumerate(nodes) if n['name'] == name)])[1][None]
+                for path, kind, arr in (('rotation', 'VEC4', q), ('translation', 'VEC3', t)):
+                    if path == 'translation' and np.abs(steered - t[0]).max() < 1e-4 and np.abs(t - t[0]).max() < 1e-4:
+                        continue
+                    if np.abs(arr - arr[0]).max() < 1e-6:
+                        arr = arr[[0, -1]] if len(arr) > 1 else arr[[0, 0]]
+                    samplers.append({'input': time_of(len(arr)),
+                                     'output': writer.add_accessor(np.ascontiguousarray(arr.astype(np.float32)), kind, 5126),
+                                     'interpolation': 'LINEAR'})
+                    channels.append({'sampler': len(samplers) - 1, 'target': {'node': gl_index[name], 'path': path}})
+            animations.append({'name': 'shift_lever', 'samplers': samplers, 'channels': channels})
+            s = setup['shift']
+            shift_info = {'blendMs': s['BLEND_TIME'], 'positiveMs': s['POSITIVE_TIME'], 'staticMs': s['STATIC_TIME'],
+                          'negativeMs': s['NEGATIVE_TIME'], 'invertHands': bool(s['INVERT_SHIFTING_HANDS']),
+                          'lever': {'clip': 'shift_lever', 'hand': hand, 'car': lever_clip}}
+            print(f"  driver gear lever: hand {hand}, {len(channels)} channels; "
+                  f"{'the lever moves' if lever_clip else 'the car has no animation of its lever'}")
     if animations:
         writer.j.setdefault('animations', []).extend(animations)
 

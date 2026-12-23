@@ -2039,6 +2039,16 @@ def _find_ksanim(car_dir: str | None, fname: str) -> str | None:
     return None
 
 
+def gear_lever_clip(car_dir: str | None) -> str | None:
+    """The animation of a car's own gear lever (`car_shift.ksanim`), in a car whose driver works one: a car with
+    paddles has `shift_up` and `shift_dw` for the driver instead"""
+    if not _find_ksanim(car_dir, 'shift.ksanim'):
+        return None
+    if _find_ksanim(car_dir, 'shift_up.ksanim') and _find_ksanim(car_dir, 'shift_dw.ksanim'):
+        return None
+    return _find_ksanim(car_dir, 'car_shift.ksanim')
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Complete `CarExtFx` (version: 1) builder
 # ---------------------------------------------------------------------------------------------------------------------

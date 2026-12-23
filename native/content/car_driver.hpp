@@ -11,6 +11,8 @@ namespace lcd {
 /// The driver in a converted car (the `DRIVER` node that scripts/cars/ac_driver.py writes), as the web's
 /// ported-driver.ts brings it to life: the arms follow the steering wheel, a gear change flexes the shifting hand's
 /// fingers, and the head turns into a corner and leans with the car, where the mod says so.
+/// In a car with a gear lever, which the web version doesn't animate, the hand goes from the wheel to the lever at a
+/// gear change, moves it, and comes back.
 class CarDriver {
 public:
     /// @returns nothing for a model without such a driver
@@ -38,6 +40,13 @@ public:
         bool shifting = false;
         bool shiftUp = false;
         double shiftSeconds = 0.0;
+        /// Of the hand that works a gear lever
+        enum class Hand { OnWheel, Going, Holding, Returning } hand = Hand::OnWheel;
+        /// From the wheel (0) to the start of its way to the lever (1)
+        double offWheel = 0.0;
+        /// From there (0) to the lever moved (1)
+        double onLever = 0.0;
+        double heldMs = 0.0;
         /// Of the head (degrees)
         double yaw = 0.0;
         double roll = 0.0;
@@ -64,6 +73,8 @@ private:
         std::optional<std::size_t> steer;
         std::optional<std::size_t> up;
         std::optional<std::size_t> down;
+        std::optional<std::size_t> lever;
+        std::optional<std::size_t> carsLever;
     };
     struct Clip {
         /// One for each moved node
@@ -86,12 +97,16 @@ private:
         double yawDeg;
     };
     struct ShiftTimes {
+        /// Between the wheel and the lever's clip
+        double blendMs;
         double forwardMs;
         double heldMs;
         double backMs;
     };
 
-    static Clip clipOf(const Model& model, const std::string& name, const std::vector<bool>& ofDriver);
+    /// @param moved the nodes it may move
+    static Clip clipOf(const Model& model, const std::string& name, const std::vector<bool>& moved);
+    void moveHand(Memory& memory, double seconds) const;
     std::size_t jointOf(const Model& model, std::size_t node);
 
     std::vector<Joint> joints_;
@@ -100,6 +115,9 @@ private:
     Clip up_;
     Clip down_;
     std::optional<ShiftTimes> shift_;
+    /// The arm that works the gear lever, and the car's lever itself, which not every car has an animation of
+    Clip lever_;
+    Clip carsLever_;
     std::optional<HeadTurn> headTurn_;
     std::vector<std::size_t> head_;
     std::vector<std::size_t> body_;
