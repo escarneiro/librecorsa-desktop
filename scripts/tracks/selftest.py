@@ -1119,6 +1119,33 @@ def test_wall_standing_on_its_lip():
     assert np.all(ray(np.concatenate([short, barrier])) == 45.0)
     assert np.all(ray(np.concatenate([early, barrier])) == 45.0)
 
+def test_wall_standing_on_rising_runoff():
+    """Flat road, the profile flat across its 12 m, then a paved run-off rising 1 in 10 (Spa's Bus Stop). A barrier
+    30 m right standing on it (its foot 1.8 m up, where the bank's line carried on says 0) is met only with the mod's
+    ground given; one floating 1.5 m over that ground is not, nor a parapet 30 m out standing on a bridge's deck 5 m
+    up (more than 4 m over the guess)"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    xz = np.array([[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]])
+    rgt = np.array([[0.0, 1.0]] * 3)
+    yc, bank, yprof = np.zeros(3), np.zeros(3), np.zeros((3, 9))
+    rise = lambda z: 0.1 * (z - 12.0)
+
+    def quad(z0, y0, z1, y1):
+        a, b, c, d = (-10.0, y0, z0), (20.0, y0, z0), (20.0, y1, z1), (-10.0, y1, z1)
+        return np.array([[a, b, c], [a, c, d]])
+
+    ground = np.concatenate([quad(-12.0, 0.0, 12.0, 0.0), quad(12.0, 0.0, 40.0, rise(40.0))])
+    deck = quad(26.0, 5.0, 34.0, 5.0)
+    soup = TriSoup(np.concatenate([ground, deck]), np.zeros(6, np.int32), np.zeros((6, 3), np.uint8))
+    ray = lambda T, sp=soup: pat.raycast_walls_3d(T, xz, rgt, yc, bank, 45.0, min_d=0.8, yprof=yprof, soup=sp)[:, 1]
+    standing = quad(30.0, rise(30.0), 30.0, rise(30.0) + 1.0)
+    assert np.allclose(ray(standing), 30.0), ray(standing)
+    assert np.all(ray(standing, None) == 45.0)
+    assert np.all(ray(quad(30.0, rise(30.0) + 1.5, 30.0, rise(30.0) + 2.5)) == 45.0)
+    assert np.all(ray(quad(30.0, 5.0, 30.0, 6.0)) == 45.0)
+
 def test_walls_past_cap():
     """A 12 m road round a stadium with run-off on its right along the bottom straight, out to 70 m for s < 250 and to
     30 m from there to 400; one of the mod's walls 55 m right for 100 < s < 350, past the 45 m cap. Rays that missed
@@ -1447,7 +1474,7 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
          test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
          test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_banked_turn_limits,
-         test_wall_rays_on_a_banked_profile, test_wall_standing_on_its_lip, test_bands_short_of_other_road, test_runoff_up_a_banking, test_walls_round_corners,
+         test_wall_rays_on_a_banked_profile, test_wall_standing_on_its_lip, test_wall_standing_on_rising_runoff, test_bands_short_of_other_road, test_runoff_up_a_banking, test_walls_round_corners,
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope]
 
 if __name__ == '__main__':

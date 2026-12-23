@@ -4161,7 +4161,7 @@ def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d):
     return out
 
 
-def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, yprof=None):
+def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, yprof=None, soup=None):
     """Raycast horizontal lateral rays from each sample directly against 3D 1WALL* triangles (including subdivided
     W-beam guardrail and tyre-wall strips with dh in 0.05..0.35 m that 2D wall_raster drops). `banked`
     (`bankedWalls`): a triangle's steepness is judged against the road's own plane at the sample (its bank) rather
@@ -4176,7 +4176,12 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
     barrier on its rim was taken for one standing over the ground. A face whose foot is over 1.5 m up still stands
     on the ground when the wall's other faces the ray meets within 1 m of it (sloping ones too) reach from its foot
     down to the ground: at the top of Monza 1966's banking the barrier stands on a steep lip of the wall's own mesh,
-    its foot 1.7 m over the banking's profile, and the rail drawn there had no wall"""
+    its foot 1.7 m over the banking's profile, and the rail drawn there had no wall. `soup` (the mod's ground): past
+    the profile's width, where the bank's line only guesses the ground, a face that seems to float still stands when
+    the mod's ground just in front of it lies within 0.5 m of its foot, and that ground is between 1 m under and 4 m
+    over the guess (no bridge's parapet): the paved run-off left of Spa's Bus Stop rises 2.4 m over the line by 30 m
+    out, and AC's wall standing on it there was dropped. Only the lap's own wall passes are given it: walls_past_cap
+    and walls_off_paving, given walls farther out, moved nearer ones out to them (Vallelunga's, 12 m out, to 44 m)"""
     n = len(xz)
     out = np.full((n, 2), max_d)
     by_prof = None
@@ -4280,12 +4285,30 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
                 else:
                     yb = yc[i] - side * math.sin(bank[i]) * t_hit
                 vert_ok = (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
+                if soup is not None and yprof is not None and not (by_prof is not None and by_prof[i]):
+                    vert_ok |= standing_on_soup(soup, xz[i], d_vec, t_hit, y0_h, y1_h, yb, ~vert_ok
+                                                & (side * t_hit < bt.LAT[0]) | ~vert_ok & (side * t_hit > bt.LAT[-1]))
                 lifted = (y1_h > yb + 0.15) & ~vert_ok
                 if foot_tree is not None and np.any(lifted):
                     vert_ok |= stacked_on_ground(F0, F1, FY0, FY1, foot_tree, xz[i], d_vec, t_hit, y0_h, yb, lifted,
                                                  max_d)
             if np.any(vert_ok):
                 out[i, si] = min(out[i, si], float(np.min(t_hit[vert_ok])))
+    return out
+
+
+def standing_on_soup(soup, o, d_vec, t_hit, y0_h, y1_h, yb, cand, foot_m=0.5, under_m=1.0, over_m=4.0):
+    """Which candidate hits stand on the mod's ground: its height 0.3 m in front of the hit within `foot_m` of the
+    face's foot, the face reaching 0.15 m over it, and that ground within (`under_m` below, `over_m` above) the
+    rays' guess `yb` (raycast_walls_3d)"""
+    out = np.zeros(len(t_hit), bool)
+    for k in np.nonzero(cand)[0]:
+        q = o + d_vec * max(0.0, t_hit[k] - 0.3)
+        h = soup.height_near(q[0], q[1], y0_h[k], foot_m)
+        if h is None:
+            continue
+        g = h[0]
+        out[k] = (y1_h[k] > g + 0.15) and (yb[k] - under_m < g < yb[k] + over_m)
     return out
 
 
@@ -6912,7 +6935,7 @@ def build_from_sources(tid, cfg, args, src):
         r_sh_sig = float(cfg.get('refineShiftSmoothSamples', 1.5))
         for _ in range(r_passes):
             w3d_pass = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, refine_wall_cap, min_d=1.8,
-                                        banked=bool(cfg.get('bankedWalls')), yprof=wall_prof(yprof))
+                                        banked=bool(cfg.get('bankedWalls')), yprof=wall_prof(yprof), soup=soup)
             width, eshift = refine_ac_width(
                 soup, road_set, kerb_mats, xz, rgt2, yc, bank, width, min_w, max_w, w3d_pass,
                 med_samples=r_med, smooth_sigma=r_sig, modelled_kerbs=bool(cfg.get('modelledKerbs')),
@@ -7027,7 +7050,7 @@ def build_from_sources(tid, cfg, args, src):
         'ymax': np.full((R.H, R.W), -np.inf),
     }
     w3d = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, wall_cap, min_d=0.8, banked=bool(cfg.get('bankedWalls')),
-                           yprof=wall_prof(yprof))
+                           yprof=wall_prof(yprof), soup=soup)
     kerbL = np.zeros(n, bool)
     kerbR = np.zeros(n, bool)
     run = np.zeros((n, 2))
