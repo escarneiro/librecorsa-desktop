@@ -1853,11 +1853,9 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
                 ui = json.loads(open(ui_path, 'rb').read().decode('utf-8-sig', 'replace'))
             except ValueError:
                 ui = {}
+        # The skin's own folder, for its preview picture (scripts/mods/importers/ac-car.ts)
         entry = {'id': sid, 'name': str(ui.get('skinname', '')).strip(), 'number': str(ui.get('number', '')),
-                 'swatch': paint_swatch(paint), 'files': own}
-        if preset.get('generated'):
-            # The skin's own folder, for its preview picture (scripts/mods/importers/ac-car.ts)
-            entry['folder'] = skin
+                 'swatch': paint_swatch(paint), 'files': own, 'folder': skin}
         if skin in preset.get('skin_variants', {}):
             entry['variant'] = preset['skin_variants'][skin]
         listing.append(entry)

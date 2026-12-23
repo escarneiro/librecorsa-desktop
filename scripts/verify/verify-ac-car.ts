@@ -201,15 +201,19 @@ async function main(): Promise<void> {
       "raw = open(os.path.join(odd, 'skins', 'Red car', 'paint.png'), 'rb').read()",
       "preset = {'skin_files': ['paint.png'], 'skin_maps': {'body': ('paint.jpg', 'plain')}}",
       "listing = p.export_skins(odd, preset, {'paint.png': raw}, [{'name': 'body', 'maps': {'txDiffuse': 'paint.png'}}], os.path.join(odd, 'out'), 64, 64, 80, only={'Red car'})",
-      "print(json.dumps({'files': sorted(data), 'mass': p.ini(data['car.ini'])['BASIC']['TOTALMASS'], 'ids': ids, 'eyes': eyes(data), 'upper': eyes({'CAR.INI': '[GRAPHICS]\\nDRIVEREYES=0.1,0.7,-0.3'}), 'none': eyes({'car.ini': '[BASIC]\\nTOTALMASS=1'}), 'exported': [s['id'] for s in listing]}))",
+      // The other export, for a preset written by hand (not `generated`) as for an automatic one
+      "auto = {k: p.export_auto_skins(odd, {'paint': ['body'], 'skin_textures': ['paint.png'], **more}, {'paint.png': raw}, [{'name': 'body', 'maps': {'txDiffuse': 'paint.png'}}], {'body': ('paint.jpg', 'paint.png')}, os.path.join(odd, 'auto'), 64, 80, 'red_car') for k, more in {'hand': {}, 'generated': {'generated': True}}.items()}",
+      "print(json.dumps({'files': sorted(data), 'mass': p.ini(data['car.ini'])['BASIC']['TOTALMASS'], 'ids': ids, 'eyes': eyes(data), 'upper': eyes({'CAR.INI': '[GRAPHICS]\\nDRIVEREYES=0.1,0.7,-0.3'}), 'none': eyes({'car.ini': '[BASIC]\\nTOTALMASS=1'}), 'exported': [s['id'] for s in listing], 'folders': {k: {s['id']: s.get('folder') for s in v} for k, v in auto.items()}}))",
     ].join('\n');
     const r = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'pillow', 'python', '-P', '-c', code, odd], { encoding: 'utf8' });
-    const got = r.status === 0 ? (JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as { files: string[]; mass: string; ids: Record<string, string>; eyes: number[] | null; upper: number[] | null; none: number[] | null; exported: string[] }) : null;
+    const got = r.status === 0 ? (JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as { files: string[]; mass: string; ids: Record<string, string>; eyes: number[] | null; upper: number[] | null; none: number[] | null; exported: string[]; folders: Record<string, Record<string, string>> }) : null;
     check('a folder inside data/ is no file of the car\'s data', JSON.stringify(got?.files) === '["car.ini"]', got ? JSON.stringify(got.files) : r.stderr.slice(-300));
     check('an INI with a byte-order mark, a line before its first section and a line that is no key=value', got?.mass === '1000' && JSON.stringify(got.eyes) === '[0.3,0.8,-0.2]');
     const ids = Object.values(got?.ids ?? {});
     check('skin folders all in another script, or alike but for case and spaces: an id each, none empty', ids.length === 4 && new Set(ids).size === 4 && ids.every((id) => /^[a-z0-9_-]+$/.test(id)), JSON.stringify(got?.ids));
     check("the driver's eyes from CAR.INI in capitals; none from a car.ini without them, not a crash", JSON.stringify(got?.upper) === '[0.1,0.7,-0.3]' && got?.none === null);
+    const named = ['hand', 'generated'].map((k) => Object.entries(got?.folders[k] ?? {}));
+    check("each livery names its skin's folder, where its preview picture is, with a preset or without", named.every((l) => l.length === 4 && l.every(([id, f]) => got?.ids[f] === id)), JSON.stringify(got?.folders));
     check("a preset's liveries: --skins-only's alone", JSON.stringify(got?.exported) === '["Red car"]', JSON.stringify(got?.exported));
 
     // mirrors.ini: each [MIRROR_n] NAME is a mesh, matched by its whole name (F1 2007's Honda names a bare
