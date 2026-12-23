@@ -1181,6 +1181,22 @@ def test_walls_past_cap_not_across_the_lap():
     assert (np.abs(wall[mid_r, 0] - 49.0) < 0.3).all(), wall[mid_r, 0]
 
 
+def test_found_within_bends():
+    """Walls found past the cap (walls_past_cap) beyond a bend's inside limit stop being hits; within it, or not
+    found that way, they stay as they were"""
+    import port_ac_track as pat
+
+    wall = np.array([58.0, 58.0, 30.0, 58.0, 20.0])
+    hit = np.array([True, True, True, True, True])
+    found = np.array([True, True, True, False, False])
+    lim = np.array([20.0, 57.5, 20.0, 20.0, 18.0])
+    beyond = pat.found_within_bends(wall, hit, found, lim)
+    assert beyond.tolist() == [True, False, True, False, False], beyond
+    assert hit.tolist() == [False, True, False, True, True] and found.tolist() == [False, True, False, False, False]
+    assert wall.tolist() == [58.0, 58.0, 30.0, 58.0, 20.0]
+
+
+
 def test_walls_round_corners():
     """Collider rows a metre apart (5 to a sample) along a stadium, all its samples' walls met 20 m right, the mod's
     wall there with four gaps a few metres long: behind one a bay to 24 m, behind another one 60 m out, a third with
@@ -1232,7 +1248,7 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment,
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
          test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
-         test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_walls_round_corners,
+         test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_walls_round_corners,
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope]
 
 if __name__ == '__main__':

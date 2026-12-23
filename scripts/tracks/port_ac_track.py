@@ -5544,6 +5544,17 @@ def walls_past_cap(wall, wall_cap, T_wall, soup, ground, xz, rgt, yc, bank, widt
     return found
 
 
+def found_within_bends(wall, hit, found, lim):
+    """A wall walls_past_cap found, past a bend's inside limit (`lim`, the samples' 0.85/k there): the rays there
+    cross beyond the bend's centre, and a wall laid along them folds into teeth standing out into the ground (Monza's
+    first chicane, 52-58 m out on the inside of its second bend). Such a wall is no hit, as if never found: the bend's
+    rule then caps it or leaves it open. One side's arrays, in place"""
+    beyond = found & (wall > lim + 1.0)
+    hit[beyond] = False
+    found[beyond] = False
+    return beyond
+
+
 def walls_round_corners(k, xz, rgt, bank, width, wall, wall_open, closure, yc, wall_s, wall_hit, soup, ground, T_wall,
                         banked=False, margin_m=0.75, spread_m=5.0):
     """The collider's rows cut `k` times between the samples (upsample_rows) take their walls straight between the
@@ -7011,6 +7022,8 @@ def build_from_sources(tid, cfg, args, src):
         k_in = ndimage.maximum_filter1d(np.clip(sgn * ks, 0, None), 17, mode='wrap')
         lim = np.maximum(0.85 / np.maximum(k_in, 1e-6), width / 2 + max(0.35, wall_gap))
         wall_lim[:, si] = lim
+        if past_cap is not None:
+            found_within_bends(wall[:, si], wall_hit[:, si], past_cap[:, si], lim)
         if allow_open_walls:
             wall_open[:, si] = (~wall_hit[:, si]) & (wall[:, si] > lim + 1.0)
         wall[:, si] = np.where(wall_hit[:, si], wall[:, si], np.minimum(wall[:, si], lim))
