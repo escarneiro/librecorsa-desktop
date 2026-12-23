@@ -4099,11 +4099,15 @@ def sync_track_configs(built_tracks):
 WALL_BANKED_MAX_NY = 0.8
 
 
-def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d):
+def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d, yprof=None, by_prof=None):
     """raycast_walls_3d for wall faces leaning over the road (bt.wall_lean): each face is cut by the upright plane across
     the road at the sample, and met at the nearest point of that cut a car's height over the road (0.15-1.5 m, as
     raycast_walls_3d's test), not by its outline seen from above. Riverside's Turn 9 wall is a face 31 m tall whose
-    top hangs 5 m in over the banking: by its outline, the barrier stood 5.1 m inside the drawn wall"""
+    top hangs 5 m in over the banking: by its outline, the barrier stood 5.1 m inside the drawn wall. The road's height
+    at the cut's ends is raycast_walls_3d's: from the cross profile `yprof` when given (on `by_prof` samples the
+    profile alone), else the bank's line. The test course's inner wall is a slope rising from the kerb, 12-13 m in
+    from a bowl's centre: the bank's line ran 1.5 m under the kerb there, and the slope's foot seemed out of a car's
+    reach"""
     n = len(xz)
     out = np.full((n, 2), max_d)
     if not len(T):
@@ -4142,9 +4146,17 @@ def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d):
         k = np.arange(len(P))
         L1, L2 = L[k, ends[:, 0]][cut], L[k, ends[:, 1]][cut]
         Y1, Y2 = Y[k, ends[:, 0]][cut], Y[k, ends[:, 1]][cut]
-        # height over the road along the cut (the road's height at a lateral offset: the sample's, tilted by its bank)
+        # height over the road along the cut (the road's height at a lateral offset: the sample's, tilted by its bank,
+        # or the cross profile's at the cut's ends)
         g = math.sin(bank[i])
-        h1, h2 = Y1 - (yc[i] - g * L1), Y2 - (yc[i] - g * L2)
+        if yprof is None:
+            h1, h2 = Y1 - (yc[i] - g * L1), Y2 - (yc[i] - g * L2)
+        elif by_prof is not None and by_prof[i]:
+            h1, h2 = Y1 - np.interp(L1, bt.LAT, yprof[i]), Y2 - np.interp(L2, bt.LAT, yprof[i])
+        else:
+            e1, e2 = np.clip(L1, bt.LAT[0], bt.LAT[-1]), np.clip(L2, bt.LAT[0], bt.LAT[-1])
+            h1 = Y1 - (np.interp(e1, bt.LAT, yprof[i]) - g * (L1 - e1))
+            h2 = Y2 - (np.interp(e2, bt.LAT, yprof[i]) - g * (L2 - e2))
         dh = h2 - h1
         flat = np.abs(dh) < 1e-9
         ua = np.where(flat, 0.0, (0.15 - h1) / np.where(flat, 1.0, dh))
@@ -4199,7 +4211,7 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
     keep = (nlen > 1e-6) & (ny < (WALL_BANKED_MAX_NY if banked else 0.55)) & ((ymax_t - ymin_t) > 0.05)
     if not banked:
         lean = keep & bt.wall_lean(T_wall)
-        out = raycast_leaning_walls(T_wall[lean], xz, rgt, yc, bank, max_d, min_d)
+        out = raycast_leaning_walls(T_wall[lean], xz, rgt, yc, bank, max_d, min_d, yprof, by_prof)
         keep &= ~lean
     Tw = T_wall[keep]
     ymin_w = ymin_t[keep]
@@ -5005,15 +5017,36 @@ def banked_turn_limits(yprof, width, ds, fall_max, residual):
     return fall, res
 
 
+# refine_ac_width looks for the road on the cross profile too only where it lies this far off the sample's plane: a
+# road curving away from its plane, not a road under a thin layer just off it (Le Mans' chicanes, 5 cm under a mat
+# that is not road, whose edges moved 3 m)
+PROFILE_OFF_PLANE_M = 0.3
+# how far refine_ac_width's edge may pass one sample's nearer wall where its neighbours' walls stand farther out
+WALL_LIMIT_SMOOTH_M = 0.3
+
+
 def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, max_w, w3d=None,
-                    med_samples=7, smooth_sigma=1.8, modelled_kerbs=False):
-    """Find the true asphalt-to-kerb/verge boundary on each side of `xz` and return `(new_width, edge_shift)`."""
+                    med_samples=7, smooth_sigma=1.8, modelled_kerbs=False, yprof=None):
+    """Find the true asphalt-to-kerb/verge boundary on each side of `xz` and return `(new_width, edge_shift)`.
+
+    The road is looked for near the height of the sample's plane (`yc`, `bank`), and where none is found there, near
+    the height of its cross profile `yprof` (the heights at build_track.LAT, its outer slope carried on past them)
+    where that lies over PROFILE_OFF_PLANE_M off the plane: a banked bowl curves up, and its outer lane stood 1.9 m
+    over the plane 13 m out (the test course), so it was left off the road."""
     n = len(xz)
+    lat_cols = np.asarray(bt.LAT, float)
     half = width / 2
     step = 0.25
     span = 4.0
     offs = np.arange(-span, span + 1e-9, step)
     eshift = np.zeros((n, 2))
+
+    def profile_at(yp, lat):
+        if lat > lat_cols[-1]:
+            return yp[-1] + (yp[-1] - yp[-2]) / (lat_cols[-1] - lat_cols[-2]) * (lat - lat_cols[-1])
+        if lat < lat_cols[0]:
+            return yp[0] + (yp[0] - yp[1]) / (lat_cols[1] - lat_cols[0]) * (lat_cols[0] - lat)
+        return float(np.interp(lat, lat_cols, yp))
     for i in range(n):
         for si, side in enumerate((-1.0, 1.0)):
             h0 = half[i]
@@ -5024,6 +5057,11 @@ def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, 
                 p = xz[i] + rgt[i] * side * lat
                 pred = yc[i] - side * math.sin(bank[i]) * lat
                 h = soup.height_near(p[0], p[1], pred, 0.9)
+                y_prof = None if yprof is None else profile_at(yprof[i], side * lat)
+                if y_prof is not None and abs(y_prof - pred) > PROFILE_OFF_PLANE_M and (h is None or h[1] not in road_set):
+                    hp = soup.height_near(p[0], p[1], y_prof, 0.9)
+                    if hp is not None and hp[1] in road_set:
+                        h = hp
                 if h is not None:
                     rd[k] = h[1] in road_set
                     kb[k] = h[1] in kerb_mats
@@ -5055,8 +5093,18 @@ def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, 
     hwL = np.clip(half + eshift[:, 0], 0.5 * min_w, 0.5 * max_w)
     hwR = np.clip(half + eshift[:, 1], 0.5 * min_w, 0.5 * max_w)
     if w3d is not None:
-        hwL = np.minimum(hwL, np.maximum(0.5 * min_w, w3d[:, 0] - 0.12))
-        hwR = np.minimum(hwR, np.maximum(0.5 * min_w, w3d[:, 1] - 0.12))
+        # the walls' limit through a median of three samples, moved out only, by WALL_LIMIT_SMOOTH_M at most: one ray
+        # meeting the wall 0.23 m nearer than its neighbours narrowed the road for a sample where it runs to the wall
+        # (the top of Monza 1966's banking), and the road's profile, whose edge rule follows the width, dipped 10 cm
+        # there and spun a Proto 26 at 258 km/h. A wall's end standing a metre or more in (a sample or two) still
+        # holds the edge back
+        for si in range(2):
+            lim = np.maximum(0.5 * min_w, w3d[:, si] - 0.12)
+            lim = np.clip(ndimage.median_filter(lim, 3, mode='wrap'), lim, lim + WALL_LIMIT_SMOOTH_M)
+            if si == 0:
+                hwL = np.minimum(hwL, lim)
+            else:
+                hwR = np.minimum(hwR, lim)
     eshift[:, 0] = hwL - half
     eshift[:, 1] = hwR - half
     new_w = np.clip(hwL + hwR, min_w, max_w)
@@ -6938,7 +6986,7 @@ def build_from_sources(tid, cfg, args, src):
                                         banked=bool(cfg.get('bankedWalls')), yprof=wall_prof(yprof), soup=soup)
             width, eshift = refine_ac_width(
                 soup, road_set, kerb_mats, xz, rgt2, yc, bank, width, min_w, max_w, w3d_pass,
-                med_samples=r_med, smooth_sigma=r_sig, modelled_kerbs=bool(cfg.get('modelledKerbs')),
+                med_samples=r_med, smooth_sigma=r_sig, modelled_kerbs=bool(cfg.get('modelledKerbs')), yprof=yprof,
             )
             if cfg.get('recentre', True):
                 sh = ndimage.gaussian_filter1d(0.5 * (eshift[:, 1] - eshift[:, 0]), r_sh_sig, mode='wrap')
@@ -7227,7 +7275,6 @@ def build_from_sources(tid, cfg, args, src):
         wall_open[dead] = True
         closure[dead] = False
     log(f'  kerbs L={kerbL.mean():.2f} R={kerbR.mean():.2f} (scan_kerbs={use_scan_kerbs}), runoff med={np.median(run):.1f} m, gravel={np.mean(grav > 1):.2f}, wall med L={np.median(wall[:, 0]):.1f} R={np.median(wall[:, 1]):.1f} m')
-
     remeasured = None
     if shipped is not None:
         # The shipped kerbs, run-off, gravel and walls in place of the ones measured on its rows above, except in the

@@ -1335,6 +1335,58 @@ def test_wall_rays_on_a_banked_profile():
     assert np.all(got[:, 0] == 45.0), got
 
 
+def test_width_up_a_curved_bowl():
+    """A straight road whose cross section curves up like a bowl's (0.2 m/m at its middle, steepening 0.024 m/m every
+    metre out): AC's road from 11 m left to 12 m right, grass beyond, the importer's first width 18 m. On the
+    sample's plane alone the road is lost where it rises 0.9 m over the plane (8.7 m out), and the edges stay near
+    9 m; looked for on the cross profile as well, both edges move out to the road's (the right one as far as a pass
+    moves it, 3 m), as on the test course's banking, whose outer lane was left out of the road"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    def y(lat):
+        return 0.2 * lat + 0.012 * lat * lat
+
+    lats = np.arange(-20.0, 20.01, 0.5)
+    T, mats = [], []
+    for a, b in zip(lats[:-1], lats[1:]):
+        p = [(-20.0, y(a), a), (120.0, y(a), a), (120.0, y(b), b), (-20.0, y(b), b)]
+        T += [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]
+        mats += [0 if -11.0 <= a and b <= 12.0 else 1] * 2
+    soup = TriSoup(np.array(T), np.array(mats, np.int32), np.zeros((len(T), 3), np.uint8))
+    n = 20
+    xz = np.column_stack([np.arange(n) * 5.0, np.zeros(n)])
+    rgt = np.array([[0.0, 1.0]] * n)
+    yc = np.zeros(n)
+    bank = np.full(n, math.asin(-0.2))
+    width = np.full(n, 18.0)
+    yprof = np.tile([y(v) for v in bt.LAT], (n, 1))
+    _, plain = pat.refine_ac_width(soup, {0}, set(), xz, rgt, yc, bank, width, 8.5, 30.0)
+    assert np.all(np.abs(plain) < 0.5), plain
+    _, shift = pat.refine_ac_width(soup, {0}, set(), xz, rgt, yc, bank, width, 8.5, 30.0, yprof=yprof)
+    assert np.allclose(shift[:, 0], 2.0, atol=0.3), shift[:, 0]
+    assert np.allclose(shift[:, 1], 3.0, atol=0.05), shift[:, 1]
+
+
+def test_leaning_wall_on_a_bowls_profile():
+    """The test course's inner wall: a slope rising 2.3 m over 1 m from a kerb 12.25 m left of a bowl's centre (a face
+    leaning, bt.wall_lean), the kerb on the profile's level, the bank's line (0.24) 1.5 m under it there. Met on the
+    profile, at its foot; on the bank's line its foot seemed over a car's height and it was missed"""
+    import port_ac_track as pat
+
+    xz = np.array([[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]])
+    rgt = np.array([[0.0, 1.0]] * 3)
+    yc = np.full(3, 1.4)
+    bank = np.full(3, -0.24)
+    yprof = np.tile([0.0, 0.14, 0.44, 0.85, 1.4, 2.06, 2.89, 4.08, 6.07], (3, 1))
+    a, b, c, d = (-10.0, 0.0, -12.25), (20.0, 0.0, -12.25), (20.0, 2.3, -13.25), (-10.0, 2.3, -13.25)
+    slope = np.array([[a, b, c], [a, c, d]])
+    assert bt.wall_lean(slope).all()
+    assert np.all(pat.raycast_walls_3d(slope, xz, rgt, yc, bank, 45.0, min_d=0.8)[:, 0] == 45.0)
+    got = pat.raycast_walls_3d(slope, xz, rgt, yc, bank, 45.0, min_d=0.8, yprof=yprof)
+    assert np.allclose(got[:, 0], 12.25, atol=0.1), got
+
+
 def test_bands_short_of_other_road():
     """A flat stadium whose straights lie 60 m apart, 10 m wide, every row's barrier 48 m out on the inside (the
     infield) and 20 m out on the outside. Grass reaches 12 m behind a barrier: from the inside, 60 m, over the other
@@ -1474,7 +1526,8 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
          test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
          test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_banked_turn_limits,
-         test_wall_rays_on_a_banked_profile, test_wall_standing_on_its_lip, test_wall_standing_on_rising_runoff, test_bands_short_of_other_road, test_runoff_up_a_banking, test_walls_round_corners,
+         test_wall_rays_on_a_banked_profile, test_wall_standing_on_its_lip, test_wall_standing_on_rising_runoff, test_width_up_a_curved_bowl,
+         test_leaning_wall_on_a_bowls_profile, test_bands_short_of_other_road, test_runoff_up_a_banking, test_walls_round_corners,
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope]
 
 if __name__ == '__main__':
