@@ -1196,6 +1196,67 @@ def test_found_within_bends():
     assert wall.tolist() == [58.0, 58.0, 30.0, 58.0, 20.0]
 
 
+def test_banked_turn_limits():
+    """400 samples 5 m apart of a 10 m road falling 0.05 a metre across, but for 300 m banked at 0.45 with a bowl 0.2
+    m deep across it, and 25 m banked at 0.4 (too short for a banked turn), and for 300 m an embankment rising 8 m
+    beside the road on the left (not the road's own crossfall). The 300 m keep their banking and bowl: their
+    crossfall limit past 0.45 and their residual past the bowl's depth; everywhere else, the short stretch and the
+    embankment too, the limits given stay. A road with no banked turn gets the limits given back as they were"""
+    import port_ac_track as pat
+
+    n, ds = 400, 5.0
+    lat = np.array(bt.LAT)
+    width = np.full(n, 10.0)
+    slope = np.full(n, 0.05)
+    bowl = np.zeros(n)
+    slope[100:160] = 0.45
+    bowl[100:160] = 0.2
+    slope[300:305] = 0.4
+    yprof = -slope[:, None] * lat[None, :] + bowl[:, None] * ((lat[None, :] / 5.0) ** 2 - 0.5)
+    yprof[200:260, 0] += 8.0
+    yprof[200:260, 1] += 4.0
+    fall, res = pat.banked_turn_limits(yprof, width, ds, 0.27, 0.04)
+    assert np.all(fall[105:155] >= 0.45) and np.all(fall[105:155] <= pat.BANKED_TURN_MAX_FALL), fall[105:155]
+    assert np.all(res[105:155] >= 0.1), res[105:155]
+    assert np.all(fall[:90] == 0.27) and np.all(fall[170:] == 0.27), (fall[:90].max(), fall[170:].max())
+    assert np.all(res[:90] == 0.04) and np.all(res[170:] == 0.04)
+    flat = -0.05 * np.ones((n, 1)) * lat[None, :]
+    assert pat.banked_turn_limits(flat, width, ds, 0.27, 0.04) == (0.27, 0.04)
+
+
+def test_wall_rays_on_a_banked_profile():
+    """Three samples along x, the road banked down to the right and the ground flat 1.2 m below the centre from 5 m
+    right on (an apron at a banking's foot). A wall 9 m right standing a metre tall on that apron: past the cap
+    (bank 0.4) the ray judges it on the profile and meets it, where on the bank's line carried on (2 m under the
+    apron there) it seemed to float, as it still does without the profile. Within the cap (bank 0.2) the bank's line
+    stays the ground, as on every road but a banked turn: a wall 0.4 m tall standing on that line, under the apron,
+    is met with the profile given too, on the samples within the cap of a call whose first is past it. On the left,
+    up the banking, a wall standing on the profile 9 m out is met by the profile's height on that side"""
+    import port_ac_track as pat
+
+    xz = np.array([[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]])
+    rgt = np.array([[0.0, 1.0]] * 3)
+    yc = np.zeros(3)
+    yprof = np.tile(np.array([4.8, 3.2, 2.0, 1.0, 0.0, -1.0, -1.2, -1.2, -1.2]), (3, 1))
+
+    def quad(y0, y1):
+        a, b, c, d = (-10.0, y0, 9.0), (20.0, y0, 9.0), (20.0, y1, 9.0), (-10.0, y1, 9.0)
+        return np.array([[a, b, c], [a, c, d]])
+
+    apron, low = quad(-1.2, -0.2), quad(-2.0, -1.6)
+    top = quad(3.6, 4.6)
+    top[:, :, 2] = -9.0
+    steep, gentle = np.full(3, 0.4), np.full(3, 0.2)
+    assert np.all(pat.raycast_walls_3d(apron, xz, rgt, yc, steep, 45.0, min_d=0.8)[:, 1] == 45.0)
+    got = pat.raycast_walls_3d(apron, xz, rgt, yc, steep, 45.0, min_d=0.8, yprof=yprof)
+    assert np.allclose(got[:, 1], 9.0), got
+    got = pat.raycast_walls_3d(low, xz, rgt, yc, gentle, 45.0, min_d=0.8, yprof=yprof)
+    assert np.allclose(got[:, 1], 9.0), got
+    got = pat.raycast_walls_3d(low, xz, rgt, yc, np.array([0.4, 0.2, 0.2]), 45.0, min_d=0.8, yprof=yprof)
+    assert got[0, 1] == 45.0 and np.allclose(got[1:, 1], 9.0), got
+    got = pat.raycast_walls_3d(top, xz, rgt, yc, steep, 45.0, min_d=0.8, yprof=yprof)
+    assert np.allclose(got[:, 0], 9.0), got
+
 
 def test_walls_round_corners():
     """Collider rows a metre apart (5 to a sample) along a stadium, all its samples' walls met 20 m right, the mod's
@@ -1248,7 +1309,8 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment,
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
          test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
-         test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_walls_round_corners,
+         test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_banked_turn_limits,
+         test_wall_rays_on_a_banked_profile, test_walls_round_corners,
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope]
 
 if __name__ == '__main__':
