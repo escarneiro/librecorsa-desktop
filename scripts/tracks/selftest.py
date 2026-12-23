@@ -1094,6 +1094,31 @@ def test_centre_on_confirmed_road():
     assert ok[(sj > 2 * L1 + 1.3 * La) & (sj < 2 * L1 + 1.7 * La)].all()
 
 
+def test_wall_standing_on_its_lip():
+    """Flat ground, a wall 7.6 m right whose upright face stands 1.7 m up on a steep lip of its own mesh (ny 0.66,
+    left out of the rays: the top of Monza 1966's banking). Standing on the lip it is met; alone, on a lip ending
+    0.5 m under its foot, or with the lip 2 m in front of it, it seems to float and is not"""
+    import port_ac_track as pat
+
+    xz = np.array([[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]])
+    rgt = np.array([[0.0, 1.0]] * 3)
+    yc, bank = np.zeros(3), np.zeros(3)
+    yprof = np.zeros((3, 9))
+
+    def face(z0, y0, z1, y1):
+        a, b, c, d = (-10.0, y0, z0), (20.0, y0, z0), (20.0, y1, z1), (-10.0, y1, z1)
+        return np.array([[a, b, c], [a, c, d]])
+
+    barrier = face(7.6, 1.7, 7.6, 4.7)
+    lip = face(6.0, -0.1, 7.6, 1.7)
+    short = face(6.0, -0.1, 7.6, 1.2)
+    early = face(4.0, -0.1, 5.6, 1.7)
+    ray = lambda T: pat.raycast_walls_3d(T, xz, rgt, yc, bank, 45.0, min_d=0.8, yprof=yprof)[:, 1]
+    assert np.allclose(ray(np.concatenate([lip, barrier])), 7.6), ray(np.concatenate([lip, barrier]))
+    assert np.all(ray(barrier) == 45.0)
+    assert np.all(ray(np.concatenate([short, barrier])) == 45.0)
+    assert np.all(ray(np.concatenate([early, barrier])) == 45.0)
+
 def test_walls_past_cap():
     """A 12 m road round a stadium with run-off on its right along the bottom straight, out to 70 m for s < 250 and to
     30 m from there to 400; one of the mod's walls 55 m right for 100 < s < 350, past the 45 m cap. Rays that missed
@@ -1322,6 +1347,54 @@ def test_bands_short_of_other_road():
         assert np.abs(mid[:, 2]).max() > 60.0, np.abs(mid[:, 2]).max()
 
 
+def test_runoff_up_a_banking():
+    """A straight 10 m wide whose ground curves up on the left as a banking does to its top (0.3 in 1 at the centre,
+    steepening by 0.08 a metre), run-off from the road's edge to 9 m out. On rows whose road is the scan's own
+    (scan_road) the run-off lies on the ground; on others it eases off the road's plane carried on (edge_blend), which
+    the curving ground leaves more than 15 cm under it. With scan_road rows on the first half only, the run-off fades
+    from one to the other along the lap, changing by no more than 6 cm a metre, and is eased again 10 m past them"""
+    from surface import TriSoup
+
+    n = 60
+    P = np.column_stack([np.linspace(0.0, 59.0, n), np.zeros(n)])
+    Rt = np.tile([0.0, 1.0], (n, 1))
+    ground = lambda lat: np.where(np.asarray(lat) < 0.0, -0.3 * np.asarray(lat) + 0.04 * np.asarray(lat) ** 2, 0.0)
+    cuts = np.arange(-14.0, 15.0, 0.5)
+    T = np.concatenate([quad_tris(*band(P, Rt, (a, float(ground(a))), (b, float(ground(b)))))
+                        for a, b in zip(cuts[:-1], cuts[1:])])
+    soup = TriSoup(T, np.zeros(len(T), np.int32), np.zeros((len(T), 3), np.uint8))
+    yprof = np.tile(ground(bt.LAT), (n, 1))
+    run = np.column_stack([np.full(n, 4.0), np.zeros(n)])
+    wall = np.column_stack([np.full(n, 10.0), np.full(n, 20.0)])
+    z = np.zeros(n, bool)
+
+    def corners(scan):
+        out = bt.collider_meshes(soup, {0}, set(), P, Rt, yprof, np.full(n, 10.0), np.full(n, math.atan(0.3)), z, z,
+                                 run, np.zeros((n, 2)), wall, np.zeros(3), edge_blend_m=(1.0, 4.0), scan_road=scan)
+        V = np.concatenate([P_[F.reshape(-1)] for name, P_, F, _ in out if name == 'Track_Surface_Runoff'])
+        V = V[(V[:, 2] < -5.2) & (V[:, 0] > 2.0) & (V[:, 0] < 57.0)]
+        assert len(V), 'no run-off on the left'
+        return V
+
+    def runoff(scan):
+        V = corners(np.full(n, scan))
+        return V[:, 1] - ground(V[:, 2])
+
+    off = runoff(True)
+    assert np.abs(off).max() < 0.05, np.abs(off).max()
+    assert runoff(False).min() < -0.15, runoff(False).min()
+    def far_edge(scan):
+        V = corners(scan)
+        far = V[np.abs(V[:, 2] - V[:, 2].min()) < 1e-6]
+        return far[np.argsort(far[:, 0])]
+
+    eased = far_edge(np.zeros(n, bool))
+    far = far_edge(np.arange(n) < 30)
+    rise = np.abs(np.diff(far[:, 1])) / np.maximum(np.diff(far[:, 0]), 1e-9)
+    assert rise.max() < 0.06, rise.max()
+    past = (far[:, 0] > 41.0) & (far[:, 0] < 48.0)
+    assert np.allclose(far[past, 1], eased[past, 1], atol=0.01), (far[past, 1], eased[past, 1])
+
 def test_walls_round_corners():
     """Collider rows a metre apart (5 to a sample) along a stadium, all its samples' walls met 20 m right, the mod's
     wall there with four gaps a few metres long: behind one a bay to 24 m, behind another one 60 m out, a third with
@@ -1374,7 +1447,7 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
          test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
          test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_banked_turn_limits,
-         test_wall_rays_on_a_banked_profile, test_bands_short_of_other_road, test_walls_round_corners,
+         test_wall_rays_on_a_banked_profile, test_wall_standing_on_its_lip, test_bands_short_of_other_road, test_runoff_up_a_banking, test_walls_round_corners,
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope]
 
 if __name__ == '__main__':

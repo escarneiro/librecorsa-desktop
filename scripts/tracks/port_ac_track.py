@@ -4173,7 +4173,10 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
     under it 9 m out, and the inner wall standing there seemed to float over the ground. Elsewhere too the profile
     gives the height across its width, and the bank's line carries it on from the profile's end: a bowl that steepens
     towards its rim (the test course's, banked 0.17 at its middle) rose 1.3 m over the line by 12 m out, and the low
-    barrier on its rim was taken for one standing over the ground"""
+    barrier on its rim was taken for one standing over the ground. A face whose foot is over 1.5 m up still stands
+    on the ground when the wall's other faces the ray meets within 1 m of it (sloping ones too) reach from its foot
+    down to the ground: at the top of Monza 1966's banking the barrier stands on a steep lip of the wall's own mesh,
+    its foot 1.7 m over the banking's profile, and the rail drawn there had no wall"""
     n = len(xz)
     out = np.full((n, 2), max_d)
     by_prof = None
@@ -4219,6 +4222,21 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
     N_seg = np.concatenate(segs_n, 0) if banked else None
     mid = 0.5 * (P0 + P1)
     seg_tree = cKDTree(mid)
+    # every face of the wall meshes but floors, as the feet a face may stand on (stacked_on_ground)
+    feet = (nlen > 1e-6) & (ny < 0.95)
+    Tf = T_wall[feet]
+    fp0, fp1, fy0, fy1 = [], [], [], []
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        p0 = Tf[:, a, [0, 2]]
+        p1 = Tf[:, b, [0, 2]]
+        ok = np.sum((p1 - p0) ** 2, axis=1) > 1e-4
+        fp0.append(p0[ok])
+        fp1.append(p1[ok])
+        fy0.append(ymin_t[feet][ok])
+        fy1.append(ymax_t[feet][ok])
+    F0, F1 = np.concatenate(fp0, 0), np.concatenate(fp1, 0)
+    FY0, FY1 = np.concatenate(fy0, 0), np.concatenate(fy1, 0)
+    foot_tree = cKDTree(0.5 * (F0 + F1)) if len(F0) else None
 
     for i in range(n):
         idxs = seg_tree.query_ball_point(xz[i], max_d + 8.0)
@@ -4262,8 +4280,46 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
                 else:
                     yb = yc[i] - side * math.sin(bank[i]) * t_hit
                 vert_ok = (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
+                lifted = (y1_h > yb + 0.15) & ~vert_ok
+                if foot_tree is not None and np.any(lifted):
+                    vert_ok |= stacked_on_ground(F0, F1, FY0, FY1, foot_tree, xz[i], d_vec, t_hit, y0_h, yb, lifted,
+                                                 max_d)
             if np.any(vert_ok):
                 out[i, si] = min(out[i, si], float(np.min(t_hit[vert_ok])))
+    return out
+
+
+def stacked_on_ground(F0, F1, FY0, FY1, foot_tree, o, d_vec, t_hit, y0_h, yb, lifted, max_d, near_m=1.0, joint_m=0.1):
+    """Which of a ray's lifted hits (foot over 1.5 m above the ground `yb`) stand on other faces of the wall meshes
+    that the ray meets within `near_m` of them: faces reaching from within `joint_m` of the foot down, stacked until
+    one's foot is within 1.5 m of the ground (raycast_walls_3d)"""
+    out = np.zeros(len(t_hit), bool)
+    idxs = foot_tree.query_ball_point(o, max_d + 8.0)
+    if not idxs:
+        return out
+    p0 = F0[idxs] - o
+    v = F1[idxs] - F0[idxs]
+    denom = d_vec[0] * (-v[:, 1]) - d_vec[1] * (-v[:, 0])
+    ok = np.abs(denom) > 1e-8
+    t = np.full(len(idxs), np.nan)
+    u = np.full(len(idxs), np.nan)
+    t[ok] = (p0[ok, 0] * (-v[ok, 1]) - p0[ok, 1] * (-v[ok, 0])) / denom[ok]
+    u[ok] = (d_vec[0] * p0[ok, 1] - d_vec[1] * p0[ok, 0]) / denom[ok]
+    met = ok & (u >= -0.02) & (u <= 1.02)
+    tf, fy0, fy1 = t[met], FY0[idxs][met], FY1[idxs][met]
+    for k in np.nonzero(lifted)[0]:
+        near = np.abs(tf - t_hit[k]) < near_m
+        lo, hi = fy0[near], fy1[near]
+        ground = yb[k] + 1.5 if np.ndim(yb) else yb + 1.5
+        foot = y0_h[k]
+        for _ in range(4):
+            under = (hi >= foot - joint_m) & (lo < foot)
+            if not np.any(under):
+                break
+            foot = float(np.min(lo[under]))
+            if foot < ground:
+                out[k] = True
+                break
     return out
 
 

@@ -53,6 +53,8 @@ ROAD_RESIDUAL_M = 0.04
 SCAN_ROAD_CLAMP_M = 0.5
 # and over how far along the lap its departures from the profile are smoothed (a gaussian's sigma, m)
 SCAN_ROAD_SMOOTH_M = 5.0
+# past a banked turn's rows (scan_road), the bands' scan heights fade into the eased ones over this along the lap
+SCAN_BAND_FADE_M = 10.0
 # A profile column counts as road once the road's edge is past it, and comes in over this far as the edge moves out past
 # it; the column after it is eased in past the edge over the same distance (road_profile_height)
 EDGE_COLUMN_RAMP_M = 0.5
@@ -1416,6 +1418,14 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     if scan_road is not None:
         sr = np.asarray(scan_road, bool)
         road_clamp = (np.where(sr, SCAN_ROAD_CLAMP_M, 0.0), np.where(sr, SCAN_ROAD_CLAMP_M, 0.0))
+        # how far the bands take the scan's own heights from the road's edge (edge_blend): wholly on scan_road rows,
+        # fading out over SCAN_BAND_FADE_M along the lap past them (a step there jolted a car 2 m off the GT7 ring)
+        between = max(0.1, float(np.median(np.linalg.norm(np.diff(xz, axis=0), axis=1))))
+        if sr.any():
+            far = ndimage.distance_transform_edt(~np.tile(sr, 3))[n:2 * n] * between
+            scan_w = np.clip(1.0 - far / SCAN_BAND_FADE_M, 0.0, 1.0)
+        else:
+            scan_w = np.zeros(n)
     else:
         road_clamp = (0.0, 0.0)
 
@@ -1428,12 +1438,17 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     def edge_blend(i, lat, y):
         """`edgeBlendM` = (flat, ease): off the road, the road's own plane carried on for `flat` m past the edge, then
         eased onto the scan's height `y` over `ease` m, so run-off, kerbs and grass meet the road without a step (the
-        scan sits up to ~12 cm off the smoothed road at the edge)"""
+        scan sits up to ~12 cm off the smoothed road at the edge). Not on `scan_road` rows, whose road is the scan's
+        own at its edge (and fading out past them, scan_w): there the road's plane carried on ran up to 0.6 m under the
+        top of Monza 1966's banking, which curves up to its wall, and the run-off laid on it sank a car into the drawn
+        asphalt"""
         if edge_blend_m is None:
             return y
         d = abs(lat) - hw[i]
         pl = plane_out(i, lat) if d > 0 else prof_y(i, lat)
         w = min(1.0, max(0.0, (d - edge_blend_m[0]) / edge_blend_m[1]))
+        if scan_road is not None:
+            w += (1.0 - w) * float(scan_w[i])
         return pl + w * (y - pl)
 
     def strip(a, bnd, ncol, prefer, window, from_prof, clamp=None, prof=None, blend=False):
