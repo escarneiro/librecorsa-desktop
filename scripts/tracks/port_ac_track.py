@@ -4170,7 +4170,10 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
     stands at a car's height (raycast_leaning_walls). `yprof` (the road's cross profiles, at bt.LAT): on a banked
     turn's samples (banked_turn_limits: banked past the cap that holds every other road) the ground's height at a hit
     is the profile's, not the bank's line carried on: beside Monza 1966's banking the apron is flat, the line ran 2 m
-    under it 9 m out, and the inner wall standing there seemed to float over the ground"""
+    under it 9 m out, and the inner wall standing there seemed to float over the ground. Elsewhere too the profile
+    gives the height across its width, and the bank's line carries it on from the profile's end: a bowl that steepens
+    towards its rim (the test course's, banked 0.17 at its middle) rose 1.3 m over the line by 12 m out, and the low
+    barrier on its rim was taken for one standing over the ground"""
     n = len(xz)
     out = np.full((n, 2), max_d)
     by_prof = None
@@ -4252,6 +4255,10 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
             else:
                 if by_prof is not None and by_prof[i]:
                     yb = np.interp(side * t_hit, bt.LAT, yprof[i])
+                elif yprof is not None:
+                    lat = side * t_hit
+                    edge = np.clip(lat, bt.LAT[0], bt.LAT[-1])
+                    yb = np.interp(edge, bt.LAT, yprof[i]) - math.sin(bank[i]) * (lat - edge)
                 else:
                     yb = yc[i] - side * math.sin(bank[i]) * t_hit
                 vert_ok = (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
@@ -6834,8 +6841,8 @@ def build_from_sources(tid, cfg, args, src):
                   'banked_turns': 'maxCrossfall' not in cfg and bool(cfg.get('bankedTurns', True))}
 
     def wall_prof(yp):
-        # the wall rays judge a banked turn's walls on its cross profile (raycast_walls_3d)
-        return yp if profile_kw['banked_turns'] else None
+        # the wall rays judge the ground's height at a wall on the cross profile (raycast_walls_3d)
+        return yp
     yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
                                                 crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
                                                 sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
@@ -7177,10 +7184,12 @@ def build_from_sources(tid, cfg, args, src):
     data['metadata']['mesh']['roadMaterials'] = sorted(road_mat_names)
     # The sim fits these surfaces to the road at load and caps the block-modelled kerbs (TrackColliderQuery.ts)
     data['metadata']['mesh']['conformSurfaces'] = True
-    if cfg.get('scanRunoff'):
-        # the run-off, gravel and grass are the mod's own heights from the road's edge (collider_meshes'
-        # blend_surfaces): the sim leaves them as they are rather than fitting them to the road's plane
-        data['metadata']['mesh']['scanRunoff'] = True
+    # the run-off, gravel and grass are the mod's own heights from the road's edge (collider_meshes'
+    # blend_surfaces off), or already eased onto the road's plane at its edge (edge_blend): the sim leaves them
+    # as they are rather than fitting them to the road's plane. Its fit holds every band within 8 cm of that
+    # plane carried 10 m out: where the mod's ground leans the other way the bands stood 0.7 m under its drawn
+    # run-off (Spa's Bus Stop, left of its exit) or 0.8 m over its grass, ending in a step 10 m out
+    data['metadata']['mesh']['scanRunoff'] = True
     if p2p:
         p2p_track_data(data, cfg, n, ds, L, finS, endS, stS, splitS, dead, pos3)
     surf_table = parse_surface_overrides(data_dir) or {}

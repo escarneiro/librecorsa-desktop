@@ -6,6 +6,7 @@ Checks of the converters' helpers on small made-up inputs, so they run without a
 import contextlib
 import io
 import json
+import math
 import os
 import struct
 import sys
@@ -1228,10 +1229,13 @@ def test_wall_rays_on_a_banked_profile():
     """Three samples along x, the road banked down to the right and the ground flat 1.2 m below the centre from 5 m
     right on (an apron at a banking's foot). A wall 9 m right standing a metre tall on that apron: past the cap
     (bank 0.4) the ray judges it on the profile and meets it, where on the bank's line carried on (2 m under the
-    apron there) it seemed to float, as it still does without the profile. Within the cap (bank 0.2) the bank's line
-    stays the ground, as on every road but a banked turn: a wall 0.4 m tall standing on that line, under the apron,
-    is met with the profile given too, on the samples within the cap of a call whose first is past it. On the left,
-    up the banking, a wall standing on the profile 9 m out is met by the profile's height on that side"""
+    apron there) it seemed to float, as it still does without the profile. Within the cap (bank 0.2) the profile is
+    the ground too: a wall 0.4 m tall standing on the bank's line, buried under the apron, is met only without the
+    profile. On the left, up the banking, a wall standing on the profile 9 m out is met by the profile's height on
+    that side; so is a lip 0.4 m tall on the rim 12.4 m out, just past the profile's end, with the bank within the cap
+    (the test course's bowl, steepening to its rim: on the bank's line the lip stood 2.4 m over the ground); and
+    20 m out, the bank's slope carries the profile's end on: a wall standing on that line is met, one standing on
+    the profile's end held flat is not, nor one 11 m out buried under the profile"""
     import port_ac_track as pat
 
     xz = np.array([[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]])
@@ -1250,12 +1254,72 @@ def test_wall_rays_on_a_banked_profile():
     assert np.all(pat.raycast_walls_3d(apron, xz, rgt, yc, steep, 45.0, min_d=0.8)[:, 1] == 45.0)
     got = pat.raycast_walls_3d(apron, xz, rgt, yc, steep, 45.0, min_d=0.8, yprof=yprof)
     assert np.allclose(got[:, 1], 9.0), got
-    got = pat.raycast_walls_3d(low, xz, rgt, yc, gentle, 45.0, min_d=0.8, yprof=yprof)
+    got = pat.raycast_walls_3d(apron, xz, rgt, yc, gentle, 45.0, min_d=0.8, yprof=yprof)
     assert np.allclose(got[:, 1], 9.0), got
+    got = pat.raycast_walls_3d(low, xz, rgt, yc, gentle, 45.0, min_d=0.8)
+    assert np.allclose(got[:, 1], 9.0), got
+    got = pat.raycast_walls_3d(low, xz, rgt, yc, gentle, 45.0, min_d=0.8, yprof=yprof)
+    assert np.all(got[:, 1] == 45.0), got
     got = pat.raycast_walls_3d(low, xz, rgt, yc, np.array([0.4, 0.2, 0.2]), 45.0, min_d=0.8, yprof=yprof)
-    assert got[0, 1] == 45.0 and np.allclose(got[1:, 1], 9.0), got
+    assert np.all(got[:, 1] == 45.0), got
     got = pat.raycast_walls_3d(top, xz, rgt, yc, steep, 45.0, min_d=0.8, yprof=yprof)
     assert np.allclose(got[:, 0], 9.0), got
+
+    def left(z, y0, y1):
+        q = quad(y0, y1)
+        q[:, :, 2] = -z
+        return q
+
+    lip = left(12.4, 4.9, 5.3)
+    assert np.all(pat.raycast_walls_3d(lip, xz, rgt, yc, gentle, 45.0, min_d=0.8)[:, 0] == 45.0)
+    got = pat.raycast_walls_3d(lip, xz, rgt, yc, gentle, 45.0, min_d=0.8, yprof=yprof)
+    assert np.allclose(got[:, 0], 12.4), got
+    carried = 4.8 + math.sin(0.2) * 8.0
+    got = pat.raycast_walls_3d(left(20.0, carried, carried + 1.0), xz, rgt, yc, gentle, 45.0, min_d=0.8, yprof=yprof)
+    assert np.allclose(got[:, 0], 20.0), got
+    got = pat.raycast_walls_3d(left(20.0, 4.8 - 0.2, 4.8 + 0.4), xz, rgt, yc, gentle, 45.0, min_d=0.8, yprof=yprof)
+    assert np.all(got[:, 0] == 45.0), got
+    got = pat.raycast_walls_3d(left(11.0, 3.6, 4.2), xz, rgt, yc, gentle, 45.0, min_d=0.8, yprof=yprof)
+    assert np.all(got[:, 0] == 45.0), got
+
+
+def test_bands_short_of_other_road():
+    """A flat stadium whose straights lie 60 m apart, 10 m wide, every row's barrier 48 m out on the inside (the
+    infield) and 20 m out on the outside. Grass reaches 12 m behind a barrier: from the inside, 60 m, over the other
+    straight's road. Each band now stops half way to it (29.5 m: from its edge at 5 m to where the other road's
+    collider starts, 54 m), and no face of any band lies over either straight's road; the infield is still covered
+    to within a few metres of the middle, and the outside's grass keeps its reach. So too with a run-off 52 m wide on
+    the inside, or gravel as wide"""
+    from surface import TriSoup
+
+    P, Rt, s = stadium(30.0, 200.0, n=1100)
+    n = len(P)
+    T = quad_tris(*band(P, Rt, (-70.0, 0.0), (70.0, 0.0)))
+    soup = TriSoup(T, np.zeros(len(T), np.int32), np.zeros((len(T), 3), np.uint8))
+    z2 = np.zeros((n, 2))
+    wall = np.column_stack([np.full(n, 48.0), np.full(n, 20.0)])
+    lim = bt.other_road_limits(P, Rt, np.full(n, 5.0), 61.0)
+    straight = np.abs(P[:, 0]) < 150
+    assert np.allclose(lim[straight, 0], 29.5), lim[straight, 0]
+    assert np.all(np.isinf(lim[:, 1])), lim[:, 1]
+    wide = np.column_stack([np.full(n, 52.0), np.zeros(n)])
+    for run, grav, kind in ((z2, z2, 'Track_Surface_Grass'), (wide, z2, 'Track_Surface_Runoff'),
+                            (z2, wide, 'Track_Surface_Gravel')):
+        out = bt.collider_meshes(soup, {0}, set(), P, Rt, np.zeros((n, 9)), np.full(n, 10.0), np.zeros(n),
+                                 np.zeros(n, bool), np.zeros(n, bool), run, grav, wall, np.zeros(3))
+        bands = {name: P_[F.reshape(-1, 3)].mean(1) for name, P_, F, _ in out
+                 if name in ('Track_Surface_Grass', 'Track_Surface_Runoff', 'Track_Surface_Gravel') and len(F)}
+        assert kind in bands, (kind, [o[0] for o in out])
+        corners = np.concatenate([P_[F] for name, P_, F, _ in out
+                                  if name in ('Track_Surface_Grass', 'Track_Surface_Runoff', 'Track_Surface_Gravel')])
+        corners = corners[np.abs(corners[:, 0]) < 150]
+        over = corners[(np.abs(corners[:, 2]) > 25.2) & (np.abs(corners[:, 2]) < 34.8)]
+        assert len(over) == 0, (kind, over[:5])
+        c = np.concatenate(list(bands.values()))
+        mid = c[np.abs(c[:, 0]) < 150]
+        own = bands[kind][np.abs(bands[kind][:, 0]) < 150]
+        assert np.any(np.abs(own[:, 2]) < 8.0), (kind, np.abs(own[:, 2]).min())
+        assert np.abs(mid[:, 2]).max() > 60.0, np.abs(mid[:, 2]).max()
 
 
 def test_walls_round_corners():
@@ -1310,7 +1374,7 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
          test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
          test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_banked_turn_limits,
-         test_wall_rays_on_a_banked_profile, test_walls_round_corners,
+         test_wall_rays_on_a_banked_profile, test_bands_short_of_other_road, test_walls_round_corners,
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope]
 
 if __name__ == '__main__':

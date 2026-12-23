@@ -1366,6 +1366,39 @@ def subdivide_twisted_road(P, F, ncol, max_twist_m, k_lat=2):
     return np.concatenate(V), Fo
 
 
+def other_road_limits(xz, rgt, hw, reach_m, apart_m=90.0, margin_m=1.6, step_m=1.0):
+    """How far out each row's bands may reach, (n, 2) left and right (inf where nothing stops them): half way from its
+    road's edge to another part of the lap's road met along its line, that is a point whose nearest row lies more than
+    `apart_m` along the lap and within that row's half width and `margin_m` (its road collider's reach). The grass of
+    Monza 1966's oval, 12 m behind a barrier 41 m out, reached 53 m: over the road course's edge beside the main
+    straight, 2 m up, where it stood as a ramp a car drove into"""
+    from scipy.spatial import cKDTree
+    xz = np.asarray(xz, float)
+    hw = np.asarray(hw, float)
+    n = len(xz)
+    out = np.full((n, 2), np.inf)
+    if n < 3:
+        return out
+    tree = cKDTree(xz)
+    step = float(np.median(np.linalg.norm(np.diff(xz, axis=0), axis=1)))
+    apart = max(2, int(math.ceil(apart_m / max(step, 0.1))))
+    rows = np.arange(n)
+    for si, side in enumerate((-1.0, 1.0)):
+        found = np.full(n, np.inf)
+        for d in np.arange(step_m, reach_m + step_m, step_m):
+            todo = np.isinf(found)
+            if not todo.any():
+                break
+            i = rows[todo]
+            dist, j = tree.query(xz[i] + rgt[i] * (side * d))
+            gap = np.abs(j - i)
+            gap = np.minimum(gap, n - gap)
+            hit = (gap > apart) & (dist < hw[j] + margin_m)
+            found[i[hit]] = d
+        out[:, si] = np.where(np.isfinite(found), np.maximum(hw, (hw + found) / 2), np.inf)
+    return out
+
+
 def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerbL, kerbR, run, grav, wall, off, scan_kerbs=False,
                     surface_mats=None, edge_blend_m=None, wall_open=None, valid_runoff=None, closure=None, skip=None,
                     road_twist_m=None, pit_lane_xz=None, blend_surfaces=True, scan_road=None):
@@ -1623,6 +1656,9 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
             out.append(('Track_Surface_Kerb', kP, kF, {'surface': 'kerb', 'uvScaleM': KERB_UV_M, '_uv': kUV}))
     r0L, r0R = hw + kl, hw + kr
     rL, rR = r0L + np.maximum(0, run[:, 0] - kl), r0R + np.maximum(0, run[:, 1] - kr)
+    # no band reaches over another part of the lap: each stops half way to it (other_road_limits)
+    far = other_road_limits(xz, rgt, hw, float(np.max(wall)) + 13.0)
+    rL, rR = np.minimum(rL, np.maximum(r0L, far[:, 0])), np.minimum(rR, np.maximum(r0R, far[:, 1]))
     # a barrier flush with the road (an oval's outside wall): nothing between the edge and the wall but the road
     # collider on the smoothed profile (the scan's wall foot made a narrow bumpy run-off there), and the grass
     # starts behind the wall
@@ -1632,6 +1668,7 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     out.append(('Track_Surface_Runoff', *merge([strip(-rL, -r0L, 7, None, 2.0, False, blend=blend_surfaces), strip(r0R, rR, 7, None, 2.0, False, blend=blend_surfaces)]),
                 {'surface': 'runoff'}))
     gL, gR = np.where(flushL, rL, rL + grav[:, 0]), np.where(flushR, rR, rR + grav[:, 1])
+    gL, gR = np.minimum(gL, np.maximum(rL, far[:, 0])), np.minimum(gR, np.maximum(rR, far[:, 1]))
     out.append(('Track_Surface_Gravel', *merge([strip(-gL, -rL, 3, None, 1.5, False, blend=blend_surfaces), strip(rR, gR, 3, None, 1.5, False, blend=blend_surfaces)]),
                 {'surface': 'gravel'}))
     # (1 m behind it: ground starting on the wall line, at the scan's wall-foot height, was a 10-17 cm invisible bump
@@ -1645,6 +1682,7 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     for wv, sgn in ((wL, -1.0), (wR, 1.0)):
         k_in = ndimage.maximum_filter1d(np.clip(sgn * ks, 0, None), 17, mode='wrap')
         reach.append(np.minimum(wv + 12.0, np.maximum(wv + 2.0, 0.85 / np.maximum(k_in, 1e-6))))
+    reach = [np.minimum(reach[0], np.maximum(gL, far[:, 0])), np.minimum(reach[1], np.maximum(gR, far[:, 1]))]
     out.append(('Track_Surface_Grass', *merge([strip(-reach[0], -gL, 7, None, 2.0, False, blend=blend_surfaces), strip(gR, reach[1], 7, None, 2.0, False, blend=blend_surfaces)]),
                 {'surface': 'grass'}))
     if surface_mats is not None:
