@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -207,4 +208,79 @@ TEST_CASE("Three.js names a model's objects as its loader does") {
     CHECK(names == expected);
     CHECK(tree.objects[0].userData == Json::parse(R"({"surface":"grass"})"));
     CHECK(tree.objects[1].userData == Json::parse(R"({"surface":"road","grip":1})"));
+}
+
+namespace {
+
+/// The layer of that name, or none
+const lcd::GroundLayer* layerNamed(const std::vector<lcd::GroundLayer>& layers, std::string_view name) {
+    for (const lcd::GroundLayer& layer : layers)
+        if (layer.name == name)
+            return &layer;
+    return nullptr;
+}
+
+bool sameCorners(const lcd::GroundLayer& a, const lcd::GroundLayer& b) {
+    if (a.corners.size() != b.corners.size())
+        return false;
+    for (std::size_t i = 0; i < a.corners.size(); i++)
+        if (a.corners[i].x != b.corners[i].x || a.corners[i].y != b.corners[i].y || a.corners[i].z != b.corners[i].z)
+            return false;
+    return true;
+}
+
+} // namespace
+
+// `scanRunoff` (`metadata.mesh.scanRunoff`, upstream's conformTrackSurfaceColliders since 0c90ccf25): the bands lie
+// on the mod's own heights, and the fitting moves only the road collider. On the made-up Test Pad's model the fit
+// moves the run-off, gravel and grass; with scanRunoff they stay as modelled (cut off the road as before), while the
+// road collider is fitted just the same
+TEST_CASE("scanRunoff leaves the bands as modelled and fits only the road collider") {
+    const lcd::Model model = lcd::loadModel(kRepository / "native/tests/pad_model.glb");
+    const std::vector<lcd::GroundLayer> raw = lcd::modelGroundLayers(model, false).value();
+    const std::vector<lcd::GroundLayer> fitted = lcd::modelGroundLayers(model, true).value();
+    const std::vector<lcd::GroundLayer> scan = lcd::modelGroundLayers(model, true, true).value();
+    REQUIRE(fitted.size() == scan.size());
+    CHECK(sameCorners(fitted.front(), scan.front()));
+    CHECK_FALSE(sameCorners(raw.front(), scan.front()));
+    int moved = 0;
+    for (const char* name : {"Track_Surface_Runoff", "Track_Surface_Gravel", "Track_Surface_Grass"}) {
+        const lcd::GroundLayer* r = layerNamed(raw, name);
+        const lcd::GroundLayer* f = layerNamed(fitted, name);
+        const lcd::GroundLayer* s = layerNamed(scan, name);
+        REQUIRE(r);
+        REQUIRE(f);
+        REQUIRE(s);
+        CAPTURE(name);
+        if (!sameCorners(*f, *r))
+            moved++;
+        // Every corner kept with scanRunoff is one the model has, at its height
+        for (const lcd::Vector3& c : s->corners) {
+            bool found = false;
+            for (const lcd::Vector3& o : r->corners)
+                if (std::abs(o.x - c.x) < 1e-6 && std::abs(o.z - c.z) < 1e-6 && std::abs(o.y - c.y) < 1e-6) {
+                    found = true;
+                    break;
+                }
+            if (!found) {
+                // A piece cut off the road: it lies in its face's plane, so on one of the model's faces
+                bool on = false;
+                for (std::size_t t = 0; t + 2 < r->corners.size() && !on; t += 3) {
+                    const lcd::Vector3& a = r->corners[t];
+                    const lcd::Vector3& b = r->corners[t + 1];
+                    const lcd::Vector3& d = r->corners[t + 2];
+                    const double det = (b.x - a.x) * (d.z - a.z) - (b.z - a.z) * (d.x - a.x);
+                    if (std::abs(det) < 1e-12)
+                        continue;
+                    const double u = ((c.x - a.x) * (d.z - a.z) - (c.z - a.z) * (d.x - a.x)) / det;
+                    const double v = ((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)) / det;
+                    if (u < -1e-4 || v < -1e-4 || u + v > 1 + 1e-4)
+                        continue;
+                    on = std::abs(a.y + u * (b.y - a.y) + v * (d.y - a.y) - c.y) < 1e-6;
+                }
+                CHECK(on);
+            }
+        }
+    }
+    CHECK(moved > 0);
 }

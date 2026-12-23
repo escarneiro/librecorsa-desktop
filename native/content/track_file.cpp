@@ -174,6 +174,8 @@ TrackMesh trackMesh(const Json& from) {
         }
     out.cutMaterials = strings(from, "cutMaterials");
     out.conformSurfaces = from.value("conformSurfaces", false);
+    // as the web reads it (`mesh?.scanRunoff === true`): anything but true is no
+    out.scanRunoff = from.contains("scanRunoff") && from.at("scanRunoff").is_boolean() && from.at("scanRunoff").get<bool>();
     out.scenery = strings(from, "scenery");
     out.barrierMeshes = strings(from, "barrierMeshes");
     out.noShadowMeshes = strings(from, "noShadowMeshes");

@@ -322,3 +322,22 @@ TEST_CASE("a broken circuit's file says what is wrong") {
     for (std::size_t size = 0; size < whole.size(); size += 4999)
         CHECK_FALSE(errorFor(whole.substr(0, size)).empty());
 }
+
+// `metadata.mesh.scanRunoff`: only a true says the bands lie on the mod's own heights; absent, false or not a boolean,
+// the fitting moves them, as the web reads it (`mesh?.scanRunoff === true`)
+TEST_CASE("a circuit's file says whether its bands are fitted") {
+    const std::string head = R"({"metadata":{"name":"Hilly test track",)";
+    const auto mesh = [&](const std::string& inner) {
+        return lcd::parseTrack(hillyWith(R"({"metadata":{"name":"Hilly test track",)",
+                                         head + R"("mesh":{"url":"x.glb","conformSurfaces":true)" + inner + "},"),
+                               "hilly")
+            .mesh;
+    };
+    REQUIRE(mesh("").has_value());
+    CHECK(mesh("")->conformSurfaces);
+    CHECK_FALSE(mesh("")->scanRunoff);
+    CHECK(mesh(R"(,"scanRunoff":true)")->scanRunoff);
+    CHECK_FALSE(mesh(R"(,"scanRunoff":false)")->scanRunoff);
+    CHECK_FALSE(mesh(R"(,"scanRunoff":1)")->scanRunoff);
+    CHECK_FALSE(mesh(R"(,"scanRunoff":"yes")")->scanRunoff);
+}

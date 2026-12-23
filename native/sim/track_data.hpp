@@ -136,6 +136,8 @@ struct TrackMesh {
     std::vector<std::string> cutMaterials;
     /// The off-road surfaces and the drawn road are fitted to the road collider as the circuit loads
     bool conformSurfaces = false;
+    /// The off-road bands already lie on the mod's own heights (`scanRunoff`): only the road collider is fitted
+    bool scanRunoff = false;
     /// Scenery files drawn with the circuit
     std::vector<std::string> scenery;
     /// Drawn barriers without colliders, by mesh name: the cars hit them as walls

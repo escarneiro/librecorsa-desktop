@@ -174,8 +174,9 @@ struct RoadNear {
 };
 
 /// `conformTrackSurfaceColliders`: the road collider and the off-road bands near the road (`Track_Surface_Road`,
-/// `Track_Surface_Apron`) moved onto its surface carried on out, so that they meet its edge without steps
-void conform(GroundScene& scene) {
+/// `Track_Surface_Apron`) moved onto its surface carried on out, so that they meet its edge without steps; with
+/// `scanRunoff` the road collider only
+void conform(GroundScene& scene, bool scanRunoff) {
     constexpr double kCell = 12.0;
     std::vector<std::size_t> roads;
     std::vector<std::size_t> offroads;
@@ -185,8 +186,8 @@ void conform(GroundScene& scene) {
         const std::string& name = scene.tree.objects[at].name;
         if (name == "Track_Surface_Road" || name == "Track_Surface_Apron")
             roads.push_back(at);
-        else if (name == kRoadCollider || name == "Track_Surface_Runoff" || name == "Track_Surface_Gravel" ||
-                 name == "Track_Surface_Grass")
+        else if (name == kRoadCollider || (!scanRunoff && (name == "Track_Surface_Runoff" ||
+                                                          name == "Track_Surface_Gravel" || name == "Track_Surface_Grass")))
             offroads.push_back(at);
     });
     if (roads.empty() || offroads.empty())
@@ -596,13 +597,13 @@ GroundLayer layerOf(const GroundScene& scene, std::size_t source, bool roadColli
 
 } // namespace
 
-std::optional<std::vector<GroundLayer>> modelGroundLayers(const Model& model, bool fitted) {
+std::optional<std::vector<GroundLayer>> modelGroundLayers(const Model& model, bool fitted, bool scanRunoff) {
     GroundScene scene(model);
     const ThreeTree& tree = scene.tree;
     if (std::ranges::none_of(tree.objects, [](const ThreeObject& o) { return o.name == kRoadCollider; }))
         return std::nullopt;
     if (fitted) {
-        conform(scene);
+        conform(scene, scanRunoff);
         // After the fitting: the pieces kept of a face split here lie in its fitted plane
         clearOverRoad(scene);
     }
