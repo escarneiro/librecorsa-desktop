@@ -33,6 +33,8 @@ Item {
     // The skew of every slanted part: -12°
     readonly property real slant: Math.tan(12 * Math.PI / 180)
 
+    readonly property string monoFamily: mono.name
+
     FontLoader {
         id: mono
         source: "qrc:/fonts/geist-mono.woff2"

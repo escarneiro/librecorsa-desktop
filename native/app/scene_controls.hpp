@@ -57,6 +57,9 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool hudShown READ hudShown NOTIFY hudShownChanged)
     /// The HUD's odometer, for testing: O shows and hides it
     Q_PROPERTY(bool odometerShown READ odometerShown WRITE setOdometerShown NOTIFY odometerShownChanged)
+    /// The processors' and graphics card's use, for testing: U shows and hides it. The text is UsageMonitor's.
+    Q_PROPERTY(bool usageShown READ usageShown WRITE setUsageShown NOTIFY usageShownChanged)
+    Q_PROPERTY(QString usage READ usage NOTIFY usageChanged)
     /// "kmh" or "mph"
     Q_PROPERTY(QString speedUnit READ speedUnit WRITE setSpeedUnit NOTIFY speedUnitChanged)
     /// The pause menu's highlighted item (`kMenu`)
@@ -213,6 +216,10 @@ public:
     bool hudShown() const { return hudShown_; }
     bool odometerShown() const { return odometerShown_; }
     void setOdometerShown(bool shown);
+    bool usageShown() const { return usageShown_; }
+    void setUsageShown(bool shown);
+    QString usage() const { return usage_; }
+    void setUsage(const QString& usage);
     QString speedUnit() const { return QString::fromStdString(settings_.speedUnit); }
     void setSpeedUnit(const QString& unit);
     /// Reads the player's settings from the file and keeps them there from now on: the view, force feedback, the
@@ -289,6 +296,8 @@ signals:
     void pausedChanged();
     void hudShownChanged();
     void odometerShownChanged();
+    void usageShownChanged();
+    void usageChanged();
     void speedUnitChanged();
     void menuChoiceChanged();
     void titleChanged();
@@ -384,6 +393,8 @@ private:
     HudModel hud_;
     bool hudShown_ = true;
     bool odometerShown_ = false;
+    bool usageShown_ = false;
+    QString usage_;
     /// Bumped by each restart, as the web's `runId`: the delta's trace starts over
     std::uint64_t runId_ = 0;
     std::optional<SettingsFile> settingsFile_;

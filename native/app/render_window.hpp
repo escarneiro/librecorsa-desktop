@@ -7,6 +7,7 @@
 #include "app/qml_overlay.hpp"
 #include "app/scene_controls.hpp"
 #include "app/sound_test.hpp"
+#include "app/usage_monitor.hpp"
 #include "render/renderer.hpp"
 
 #include <QTimer>
@@ -119,6 +120,7 @@ private:
     std::unique_ptr<Renderer> renderer_;
     std::unique_ptr<QmlOverlay> overlay_;
     FrameLimiter limiter_;
+    UsageMonitor usage_;
     QTimer nextFrame_;
     bool failed_ = false;
     /// The mode the window is meant to be in, and whether the platform has shown it so since it was asked for: a

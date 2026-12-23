@@ -27,6 +27,8 @@ Item {
 
     // The HUD while a car is driven, under the panel
     Hud {
+        id: hud
+
         anchors.fill: parent
         model: root.scene.hud
         odometerShown: root.scene.odometerShown
@@ -34,6 +36,34 @@ Item {
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
         opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
+    }
+
+    // The computer's use, for testing: with or without the HUD, under the odometer's place at the top centre. The
+    // screens that cover the scene cover it too.
+    Rectangle {
+        objectName: "usagePlate"
+        visible: root.scene.usageShown && !root.scene.title && !root.scene.forPictures
+        opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: hud.edge + (hud.visible && hud.odometerShown ? 44 * hud.fit : 0)
+        width: usageText.implicitWidth + 28
+        height: usageText.implicitHeight + 16
+        color: hud.plate
+        transformOrigin: Item.Top
+        scale: hud.fit
+
+        Text {
+            id: usageText
+
+            anchors.centerIn: parent
+            // Its spaces keep the columns in place
+            textFormat: Text.PlainText
+            text: root.scene.usage
+            color: hud.chalk
+            font.family: hud.monoFamily
+            font.pixelSize: 14
+            font.variableAxes: ({ "wght": 600 })
+        }
     }
 
     Title {

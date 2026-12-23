@@ -21,6 +21,8 @@ public:
     VkQueue queue() const { return queue_; }
     std::uint32_t queueFamily() const { return queueFamily_; }
     const std::string& name() const { return name_; }
+    /// Where the card sits in the computer, as "0000:03:00.0"; empty when the driver doesn't say
+    const std::string& pciAddress() const { return pciAddress_; }
     /// How many samples a slanted texture may take (VkSamplerCreateInfo::maxAnisotropy); 1 when it can't
     float anisotropy() const { return anisotropy_; }
 
@@ -37,6 +39,7 @@ private:
     VkQueue queue_ = VK_NULL_HANDLE;
     std::uint32_t queueFamily_ = 0;
     std::string name_;
+    std::string pciAddress_;
     float anisotropy_ = 1.0F;
 };
 

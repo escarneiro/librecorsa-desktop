@@ -512,6 +512,20 @@ void SceneControls::setOdometerShown(bool shown) {
     emit odometerShownChanged();
 }
 
+void SceneControls::setUsageShown(bool shown) {
+    if (shown == usageShown_)
+        return;
+    usageShown_ = shown;
+    emit usageShownChanged();
+}
+
+void SceneControls::setUsage(const QString& usage) {
+    if (usage == usage_)
+        return;
+    usage_ = usage;
+    emit usageChanged();
+}
+
 void SceneControls::setSpeedUnit(const QString& unit) {
     if (unit != "kmh" && unit != "mph")
         return;
@@ -1087,7 +1101,8 @@ void SceneControls::handle(QEvent* event) {
         case Qt::Key_C:
             changeSeat();
             break;
-        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD; and O the odometer
+        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD; and for testing
+        // O the odometer and U the computer's use
         case Qt::Key_P:
             setAutopilot(!autopilot());
             break;
@@ -1103,6 +1118,9 @@ void SceneControls::handle(QEvent* event) {
             break;
         case Qt::Key_O:
             setOdometerShown(!odometerShown_);
+            break;
+        case Qt::Key_U:
+            setUsageShown(!usageShown_);
             break;
         case Qt::Key_Left:
             turn(-kPerKey, 0.0);

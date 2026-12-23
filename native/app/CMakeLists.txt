@@ -38,7 +38,9 @@ add_executable(librecorsa-desktop
     title_content.cpp
     title_content.hpp
     track_painter.cpp
-    track_painter.hpp)
+    track_painter.hpp
+    usage_monitor.cpp
+    usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
 target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
 # The content that comes with the program, installed below (see app/content_paths.hpp)

@@ -881,6 +881,18 @@ const char* SelfTest::tryInput() {
             if (!corners().isEmpty())
                 return "the Garage's live tyres card is worked out while nobody watches it";
         }
+        // The computer's use: U shows it, measured once a second, and hides it
+        {
+            const auto* plate = window_.overlay()->root()->findChild<QQuickItem*>("usagePlate");
+            press(Qt::Key_U);
+            if (!plate || !plate->isVisible() || !scene.usageShown())
+                return "U didn't show the computer's use";
+            press(Qt::Key_U);
+            if (plate->isVisible() || scene.usageShown())
+                return "U didn't hide the computer's use";
+            // Left on, for the frames to come: finish() reads it
+            press(Qt::Key_U);
+        }
         // The HUD's circuit map: drawn as the web's, the car moving on it, zoomed round the car by its setting
         {
             const auto* map = window_.overlay()->root()->findChild<QQuickItem*>("hudMap");
@@ -984,6 +996,9 @@ void SelfTest::finish(const char* problem) {
     if (problem == nullptr && window_.sound().gaps() > 0)
         problem = "the sound had gaps";
     const SceneControls& scene = window_.scene();
+    if (problem == nullptr && !scene.usage().contains("frames/s"))
+        problem = "the computer's use wasn't measured";
+    std::printf("%s\n", qPrintable(scene.usage()));
     if (problem == nullptr && scene.hasCarSound() && !scene.carSoundPlayed())
         problem = "the car made no sound";
     if (problem == nullptr && scene.carSoundGaps() > 0)

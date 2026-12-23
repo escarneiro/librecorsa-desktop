@@ -96,7 +96,8 @@ and install it as a Flatpak, on any distribution.
 | Drive (title screen) | Enter on Drive | Options (Menu) | |
 | Pause menu | Esc | Options (Menu) | |
 | Grid start | Backspace | Share (View) | |
-| Autopilot, view, HUD, odometer (testing) | P, C, H, O | | |
+| Autopilot, view, HUD | P, C, H | | |
+| For testing: odometer, CPU and GPU use | O, U | | |
 | Windowed or fullscreen | F11 or Alt+Enter (kept for next time) | | |
 | Quit | Ctrl+Q, or Quit on the title screen | | |
 

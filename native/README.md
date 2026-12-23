@@ -230,6 +230,13 @@ brake (down), and the plain axes of anything else. "Play tone" plays a quiet tes
 `--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then left, after three seconds; any
 key or click stops it. `--timings` prints the frame rate and how long the graphics card takes for a frame, every second.
 
+U shows the computer's use while driving (`--usage`: from the start), renewed every second: the whole computer's CPU,
+the game's share of it and the busiest core; the graphics card's use by every program, the game's share, its time for a
+frame, and the card's memory. The game's own figures are measured everywhere (its CPU not on Windows); the whole CPU's
+come from Linux's `/proc/stat`, and the whole card's and its memory from what its Linux driver tells in `/sys`, which
+amdgpu does. What isn't known is left out. A card that has little to do slows its clock, so a high share at a low load
+is no sign of trouble: the time for a frame says more.
+
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
 self-test on each window system there is:

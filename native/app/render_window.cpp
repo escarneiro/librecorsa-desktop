@@ -363,6 +363,9 @@ void RenderWindow::drawFrame() {
     try {
         if (tryDrawFrame()) {
             vulkanInstance()->presentQueued(this);
+            if (const auto text = usage_.frame(scene_.usageShown(), renderer_->gpuMilliseconds(),
+                                               renderer_->device().pciAddress()))
+                scene_.setUsage(QString::fromStdString(*text));
             if (onFrame)
                 onFrame();
         }

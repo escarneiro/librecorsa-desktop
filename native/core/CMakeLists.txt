@@ -12,6 +12,8 @@ add_library(lcd_core STATIC
     quaternion.hpp
     strict_fp.cpp
     strict_fp.hpp
+    system_load.cpp
+    system_load.hpp
     vector3.hpp)
 target_include_directories(lcd_core PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_core PUBLIC lcd_options)
