@@ -21,12 +21,21 @@
 
 namespace lcd {
 
-LoadedCar loadCar(const std::filesystem::path& model, std::string id) {
+WornLivery wornLivery(const ContentCar& car, const CarSkins& kept) {
+    const ManifestSkin* skin = wornSkin(car, kept);
+    return skin == nullptr ? WornLivery{} : WornLivery{skinId(car, *skin), liveryOf(car, *skin)};
+}
+
+LoadedCar loadCar(const std::filesystem::path& model, std::string id, const WornLivery& worn) {
     LoadedCar out;
     out.file = model;
     out.id = std::move(id);
     out.model = loadModel(model);
     hideDistantDriver(out.model);
+    out.liverySlots = liverySlotsOf(out.model);
+    out.skin = worn.id;
+    out.paint = readLivery(out.liverySlots, worn.livery);
+    out.notes = out.paint.notes;
     // A model on its own is shown as it is
     out.data = carOfModel(model);
     out.mod = modCarOf(model);

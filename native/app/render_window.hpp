@@ -53,6 +53,8 @@ public:
     SceneControls& scene() { return scene_; }
     /// The circuit shown
     const LoadedTrack& loadedTrack() const { return *track_; }
+    /// The car shown, in the livery it wears now
+    const LoadedCar& loadedCar() const { return *car_; }
     SoundTest& sound() { return sound_; }
     /// Nullptr until the first frame
     const Renderer* renderer() const { return renderer_.get(); }
@@ -91,6 +93,9 @@ private:
     void startLoading();
     /// Shows what has loaded, if it has, and goes on to what was asked for meanwhile
     void finishLoading();
+    /// Another livery chosen for the car shown (the settings'): read on another thread, put on once it is ready
+    void followLivery();
+    void finishLivery();
     /// What the scene drives and the title says, of what is loaded now
     SceneControls::Content content() const;
 
@@ -112,6 +117,10 @@ private:
     std::string wantCar_;
     std::string wantTrack_;
     std::future<Loaded> loading_;
+    /// The livery being read, and the car and livery it is
+    std::future<LiveryPaint> painting_;
+    std::string paintingCar_;
+    std::string paintingSkin_;
     SceneControls scene_;
     InputStatus input_;
     SoundTest sound_;

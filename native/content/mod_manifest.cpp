@@ -655,6 +655,13 @@ bool isModPackageId(const std::string& id) {
     return isIdPart(std::string_view(id).substr(0, dot), 15) && isIdPart(std::string_view(id).substr(dot + 1), 23);
 }
 
+bool isModContentId(const std::string& id) {
+    constexpr std::string_view kPrefix = "mod:";
+    const std::size_t slash = id.find('/');
+    return id.starts_with(kPrefix) && slash != std::string::npos &&
+           isModPackageId(id.substr(kPrefix.size(), slash - kPrefix.size())) && isLocalId(id.substr(slash + 1));
+}
+
 ManifestResult checkModManifest(const std::string& text, const ModKnownIds& known) {
     Json raw;
     try {

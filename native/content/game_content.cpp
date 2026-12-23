@@ -411,6 +411,7 @@ GameContent readGameContent(const ContentPlaces& places) {
             car.physics = c.physicsModel;
             car.year = c.year;
             car.model = p.folder / c.model;
+            car.package = p.folder;
             if (c.physicsFile)
                 car.physicsFile = p.folder / *c.physicsFile;
             car.bodyPlan = c.bodyPlan;

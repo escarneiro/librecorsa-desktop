@@ -1,5 +1,6 @@
 #include "app/scene_controls.hpp"
 
+#include "app/title_content.hpp"
 #include "input/driving_settings.hpp"
 #include "sim/setup_sheet.hpp"
 
@@ -69,6 +70,9 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
                     chooseCar(QString::fromStdString(id));
                 else
                     chooseCircuit(QString::fromStdString(id));
+            },
+            .wear = [this](const std::string& wearer, const std::string& skin) {
+                chooseSkin(QString::fromStdString(wearer), QString::fromStdString(skin));
             }};
     };
     carBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Cars, hooks(true));
@@ -92,6 +96,7 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
             return keepSetup([&](GarageFile& file) { file.keep(data_->model, presets); });
         }}, garageFolders());
     loadSetup();
+    QObject::connect(this, &SceneControls::settingsChanged, this, &SceneControls::showWornLivery);
     for (const auto signal : {&SceneControls::contentChanged, &SceneControls::settingsChanged,
                               &SceneControls::loadingChanged, &SceneControls::speedUnitChanged})
         QObject::connect(this, signal, this, &SceneControls::refreshBrowsers);
@@ -124,7 +129,8 @@ void SceneControls::refreshBrowsers() {
                                     .track = trackId_,
                                     .loadingTrack = loading_ ? loadingTrack_ : std::string(),
                                     .loading = loading_,
-                                    .speedUnit = settings_.speedUnit};
+                                    .speedUnit = settings_.speedUnit,
+                                    .carSkins = settings_.carSkins};
     carBrowser_->setWorld(world);
     circuitBrowser_->setWorld(world);
 }
@@ -169,6 +175,7 @@ void SceneControls::setContent(Content content) {
     carId_ = std::move(content.carId);
     trackId_ = std::move(content.trackId);
     shown_ = std::move(content.shown);
+    showWornLivery();
     // Kept as the web keeps them: the choice, and the recents (the web's `pushLibraryRecent` on each change)
     if (settingsFile_) {
         PlayerSettings next = settings_;
@@ -187,6 +194,31 @@ void SceneControls::setContent(Content content) {
         }
     }
     emit contentChanged();
+}
+
+void SceneControls::showWornLivery() {
+    const ContentCar* listed = game_ ? game_->car(carId_) : nullptr;
+    if (listed == nullptr)
+        return;
+    QVariantMap car = shown_.value("car").toMap();
+    showLivery(car, *listed, settings_.carSkins);
+    if (car == shown_.value("car").toMap())
+        return;
+    shown_["car"] = car;
+    emit contentChanged();
+}
+
+bool SceneControls::chooseSkin(const QString& carId, const QString& skin) {
+    const ContentCar* car = game_ ? game_->car(carId.toStdString()) : nullptr;
+    const std::string id = skin.toStdString();
+    if (car == nullptr || std::ranges::none_of(car->skins, [&](const ManifestSkin& s) { return skinId(*car, s) == id; }))
+        return false;
+    const auto kept = settings_.carSkins.find(car->id);
+    if (kept != settings_.carSkins.end() && kept->second == id)
+        return false;
+    settings_.carSkins[car->id] = id;
+    saveSettings();
+    return true;
 }
 
 bool SceneControls::chooseCar(const QString& id) {

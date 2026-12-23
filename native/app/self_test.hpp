@@ -26,6 +26,9 @@ public:
     /// @throws std::exception when it can't be written
     static void writeContent(const std::filesystem::path& builtIn, const std::filesystem::path& into);
     static constexpr const char* kCopiedCar = "mod:lcd.self-test/bonneville-copy";
+    /// The second livery of the built-in car, and of the copy
+    static constexpr const char* kDefaultCarSkin = "mod:test.pontiac-1958/01_graystone_whi";
+    static constexpr const char* kCopiedCarSkin = "mod:lcd.self-test/01_graystone_whi";
     static constexpr const char* kCopiedTrack = "mod:lcd.self-test/pad-copy";
     /// The copied circuit's own model, in its package
     static constexpr const char* kCopiedModel = "tracks/pad-copy/model.glb";

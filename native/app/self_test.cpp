@@ -331,6 +331,11 @@ const char* SelfTest::contentStep(int k) {
             return "it didn't start with the default car and circuit";
         if (scene.chooseCar("mod:nowhere/none") || scene.chooseCircuit("nowhere"))
             return "a car or circuit that isn't listed was taken";
+        // The livery chosen in the Garage has gone on it since
+        if (window_.loadedCar().skin != kDefaultCarSkin || window_.loadedCar().paint.coats.empty())
+            return "the livery chosen in the Garage isn't on the car";
+        if (scene.chooseSkin(kDefaultCarId, "mod:test.pontiac-1958/none") || scene.chooseSkin(kDefaultCarId, kCopiedCarSkin))
+            return "a livery the car doesn't have was taken";
     {
         // Chosen in the browsers, as the player does
         auto* circuits = static_cast<BrowserModel*>(scene.circuitBrowser());
@@ -384,6 +389,10 @@ const char* SelfTest::contentStep(int k) {
         scene.setLive(true);
         if (!scene.live())
             return "the chosen car couldn't be driven";
+        // It came in its first livery, whatever the other car wears; now another, while it is driven
+        if (window_.loadedCar().skin == kCopiedCarSkin || !window_.loadedCar().paint.coats.empty())
+            return "the chosen car didn't come in its own paint";
+        static_cast<BrowserModel*>(scene.carBrowser())->wear(kCopiedCar, kCopiedCarSkin);
         next();
         return nullptr;
     case 2:
@@ -391,6 +400,10 @@ const char* SelfTest::contentStep(int k) {
             return nullptr;
         if (const auto stats = scene.driveStats(); !stats || stats->steps == 0)
             return "the chosen car didn't drive";
+        if (window_.loadedCar().skin != kCopiedCarSkin)
+            return since > kLoadFrames ? "the livery chosen while driving didn't go on the car" : nullptr;
+        if (window_.loadedCar().paint.coats.empty() || !scene.live())
+            return "the livery chosen while driving changed nothing, or stopped the car";
         // On the model's road, not on the samples' ground below it
         if (const auto state = scene.liveState();
             !state || !window_.loadedTrack().ground ||
@@ -431,6 +444,9 @@ const char* SelfTest::contentStep(int k) {
             return "the first car couldn't be loaded again";
         if (!shows(kDefaultCarId, kCopiedTrack))
             return since > kLoadFrames ? "the first car didn't come back" : nullptr;
+        // Loaded in the livery it was left in
+        if (window_.loadedCar().skin != kDefaultCarSkin || window_.loadedCar().paint.coats.empty())
+            return "the first car didn't come back in the livery chosen for it";
         // Its recording was made on the other circuit
         if (scene.hasRecording())
             return "a recording was offered on another circuit";
@@ -537,6 +553,20 @@ const char* SelfTest::tryInput() {
             press(was < 12.0 ? Qt::Key_Right : Qt::Key_Left);
             if (std::abs(tcLevel() - was) != 1.0)
                 return "Right on the Garage's TC didn't change it";
+            // The car's second livery: Right from the first previews it, Enter puts it on
+            const QQuickItem* liveries = item("garageLiveries");
+            QQuickItem* first = shownItem(item("garageLiveries"), "livery0");
+            if (liveries == nullptr || !liveries->isVisible() || first == nullptr)
+                return "the Garage shows no liveries";
+            first->forceActiveFocus();
+            press(Qt::Key_Right);
+            if (liveries->property("preview").toString() != kDefaultCarSkin || !scene.settings().carSkins.empty())
+                return "Right on the Garage's liveries didn't preview the next";
+            press(Qt::Key_Return);
+            const CarSkins& kept = scene.settings().carSkins;
+            if (!kept.contains(kDefaultCarId) || kept.at(kDefaultCarId) != kDefaultCarSkin ||
+                scene.content().value("car").toMap().value("skin") != kDefaultCarSkin)
+                return "Enter on the Garage's second livery didn't choose it";
             press(Qt::Key_Escape);
             if (!garageScreen->isVisible() || !item("garagePages")->hasActiveFocus())
                 return "Esc in the Garage didn't step back to its pages";

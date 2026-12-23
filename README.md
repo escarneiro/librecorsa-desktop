@@ -54,7 +54,8 @@ What works now (milestones 0 to 4, "first drive"):
 - **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
   their panels and Credits), which keys, a gamepad and the mouse all work; the **car and circuit browsers**, as the
   web version's (search, filters with counts, sort, favourites), over the built-in car and circuit and the converted
-  mods in your mods folder, a choice loading while the scene goes on and kept for next time; the **garage**, as the
+  mods in your mods folder, a choice loading while the scene goes on and kept for next time, a mod car's
+  **liveries** picked by their swatches; the **garage**, as the
   web version's, from the title screen and the pause menu (the car's setup sheet page by page, the electronics' dials,
   setups saved by name, share codes and setup files that work with the web version's, the live tyres and brakes, each
   change on the car at once and kept per car); the **pause menu**, a grid start

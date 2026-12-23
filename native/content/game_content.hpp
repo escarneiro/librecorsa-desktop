@@ -51,6 +51,8 @@ struct ContentCar {
     std::string physics;
     double year = 0.0;
     std::filesystem::path model;
+    /// Its package's folder, where its liveries may be
+    std::filesystem::path package;
     /// Its own physics file, changing `physics`'s
     std::optional<std::filesystem::path> physicsFile;
     std::optional<std::vector<std::array<double, 2>>> bodyPlan;

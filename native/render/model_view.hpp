@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/car_livery.hpp"
 #include "content/model.hpp"
 #include "render/buffer.hpp"
 #include "render/camera.hpp"
@@ -22,6 +23,11 @@ public:
     /// @param framesInFlight how many frames may be drawing at once
     ModelView(const Device& device, const Environment& environment, const Model& model,
               std::size_t framesInFlight);
+
+    /// Another paint on its materials, or its own again. Waits for the card to finish the frames it draws; unchanged if
+    /// this throws.
+    /// @param paint read for this model
+    void setPaint(const LiveryPaint& paint);
 
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
@@ -85,6 +91,10 @@ private:
     std::vector<std::unique_ptr<TextureImage>> dataTextures_;
     /// For materials without a texture: changes nothing
     std::optional<TextureImage> white_;
+    /// As Model::materials: the model's own colour texture
+    std::vector<const TextureImage*> ownColours_;
+    /// The livery's
+    std::vector<std::unique_ptr<TextureImage>> paint_;
 
     VkDescriptorSetLayout frameLayout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout textureLayout_ = VK_NULL_HANDLE;

@@ -175,6 +175,9 @@ code and the card are checked against the web's own code, the card rendered with
 (`tools/share-reference.ts` and `tools/tyre-card-reference.ts`; their outputs are `tests/share_reference.json` and
 `tests/tyre_card_reference.json`).
 
+The liveries (`content/car_livery`) are checked against the web's own functions over made-up packages and models;
+`npx tsx native/tools/livery-reference.ts > native/tests/car_livery_reference.json` makes the answers again.
+
 The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each
 changed row (Delete or X) and card; each change is saved and takes effect at once, while driving too. Its rows are the
@@ -292,8 +295,8 @@ the sort, the wall of cards under their headings and the detail pane with Choose
 D-pad walk the wall and show the card under the cursor in the pane, right off the wall goes into the pane, Enter or A
 on a card goes to its main action, Esc or B from the pane back to its card; F or X stars, / or Y goes to the search; a
 double click loads. Circuits' outlines are worked out on a thread as the browser opens; a car's picture is the
-`thumb.webp` beside its model. A car's liveries are listed, not yet chosen. Credits names who made
-what this version uses. `--dev` opens the old test panel
+`thumb.webp` beside its model. A car's liveries are picked by their swatches here or in the Garage (also while
+driving), and kept for each car. Credits names who made what this version uses. `--dev` opens the old test panel
 instead (the self-test goes through the title screen to it). The logo is drawn from the web's own; after a change
 there, from the repository's root:
 

@@ -1,6 +1,7 @@
 #include "content/player_settings.hpp"
 
 #include "content/json_numbers.hpp"
+#include "content/mod_manifest.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -62,8 +63,6 @@ Json& placeOf(Json& doc, Path path) {
     return (*here)[*key];
 }
 
-/// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
-/// `boolean` takes true or false, `choice` one of its words; anything else, or nothing, leaves the default
 /// An id `parseIdList` keeps: printable, at most 64 characters of `[\w.-]`, and here ":" and "/" too
 bool isLibraryId(const std::string& id) {
     return !id.empty() && id.size() <= 64 && std::ranges::all_of(id, [](char c) {
@@ -72,6 +71,16 @@ bool isLibraryId(const std::string& id) {
     });
 }
 
+/// A car's or livery's id as the web keeps them (car-skins.ts): the game's own, or a mod's
+bool isCarOrSkinId(const std::string& id) {
+    const bool own = !id.empty() && id.size() <= 60 && std::ranges::all_of(id, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    });
+    return own || isModContentId(id);
+}
+
+/// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
+/// `boolean` takes true or false, `choice` one of its words; anything else, or nothing, leaves the default
 template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"assistPreset"}, s.assistPreset, {"pro", "semi_pro", "assisted"});
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
@@ -140,6 +149,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"desktop", "windowMode"}, s.windowMode, {"windowed", "fullscreen"});
     visit.id({"desktop", "car"}, s.car);
     visit.id({"desktop", "track"}, s.track);
+    visit.carSkins({"desktop", "carSkins"}, s.carSkins);
     visit.idList({"library", "favorites", "cars"}, s.library.favoriteCars, kLibraryFavoritesMost);
     visit.idList({"library", "favorites", "circuits"}, s.library.favoriteCircuits, kLibraryFavoritesMost);
     visit.idList({"library", "recent", "cars"}, s.library.recentCars, kLibraryRecentMost);
@@ -187,6 +197,15 @@ struct Reader {
         if (const Json* v = at(doc, path); v && v->is_string() && isLibraryId(v->get<std::string>()))
             value = v->get<std::string>();
     }
+    void carSkins(Path path, std::map<std::string, std::string>& skins) const {
+        skins.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_object())
+            return;
+        for (const auto& [car, skin] : v->items())
+            if (skin.is_string() && isCarOrSkinId(car) && isCarOrSkinId(skin.get<std::string>()))
+                skins[car] = skin.get<std::string>();
+    }
     void wheelType(WheelSettings& wheel) const {
         std::string type;
         choice({"wheel", "type"}, type, {"direct_drive", "belt_gear"});
@@ -210,6 +229,10 @@ struct Writer {
     void id(Path path, const std::optional<std::string>& value) const {
         if (value)
             placeOf(doc, path) = *value;
+    }
+    void carSkins(Path path, const std::map<std::string, std::string>& skins) const {
+        if (!skins.empty() || at(doc, path) != nullptr)
+            placeOf(doc, path) = skins;
     }
     void wheelType(const WheelSettings& wheel) const {
         // A type the player never chose stays unsaved, as the web's first-run setup would still ask for it
@@ -236,6 +259,7 @@ struct Lister {
     }
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void id(Path, const std::optional<std::string>&) const {}
+    void carSkins(Path, const std::map<std::string, std::string>&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
 };
 
@@ -267,6 +291,7 @@ struct Setter {
     }
     void idList(Path, std::vector<std::string>&, std::size_t) const {}
     void id(Path, std::optional<std::string>&) const {}
+    void carSkins(Path, std::map<std::string, std::string>&) const {}
     void wheelType(WheelSettings& wheel) const {
         const std::string* v = std::get_if<std::string>(&value);
         if (key == "wheel.type" && v && (*v == "direct_drive" || *v == "belt_gear")) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -150,6 +151,9 @@ struct PlayerSettings {
     /// (`bugesera.vehicle`, `bugesera.track` in the browser's storage); none for the defaults
     std::optional<std::string> car;
     std::optional<std::string> track;
+    /// The livery chosen for each car, by their ids (`desktop.carSkins`): the web's `librecorsa.carSkins`, which it
+    /// too keeps apart from its settings
+    std::map<std::string, std::string> carSkins;
     /// Favourites and recents (`library`). Read as the web reads them, but for ids with ":" and "/" (a mod's
     /// `mod:author.name/id`), which the web's reader drops, so that its favourite mods are gone on the next start
     ContentLibrary library;

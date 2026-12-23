@@ -245,7 +245,9 @@ int main(int argc, char** argv) {
             trackPath = lcd::builtInFile(LCD_DEFAULT_TRACK).toStdString();
         }
         track.emplace(lcd::loadTrackScene(trackPath, trackId, trackPackage));
-        car.emplace(lcd::loadCar(carPath, carId));
+        const lcd::ContentCar* wearer = game->car(carId);
+        car.emplace(lcd::loadCar(carPath, carId,
+                                 wearer ? lcd::wornLivery(*wearer, keptChoice.carSkins) : lcd::WornLivery{}));
         for (const std::string& note : car->notes)
             std::fprintf(stderr, "%s\n", note.c_str());
     } catch (const std::exception& e) {

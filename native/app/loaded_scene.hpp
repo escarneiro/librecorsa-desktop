@@ -3,6 +3,7 @@
 #include "audio/car_sound_files.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/car_file.hpp"
+#include "content/car_livery.hpp"
 #include "content/model.hpp"
 #include "sim/car_data.hpp"
 #include "sim/mesh_ground.hpp"
@@ -20,6 +21,17 @@ namespace lcd {
 // A car or a circuit read from its files, ready to be shown and driven. Reading takes a while (models, pictures, a
 // sound bank): it may be done on another thread, as nothing here needs the window or the graphics card.
 
+/// The livery a car is to wear
+struct WornLivery {
+    /// Its id; "" for a car without any, or a model given by its file alone
+    std::string id;
+    /// None for the model's own paint
+    std::optional<Livery> livery;
+};
+
+/// @param kept the livery chosen for each car
+WornLivery wornLivery(const ContentCar& car, const CarSkins& kept);
+
 struct LoadedCar {
     /// Its model
     std::filesystem::path file;
@@ -30,6 +42,10 @@ struct LoadedCar {
     double bodyDrop = 0.0;
     /// Its physics; none for a model on its own, which can be shown but not driven
     std::optional<CarData> data;
+    /// What its liveries change, the one it wears, and that read from its files
+    LiverySlots liverySlots;
+    std::string skin;
+    LiveryPaint paint;
     /// How the menus show it, for a mod's car
     std::optional<ModCar> mod;
     /// What it sounds like, while it can be driven
@@ -40,7 +56,7 @@ struct LoadedCar {
 };
 
 /// @throws std::exception when the model, or the physics of a mod's car, can't be read
-LoadedCar loadCar(const std::filesystem::path& model, std::string id);
+LoadedCar loadCar(const std::filesystem::path& model, std::string id, const WornLivery& worn = {});
 
 struct LoadedTrack {
     /// Its `track_data.json`

@@ -244,6 +244,9 @@ public:
     /// Changes settings by their place in the file, all at once, as `setSettingField` takes them. A wheel's first
     /// change takes the base's type for the rest of its settings, as the web's first-run wheel setup would.
     Q_INVOKABLE void setSettings(const QVariantMap& changes);
+    /// Puts a livery on a car, both by id, at once (while driving too), and keeps it (the web's `setCarSkin`)
+    /// @returns false for one it doesn't have, or wears already by the player's choice
+    Q_INVOKABLE bool chooseSkin(const QString& carId, const QString& skin);
     /// What the live car sounds like: played while it is live. Without it the car is silent.
     void setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source);
     bool hasCarSound() const { return soundFiles_ != nullptr; }
@@ -367,6 +370,8 @@ private:
     void seatAsKept();
     /// The browsers' lists after a change of the content, the library, the loading or the units
     void refreshBrowsers();
+    /// The livery the car wears, into what the title and the Garage show
+    void showWornLivery();
     /// Stars or unstars, and keeps it
     void toggleFavorite(LibraryKind kind, const std::vector<std::string>& ids);
 

@@ -38,7 +38,8 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 
 } // namespace
 
-Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const Model& track)
+Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const LiveryPaint& paint,
+                   const Model& track)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -53,6 +54,7 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       glass_(device_, kFramesInFlight),
       overlay_(device_), toneMap_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
+    car_->setPaint(paint);
     try {
         for (Frame& f : frames_)
             createFrame(f);
@@ -67,8 +69,9 @@ Renderer::~Renderer() {
     destroyFrames();
 }
 
-void Renderer::setModels(const Model& car, const Model& track) {
+void Renderer::setModels(const Model& car, const LiveryPaint& paint, const Model& track) {
     auto nextCar = std::make_unique<ModelView>(device_, environment_, car, kFramesInFlight);
+    nextCar->setPaint(paint);
     auto nextTrack = std::make_unique<ModelView>(device_, environment_, track, kFramesInFlight);
     // The frames in flight may still read the old ones
     device_.waitIdle();

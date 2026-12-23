@@ -72,6 +72,18 @@ QVariantMap circuitOutline(const Track& track) {
     return out;
 }
 
+void showLivery(QVariantMap& car, const ContentCar& listed, const CarSkins& kept) {
+    const ManifestSkin* worn = wornSkin(listed, kept);
+    car["id"] = text(listed.id);
+    car["picture"] = carPicture(listed, worn);
+    if (worn == nullptr)
+        return;
+    car["livery"] = text(worn->name);
+    car["swatch"] = swatchOf(worn->swatch);
+    car["skin"] = text(skinId(listed, *worn));
+    car["skins"] = liveriesOf(listed);
+}
+
 QVariantMap titleContent(const Track& track, const ContentTrack* listed, const std::filesystem::path& model,
                          const std::optional<ModCar>& car, const ContentCar* listedCar) {
     const TrackData& data = track.data();
@@ -98,10 +110,7 @@ QVariantMap titleContent(const Track& track, const ContentTrack* listed, const s
                 shown["tyres"] = QString(only.tyres);
         if (!car->skins.empty()) {
             shown["livery"] = text(car->skins.front().name);
-            QVariantList swatch;
-            for (const std::string& colour : car->skins.front().swatch)
-                swatch.append(text(colour));
-            shown["swatch"] = swatch;
+            shown["swatch"] = swatchOf(car->skins.front().swatch);
         }
     } else {
         shown["title"] = text(model.stem().string());
@@ -110,7 +119,7 @@ QVariantMap titleContent(const Track& track, const ContentTrack* listed, const s
     if (listedCar) {
         shown["year"] = QString::fromStdString(js::text(listedCar->year));
         shown["quality"] = text(listedCar->quality);
-        shown["picture"] = carPicture(*listedCar);
+        showLivery(shown, *listedCar, {});
     }
     return {{"circuit", circuit}, {"car", shown}};
 }

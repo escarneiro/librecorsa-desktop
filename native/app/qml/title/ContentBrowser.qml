@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
 import LibreCorsa.Native
+import "../garage/texts.js" as Garage
 import "../ui"
 
 // A content browser (the web's ContentBrowser): search, filters and sort in one bar, a scrolling wall of picture
@@ -360,9 +361,10 @@ FocusScope {
         Flickable {
             id: paneScroll
 
-            x: 18
+            // Wider than what is in it by the liveries' cursor, whose ring would be cut off at the edges
+            x: 8
             y: 18
-            width: parent.width - 36
+            width: parent.width - 16
             height: actions.y - 18 - 12
             contentHeight: paneColumn.height
             clip: true
@@ -372,7 +374,8 @@ FocusScope {
             Column {
                 id: paneColumn
 
-                width: paneScroll.width
+                x: 10
+                width: paneScroll.width - 20
                 spacing: 16
 
                 // The picture: the car, or the layout's outline
@@ -384,7 +387,9 @@ FocusScope {
                         anchors.fill: parent
                         anchors.margins: 8
                         visible: browser.cars && status === Image.Ready
-                        source: browser.cars ? (browser.detail.picture || "") : ""
+                        // In the livery pointed at or focused, else the one it wears
+                        source: browser.cars ? (liveries.previewPicture || browser.detail.picture || "") : ""
+                        retainWhileLoading: true
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         smooth: true
@@ -496,42 +501,25 @@ FocusScope {
                     text: "Point-to-point timed run. Solo only."
                 }
 
-                // A car's liveries, as its package lists them
-                Column {
+                // A car's liveries: the one picked is put on at once if it is driven now, and kept for it
+                LiveryPicker {
+                    id: liveries
+
+                    objectName: "browserLiveries"
                     width: parent.width
-                    spacing: 8
-                    visible: browser.cars
-
-                    Repeater {
-                        model: browser.cars ? (browser.detail.skins || []) : []
-
-                        delegate: Row {
-                            id: skin
-
-                            required property var modelData
-
-                            spacing: 8
-
-                            Swatch {
-                                anchors.verticalCenter: parent.verticalCenter
-                                colours: skin.modelData.swatch
-                            }
-                            UiText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                role: "hint"
-                                color: Theme.fog
-                                text: skin.modelData.name
-                            }
-                        }
-                    }
-                    UiText {
-                        width: parent.width
-                        role: "hint"
-                        wrapMode: Text.Wrap
-                        text: (browser.detail.skins || []).length > 0
-                              ? "Driven in its first livery: choosing another comes later in this version."
-                              : "Driven in its factory livery."
-                    }
+                    visible: browser.cars && skins.length > 0
+                    carId: browser.cars ? (browser.detail.id || "") : ""
+                    skins: browser.cars ? (browser.detail.skins || []) : []
+                    value: browser.detail.skin || ""
+                    gap: Theme.carbon
+                    onChosen: id => browser.model.wear(browser.detail.id, id)
+                }
+                UiText {
+                    width: parent.width
+                    role: "hint"
+                    wrapMode: Text.Wrap
+                    visible: browser.cars && !liveries.visible
+                    text: Garage.texts.factoryLivery
                 }
 
                 // Who made it

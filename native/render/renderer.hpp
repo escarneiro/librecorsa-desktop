@@ -29,8 +29,9 @@ struct SceneState {
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
 class Renderer {
 public:
-    /// @param car, track what to show; not needed afterwards. The track is in the world's coordinates.
-    Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const Model& track);
+    /// @param car, track what to show, the car in its livery; not needed afterwards. The track is in the world's coordinates.
+    Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const LiveryPaint& paint,
+             const Model& track);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -38,7 +39,9 @@ public:
     /// Shows another car and circuit from the next frame. The new ones are loaded onto the card first; the old ones
     /// go once the card has finished with them. Unchanged if this throws.
     /// @param car, track as in the constructor
-    void setModels(const Model& car, const Model& track);
+    void setModels(const Model& car, const LiveryPaint& paint, const Model& track);
+    /// Another livery on the car from the next frame. Unchanged if this throws.
+    void setPaint(const LiveryPaint& paint) { car_->setPaint(paint); }
 
     /// The window has a new surface
     void attach(VkSurfaceKHR surface);

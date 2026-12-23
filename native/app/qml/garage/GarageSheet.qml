@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import LibreCorsa.Native
+import "../title" as Title
 import "../ui"
 import "texts.js" as Texts
 
@@ -13,7 +14,7 @@ Column {
 
     required property QtObject scene
     readonly property QtObject model: scene.garage
-    /// The title screen's car: title, classId, year, quality, picture, livery, swatch
+    /// The title screen's car: title, classId, year, quality, picture, livery, swatch, id, skin, skins
     property var car: ({})
     property string className
     property string classColour
@@ -95,55 +96,96 @@ Column {
             onClicked: sheet.changeCar()
         }
 
-        Column {
+        // Its picture, and beside it (below on a narrow sheet) the liveries, which it previews
+        Item {
+            id: carBox
+
+            readonly property bool picker: (sheet.car.skins || []).length > 0
+            readonly property bool beside: picker && width >= 560
+
             width: parent.width
-            spacing: 4
+            height: beside ? Math.max(picture.height, livery.height) : picture.height + 8 + livery.height
 
-            Row {
-                spacing: 6
-                bottomPadding: 4
+            Column {
+                id: picture
 
-                Badge {
-                    text: sheet.className
-                    colour: sheet.classColour
-                    size: "sm"
+                width: carBox.beside ? Math.round((carBox.width - 20) / 2.15) : carBox.width
+                spacing: 4
+
+                Row {
+                    spacing: 6
+                    bottomPadding: 4
+
+                    Badge {
+                        text: sheet.className
+                        colour: sheet.classColour
+                        size: "sm"
+                    }
+                    Badge {
+                        readonly property var look: sheet.qualityBadges[sheet.car.quality || ""]
+
+                        visible: look !== undefined
+                        text: look ? look[0] : ""
+                        tone: look ? look[1] : "neutral"
+                        size: "sm"
+                        dot: "still"
+                    }
                 }
-                Badge {
-                    readonly property var look: sheet.qualityBadges[sheet.car.quality || ""]
+                Well {
+                    width: parent.width
+                    height: Math.min(176, Math.round(width * 9 / 16))
 
-                    visible: look !== undefined
-                    text: look ? look[0] : ""
-                    tone: look ? look[1] : "neutral"
-                    size: "sm"
-                    dot: "still"
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        visible: status === Image.Ready
+                        source: liveries.previewPicture || sheet.car.picture || ""
+                        retainWhileLoading: true
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        smooth: true
+                        mipmap: true
+                    }
+                    Icon {
+                        anchors.centerIn: parent
+                        visible: !sheet.car.picture
+                        name: "car"
+                        size: 32
+                        colour: Theme.slate
+                    }
                 }
             }
-            Well {
-                width: parent.width
-                height: Math.min(176, Math.round(width * 9 / 16))
+            Column {
+                id: livery
 
-                Image {
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    visible: status === Image.Ready
-                    source: sheet.car.picture || ""
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                    smooth: true
-                    mipmap: true
+                x: carBox.beside ? picture.width + 20 : 0
+                y: carBox.beside ? 0 : picture.height + 8
+                width: carBox.width - x
+                topPadding: carBox.picker ? 8 : 0
+                spacing: 8
+
+                UiText {
+                    role: "rowLabel"
+                    visible: carBox.picker
+                    text: sheet.texts.livery
                 }
-                Icon {
-                    anchors.centerIn: parent
-                    visible: !sheet.car.picture
-                    name: "car"
-                    size: 32
-                    colour: Theme.slate
+                Title.LiveryPicker {
+                    id: liveries
+
+                    objectName: "garageLiveries"
+                    width: parent.width
+                    visible: carBox.picker
+                    carId: sheet.car.id || ""
+                    skins: sheet.car.skins || []
+                    value: sheet.car.skin || ""
+                    gap: Theme.carbon
+                    onChosen: id => sheet.scene.chooseSkin(sheet.car.id, id)
                 }
-            }
-            // No livery picker in this version: the car's own paint
-            SettingRow {
-                label: sheet.texts.livery
-                hint: sheet.car.livery || sheet.texts.factoryLivery
+                SettingRow {
+                    visible: !carBox.picker
+                    label: sheet.texts.livery
+                    hint: sheet.car.livery || sheet.texts.factoryLivery
+                }
             }
         }
     }

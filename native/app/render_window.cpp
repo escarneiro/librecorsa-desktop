@@ -58,7 +58,10 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const Game
     nextFrame_.setSingleShot(true);
     nextFrame_.setTimerType(Qt::PreciseTimer);
     QObject::connect(&nextFrame_, &QTimer::timeout, this, &QWindow::requestUpdate);
-    QObject::connect(&scene_, &SceneControls::settingsChanged, this, [this] { followSettings(); });
+    QObject::connect(&scene_, &SceneControls::settingsChanged, this, [this] {
+        followSettings();
+        followLivery();
+    });
     QObject::connect(this, &QWindow::windowStateChanged, this, [this] { windowStateChanged(); });
 }
 
@@ -171,10 +174,10 @@ void RenderWindow::startLoading() {
     wantTrack_.clear();
     if (car == nullptr && track == nullptr)
         return;
-    std::optional<std::pair<std::filesystem::path, std::string>> carFile;
+    std::optional<std::tuple<std::filesystem::path, std::string, WornLivery>> carFile;
     std::optional<std::tuple<std::filesystem::path, std::string, std::filesystem::path>> trackFile;
     if (car != nullptr)
-        carFile.emplace(car->model, car->id);
+        carFile.emplace(car->model, car->id, wornLivery(*car, scene_.settings().carSkins));
     if (track != nullptr)
         trackFile.emplace(track->data, track->id, track->package);
     scene_.setLoading(true);
@@ -182,7 +185,7 @@ void RenderWindow::startLoading() {
         Loaded out;
         try {
             if (carFile)
-                out.car.emplace(loadCar(carFile->first, carFile->second));
+                out.car.emplace(std::apply(loadCar, *carFile));
             if (trackFile)
                 out.track.emplace(std::apply(loadTrackScene, *trackFile));
         } catch (const std::exception& e) {
@@ -210,7 +213,8 @@ void RenderWindow::finishLoading() {
     try {
         // Onto the card first: if that fails, what is shown stays
         if (renderer_)
-            renderer_->setModels(car ? car->model : car_->model, track ? track->scenery : track_->scenery);
+            renderer_->setModels(car ? car->model : car_->model, car ? car->paint : car_->paint,
+                                 track ? track->scenery : track_->scenery);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
         scene_.setLoading(false, QString::fromUtf8(e.what()));
@@ -229,6 +233,42 @@ void RenderWindow::finishLoading() {
     scene_.setContent(content());
     scene_.setLoading(false);
     startLoading();
+    // Its livery may have been changed while it was loading
+    followLivery();
+}
+
+void RenderWindow::followLivery() {
+    const ContentCar* listed = game_ ? game_->car(car_->id) : nullptr;
+    if (listed == nullptr || painting_.valid())
+        return;
+    const WornLivery wanted = wornLivery(*listed, scene_.settings().carSkins);
+    if (wanted.id == car_->skin)
+        return;
+    paintingCar_ = car_->id;
+    paintingSkin_ = wanted.id;
+    painting_ = std::async(std::launch::async, readLivery, car_->liverySlots, wanted.livery);
+}
+
+void RenderWindow::finishLivery() {
+    using namespace std::chrono_literals;
+    if (!painting_.valid() || painting_.wait_for(0s) != std::future_status::ready)
+        return;
+    LiveryPaint paint = painting_.get();
+    // Unless another car came meanwhile
+    if (paintingCar_ == car_->id) {
+        // Counts as worn even if it can't be put on, or it would be tried again and again
+        car_->skin = paintingSkin_;
+        for (const std::string& note : paint.notes)
+            std::fprintf(stderr, "%s\n", note.c_str());
+        try {
+            if (renderer_)
+                renderer_->setPaint(paint);
+            car_->paint = std::move(paint);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "The livery can't be put on: %s\n", e.what());
+        }
+    }
+    followLivery();
 }
 
 QObject* RenderWindow::focusObject() const {
@@ -322,9 +362,10 @@ bool RenderWindow::tryDrawFrame() {
             renderer_->attach(surface);
         else
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_->model,
-                                                   track_->scenery);
+                                                   car_->paint, track_->scenery);
     }
     finishLoading();
+    finishLivery();
     if (!overlay_) {
         overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, page_, pageProperties_, scene_, input_,
                                                 sound_, force_);
@@ -354,7 +395,10 @@ bool RenderWindow::tryDrawFrame() {
     overlay_->update();
     renderer_->setGlass(overlay_->glass(), static_cast<float>(kGlassBlur * devicePixelRatio()));
     scene_.setPictureSize(width(), height());
-    return renderer_->drawFrame(scene_.state());
+    SceneState scene = scene_.state();
+    // The parts that other liveries show
+    scene.carHidden.insert(scene.carHidden.end(), car_->paint.hidden.begin(), car_->paint.hidden.end());
+    return renderer_->drawFrame(scene);
 }
 
 void RenderWindow::drawFrame() {

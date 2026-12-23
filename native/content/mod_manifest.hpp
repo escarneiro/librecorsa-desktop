@@ -128,4 +128,7 @@ bool isSafeModPath(const std::string& path);
 /// A package's id: "author.name" (the web's `isModPackageId`)
 bool isModPackageId(const std::string& id);
 
+/// "mod:<package>/<id>", a car's, circuit's or livery's id outside its package (the web's `parseModContentId`)
+bool isModContentId(const std::string& id);
+
 } // namespace lcd

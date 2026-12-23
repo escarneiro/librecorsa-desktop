@@ -168,7 +168,7 @@ QVariantMap BrowserModel::cardOf(std::size_t item) const {
         const ContentCar& car = content.cars[item];
         card["title"] = text(car.title);
         card["meta"] = text(carCardFacts(car));
-        card["picture"] = carPicture(car);
+        card["picture"] = carPicture(car, wornSkin(car, world_.carSkins));
         card["classId"] = text(car.classId);
         card["quality"] = text(car.quality);
         card["inUse"] = car.id == world_.car;
@@ -216,14 +216,9 @@ QVariantMap BrowserModel::detailOf(std::size_t item) const {
         detail["facts"] = text(carDetailFacts(car));
         detail["credit"] = text("Model by " + car.credit.author);
         detail["creditUrl"] = text(car.credit.authorUrl.value_or(car.credit.url));
-        QVariantList skins;
-        for (const ManifestSkin& skin : car.skins) {
-            QVariantList swatch;
-            for (const std::string& colour : skin.swatch)
-                swatch.append(text(colour));
-            skins.append(QVariantMap{{"name", text(skin.name)}, {"swatch", swatch}});
-        }
-        detail["skins"] = skins;
+        detail["skins"] = liveriesOf(car);
+        const ManifestSkin* worn = wornSkin(car, world_.carSkins);
+        detail["skin"] = worn ? text(skinId(car, *worn)) : QString();
         detail["package"] = text(car.mod.packageName);
         return detail;
     }
@@ -409,11 +404,36 @@ void BrowserModel::startOutlines() {
     });
 }
 
-QString carPicture(const ContentCar& car) {
+QString carPicture(const ContentCar& car, const ManifestSkin* skin) {
     std::error_code e;
-    const std::filesystem::path thumb = car.model.parent_path() / "thumb.webp";
+    std::filesystem::path thumb = car.model.parent_path() / "thumb.webp";
+    if (skin != nullptr)
+        if (const std::filesystem::path own = skinPicture(car, *skin); std::filesystem::is_regular_file(own, e))
+            thumb = own;
     return std::filesystem::is_regular_file(thumb, e) ? QUrl::fromLocalFile(QString::fromStdString(thumb.string())).toString()
                                                       : QString();
+}
+
+QVariantList swatchOf(const std::vector<std::string>& colours) {
+    QVariantList out;
+    for (const std::string& colour : colours)
+        out.append(text(colour));
+    return out;
+}
+
+QVariantList liveriesOf(const ContentCar& car) {
+    QVariantList out;
+    for (const ManifestSkin& skin : car.skins)
+        out.append(QVariantMap{{"id", text(skinId(car, skin))},
+                               {"name", text(skin.name)},
+                               {"swatch", swatchOf(skin.swatch)},
+                               {"picture", carPicture(car, &skin)}});
+    return out;
+}
+
+void BrowserModel::wear(const QString& carId, const QString& skin) {
+    if (hooks_.wear)
+        hooks_.wear(carId.toStdString(), skin.toStdString());
 }
 
 } // namespace lcd

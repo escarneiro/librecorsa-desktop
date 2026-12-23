@@ -304,8 +304,28 @@ void ModelView::createDescriptors(const Environment& environment, const Model& m
             const auto& from = kHolds[t] == TextureImage::Holds::Colour ? textures_ : dataTextures_;
             descriptors_->write(set, t, texture, (used[t] ? *from[*used[t]] : *white_).descriptor());
         }
+        ownColours_.push_back(m.baseColorTexture ? textures_[*m.baseColorTexture].get() : &*white_);
         looks_.push_back({set, m.doubleSided, static_cast<float>(m.depthBias), m.depthWrite});
     }
+}
+
+void ModelView::setPaint(const LiveryPaint& paint) {
+    if (paint.coats.empty() && paint_.empty())
+        return;
+    std::vector<std::unique_ptr<TextureImage>> next;
+    Upload upload(device_);
+    // As the web's: repeating, smooth, with smaller copies
+    for (const Image& image : paint.images)
+        next.push_back(std::make_unique<TextureImage>(device_, upload, image, Texture{}, TextureImage::Holds::Colour));
+    upload.finish();
+    // The frames in flight may still read the last ones
+    device_.waitIdle();
+    std::vector<const TextureImage*> colours = ownColours_;
+    for (const LiveryPaint::Coat& coat : paint.coats)
+        colours.at(coat.material) = next.at(coat.image).get();
+    for (std::size_t i = 0; i < colours.size(); i++)
+        descriptors_->write(looks_[i].textures, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, colours[i]->descriptor());
+    paint_ = std::move(next);
 }
 
 void ModelView::createPipelines() {

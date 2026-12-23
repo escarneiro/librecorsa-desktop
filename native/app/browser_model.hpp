@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/car_livery.hpp"
 #include "content/content_browser.hpp"
 #include "content/game_content.hpp"
 #include "content/player_settings.hpp"
@@ -59,6 +60,8 @@ public:
         std::function<void(LibraryKind, const std::vector<std::string>&)> toggleFavorite;
         /// Loads this car or circuit layout
         std::function<void(const std::string&)> choose;
+        /// Puts this livery on this car, both by id
+        std::function<void(const std::string&, const std::string&)> wear = {};
     };
 
     /// What it lists, and around it
@@ -72,6 +75,7 @@ public:
         bool loading = false;
         /// "kmh" or "mph": circuits' lengths in km or miles
         std::string speedUnit = "kmh";
+        CarSkins carSkins = {};
     };
 
     BrowserModel(Kind kind, Hooks hooks, QObject* parent = nullptr);
@@ -104,6 +108,8 @@ public:
     Q_INVOKABLE void clearAll();
     Q_INVOKABLE void select(const QString& id);
     Q_INVOKABLE void toggleFavorite(const QString& id);
+    /// A car's livery, at once and kept
+    Q_INVOKABLE void wear(const QString& carId, const QString& skin);
     /// The layout a venue shows
     Q_INVOKABLE void setLayout(const QString& venueId, const QString& layoutId);
     /// The main action of this card, if it can run (Choose car, Load circuit)
@@ -150,7 +156,14 @@ private:
     std::jthread outliner_;
 };
 
-/// A car's picture beside its model (the web's `carThumbUrl` for a mod's car), if it has one
-QString carPicture(const ContentCar& car);
+/// A car's picture in a livery (none for a car without), else the car's own beside its model (the web's `CarThumb`);
+/// empty without either
+QString carPicture(const ContentCar& car, const ManifestSkin* skin);
+
+/// A car's liveries for the picker: [{id, name, swatch, picture}]
+QVariantList liveriesOf(const ContentCar& car);
+
+/// A livery's two or three colours
+QVariantList swatchOf(const std::vector<std::string>& colours);
 
 } // namespace lcd
