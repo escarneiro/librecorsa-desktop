@@ -33,6 +33,7 @@ Column {
         { title: "Ported code",
           lead: "Web Audio from " + link("https://chromium.googlesource.com/chromium/src", "Chromium") + " 157 (the Chromium Authors) · BSD 3-Clause. "
                 + "Maths from " + link("https://github.com/v8/v8", "V8") + ", after Sun's fdlibm · BSD 3-Clause. "
+                + "KTX2 pictures through " + link("https://github.com/BinomialLLC/basis_universal", "Basis Universal") + " by Binomial LLC · Apache 2.0. "
                 + "Materials, sky and reflections from " + link("https://threejs.org", "Three.js") + " · MIT. "
                 + "The tone curve from Polyphony Digital's reference code · MIT. "
                 + "Steering assist and force feedback cues after " + link("https://github.com/adam10603", "Adam D.") + "'s AC-Advanced-Gamepad-Assist and FFB Toolbox · MIT." },

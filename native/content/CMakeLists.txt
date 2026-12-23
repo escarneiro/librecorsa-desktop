@@ -37,6 +37,8 @@ add_library(lcd_content STATIC
     garage_file.cpp
     garage_file.hpp
     json_numbers.cpp
+    ktx2.cpp
+    ktx2.hpp
     json_numbers.hpp
     locale_text.cpp
     locale_text.hpp
@@ -62,9 +64,11 @@ add_library(lcd_content STATIC
     track_file.hpp
     track_scenery.cpp
     track_scenery.hpp)
+# As the transcoder itself, whose inline functions it shares (third_party/CMakeLists.txt)
+set_source_files_properties(ktx2.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
-    PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP)
+    PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
 lcd_embed(lcd_content setup-share-cars.json kShareCars)

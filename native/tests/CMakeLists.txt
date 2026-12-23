@@ -81,6 +81,7 @@ add_executable(lcd_content_tests
     drive_thread_test.cpp
     driven_car_test.cpp
     ground_test.cpp
+    ktx2_test.cpp
     main.cpp
     model_test.cpp
     mod_manifest_test.cpp

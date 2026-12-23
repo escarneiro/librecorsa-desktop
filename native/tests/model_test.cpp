@@ -240,7 +240,7 @@ TEST_CASE("a plain model is read, and an impossible one is refused") {
         R"({"bufferView": 0, "byteOffset": 18446744073709551610, "componentType": 5126, "count": 3, "type": "VEC3"})"));
     refused(triangle(R"({"bufferView": 7, "componentType": 5126, "count": 3, "type": "VEC3"})"));
     refused(triangle(R"({"bufferView": 0, "componentType": 5126, "count": -3, "type": "VEC3"})"));
-    refused(triangle(kAccessor, R"(, "extensionsRequired": ["KHR_texture_basisu"])"));
+    refused(triangle(kAccessor, R"(, "extensionsRequired": ["KHR_draco_mesh_compression"])"));
     refused(triangle(kAccessor, R"(, "nodes": [{"children": [1]}, {"children": [0]}])"));
     refused(triangle(kAccessor, R"(, "nodes": [{"children": [0]}])"));
     refused(triangle(kAccessor, R"(, "nodes": [{"children": [1, 1]}, {}])"));

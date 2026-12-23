@@ -25,6 +25,8 @@ public:
     const std::string& pciAddress() const { return pciAddress_; }
     /// How many samples a slanted texture may take (VkSamplerCreateInfo::maxAnisotropy); 1 when it can't
     float anisotropy() const { return anisotropy_; }
+    /// Whether it reads pictures packed in blocks (BC1 to BC7), as every desktop's card does
+    bool readsBlocks() const { return readsBlocks_; }
 
     /// A kind of memory out of `allowed` (VkMemoryRequirements::memoryTypeBits) with these properties.
     /// @throws std::runtime_error when there is none
@@ -41,6 +43,7 @@ private:
     std::string name_;
     std::string pciAddress_;
     float anisotropy_ = 1.0F;
+    bool readsBlocks_ = false;
 };
 
 } // namespace lcd

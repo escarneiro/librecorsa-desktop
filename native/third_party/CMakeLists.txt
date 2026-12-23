@@ -8,3 +8,23 @@ if(MSVC)
 else()
     target_compile_options(v8_math PRIVATE -w -ffp-contract=off)
 endif()
+
+# Basis Universal's transcoder, for KTX2 pictures: to the desktops' BC formats and plain RGBA only (what the web
+# version gives a desktop), so the tables of the other formats aren't here
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LCD_ZSTD REQUIRED IMPORTED_TARGET libzstd)
+add_library(basisu_transcoder STATIC basisu/transcoder/basisu_transcoder.cpp)
+target_compile_features(basisu_transcoder PUBLIC cxx_std_17)
+target_include_directories(basisu_transcoder SYSTEM PUBLIC basisu/transcoder)
+# NDEBUG: its assertions would end the program at a damaged file, which it then refuses in the ordinary way
+target_compile_definitions(basisu_transcoder PRIVATE NDEBUG
+    BASISD_SUPPORT_KTX2=1 BASISD_SUPPORT_KTX2_ZSTD=1 BASISD_SUPPORT_UASTC_HDR=0 BASISD_SUPPORT_BC7_MODE5=0
+    BASISD_SUPPORT_PVRTC1=0 BASISD_SUPPORT_PVRTC2=0 BASISD_SUPPORT_ETC2_EAC_A8=0 BASISD_SUPPORT_ETC2_EAC_RG11=0
+    BASISD_SUPPORT_ASTC=0 BASISD_SUPPORT_ATC=0 BASISD_SUPPORT_FXT1=0)
+target_link_libraries(basisu_transcoder PRIVATE PkgConfig::LCD_ZSTD)
+if(MSVC)
+    target_compile_options(basisu_transcoder PRIVATE /W0)
+else()
+    # As its own build does: it reads memory as other types
+    target_compile_options(basisu_transcoder PRIVATE -w -fno-strict-aliasing)
+endif()

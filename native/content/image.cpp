@@ -1,5 +1,7 @@
 #include "content/image.hpp"
 
+#include "content/ktx2.hpp"
+
 #include <stb_image.h>
 #include <webp/decode.h>
 
@@ -14,8 +16,6 @@ namespace lcd {
 
 namespace {
 
-/// Vulkan cards of today take this much. Keeps a small, hostile file from asking for gigabytes.
-constexpr int kLargestSide = 16'384;
 constexpr int kChannels = 4;
 
 [[noreturn]] void fail(const std::string& why) {
@@ -48,6 +48,8 @@ Image decodeImage(std::span<const std::byte> file) {
         fail("too large");
     if (isWebp(file))
         return decodeWebp(file);
+    if (isKtx2(file))
+        return decodeKtx2(file);
     const auto* bytes = reinterpret_cast<const stbi_uc*>(file.data());
     const int size = static_cast<int>(file.size());
     Image image;

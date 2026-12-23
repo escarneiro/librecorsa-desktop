@@ -17,6 +17,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [stb_image](https://github.com/nothings/stb) | Reading JPEG and PNG pictures | Public domain or MIT | `stb-devel` |
 | [ICU](https://icu.unicode.org) | Searching and sorting the car and circuit lists as the web version (and V8) does: accents folded, names in alphabetical order | Unicode licence | `libicu-devel` |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Reading the WebP pictures of mod circuits | BSD 3-Clause | `libwebp-devel` |
+| [Zstandard](https://facebook.github.io/zstd/) | Unpacking KTX2 pictures, with Basis Universal's transcoder in [third_party/](third_party/README.md) (openSUSE has no package of it) | BSD 3-Clause | `libzstd-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
@@ -24,7 +25,7 @@ On openSUSE, all of it at once, with the layer that `--validate` and `--self-tes
 ```sh
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
-    meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel libwebp-devel
+    meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel libwebp-devel libzstd-devel
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -53,7 +54,7 @@ content from beside itself; run from its build folder, it reads it from the repo
 [packaging/](packaging/).
 
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
-runtime 6.11, which has Qt, Vulkan, glslang, ICU, libvorbis and libwebp. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+runtime 6.11, which has Qt, Vulkan, glslang, ICU, libvorbis, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
 feedback) and read the home folder (cars and circuits given with `--car`, `--track` and `--mods`); its settings are kept in
@@ -178,6 +179,12 @@ code and the card are checked against the web's own code, the card rendered with
 The liveries (`content/car_livery`) are checked against the web's own functions over made-up packages and models;
 `npx tsx native/tools/livery-reference.ts > native/tests/car_livery_reference.json` makes the answers again.
 
+KTX2 pictures (`content/ktx2`: a model's `KHR_texture_basisu` textures, and liveries) are transcoded as the web's loader
+does for a desktop: ETC1S to BC1, or BC3 with alpha, UASTC to BC7, and plain pixels where a size doesn't fit blocks of
+4. They stay packed on the graphics card, with the file's own smaller copies. Checked byte for byte against that loader
+run in Node over the pictures in `tests/ktx2/`: `npx tsx native/tools/ktx2-reference.ts >
+native/tests/ktx2_reference.json` (the tool's own notes say how to make the pictures, or many more, again).
+
 The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each
 changed row (Delete or X) and card; each change is saved and takes effect at once, while driving too. Its rows are the
@@ -204,7 +211,7 @@ npx tsx native/tools/content-browser-reference.ts > native/tests/content_browser
 ```
 
 A circuit whose track data names a model of its own (`metadata.mesh.url`, a .glb in its package, as the web version's
-converted circuits do) is drawn from it, with WebP textures; others, or one whose model can't be read, are drawn from
+converted circuits do) is drawn from it, with WebP or KTX2 textures; others, or one whose model can't be read, are drawn from
 their samples as before. `content/circuit_model` makes the model ready as the web's scene builder does: colliders
 and surfaces hidden, the circuit's cut materials and scenery boxes left out, the scan's materials cleaned (a
 see-through material that is really opaque or cut out made so, its picture read at 128 × 128 as Chromium reads it),

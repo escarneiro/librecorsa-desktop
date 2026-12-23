@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <stdexcept>
 
 namespace lcd {
 
@@ -26,8 +27,24 @@ VkSamplerAddressMode addressMode(Wrap wrap) {
     }
 }
 
-/// Halved until one pixel is left
+/// @param srgb whether shaders get linear colours of it
+VkFormat formatOf(const Image& picture, bool srgb) {
+    switch (picture.packing) {
+    case Image::Packing::Bc1:
+        return srgb ? VK_FORMAT_BC1_RGBA_SRGB_BLOCK : VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    case Image::Packing::Bc3:
+        return srgb ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
+    case Image::Packing::Bc7:
+        return srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK;
+    default:
+        return srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    }
+}
+
+/// Halved until one pixel is left, or as many as its file has
 std::uint32_t levelsOf(const Image& picture) {
+    if (picture.ktx2)
+        return static_cast<std::uint32_t>(picture.ktx2->smaller.size()) + 1;
     return static_cast<std::uint32_t>(
         std::bit_width(static_cast<unsigned>(std::max(picture.width, picture.height))));
 }
@@ -37,17 +54,21 @@ std::uint32_t levelsOf(const Image& picture) {
 TextureImage::TextureImage(const Device& device, Upload& upload, const Image& picture,
                            const Texture& settings, Holds holds)
     : device_(device), levels_(settings.mipmaps ? levelsOf(picture) : 1) {
+    if (picture.packing != Image::Packing::Rgba && !device_.readsBlocks())
+        throw std::runtime_error("This graphics card can't read the model's KTX2 pictures");
     VkImageCreateInfo image{};
     image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image.imageType = VK_IMAGE_TYPE_2D;
-    image.format = holds == Holds::Colour ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    // Numbers are read as the file says, as Three.js does
+    image.format = formatOf(picture, holds == Holds::Colour || (picture.ktx2 && picture.ktx2->srgb));
     image.extent = {static_cast<std::uint32_t>(picture.width), static_cast<std::uint32_t>(picture.height), 1};
     image.mipLevels = levels_;
     image.arrayLayers = 1;
     image.samples = VK_SAMPLE_COUNT_1_BIT;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image.usage =
-        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    image.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (!picture.ktx2)
+        image.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     check(vkCreateImage(device_.handle(), &image, nullptr, &image_), "vkCreateImage");
@@ -106,17 +127,26 @@ void TextureImage::copy(Upload& upload, const Image& picture) const {
         return VkImageSubresourceLayers{VK_IMAGE_ASPECT_COLOR_BIT, which, 0, 1};
     };
     transition(commands, image_, level(0, levels_), kFresh, kCopyTo);
-    VkBufferImageCopy whole{};
-    whole.imageSubresource = layers(0);
-    whole.imageExtent = {static_cast<std::uint32_t>(picture.width),
-                         static_cast<std::uint32_t>(picture.height), 1};
-    vkCmdCopyBufferToImage(commands, upload.stage(std::as_bytes(std::span(picture.pixels))), image_,
-                           kCopyTo.layout, 1, &whole);
-
-    // Each smaller copy is made from the one before
     const auto corner = [&](std::uint32_t which) {
         return VkOffset3D{std::max(picture.width >> which, 1), std::max(picture.height >> which, 1), 1};
     };
+    const auto fill = [&](std::uint32_t which, const std::vector<std::uint8_t>& pixels) {
+        const VkOffset3D size = corner(which);
+        VkBufferImageCopy whole{};
+        whole.imageSubresource = layers(which);
+        whole.imageExtent = {static_cast<std::uint32_t>(size.x), static_cast<std::uint32_t>(size.y), 1};
+        vkCmdCopyBufferToImage(commands, upload.stage(std::as_bytes(std::span(pixels))), image_, kCopyTo.layout, 1,
+                               &whole);
+    };
+    fill(0, picture.pixels);
+    if (picture.ktx2) {
+        for (std::uint32_t i = 1; i < levels_; i++)
+            fill(i, picture.ktx2->smaller[i - 1]);
+        transition(commands, image_, level(0, levels_), kCopyTo, kShaderRead);
+        return;
+    }
+
+    // Each smaller copy is made from the one before
     for (std::uint32_t i = 1; i < levels_; i++) {
         transition(commands, image_, level(i - 1), kCopyTo, kCopyFrom);
         VkImageBlit half{};

@@ -372,7 +372,8 @@ private:
 } // namespace
 
 AlphaKind alphaKind(const Image& image) {
-    if (image.width < 1 || image.height < 1)
+    // Nor can the web version look into a KTX2 picture: its model says the kind, or it stays blended
+    if (image.width < 1 || image.height < 1 || image.ktx2)
         return AlphaKind::Soft;
     int transparent = 0;
     int soft = 0;

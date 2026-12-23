@@ -26,9 +26,9 @@ using glb::number;
 using glb::place;
 
 /// Quantization needs no work of its own: accessors of every number type are read anyway
-constexpr std::array<const char*, 5> kKnownExtensions{"EXT_meshopt_compression", "KHR_mesh_quantization",
+constexpr std::array<const char*, 6> kKnownExtensions{"EXT_meshopt_compression", "KHR_mesh_quantization",
                                                       "KHR_materials_clearcoat", "KHR_materials_specular",
-                                                      "EXT_texture_webp"};
+                                                      "EXT_texture_webp", "KHR_texture_basisu"};
 
 /// Those that make Three.js's loader give a MeshPhysicalMaterial
 constexpr std::array<const char*, 9> kPhysicalExtensions{
@@ -163,9 +163,11 @@ private:
             }
         };
         Texture out;
-        // A WebP picture first, as a browser that reads WebP takes it; the plain one is its stand-in
-        const Json& webp = child(child(texture, "extensions"), "EXT_texture_webp");
-        const auto image = place(webp.empty() ? texture : webp, "source", model_.images.size());
+        // A KTX2 picture first, then a WebP one, as Three.js takes them; the plain one is their stand-in
+        const Json& extensions = child(texture, "extensions");
+        const Json& ktx2 = child(extensions, "KHR_texture_basisu");
+        const Json& webp = child(extensions, "EXT_texture_webp");
+        const auto image = place(!ktx2.empty() ? ktx2 : !webp.empty() ? webp : texture, "source", model_.images.size());
         if (!image)
             fail("a texture without a picture");
         out.image = *image;
