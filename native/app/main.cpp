@@ -142,7 +142,7 @@ int main(int argc, char** argv) {
     const QCommandLineOption effects(
         "effects",
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
-        "gravel, grass or paved run-off, as in smoke,gravel.",
+        "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
     options.addOptions({effects, time,       graphics,  validate,  shadows,  selfTest, timings,
                         tone,    carFile,    trackFile, modFolder, view,     at,       braking,
@@ -177,6 +177,7 @@ int main(int argc, char** argv) {
                 "--graphics takes low, medium or high, then a resolution from 50 to 150 and \"sharpen\"");
     }
     lcd::CarParticles::Forced forced;
+    bool flames = false;
     for (const QString& effect : options.value(effects).split(',', Qt::SkipEmptyParts)) {
         if (effect == "smoke")
             forced.smoke = true;
@@ -188,8 +189,10 @@ int main(int argc, char** argv) {
             forced.ground = lcd::Surface::Grass;
         else if (effect == "paved")
             forced.ground = lcd::Surface::Runoff;
+        else if (effect == "flames")
+            flames = true;
         else
-            return fail("--effects takes smoke, slide, and gravel, grass or paved");
+            return fail("--effects takes smoke, slide, flames, and gravel, grass or paved");
     }
     const QStringList shadowKinds{"none", "even", "soft"}; // As lcd::SunShadows
     if (options.isSet(shadows) && !shadowKinds.contains(options.value(shadows)))
@@ -422,7 +425,7 @@ int main(int argc, char** argv) {
             // The garage's setups beside them, as the web keeps them apart in the browser
             window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
         }
-        window.scene().forceEffects(forced);
+        window.scene().forceEffects(forced, flames);
         if (hour)
             window.scene().startAt(*hour);
         // Quit on the title screen (or Ctrl+Q): as the window's own close button

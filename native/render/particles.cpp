@@ -19,8 +19,10 @@ namespace {
 #include "shaders/puff.vert.h"
 
 /// The most of each that a frame can have
-constexpr std::size_t kMostPuffs = 360;
+constexpr std::size_t kMostPuffs = 360 + CarFumes::kMostPuffs;
 constexpr std::size_t kMostChunks = 256;
+/// The web draws exhaust smoke as plain balls. So much thicker is a soft puff, to hide as much
+constexpr float kSofter = 1.5F;
 /// So much nearer are the marks than the ground under them (as in the web, by its slope alone)
 constexpr float kNearer = 2.0F;
 
@@ -173,15 +175,28 @@ void Particles::make(Pipelines& pipelines, VkSampleCountFlagBits samples) const 
     pipelines.puffs.emplace(device_, puffs);
 }
 
-void Particles::prepare(std::size_t frame, const CarParticles* particles) {
+void Particles::prepare(std::size_t frame, const CarParticles* particles, const CarFumes* fumes,
+                        const Mat4& body) {
     frame_ = frame;
     chunks_ = marks_ = puffs_ = 0;
-    if (particles == nullptr)
-        return;
     const Frame& to = frames_[frame];
-    chunks_ = fill(*to.chunks, particles->chunks());
-    marks_ = fill(*to.marks, particles->marks());
-    puffs_ = fill(*to.puffs, particles->puffs());
+    std::vector<SeenPuff> puffs;
+    if (particles != nullptr) {
+        chunks_ = fill(*to.chunks, particles->chunks());
+        marks_ = fill(*to.marks, particles->marks());
+        puffs.assign(particles->puffs().begin(), particles->puffs().end());
+    }
+    if (fumes != nullptr) {
+        for (SeenPuff puff : fumes->puffs()) {
+            const std::array<float, 3> at = puff.at;
+            for (std::size_t row = 0; row < 3; row++)
+                puff.at[row] =
+                    body[row] * at[0] + body[4 + row] * at[1] + body[8 + row] * at[2] + body[12 + row];
+            puff.alpha *= kSofter;
+            puffs.push_back(puff);
+        }
+    }
+    puffs_ = fill<SeenPuff>(*to.puffs, puffs);
 }
 
 void Particles::drawChunks(VkCommandBuffer commands, Into into, const View& view) const {

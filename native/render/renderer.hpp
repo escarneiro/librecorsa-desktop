@@ -7,6 +7,7 @@
 #include "render/car_reflections.hpp"
 #include "render/contact_shadow.hpp"
 #include "render/environment.hpp"
+#include "render/fumes.hpp"
 #include "render/glass.hpp"
 #include "render/gpu_timer.hpp"
 #include "render/graphics_plan.hpp"
@@ -83,6 +84,9 @@ struct SceneState {
     std::optional<RoadMarks::Car> rolling;
     /// What its tyres threw up and left beside the road; has to last until the frame is drawn
     const CarParticles* particles = nullptr;
+    /// What its exhausts and brakes give off, which must last as long, and its body's place in the world
+    const CarFumes* fumes = nullptr;
+    Mat4 fumesBody{};
     /// Away from the middle the picture is blurred and darker, as at speed: 0 to 1
     float speedBlur = 0.0F;
     float darkening = 0.0F;
@@ -216,6 +220,7 @@ private:
     ContactShadow contactShadow_;
     LampFlares flares_;
     Particles particles_;
+    Fumes fumes_;
     CarReflections reflections_;
     ReflectionPace pace_;
     /// Of the frames, added up

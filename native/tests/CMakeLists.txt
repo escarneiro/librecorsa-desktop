@@ -86,6 +86,7 @@ add_executable(lcd_content_tests
     car_driver_test.cpp
     car_dash_test.cpp
     car_finish_test.cpp
+    car_fumes_test.cpp
     car_lamps_test.cpp
     headlamps_test.cpp
     car_livery_test.cpp

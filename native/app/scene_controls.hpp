@@ -259,7 +259,11 @@ public:
     };
     void setPicture(const Picture& picture);
     /// What the driven car's tyres do besides what they do by themselves, to look at it (`--effects`)
-    void forceEffects(const CarParticles::Forced& forced) { particles_.force(forced); }
+    void forceEffects(const CarParticles::Forced& forced, bool flames) {
+        particles_.force(forced);
+        flames_ = flames;
+        fumes_.force(flames);
+    }
     /// The HUD's mirror, in the window's units; empty while it isn't there
     QRectF mirrorPlace() const { return mirrorPlace_; }
     /// Off for this run with H, as in the web
@@ -467,6 +471,9 @@ private:
     void workLights(Clock::time_point now);
     /// The car's lamps, and its cockpit's as far as they light by themselves
     CarSurroundings lampsAround() const;
+    /// Out of its exhausts and off its brakes
+    void giveOff(double seconds, const CarPose& car, const CarShape& shape, const CarReadings& readings,
+                 SceneState& state);
     /// The smoke, the dust and the rest that the tyres leave
     void throwUp(double seconds, const CarPose& car, SceneState& state);
     void lightLamps(double seconds, const CarPose& car, const CarShape& shape, const CarReadings& readings,
@@ -492,6 +499,7 @@ private:
     const CarRig* rig_;
     CarDriver::Memory driver_;
     CarLamps::Memory lamps_;
+    CarFumes fumes_;
     const CarDash* dash_ = nullptr;
     CarDash::Memory dashMemory_;
     const StandInDriver* standIn_ = nullptr;
@@ -588,6 +596,8 @@ private:
     /// What the car has gathered since it left the grid
     CarGrime grime_;
     CarParticles particles_{chance()};
+    /// The exhausts always spit
+    bool flames_ = false;
     QString problem_;
     bool spinning_ = true;
     bool flying_ = false;

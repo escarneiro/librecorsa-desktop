@@ -255,7 +255,7 @@ web's picture of the same place.
 | [x] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [x] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
 | [x] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
-| [ ] | **7.12** Particles: tyre smoke, dust, grass and gravel, sparks (`visual-fx.ts`, `floor-sparks.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
+| [x] | **7.12** Particles: tyre smoke, dust, grass and gravel, exhaust flames (`visual-fx.ts`, `car-ext-particles.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
 | [ ] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
 | [ ] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
 | [ ] | **7.16** The crowd in the stands, with its camera flashes (`crowds.ts`): found while comparing pictures, not in the first list | M | Laguna Seca's stands are full, as the web's |
@@ -390,6 +390,13 @@ web's picture of the same place.
   much there is; it is seen in the mirrors too. `--effects` makes it happen on a standing car. Different on purpose: the
   marks beside the road darken with the day, as the web's glow at night. Of the most smoke, seen from 7 m on High: 2 to 3 ms
   a frame on the RX 6600; from 14 m, 0.1 ms. Ultra's particles on the graphics card are left out.
+- **7.12**, part 2 (2026-12-24): the flames, exhaust smoke, brake dust and brake sparks that mods list
+  (`car-ext-particles.ts`): `content/car_fumes`, the web's to within its single precision on 24 made-up cars. Of the cars
+  here the Audi and the Skyline spit flames, the Scirocco and the fuel Bonneville smoke at a crawl. Different on purpose:
+  the flames thin out towards their tip (the web works that out, but a texture read from the wrong channel leaves them
+  solid cones), and smoke and dust are soft puffs, not hard balls. Not ported: the smoke of a damaged engine (milestone
+  8's damage), and **the sparks off a car's floor** (`floor-sparks.ts`): only the Formula cars give them off, and none of
+  those runs here yet (hybrid drive; their content is LibreCorsa's). They come with the first one.
 
 ### Later milestones
 

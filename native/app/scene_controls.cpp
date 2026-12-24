@@ -196,6 +196,8 @@ void SceneControls::setContent(Content content) {
     headlamps_ = content.headlamps;
     seenMirrors_ = {};
     particles_.clear();
+    fumes_ = rig_->fumes();
+    fumes_.force(flames_);
     closedCabin_ = content.closedCabin;
     standInDrives_ = {};
     wheelSpin_ = {};
@@ -1384,6 +1386,7 @@ SceneState SceneControls::drawn() {
 
     aimCamera(seconds, car, shape, state);
     lightLamps(seconds, car, shape, readings.car, around, state);
+    giveOff(state.frozen ? 0.0 : seconds, car, shape, readings.car, state);
     placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
                  state);
     return state;
@@ -1423,6 +1426,15 @@ void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& stat
     from.ahead = rotated({0.0, 0.0, 1.0}, car.orientation);
     from.speed = now.place.forwards;
     particles_.advance(seconds, &from);
+}
+
+void SceneControls::giveOff(double seconds, const CarPose& car, const CarShape& shape,
+                            const CarReadings& readings, SceneState& state) {
+    if (!live_ || !fumes_.any())
+        return;
+    fumes_.advance(seconds, readings);
+    state.fumes = &fumes_;
+    state.fumesBody = single(rig_->body(car, shape));
 }
 
 void SceneControls::workLights(Clock::time_point now) {

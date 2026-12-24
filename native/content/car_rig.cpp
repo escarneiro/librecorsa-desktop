@@ -1,5 +1,6 @@
 #include "content/car_rig.hpp"
 
+#include "content/extfx_values.hpp"
 #include "content/hood_view.hpp"
 
 #include <nlohmann/json.hpp>
@@ -113,7 +114,9 @@ void CarRig::placeEyes(const Model& model) {
 
 // The steering wheel on the screen turns like the player's own, as far as the car's turns
 CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double middle)
-    : driver_(CarDriver::in(model)), lamps_(model, middle), bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
+    : driver_(CarDriver::in(model)), lamps_(model, middle),
+      fumes_(effectsIn(carNotes(model, threeTree(model, "")))), bodyDrop_(bodyDrop),
+      steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
     }

@@ -1162,10 +1162,10 @@ const char* SelfTest::tryInput() {
                 }
                 return seen.particles;
             };
-            scene.forceEffects({.smoke = true, .slide = true, .ground = Surface::Gravel});
+            scene.forceEffects({.smoke = true, .slide = true, .ground = Surface::Gravel}, false);
             const CarParticles* seen = thrown(40);
             const bool all = seen && !seen->puffs().empty() && !seen->chunks().empty();
-            scene.forceEffects({});
+            scene.forceEffects({}, false);
             if (!all)
                 return "a sliding car throws nothing up";
         }

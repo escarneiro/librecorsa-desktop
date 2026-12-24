@@ -92,7 +92,7 @@ its own is shown but can't be driven). `--track` does the same for a circuit (an
 `track_data.json`). `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
 panel, for pictures to compare, and `--braking` lights the car's brake lamps, `--dirt 0.8` makes it dirty; `--at 800` with it looks at the road 800 m round the lap. With `--player` or
 `--autopilot` it looks at the driven car, and `--effects smoke,gravel` makes its rear tyres smoke, or `slide`, or puts all
-four on `gravel`, `grass` or `paved` run-off. "Fly round the lap" in the panel follows the road.
+four on `gravel`, `grass` or `paved` run-off, or its exhausts spit `flames`, where its mod has any. "Fly round the lap" in the panel follows the road.
 
 The cars and circuits listed are those of the built-in content, of `mods` in the program's data folder
 (`~/.local/share/librecorsa-desktop/mods/` on Linux), of the web version's `public/mods/` while running from the
@@ -354,6 +354,9 @@ with the web version's own, with the same chances:
 ```sh
 npx tsx native/tools/car-particles-reference.ts > native/tests/car_particles_reference.json
 ```
+
+`content/car_fumes` is what a converted car's exhausts and brakes give off, compared in the same way with
+`native/tools/car-fumes-reference.ts`, and `render/fumes` draws its flames and sparks.
 
 On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works
 its tables out on the graphics card at each start; here the web's own generator made them once, and the part a circuit needs

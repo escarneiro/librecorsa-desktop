@@ -47,6 +47,8 @@ add_library(lcd_render STATIC
     graphics_plan.hpp
     mirror_clock.cpp
     mirror_clock.hpp
+    fumes.cpp
+    fumes.hpp
     lamp_flares.cpp
     lamp_flares.hpp
     mirror_glass.cpp
@@ -117,6 +119,8 @@ lcd_add_shaders(lcd_render
     shaders/filter_cube.comp
     shaders/glass_blur.frag
     shaders/glass_down.frag
+    shaders/fume.frag
+    shaders/fume.vert
     shaders/ground_mark.frag
     shaders/ground_mark.vert
     shaders/haze.frag

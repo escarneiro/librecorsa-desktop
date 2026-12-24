@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/car_fumes.hpp"
 #include "render/buffer.hpp"
 #include "render/camera.hpp"
 #include "render/daylight.hpp"
@@ -41,7 +42,9 @@ public:
     /// Those of this frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
     /// @param particles none for none
-    void prepare(std::size_t frame, const CarParticles* particles);
+    /// @param fumes its exhausts' smoke and its brakes' dust; none for none
+    /// @param body from the car's model to the world
+    void prepare(std::size_t frame, const CarParticles* particles, const CarFumes* fumes, const Mat4& body);
 
     // Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set
     /// With the solid things

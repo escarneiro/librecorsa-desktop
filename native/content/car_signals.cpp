@@ -88,6 +88,8 @@ CarReadings readingsOf(const DriveState& car) {
                     .mostSlip = car.slips.front().combined};
     for (const WheelSlip& wheel : car.slips)
         out.mostSlip = std::max(out.mostSlip, wheel.combined);
+    for (std::size_t i = 0; i < kWheels; i++)
+        out.brakeTemps[i] = car.tyres[i].brake;
     return out;
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/car_driver.hpp"
+#include "content/car_fumes.hpp"
 #include "content/car_lamps.hpp"
 #include "content/model.hpp"
 #include "content/tyre_seating.hpp"
@@ -44,6 +45,8 @@ public:
     /// The figure in the seat, if the model has one
     const std::optional<CarDriver>& driver() const { return driver_; }
     const CarLamps& lamps() const { return lamps_; }
+    /// What comes out of its exhausts, before any drive
+    const CarFumes& fumes() const { return fumes_; }
     /// Its wheels that have a tyre, for TyreSeating
     /// @param tyres CarWheels::tyres
     TyreSeating::Wheels seatedWheels(const std::array<std::optional<TyreSection>, kWheels>& tyres) const;
@@ -74,6 +77,7 @@ private:
     std::array<std::optional<CarEye>, kDrivingViews> eyes_;
     std::optional<CarDriver> driver_;
     CarLamps lamps_;
+    CarFumes fumes_;
     double bodyDrop_ = 0.0;
     double axlesAhead_ = 0.0;
     /// Each way

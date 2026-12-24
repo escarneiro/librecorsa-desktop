@@ -29,6 +29,8 @@ struct CarReadings {
     bool stalled = false;
     /// The largest of its tyres', along and across together: 1 where one gives the most force
     double mostSlip = 0.0;
+    /// Of the brakes' discs (°C)
+    std::array<double, kWheels> brakeTemps{};
 };
 
 CarReadings readingsOf(const DriveState& car);
