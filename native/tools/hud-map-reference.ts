@@ -12,6 +12,7 @@ import "./css-stub";
 import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { HotHudProvider } from "../../src/components/hud/hot-hud";
 import { BladeMap } from "../../src/components/hud/styles/BladeOrder";
 import { buildHudMap, mapHeading, mapPoint } from "../../src/components/hud/styles/hud-style-parts";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src/lib/track-data";
@@ -101,7 +102,10 @@ const out = CIRCUITS.map(([id, text]) => {
     const progress = progressOf();
     const local = i % 2 === 1;
     const t = { trackProgress: progress, bestLapTimeMs: null, lastLapTimeMs: null };
-    const html = renderToStaticMarkup(React.createElement(BladeMap, { map, t: t as never, local, label: "Map" })).replace(/<!-- -->/g, "");
+    // As its layout draws it with no writer: the values come from the render
+    const layer = { writer: null, ctx: { t: t as never, deltaS: null, lapInvalid: false, ersState: "neutral" as const } };
+    const drawn = React.createElement(BladeMap, { map, t: t as never, local, label: "Map" });
+    const html = renderToStaticMarkup(React.createElement(HotHudProvider, { value: layer }, drawn)).replace(/<!-- -->/g, "");
     if (!html.includes(`d="${map.path}"`)) throw new Error("the map's path isn't drawn as built");
     return { progress, local, shown: shownMap(html) };
   });

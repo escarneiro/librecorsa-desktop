@@ -6,6 +6,8 @@ add_library(lcd_hud STATIC
     hud_map.hpp
     hud_format.cpp
     hud_format.hpp
+    hud_notices.cpp
+    hud_notices.hpp
     tyre_card.cpp
     tyre_card.hpp)
 target_include_directories(lcd_hud PUBLIC ${PROJECT_SOURCE_DIR})

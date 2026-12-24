@@ -137,11 +137,11 @@ const GLYPHS: Record<string, string> = { "M12 5.5 19.5 18h-15Z": "up", "M12 18.5
 
 /** The tone a class list gives its text: text-lc-<name>, the last one, or none */
 const toneOf = (classes: string) => [...classes.matchAll(/\btext-lc-([\w-]+)/g)].pop()?.[1] ?? "";
-/** What an element's content shows: its text, and which glyph stands before it */
+/** What an element's content shows: its text (in a span of its own beside a glyph), and which glyph stands before it */
 function shown(inner: string): string {
   const d = /<path d="([^"]*)"/.exec(inner)?.[1];
   const glyph = d === undefined ? "" : (GLYPHS[d] ?? `unknown glyph ${d}`);
-  return `${glyph}/${inner.replace(/<svg[\s\S]*?<\/svg>/g, "")}`;
+  return `${glyph}/${inner.replace(/<svg[\s\S]*?<\/svg>|<\/?span[^>]*>/g, "")}`;
 }
 function one(html: string, re: RegExp): RegExpExecArray {
   const m = re.exec(html);

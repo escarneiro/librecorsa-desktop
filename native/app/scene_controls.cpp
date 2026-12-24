@@ -525,7 +525,7 @@ void SceneControls::choose(int item) {
         emit settingsAsked();
         break;
     case MenuItem::MainMenu:
-        toTitle();
+        emit titleAsked();
         break;
     }
 }
@@ -1095,7 +1095,8 @@ SceneState SceneControls::state() {
         car = live_->pose(now);
         shape = live_->shape();
         readInstruments(live_->state());
-        hud_.update(live_->state(), runId_);
+        hud_.update(live_->state(), runId_,
+                    std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
         garage_->setLive(live_->state());
         if (sound_)
             sound_->set(soundOf(live_->state(), onCar(), livePaused_, settings_.audio));

@@ -35,7 +35,11 @@ Controls.Popup {
     focus: true
     closePolicy: Controls.Popup.CloseOnPressOutside
 
-    onAboutToShow: opener = parent && parent.Window.window ? parent.Window.activeFocusItem : null
+    onAboutToShow: {
+        opener = parent && parent.Window.window ? parent.Window.activeFocusItem : null;
+        // On the safe choice each time: the sheet would keep the focus on the one taken the last time
+        (info ? confirm : cancel).focus = true;
+    }
     // Closed by a press outside: as Esc
     onClosed: {
         if (!closing)
@@ -178,12 +182,16 @@ Controls.Popup {
                     spacing: 10
 
                     Button {
+                        id: cancel
+
                         variant: dialog.info ? "ghost" : "secondary"
                         text: dialog.cancelLabel
                         Nav.entry: !dialog.info
                         onClicked: dialog.finish("cancelled")
                     }
                     Button {
+                        id: confirm
+
                         variant: dialog.info ? "primary" : "danger"
                         text: dialog.confirmLabel
                         Nav.entry: dialog.info

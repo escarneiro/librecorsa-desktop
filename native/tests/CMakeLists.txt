@@ -55,6 +55,7 @@ endif()
 add_executable(lcd_hud_tests
     hud_test.cpp
     hud_map_test.cpp
+    hud_notices_test.cpp
     main.cpp
     tyre_card_test.cpp)
 target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

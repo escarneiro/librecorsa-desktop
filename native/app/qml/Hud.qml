@@ -13,6 +13,8 @@ Item {
     required property QtObject model
     /// The odometer, for testing (SceneControls::odometerShown)
     property bool odometerShown: false
+    /// Where the top centre is free from (px): under what else is drawn there
+    property real topTaken: 0
 
     // useBladeFit: past 2.4:1 the HUD keeps to a centred frame, and it shrinks with a smaller screen to 0.9
     readonly property real frameW: Math.min(width, height * 2.4)
@@ -93,6 +95,92 @@ Item {
             PathLine { x: slanted.width - slanted.height / 2 * hud.slant; y: slanted.height }
             PathLine { x: -slanted.height / 2 * hud.slant; y: slanted.height }
             PathLine { x: slanted.height / 2 * hud.slant; y: 0 }
+        }
+    }
+    // A warning at the top centre (WrongWayNotice, LowFuelNotice): a glass pill with its badge and a word beside it,
+    // ringed in its tone; an urgent one glows and pulses (lc-alert)
+    component Notice: Item {
+        id: notice
+
+        property string tone: "bad"
+        property string icon
+        property string title
+        property string detail
+        property bool urgent: false
+        readonly property color ring: tone === "bad" ? Ui.Theme.alpha(Ui.Theme.loss, 0.7) : Ui.Theme.alpha(Ui.Theme.caution, 0.6)
+
+        width: noticeRow.width + 22
+        height: 36
+
+        Ui.BoxShadow {
+            anchors.fill: parent
+            radius: Ui.Theme.rowRadius
+            offsetY: notice.urgent ? 12 : Ui.Theme.popShadow.y
+            blur: notice.urgent ? 34 : Ui.Theme.popShadow.blur
+            colour: notice.urgent ? "#59ff2a3c" : Ui.Theme.popShadow.colour
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: Ui.Theme.rowRadius
+            color: "#d608090d" // void at 84 %
+            border.width: 1
+            border.color: "#1affffff"
+        }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: Ui.Theme.rowRadius - 1
+            color: "transparent"
+            border.width: 1
+            border.color: notice.ring
+        }
+        // Twice each 1.4 s, 5 px round it
+        Rectangle {
+            id: pulse
+
+            anchors.fill: parent
+            anchors.margins: -5
+            radius: Ui.Theme.rowRadius + 5
+            color: "transparent"
+            border.width: 5
+            border.color: "#47ff2a3c"
+            visible: notice.urgent
+            opacity: 0
+
+            SequentialAnimation {
+                running: notice.urgent && notice.visible
+                loops: Animation.Infinite
+
+                NumberAnimation { target: pulse; property: "opacity"; from: 0; to: 1; duration: 252; easing.type: Easing.InOutSine }
+                NumberAnimation { target: pulse; property: "opacity"; to: 0; duration: 448; easing.type: Easing.InOutSine }
+                NumberAnimation { target: pulse; property: "opacity"; to: 1; duration: 252; easing.type: Easing.InOutSine }
+                NumberAnimation { target: pulse; property: "opacity"; to: 0; duration: 448; easing.type: Easing.InOutSine }
+            }
+        }
+        Row {
+            id: noticeRow
+
+            x: 7
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+
+            Ui.Badge {
+                anchors.verticalCenter: parent.verticalCenter
+                tone: notice.tone
+                variant: "solid"
+                size: "sm"
+                icon: notice.icon
+                text: notice.title
+            }
+            Mono {
+                anchors.verticalCenter: parent.verticalCenter
+                text: notice.detail
+                size: 9
+                weight: 700
+                tracking: 0.18
+                font.capitalization: Font.AllUppercase
+                color: hud.fog
+            }
         }
     }
     // A cell of the lap timing's grid: its label left, its value right
@@ -702,6 +790,36 @@ Item {
             text: hud.model.odometer
             size: 16
             weight: 600
+        }
+    }
+
+    // The warnings, one under another, below the odometer and what else has the top centre
+    Column {
+        objectName: "hudNotices"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(20, hud.topTaken, hud.odometerShown ? hud.edge + 44 * hud.fit : 0)
+        spacing: 12
+        transformOrigin: Item.Top
+        scale: hud.fit
+
+        Notice {
+            objectName: "wrongWayNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.model.wrongWay
+            icon: "warning"
+            title: "Wrong way"
+            detail: "Turn around"
+            urgent: true
+        }
+        Notice {
+            objectName: "lowFuelNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.model.lowFuel !== ""
+            tone: urgent ? "bad" : "warn"
+            icon: "fuel"
+            title: urgent ? "Fuel critical" : "Low fuel"
+            detail: hud.model.fuelLeft
+            urgent: hud.model.lowFuel === "critical"
         }
     }
 }

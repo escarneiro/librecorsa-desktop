@@ -2,6 +2,7 @@
 
 #include "hud/blade.hpp"
 #include "hud/hud_map.hpp"
+#include "hud/hud_notices.hpp"
 #include "sim/lap_delta.hpp"
 
 #include <QColor>
@@ -57,6 +58,13 @@ class HudModel : public QObject {
     /// 1 up (gaining), -1 down, 0 none
     Q_PROPERTY(int predictedTrend READ predictedTrend NOTIFY changed)
 
+    /// The warnings at the top centre (`hud/hud_notices`): "wrong way" is up
+    Q_PROPERTY(bool wrongWay READ wrongWay NOTIFY noticesChanged)
+    /// "low", "critical" or none
+    Q_PROPERTY(QString lowFuel READ lowFuel NOTIFY noticesChanged)
+    /// How much was left when it was called ("1.4 laps left")
+    Q_PROPERTY(QString fuelLeft READ fuelLeft NOTIFY noticesChanged)
+
     /// The order window's header: the session ("Practice") and the lap ("Lap 2", "Out lap"; a point-to-point
     /// course's "Run 2"), both shown upper case
     Q_PROPERTY(QString session READ session CONSTANT)
@@ -90,7 +98,8 @@ public:
 
     /// A frame of the driven car: the delta's trace goes on, and the readings change when anything shown does
     /// @param runId changes with each restart, as the web's: the lap under way starts over, the best one stays
-    void update(const DriveState& car, std::uint64_t runId);
+    /// @param nowMs any steady clock, which goes on while the car is paused
+    void update(const DriveState& car, std::uint64_t runId, double nowMs);
     /// The speed's unit, from the next frame
     void setUnit(hud::SpeedUnit unit) { unit_ = unit; }
     /// No car driven: the HUD goes
@@ -134,6 +143,9 @@ public:
     QString predicted() const { return text(r_.predicted); }
     QColor predictedColor() const { return colour(r_.predictedTone); }
     int predictedTrend() const { return r_.predictedTrend; }
+    bool wrongWay() const { return wrongWay_; }
+    QString lowFuel() const;
+    QString fuelLeft() const;
     QString session() const { return QStringLiteral("Practice"); }
     QString lapWord() const { return lapWord_; }
     QString odometer() const { return odometer_; }
@@ -150,6 +162,7 @@ public:
 
 signals:
     void changed();
+    void noticesChanged();
     /// Another circuit or mode
     void mapChanged();
     /// The car moved on the map
@@ -158,12 +171,18 @@ signals:
 
 private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
+    void updateNotices(const DriveState& car, std::uint64_t runId, double nowMs);
 
     std::array<double, 2> revRange_;
     hud::SpeedUnit unit_ = hud::SpeedUnit::Kmh;
     LapDeltaTracker tracker_;
     std::optional<double> deltaS_;
     hud::BladeReadings r_;
+    hud::WrongWayWatch wrongWayWatch_;
+    hud::FuelUse fuelUse_;
+    hud::LowFuelWatch lowFuelWatch_;
+    bool wrongWay_ = false;
+    std::optional<hud::LowFuelWatch::Notice> lowFuel_;
     QString lapWord_;
     QString odometer_;
     // The session's first lap, so a run starts at lap 1 (the web's `useSessionLapBase`)

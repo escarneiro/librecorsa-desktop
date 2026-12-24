@@ -315,6 +315,8 @@ signals:
     void settingsAsked();
     /// The pause menu's Garage
     void garageAsked();
+    /// The pause menu's Main menu: the interface asks first, as this ends the drive (`toTitle`)
+    void titleAsked();
     /// The player asked to close the program
     void quitAsked();
     void contentChanged();

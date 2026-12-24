@@ -1,5 +1,6 @@
 #include "app/hud_model.hpp"
 
+#include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/track.hpp"
@@ -46,6 +47,12 @@ void HudModel::setContent(const Track& track, std::array<double, 2> revRange) {
     view_ = map_.points.empty() ? hud::BladeMapView{} : hud::bladeMap(map_, progress_, mapLocal_);
     lapRun_.reset();
     lapBase_ = 0;
+    wrongWayWatch_ = {};
+    fuelUse_ = {};
+    lowFuelWatch_ = {};
+    wrongWay_ = false;
+    lowFuel_.reset();
+    emit noticesChanged();
     hide();
     emit mapChanged();
     emit mapMoved();
@@ -69,7 +76,45 @@ QVariantList HudModel::mapStart() const {
     return {view_.startLine[0], view_.startLine[1], view_.startLine[2], view_.startLine[3]};
 }
 
-void HudModel::update(const DriveState& car, std::uint64_t runId) {
+void HudModel::updateNotices(const DriveState& car, std::uint64_t runId, double nowMs) {
+    hud::WrongWayWatch::Frame f;
+    f.nowMs = nowMs;
+    f.s = car.place.s;
+    f.lapLength = trackLength_;
+    f.speed = car.place.forwards;
+    f.onRoad = !car.place.offTrack;
+    // Nobody to warn on the autopilot, and a hill climb is driven back down
+    f.active = !car.autopilot && !pointToPoint_;
+    f.runId = runId;
+    const bool wrongWay = wrongWayWatch_.update(f);
+
+    // To 2 places, as the web's telemetry has it
+    const double fuel = js::round(car.fuel * 100.0) / 100.0;
+    fuelUse_.update(runId, car.times.lap, fuel);
+    const auto lowFuel = lowFuelWatch_.update(nowMs, fuel, fuelUse_.perLap(), runId);
+
+    const bool sameFuel =
+        lowFuel.has_value() == lowFuel_.has_value() &&
+        (!lowFuel || (lowFuel->level == lowFuel_->level && lowFuel->lapsLeft == lowFuel_->lapsLeft));
+    if (wrongWay == wrongWay_ && sameFuel)
+        return;
+    wrongWay_ = wrongWay;
+    lowFuel_ = lowFuel;
+    emit noticesChanged();
+}
+
+QString HudModel::lowFuel() const {
+    if (!lowFuel_)
+        return {};
+    return lowFuel_->level == hud::LowFuel::Critical ? QStringLiteral("critical") : QStringLiteral("low");
+}
+
+QString HudModel::fuelLeft() const {
+    return lowFuel_ ? text(js::toFixed(lowFuel_->lapsLeft, 1)) + QStringLiteral(" laps left") : QString();
+}
+
+void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs) {
+    updateNotices(car, runId, nowMs);
     const LapTimes& times = car.times;
     // The delta as the web's HUD keeps it: no trace on the out-lap, where no lap is timed
     std::optional<double> deltaS;

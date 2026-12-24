@@ -32,6 +32,7 @@ Item {
         anchors.fill: parent
         model: root.scene.hud
         odometerShown: root.scene.odometerShown
+        topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
@@ -41,6 +42,8 @@ Item {
     // The computer's use, for testing: with or without the HUD, under the odometer's place at the top centre. The
     // screens that cover the scene cover it too.
     Rectangle {
+        id: usagePlate
+
         objectName: "usagePlate"
         visible: root.scene.usageShown && !root.scene.title && !root.scene.forPictures
         opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
@@ -346,11 +349,23 @@ Item {
         scene: root.scene
         force: root.force
     }
+    // Leaving for the title screen loses the drive: asked first, the safe choice under the cursor
+    Ui.ConfirmDialog {
+        id: quitCard
+
+        objectName: "quitCard"
+        title: "Quit to the main menu?"
+        text: "Ends the current session."
+        confirmLabel: "Quit to menu"
+        cancelLabel: "Keep driving"
+        icon: "leave"
+        onConfirmed: root.scene.toTitle()
+    }
     // Their keys and pad are their own
     Binding {
         target: root.scene
         property: "settingsOpen"
-        value: settingsScreen.visible || garageScreen.visible
+        value: settingsScreen.visible || garageScreen.visible || quitCard.visible
     }
     Connections {
         target: root.scene
@@ -362,6 +377,9 @@ Item {
         }
         function onGarageAsked() {
             Qt.callLater(() => garageScreen.open());
+        }
+        function onTitleAsked() {
+            Qt.callLater(() => quitCard.open());
         }
     }
 

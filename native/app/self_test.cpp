@@ -500,6 +500,30 @@ const char* SelfTest::tryInput() {
         scene.state();
     };
 
+    // The pause menu's question before Main menu: whether it comes in, with the focus on the choice that loses
+    // nothing, or goes. Either takes it a few frames.
+    const auto asks = [&](bool in) {
+        const auto* card = window_.overlay()->root()->findChild<QObject*>("quitCard");
+        for (int i = 0; card != nullptr && i < 200; i++) {
+            QCoreApplication::processEvents();
+            const QQuickItem* focus = window_.overlay()->root()->window()->activeFocusItem();
+            const bool safe = focus != nullptr && focus->property("text").toString() == "Keep driving";
+            if (card->property("opened").toBool() == in && card->property("visible").toBool() == in && safe == in)
+                return scene.property("settingsOpen").toBool() == in;
+            QThread::msleep(10);
+        }
+        return false;
+    };
+    // The pause menu's Main menu, and yes to its question
+    const auto quitToTitle = [&] {
+        scene.choose(static_cast<int>(SceneControls::MenuItem::MainMenu));
+        if (!asks(true))
+            return false;
+        press(Qt::Key_Right);
+        press(Qt::Key_Return);
+        return asks(false) && scene.title();
+    };
+
     // The title screen, Drive by its key, the pause menu, back to the title, and Drive by a click. With the
     // keyboard, as a window in front has it.
     QFocusEvent focusIn(QEvent::FocusIn);
@@ -590,7 +614,19 @@ const char* SelfTest::tryInput() {
         if (!scene.paused() || scene.menuChoice() != 4)
             return "the pause menu has no Main menu";
         press(Qt::Key_Return);
-        if (!scene.title() || scene.live() || !driveAction->isVisible())
+        // It asks first
+        if (!asks(true) || scene.title() || !scene.live())
+            return "Main menu didn't ask before it ended the drive";
+        press(Qt::Key_Return);
+        if (!asks(false) || scene.title() || !scene.paused() || scene.menuChoice() != 4)
+            return "Keep driving didn't go back to the pause menu";
+        press(Qt::Key_Return);
+        if (!asks(true))
+            return "Main menu didn't ask a second time";
+        press(Qt::Key_Escape);
+        if (!asks(false) || scene.title() || !scene.paused())
+            return "Esc on Main menu's question didn't go back to the pause menu";
+        if (!quitToTitle() || scene.live() || !driveAction->isVisible())
             return "Main menu didn't go back to the title screen";
         if (!driveAction->hasActiveFocus())
             return "Drive didn't get the focus back";
@@ -599,8 +635,7 @@ const char* SelfTest::tryInput() {
         mouse(QEvent::MouseButtonRelease, onDrive);
         if (scene.title() || !scene.live())
             return "clicking Drive didn't start the car";
-        scene.choose(static_cast<int>(SceneControls::MenuItem::MainMenu));
-        if (!scene.title())
+        if (!quitToTitle())
             return "the pause menu's Main menu did nothing";
     }
 
@@ -698,8 +733,7 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Escape);
         if (!scene.paused())
             return "Esc didn't pause the car driven from a panel";
-        scene.choose(static_cast<int>(SceneControls::MenuItem::MainMenu));
-        if (!scene.title())
+        if (!quitToTitle())
             return "the pause menu's Main menu did nothing";
         page->setProperty("dev", true);
     }
