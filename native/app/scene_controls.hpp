@@ -5,17 +5,18 @@
 #include "app/hud_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/car_dash.hpp"
-#include "content/player_settings.hpp"
 #include "content/car_rig.hpp"
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
+#include "content/player_settings.hpp"
 #include "content/recorded_drive.hpp"
 #include "input/driving.hpp"
 #include "input/force_feedback.hpp"
 #include "render/renderer.hpp"
+#include "sim/car_grime.hpp"
 #include "sim/chase_camera.hpp"
-#include "sim/title_camera.hpp"
 #include "sim/drive_thread.hpp"
+#include "sim/title_camera.hpp"
 #include "sim/track.hpp"
 
 #include <QObject>
@@ -282,7 +283,9 @@ public:
     /// @param metres look at the road this far round the lap, with a yaw of 0 in front of cars that come by,
     /// rather than at the car
     /// @param braking the car's brake lamps are on
-    void takePictureFrom(double yaw, double pitch, double distance, std::optional<double> metres, bool braking = false);
+    /// @param dirt how dirty the car is, 0 to 1
+    void takePictureFrom(double yaw, double pitch, double distance, std::optional<double> metres,
+                         bool braking = false, double dirt = 0.0);
     /// Stays at this moment of the recorded drive, and hides the interface
     /// @returns whether there is a recording; otherwise problem() says why not
     bool takePictureAt(double seconds, Seat seat);
@@ -483,6 +486,8 @@ private:
     bool paused_ = false;
     Seat seat_ = Seat::Chase;
     ChaseCamera chase_;
+    /// What the car has gathered since it left the grid
+    CarGrime grime_;
     QString problem_;
     bool spinning_ = true;
     bool flying_ = false;

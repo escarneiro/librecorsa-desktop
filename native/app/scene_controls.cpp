@@ -358,6 +358,7 @@ void SceneControls::watch(bool driven) {
     if (driven) {
         before_ = view_;
         setSpinning(false);
+        grime_ = {};
         chase_.reset();
         // Reading a recording, or setting up the car, took a moment
         since_ = Clock::now();
@@ -504,6 +505,7 @@ void SceneControls::restart() {
         car.toGrid();
     });
     controls_.reset();
+    grime_ = {};
     chase_.reset();
     emit autopilotChanged();
     // restartAndResume
@@ -1061,11 +1063,12 @@ void SceneControls::setStatus(const QString& status) {
 }
 
 void SceneControls::takePictureFrom(double yaw, double pitch, double distance, std::optional<double> metres,
-                                    bool braking) {
+                                    bool braking, double dirt) {
     view_ = {yaw, std::clamp(pitch, kLowest, kHighest), std::clamp(distance, kNearest, kFarthest)};
     setSpinning(false);
     still_ = metres;
     picturedBraking_ = braking;
+    grime_.dirt = dirt;
     forPictures_ = true;
     emit forPicturesChanged();
 }
@@ -1123,6 +1126,23 @@ void SceneControls::steer() {
 }
 
 namespace {
+
+GrimeSource grimeSource(const DriveState& state) {
+    GrimeSource out;
+    for (std::size_t i = 0; i < kWheels; i++)
+        out.tyres[i] = state.tyres[i].dirt;
+    out.speed = state.place.forwards;
+    return out;
+}
+
+/// @param road from the car's axes to the world, on the ground under it
+Grime grimeOn(const Matrix& road, const CarGrime& grime) {
+    const Vector3 at = transformed({0.0, 0.0, 0.0}, road);
+    const Vector3 up = normalized(transformed({0.0, 1.0, 0.0}, road) - at);
+    return {static_cast<float>(grime.dirt),
+            {static_cast<float>(up.x), static_cast<float>(up.y), static_cast<float>(up.z),
+             static_cast<float>(-dot(up, at))}};
+}
 
 /// The car as it is drawn, for the marks its tyres leave: a little ahead of the last step that was worked out
 RoadMarks::Car rollingCar(const DriveState& state, const CarPose& drawn) {
@@ -1210,8 +1230,11 @@ SceneState SceneControls::state() {
     for (const Matrix& node : rig_->pose(car, shape, figure))
         state.car.push_back(single(node));
     const auto [across, along] = contactFootprint(data_ ? data_->model : std::string());
-    state.carFootprint =
-        Footprint{single(rig_->onRoad(car, shape)), {static_cast<float>(across), static_cast<float>(along)}};
+    const Matrix under = rig_->onRoad(car, shape);
+    state.carFootprint = Footprint{single(under), {static_cast<float>(across), static_cast<float>(along)}};
+    if (live_ && !livePaused_)
+        grime_ = grimeAfter(grime_, grimeSource(live_->state()), seconds);
+    state.carGrime = grimeOn(under, grime_);
 
     if (title_ && !driven && !forPictures_) {
         const double wheelbase = data_ ? data_->chassis.wheelbase : kUsualWheelbase;

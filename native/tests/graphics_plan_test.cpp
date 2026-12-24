@@ -28,6 +28,7 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         // Smoothed afterwards wherever it isn't drawn with several samples
         CHECK(plan.multisampled != expected.at("smoothed").get<bool>());
         CHECK(plan.groundDetail == (expected.at("quality") != "low"));
+        CHECK(plan.carFinishes == plan.groundDetail);
         CHECK(plan.shadows == shadows.at(expected.at("shadows")));
         CHECK(plan.glows == expected.at("glows").get<bool>());
         CHECK(plan.occlusionSamples == expected.at("occlusionSamples").get<int>());

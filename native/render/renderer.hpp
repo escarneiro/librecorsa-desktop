@@ -39,6 +39,7 @@ struct SceneState {
     std::vector<PartGlow> carGlow;
     /// Where the car stands
     std::optional<Footprint> carFootprint;
+    Grime carGrime;
     /// Since the last frame
     double seconds = 0.0;
     /// The car as it leaves rubber and marks on the road, while it is driven

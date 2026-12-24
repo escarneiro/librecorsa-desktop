@@ -26,9 +26,9 @@ using glb::number;
 using glb::place;
 
 /// Quantization needs no work of its own: accessors of every number type are read anyway
-constexpr std::array<const char*, 6> kKnownExtensions{"EXT_meshopt_compression", "KHR_mesh_quantization",
-                                                      "KHR_materials_clearcoat", "KHR_materials_specular",
-                                                      "EXT_texture_webp", "KHR_texture_basisu"};
+constexpr std::array<const char*, 7> kKnownExtensions{
+    "EXT_meshopt_compression", "KHR_mesh_quantization", "KHR_materials_clearcoat", "KHR_materials_specular",
+    "EXT_texture_webp",        "KHR_texture_basisu",    "KHR_texture_transform"};
 
 /// Those that make Three.js's loader give a MeshPhysicalMaterial
 constexpr std::array<const char*, 9> kPhysicalExtensions{
@@ -194,6 +194,16 @@ private:
         return place(use, "index", model_.textures.size());
     }
 
+    /// Only for the pictures that converters repeat: the others are drawn as they lie
+    static PicturePlace placeOf(const Json& owner, const char* key) {
+        const Json& from = child(child(child(owner, key), "extensions"), "KHR_texture_transform");
+        PicturePlace out;
+        out.offset = numbers(from, "offset", out.offset);
+        out.scale = numbers(from, "scale", out.scale);
+        out.rotation = from.value("rotation", out.rotation);
+        return out;
+    }
+
     Material readMaterial(const Json& from) const {
         const Json& pbr = child(from, "pbrMetallicRoughness");
         const Json& extensions = child(from, "extensions");
@@ -229,6 +239,11 @@ private:
         m.normalTexture = textureIn(from, "normalTexture");
         m.occlusionTexture = textureIn(from, "occlusionTexture");
         m.emissiveTexture = textureIn(from, "emissiveTexture");
+        m.specularTexture = textureIn(specular, "specularTexture");
+        m.clearcoatTexture = textureIn(clearcoat, "clearcoatTexture");
+        m.metallicRoughnessPlace = placeOf(pbr, "metallicRoughnessTexture");
+        m.specularPlace = placeOf(specular, "specularTexture");
+        m.clearcoatPlace = placeOf(clearcoat, "clearcoatTexture");
         if (from.contains("extras"))
             m.extras = from["extras"].dump();
         return m;
@@ -481,6 +496,12 @@ private:
 };
 
 } // namespace
+
+std::array<std::array<double, 3>, 2> PicturePlace::rows() const {
+    const double c = std::cos(rotation);
+    const double s = std::sin(rotation);
+    return {{{scale[0] * c, scale[0] * s, offset[0]}, {-scale[1] * s, scale[1] * c, offset[1]}}};
+}
 
 std::vector<Matrix> Model::worldMatrices() const {
     std::vector<std::optional<Matrix>> known(nodes.size());

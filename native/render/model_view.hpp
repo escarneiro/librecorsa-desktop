@@ -22,6 +22,14 @@
 
 namespace lcd {
 
+/// The dirt on a car (sim/car_grime)
+struct Grime {
+    /// 0 to 1
+    float dirt = 0.0F;
+    /// A place's height over the ground under the car is the first three times it, and the last added
+    std::array<float, 4> ground{0.0F, 1.0F, 0.0F, 0.0F};
+};
+
 /// A model on the card, ready to draw
 class ModelView {
 public:
@@ -80,6 +88,9 @@ public:
         bool groundDetail = true;
         /// How far along x and z the ground's detail is blurred (m); 0 for not at all
         std::array<float, 2> groundBlur{};
+        /// Whether a car's surfaces have their detail (CarFinish)
+        bool carFinishes = true;
+        Grime grime{};
     };
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
@@ -171,6 +182,8 @@ private:
     std::vector<VkDescriptorSet> frameSets_;
     /// As Model::materials, and then one for parts without
     std::vector<Look> looks_;
+    /// Whether any material has a car's finishes
+    bool finishes_ = false;
     std::optional<Pipeline> solid_;
     std::optional<Pipeline> cutOut_;
     std::optional<Pipeline> seeThrough_;

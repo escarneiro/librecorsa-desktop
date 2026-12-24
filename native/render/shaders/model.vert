@@ -10,6 +10,7 @@ layout(location = 0) out vec3 outNormal;
 layout(location = 1) out vec2 outUv;
 layout(location = 2) out vec3 outPlace;
 layout(location = 3) out float outThere;
+layout(location = 4) out vec3 outAtPart;
 
 void main() {
     mat4 now = placeNow();
@@ -17,6 +18,7 @@ void main() {
     mat3 w = mat3(now);
     outNormal = mat3(cross(w[1], w[2]), cross(w[2], w[0]), cross(w[0], w[1])) * normal;
     outUv = uv;
+    outAtPart = position * length(w[0]);
     vec4 place = now * vec4(position, 1.0);
     outThere = 1.0;
     float cable = materials[material].ground.w;

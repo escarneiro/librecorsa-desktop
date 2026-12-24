@@ -28,6 +28,10 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 roadPicture;
     // x: a square's pixels
     vec4 roadSquare;
+    // x: how dirty the car is, 0 to 1; w: 1 if a car's surfaces have their detail (CarFinish)
+    vec4 carGrime;
+    // The ground under it: a place's height over it is dot(xyz, place) + w
+    vec4 carGround;
 };
 
 struct Material {
@@ -54,6 +58,19 @@ struct Material {
     // The average colour of a ground's closer picture, which lies in the emissive one's place, and how wide it is; 0 for
     // none
     vec4 closer;
+    // A car's (CarFinish): its flakes, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
+    // dirty, 3 for glass
+    vec4 finish;
+    // The nap's colour, and 1 if it has one
+    vec4 nap;
+    // How much of what is around it reflects; whether the picture says how rough and how metallic it is, 0 or 1
+    vec4 shows;
+    // Where three of its pictures lie: rows of (across, up) for each, then what is added: `plus` for the first two
+    vec4 metalRoughAt;
+    vec4 specularAt;
+    vec4 coatAt;
+    vec4 plus;
+    vec4 coatPlus;
 };
 layout(set = 0, binding = 1, std430) readonly buffer Materials {
     Material materials[];

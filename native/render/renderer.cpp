@@ -330,7 +330,9 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                                  plan_.shadows,
                                  cascades,
                                  plan_.groundDetail,
-                                 groundBlur(scene.camera)};
+                                 groundBlur(scene.camera),
+                                 plan_.carFinishes,
+                                 scene.carGrime};
     car_->prepare(frame_, {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow}, drawn);
     car_->renewPictures(commands, frame_);
     track_->prepare(frame_, {}, drawn);

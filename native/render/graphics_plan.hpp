@@ -29,6 +29,9 @@ struct GraphicsPlan {
     /// (`setSurfaceDetailQuality`, TrackStateMap's `setQuality`)
     bool groundDetail = true;
     bool groundBlur = false;
+    /// Cars' paint, glass, cloth and brushed metal are finer from nearby, and cars get dirty
+    /// (`setCarSurfaceQuality`)
+    bool carFinishes = true;
     /// Bright things glow (`plan.bloom`)
     bool glows = true;
     /// Around each pixel, to find how dark creases are (`plan.ao`); 0 if they aren't darkened

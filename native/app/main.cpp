@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 #include <QVulkanInstance>
 
+#include <algorithm>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -82,6 +83,7 @@ int main(int argc, char** argv) {
         "and metres away, such as 0.65,0.2,8.",
         "yaw,pitch,distance");
     const QCommandLineOption braking("braking", "With --view: the car's brake lamps are on.");
+    const QCommandLineOption dirt("dirt", "With --view: how dirty the car is, 0 to 1.", "share");
     const QCommandLineOption recording("recording", "The drive to play: a trace of a lap.", "file",
                                        lcd::builtInRecording());
     const QCommandLineOption drive("drive",
@@ -130,10 +132,10 @@ int main(int argc, char** argv) {
                                      "(the same edge everywhere) or soft "
                                      "(softer the farther what throws them is).",
                                      "kind");
-    options.addOptions({graphics,  validate,  shadows,  selfTest,     timings, tone,       carFile,
-                        trackFile, modFolder, view,     at,           braking, recording,  drive,
-                        autopilot, player,    feedback, settingsFile, kit,     fullscreen, windowed,
-                        dev,       odometer,  usage,    fullGarage});
+    options.addOptions({graphics,  validate,  shadows,  selfTest, timings,      tone, carFile,
+                        trackFile, modFolder, view,     at,       braking,      dirt, recording,
+                        drive,     autopilot, player,   feedback, settingsFile, kit,  fullscreen,
+                        windowed,  dev,       odometer, usage,    fullGarage});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -376,7 +378,8 @@ int main(int argc, char** argv) {
         if (options.isSet(selfTest))
             test.emplace(window, validationMessages);
         if (options.isSet(view))
-            window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking));
+            window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking),
+                                           std::clamp(options.value(dirt).toDouble(), 0.0, 1.0));
         if (options.isSet(drive) &&
             !window.scene().takePictureAt(seconds,
                                           static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))

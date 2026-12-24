@@ -249,12 +249,12 @@ web's picture of the same place.
 | [x] | **7.3** Graphics settings: Quality (Low, Medium, High), Render resolution, Sharpen, Driver body, each saved as the web's, and what each turns off (`adaptive-quality.ts`: `presetPlan`); the scene drawn at its own size and scaled up. Automatic quality only if a real card needs it | M | Each preset looks and costs what it should; changing one while driving is seamless |
 | [x] | **7.4** The road and the ground: the asphalt's grain and rubbered line, `surface-detail.ts`, `ground-detail.ts`, `asphalt-sheen.ts` and `track-state-map.ts`' dry half (the marks that tyres leave), Road detail blur | L | The road reads as a road from the cockpit at speed, on the Test Pad and on imported circuits |
 | [x] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping. Also cables kept a pixel wide (`wire-aa.ts`) | M | Pictures beside the web's agree; the cost of each is known |
-| [ ] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), glass at grazing angles, dark lamp covers cleared, race number panels | M | The cars beside the web's from four sides |
+| [x] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), cloth, brushed metal, glass at grazing angles, dirt; what the web corrects in cars' materials and dark cabins (`ported-car-materials.ts`, `cabin-albedo-floor.ts`) | M | The cars beside the web's from four sides |
 | [ ] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
 | [ ] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`) | L | A lap in each camera on the Scirocco and a converted car |
 | [ ] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [ ] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
-| [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
+| [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
 | [ ] | **7.12** Particles: tyre smoke, dust, grass and gravel, sparks (`visual-fx.ts`, `floor-sparks.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
 | [ ] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
 | [ ] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
@@ -299,6 +299,15 @@ web's picture of the same place.
   compared with the web's code on made-up circuits, with one difference on purpose: the web takes every tube for a
   hexagon, so the thick, many-sided cables of a bridge (High Speed Ring's) pass for wires there and vanish far away; here
   a tube's normals say how thick it is.
+- **7.6** (done 2026-12-24): what is made of a car's materials, how much a dark cabin is lifted and how a car gathers dirt are
+  the web's to the last bit on 200 made-up cars and 30 made-up drives. The shading by eye beside the web's: SLS, GT-R, Lotus
+  and Scirocco, clean or dirty, from two to four sides. The loader also learnt what the web's always knew: pictures that
+  repeat (`KHR_texture_transform`) and those that say where a surface reflects and is lacquered; without them converted
+  cars had blotches on their paint. On the RX 6600 at 1920 x 1080 and 2500 MHz, at Spa's start with the car 8 m away:
+  High 4.5 ms a frame (4.1 before), Medium 3.0 (2.9), Low 2.2 (2.1); a view of the circuit alone costs what it did, as
+  its shader is built without the finishes. Low has none of them, as in the web. One difference on purpose: the web takes
+  a car's lowest point for the ground, which leaves the Scirocco clean however dirty it is; here it is the road under the
+  wheels. The wet look comes with step 7.13. Lamp covers and number panels moved to step 7.11: both need its lamps.
 
 ### Later milestones
 

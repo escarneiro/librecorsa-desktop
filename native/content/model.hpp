@@ -76,6 +76,25 @@ struct Texture {
 
 enum class AlphaMode { Opaque, Mask, Blend };
 
+/// What a car's surface is, for the light on it: painted or bare parts, or its windows
+enum class CarSurface { None, Body, Glass };
+
+/// What a car's material has beyond glTF's (content/car_finish), seen from nearby with Medium graphics and up
+struct CarFinish {
+    CarSurface surface = CarSurface::None;
+    /// Dust and mud stick to it
+    bool dirties = false;
+    /// How much its metal flakes glint, and how far its lacquer is from flat ("orange peel"); 0 for neither
+    double flake = 0.0;
+    double peel = 0.0;
+    /// Cloth: the colour of its fibres, seen along the surface
+    std::optional<std::array<double, 3>> nap;
+    /// Metal brushed one way, which draws its highlights out
+    bool brushed = false;
+    /// How much more of what is around it shows in it
+    double reflection = 1.0;
+};
+
 /// What a surface is made of, for the scanned detail seen on it from nearby (the web's surface-detail.ts)
 enum class SurfaceKind { None, Asphalt, Kerb, Gravel, Grass, Concrete };
 
@@ -88,6 +107,16 @@ struct GroundDetail {
     std::array<double, 3> mean{1.0, 1.0, 1.0};
 
     bool operator==(const GroundDetail&) const = default;
+};
+
+/// Where a picture lies on the surface (KHR_texture_transform), such as a weave that repeats many times
+struct PicturePlace {
+    std::array<double, 2> offset{0.0, 0.0};
+    std::array<double, 2> scale{1.0, 1.0};
+    double rotation = 0.0;
+
+    /// Rows of (across, up, plus) that turn a part's coordinates into the picture's, as Three.js has it
+    std::array<std::array<double, 3>, 2> rows() const;
 };
 
 /// A glTF material, with the extensions our cars use. Textures are places in Model::textures.
@@ -111,9 +140,15 @@ struct Material {
 
     std::optional<std::size_t> baseColorTexture;
     std::optional<std::size_t> metallicRoughnessTexture;
+    PicturePlace metallicRoughnessPlace;
     std::optional<std::size_t> normalTexture;
     std::optional<std::size_t> occlusionTexture;
     std::optional<std::size_t> emissiveTexture;
+    /// How much of `specular` is there (its alpha) and of the clearcoat (its red)
+    std::optional<std::size_t> specularTexture;
+    PicturePlace specularPlace;
+    std::optional<std::size_t> clearcoatTexture;
+    PicturePlace clearcoatPlace;
     /// What the converter noted on it, such as a circuit's paint lying over the ground (`depthOffset`): JSON, or empty
     std::string extras;
     /// KHR_materials_unlit (drawn lit here): Three.js makes it a MeshBasicMaterial
@@ -143,8 +178,17 @@ struct Material {
     /// A circuit's cable, built as a tube this thick (its radius, m): far away it is drawn a pixel wide, and
     /// as much fainter (wire-aa.ts). 0 for anything else.
     double cable = 0.0;
+    /// A car's
+    CarFinish finish;
+    /// The metallicRoughnessTexture says how metallic it is, and how rough: false for a channel that is only
+    /// a filler
+    bool metalnessFromTexture = true;
+    bool roughnessFromTexture = true;
     /// Drawn after those of a lower order (Three.js's renderOrder), the solid ones and the see-through ones apart
     int drawOrder = 0;
+
+    bool metalnessMapped() const { return metallicRoughnessTexture && metalnessFromTexture; }
+    bool roughnessMapped() const { return metallicRoughnessTexture && roughnessFromTexture; }
 };
 
 struct Node {

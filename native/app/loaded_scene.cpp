@@ -3,6 +3,7 @@
 #include "app/track_painter.hpp"
 #include "content/body_floor.hpp"
 #include "content/car_driver.hpp"
+#include "content/car_finish.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/circuit_model.hpp"
 #include "content/mod_manifest.hpp"
@@ -32,6 +33,7 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.file = model;
     out.id = std::move(id);
     out.model = loadModel(model);
+    finishCar(out.model);
     hideDistantDriver(out.model);
     out.liverySlots = liverySlotsOf(out.model);
     out.skin = worn.id;

@@ -22,6 +22,8 @@ add_library(lcd_content STATIC
     hood_view.hpp
     car_driver.cpp
     car_driver.hpp
+    car_finish.cpp
+    car_finish.hpp
     car_dash.cpp
     car_dash.hpp
     car_lamps.cpp
