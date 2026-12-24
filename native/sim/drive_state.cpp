@@ -57,6 +57,7 @@ DriveState stateOf(const DrivenCar& car) {
                         .combined = wheel.slip,
                         .ratio = wheel.slipRatio,
                         .onRoad = true};
+        out.travels[i] = js::round(wheel.travel * 100000.0) / 100.0;
         out.travelSpeeds[i] = wheel.travelSpeed;
         out.surfaces[i] = wheel.ground.surface;
         out.wheelPlaces[i] = wheel.mountPlace;

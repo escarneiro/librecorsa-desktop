@@ -607,7 +607,7 @@ function run(d: Drive, index: number) {
       const w = v.wheels[i];
       const hub = vis.hubInCar!;
       const foot = vis.contactInCar!;
-      for (const y of [hub.x, hub.y, hub.z, vis.hubRateInCarMs!, foot.x, foot.y, foot.z, w.loadedRadius > 0 ? vis.loadedRadiusM + Math.max(0, w.deflection) : 0, vis.verticalDeflectionM, Number(vis.onRoad), vis.carcassDeflectionXM!, vis.carcassDeflectionYM!, vis.spinVelRadS!]) stands.add(y);
+      for (const y of [hub.x, hub.y, hub.z, vis.hubRateInCarMs!, foot.x, foot.y, foot.z, w.loadedRadius > 0 ? vis.loadedRadiusM + Math.max(0, w.deflection) : 0, vis.verticalDeflectionM, Number(vis.onRoad), vis.carcassDeflectionXM!, vis.carcassDeflectionYM!, vis.spinVelRadS!, sim.telemetry.suspensionTravelMm[i]]) stands.add(y);
     }
   };
   let now = 0;

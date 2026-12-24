@@ -251,7 +251,7 @@ web's picture of the same place.
 | [x] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping. Also cables kept a pixel wide (`wire-aa.ts`) | M | Pictures beside the web's agree; the cost of each is known |
 | [x] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), cloth, brushed metal, glass at grazing angles, dirt; what the web corrects in cars' materials and dark cabins (`ported-car-materials.ts`, `cabin-albedo-floor.ts`) | M | The cars beside the web's from four sides |
 | [x] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
-| [ ] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`). The wheels, tyres and driver are done; the cameras are next | L | A lap in each camera on the Scirocco and a converted car |
+| [x] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`). Two commits: the wheels, tyres and driver, then the cameras | L | A lap in each camera on the Scirocco and a converted car |
 | [ ] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [ ] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
 | [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
@@ -295,7 +295,7 @@ web's picture of the same place.
   blur at speed by eye beside the web's on the Test Pad. On the RX 6600 at 1920 x 1080 and 2500 MHz, at Spa's start:
   occlusion 0.57 ms a frame on High and 0.21 on Medium, the glow 0.27 (High only), the effects at speed under 0.1; in all
   High 4.12 ms (3.24 before), Medium 2.94 (2.63), Low 2.04; Laguna Seca's High 3.88. The effects at speed are off until
-  asked for in Settings › Display › Camera; the camera's shake comes with step 7.8. Which cables are kept a pixel wide is
+  asked for in Settings › Display › Camera (the camera's shake came with step 7.8). Which cables are kept a pixel wide is
   compared with the web's code on made-up circuits, with one difference on purpose: the web takes every tube for a
   hexagon, so the thick, many-sided cables of a bridge (High Speed Ring's) pass for wires there and vanish far away; here
   a tube's normals say how thick it is.
@@ -325,6 +325,16 @@ web's picture of the same place.
   driver gets the web's helmet and figure (the Skyline and the test Bonneville here), whose arms hold the wheel as the web's do
   in 30 made-up cars; its shapes are the web's own, taken from its code into `cars/stand-in-driver.glb`. Left out: the visor's
   coloured film. On the RX 6600 all this costs 0.05 ms a frame with the car 4 m away.
+
+- **7.8**, cameras (2026-12-24): the web's driving views but the ones beside the track, which come with replays (milestone 9).
+  The camera key goes cockpit, dash, T-cam, hood, bumper, chase close, chase, chase far, around the car: the web's round with
+  the port's own three in it; Settings also has the shoulder, low chase and helicopter views. The views on the car shake with
+  the road and on kerbs (not those at the driver's head, as the web's own default holds it still), the Camera shake slider adds
+  to it, and a closed cabin is exposed 1.6 times brighter. Every view is the web's camera to 1e-8 in five made-up drives over
+  bumps and kerbs, and their places on 40 made-up cars. The port still starts behind the car, not in the T-cam as the web
+  does, and a view that a car's model has no place for isn't offered. Left out, as they weren't in this plan: the driver's
+  own field of view (`cockpitFovDeg`), the neck, the helmet camera, looking around with the right stick
+  (`head-motion.ts`), and moving the seat (`camera-nudges.ts`).
 
 ### Later milestones
 

@@ -109,6 +109,7 @@ const FIELDS: Field[] = [
   [["cameraFeel", "speedFov"], "number", 0, 1],
   [["cameraFeel", "vignette"], "number", 0, 1],
   [["cameraFeel", "radialBlur"], "number", 0, 1],
+  [["cameraFeel", "shake"], "number", 0, 1],
   [["cameraFeel", "outside"], "boolean"],
   [["ui", "units", "temperature"], "choice", ["c", "f"]],
   [["ui", "units", "pressure"], "choice", ["bar", "psi"]],

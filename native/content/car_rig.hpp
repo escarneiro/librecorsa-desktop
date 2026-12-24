@@ -5,20 +5,13 @@
 #include "content/model.hpp"
 #include "content/tyre_seating.hpp"
 #include "sim/car_pose.hpp"
+#include "sim/driving_view.hpp"
 
 #include <optional>
 #include <span>
 
 namespace lcd {
 
-/// A place on a car's body to watch from, looking forwards
-struct CarEye {
-    /// In the model
-    Vector3 position;
-    /// + looks up
-    double pitch;
-    double fieldOfViewDeg;
-};
 /// The one that the converter noted by this name ("cockpit", "bumper"...), if it is as it should be
 std::optional<CarEye> eyeOf(const Model& model, const char* name);
 
@@ -51,15 +44,16 @@ public:
     /// On level ground at this place, with its wheels straight
     CarPose atRest(const Vector3& position, double yaw) const;
 
-    /// With the body as low as it sits
-    using Eye = CarEye;
-    const std::optional<Eye>& driversEye() const { return eye_; }
-    /// Just over the front bumper, as the converter measured it (the web's nose view)
-    const std::optional<Eye>& bumper() const { return bumper_; }
-    /// Ahead of the windscreen (`hoodPlace`), in a car with a driver's eye
-    const std::optional<Eye>& hood() const { return hood_; }
+    /// The place on the car that a view is from, with the body as low as it sits; none for a view from
+    /// outside, or one this car's model doesn't have
+    const CarEye* eye(DrivingView view) const {
+        const std::optional<CarEye>& there = eyes_[static_cast<std::size_t>(view)];
+        return there ? &*there : nullptr;
+    }
 
 private:
+    void placeEyes(const Model& model);
+
     struct Corner {
         std::optional<std::size_t> wheel;
         /// What steers and moves with the wheel, but doesn't roll
@@ -71,9 +65,7 @@ private:
     Model skeleton_;
     std::array<Corner, kWheels> corners_;
     std::optional<std::size_t> steeringWheel_;
-    std::optional<Eye> eye_;
-    std::optional<Eye> bumper_;
-    std::optional<Eye> hood_;
+    std::array<std::optional<CarEye>, kDrivingViews> eyes_;
     std::optional<CarDriver> driver_;
     CarLamps lamps_;
     double bodyDrop_ = 0.0;

@@ -17,8 +17,9 @@
 #include "input/force_feedback.hpp"
 #include "render/renderer.hpp"
 #include "sim/car_grime.hpp"
-#include "sim/chase_camera.hpp"
 #include "sim/drive_thread.hpp"
+#include "sim/driving_camera.hpp"
+#include "sim/driving_view.hpp"
 #include "sim/title_camera.hpp"
 #include "sim/track.hpp"
 #include "sim/track_ground.hpp"
@@ -98,8 +99,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool settingsOpen READ settingsOpen WRITE setSettingsOpen NOTIFY settingsOpenChanged)
 
 public:
-    /// Where a driving car is watched from
-    enum class Seat { Chase, Cockpit, Hood, Bumper, Around };
+    using Seat = DrivingView;
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
     enum class MenuItem { Resume, GridStart, Garage, Settings, MainMenu };
     static constexpr int kMenuItems = 5;
@@ -122,6 +122,8 @@ public:
         const CarWheels* wheels;
         /// Of a car whose model has no driver
         const StandInDriver* standIn;
+        /// It has a roof
+        bool closedCabin = true;
         std::optional<CarData> data;
         /// A recorded drive of this car on this circuit, if there is one
         std::filesystem::path recording;
@@ -274,7 +276,7 @@ public:
     QString instruments() const { return instruments_; }
     Seat seat() const { return seat_; }
     QString seatName() const;
-    /// "chase", "cockpit", "hood" or "nose" (the bumper, by the web's name), kept as the player's view (Settings)
+    /// By a view's name, kept as the player's (Settings)
     void setSeatName(const QString& name);
     QStringList views() const;
     /// The next place to watch from
@@ -393,13 +395,11 @@ private:
     WheelSettings playerWheel() const;
     /// The recording's car as it is now
     CarPose drivenPose() const;
-    /// The place on the car a view is from; none for the views from outside, and those the car hasn't
-    const CarRig::Eye* eyeOf(Seat seat) const;
     /// The view the player keeps, or behind the car where this one hasn't it
     Seat keptSeat(const std::string& view) const;
-    /// On the car: heard as from inside it
-    bool onCar() const { return eyeOf(seat_) != nullptr; }
-    static Camera fromCar(const CarRig::Eye& eye, const CarPose& car, const CarShape& shape);
+    bool hasView(Seat seat) const { return !traitsOf(seat).onCar || rig_->eye(seat) != nullptr; }
+    /// The camera of the view it is driven in
+    void placeCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
 
     /// The car standing on the grid
     void park();
@@ -424,6 +424,7 @@ private:
     const CarDash* dash_ = nullptr;
     CarDash::Memory dashMemory_;
     const StandInDriver* standIn_ = nullptr;
+    bool closedCabin_ = true;
     StandInDriver::Memory standInDrives_;
     CarWheels wheels_;
     DrawnSpin wheelSpin_;
@@ -503,7 +504,7 @@ private:
     double driven_ = 0.0;
     bool paused_ = false;
     Seat seat_ = Seat::Chase;
-    ChaseCamera chase_;
+    DrivingCamera camera_;
     /// What the car has gathered since it left the grid
     CarGrime grime_;
     QString problem_;

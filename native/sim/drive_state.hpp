@@ -66,6 +66,8 @@ struct DriveState {
     double shaftTorque = 0.0;
     /// What a boost gauge shows: the air's pressure is 1 bar
     double boostBar = 1.0;
+    /// How far each wheel is pressed up from rest, to a hundredth of a mm (mm)
+    std::array<double, kWheels> travels{};
     /// How fast each wheel's suspension is compressed (m/s)
     std::array<double, kWheels> travelSpeeds{};
     /// What each wheel is on, or was last on when in the air

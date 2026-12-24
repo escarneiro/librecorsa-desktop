@@ -56,6 +56,8 @@ struct SceneState {
     /// Away from the middle the picture is blurred and darker, as at speed: 0 to 1
     float speedBlur = 0.0F;
     float darkening = 0.0F;
+    /// How much brighter than outside, as in a closed cabin
+    float exposure = 1.0F;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.

@@ -21,6 +21,7 @@ import {
   autoClutch,
   autoGearbox,
   brakeHelp,
+  cameraFeelRows,
   collisionGuard,
   controllerFineTuning,
   controllerSteerAssist,
@@ -42,10 +43,6 @@ import {
   quality,
   renderScale,
   roadDetailBlur,
-  speedFov,
-  speedVignette,
-  radialBlur,
-  cameraFeelOutside,
   sharpen,
   sharpLow,
   speedUnit,
@@ -65,6 +62,7 @@ import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from "../../src/lib/sett
 import { ASSIST_PRESETS, ASSIST_SLIDERS, assistPresetDetail } from "../../src/lib/sim/steering-assist";
 import { CAR_WHEEL_LOCKS_DEG, WHEEL_ROTATION_PRESETS } from "../../src/lib/input/device-input";
 import { ROTATION_MAX_DEG, ROTATION_MIN_DEG } from "../../src/lib/input/wheel-setup";
+import { DRIVING_CAMERA_MODES } from "../../src/lib/render/camera-modes";
 import { PAD_SENSITIVITY } from "../../src/lib/input/device-input";
 import settingsText from "../../src/i18n/messages/en/settings.json";
 import setupText from "../../src/i18n/messages/en/setup.json";
@@ -97,14 +95,14 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
     hint: "Compact shows the warnings (wrong way, low fuel) as one slim line, without the detail",
     why: "the port has no races yet, whose notices the web means",
   },
-  // Four views so far (milestone 7 brings the rest); with none saved the port starts behind the car
+  // The cameras beside the track come with replays (milestone 9); with none saved the port starts behind the car
   camera: {
-    options: ["chase", "cockpit", "nose"],
+    options: DRIVING_CAMERA_MODES.filter((mode) => mode !== "tv_side"),
     added: [{ id: "hood", label: "Hood", detail: "Ahead of the windscreen", before: "nose" }],
     labels: { nose: "Bumper" },
     details: { nose: "Low at the front of the car" },
     def: "chase",
-    why: "the port has these of the web's views, and a hood view of its own",
+    why: "the port has no cameras beside the track yet, and a hood view of its own",
   },
 };
 
@@ -278,8 +276,7 @@ for (const row of [quality, sharpLow, sharpen]) add(row);
 add(renderScale, "renderScale");
 add(frameRate, "fpsCap");
 add(roadDetailBlur);
-// Their fifth, the camera's shake, comes with step 7.8
-for (const row of [speedFov, speedVignette, radialBlur, cameraFeelOutside]) add(row);
+for (const row of cameraFeelRows) add(row);
 for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'

@@ -30,7 +30,8 @@ CameraFeelNow cameraFeelNow(const CameraFeel& wanted, bool onCar, double kmh) {
         return {};
     const double speed = std::isfinite(kmh) ? std::abs(kmh) : 0.0;
     const double now = share(speed, kEffects);
-    return {wanted.widening * kMostWiderDeg * now, wanted.darkening * now, wanted.blur * share(speed, kBlur)};
+    return {wanted.widening * kMostWiderDeg * now, wanted.darkening * now, wanted.blur * share(speed, kBlur),
+            wanted.shake};
 }
 
 } // namespace lcd

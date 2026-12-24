@@ -452,9 +452,9 @@ void follow(const Json& drive) {
         for (std::size_t i = 0; i < lcd::kWheels; i++) {
             const lcd::TyreStand& s = *state.pose.wheels[i].stand;
             const bool sized = car.vehicle().state().wheels[i].loadedRadius > 0.0;
-            for (const double y :
-                 {s.hub.x, s.hub.y, s.hub.z, s.hubSpeed, s.foot.x, s.foot.y, s.foot.z, sized ? s.radius : 0.0,
-                  s.pressed, s.onRoad ? 1.0 : 0.0, s.pulledAlong, s.pulledSideways, s.spinSpeed})
+            for (const double y : {s.hub.x, s.hub.y, s.hub.z, s.hubSpeed, s.foot.x, s.foot.y, s.foot.z,
+                                   sized ? s.radius : 0.0, s.pressed, s.onRoad ? 1.0 : 0.0, s.pulledAlong,
+                                   s.pulledSideways, s.spinSpeed, state.travels[i]})
                 stands.add(y);
         }
     };

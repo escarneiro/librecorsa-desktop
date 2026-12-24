@@ -125,7 +125,7 @@ FocusScope {
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
                 { title: texts.display.camera.title, rows: ["camera"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
-                  rows: ["speedFov", "speedVignette", "radialBlur", "cameraFeelOutside"] }
+                  rows: ["speedFov", "speedVignette", "radialBlur", "cameraShake", "cameraFeelOutside"] }
             ] },
             { id: "interface", label: texts.screen.tabs.display.interface, cards: [
                 { title: "Window", rows: ["windowMode"] },
@@ -197,7 +197,6 @@ FocusScope {
     function same(a, b) {
         return typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-6 : a === b;
     }
-    readonly property var insideViews: ["cockpit", "cockpit_shoulder", "dash"]
     function matchingPreset(group, from) {
         for (const p of special.steeringPresets)
             if (special.assistSliders.every(s => Math.abs(from[group + "." + s.key] - p.tuning[s.key]) < s.step / 2))
@@ -224,7 +223,7 @@ FocusScope {
         case "fpsCap":
             return String(from["graphics.fpsCap"]);
         case "camera":
-            return insideViews.includes(from.camera) ? "cockpit" : ["hood", "nose"].includes(from.camera) ? from.camera : "chase";
+            return row.options.some(o => o.id === from.camera) ? from.camera : "chase";
         }
         return from[row.key];
     }

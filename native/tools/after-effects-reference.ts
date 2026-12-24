@@ -55,11 +55,11 @@ const eased = Array.from({ length: 20 }, () => {
 
 const feel = Array.from({ length: 400 }, () => {
   const share = () => (chance(0.3) ? 0 : chance(0.2) ? 1 : random());
-  const wanted = { speedFov: share(), vignette: share(), radialBlur: share(), shake: 0, outside: chance(0.5) };
+  const wanted = { speedFov: share(), vignette: share(), radialBlur: share(), shake: share(), outside: chance(0.5) };
   const mode = chance(0.6) ? ("cockpit" as const) : ("chase" as const);
   const speedKmh = chance(0.1) ? between(-400, 0) : between(0, 400);
   const out = cameraFeelFrame(wanted, { mode, speedKmh, inVr: false, triple: false, menu: false }, { ...NO_CAMERA_FEEL });
-  return { wanted, onCar: mode === "cockpit", speedKmh, fov: out.fovAddDeg, vignette: out.vignette, blur: out.radialBlur };
+  return { wanted, onCar: mode === "cockpit", speedKmh, fov: out.fovAddDeg, vignette: out.vignette, blur: out.radialBlur, shake: out.shake };
 });
 
 console.log(JSON.stringify({ dazzling, eased, feel }));

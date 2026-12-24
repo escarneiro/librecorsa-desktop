@@ -20,6 +20,8 @@ add_library(lcd_sim STATIC
     car_data.hpp
     camera_feel.cpp
     camera_feel.hpp
+    camera_shake.cpp
+    camera_shake.hpp
     car_setup.cpp
     car_setup.hpp
     car_outline.cpp
@@ -47,7 +49,13 @@ add_library(lcd_sim STATIC
     ffb_shaper.hpp
     ffb_toolbox.cpp
     ffb_toolbox.hpp
+    driving_camera.cpp
+    driving_camera.hpp
+    driving_view.cpp
+    driving_view.hpp
     ground.hpp
+    helicopter_camera.cpp
+    helicopter_camera.hpp
     kerb_hits.cpp
     kerb_hits.hpp
     lap_ring.hpp

@@ -56,12 +56,13 @@ TEST_CASE("the camera feels speed as in the web version") {
     for (const Json& expected : reference().at("feel")) {
         CAPTURE(expected.dump());
         const Json& w = expected.at("wanted");
-        const CameraFeelNow got =
-            cameraFeelNow({w.at("speedFov").get<double>(), w.at("vignette").get<double>(),
-                           w.at("radialBlur").get<double>(), w.at("outside").get<bool>()},
-                          expected.at("onCar").get<bool>(), expected.at("speedKmh").get<double>());
+        const CameraFeelNow got = cameraFeelNow(
+            {w.at("speedFov").get<double>(), w.at("vignette").get<double>(), w.at("radialBlur").get<double>(),
+             w.at("shake").get<double>(), w.at("outside").get<bool>()},
+            expected.at("onCar").get<bool>(), expected.at("speedKmh").get<double>());
         CHECK(got.widerDeg == expected.at("fov").get<double>());
         CHECK(got.darkening == expected.at("vignette").get<double>());
         CHECK(got.blur == expected.at("blur").get<double>());
+        CHECK(got.shake == expected.at("shake").get<double>());
     }
 }

@@ -919,9 +919,16 @@ const char* SelfTest::tryInput() {
                 return "the recorded lap stands still";
             names << scene.seatName();
             scene.changeSeat();
-        } while (scene.seatName() != first && names.size() < 10);
-        if (names != QStringList{"chase", "cockpit", "hood", "nose", "around the car"})
-            return "the camera key does not go round the five views in their order";
+        } while (scene.seatName() != first && names.size() < 20);
+        if (names != QStringList{"chase", "chase_far", "around", "cockpit", "dash", "tv_pod", "hood", "nose",
+                                 "chase_close"})
+            return "the camera key does not go round the nine views in their order";
+        for (const char* other : {"cockpit_shoulder", "chase_low", "helicopter", "chase"}) {
+            const Vec3 before = scene.state().camera.position;
+            scene.setSeatName(other);
+            if (scene.seatName() != other || scene.state().camera.position == before)
+                return "a view from the settings isn't shown";
+        }
     }
     // The garage's setup kept for the car goes on it as it starts: here a lighter fuel load
     QTemporaryDir garageFolder;

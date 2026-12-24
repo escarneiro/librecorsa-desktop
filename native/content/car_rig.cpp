@@ -76,14 +76,47 @@ std::optional<CarEye> eyeOf(const Model& model, const char* name) {
     return std::nullopt;
 }
 
+/// The models' anchors, and those the web places from the driver's eye (ported-car-model.ts,
+/// onboard-views.ts)
+void CarRig::placeEyes(const Model& model) {
+    const auto at = [&](DrivingView view) -> std::optional<CarEye>& {
+        return eyes_[static_cast<std::size_t>(view)];
+    };
+    at(DrivingView::Bumper) = eyeOf(model, "bumper");
+    at(DrivingView::Pod) = eyeOf(model, "tcam");
+    if (const std::optional<CarEye> eye = eyeOf(model, "cockpit")) {
+        at(DrivingView::Cockpit) = eye;
+        // Over the steering wheel's rim. The models' own "dash" leaves the dash out of the picture
+        at(DrivingView::Dash) = CarEye{eye->position + Vector3{0.0, -0.05, 0.25}, -8.0 * kPerDegree, 58.0};
+        if (const std::optional<Vector3> place = hoodPlace(model, eye->position))
+            at(DrivingView::Hood) = CarEye{*place, kHoodPitch, kHoodFieldOfView};
+        std::optional<CarEye>& shoulder = at(DrivingView::Shoulder);
+        shoulder = eyeOf(model, "shoulder");
+        if (!find(model, "DRIVER")) {
+            // Straight behind, the stand-in driver's helmet would be in the way
+            const double inboard = std::abs(eye->position.x) > 0.1 ? -js::sign(eye->position.x) : 1.0;
+            shoulder = CarEye{eye->position + Vector3{0.2 * inboard, 0.2, -0.22}, -9.0 * kPerDegree,
+                              eye->fieldOfViewDeg + 3.0};
+        } else if (!shoulder) {
+            shoulder = CarEye{eye->position + Vector3{0.0, 0.18, -0.3}, -8.0 * kPerDegree,
+                              eye->fieldOfViewDeg + 3.0};
+        }
+    }
+    for (std::size_t i = 0; i < eyes_.size(); i++) {
+        if (!eyes_[i])
+            continue;
+        eyes_[i]->position.y -= bodyDrop_;
+        if (traitsOf(static_cast<DrivingView>(i)).usualFieldOfView)
+            eyes_[i]->fieldOfViewDeg = std::clamp(eyes_[i]->fieldOfViewDeg, 25.0, 90.0);
+    }
+}
+
 // The steering wheel on the screen turns like the player's own, as far as the car's turns
 CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double middle)
     : driver_(CarDriver::in(model)), lamps_(model, middle), bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
     }
-    eye_ = eyeOf(model, "cockpit");
-    bumper_ = eyeOf(model, "bumper");
     const std::vector<Matrix> world = model.worldMatrices();
     for (std::size_t i = 0; i < kWheels; i++) {
         Corner& corner = corners_[i];
@@ -95,12 +128,7 @@ CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double mid
         }
     }
     steeringWheel_ = find(model, "STEER");
-    if (eye_)
-        if (const std::optional<Vector3> place = hoodPlace(model, eye_->position))
-            hood_ = Eye{*place, kHoodPitch, kHoodFieldOfView};
-    for (std::optional<Eye>* eye : {&eye_, &bumper_, &hood_})
-        if (*eye)
-            (*eye)->position.y -= bodyDrop;
+    placeEyes(model);
     for (std::size_t i = 0; i < model.nodes.size(); i++) {
         std::optional<std::size_t> at = i;
         while (at &&

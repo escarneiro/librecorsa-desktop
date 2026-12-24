@@ -106,17 +106,17 @@ void seesTheRoad(const std::string& file) {
     CAPTURE(file);
     const Model model = loadModel(file);
     const CarRig rig(model);
-    REQUIRE(rig.driversEye());
-    REQUIRE(rig.bumper());
+    REQUIRE(rig.eye(DrivingView::Cockpit));
+    REQUIRE(rig.eye(DrivingView::Bumper));
     const auto start = std::chrono::steady_clock::now();
-    const auto place = hoodPlace(model, rig.driversEye()->position);
+    const auto place = hoodPlace(model, rig.eye(DrivingView::Cockpit)->position);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     REQUIRE(place);
-    REQUIRE(rig.hood());
-    CHECK(rig.hood()->position == *place);
+    REQUIRE(rig.eye(DrivingView::Hood));
+    CHECK(rig.eye(DrivingView::Hood)->position == *place);
     const std::vector<Matrix> world = model.worldMatrices();
     MESSAGE("hood at " << place->y << " high, " << place->z << " ahead; worked out in " << ms << " ms");
-    for (const CarRig::Eye* eye : {&*rig.hood(), &*rig.bumper()})
+    for (const CarEye* eye : {rig.eye(DrivingView::Hood), rig.eye(DrivingView::Bumper)})
         // As wide as the picture is; down to the road some 10 m ahead
         for (double yaw = -40.0; yaw <= 40.0; yaw += 10.0)
             for (const double pitch : {-4.0, 0.0, 10.0, 25.0}) {
@@ -129,8 +129,8 @@ void seesTheRoad(const std::string& file) {
     REQUIRE(under);
     CHECK(*under > 0.1);
     CHECK(*under < 0.7);
-    CHECK(place->z > rig.driversEye()->position.z);
-    CHECK(place->z < rig.bumper()->position.z);
+    CHECK(place->z > rig.eye(DrivingView::Cockpit)->position.z);
+    CHECK(place->z < rig.eye(DrivingView::Bumper)->position.z);
 }
 
 } // namespace
@@ -199,12 +199,13 @@ TEST_CASE("the bumper view is at the model's own anchor, lowered with the body")
     // `cameras.bumper` of the file, as the web takes it (ported-car-model.ts: its place and `bodyOffset`)
     const Model model = loadModel(kCar);
     const CarRig rig(model);
-    REQUIRE(rig.bumper());
-    CHECK(rig.bumper()->position == Vector3{0.0, 0.966, 2.314});
-    CHECK(rig.bumper()->pitch == -2.0 * (std::numbers::pi / 180.0));
-    CHECK(rig.bumper()->fieldOfViewDeg == 60.0);
+    REQUIRE(rig.eye(DrivingView::Bumper));
+    CHECK(rig.eye(DrivingView::Bumper)->position == Vector3{0.0, 0.966, 2.314});
+    CHECK(rig.eye(DrivingView::Bumper)->pitch == -2.0 * (std::numbers::pi / 180.0));
+    CHECK(rig.eye(DrivingView::Bumper)->fieldOfViewDeg == 60.0);
     const CarRig low(model, 0.1);
-    CHECK(low.bumper()->position.y == doctest::Approx(0.866));
-    CHECK(low.hood()->position.y == doctest::Approx(rig.hood()->position.y - 0.1));
-    CHECK(low.hood()->position.z == rig.hood()->position.z);
+    CHECK(low.eye(DrivingView::Bumper)->position.y == doctest::Approx(0.866));
+    CHECK(low.eye(DrivingView::Hood)->position.y ==
+          doctest::Approx(rig.eye(DrivingView::Hood)->position.y - 0.1));
+    CHECK(low.eye(DrivingView::Hood)->position.z == rig.eye(DrivingView::Hood)->position.z);
 }

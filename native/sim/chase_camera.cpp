@@ -9,12 +9,8 @@ namespace lcd {
 namespace {
 
 constexpr double kPerDegree = std::numbers::pi / 180.0;
-constexpr double kDistance = 3.0;
-constexpr double kHeight = 1.24;
-constexpr double kPitch = -4.0 * kPerDegree;
-constexpr double kFieldOfViewDeg = 60.0;
-/// Added at 350 km/h
-constexpr double kSpeedFieldOfViewDeg = 8.0;
+/// A formula car's centre of gravity
+constexpr double kLowCar = 0.3;
 /// Slower changes of the vertical G than this (1.2 Hz) don't move the camera
 constexpr double kLiftTime = 1.0 / (2.0 * std::numbers::pi * 1.2);
 constexpr double kMostHeave = 0.18;
@@ -46,12 +42,21 @@ Vector3 acrossOr(const Vector3& a, const Vector3& b, const Vector3& otherwise) {
 
 } // namespace
 
-void ChaseCamera::start(const CarPose& car, const Vector3& forward, const Vector3& levelForward) {
+bool jumped(const Vector3& last, const CarPose& car, double seconds) {
+    const double way = seconds > 0.0 ? 2.0 * length(car.velocity) * seconds : 0.0;
+    return distance(last, car.position) > js::max(5.0, way);
+}
+
+void ChaseCamera::start(const CarPose& car, const Vector3& forward, const Vector3& levelForward,
+                        const ChasePlace& place, double height) {
     velocity_ = car.velocity;
     speed_ = length(car.velocity);
     pitch_ = js::asin(std::clamp(forward.y, -1.0, 1.0));
     direction_ = levelForward;
-    fieldOfViewDeg_ = kFieldOfViewDeg;
+    fieldOfViewDeg_ = place.fieldOfViewDeg;
+    distance_ = place.distance;
+    height_ = height;
+    lookDown_ = place.pitchDeg * kPerDegree;
     lastLift_ = car.verticalG - 1.0;
     lift_ = 0.0;
     load_ = {};
@@ -60,12 +65,12 @@ void ChaseCamera::start(const CarPose& car, const Vector3& forward, const Vector
     started_ = true;
 }
 
-ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const CarShape& shape) {
+ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const CarShape& shape,
+                                      const ChasePlace& place, double kerb) {
     const double h = seconds > 0.0 ? std::min(seconds, 0.05) : 0.0;
     const double speed = length(car.velocity);
 
-    // Further than the car could have driven
-    if (distance(lastPosition_, car.position) > js::max(5.0, seconds > 0.0 ? 2.0 * speed * seconds : 0.0))
+    if (jumped(lastPosition_, car, seconds))
         started_ = false;
     lastPosition_ = car.position;
 
@@ -75,9 +80,15 @@ ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const 
     const Vector3 levelForward = levelled(forward, {0.0, 0.0, 1.0});
     const Vector3 levelRight = levelled(right, {-levelForward.z, 0.0, levelForward.x});
 
+    const double wantedHeight =
+        place.height + place.tallCarScale * js::max(0.0, shape.gravityHeight - kLowCar);
     if (!started_)
-        start(car, forward, levelForward);
+        start(car, forward, levelForward, place, wantedHeight);
     if (h > 0.0) {
+        const double glide = blend(10.0 / 60.0, h);
+        distance_ += (place.distance - distance_) * glide;
+        height_ += (wantedHeight - height_) * glide;
+        lookDown_ += (place.pitchDeg * kPerDegree - lookDown_) * glide;
         const double lift = car.verticalG - 1.0;
         lift_ = kLiftTime / (kLiftTime + h) * (lift_ + lift - lastLift_);
         lastLift_ = lift;
@@ -115,8 +126,8 @@ ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const 
     cameraRight = acrossOr(looking, cameraUp, levelRight);
 
     const double halfWheelbase = shape.wheelbase * 0.5;
-    const double boom = kDistance + halfWheelbase + (js::sin(js::atan(1.5 * load_.z - 0.258)) + 0.25) * 0.35;
-    const double height = kHeight + boom * js::tan(-kPitch);
+    const double boom = distance_ + halfWheelbase + (js::sin(js::atan(1.5 * load_.z - 0.258)) + 0.25) * 0.35;
+    const double height = height_ + boom * js::tan(-lookDown_);
     const double heave =
         std::clamp(js::sin(js::atan(-load_.y)) * 0.32 + js::sin(js::atan(-shake_.y)) * 0.08 * (speed_ / 30.0),
                    -kMostHeave, kMostHeave);
@@ -129,9 +140,9 @@ ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const 
 
     View out;
     out.position = car.position + looking * -boom + cameraUp * (height + shape.gravityHeight) +
-                   up * (roll_ + heave) + right * sway;
+                   up * (roll_ + heave + kerb) + right * sway;
     const double heavePitch = -js::atan(heave / js::max(0.5, boom + halfWheelbase));
-    looking = normalized(rotated(looking, aroundAxis(cameraRight, heavePitch + kPitch)));
+    looking = normalized(rotated(looking, aroundAxis(cameraRight, heavePitch + lookDown_)));
     out.lookAt = out.position + looking * 15.0;
 
     // About one degree of tilt in corners, and some of the banking's
@@ -142,7 +153,7 @@ ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const 
 
     const double fast = std::clamp(speed_ * 3.6 / 350.0, 0.0, 1.0);
     fieldOfViewDeg_ +=
-        (kFieldOfViewDeg + fast * kSpeedFieldOfViewDeg - fieldOfViewDeg_) * blend(10.0 / 60.0, h);
+        (place.fieldOfViewDeg + fast * place.widerDeg - fieldOfViewDeg_) * blend(10.0 / 60.0, h);
     out.fieldOfViewDeg = fieldOfViewDeg_;
     return out;
 }

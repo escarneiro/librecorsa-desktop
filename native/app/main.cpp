@@ -87,7 +87,8 @@ int main(int argc, char** argv) {
     const QCommandLineOption recording("recording", "The drive to play: a trace of a lap.", "file",
                                        lcd::builtInRecording());
     const QCommandLineOption drive("drive",
-                                   "For pictures: the recorded drive from here (chase, cockpit, hood, bumper or around), "
+                                   "For pictures: the recorded drive from here (cockpit, dash, tv_pod, hood, "
+                                   "nose, chase, helicopter...), "
                                    "this many seconds in, such as chase,30.",
                                    "view,seconds");
     const QCommandLineOption autopilot("autopilot", "Let the autopilot drive from the start.");
@@ -187,8 +188,8 @@ int main(int argc, char** argv) {
     }
 
     const QStringList moment = options.value(drive).split(',');
-    const QStringList seats{"chase", "cockpit", "hood", "bumper", "around"}; // As SceneControls::Seat
-    bool momentIsGood = moment.size() == 2 && seats.contains(moment[0]);
+    const std::optional<lcd::DrivingView> seat = lcd::drivingViewNamed(moment[0].toStdString());
+    bool momentIsGood = moment.size() == 2 && seat;
     const double seconds = momentIsGood ? moment[1].toDouble(&momentIsGood) : 0.0;
     if (options.isSet(drive) && !(momentIsGood && std::isfinite(seconds) && !options.isSet(view)))
         return fail("--drive takes a view and a number, such as chase,30, and no --view");
@@ -380,9 +381,7 @@ int main(int argc, char** argv) {
         if (options.isSet(view))
             window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking),
                                            std::clamp(options.value(dirt).toDouble(), 0.0, 1.0));
-        if (options.isSet(drive) &&
-            !window.scene().takePictureAt(seconds,
-                                          static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))
+        if (options.isSet(drive) && !window.scene().takePictureAt(seconds, *seat))
             return fail(window.scene().problem());
         if (!settingsPath.isEmpty()) {
             const std::filesystem::path settings(settingsPath.toStdString());

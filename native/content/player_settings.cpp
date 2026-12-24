@@ -164,6 +164,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"cameraFeel", "speedFov"}, s.cameraFeel.widening, 0.0, 1.0);
     visit.number({"cameraFeel", "vignette"}, s.cameraFeel.darkening, 0.0, 1.0);
     visit.number({"cameraFeel", "radialBlur"}, s.cameraFeel.blur, 0.0, 1.0);
+    visit.number({"cameraFeel", "shake"}, s.cameraFeel.shake, 0.0, 1.0);
     visit.boolean({"cameraFeel", "outside"}, s.cameraFeel.outside);
     visit.choice({"ui", "units", "temperature"}, s.temperatureUnit, {"c", "f"});
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});

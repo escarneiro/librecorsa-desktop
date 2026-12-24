@@ -249,7 +249,7 @@ LCD_DRIVE_SECONDS=3600 build/gcc/tests/lcd_content_tests -tc="a long drive*"
 
 "Play the recorded lap" shows the web version's car driving the Test Pad, from a trace that
 [tools/trace-recorder](tools/trace-recorder/README.md) makes (`--recording FILE` for another one); C changes the view:
-chase, cockpit, hood, bumper, around the car. `--drive chase,30` keeps it still 30 seconds in, for pictures. The panel has live bars for each controller plugged in:
+cockpit, dash, T-cam, hood, bumper, chase close, chase, chase far, around the car; the shoulder, low chase and helicopter views are in Settings. `--drive chase,30` keeps it still 30 seconds in, for pictures. The panel has live bars for each controller plugged in:
 wheels (so far the Logitech G29), gamepads, where the left stick steers and the right one is the throttle (up) and the
 brake (down), and the plain axes of anything else. "Play tone" plays a quiet test tone and counts gaps in the sound;
 `--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then left, after three seconds; any
@@ -322,6 +322,12 @@ npx tsx native/tools/stand-in-driver.ts > native/content/cars/stand-in-driver.gl
 npx tsx native/tools/stand-in-driver-reference.ts > native/tests/stand_in_driver_reference.json
 npx tsx native/tools/car-wheels-reference.ts > native/tests/car_wheels_reference.json
 npx tsx native/tools/tyre-seating-reference.ts > native/tests/tyre_seating_reference.json
+```
+
+Where each driving view's camera is, and what shakes it, is in `sim/driving_camera`; its places on a car in `content/car_rig`:
+
+```sh
+npx tsx native/tools/driving-camera-reference.ts > native/tests/driving_camera_reference.json
 ```
 
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes

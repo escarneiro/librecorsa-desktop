@@ -168,9 +168,9 @@ TEST_CASE("a car at rest is as its model has it") {
         for (std::size_t i = 0; i < 16; i++)
             worst = std::max(worst, std::abs(posed[n][i] - still[n][i]));
     CHECK(worst < 1e-12);
-    REQUIRE(rig.driversEye());
-    CHECK(rig.driversEye()->position == lcd::Vector3{0.355, 1.155, -0.084});
-    CHECK(rig.driversEye()->fieldOfViewDeg == 60.0);
+    REQUIRE(rig.eye(lcd::DrivingView::Cockpit));
+    CHECK(rig.eye(lcd::DrivingView::Cockpit)->position == lcd::Vector3{0.355, 1.155, -0.084});
+    CHECK(rig.eye(lcd::DrivingView::Cockpit)->fieldOfViewDeg == 60.0);
 }
 
 TEST_CASE("a body is lowered on its wheels, with the driver") {
@@ -185,8 +185,8 @@ TEST_CASE("a body is lowered on its wheels, with the driver") {
         CHECK(lowered(name) == about(0.0));
     for (const char* name : {"BODY", "STEER"})
         CHECK(lowered(name) == about(0.1));
-    REQUIRE(rig.driversEye());
-    CHECK(rig.driversEye()->position.y == about(1.055));
+    REQUIRE(rig.eye(lcd::DrivingView::Cockpit));
+    CHECK(rig.eye(lcd::DrivingView::Cockpit)->position.y == about(1.055));
 }
 
 TEST_CASE("a car's wheels and steering wheel move the right way") {
@@ -303,8 +303,8 @@ TEST_CASE("a model without a car's parts stays as it is") {
     model.nodes.push_back({"thing", lcd::placement({1.0, 2.0, 3.0}, {}), std::nullopt, {}, std::nullopt,
                            R"({"cameras":{"cockpit":{"pos":"here"}}})", false, std::nullopt});
     const lcd::CarRig rig(model);
-    CHECK_FALSE(rig.driversEye());
-    CHECK_FALSE(rig.bumper());
-    CHECK_FALSE(rig.hood());
+    CHECK_FALSE(rig.eye(lcd::DrivingView::Cockpit));
+    CHECK_FALSE(rig.eye(lcd::DrivingView::Bumper));
+    CHECK_FALSE(rig.eye(lcd::DrivingView::Hood));
     CHECK(rig.pose(rig.atRest({}, 0.0), {})[0] == model.nodes[0].local);
 }

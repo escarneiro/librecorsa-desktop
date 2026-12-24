@@ -461,7 +461,7 @@ void Renderer::drawGraded(VkCommandBuffer commands, const SceneState& scene) {
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     beginRendering(commands, sceneExtent(), colour, nullptr);
-    toneMap_.draw(commands, {static_cast<float>(daylight_.exposure * glare_.exposure()),
+    toneMap_.draw(commands, {static_cast<float>(daylight_.exposure * glare_.exposure()) * scene.exposure,
                              sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled, plan_.glows,
                              plan_.occlusionSamples > 0, scene.speedBlur, scene.darkening});
     vkCmdEndRendering(commands);
