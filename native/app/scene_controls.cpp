@@ -180,6 +180,7 @@ void SceneControls::setContent(Content content) {
     walls_ = content.walls;
     rig_ = content.car;
     driver_ = {};
+    lamps_ = {};
     setCarSound(std::move(content.sound), content.soundSource);
     data_ = std::move(content.data);
     recordingFile_ = std::move(content.recording);
@@ -1016,10 +1017,12 @@ void SceneControls::setStatus(const QString& status) {
     emit statusChanged();
 }
 
-void SceneControls::takePictureFrom(double yaw, double pitch, double distance, std::optional<double> metres) {
+void SceneControls::takePictureFrom(double yaw, double pitch, double distance, std::optional<double> metres,
+                                    bool braking) {
     view_ = {yaw, std::clamp(pitch, kLowest, kHighest), std::clamp(distance, kNearest, kFarthest)};
     setSpinning(false);
     still_ = metres;
+    picturedBraking_ = braking;
     forPictures_ = true;
     emit forPicturesChanged();
 }
@@ -1112,6 +1115,14 @@ SceneState SceneControls::state() {
                                        rig_->driver()->body().end());
         }
     }
+    // Out of the drive nobody is at the pedals
+    CarReadings readings;
+    readings.brake = picturedBraking_ ? 1.0 : 0.0;
+    if (live_)
+        readings = readingsOf(live_->state());
+    CarSurroundings around;
+    around.sunElevationDeg = sunElevationDeg(goldenHour());
+    state.carGlow = rig_->lamps().glow(lamps_, readings, around, seconds);
     for (const Matrix& node : rig_->pose(car, shape, figure))
         state.car.push_back(single(node));
 

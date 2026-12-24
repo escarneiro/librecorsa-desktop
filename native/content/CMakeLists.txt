@@ -22,6 +22,8 @@ add_library(lcd_content STATIC
     hood_view.hpp
     car_driver.cpp
     car_driver.hpp
+    car_lamps.cpp
+    car_lamps.hpp
     car_livery.cpp
     car_livery.hpp
     car_file.cpp
@@ -30,8 +32,12 @@ add_library(lcd_content STATIC
     car_patch.hpp
     car_rig.cpp
     car_rig.hpp
+    car_signals.cpp
+    car_signals.hpp
     content_browser.cpp
     content_browser.hpp
+    extfx_values.cpp
+    extfx_values.hpp
     game_content.cpp
     game_content.hpp
     image.cpp

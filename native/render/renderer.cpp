@@ -231,8 +231,8 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
 void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const VkExtent2D size = extent();
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
-    car_->prepare(frame_, scene.car, scene.carHidden, scene.camera, daylight_, aspect);
-    track_->prepare(frame_, {}, {}, scene.camera, daylight_, aspect);
+    car_->prepare(frame_, scene.car, scene.carHidden, scene.carGlow, scene.camera, daylight_, aspect);
+    track_->prepare(frame_, {}, {}, {}, scene.camera, daylight_, aspect);
 
     transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);

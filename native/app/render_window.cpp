@@ -32,7 +32,8 @@ constexpr double kGlassBlur = 20.0;
 namespace {
 
 std::unique_ptr<CarRig> rigOf(const LoadedCar& car) {
-    return std::make_unique<CarRig>(car.model, car.bodyDrop, car.data ? car.data->wheelLock : CarData{}.wheelLock);
+    const CarData data = car.data.value_or(CarData{});
+    return std::make_unique<CarRig>(car.model, car.bodyDrop, data.wheelLock, shapeOf(data).middle);
 }
 
 bool samePlace(const std::filesystem::path& a, const std::filesystem::path& b) {

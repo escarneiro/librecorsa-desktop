@@ -30,4 +30,8 @@ Daylight goldenHour() {
     return out;
 }
 
+double sunElevationDeg(const Daylight& light) {
+    return std::asin(double{light.toSun[1]}) * 180.0 / std::numbers::pi;
+}
+
 } // namespace lcd

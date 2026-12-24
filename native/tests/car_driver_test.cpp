@@ -2,6 +2,8 @@
 #include "content/car_driver.hpp"
 #include "content/car_rig.hpp"
 
+#include "base64.hpp"
+
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
@@ -11,7 +13,6 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace {
@@ -30,21 +31,6 @@ const Json& reference() {
         return Json::parse(in);
     }();
     return all;
-}
-
-std::vector<std::byte> decoded(const std::string& base64) {
-    static constexpr std::string_view kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::vector<std::byte> out;
-    unsigned bits = 0;
-    int have = 0;
-    for (const char c : base64) {
-        if (c == '=')
-            break;
-        bits = bits << 6 | static_cast<unsigned>(kDigits.find(c));
-        if ((have += 6) >= 8)
-            out.push_back(static_cast<std::byte>(bits >> (have -= 8) & 0xFF));
-    }
-    return out;
 }
 
 Model modelOf(const Json& car) {

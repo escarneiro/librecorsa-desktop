@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/car_lamps.hpp"
 #include "content/car_livery.hpp"
 #include "content/model.hpp"
 #include "render/buffer.hpp"
@@ -9,9 +10,11 @@
 #include "render/pipeline.hpp"
 #include "render/texture_image.hpp"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace lcd {
@@ -33,8 +36,9 @@ public:
     /// @param frame which of the frames in flight this is; the card has finished its last one
     /// @param nodes from each of the model's nodes to the world, or none to leave them as the model has them
     /// @param hidden of Model::nodes: their own meshes aren't drawn in this frame
-    void prepare(std::size_t frame, std::span<const Mat4> nodes, std::span<const std::size_t> hidden, const Camera& camera,
-                 const Daylight& daylight, float aspect);
+    /// @param glowing the parts whose light in this frame isn't their material's own
+    void prepare(std::size_t frame, std::span<const Mat4> nodes, std::span<const std::size_t> hidden,
+                 std::span<const PartGlow> glowing, const Camera& camera, const Daylight& daylight, float aspect);
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set
     void drawSolid(VkCommandBuffer commands, std::size_t frame) const;
     /// What can be seen through, once everything solid and the sky are there
@@ -49,6 +53,8 @@ private:
         std::uint32_t material;
         /// In Model::nodes
         std::size_t node;
+        /// Of the node's mesh
+        std::size_t piece;
         /// In the node's space
         Vec3 centre;
         bool mirrored;
@@ -109,6 +115,8 @@ private:
     std::vector<Mat4> rest_;
     std::vector<Mat4> nodes_;
     std::vector<bool> hidden_;
+    /// By node and piece
+    std::map<std::pair<std::size_t, std::size_t>, PartGlow> glow_;
     std::vector<Bones> skins_;
     std::vector<Mat4> boneMatrices_;
     std::vector<Part> solidParts_;

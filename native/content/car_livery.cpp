@@ -1,7 +1,7 @@
 #include "content/car_livery.hpp"
 
+#include "content/extfx_values.hpp"
 #include "content/mod_manifest.hpp"
-#include "content/three_tree.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -17,22 +17,6 @@ namespace lcd {
 namespace {
 
 using Json = nlohmann::json;
-
-/// The extras of the car's own node (the web's `portedCarRoot`): the first with the wheels' centres, else "CAR"
-Json carExtras(const Model& model, const ThreeTree& tree) {
-    std::optional<std::size_t> car;
-    std::optional<std::size_t> named;
-    tree.traverse([&](std::size_t o) {
-        if (!car && jsTruthy(tree.objects[o].userData, "wheelCentres"))
-            car = o;
-        if (!named && tree.objects[o].name == "CAR")
-            named = o;
-    });
-    const std::optional<std::size_t> found = car ? car : named;
-    if (found)
-        return tree.objects[*found].userData;
-    return model.scenes.empty() ? Json::object() : tree.objects.front().userData;
-}
 
 Image readImage(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -81,7 +65,7 @@ std::optional<Livery> liveryOf(const ContentCar& car, const ManifestSkin& skin) 
 LiverySlots liverySlotsOf(const Model& model) {
     LiverySlots out;
     const ThreeTree tree = threeTree(model, "");
-    const Json extras = carExtras(model, tree);
+    const Json extras = carNotes(model, tree);
 
     if (const auto maps = extras.find("skinMaps"); maps != extras.end() && maps->is_object()) {
         std::vector<bool> used(model.materials.size(), false);

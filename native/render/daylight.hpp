@@ -22,5 +22,7 @@ struct Daylight {
 
 /// The web version's clear evening, with the sun 14 degrees up: what its golden-hour-environment.ts comes to
 Daylight goldenHour();
+/// Over the horizon
+double sunElevationDeg(const Daylight& light);
 
 } // namespace lcd

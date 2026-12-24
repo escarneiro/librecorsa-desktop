@@ -274,7 +274,8 @@ public:
     /// Stays still here, as in OrbitCamera, and hides the interface
     /// @param metres look at the road this far round the lap, with a yaw of 0 in front of cars that come by,
     /// rather than at the car
-    void takePictureFrom(double yaw, double pitch, double distance, std::optional<double> metres);
+    /// @param braking the car's brake lamps are on
+    void takePictureFrom(double yaw, double pitch, double distance, std::optional<double> metres, bool braking = false);
     /// Stays at this moment of the recorded drive, and hides the interface
     /// @returns whether there is a recording; otherwise problem() says why not
     bool takePictureAt(double seconds, Seat seat);
@@ -386,6 +387,7 @@ private:
     const Walls* walls_ = nullptr;
     const CarRig* rig_;
     CarDriver::Memory driver_;
+    CarLamps::Memory lamps_;
     std::string carId_;
     std::string trackId_;
     QVariantMap shown_;
@@ -461,6 +463,7 @@ private:
     bool spinning_ = true;
     bool flying_ = false;
     bool forPictures_ = false;
+    bool picturedBraking_ = false;
     QString status_;
     View view_;
     /// Around the standing car, while flying or driving

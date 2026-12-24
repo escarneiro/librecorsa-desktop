@@ -19,7 +19,11 @@ public:
         // Each scene's name, then its nodes depth first, as they are asked for; a node asked for again is the same one
         std::vector<bool> seen(model.nodes.size(), false);
         std::vector<std::size_t> order;
-        for (const Scene& scene : model.scenes) {
+        // A model made here may have none
+        std::vector<Scene> all = model.scenes;
+        if (all.empty())
+            all.emplace_back().nodes = model.roots;
+        for (const Scene& scene : all) {
             if (!scene.name.empty())
                 scenes_.push_back(claim(scene.name));
             else

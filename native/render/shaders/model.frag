@@ -85,7 +85,8 @@ void main() {
     vec3 metalRough = texture(metallicRoughness, uv).rgb;
     vec3 bump = texture(normalMap, uv).xyz * 2.0 - 1.0;
     float occlusion = 1.0 + m.occlusionStrength * (texture(occlusionMap, uv).r - 1.0);
-    vec3 glow = texture(emissiveMap, uv).rgb * m.emissive.rgb;
+    vec3 glowing = glows == 0 ? m.emissive.rgb : glow;
+    glowing *= glows == 2 ? texture(baseColour, uv).rgb : texture(emissiveMap, uv).rgb;
     float face = gl_FrontFacing ? 1.0 : -1.0;
     vec3 surface = normalize(normal) * face;
 
@@ -144,7 +145,7 @@ void main() {
                     around * mix(nonMetal.more, metal.more, metallic);
     float mirrorOcclusion =
         clamp(pow(nv + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
-    vec3 light = direct + diffuse * occlusion + mirrored * mirrorOcclusion + glow;
+    vec3 light = direct + diffuse * occlusion + mirrored * mirrorOcclusion + glowing;
 
     // A layer of clear lacquer on top
     if (m.clearcoat > 0.0) {

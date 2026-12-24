@@ -49,7 +49,11 @@ struct PartConstants {
     std::uint32_t material;
     std::uint32_t firstBone;
     std::int32_t toSkinned;
+    std::uint32_t glows;
+    std::array<float, 3> glow;
+    float unused;
 };
+static_assert(offsetof(PartConstants, glow) == 80 && sizeof(PartConstants) <= 128, "as model.glsl's, and what every card takes");
 constexpr std::uint32_t kNoBones = 0xFFFFFFFF;
 static_assert(sizeof(SkinnedVertex) == 32, "as model.vert's Skinned");
 
@@ -159,6 +163,7 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
         std::vector<Part>& parts = meshes.emplace_back();
         for (const MeshPart& from : mesh.parts) {
             Part part{};
+            part.piece = parts.size();
             part.firstIndex = static_cast<std::uint32_t>(indices.size());
             part.indexCount = static_cast<std::uint32_t>(from.indices.size());
             part.firstVertex = static_cast<std::int32_t>(vertices.size());
@@ -351,7 +356,7 @@ void ModelView::createPipelines() {
 }
 
 void ModelView::prepare(std::size_t frame, std::span<const Mat4> nodes, std::span<const std::size_t> hidden,
-                        const Camera& camera, const Daylight& daylight, float aspect) {
+                        std::span<const PartGlow> glowing, const Camera& camera, const Daylight& daylight, float aspect) {
     if (!nodes.empty() && nodes.size() != rest_.size())
         throw std::logic_error("These aren't the model's nodes");
     const std::span<const Mat4> from = nodes.empty() ? std::span<const Mat4>(rest_) : nodes;
@@ -359,6 +364,9 @@ void ModelView::prepare(std::size_t frame, std::span<const Mat4> nodes, std::spa
     hidden_.assign(nodes_.size(), false);
     for (const std::size_t node : hidden)
         hidden_.at(node) = true;
+    glow_.clear();
+    for (const PartGlow& part : glowing)
+        glow_[{part.node, part.part}] = part;
     if (!skins_.empty()) {
         for (const Bones& skin : skins_)
             for (std::size_t i = 0; i < skin.joints.size(); i++)
@@ -417,8 +425,13 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
         vkCmdSetDepthWriteEnable(commands, writesDepth && look.depthWrite ? VK_TRUE : VK_FALSE);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
                                 &look.textures, 0, nullptr);
-        const PartConstants constants{nodes_[part.node], part.material,
-                                      part.skin ? skins_[*part.skin].first : kNoBones, part.toSkinned};
+        PartConstants constants{nodes_[part.node], part.material, part.skin ? skins_[*part.skin].first : kNoBones,
+                                part.toSkinned, 0, {}, 0.0F};
+        if (const auto lit = glow_.find({part.node, part.piece}); lit != glow_.end()) {
+            constants.glows = lit->second.throughColour ? 2 : 1;
+            std::ranges::transform(lit->second.light, constants.glow.begin(),
+                                   [](double v) { return static_cast<float>(v); });
+        }
         vkCmdPushConstants(commands, pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                            &constants);

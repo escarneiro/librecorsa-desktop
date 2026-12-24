@@ -65,6 +65,7 @@ add_test(NAME hud COMMAND lcd_hud_tests)
 
 add_executable(lcd_content_tests
     car_driver_test.cpp
+    car_lamps_test.cpp
     car_livery_test.cpp
     car_test.cpp
     circuit_ground_test.cpp

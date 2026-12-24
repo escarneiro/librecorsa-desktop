@@ -70,8 +70,8 @@ std::optional<CarRig::Eye> eyeIn(const std::string& extras, const char* name) {
 } // namespace
 
 // The steering wheel on the screen turns like the player's own, as far as the car's turns
-CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock)
-    : driver_(CarDriver::in(model)), bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
+CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double middle)
+    : driver_(CarDriver::in(model)), lamps_(model, middle), bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
         if (!eye_)

@@ -80,6 +80,7 @@ int main(int argc, char** argv) {
         "For pictures: look at the car from here and hide the panel. Two angles in radians "
         "and metres away, such as 0.65,0.2,8.",
         "yaw,pitch,distance");
+    const QCommandLineOption braking("braking", "With --view: the car's brake lamps are on.");
     const QCommandLineOption recording("recording", "The drive to play: a trace of a lap.", "file",
                                        lcd::builtInRecording());
     const QCommandLineOption drive("drive",
@@ -115,7 +116,7 @@ int main(int argc, char** argv) {
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
                                  "instead of the title screen.");
-    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, modFolder, view, at, recording, drive,
+    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, modFolder, view, at, braking, recording, drive,
                         autopilot, player, feedback, settingsFile, kit, fullscreen, windowed, dev, odometer,
                         usage});
     options.addHelpOption();
@@ -333,7 +334,7 @@ int main(int argc, char** argv) {
         if (options.isSet(selfTest))
             test.emplace(window, validationMessages);
         if (options.isSet(view))
-            window.scene().takePictureFrom(from[0], from[1], from[2], metres);
+            window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking));
         if (options.isSet(drive) &&
             !window.scene().takePictureAt(seconds,
                                           static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))

@@ -88,7 +88,7 @@ with the mouse wheel. `--car` drives another car this time: the id of a listed o
 model's file (inside a mod, next to its `mod.json`, with the body at the height its `physics.json` asks for; a model on
 its own is shown but can't be driven). `--track` does the same for a circuit (an id such as `test_pad`, or a
 `track_data.json`). `--view 0.65,0.2,8` (two angles in radians and metres away) keeps the camera still and hides the
-panel, for pictures to compare; `--at 800` with it looks at the road 800 m round the lap. "Fly round the lap" in the
+panel, for pictures to compare, and `--braking` lights the car's brake lamps; `--at 800` with it looks at the road 800 m round the lap. "Fly round the lap" in the
 panel follows the road.
 
 The cars and circuits listed are those of the built-in content, of `mods` in the program's data folder
