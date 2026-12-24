@@ -18,10 +18,17 @@ public:
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set: after what is
     /// solid, which it stays behind, and before what can be seen through
     void draw(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight, float aspect) const;
+    /// The same in what the car reflects, which has one sample: without the sun itself, whose light would
+    /// make every car look like polished chrome
+    void drawReflected(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight) const;
 
 private:
+    static void draw(VkCommandBuffer commands, const Pipeline& pipeline, const Camera& camera,
+                     const Daylight& daylight, float aspect, float sunDisc);
+
     const Device& device_;
     std::optional<Pipeline> pipeline_;
+    Pipeline reflected_;
 };
 
 } // namespace lcd

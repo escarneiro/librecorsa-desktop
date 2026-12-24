@@ -9,7 +9,8 @@ constexpr VkFormat kFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 } // namespace
 
-ComputedImage::ComputedImage(const Device& device, Shape shape, std::uint32_t size, std::uint32_t levels)
+ComputedImage::ComputedImage(const Device& device, Shape shape, std::uint32_t size, std::uint32_t levels,
+                             bool drawnTo)
     : device_(device), size_(size), levels_(levels), layers_(shape == Shape::Cube ? 6 : 1) {
     VkImageCreateInfo image{};
     image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -22,7 +23,8 @@ ComputedImage::ComputedImage(const Device& device, Shape shape, std::uint32_t si
     image.samples = VK_SAMPLE_COUNT_1_BIT;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
     image.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                  VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+                  VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                  (drawnTo ? VkImageUsageFlags{VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT} : 0U);
     image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     check(vkCreateImage(device_.handle(), &image, nullptr, &image_), "vkCreateImage");
@@ -40,6 +42,8 @@ ComputedImage::ComputedImage(const Device& device, Shape shape, std::uint32_t si
     for (std::uint32_t i = 0; i < levels_; i++)
         single_.push_back(
             createView(VK_IMAGE_VIEW_TYPE_2D_ARRAY, {VK_IMAGE_ASPECT_COLOR_BIT, i, 1, 0, layers_}));
+    for (std::uint32_t i = 0; drawnTo && i < layers_; i++)
+        sides_.push_back(createView(VK_IMAGE_VIEW_TYPE_2D, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, i, 1}));
 
     VkSamplerCreateInfo sampler{};
     sampler.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -56,6 +60,8 @@ ComputedImage::ComputedImage(const Device& device, Shape shape, std::uint32_t si
 ComputedImage::~ComputedImage() {
     vkDestroySampler(device_.handle(), sampler_, nullptr);
     for (VkImageView view : single_)
+        vkDestroyImageView(device_.handle(), view, nullptr);
+    for (VkImageView view : sides_)
         vkDestroyImageView(device_.handle(), view, nullptr);
     vkDestroyImageView(device_.handle(), whole_, nullptr);
     vkDestroyImage(device_.handle(), image_, nullptr);

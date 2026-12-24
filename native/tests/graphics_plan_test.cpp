@@ -14,6 +14,9 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         {"low", Quality::Low}, {"medium", Quality::Medium}, {"high", Quality::High}};
     const std::map<std::string, lcd::SunShadows> shadows{
         {"none", lcd::SunShadows::None}, {"even", lcd::SunShadows::Even}, {"soft", lcd::SunShadows::Soft}};
+    using Rate = lcd::ReflectionPace::Rate;
+    const std::map<std::string, Rate> rates{
+        {"off", Rate::Off}, {"medium", Rate::Medium}, {"high", Rate::High}};
     std::ifstream in(std::filesystem::path(LCD_REPOSITORY) / "native/tests/graphics_plan_reference.json");
     REQUIRE(in);
     const nlohmann::json reference = nlohmann::json::parse(in);
@@ -29,6 +32,7 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         CHECK(plan.multisampled != expected.at("smoothed").get<bool>());
         CHECK(plan.groundDetail == (expected.at("quality") != "low"));
         CHECK(plan.carFinishes == plan.groundDetail);
+        CHECK(plan.reflections == rates.at(expected.at("reflections")));
         CHECK(plan.shadows == shadows.at(expected.at("shadows")));
         CHECK(plan.glows == expected.at("glows").get<bool>());
         CHECK(plan.occlusionSamples == expected.at("occlusionSamples").get<int>());

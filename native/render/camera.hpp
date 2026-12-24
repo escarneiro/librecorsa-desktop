@@ -27,8 +27,10 @@ struct Camera {
     /// Moves the picture across without turning the camera (a lens shift, as three.js's view offset): what it
     /// looks at sits this share of the picture's width right of the middle
     float shiftX = 0.0F;
+    /// Nothing farther than this is drawn, or 0 for no such end
+    float farthest = 0.0F;
 
-    /// From the world to Vulkan's clip space, with depth as in depth.hpp and nothing too far to be seen
+    /// From the world to Vulkan's clip space, with depth as in depth.hpp
     /// @param aspect the picture's width over its height
     Mat4 viewProjection(float aspect) const;
 };

@@ -1197,6 +1197,8 @@ SceneState SceneControls::state() {
     }
     SceneState state;
     state.seconds = seconds;
+    state.frozen = live_ ? livePaused_ : driving_ && paused_;
+    state.carPlace = {car.position.x, car.position.y, car.position.z};
     if (live_ && !livePaused_)
         state.rolling = rollingCar(live_->state(), car);
     std::vector<CarDriver::Posed> figure;

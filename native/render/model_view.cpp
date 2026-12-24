@@ -1,5 +1,6 @@
 #include "render/model_view.hpp"
 
+#include "render/car_reflections.hpp"
 #include "render/scene_format.hpp"
 
 #include <algorithm>
@@ -283,6 +284,32 @@ bool reaches(const Mat4& map, const Vec3& centre, float radius) {
     return true;
 }
 
+/// A cable far away is drawn wider than it is (model.vert), by less than this (m)
+constexpr float kWiden = 2.0F;
+
+/// Whether some of a ball may be in a picture
+/// @param map from the world to clip space
+bool inPicture(const Mat4& map, const Vec3& centre, float radius) {
+    // How far inside it is of a plane that two rows add up to
+    const auto outside = [&](std::size_t axis, float sign) {
+        std::array<float, 4> plane{};
+        for (std::size_t i = 0; i < 4; i++)
+            plane[i] = (axis == 2 ? 0.0F : map[4 * i + 3]) + sign * map[4 * i + axis];
+        return plane[0] * centre[0] + plane[1] * centre[1] + plane[2] * centre[2] + plane[3] <
+               -radius * std::hypot(plane[0], plane[1], plane[2]);
+    };
+    return !outside(0, 1.0F) && !outside(0, -1.0F) && !outside(1, 1.0F) && !outside(1, -1.0F) &&
+           !outside(2, 1.0F);
+}
+
+/// Whether a camera shows the world as a mirror does
+bool isTurned(const Camera::Axes& axes) {
+    const auto& [r, u, b] = axes;
+    return (r[1] * u[2] - r[2] * u[1]) * b[0] + (r[2] * u[0] - r[0] * u[2]) * b[1] +
+               (r[0] * u[1] - r[1] * u[0]) * b[2] <
+           0.0F;
+}
+
 /// Whether it turns things inside out, as a negative scale does
 bool mirrors(const Mat4& m) {
     const float determinant = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) +
@@ -293,34 +320,43 @@ bool mirrors(const Mat4& m) {
 } // namespace
 
 ModelView::ModelView(const Device& device, const Around& around, const Model& model,
-                     std::size_t framesInFlight, bool multisampled)
-    : device_(device), around_(around), multisampled_(multisampled) {
+                     std::size_t framesInFlight, bool multisampled, bool reflected)
+    : device_(device), around_(around) {
+    scene_.multisampled = multisampled;
+    if (reflected)
+        reflected_.emplace();
     Upload upload(device_);
     loadGeometry(upload, model);
     loadMaterials(upload, model);
     upload.finish();
     createDescriptors(model, framesInFlight);
-    arrange();
-    createPipelines();
+    for (Target* target : {&scene_, reflected_ ? &*reflected_ : nullptr})
+        if (target != nullptr) {
+            arrange(*target);
+            createPipelines(*target);
+        }
+    createShadowPipelines();
 }
 
 void ModelView::setMultisampled(bool multisampled) {
-    if (multisampled == multisampled_)
+    if (multisampled == scene_.multisampled)
         return;
-    multisampled_ = multisampled;
-    arrange();
-    createPipelines();
+    scene_.multisampled = multisampled;
+    arrange(scene_);
+    createPipelines(scene_);
 }
 
-void ModelView::arrange() {
-    solidParts_.clear();
-    seeThroughParts_.clear();
+void ModelView::arrange(Target& target) const {
+    target.solidParts.clear();
+    target.seeThroughParts.clear();
     for (const Part& part : parts_) {
         const Look& look = looks_[part.material];
-        (look.seeThrough || (look.sparse && !multisampled_) ? seeThroughParts_ : solidParts_).push_back(part);
+        (look.seeThrough || (look.sparse && !target.multisampled) ? target.seeThroughParts
+                                                                  : target.solidParts)
+            .push_back(part);
     }
     // Lower orders first, as Three.js draws them, and in each the cut-outs last: they are the dearer ones
-    std::ranges::stable_sort(solidParts_, {}, [&](const Part& part) {
+    std::ranges::stable_sort(target.solidParts, {}, [&](const Part& part) {
         return std::pair(orders_[part.material], looks_[part.material].coverage);
     });
 }
@@ -445,7 +481,8 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
     constexpr VkDescriptorType uniform = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     constexpr VkDescriptorType storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     constexpr VkDescriptorType texture = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    const auto frames = static_cast<std::uint32_t>(framesInFlight);
+    const std::size_t each = 1 + (reflected_ ? std::size_t{CarReflections::kSides} : 0);
+    const auto frames = static_cast<std::uint32_t>(framesInFlight * each);
     const auto looks = static_cast<std::uint32_t>(model.materials.size() + 1);
     const std::array sizes{
         VkDescriptorPoolSize{uniform, frames}, VkDescriptorPoolSize{storage, frames * 3},
@@ -470,22 +507,31 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
     textureLayout_ = descriptors_->layout(textureBindings);
 
     staged_.resize(framesInFlight);
-    for (std::size_t i = 0; i < framesInFlight; i++) {
-        frameConstants_.push_back(std::make_unique<Buffer>(
+    reflects_.assign(framesInFlight, around_.environment.surroundings().imageView);
+    for (std::size_t i = 0; i < framesInFlight; i++)
+        bones_.push_back(std::make_unique<Buffer>(device_, std::span(boneMatrices_).size_bytes(),
+                                                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                                  Buffer::Memory::Shared));
+    const auto addPicture = [&](Target& target, std::size_t frame) {
+        target.constants.push_back(std::make_unique<Buffer>(
             device_, sizeof(FrameConstants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Buffer::Memory::Shared));
-        const VkDescriptorSet set = frameSets_.emplace_back(descriptors_->allocate(frameLayout_));
+        const VkDescriptorSet set = target.sets.emplace_back(descriptors_->allocate(frameLayout_));
         descriptors_->write(set, 0, uniform,
-                            VkDescriptorBufferInfo{frameConstants_.back()->handle(), 0, VK_WHOLE_SIZE});
+                            VkDescriptorBufferInfo{target.constants.back()->handle(), 0, VK_WHOLE_SIZE});
         descriptors_->write(set, 1, storage, VkDescriptorBufferInfo{materials_->handle(), 0, VK_WHOLE_SIZE});
         descriptors_->write(set, 2, texture, around_.environment.surroundings());
         descriptors_->write(set, 3, texture, around_.environment.reflectionTable());
-        bones_.push_back(std::make_unique<Buffer>(device_, std::span(boneMatrices_).size_bytes(),
-                                                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Memory::Shared));
         descriptors_->write(set, 4, storage, VkDescriptorBufferInfo{skinned_->handle(), 0, VK_WHOLE_SIZE});
-        descriptors_->write(set, 5, storage, VkDescriptorBufferInfo{bones_.back()->handle(), 0, VK_WHOLE_SIZE});
+        descriptors_->write(set, 5, storage,
+                            VkDescriptorBufferInfo{bones_[frame]->handle(), 0, VK_WHOLE_SIZE});
         descriptors_->write(set, 6, texture, around_.shadow.descriptor());
         for (std::uint32_t binding = 7; const VkDescriptorImageInfo& picture : around_.road.descriptors())
             descriptors_->write(set, binding++, texture, picture);
+    };
+    for (std::size_t frame = 0; frame < framesInFlight; frame++) {
+        addPicture(scene_, frame);
+        for (std::size_t side = 0; reflected_ && side < CarReflections::kSides; side++)
+            addPicture(*reflected_, frame);
     }
     for (std::size_t i = 0; i <= model.materials.size(); i++) {
         const Material m = i < model.materials.size() ? model.materials[i] : Material{};
@@ -541,14 +587,14 @@ void ModelView::renewPictures(VkCommandBuffer commands, std::size_t frame) {
     renewed_.clear();
 }
 
-void ModelView::createPipelines() {
+void ModelView::createPipelines(Target& target) const {
     const std::array layouts{frameLayout_, textureLayout_};
     PipelineOptions options;
     options.vertex = model_vert;
     options.fragment = model_frag;
     options.choice = finishes_;
     options.colourFormat = kSceneFormat;
-    options.samples = sceneSamples(multisampled_);
+    options.samples = sceneSamples(target.multisampled);
     options.vertexBytes = sizeof(Vertex);
     options.vertexAttributes = kVertexAttributes;
     options.depthTest = true;
@@ -557,24 +603,28 @@ void ModelView::createPipelines() {
     options.pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     options.descriptors = layouts;
     options.depthSetWhileDrawing = true;
-    solid_.emplace(device_, options);
+    target.solid.emplace(device_, options);
     options.alphaToCoverage = true;
-    cutOut_.emplace(device_, options);
+    target.cutOut.emplace(device_, options);
     options.alphaToCoverage = false;
     // Glass hides nothing, so that what is behind it can still be drawn (depthSetWhileDrawing)
     options.depthWrite = false;
     options.blend = PipelineOptions::Blend::Over;
-    seeThrough_.emplace(device_, options);
+    target.seeThrough.emplace(device_, options);
+}
+
+void ModelView::createShadowPipelines() {
+    const std::array layouts{frameLayout_, textureLayout_};
+    PipelineOptions options;
+    options.vertexBytes = sizeof(Vertex);
+    options.depthTest = true;
+    options.pushConstantBytes = sizeof(PartConstants);
+    options.pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    options.descriptors = layouts;
 
     options.vertex = shadow_vert;
-    options.fragment = {};
-    options.choice.reset();
-    options.colourFormat = VK_FORMAT_UNDEFINED;
-    options.samples = VK_SAMPLE_COUNT_1_BIT;
     options.vertexAttributes = kShadowAttributes;
-    options.blend = PipelineOptions::Blend::None;
     options.depthWrite = true;
-    options.depthSetWhileDrawing = false;
     shadow_.emplace(device_, options);
     options.fragment = shadow_frag;
     cutShadow_.emplace(device_, options);
@@ -601,13 +651,29 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
                 boneMatrices_[skin.first + i] = multiplied(nodes_[skin.joints[i]], skin.toJoint[i]);
         bones_[frame]->write(std::as_bytes(std::span(boneMatrices_)));
     }
+    const VkDescriptorImageInfo reflects = shown.reflects.value_or(around_.environment.surroundings());
+    if (reflects.imageView != reflects_[frame]) {
+        // The card has finished this frame's last one, and so reads it no longer
+        descriptors_->write(scene_.sets[frame], 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, reflects);
+        reflects_[frame] = reflects.imageView;
+    }
+    aim(scene_, frame, scene);
+}
+
+void ModelView::prepareReflected(std::size_t frame, std::uint32_t side, const Scene& scene) {
+    aim(*reflected_, frame * CarReflections::kSides + side, scene);
+}
+
+void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
     const Camera::Axes& axes = scene.camera.axes;
+    target.toPicture = scene.camera.viewProjection(scene.aspect);
+    target.turned = isTurned(axes);
     const Vec3 eye = scene.camera.position;
     const float pixel = 2.0F * std::tan(scene.camera.fieldOfView / 2.0F) / scene.pixelsTall;
     FrameConstants constants{
-        scene.camera.viewProjection(scene.aspect),
+        target.toPicture,
         four(axes.right),
-        four(axes.up),
+        {axes.up[0], axes.up[1], axes.up[2], target.turned ? -1.0F : 1.0F},
         four(axes.back),
         {eye[0], eye[1], eye[2], pixel},
         scene.daylight,
@@ -615,7 +681,7 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
         {},
         {},
         {},
-        {multisampled_ ? 1.0F : 0.0F, scene.groundDetail ? 1.0F : 0.0F, scene.groundBlur[0],
+        {target.multisampled ? 1.0F : 0.0F, scene.groundDetail ? 1.0F : 0.0F, scene.groundBlur[0],
          scene.groundBlur[1]},
         around_.road.constants(),
         {scene.carFinishes ? scene.grime.dirt : 0.0F, 0.0F, 0.0F, scene.carFinishes ? 1.0F : 0.0F},
@@ -630,7 +696,7 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
         constants.shadowEdge = {kEvenEdge, 0.0F, 0.0F, 0.0F};
     else if (scene.shadows == SunShadows::Soft)
         constants.shadowEdge = {static_cast<float>(around_.shadow.shape().radius), 1.0F, 0.0F, 0.0F};
-    frameConstants_[frame]->write(std::as_bytes(std::span(&constants, 1)));
+    target.constants[picture]->write(std::as_bytes(std::span(&constants, 1)));
 
     // The farthest into the picture first, as each is laid over what is there
     const auto depth = [&](const Part& part) {
@@ -640,7 +706,7 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
             sum += (eye[i] - centre[i]) * axes.back[i];
         return sum;
     };
-    std::ranges::stable_sort(seeThroughParts_, [&](const Part& a, const Part& b) {
+    std::ranges::stable_sort(target.seeThroughParts, [&](const Part& a, const Part& b) {
         if (orders_[a.material] != orders_[b.material])
             return orders_[a.material] < orders_[b.material];
         return depth(a) > depth(b);
@@ -648,11 +714,23 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
 }
 
 void ModelView::drawSolid(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, frame, *solid_, multisampled_ ? &*cutOut_ : nullptr, solidParts_);
+    draw(commands, scene_, frame, *scene_.solid, scene_.multisampled ? &*scene_.cutOut : nullptr,
+         scene_.solidParts);
 }
 
 void ModelView::drawSeeThrough(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, frame, *seeThrough_, nullptr, seeThroughParts_);
+    draw(commands, scene_, frame, *scene_.seeThrough, nullptr, scene_.seeThroughParts);
+}
+
+void ModelView::drawReflectedSolid(VkCommandBuffer commands, std::size_t frame, std::uint32_t side) const {
+    draw(commands, *reflected_, frame * CarReflections::kSides + side, *reflected_->solid, nullptr,
+         reflected_->solidParts);
+}
+
+void ModelView::drawReflectedSeeThrough(VkCommandBuffer commands, std::size_t frame,
+                                        std::uint32_t side) const {
+    draw(commands, *reflected_, frame * CarReflections::kSides + side, *reflected_->seeThrough, nullptr,
+         reflected_->seeThroughParts);
 }
 
 void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const SunCascade& map,
@@ -673,7 +751,7 @@ void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const Su
         if (&pipeline != bound) {
             pipeline.bind(commands);
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1,
-                                    &frameSets_[frame], 0, nullptr);
+                                    &scene_.sets[frame], 0, nullptr);
             bound = &pipeline;
         }
         // The side turned away from the sun, as Three.js draws them, so that the lit side doesn't shade
@@ -699,19 +777,24 @@ void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const Su
     }
 }
 
-void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline,
-                     const Pipeline* cutOut, const std::vector<Part>& parts) const {
+void ModelView::draw(VkCommandBuffer commands, const Target& target, std::size_t picture,
+                     const Pipeline& pipeline, const Pipeline* cutOut, const std::vector<Part>& parts) const {
     const VkBuffer vertices = vertices_->handle();
     constexpr VkDeviceSize start = 0;
     pipeline.bind(commands);
     vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &start);
     vkCmdBindIndexBuffer(commands, indices_->handle(), 0, VK_INDEX_TYPE_UINT32);
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1,
-                            &frameSets_[frame], 0, nullptr);
+                            &target.sets[picture], 0, nullptr);
     const Pipeline* bound = &pipeline;
     for (const Part& part : parts) {
         // A circuit's part left out (content/circuit_model)
         if (part.indexCount == 0 || unseen_[part.node])
+            continue;
+        // What follows bones may be anywhere
+        if (const Mat4& world = nodes_[part.node];
+            !part.skin &&
+            !inPicture(target.toPicture, transform(world, part.centre), part.reach * stretch(world) + kWiden))
             continue;
         const Look& look = looks_[part.material];
         // Both have the same layout, so what was bound stays
@@ -721,8 +804,8 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
             bound = wanted;
         }
         vkCmdSetCullMode(commands, look.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
-        vkCmdSetFrontFace(commands,
-                          part.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+        vkCmdSetFrontFace(commands, part.mirrored != target.turned ? VK_FRONT_FACE_CLOCKWISE
+                                                                   : VK_FRONT_FACE_COUNTER_CLOCKWISE);
         // Depth is reversed (1 near): towards the eye is up
         vkCmdSetDepthBiasEnable(commands, look.depthBias != 0.0F ? VK_TRUE : VK_FALSE);
         vkCmdSetDepthBias(commands, look.depthBias, 0.0F, look.depthBias);

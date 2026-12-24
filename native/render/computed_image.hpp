@@ -14,7 +14,9 @@ public:
 
     /// @param size its width and height
     /// @param levels how many copies there are, each half as wide as the one before
-    ComputedImage(const Device& device, Shape shape, std::uint32_t size, std::uint32_t levels);
+    /// @param drawnTo whether the sides of its first level are drawn to as well
+    ComputedImage(const Device& device, Shape shape, std::uint32_t size, std::uint32_t levels,
+                  bool drawnTo = false);
     ~ComputedImage();
     ComputedImage(const ComputedImage&) = delete;
     ComputedImage& operator=(const ComputedImage&) = delete;
@@ -36,6 +38,9 @@ public:
         return {VK_NULL_HANDLE, single_[level], VK_IMAGE_LAYOUT_GENERAL};
     }
 
+    /// To draw to one side of the first level
+    VkImageView side(std::uint32_t which) const { return sides_.at(which); }
+
 private:
     VkImageView createView(VkImageViewType type, const VkImageSubresourceRange& range) const;
 
@@ -47,6 +52,7 @@ private:
     VkDeviceMemory memory_ = VK_NULL_HANDLE;
     VkImageView whole_ = VK_NULL_HANDLE;
     std::vector<VkImageView> single_;
+    std::vector<VkImageView> sides_;
     VkSampler sampler_ = VK_NULL_HANDLE;
 };
 

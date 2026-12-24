@@ -70,11 +70,12 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
               VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(goldenHour()), environment_(device_, daylight_), shadow_(device_),
-      sky_(device_, samples_.samples()), contactShadow_(device_, samples_.samples()), surfaces_(device_),
-      road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
-      car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled)),
-      track_(
-          std::make_unique<ModelView>(device_, around(*road_), track, kFramesInFlight, plan_.multisampled)),
+      sky_(device_, samples_.samples()), contactShadow_(device_, samples_.samples()), reflections_(device_),
+      surfaces_(device_), road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
+      car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled,
+                                       false)),
+      track_(std::make_unique<ModelView>(device_, around(*road_), track, kFramesInFlight, plan_.multisampled,
+                                         true)),
       glass_(device_, kFramesInFlight), overlay_(device_), bloom_(device_), occlusion_(device_),
       toneMap_(device_), picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
@@ -96,19 +97,20 @@ Renderer::~Renderer() {
 void Renderer::setModels(const Model& car, const LiveryPaint& paint, const Model& track,
                          const RoadPlan& road) {
     auto nextRoad = std::make_unique<RoadSurface>(device_, road, kFramesInFlight);
-    const auto view = [&](const Model& model) {
+    const auto view = [&](const Model& model, bool reflected) {
         return std::make_unique<ModelView>(device_, around(*nextRoad), model, kFramesInFlight,
-                                           plan_.multisampled);
+                                           plan_.multisampled, reflected);
     };
-    auto nextCar = view(car);
+    auto nextCar = view(car, false);
     nextCar->setPaint(paint);
-    auto nextTrack = view(track);
+    auto nextTrack = view(track, true);
     // The frames in flight may still read the old ones
     device_.waitIdle();
     car_ = std::move(nextCar);
     track_ = std::move(nextTrack);
     // Which they read
     road_ = std::move(nextRoad);
+    pace_.startOver();
 }
 
 void Renderer::createFrame(Frame& frame) const {
@@ -333,7 +335,13 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                                  groundBlur(scene.camera),
                                  plan_.carFinishes,
                                  scene.carGrime};
-    car_->prepare(frame_, {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow}, drawn);
+    nowMs_ += scene.seconds * 1000.0;
+    pace_.setRate(plan_.reflections);
+    std::optional<VkDescriptorImageInfo> reflects;
+    // The first are drawn whole, before the car
+    if (plan_.reflections != ReflectionPace::Rate::Off)
+        reflects = reflections_.reflected();
+    car_->prepare(frame_, {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow, reflects}, drawn);
     car_->renewPictures(commands, frame_);
     track_->prepare(frame_, {}, drawn);
     shadow_.begin(commands);
@@ -343,6 +351,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
         track_->drawShadow(commands, frame_, cascades[i], i);
     }
     shadow_.end(commands);
+    drawReflections(commands, scene, drawn);
 
     if (plan_.multisampled)
         transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
@@ -393,6 +402,35 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (creases)
         transition(commands, (plan_.multisampled ? depthOnce_ : depth_).image(), VK_IMAGE_ASPECT_DEPTH_BIT,
                    plan_.multisampled ? kDepthResolving : kDepthDrawing, kShaderRead);
+}
+
+void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene,
+                               const ModelView::Scene& drawn) {
+    if (scene.frozen && pace_.ready())
+        return;
+    const ReflectionPace::Step step = pace_.next(nowMs_, scene.carPlace);
+    const Vec3 car{static_cast<float>(scene.carPlace[0]), static_cast<float>(scene.carPlace[1]),
+                   static_cast<float>(scene.carPlace[2])};
+    for (int i = step.side; i < step.side + step.sides; i++) {
+        const auto side = static_cast<std::uint32_t>(i);
+        const Camera camera = CarReflections::camera(side, car);
+        const ModelView::Scene seen{camera,
+                                    drawn.daylight,
+                                    1.0F,
+                                    static_cast<float>(reflections_.size()),
+                                    drawn.shadows,
+                                    drawn.cascades,
+                                    drawn.groundDetail,
+                                    drawn.groundBlur};
+        track_->prepareReflected(frame_, side, seen);
+        reflections_.beginSide(commands, side);
+        track_->drawReflectedSolid(commands, frame_, side);
+        sky_.drawReflected(commands, camera, daylight_);
+        track_->drawReflectedSeeThrough(commands, frame_, side);
+        reflections_.endSide(commands, side);
+    }
+    if (step.blurs)
+        reflections_.blur(commands);
 }
 
 void Renderer::adaptEye(const SceneState& scene) {

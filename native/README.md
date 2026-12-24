@@ -305,6 +305,13 @@ off on Low. Off the road a car gets dirty (`sim/car_grime`); a new run starts cl
 npx tsx native/tools/car-finish-reference.ts > native/tests/car_finish_reference.json
 ```
 
+On Medium and High the car reflects the circuit around it (`render/car_reflections`), drawn a side at a time so that no frame
+has much to do. `render/reflection_pace` says when each is due, checked against the web's code:
+
+```sh
+npx tsx native/tools/reflection-pace-reference.ts > native/tests/reflection_pace_reference.json
+```
+
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
 self-test on each window system there is:

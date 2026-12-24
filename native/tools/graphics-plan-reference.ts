@@ -30,6 +30,7 @@ for (const quality of ["low", "medium", "high"] as RenderQuality[])
             smoothed: POST_LOOK.postAntiAlias(quality, plan.msaa, false),
             shadows: plan.shadows === "off" ? "none" : plan.softShadows ? "soft" : "even",
             glows: plan.bloom,
+            reflections: plan.reflections && quality !== "low" ? quality : "off",
             occlusionSamples: plan.ao ? (quality === "high" ? AO.samplesHigh : AO.samplesMedium) : 0,
             scale,
             // applyGraphicsQuality, off Ultra

@@ -14,6 +14,8 @@ add_library(lcd_render STATIC
     bloom.hpp
     camera.cpp
     camera.hpp
+    car_reflections.cpp
+    car_reflections.hpp
     computed_image.cpp
     contact_shadow.cpp
     contact_shadow.hpp
@@ -27,6 +29,8 @@ add_library(lcd_render STATIC
     device.hpp
     environment.cpp
     environment.hpp
+    environment_map.cpp
+    environment_map.hpp
     gpu_timer.cpp
     glass.cpp
     glass.hpp
@@ -43,6 +47,8 @@ add_library(lcd_render STATIC
     picture.hpp
     pipeline.cpp
     pipeline.hpp
+    reflection_pace.cpp
+    reflection_pace.hpp
     rendering.cpp
     rendering.hpp
     renderer.cpp
@@ -87,6 +93,7 @@ lcd_add_shaders(lcd_render
     shaders/filter_cube.comp
     shaders/glass_blur.frag
     shaders/glass_down.frag
+    shaders/mend_cube.comp
     shaders/model.frag
     shaders/model.vert
     shaders/picture.frag

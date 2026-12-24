@@ -50,8 +50,10 @@ if(LCD_BUILD_APP)
     add_executable(lcd_render_tests
         after_effects_test.cpp
         camera_test.cpp
+        car_reflections_test.cpp
         main.cpp
         graphics_plan_test.cpp
+        reflection_pace_test.cpp
         road_marks_test.cpp
         sun_cascades_test.cpp)
     target_include_directories(lcd_render_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

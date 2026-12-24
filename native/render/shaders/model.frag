@@ -165,7 +165,7 @@ void main() {
     vec3 tangent = acrossY * uvX.x + acrossX * uvY.x;
     vec3 bitangent = acrossY * uvX.y + acrossX * uvY.y;
     float longest = max(dot(tangent, tangent), dot(bitangent, bitangent));
-    float scale = longest == 0.0 ? 0.0 : face * m.normalScale * inversesqrt(longest);
+    float scale = longest == 0.0 ? 0.0 : up.w * face * m.normalScale * inversesqrt(longest);
     vec3 n = surface;
     if (m.normalScale != 0.0)
         n = normalize((tangent * bump.x - bitangent * bump.y) * scale + surface * bump.z);

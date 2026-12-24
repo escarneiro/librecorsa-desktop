@@ -250,7 +250,7 @@ web's picture of the same place.
 | [x] | **7.4** The road and the ground: the asphalt's grain and rubbered line, `surface-detail.ts`, `ground-detail.ts`, `asphalt-sheen.ts` and `track-state-map.ts`' dry half (the marks that tyres leave), Road detail blur | L | The road reads as a road from the cockpit at speed, on the Test Pad and on imported circuits |
 | [x] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping. Also cables kept a pixel wide (`wire-aa.ts`) | M | Pictures beside the web's agree; the cost of each is known |
 | [x] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), cloth, brushed metal, glass at grazing angles, dirt; what the web corrects in cars' materials and dark cabins (`ported-car-materials.ts`, `cabin-albedo-floor.ts`) | M | The cars beside the web's from four sides |
-| [ ] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
+| [x] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
 | [ ] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`) | L | A lap in each camera on the Scirocco and a converted car |
 | [ ] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [ ] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
@@ -308,6 +308,13 @@ web's picture of the same place.
   its shader is built without the finishes. Low has none of them, as in the web. One difference on purpose: the web takes
   a car's lowest point for the ground, which leaves the Scirocco clean however dirty it is; here it is the road under the
   wheels. The wet look comes with step 7.13. Lamp covers and number panels moved to step 7.11: both need its lamps.
+- **7.7** (done 2026-12-24): on Medium and High a car reflects the circuit around it, drawn from its middle up to 350 m
+  away, one side of the cube a step, then the blurring for rougher surfaces: seven steps a round, as often as in the web to
+  the frame (30 made-up drives), slower while the car stands. Low reflects the sky alone, as in the web. Beside the web's
+  with the car made a mirror in both: the same boards and lines in the same places. A broken pixel is made black before the
+  blurring, or the whole car would go black. Parts of the circuit outside a picture are no longer drawn at all. On the RX
+  6600 at 1920 x 1080: 0.04 ms a frame on average, 0.5 ms in the dearest one (at 2500 MHz), nothing measurable on the
+  processor, no late frames on a lap's start at Spa and Laguna Seca. The wet road will use the same cube in step 7.13.
 
 ### Later milestones
 

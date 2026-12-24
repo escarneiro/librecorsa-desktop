@@ -3,7 +3,8 @@
 
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProjection;
-    // The camera's axes and place, and in eye.w a pixel's width at a distance of 1 m
+    // The camera's axes and place, and in eye.w a pixel's width at a distance of 1 m; up.w is -1 for a picture that shows
+    // the world as a mirror does, else 1
     vec4 right;
     vec4 up;
     vec4 back;

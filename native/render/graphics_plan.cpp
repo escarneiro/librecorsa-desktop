@@ -20,6 +20,8 @@ GraphicsPlan graphicsPlan(const GraphicsChoice& choice, double pixelRatio) {
     plan.shadows = low ? SunShadows::None : plan.multisampled ? SunShadows::Soft : SunShadows::Even;
     plan.groundDetail = !low;
     plan.carFinishes = !low;
+    using Rate = ReflectionPace::Rate;
+    plan.reflections = low ? Rate::Off : plan.multisampled ? Rate::High : Rate::Medium;
     plan.groundBlur = choice.groundBlur;
     plan.glows = plan.multisampled;
     plan.occlusionSamples = low ? 0 : plan.multisampled ? 12 : 8;

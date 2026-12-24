@@ -2,6 +2,7 @@
 
 #include "render/attachment.hpp"
 #include "render/bloom.hpp"
+#include "render/car_reflections.hpp"
 #include "render/contact_shadow.hpp"
 #include "render/environment.hpp"
 #include "render/glass.hpp"
@@ -40,6 +41,10 @@ struct SceneState {
     /// Where the car stands
     std::optional<Footprint> carFootprint;
     Grime carGrime;
+    /// Its place, around which it reflects the circuit
+    std::array<double, 3> carPlace{};
+    /// Whether nothing moves, as in a pause: what the car reflects then stays, too
+    bool frozen = false;
     /// Since the last frame
     double seconds = 0.0;
     /// The car as it leaves rubber and marks on the road, while it is driven
@@ -128,6 +133,8 @@ private:
     /// How far the ground's detail is blurred in this frame, as the camera has moved since the last
     std::array<float, 2> groundBlur(const Camera& camera);
     void drawScene(VkCommandBuffer commands, const SceneState& scene);
+    /// The part of what the car reflects that is due in this frame, after the shadows
+    void drawReflections(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn);
     /// The exposure for an eye that looks where this camera does
     void adaptEye(const SceneState& scene);
     /// What tone_map.frag adds to the scene
@@ -155,6 +162,10 @@ private:
     SunShadow shadow_;
     Sky sky_;
     ContactShadow contactShadow_;
+    CarReflections reflections_;
+    ReflectionPace pace_;
+    /// Of the frames, added up
+    double nowMs_ = 0.0;
     SurfaceMaps surfaces_;
     std::unique_ptr<RoadSurface> road_;
     std::unique_ptr<ModelView> car_;

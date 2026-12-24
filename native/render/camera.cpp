@@ -53,13 +53,27 @@ Mat4 Camera::viewProjection(float aspect) const {
                     -dot(up, position),
                     -dot(back, position),
                     1.0F};
-    // Vulkan's y points down. Depth becomes kNearest / distance.
+    // Vulkan's y points down. Depth becomes kNearest / distance, or a little less where there is an end to
+    // it, which is 0
+    const float beyond = farthest > 0.0F ? kNearest / (farthest - kNearest) : 0.0F;
     const float scale = 1.0F / std::tan(fieldOfView / 2.0F);
     // A shift adds 2 × shiftX to x / w (-1 to 1 across the picture) at every depth, as w is -z
-    const Mat4 projection{scale / aspect, 0.0F,   0.0F,     0.0F,  //
-                          0.0F,           -scale, 0.0F,     0.0F,  //
-                          -2.0F * shiftX, 0.0F,   0.0F,     -1.0F, //
-                          0.0F,           0.0F,   kNearest, 0.0F};
+    const Mat4 projection{scale / aspect,
+                          0.0F,
+                          0.0F,
+                          0.0F, //
+                          0.0F,
+                          -scale,
+                          0.0F,
+                          0.0F, //
+                          -2.0F * shiftX,
+                          0.0F,
+                          beyond,
+                          -1.0F, //
+                          0.0F,
+                          0.0F,
+                          kNearest * (1.0F + beyond),
+                          0.0F};
     return multiply(projection, view);
 }
 

@@ -45,8 +45,9 @@ public:
     };
     /// @param framesInFlight how many frames may be drawing at once
     /// @param multisampled whether the scene it is drawn to has several samples for each pixel
+    /// @param reflected whether it is also drawn to what the car reflects (car_reflections.hpp)
     ModelView(const Device& device, const Around& around, const Model& model, std::size_t framesInFlight,
-              bool multisampled);
+              bool multisampled, bool reflected);
 
     /// The scene now has several samples for each pixel, or one. The card must not be drawing.
     void setMultisampled(bool multisampled);
@@ -73,6 +74,8 @@ public:
         std::span<const std::size_t> unseen;
         /// The parts whose light in this frame isn't their material's own
         std::span<const PartGlow> glowing;
+        /// What it reflects in this frame (a samplerCube), if not Around::environment
+        std::optional<VkDescriptorImageInfo> reflects{};
     };
     /// What a frame is drawn with, the same for all models in it
     struct Scene {
@@ -102,6 +105,12 @@ public:
     void drawSolid(VkCommandBuffer commands, std::size_t frame) const;
     /// What can be seen through, once everything solid and the sky are there
     void drawSeeThrough(VkCommandBuffer commands, std::size_t frame) const;
+
+    /// The same for one side of what the car reflects, after prepare() and before anything of the next side
+    /// @param scene as seen by CarReflections::camera
+    void prepareReflected(std::size_t frame, std::uint32_t side, const Scene& scene);
+    void drawReflectedSolid(VkCommandBuffer commands, std::size_t frame, std::uint32_t side) const;
+    void drawReflectedSeeThrough(VkCommandBuffer commands, std::size_t frame, std::uint32_t side) const;
 
 private:
     /// Some triangles with one material, at one place
@@ -148,11 +157,30 @@ private:
     void loadGeometry(Upload& upload, const Model& model);
     void loadMaterials(Upload& upload, const Model& model);
     void createDescriptors(const Model& model, std::size_t framesInFlight);
-    void createPipelines();
-    /// Shares the parts out to solidParts_ and seeThroughParts_
-    void arrange();
-    void draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline, const Pipeline* cutOut,
-              const std::vector<Part>& parts) const;
+    /// Something that it is drawn to: the scene, or what the car reflects
+    struct Target {
+        bool multisampled = false;
+        /// For each frame in flight, all the pictures it may draw
+        std::vector<std::unique_ptr<Buffer>> constants;
+        std::vector<VkDescriptorSet> sets;
+        std::optional<Pipeline> solid;
+        std::optional<Pipeline> cutOut;
+        std::optional<Pipeline> seeThrough;
+        std::vector<Part> solidParts;
+        std::vector<Part> seeThroughParts;
+        /// Of the picture prepared last: from the world to it, and whether it is a mirror's
+        Mat4 toPicture{};
+        bool turned = false;
+    };
+
+    void createPipelines(Target& target) const;
+    void createShadowPipelines();
+    /// Shares the parts out to the solid and the others
+    void arrange(Target& target) const;
+    /// @param picture in target.constants
+    void aim(Target& target, std::size_t picture, const Scene& scene);
+    void draw(VkCommandBuffer commands, const Target& target, std::size_t picture, const Pipeline& pipeline,
+              const Pipeline* cutOut, const std::vector<Part>& parts) const;
 
     const Device& device_;
     Around around_;
@@ -161,7 +189,6 @@ private:
     std::optional<Buffer> materials_;
     std::optional<Buffer> skinned_;
     std::vector<std::unique_ptr<Buffer>> bones_;
-    std::vector<std::unique_ptr<Buffer>> frameConstants_;
     /// As Model::textures; empty where nothing uses one
     std::vector<std::unique_ptr<TextureImage>> textures_;
     /// The same for textures that hold numbers; a file may use one as both
@@ -179,14 +206,14 @@ private:
     VkDescriptorSetLayout frameLayout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout textureLayout_ = VK_NULL_HANDLE;
     std::optional<Descriptors> descriptors_;
-    std::vector<VkDescriptorSet> frameSets_;
+    Target scene_;
+    std::optional<Target> reflected_;
+    /// What the scene's sets have it reflect
+    std::vector<VkImageView> reflects_;
     /// As Model::materials, and then one for parts without
     std::vector<Look> looks_;
     /// Whether any material has a car's finishes
     bool finishes_ = false;
-    std::optional<Pipeline> solid_;
-    std::optional<Pipeline> cutOut_;
-    std::optional<Pipeline> seeThrough_;
     /// For what throws shadows, without holes and with
     std::optional<Pipeline> shadow_;
     std::optional<Pipeline> cutShadow_;
@@ -201,13 +228,10 @@ private:
     std::vector<Bones> skins_;
     std::vector<Mat4> boneMatrices_;
     std::vector<Part> parts_;
-    std::vector<Part> solidParts_;
-    std::vector<Part> seeThroughParts_;
-    /// Of both, those that throw shadows: first those without holes
+    /// Those that throw shadows: first those without holes
     std::vector<Part> castingParts_;
     /// As Model::materials: drawOrder
     std::vector<int> orders_;
-    bool multisampled_;
 };
 
 } // namespace lcd
