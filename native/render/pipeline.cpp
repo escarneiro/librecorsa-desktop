@@ -66,11 +66,15 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
         stages.back().pSpecializationInfo = &chosen;
 
     const bool hasVertices = options.vertexBytes > 0;
-    const VkVertexInputBindingDescription binding{0, options.vertexBytes, VK_VERTEX_INPUT_RATE_VERTEX};
+    std::vector<VkVertexInputBindingDescription> bindings;
+    if (hasVertices)
+        bindings.push_back({kVertices, options.vertexBytes, VK_VERTEX_INPUT_RATE_VERTEX});
+    if (options.instanceBytes > 0)
+        bindings.push_back({kInstances, options.instanceBytes, VK_VERTEX_INPUT_RATE_INSTANCE});
     VkPipelineVertexInputStateCreateInfo vertices{};
     vertices.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertices.vertexBindingDescriptionCount = hasVertices ? 1 : 0;
-    vertices.pVertexBindingDescriptions = &binding;
+    vertices.vertexBindingDescriptionCount = static_cast<std::uint32_t>(bindings.size());
+    vertices.pVertexBindingDescriptions = bindings.data();
     vertices.vertexAttributeDescriptionCount = static_cast<std::uint32_t>(options.vertexAttributes.size());
     vertices.pVertexAttributeDescriptions = options.vertexAttributes.data();
     VkPipelineInputAssemblyStateCreateInfo assembly{};

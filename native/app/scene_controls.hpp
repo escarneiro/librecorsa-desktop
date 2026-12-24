@@ -15,6 +15,7 @@
 #include "content/recorded_drive.hpp"
 #include "content/stand_in_driver.hpp"
 #include "content/tyre_seating.hpp"
+#include "core/chance.hpp"
 #include "hud/hud_mirror.hpp"
 #include "input/driving.hpp"
 #include "input/force_feedback.hpp"
@@ -22,6 +23,7 @@
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
 #include "sim/car_grime.hpp"
+#include "sim/car_particles.hpp"
 #include "sim/day_clock.hpp"
 #include "sim/drive_thread.hpp"
 #include "sim/driving_camera.hpp"
@@ -255,7 +257,9 @@ public:
         double pixelRatio = 1.0;
         GraphicsChoice::Quality quality = GraphicsChoice::Quality::High;
     };
-    void setPicture(const Picture& picture) { picture_ = picture; }
+    void setPicture(const Picture& picture);
+    /// What the driven car's tyres do besides what they do by themselves, to look at it (`--effects`)
+    void forceEffects(const CarParticles::Forced& forced) { particles_.force(forced); }
     /// The HUD's mirror, in the window's units; empty while it isn't there
     QRectF mirrorPlace() const { return mirrorPlace_; }
     /// Off for this run with H, as in the web
@@ -463,6 +467,8 @@ private:
     void workLights(Clock::time_point now);
     /// The car's lamps, and its cockpit's as far as they light by themselves
     CarSurroundings lampsAround() const;
+    /// The smoke, the dust and the rest that the tyres leave
+    void throwUp(double seconds, const CarPose& car, SceneState& state);
     void lightLamps(double seconds, const CarPose& car, const CarShape& shape, const CarReadings& readings,
                     const CarSurroundings& around, SceneState& state);
 
@@ -581,6 +587,7 @@ private:
     DrivingCamera camera_;
     /// What the car has gathered since it left the grid
     CarGrime grime_;
+    CarParticles particles_{chance()};
     QString problem_;
     bool spinning_ = true;
     bool flying_ = false;

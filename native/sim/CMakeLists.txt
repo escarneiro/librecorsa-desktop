@@ -25,6 +25,8 @@ add_library(lcd_sim STATIC
     car_setup.cpp
     car_setup.hpp
     car_outline.cpp
+    car_particles.cpp
+    car_particles.hpp
     car_outline.hpp
     car_pose.hpp
     cell_grid.cpp
@@ -33,6 +35,8 @@ add_library(lcd_sim STATIC
     chase_camera.hpp
     title_camera.cpp
     title_camera.hpp
+    chunk_flight.cpp
+    chunk_flight.hpp
     contact_patch.cpp
     contact_patch.hpp
     day_clock.cpp
@@ -125,6 +129,10 @@ add_library(lcd_sim STATIC
     vehicle_walls.cpp
     walls.cpp
     pit_lane.cpp
+    puff_drift.cpp
+    puff_drift.hpp
+    wheel_debris.cpp
+    wheel_debris.hpp
     walls.hpp
     wet_tyre.cpp
     wet_tyre.hpp)

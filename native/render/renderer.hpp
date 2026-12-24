@@ -17,6 +17,7 @@
 #include "render/model_view.hpp"
 #include "render/occlusion.hpp"
 #include "render/overlay.hpp"
+#include "render/particles.hpp"
 #include "render/picture.hpp"
 #include "render/road_surface.hpp"
 #include "render/sky.hpp"
@@ -80,6 +81,8 @@ struct SceneState {
     double seconds = 0.0;
     /// The car as it leaves rubber and marks on the road, while it is driven
     std::optional<RoadMarks::Car> rolling;
+    /// What its tyres threw up and left beside the road; has to last until the frame is drawn
+    const CarParticles* particles = nullptr;
     /// Away from the middle the picture is blurred and darker, as at speed: 0 to 1
     float speedBlur = 0.0F;
     float darkening = 0.0F;
@@ -212,6 +215,7 @@ private:
     std::optional<AirHaze> airHaze_;
     ContactShadow contactShadow_;
     LampFlares flares_;
+    Particles particles_;
     CarReflections reflections_;
     ReflectionPace pace_;
     /// Of the frames, added up

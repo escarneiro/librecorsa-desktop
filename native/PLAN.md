@@ -384,6 +384,12 @@ web's picture of the same place.
   **Not ported: the circuits' own lights** (`circuit-night-lights.ts`, `venue-night-lighting.ts`). They are lists for
   circuits that only LibreCorsa hosts; every circuit that can be driven here is lit by the moon and the headlights in the
   web too. They belong with that content, should its owner allow it (constraint 1).
+- **7.12**, part 1 (2026-12-24): what the tyres leave. Smoke where they slide on the road, dust, stones, clods and blades
+  of grass beside it, dust off paved run-off, and the furrows and marks there (`visual-fx.ts`, `offtrack-debris.ts`). All of
+  it is worked out in `sim/car_particles` and is the web's to the last bit on made-up drives. The graphics quality says how
+  much there is; it is seen in the mirrors too. `--effects` makes it happen on a standing car. Different on purpose: the
+  marks beside the road darken with the day, as the web's glow at night. Of the most smoke, seen from 7 m on High: 2 to 3 ms
+  a frame on the RX 6600; from 14 m, 0.1 ms. Ultra's particles on the graphics card are left out.
 
 ### Later milestones
 

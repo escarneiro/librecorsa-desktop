@@ -1,10 +1,10 @@
 #include "render/road_surface.hpp"
 
+#include "core/chance.hpp"
 #include "render/barrier.hpp"
 #include "render/rendering.hpp"
 
 #include <cstddef>
-#include <random>
 #include <span>
 
 namespace lcd {
@@ -28,13 +28,6 @@ Texture settings(bool smooth) {
     out.wrapU = out.wrapV = Wrap::Clamp;
     out.smooth = out.mipmaps = smooth;
     return out;
-}
-
-/// From 0 up to 1, as Math.random
-std::function<double()> chance() {
-    return [engine = std::minstd_rand(std::random_device{}())]() mutable {
-        return std::uniform_real_distribution<double>()(engine);
-    };
 }
 
 } // namespace

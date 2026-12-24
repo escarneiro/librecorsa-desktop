@@ -72,7 +72,7 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       daylight_(skyLight(moment_)), atmosphere_(device_), environment_(device_, atmosphere_),
       shadow_(device_), sky_(device_, atmosphere_, samples_.samples()),
       contactShadow_(device_, samples_.samples()), flares_(device_, samples_.samples()),
-      reflections_(device_), surfaces_(device_),
+      particles_(device_, kFramesInFlight, samples_.samples()), reflections_(device_), surfaces_(device_),
       road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
       car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled,
                                        false)),
@@ -210,6 +210,7 @@ void Renderer::remakeScene() {
         sky_.setSamples(samples);
         contactShadow_.setSamples(samples);
         flares_.setSamples(samples);
+        particles_.setSamples(samples);
         car_->setMultisampled(plan_.multisampled);
         track_->setMultisampled(plan_.multisampled);
         if (mirrorGlass_)
@@ -377,6 +378,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                   drawn);
     car_->renewPictures(commands, frame_);
     track_->prepare(frame_, {}, drawn);
+    particles_.prepare(frame_, scene.particles);
     shadow_.begin(commands);
     for (std::size_t i = 0; i < kSunCascades && plan_.shadows != SunShadows::None; i++) {
         SunShadow::aim(commands, cascades[i]);
@@ -428,13 +430,17 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (mirrorGlass_ && scene.mirrors.body)
         mirrorGlass_->draw(commands, scene.camera.viewProjection(aspect), *scene.mirrors.body);
     track_->drawSolid(commands, frame_);
+    const Particles::View particlesSeen{scene.camera, aspect, daylight_.light, moment_};
+    particles_.drawChunks(commands, Particles::Into::Scene, particlesSeen);
     sky_.draw(commands, scene.camera, aspect);
+    particles_.drawMarks(commands, Particles::Into::Scene, particlesSeen);
     if (scene.carFootprint)
         contactShadow_.draw(commands, ContactShadow::Of::Car, *scene.carFootprint, scene.camera, aspect);
     for (const Footprint& tyre : scene.tyreFootprints)
         contactShadow_.draw(commands, ContactShadow::Of::Tyre, tyre, scene.camera, aspect);
     track_->drawSeeThrough(commands, frame_);
     car_->drawSeeThrough(commands, frame_);
+    particles_.drawPuffs(commands, Particles::Into::Scene, particlesSeen);
     flares_.draw(commands, scene.flares, scene.camera, aspect);
     vkCmdEndRendering(commands);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
@@ -497,8 +503,12 @@ void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const 
     track_->prepareAside(frame_, picture, seen);
     view.begin(commands);
     track_->drawAsideSolid(commands, frame_, picture);
+    const Particles::View particlesSeen{from.camera, from.aspect, daylight_.light, moment_};
+    particles_.drawChunks(commands, Particles::Into::Mirror, particlesSeen);
     sky_.drawBehind(commands, from.camera, from.aspect);
+    particles_.drawMarks(commands, Particles::Into::Mirror, particlesSeen);
     track_->drawAsideSeeThrough(commands, frame_, picture);
+    particles_.drawPuffs(commands, Particles::Into::Mirror, particlesSeen);
     view.end(commands);
 }
 

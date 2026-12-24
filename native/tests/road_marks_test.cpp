@@ -151,8 +151,7 @@ TEST_CASE("a drive leaves on the road what the web's does") {
                     const auto w = from.at("wheels")[i].get<std::array<double, 7>>();
                     const auto on = surfaceNamed(names[static_cast<std::size_t>(w[6])].get<std::string>());
                     REQUIRE(on);
-                    car.wheels[i] = {w[0], w[1], markLevel({w[2], w[3], w[4], w[5]}),
-                                     RoadMarks::under(*on, w[2])};
+                    car.wheels[i] = {w[0], w[1], markLevel({w[2], w[3], w[4], w[5]}), underWheel(*on, w[2])};
                 }
                 marks.lay(seconds, &car);
             }

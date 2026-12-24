@@ -195,6 +195,7 @@ void SceneControls::setContent(Content content) {
     mirrors_ = content.mirrors;
     headlamps_ = content.headlamps;
     seenMirrors_ = {};
+    particles_.clear();
     closedCabin_ = content.closedCabin;
     standInDrives_ = {};
     wheelSpin_ = {};
@@ -1130,6 +1131,7 @@ void SceneControls::takePictureFrom(double yaw, double pitch, double distance, s
                                     bool braking, double dirt) {
     view_ = {yaw, std::clamp(pitch, kLowest, kHighest), std::clamp(distance, kNearest, kFarthest)};
     setSpinning(false);
+    seat_ = Seat::Around;
     still_ = metres;
     picturedBraking_ = braking;
     grime_.dirt = dirt;
@@ -1229,8 +1231,7 @@ RoadMarks::Car rollingCar(const DriveState& state, const CarPose& drawn) {
     const double aheadZ = drawn.position.z - state.pose.position.z;
     for (std::size_t i = 0; i < kWheels; i++)
         out.wheels[i] = {state.wheelPlaces[i].x + aheadX, state.wheelPlaces[i].z + aheadZ,
-                         markLevel(state.slides[i]),
-                         RoadMarks::under(state.surfaces[i], state.slides[i].load)};
+                         markLevel(state.slides[i]), underWheel(state.surfaces[i], state.slides[i].load)};
     out.speed = std::abs(state.place.forwards);
     out.turning = state.place.turning;
     out.brake = state.brake;
@@ -1336,6 +1337,7 @@ SceneState SceneControls::drawn() {
     if (live_ && !livePaused_)
         state.rolling = rollingCar(live_->state(), car);
     drawWheels(car, shape, state.frozen ? 0.0 : seconds, state);
+    throwUp(state.frozen ? 0.0 : seconds, car, state);
     const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;
     std::vector<CarDriver::Posed> figure;
     if (rig_->driver()) {
@@ -1385,6 +1387,42 @@ SceneState SceneControls::drawn() {
     placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
                  state);
     return state;
+}
+
+void SceneControls::setPicture(const Picture& picture) {
+    using Quality = GraphicsChoice::Quality;
+    if (picture.quality != picture_.quality)
+        particles_.set(picture.quality == Quality::Low      ? CarParticles::Amount::low()
+                       : picture.quality == Quality::Medium ? CarParticles::Amount::medium()
+                                                            : CarParticles::Amount::high());
+    picture_ = picture;
+}
+
+void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& state) {
+    state.particles = &particles_;
+    // In a pause it all hangs in the air
+    if (state.frozen)
+        return;
+    if (!live_) {
+        particles_.advance(seconds, nullptr);
+        return;
+    }
+    const DriveState& now = live_->state();
+    // Drawn a little ahead of the last step that was worked out
+    const Vector3 ahead = car.position - now.pose.position;
+    CarParticles::Car from;
+    for (std::size_t i = 0; i < kWheels; i++) {
+        const Vector3 at = now.wheelPlaces[i] + ahead;
+        from.wheels[i] = {.at = at,
+                          .ground = car.wheels[i].road.value_or(car.position.y),
+                          .slide = now.slides[i],
+                          .surface = now.surfaces[i],
+                          .spin = now.wheelSpeeds[i]};
+    }
+    from.left = rotated({1.0, 0.0, 0.0}, car.orientation);
+    from.ahead = rotated({0.0, 0.0, 1.0}, car.orientation);
+    from.speed = now.place.forwards;
+    particles_.advance(seconds, &from);
 }
 
 void SceneControls::workLights(Clock::time_point now) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "sim/surface.hpp"
+
 namespace lcd {
 
 // What a sliding tyre leaves behind, from what its contact patch is doing (the web's sim/tyre-slide-fx.ts).
@@ -25,8 +27,15 @@ double lockedShare(double tread, double road);
 double slideHeat(const TyreSlide& tyre);
 /// How dark a mark it leaves on tarmac, 0 to 1
 double markLevel(const TyreSlide& tyre);
+/// How thickly it smokes on a dry road, 0 to 1. It leaves marks before it smokes.
+double smokeLevel(const TyreSlide& tyre);
 
 /// A tyre pressed on the ground with less than this has no hold on it, nor leaves anything (N)
 inline constexpr double kLeastMarkLoad = 300.0;
+
+/// What a wheel is on, as far as it matters to what it leaves there or throws up
+enum class Under { Nothing, Road, Kerb, Paved, Grass, Gravel };
+/// @param load of the wheel (N)
+Under underWheel(Surface surface, double load);
 
 } // namespace lcd

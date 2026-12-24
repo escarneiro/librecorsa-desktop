@@ -23,6 +23,9 @@ struct PipelineOptions {
     bool hasDepth = true;
     /// Size of a vertex in the vertex buffer, and what is in it. 0 for shaders that make their own.
     std::uint32_t vertexBytes = 0;
+    /// Of what is the same for all of an instance's vertices, in a buffer of its own; 0 for none
+    std::uint32_t instanceBytes = 0;
+    /// Bound as Pipeline::kVertices and Pipeline::kInstances
     std::span<const VkVertexInputAttributeDescription> vertexAttributes;
     /// Each vertex after the first two makes a triangle with those before it, rather than three each their
     /// own
@@ -60,6 +63,10 @@ struct PipelineOptions {
 class Pipeline {
 public:
     using Blend = PipelineOptions::Blend;
+    // Where the buffers are bound
+    static constexpr std::uint32_t kVertices = 0;
+    static constexpr std::uint32_t kInstances = 1;
+
     Pipeline(const Device& device, const PipelineOptions& options);
     ~Pipeline();
     Pipeline(const Pipeline&) = delete;

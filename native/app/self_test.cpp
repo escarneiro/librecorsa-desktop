@@ -1152,6 +1152,23 @@ const char* SelfTest::tryInput() {
             if (reach() != 0.0)
                 return "L didn't switch the headlights off";
         }
+        // What the tyres throw up, with the rear ones made to smoke on gravel
+        {
+            const auto thrown = [&scene](int frames) {
+                SceneState seen;
+                for (int i = 0; i < frames; i++) {
+                    seen = scene.state();
+                    QThread::msleep(10);
+                }
+                return seen.particles;
+            };
+            scene.forceEffects({.smoke = true, .slide = true, .ground = Surface::Gravel});
+            const CarParticles* seen = thrown(40);
+            const bool all = seen && !seen->puffs().empty() && !seen->chunks().empty();
+            scene.forceEffects({});
+            if (!all)
+                return "a sliding car throws nothing up";
+        }
         // The HUD's circuit map: drawn as the web's, the car moving on it, zoomed round the car by its setting
         {
             const auto* map = window_.overlay()->root()->findChild<QQuickItem*>("hudMap");

@@ -2,6 +2,7 @@
 
 #include "content/image.hpp"
 #include "sim/track.hpp"
+#include "sim/tyre_marks.hpp"
 
 #include <array>
 #include <cstdint>
@@ -45,9 +46,6 @@ std::optional<RoadTiles> roadTiles(std::span<const TrackSample> road, int pixels
 /// says what to draw into the picture; RoadMarksImage draws it.
 class RoadMarks {
 public:
-    enum class Under { Nothing, Road, Kerb, Paved, Grass, Gravel };
-    /// @param load of the wheel (N)
-    static Under under(Surface surface, double load);
     struct Wheel {
         // In the world
         double x = 0.0;

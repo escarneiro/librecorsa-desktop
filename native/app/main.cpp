@@ -82,7 +82,7 @@ int main(int argc, char** argv) {
     const QCommandLineOption view(
         "view",
         "For pictures: look at the car from here and hide the panel. Two angles in radians "
-        "and metres away, such as 0.65,0.2,8.",
+        "and metres away, such as 0.65,0.2,8. With --player or --autopilot: at the driven car.",
         "yaw,pitch,distance");
     const QCommandLineOption braking("braking", "With --view: the car's brake lamps are on.");
     const QCommandLineOption dirt("dirt", "With --view: how dirty the car is, 0 to 1.", "share");
@@ -139,10 +139,15 @@ int main(int argc, char** argv) {
                                   "The hour drives start at this time, whatever the settings keep: 19:30, or "
                                   "dawn, morning, noon, midday, afternoon, golden_hour, dusk or night.",
                                   "hour");
-    options.addOptions({time,       graphics,  validate,  shadows,  selfTest, timings,      tone,
-                        carFile,    trackFile, modFolder, view,     at,       braking,      dirt,
-                        recording,  drive,     autopilot, player,   feedback, settingsFile, kit,
-                        fullscreen, windowed,  dev,       odometer, usage,    fullGarage});
+    const QCommandLineOption effects(
+        "effects",
+        "To look at them: the driven car's rear tyres smoke or slide, or all are on "
+        "gravel, grass or paved run-off, as in smoke,gravel.",
+        "list");
+    options.addOptions({effects, time,       graphics,  validate,  shadows,  selfTest, timings,
+                        tone,    carFile,    trackFile, modFolder, view,     at,       braking,
+                        dirt,    recording,  drive,     autopilot, player,   feedback, settingsFile,
+                        kit,     fullscreen, windowed,  dev,       odometer, usage,    fullGarage});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -170,6 +175,21 @@ int main(int argc, char** argv) {
         if (level < 0 || !isNumber || !(scale >= 0.5 && scale <= 1.5) || !wanted.isEmpty())
             return fail(
                 "--graphics takes low, medium or high, then a resolution from 50 to 150 and \"sharpen\"");
+    }
+    lcd::CarParticles::Forced forced;
+    for (const QString& effect : options.value(effects).split(',', Qt::SkipEmptyParts)) {
+        if (effect == "smoke")
+            forced.smoke = true;
+        else if (effect == "slide")
+            forced.slide = true;
+        else if (effect == "gravel")
+            forced.ground = lcd::Surface::Gravel;
+        else if (effect == "grass")
+            forced.ground = lcd::Surface::Grass;
+        else if (effect == "paved")
+            forced.ground = lcd::Surface::Runoff;
+        else
+            return fail("--effects takes smoke, slide, and gravel, grass or paved");
     }
     const QStringList shadowKinds{"none", "even", "soft"}; // As lcd::SunShadows
     if (options.isSet(shadows) && !shadowKinds.contains(options.value(shadows)))
@@ -394,9 +414,6 @@ int main(int argc, char** argv) {
         std::optional<lcd::SelfTest> test;
         if (options.isSet(selfTest))
             test.emplace(window, validationMessages);
-        if (options.isSet(view))
-            window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking),
-                                           std::clamp(options.value(dirt).toDouble(), 0.0, 1.0));
         if (options.isSet(drive) && !window.scene().takePictureAt(seconds, *seat))
             return fail(window.scene().problem());
         if (!settingsPath.isEmpty()) {
@@ -405,6 +422,7 @@ int main(int argc, char** argv) {
             // The garage's setups beside them, as the web keeps them apart in the browser
             window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
         }
+        window.scene().forceEffects(forced);
         if (hour)
             window.scene().startAt(*hour);
         // Quit on the title screen (or Ctrl+Q): as the window's own close button
@@ -424,6 +442,9 @@ int main(int argc, char** argv) {
             if (!window.scene().live())
                 return fail("This car has no physics to drive it with");
         }
+        if (options.isSet(view))
+            window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking),
+                                           std::clamp(options.value(dirt).toDouble(), 0.0, 1.0));
         if (options.isSet(tone)) {
             window.sound().setPlaying(true);
             if (!window.sound().playing())

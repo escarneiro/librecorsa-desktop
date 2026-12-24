@@ -170,24 +170,6 @@ std::optional<RoadTiles> roadTiles(std::span<const TrackSample> road, int pixels
 RoadMarks::RoadMarks(RoadTiles tiles, std::function<double()> random)
     : tiles_(std::move(tiles)), random_(std::move(random)) {}
 
-RoadMarks::Under RoadMarks::under(Surface surface, double load) {
-    if (!(load > kLeastMarkLoad))
-        return Under::Nothing;
-    switch (surface) {
-    case Surface::Kerb:
-    case Surface::Sausage:
-        return Under::Kerb;
-    case Surface::Runoff:
-        return Under::Paved;
-    case Surface::Gravel:
-        return Under::Gravel;
-    case Surface::Grass:
-        return Under::Grass;
-    default:
-        return Under::Road;
-    }
-}
-
 void RoadMarks::clear() {
     trail_.reset();
     waiting_.clear();

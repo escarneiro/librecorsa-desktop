@@ -14,6 +14,8 @@ constexpr double kLockedCounts = 3.0;
 // kW
 constexpr double kFirstMark = 12.0;
 constexpr double kDarkestMark = 90.0;
+constexpr double kFirstSmoke = 25.0;
+constexpr double kThickestSmoke = 150.0;
 
 /// As this file of the web's has it, which rounds otherwise than Three.js's
 double smooth(double low, double high, double x) {
@@ -38,6 +40,28 @@ double slideHeat(const TyreSlide& tyre) {
 
 double markLevel(const TyreSlide& tyre) {
     return smooth(kFirstMark, kDarkestMark, slideHeat(tyre));
+}
+
+double smokeLevel(const TyreSlide& tyre) {
+    return smooth(kFirstSmoke, kThickestSmoke, slideHeat(tyre));
+}
+
+Under underWheel(Surface surface, double load) {
+    if (!(load > kLeastMarkLoad))
+        return Under::Nothing;
+    switch (surface) {
+    case Surface::Kerb:
+    case Surface::Sausage:
+        return Under::Kerb;
+    case Surface::Runoff:
+        return Under::Paved;
+    case Surface::Gravel:
+        return Under::Gravel;
+    case Surface::Grass:
+        return Under::Grass;
+    default:
+        return Under::Road;
+    }
 }
 
 } // namespace lcd

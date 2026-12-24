@@ -59,6 +59,8 @@ add_library(lcd_render STATIC
     occlusion.hpp
     overlay.cpp
     overlay.hpp
+    particles.cpp
+    particles.hpp
     picture.cpp
     picture.hpp
     pipeline.cpp
@@ -109,10 +111,14 @@ lcd_add_shaders(lcd_render
     shaders/bloom_down.frag
     shaders/bloom_up.frag
     shaders/contact_shadow.frag
+    shaders/chunk.frag
+    shaders/chunk.vert
     shaders/contact_shadow.vert
     shaders/filter_cube.comp
     shaders/glass_blur.frag
     shaders/glass_down.frag
+    shaders/ground_mark.frag
+    shaders/ground_mark.vert
     shaders/haze.frag
     shaders/lamp_flare.frag
     shaders/lamp_flare.vert
@@ -124,6 +130,8 @@ lcd_add_shaders(lcd_render
     shaders/model.vert
     shaders/picture.frag
     shaders/picture.vert
+    shaders/puff.frag
+    shaders/puff.vert
     shaders/reflection_table.comp
     shaders/occlusion.frag
     shaders/occlusion_blur.frag
