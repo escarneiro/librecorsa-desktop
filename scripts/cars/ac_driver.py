@@ -774,14 +774,28 @@ def add_driver(pac, writer, pool, car_dir, data, shift, steer_frame, skin, lever
     if animations:
         writer.j.setdefault('animations', []).extend(animations)
 
-    hide = [gltf_name(h) for h in setup['hide'] if gltf_name(h) in {gl_nodes[k]['name'] for k in gl_index.values()}]
+    here = {gl_nodes[k]['name'] for k in gl_index.values()}
+    hide, hide_missing = [], []
+    for h in setup['hide']:
+        # A mesh of several materials is one node here, and `<mesh>_SUB<n>` in the ini: hidden when all its parts are
+        whole = re.sub(r'_SUB\d+$', '', h)
+        parts = {n['name'] for n in nodes if re.fullmatch(re.escape(whole) + r'_SUB\d+', n['name'])}
+        if gltf_name(h) in here:
+            name = gltf_name(h)
+        elif whole != h and gltf_name(whole) in here and parts <= set(setup['hide']):
+            name = gltf_name(whole)
+        else:
+            hide_missing.append(h)
+            continue
+        if name not in hide:
+            hide.append(name)
     head_node = next((gltf_name(k) for k in gl_index if re.search(r'RIG_Head$', k)), None)
     extras = {
         'model': setup['name'],
         'steer': steer_info,
         'shift': shift_info,
         'hide': hide,
-        'hideMissing': [h for h in setup['hide'] if gltf_name(h) not in hide],
+        'hideMissing': hide_missing,
         'head': {'node': head_node, 'filter': setup['head']['FILTER'], 'maxG': setup['head']['MAX_G'],
                  'rollDeg': setup['head']['ROLL_MAX_DEG'], 'pitchDeg': setup['head']['PITCH_MAX_DEG'],
                  'yawDeg': setup['head']['YAW_MAX_DEG']} if setup['head'] and head_node else None,
