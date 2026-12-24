@@ -17,8 +17,17 @@ layout(set = 0, binding = 0) uniform Frame {
     // How wide a shadow's edge may be (pixels of the map), and 1 if that grows with the distance to what throws it. Width 0
     // for no shadows.
     vec4 shadowEdge;
-    // x: 1 if there are several samples for each pixel
+    // x: 1 if there are several samples for each pixel; y: 1 if the ground has its scanned detail; zw: how far along x
+    // and z that is blurred (m), 0 for not at all
     vec4 several;
+    // RoadSurface::Constants. The rubber line's corner, 1 over its side, and 1 if there are marks on the road
+    vec4 roadRubber;
+    // The marks' first square's corner, squares for each metre, metres for each pixel of the marks
+    vec4 roadSquares;
+    // How many squares along x and z, and 1 over the size of the marks' picture
+    vec4 roadPicture;
+    // x: a square's pixels
+    vec4 roadSquare;
 };
 
 struct Material {
@@ -37,6 +46,14 @@ struct Material {
     float leaf;        // 1 for leaves and the like on cards
     float shadowCutoff; // As alphaCutoff, for its shadow
     float singleCutoff; // As both, where each pixel has one sample
+    // The ground's detail (SurfaceLook): how wide its map is (0 for none), how strong its slopes, its roughness and its
+    // colour are
+    vec4 surface;
+    // From where on it fades and where it is gone (m), and 1 for the road
+    vec4 ground;
+    // The average colour of a ground's closer picture, which lies in the emissive one's place, and how wide it is; 0 for
+    // none
+    vec4 closer;
 };
 layout(set = 0, binding = 1, std430) readonly buffer Materials {
     Material materials[];

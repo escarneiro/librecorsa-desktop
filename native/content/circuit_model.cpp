@@ -32,6 +32,21 @@ constexpr const char* kConcrete[] = {"concrete"};
 /// (scene-builder.ts: `THIN_NODE`)
 constexpr const char* kSparse[] = {"fence", "chain", "chian", "wire", "grate", "cage", "catch", "mesh"};
 constexpr const char* kThin[] = {"fence", "wire", "chain", "cage", "catch"};
+// surface-detail.ts, in the order they are tried: what gets no detail whatever else its name says, and the
+// kinds
+constexpr const char* kNoSurface[] = {"glass",    "glaze",  "window", "water",  "lake",    "sea",    "river",
+                                      "lamp",     "light",  "led",    "screen", "display", "sky",    "cloud",
+                                      "collider", "shadow", "decal",  "logo",   "sign",    "banner", "advert",
+                                      "building", "roof",   "facade", "house",  "tent",    "garage", "tower"};
+constexpr const char* kKerbNames[] = {"kerb", "curb", "cord", "runoff", "run_off", "rumble", "sausage"};
+constexpr const char* kGravelNames[] = {"gravel", "sand", "laterite", "hoggin", "pebble", "shingle"};
+constexpr const char* kGrassNames[] = {"grass", "gras", "lawn", "verge", "turf", "field", "meadow"};
+constexpr const char* kConcreteNames[] = {"concrete", "apron",   "paving",  "pavement",
+                                          "cement",   "pitwall", "pit_wall"};
+constexpr const char* kAsphaltNames[] = {"asph",     "apsh",    "tarmac",      "pitlane",
+                                         "pit_lane", "parking", "service_road"};
+/// Glassier than this, a surface gets no detail
+constexpr double kLeastOpacity = 0.6;
 constexpr double kSoftLow = 0.15;
 constexpr double kSoftHigh = 0.85;
 constexpr double kMostSoftShare = 0.45;
@@ -79,6 +94,34 @@ bool saysNet(const std::string& name) {
             return true;
     }
     return false;
+}
+
+SurfaceKind surfaceKindOf(const std::string& name) {
+    if (says(name, kNoSurface))
+        return SurfaceKind::None;
+    if (says(name, kKerbNames))
+        return SurfaceKind::Kerb;
+    if (says(name, kGravelNames))
+        return SurfaceKind::Gravel;
+    if (says(name, kGrassNames))
+        return SurfaceKind::Grass;
+    if (says(name, kConcreteNames))
+        return SurfaceKind::Concrete;
+    return says(name, kAsphaltNames) ? SurfaceKind::Asphalt : SurfaceKind::None;
+}
+
+/// What the converter noted of a ground's closer picture, if it is whole
+std::optional<GroundDetail> groundDetailOf(const Json& extras) {
+    const auto found = extras.find("groundDetail");
+    if (found == extras.end() || !found->is_object())
+        return std::nullopt;
+    const auto tile = found->find("tileM");
+    const auto mean = found->find("mean");
+    if (tile == found->end() || !tile->is_number() || tile->get<double>() <= 0.0 || mean == found->end() ||
+        !mean->is_array() || mean->size() != 3 ||
+        !std::ranges::all_of(*mean, [](const Json& v) { return v.is_number(); }))
+        return std::nullopt;
+    return GroundDetail{tile->get<double>(), mean->get<std::array<double, 3>>()};
 }
 
 /// Whether some of it can be a hole, as Three.js's `alphaTest > 0`
@@ -239,9 +282,11 @@ private:
             }
             setMaterial(n, part, made->second);
             tellCutOut(made->second, n, part);
+            tellGround(made->second, top, decal);
             return;
         }
         tellCutOut(material, n, part);
+        tellGround(material, top, decal);
         // A converted circuit's paint, a millimetre or two over the ground under it
         if (model_.materials[material].unlit)
             return;
@@ -261,11 +306,53 @@ private:
             !m.unlit && (says(m.name, kSparse) || saysNet(m.name) || says(name, kThin) || saysNet(name));
     }
 
+    /// The road, and what the rest is made of: the first part drawn in it decides, but the road is always the
+    /// road
+    void tellGround(std::size_t material, const std::string& top, bool decal) {
+        Material& m = model_.materials[material];
+        if (m.unlit || decal || m.road)
+            return;
+        if (m.alphaMode != AlphaMode::Blend &&
+            (top == "Track_Asphalt_Road" ||
+             (top == "Track_Model" &&
+              std::ranges::find(mesh_.roadMaterials, m.name) != mesh_.roadMaterials.end()))) {
+            shadeAnew(m);
+            m.road = true;
+        } else {
+            giveSurface(material, surfaceKindOf(m.name));
+        }
+    }
+
+    /// Once for each material, even if another shader took the detail away since
+    void giveSurface(std::size_t material, SurfaceKind kind) {
+        Material& m = model_.materials[material];
+        if (kind != SurfaceKind::None &&
+            !(m.alphaMode == AlphaMode::Blend && m.baseColor[3] < kLeastOpacity) &&
+            surfaced_.insert(material).second)
+            m.surface = kind;
+    }
+
+    /// The web's shaders for the road, for leaves and for a ground's closer picture take the place of any
+    /// other
+    static void shadeAnew(Material& m) {
+        m.leaf = m.sparse = m.road = false;
+        m.surface = SurfaceKind::None;
+        dropGroundDetail(m);
+    }
+
+    /// The closer picture was never its light
+    static void dropGroundDetail(Material& m) {
+        if (m.groundDetail)
+            m.emissiveTexture.reset();
+        m.groundDetail.reset();
+    }
+
     /// Three.js copies a material without what was changed in its shader, and the web tells its cut-outs
     /// apart by itself
     Material copyOf(std::size_t index) const {
         Material copy = model_.materials[index];
-        copy.leaf = copy.coverage = copy.sparse = false;
+        shadeAnew(copy);
+        copy.coverage = false;
         return copy;
     }
 
@@ -359,7 +446,19 @@ private:
             !saysNet(m.name)) {
             const Json extras = extrasObject(m.extras);
             const auto depth = extras.find("depthOffset");
-            m.leaf = (depth == extras.end() || !depth->is_number()) && !flag(extras, "decal");
+            if ((depth == extras.end() || !depth->is_number()) && !flag(extras, "decal")) {
+                shadeAnew(m);
+                m.leaf = true;
+            }
+        }
+        if (m.emissiveTexture) {
+            if (const auto detail = groundDetailOf(extrasObject(m.extras))) {
+                shadeAnew(m);
+                m.groundDetail = detail;
+                Texture& closer = model_.textures[*m.emissiveTexture];
+                closer.wrapU = closer.wrapV = Wrap::Repeat;
+                giveSurface(index, SurfaceKind::Grass);
+            }
         }
     }
 
@@ -424,6 +523,8 @@ private:
     /// How many nodes draw each mesh
     std::vector<std::size_t> users_;
     std::set<std::size_t> cleaned_;
+    /// Which materials were given their detail
+    std::set<std::size_t> surfaced_;
     /// What Three.js's loader names the object of a node's part
     std::map<std::pair<std::size_t, std::size_t>, std::string> names_;
     std::map<std::size_t, AlphaKind> kinds_;

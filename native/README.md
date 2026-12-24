@@ -232,9 +232,7 @@ converted circuits do) is drawn from it, with WebP or KTX2 textures; others, or 
 their samples as before. `content/circuit_model` makes the model ready as the web's scene builder does: colliders
 and surfaces hidden, the circuit's cut materials and scenery boxes left out, the scan's materials cleaned (a
 see-through material that is really opaque or cut out made so, its picture read at 128 × 128 as Chromium reads it),
-paint pulled over the ground. The web's shading of circuits (shadows, the asphalt's sheen, wetness, surface detail)
-comes with milestone 7, and the cars drive on the samples' ground until step 6.2. The checks: the web's own code,
-cut out of `scene-builder.ts` and run in Node on made-up models, and its picture reading run in Chromium (both
+paint pulled over the ground. Its wetness comes with step 7.13. The checks: the web's own code, cut out of `scene-builder.ts` and run in Node on made-up models, and its picture reading run in Chromium (both
 needed only after a change to them):
 
 ```sh
@@ -278,6 +276,15 @@ little to do, so compare times only at the same clock. What each quality asks fo
 
 ```sh
 npx tsx native/tools/graphics-plan-reference.ts > native/tests/graphics_plan_reference.json
+```
+
+From nearby the ground shows scans of real asphalt, kerbs, gravel, grass and concrete (`public/surface/`, CC0, built into
+the program), and cars leave rubber, skid marks, dirt and marbles on the road, all but on Low. `render/road_marks` says
+what a car leaves, `render/road_surface` keeps it in a picture on the card. What it leaves is checked against the web's
+`TrackStateMap`:
+
+```sh
+npx tsx native/tools/road-marks-reference.ts > native/tests/road_marks_reference.json
 ```
 
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace lcd {
 
@@ -30,6 +31,11 @@ constexpr ImageUse kDepthDrawing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, kDept
                                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
 
+/// A camera that went farther than this between two frames was put elsewhere (m)
+constexpr float kCameraCut = 12.0F;
+/// The ground is blurred over this share of its way, as a film camera's shutter is open half the time
+constexpr float kShutter = 0.5F;
+
 VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
     VkSemaphoreSubmitInfo info{};
     info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -41,7 +47,7 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 } // namespace
 
 Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const LiveryPaint& paint,
-                   const Model& track)
+                   const Model& track, const RoadPlan& road)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -53,11 +59,11 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
               VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(goldenHour()), environment_(device_, daylight_), shadow_(device_),
-      sky_(device_, samples_.samples()), contactShadow_(device_, samples_.samples()),
-      car_(std::make_unique<ModelView>(device_, environment_, shadow_, car, kFramesInFlight,
-                                       plan_.multisampled)),
-      track_(std::make_unique<ModelView>(device_, environment_, shadow_, track, kFramesInFlight,
-                                         plan_.multisampled)),
+      sky_(device_, samples_.samples()), contactShadow_(device_, samples_.samples()), surfaces_(device_),
+      road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
+      car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled)),
+      track_(
+          std::make_unique<ModelView>(device_, around(*road_), track, kFramesInFlight, plan_.multisampled)),
       glass_(device_, kFramesInFlight), overlay_(device_), toneMap_(device_),
       picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
@@ -76,16 +82,22 @@ Renderer::~Renderer() {
     destroyFrames();
 }
 
-void Renderer::setModels(const Model& car, const LiveryPaint& paint, const Model& track) {
-    auto nextCar =
-        std::make_unique<ModelView>(device_, environment_, shadow_, car, kFramesInFlight, plan_.multisampled);
+void Renderer::setModels(const Model& car, const LiveryPaint& paint, const Model& track,
+                         const RoadPlan& road) {
+    auto nextRoad = std::make_unique<RoadSurface>(device_, road, kFramesInFlight);
+    const auto view = [&](const Model& model) {
+        return std::make_unique<ModelView>(device_, around(*nextRoad), model, kFramesInFlight,
+                                           plan_.multisampled);
+    };
+    auto nextCar = view(car);
     nextCar->setPaint(paint);
-    auto nextTrack = std::make_unique<ModelView>(device_, environment_, shadow_, track, kFramesInFlight,
-                                                 plan_.multisampled);
+    auto nextTrack = view(track);
     // The frames in flight may still read the old ones
     device_.waitIdle();
     car_ = std::move(nextCar);
     track_ = std::move(nextTrack);
+    // Which they read
+    road_ = std::move(nextRoad);
 }
 
 void Renderer::createFrame(Frame& frame) const {
@@ -267,15 +279,33 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 }
 
+std::array<float, 2> Renderer::groundBlur(const Camera& camera) {
+    const Vec3 now = camera.position;
+    const Vec3 before = std::exchange(cameraBefore_, now).value_or(now);
+    const float x = now[0] - before[0];
+    const float z = now[2] - before[2];
+    if (!plan_.groundBlur || x * x + z * z >= kCameraCut * kCameraCut)
+        return {};
+    return {x * kShutter, z * kShutter};
+}
+
 void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const VkExtent2D size = sceneExtent();
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
     const Vec3 toSun{daylight_.toSun[0], daylight_.toSun[1], daylight_.toSun[2]};
     const auto cascades = sunCascades(scene.camera, aspect, toSun, shadow_.shape());
-    car_->prepare(frame_, {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow}, scene.camera,
-                  daylight_, aspect, plan_.shadows, cascades);
+    road_->advance(commands, frame_, plan_.groundDetail, scene.seconds,
+                   scene.rolling ? &*scene.rolling : nullptr);
+    const ModelView::Scene drawn{scene.camera,
+                                 daylight_,
+                                 aspect,
+                                 plan_.shadows,
+                                 cascades,
+                                 plan_.groundDetail,
+                                 groundBlur(scene.camera)};
+    car_->prepare(frame_, {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow}, drawn);
     car_->renewPictures(commands, frame_);
-    track_->prepare(frame_, {}, scene.camera, daylight_, aspect, plan_.shadows, cascades);
+    track_->prepare(frame_, {}, drawn);
     shadow_.begin(commands);
     for (std::size_t i = 0; i < kSunCascades && plan_.shadows != SunShadows::None; i++) {
         SunShadow::aim(commands, cascades[i]);

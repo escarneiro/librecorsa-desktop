@@ -161,6 +161,8 @@ struct PlayerSettings {
     double fpsCap = 0.0;
     /// The driver's suit and gloves show in the views from inside the car (`graphics.driverBody`)
     bool driverBody = false;
+    /// The road's detail is blurred along the way at speed (`graphics.roadDetailBlur`)
+    bool roadBlur = false;
     /// "c" or "f" (`ui.units.temperature`)
     std::string temperatureUnit = "c";
     /// "bar" or "psi" (`ui.units.pressure`): the garage's tyre pressures

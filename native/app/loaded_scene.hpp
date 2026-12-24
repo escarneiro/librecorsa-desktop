@@ -6,10 +6,11 @@
 #include "content/car_file.hpp"
 #include "content/car_livery.hpp"
 #include "content/model.hpp"
+#include "render/road_surface.hpp"
 #include "sim/car_data.hpp"
 #include "sim/mesh_ground.hpp"
-#include "sim/walls.hpp"
 #include "sim/track.hpp"
+#include "sim/walls.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -69,6 +70,8 @@ struct LoadedTrack {
     Track track;
     /// What is drawn of it
     Model scenery;
+    /// The rubber on its road, and where cars leave more
+    RoadPlan road;
     /// The circuit's own model, which `scenery` is; empty when it is made of the samples
     std::filesystem::path model;
     /// What the cars drive on: the ground in the circuit's model (its colliders and surfaces, fitted where the

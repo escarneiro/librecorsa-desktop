@@ -247,16 +247,16 @@ web's picture of the same place.
 | [x] | **7.1** The sun's shadows: two cascades to 250 m in one 4096 x 2048 map (`golden-hour-environment.ts`, `SunLightShadow`), which parts of a circuit and a car cast them (`scene-builder.ts`: `shouldMeshCastShadow`, the packages' `castShadow`, `noShadowMeshes` and `noShadowMaterials`), cut-out leaves and fences with their holes, edges softer the farther the caster (`soft-sun-shadow.ts`), the soft dark patch under a car (`contact-shadow.ts`) | L | The car, trees and stands throw shadows that hold still while driving; the casters and cascades are the web's |
 | [x] | **7.2** Trees and leaves: alpha to coverage (`alpha-coverage.ts`), leaves matt, lit alike from both sides and kept whole far away (`leaf-shading.ts`) | M | Trees at Spa and Monza no longer shimmer or thin out with distance |
 | [x] | **7.3** Graphics settings: Quality (Low, Medium, High), Render resolution, Sharpen, Driver body, each saved as the web's, and what each turns off (`adaptive-quality.ts`: `presetPlan`); the scene drawn at its own size and scaled up. Automatic quality only if a real card needs it | M | Each preset looks and costs what it should; changing one while driving is seamless |
-| [ ] | **7.4** The road and the ground: the asphalt's grain and rubbered line on the Test Pad, `surface-detail.ts`, `ground-detail.ts`, `asphalt-sheen.ts` and `track-state-map.ts`' dry half, grass at the edges (`grass-edge.ts`) | L | The road reads as a road from the cockpit at speed, on the Test Pad and on imported circuits |
-| [ ] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping | M | Pictures beside the web's agree; the cost of each is known |
+| [x] | **7.4** The road and the ground: the asphalt's grain and rubbered line, `surface-detail.ts`, `ground-detail.ts`, `asphalt-sheen.ts` and `track-state-map.ts`' dry half (the marks that tyres leave), Road detail blur | L | The road reads as a road from the cockpit at speed, on the Test Pad and on imported circuits |
+| [ ] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping. Also cables kept a pixel wide (`wire-aa.ts`) | M | Pictures beside the web's agree; the cost of each is known |
 | [ ] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), glass at grazing angles, dark lamp covers cleared, race number panels | M | The cars beside the web's from four sides |
 | [ ] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
 | [ ] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake | L | A lap in each camera on the Scirocco and a converted car |
 | [ ] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [ ] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
 | [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
-| [ ] | **7.12** Particles: tyre smoke, dust, grass and gravel, sparks (`visual-fx.ts`, `floor-sparks.ts`), skid marks | M | A spin leaves smoke and marks; the cost holds with the most particles |
-| [ ] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
+| [ ] | **7.12** Particles: tyre smoke, dust, grass and gravel, sparks (`visual-fx.ts`, `floor-sparks.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
+| [ ] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
 | [ ] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
 | [ ] | **7.16** The crowd in the stands, with its camera flashes (`crowds.ts`): found while comparing pictures, not in the first list | M | Laguna Seca's stands are full, as the web's |
 | [ ] | **7.15** Clouds (`webgpu/clouds/`, or the simpler sky's): last, and only if they keep the frame rate | L | Clouds that drift, at a known cost, and off without a trace |
@@ -282,6 +282,14 @@ web's picture of the same place.
   doesn't need, and Ultra. Found on the way: see-through parts are now laid in the web's order, by how far into the
   picture they are instead of how far away, or a fence hid the stand behind it; and a drag on the scene, which Qt
   sometimes kept to itself, or which went on after the button was let go.
+- **7.4** (done 2026-12-24): which materials are road, kerb, gravel, grass or concrete, and which have a closer picture,
+  compared with the web's code on made-up circuits; the squares the marks are kept in, and every triangle of rubber,
+  skid marks, dirt and marbles that twelve made-up drives lay, the same to the last bit. The shading by eye beside the
+  web's at the Test Pad and Laguna Seca, and the rubber line's picture against Chromium's canvas (1 to 2 levels of 255
+  apart on average, at Spa and the Test Pad). On the RX 6600 at 1920 x 1080 and 2500 MHz, at Spa's start: High 3.24 ms a
+  frame (3.05 before), Medium 2.63 (2.27), Low 2.08 (2.01; it has neither the scans nor the marks). Left out: Ultra's
+  extras (`grass-edge.ts`, the off-road map, parallax) and the slightly softer light on rough concrete; puddles and the
+  drying line are the wet half, step 7.13's.
 
 ### Later milestones
 

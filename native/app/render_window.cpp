@@ -34,7 +34,7 @@ GraphicsChoice graphicsChoiceOf(const PlayerSettings& settings) {
     return {settings.quality == "low"      ? Quality::Low
             : settings.quality == "medium" ? Quality::Medium
                                            : Quality::High,
-            settings.renderScale, settings.sharpLow, settings.sharpen};
+            settings.renderScale, settings.sharpLow, settings.sharpen, settings.roadBlur};
 }
 
 } // namespace
@@ -232,7 +232,8 @@ void RenderWindow::finishLoading() {
         // Onto the card first: if that fails, what is shown stays
         if (renderer_)
             renderer_->setModels(car ? car->model : car_->model, car ? car->paint : car_->paint,
-                                 track ? track->scenery : track_->scenery);
+                                 track ? track->scenery : track_->scenery,
+                                 track ? track->road : track_->road);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
         scene_.setLoading(false, QString::fromUtf8(e.what()));
@@ -409,7 +410,7 @@ bool RenderWindow::tryDrawFrame() {
             renderer_->attach(surface);
         else
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_->model,
-                                                   car_->paint, track_->scenery);
+                                                   car_->paint, track_->scenery, track_->road);
     }
     finishLoading();
     finishLivery();

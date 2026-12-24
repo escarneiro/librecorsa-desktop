@@ -33,8 +33,10 @@ struct FrameConstants {
     /// How wide an edge may be (pixels of the map), and whether it grows with the distance to what throws it;
     /// 0 for none
     std::array<float, 4> shadowEdge;
-    /// Whether there are several samples for each pixel
+    /// Whether there are several samples for each pixel, whether the ground has its detail, and how far that
+    /// is blurred along x and z (m)
     std::array<float, 4> several;
+    RoadSurface::Constants road;
 };
 /// The width of an edge that is the same everywhere (pixels of the map)
 constexpr float kEvenEdge = 2.5F;
@@ -63,8 +65,15 @@ struct MaterialConstants {
     float shadowCutoff;
     /// As alphaCutoff, for itself and its shadow, where each pixel has one sample
     float singleCutoff;
+    /// SurfaceLook's tile, bumps, roughness and colour; tile 0 for no detail
+    std::array<float, 4> surface;
+    /// Its `whole` and `gone`, and whether this is the road
+    std::array<float, 4> ground;
+    /// The average colour of the ground's closer picture, which is the emissive one, and how wide it is (m);
+    /// 0 for none
+    std::array<float, 4> closer;
 };
-static_assert(sizeof(MaterialConstants) == 96, "as model.glsl's Material, whose vec4 rounds its size up");
+static_assert(sizeof(MaterialConstants) == 144, "as model.glsl's Material, whose vec4 rounds its size up");
 /// A cut-out's cut where its edges cover some of the samples, against its own: a pixel right at the cut would
 /// be left out else, and fences and crowns come out thinner (alpha-coverage.ts)
 constexpr double kCoverageCut = 0.7;
@@ -104,6 +113,9 @@ std::array<std::optional<std::size_t>, kTextures> texturesOf(const Material& m) 
             m.emissiveTexture};
 }
 
+/// And its surface's detail after them
+constexpr std::uint32_t kDetailBinding = kTextures;
+
 /// Whether each of them is a picture or numbers
 constexpr std::array<TextureImage::Holds, kTextures> kHolds{
     TextureImage::Holds::Colour, TextureImage::Holds::Data, TextureImage::Holds::Data,
@@ -117,6 +129,14 @@ std::array<float, 4> four(const std::array<double, 3>& v, double last) {
 std::array<float, 4> four(const Vec3& v) {
     return {v[0], v[1], v[2], 0.0F};
 }
+
+/// Which map its detail is from
+SurfaceKind detailOf(const Material& m) {
+    return m.road ? SurfaceKind::Asphalt : m.surface;
+}
+
+/// Of the ground's closer picture
+constexpr float kLeastMean = 0.02F;
 
 MaterialConstants constantsOf(const Material& m) {
     MaterialConstants out{};
@@ -139,6 +159,17 @@ MaterialConstants constantsOf(const Material& m) {
         out.coverage = m.sparse ? 2.0F : 1.0F;
         out.alphaCutoff = static_cast<float>(m.alphaCutoff * kCoverageCut);
         out.shadowCutoff = kCoverageShadowCut;
+    }
+    if (const SurfaceKind kind = detailOf(m); kind != SurfaceKind::None) {
+        const SurfaceLook& look = surfaceLook(kind);
+        out.surface = {look.tile, look.bumps, look.roughness, look.colour};
+        out.ground = {look.whole, look.gone, m.road ? 1.0F : 0.0F, 0.0F};
+    }
+    if (m.groundDetail) {
+        out.closer = four(m.groundDetail->mean, m.groundDetail->tile);
+        // It is divided by them
+        for (std::size_t i = 0; i < 3; i++)
+            out.closer[i] = std::max(out.closer[i], kLeastMean);
     }
     return out;
 }
@@ -209,14 +240,14 @@ bool mirrors(const Mat4& m) {
 
 } // namespace
 
-ModelView::ModelView(const Device& device, const Environment& environment, const SunShadow& shadow,
-                     const Model& model, std::size_t framesInFlight, bool multisampled)
-    : device_(device), shadowShape_(shadow.shape()), multisampled_(multisampled) {
+ModelView::ModelView(const Device& device, const Around& around, const Model& model,
+                     std::size_t framesInFlight, bool multisampled)
+    : device_(device), around_(around), multisampled_(multisampled) {
     Upload upload(device_);
     loadGeometry(upload, model);
     loadMaterials(upload, model);
     upload.finish();
-    createDescriptors(environment, shadow, model, framesInFlight);
+    createDescriptors(model, framesInFlight);
     arrange();
     createPipelines();
 }
@@ -356,8 +387,7 @@ void ModelView::loadMaterials(Upload& upload, const Model& model) {
                    TextureImage::Holds::Colour);
 }
 
-void ModelView::createDescriptors(const Environment& environment, const SunShadow& shadow, const Model& model,
-                                  std::size_t framesInFlight) {
+void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight) {
     constexpr VkShaderStageFlags fragment = VK_SHADER_STAGE_FRAGMENT_BIT;
     constexpr VkDescriptorType uniform = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     constexpr VkDescriptorType storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -366,7 +396,7 @@ void ModelView::createDescriptors(const Environment& environment, const SunShado
     const auto looks = static_cast<std::uint32_t>(model.materials.size() + 1);
     const std::array sizes{
         VkDescriptorPoolSize{uniform, frames}, VkDescriptorPoolSize{storage, frames * 3},
-        VkDescriptorPoolSize{texture, frames * 3 + looks * static_cast<std::uint32_t>(kTextures)}};
+        VkDescriptorPoolSize{texture, frames * 6 + looks * (static_cast<std::uint32_t>(kTextures) + 1)}};
     descriptors_.emplace(device_, frames + looks, sizes);
 
     const std::array frameBindings{
@@ -376,10 +406,13 @@ void ModelView::createDescriptors(const Environment& environment, const SunShado
         VkDescriptorSetLayoutBinding{3, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{4, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
         VkDescriptorSetLayoutBinding{5, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
-        VkDescriptorSetLayoutBinding{6, texture, 1, fragment, nullptr}};
+        VkDescriptorSetLayoutBinding{6, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{7, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{8, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{9, texture, 1, fragment, nullptr}};
     frameLayout_ = descriptors_->layout(frameBindings);
-    std::array<VkDescriptorSetLayoutBinding, kTextures> textureBindings{};
-    for (std::uint32_t i = 0; i < kTextures; i++)
+    std::array<VkDescriptorSetLayoutBinding, kTextures + 1> textureBindings{};
+    for (std::uint32_t i = 0; i < textureBindings.size(); i++)
         textureBindings[i] = {i, texture, 1, fragment, nullptr};
     textureLayout_ = descriptors_->layout(textureBindings);
 
@@ -391,13 +424,15 @@ void ModelView::createDescriptors(const Environment& environment, const SunShado
         descriptors_->write(set, 0, uniform,
                             VkDescriptorBufferInfo{frameConstants_.back()->handle(), 0, VK_WHOLE_SIZE});
         descriptors_->write(set, 1, storage, VkDescriptorBufferInfo{materials_->handle(), 0, VK_WHOLE_SIZE});
-        descriptors_->write(set, 2, texture, environment.surroundings());
-        descriptors_->write(set, 3, texture, environment.reflectionTable());
+        descriptors_->write(set, 2, texture, around_.environment.surroundings());
+        descriptors_->write(set, 3, texture, around_.environment.reflectionTable());
         bones_.push_back(std::make_unique<Buffer>(device_, std::span(boneMatrices_).size_bytes(),
                                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Memory::Shared));
         descriptors_->write(set, 4, storage, VkDescriptorBufferInfo{skinned_->handle(), 0, VK_WHOLE_SIZE});
         descriptors_->write(set, 5, storage, VkDescriptorBufferInfo{bones_.back()->handle(), 0, VK_WHOLE_SIZE});
-        descriptors_->write(set, 6, texture, shadow.descriptor());
+        descriptors_->write(set, 6, texture, around_.shadow.descriptor());
+        for (std::uint32_t binding = 7; const VkDescriptorImageInfo& picture : around_.road.descriptors())
+            descriptors_->write(set, binding++, texture, picture);
     }
     for (std::size_t i = 0; i <= model.materials.size(); i++) {
         const Material m = i < model.materials.size() ? model.materials[i] : Material{};
@@ -407,6 +442,7 @@ void ModelView::createDescriptors(const Environment& environment, const SunShado
             const auto& from = kHolds[t] == TextureImage::Holds::Colour ? textures_ : dataTextures_;
             descriptors_->write(set, t, texture, (used[t] ? *from[*used[t]] : *white_).descriptor());
         }
+        descriptors_->write(set, kDetailBinding, texture, around_.surfaces.descriptor(detailOf(m)));
         ownColours_.push_back(m.baseColorTexture ? textures_[*m.baseColorTexture].get() : &*white_);
         looks_.push_back({set, m.doubleSided, static_cast<float>(m.depthBias), m.depthWrite,
                           m.alphaMode == AlphaMode::Mask, m.coverage, m.coverage && m.sparse,
@@ -473,7 +509,7 @@ void ModelView::createPipelines() {
     options.alphaToCoverage = false;
     // Glass hides nothing, so that what is behind it can still be drawn (depthSetWhileDrawing)
     options.depthWrite = false;
-    options.blend = true;
+    options.blend = PipelineOptions::Blend::Over;
     seeThrough_.emplace(device_, options);
 
     options.vertex = shadow_vert;
@@ -481,7 +517,7 @@ void ModelView::createPipelines() {
     options.colourFormat = VK_FORMAT_UNDEFINED;
     options.samples = VK_SAMPLE_COUNT_1_BIT;
     options.vertexAttributes = kShadowAttributes;
-    options.blend = false;
+    options.blend = PipelineOptions::Blend::None;
     options.depthWrite = true;
     options.depthSetWhileDrawing = false;
     shadow_.emplace(device_, options);
@@ -489,9 +525,7 @@ void ModelView::createPipelines() {
     cutShadow_.emplace(device_, options);
 }
 
-void ModelView::prepare(std::size_t frame, const Shown& shown, const Camera& camera, const Daylight& daylight,
-                        float aspect, SunShadows shadows,
-                        std::span<const SunCascade, kSunCascades> cascades) {
+void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scene) {
     const std::span<const Mat4> nodes = shown.nodes;
     if (!nodes.empty() && nodes.size() != rest_.size())
         throw std::logic_error("These aren't the model's nodes");
@@ -512,28 +546,31 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Camera& cam
                 boneMatrices_[skin.first + i] = multiplied(nodes_[skin.joints[i]], skin.toJoint[i]);
         bones_[frame]->write(std::as_bytes(std::span(boneMatrices_)));
     }
-    const Camera::Axes& axes = camera.axes;
-    const Vec3 eye = camera.position;
-    FrameConstants constants{camera.viewProjection(aspect),
+    const Camera::Axes& axes = scene.camera.axes;
+    const Vec3 eye = scene.camera.position;
+    FrameConstants constants{scene.camera.viewProjection(scene.aspect),
                              four(axes.right),
                              four(axes.up),
                              four(axes.back),
                              four(eye),
-                             daylight,
+                             scene.daylight,
                              {},
                              {},
                              {},
                              {},
-                             {multisampled_ ? 1.0F : 0.0F}};
+                             {multisampled_ ? 1.0F : 0.0F, scene.groundDetail ? 1.0F : 0.0F,
+                              scene.groundBlur[0], scene.groundBlur[1]},
+                             around_.road.constants()};
     for (std::size_t i = 0; i < kSunCascades; i++) {
-        constants.shadowDraw[i] = cascades[i].draw;
-        constants.shadowLook[i] = cascades[i].look;
-        constants.shadowDepths[i] = {cascades[i].begin, cascades[i].end, cascades[i].fadeStart, 0.0F};
+        const SunCascade& map = scene.cascades[i];
+        constants.shadowDraw[i] = map.draw;
+        constants.shadowLook[i] = map.look;
+        constants.shadowDepths[i] = {map.begin, map.end, map.fadeStart, 0.0F};
     }
-    if (shadows == SunShadows::Even)
+    if (scene.shadows == SunShadows::Even)
         constants.shadowEdge = {kEvenEdge, 0.0F, 0.0F, 0.0F};
-    else if (shadows == SunShadows::Soft)
-        constants.shadowEdge = {static_cast<float>(shadowShape_.radius), 1.0F, 0.0F, 0.0F};
+    else if (scene.shadows == SunShadows::Soft)
+        constants.shadowEdge = {static_cast<float>(around_.shadow.shape().radius), 1.0F, 0.0F, 0.0F};
     frameConstants_[frame]->write(std::as_bytes(std::span(&constants, 1)));
 
     // The farthest into the picture first, as each is laid over what is there

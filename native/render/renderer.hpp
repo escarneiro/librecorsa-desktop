@@ -9,8 +9,10 @@
 #include "render/model_view.hpp"
 #include "render/overlay.hpp"
 #include "render/picture.hpp"
+#include "render/road_surface.hpp"
 #include "render/sky.hpp"
 #include "render/sun_shadow.hpp"
+#include "render/surface_maps.hpp"
 #include "render/swapchain.hpp"
 #include "render/tone_map.hpp"
 
@@ -34,22 +36,28 @@ struct SceneState {
     std::vector<PartGlow> carGlow;
     /// Where the car stands
     std::optional<Footprint> carFootprint;
+    /// Since the last frame
+    double seconds = 0.0;
+    /// The car as it leaves rubber and marks on the road, while it is driven
+    std::optional<RoadMarks::Car> rolling;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
 class Renderer {
 public:
-    /// @param car, track what to show, the car in its livery; not needed afterwards. The track is in the world's coordinates.
+    /// @param car, track what to show, the car in its livery; not needed afterwards. The track is in the
+    /// world's coordinates.
+    /// @param road the track's; not needed afterwards
     Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const LiveryPaint& paint,
-             const Model& track);
+             const Model& track, const RoadPlan& road);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    /// Shows another car and circuit from the next frame. The new ones are loaded onto the card first; the old ones
-    /// go once the card has finished with them. Unchanged if this throws.
-    /// @param car, track as in the constructor
-    void setModels(const Model& car, const LiveryPaint& paint, const Model& track);
+    /// Shows another car and circuit from the next frame. The new ones are loaded onto the card first; the
+    /// old ones go once the card has finished with them. Unchanged if this throws.
+    /// @param car, track, road as in the constructor
+    void setModels(const Model& car, const LiveryPaint& paint, const Model& track, const RoadPlan& road);
     /// Another livery on the car from the next frame. Unchanged if this throws.
     void setPaint(const LiveryPaint& paint) { car_->setPaint(paint); }
     /// Another picture on the car from the next frame, of the same size
@@ -101,12 +109,17 @@ private:
         VkFence done = VK_NULL_HANDLE;
     };
 
+    ModelView::Around around(const RoadSurface& road) const {
+        return {environment_, shadow_, surfaces_, road};
+    }
     void createFrame(Frame& frame) const;
     void destroyFrames();
     /// What depends on the window's size and on the plan
     void remakeScene();
     void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
                 const SceneState& scene);
+    /// How far the ground's detail is blurred in this frame, as the camera has moved since the last
+    std::array<float, 2> groundBlur(const Camera& camera);
     void drawScene(VkCommandBuffer commands, const SceneState& scene);
     void drawGraded(VkCommandBuffer commands);
     /// Sharpened once enlarged along its edges, not before
@@ -129,12 +142,16 @@ private:
     SunShadow shadow_;
     Sky sky_;
     ContactShadow contactShadow_;
+    SurfaceMaps surfaces_;
+    std::unique_ptr<RoadSurface> road_;
     std::unique_ptr<ModelView> car_;
     std::unique_ptr<ModelView> track_;
     Glass glass_;
     Overlay overlay_;
     ToneMap toneMap_;
     Picture picture_;
+    /// Where the camera was in the last frame, for the ground's blur
+    std::optional<Vec3> cameraBefore_;
     std::vector<GlassPane> panes_;
     float blur_ = 0.0F;
     std::array<GpuTimer, kFramesInFlight> timers_;

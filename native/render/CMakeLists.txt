@@ -1,6 +1,7 @@
 # render: the Vulkan renderer. No Qt here: the program hands it an instance and a surface.
 find_package(Vulkan REQUIRED COMPONENTS glslangValidator)
 include(${PROJECT_SOURCE_DIR}/cmake/Shaders.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/Embed.cmake)
 
 add_library(lcd_render STATIC
     attachment.cpp
@@ -42,6 +43,10 @@ add_library(lcd_render STATIC
     rendering.hpp
     renderer.cpp
     renderer.hpp
+    road_marks.cpp
+    road_marks.hpp
+    road_surface.cpp
+    road_surface.hpp
     sampler.cpp
     sampler.hpp
     scene_format.hpp
@@ -51,6 +56,8 @@ add_library(lcd_render STATIC
     sun_cascades.hpp
     sun_shadow.cpp
     sun_shadow.hpp
+    surface_maps.cpp
+    surface_maps.hpp
     swapchain.cpp
     swapchain.hpp
     texture_image.cpp
@@ -74,8 +81,17 @@ lcd_add_shaders(lcd_render
     shaders/picture.frag
     shaders/picture.vert
     shaders/reflection_table.comp
+    shaders/road_fade.frag
+    shaders/road_marks.frag
+    shaders/road_marks.vert
     shaders/shadow.frag
     shaders/shadow.vert
     shaders/sky.frag
     shaders/sky_cube.comp
     shaders/tone_map.frag)
+# The ground seen from nearby, from the web version: scans from Poly Haven (CC0; CREDITS.md)
+lcd_embed(lcd_render ../../public/surface/asphalt-nr.jpg kAsphaltDetail)
+lcd_embed(lcd_render ../../public/surface/kerb-nr.jpg kKerbDetail)
+lcd_embed(lcd_render ../../public/surface/gravel-nr.jpg kGravelDetail)
+lcd_embed(lcd_render ../../public/surface/grass-nr.jpg kGrassDetail)
+lcd_embed(lcd_render ../../public/surface/concrete-nr.jpg kConcreteDetail)

@@ -9,15 +9,22 @@
 
 layout(set = 0, binding = 2) uniform samplerCube surroundings;  // Environment::surroundings
 layout(set = 0, binding = 3) uniform sampler2D reflectionTable; // Environment::reflectionTable
+layout(set = 0, binding = 7) uniform sampler2D rubberLine;      // RoadSurface::descriptors, these three
+layout(set = 0, binding = 8) uniform sampler2D roadIndex;
+layout(set = 0, binding = 9) uniform sampler2D roadMarks;
 layout(set = 1, binding = 0) uniform sampler2D baseColour;
 layout(set = 1, binding = 1) uniform sampler2D metallicRoughness;
 layout(set = 1, binding = 2) uniform sampler2D normalMap;
 layout(set = 1, binding = 3) uniform sampler2D occlusionMap;
 layout(set = 1, binding = 4) uniform sampler2D emissiveMap;
+layout(set = 1, binding = 5) uniform sampler2D surfaceDetail;   // SurfaceMaps
 layout(location = 0) in vec3 normal;
 layout(location = 1) in vec2 uv;
 layout(location = 2) in vec3 place;
 layout(location = 0) out vec4 outColour;
+
+#include "ground_detail.glsl"
+#include "road.glsl"
 
 const float PI = 3.141592653589793;
 /// Smoother than this, the sun's highlight would be too small to see
@@ -105,7 +112,7 @@ void main() {
     vec3 bump = texture(normalMap, uv).xyz * 2.0 - 1.0;
     float occlusion = 1.0 + m.occlusionStrength * (texture(occlusionMap, uv).r - 1.0);
     vec3 glowing = glows == 0 ? m.emissive.rgb : glow;
-    if (glows < 3)
+    if (glows < 3 && m.closer.w == 0.0)
         glowing *= glows == 2 ? texture(baseColour, uv).rgb : texture(emissiveMap, uv).rgb;
     float face = gl_FrontFacing ? 1.0 : -1.0;
     // A leaf's normal is its crown's: turned round for its back, the two sides would be light and dark
@@ -127,6 +134,47 @@ void main() {
     vec3 n = surface;
     if (m.normalScale != 0.0)
         n = normalize((tangent * bump.x - bitangent * bump.y) * scale + surface * bump.z);
+
+    float roughness = m.roughness * metalRough.g;
+    float distant = length(eye.xyz - place);
+    vec2 blur = several.zw;
+    bool detailed = several.y > 0.0;
+    if (m.closer.w > 0.0)
+        colour.rgb *= closerGround(emissiveMap, m.closer, place.xz, distant, blur, detailed);
+    Road road = Road(0.0, 0.0, 0.0, 0.0);
+    bool isRoad = m.ground.z > 0.0;
+    if (isRoad) {
+        road = roadAt(place.xz);
+        // The road's own map only nudges it
+        roughness = mix(max(m.roughness, ROAD_ROUGHNESS), RUBBER_ROUGHNESS, road.rubber) * mix(1.0, metalRough.g, 0.35);
+    }
+    if (m.surface.x > 0.0 && detailed) {
+        // Laid on the ground, or on a wall along the axis it faces most
+        vec3 faces = abs(normalize(cross(placeX, placeY)));
+        int axis = isRoad || faces.y >= max(faces.x, faces.z) ? 1 : faces.x >= faces.z ? 0 : 2;
+        vec2 at = (axis == 1 ? place.xz : axis == 0 ? place.zy : place.xy) / m.surface.x;
+        vec2 stepX = dFdx(at);
+        vec2 stepY = dFdy(at);
+        float shown = detailShown(distant, m.ground.xy, axis == 1 ? blur / m.surface.x : vec2(0.0), stepX, stepY);
+        if (shown > 0.0) {
+            vec3 detail = detailAt(surfaceDetail, at, stepX, stepY) * shown;
+            // Rubber fills the gaps between the stones
+            float grain = 2.0 * m.surface.z * (1.0 - 0.7 * road.rubber);
+            roughness = clamp(roughness * (1.0 + grain * detail.z), isRoad ? RUBBER_ROUGHNESS : 0.03, 1.0);
+            colour.rgb *= 1.0 - 2.0 * m.surface.w * (1.0 - 0.6 * road.rubber) * clamp(detail.z, -0.5, 0.5);
+            vec2 slopes = detail.xy * m.surface.y;
+            n = normalize(n + (axis == 1   ? vec3(slopes.x, 0.0, slopes.y)
+                               : axis == 0 ? vec3(0.0, slopes.y, slopes.x)
+                                           : vec3(slopes, 0.0)));
+        }
+    }
+    if (isRoad) {
+        colour.rgb *= mix(1.0, RUBBER_COLOUR, road.rubber) * mix(1.0, MARK_COLOUR, road.marks) *
+                      mix(1.0, MARBLES_COLOUR, road.marbles);
+        roughness = mix(roughness, MARK_ROUGHNESS, road.marks);
+        colour.rgb = mix(colour.rgb, DIRT_COLOUR, 0.85 * road.dirt);
+        roughness = mix(roughness, 0.95, max(road.dirt, 0.6 * road.marbles));
+    }
 
     vec3 seen = vec3(dot(right.xyz, surface), dot(up.xyz, surface), dot(back.xyz, surface));
     vec3 turning = max(abs(dFdx(seen)), abs(dFdy(seen)));
@@ -154,7 +202,7 @@ void main() {
     vec3 toEye = normalize(eye.xyz - place);
     vec3 toSun = daylight.toSun.xyz;
     float metallic = m.metallic * metalRough.b;
-    float roughness = smoothed(m.roughness * metalRough.g, turn, bumpsX, bumpsY);
+    roughness = smoothed(roughness, turn, bumpsX, bumpsY);
     vec3 plain = min(PLAIN_REFLECTION * m.specular.rgb, vec3(1.0)) * m.specular.a;
     vec3 f0 = mix(plain, colour.rgb, metallic);
     float f90 = mix(m.specular.a, 1.0, metallic);
@@ -162,6 +210,12 @@ void main() {
         plain *= LEAF_REFLECTION;
         f0 *= LEAF_REFLECTION;
         f90 *= LEAF_REFLECTION;
+    }
+    if (m.closer.w > 0.0) {
+        // Grass and soil: into a low sun a whole field would turn into a pale, glossy sheet
+        plain *= CLOSER_REFLECTION;
+        f0 *= CLOSER_REFLECTION;
+        f90 *= CLOSER_REFLECTION;
     }
     vec3 matt = colour.rgb * (1.0 - metallic) / PI;
 
@@ -188,6 +242,7 @@ void main() {
     vec3 diffuse = matt * notReflected * (fill + around * PI);
     vec3 mirrored = reflected(n, toEye, roughness) * mix(nonMetal.once, metal.once, metallic) +
                     around * mix(nonMetal.more, metal.more, metallic);
+    mirrored *= mix(1.0, MARK_REFLECTION, road.marks);
     float mirrorOcclusion =
         clamp(pow(nv + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
     vec3 light = direct + diffuse * occlusion + mirrored * mirrorOcclusion + glowing;

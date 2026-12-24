@@ -4058,6 +4058,15 @@ var rows = {
    }
   ]
  },
+ "roadDetailBlur": {
+  "id": "roadDetailBlur",
+  "kind": "toggle",
+  "label": "Road detail blur",
+  "hint": "Motion-blurs fine road texture at speed to prevent strobing or backwards-sliding artefacts.",
+  "advanced": true,
+  "key": "graphics.roadDetailBlur",
+  "def": false
+ },
  "volume": {
   "id": "volume",
   "kind": "slider",

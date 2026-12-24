@@ -76,6 +76,20 @@ struct Texture {
 
 enum class AlphaMode { Opaque, Mask, Blend };
 
+/// What a surface is made of, for the scanned detail seen on it from nearby (the web's surface-detail.ts)
+enum class SurfaceKind { None, Asphalt, Kerb, Gravel, Grass, Concrete };
+
+/// A circuit's ground whose picture is a photo of the whole site: its emissive texture is a closer one of the
+/// same ground, laid over it in the world (the web's ground-detail.ts)
+struct GroundDetail {
+    /// How wide one copy of it is (m)
+    double tile = 1.0;
+    /// Its average colour
+    std::array<double, 3> mean{1.0, 1.0, 1.0};
+
+    bool operator==(const GroundDetail&) const = default;
+};
+
 /// A glTF material, with the extensions our cars use. Textures are places in Model::textures.
 struct Material {
     std::string name;
@@ -120,6 +134,12 @@ struct Material {
     /// ...or leaves and the like on cards: lit alike from both sides, matte, and kept whole far away
     /// (`leafShading`)
     bool leaf = false;
+    /// Its detail from nearby
+    SurfaceKind surface = SurfaceKind::None;
+    /// The road the cars race on, with the rubber they lay and the marks they leave (asphalt-sheen.ts). It
+    /// has its own detail, and `surface` is None.
+    bool road = false;
+    std::optional<GroundDetail> groundDetail;
     /// Drawn after those of a lower order (Three.js's renderOrder), the solid ones and the see-through ones apart
     int drawOrder = 0;
 };

@@ -8,7 +8,9 @@
 #include "render/descriptors.hpp"
 #include "render/environment.hpp"
 #include "render/pipeline.hpp"
+#include "render/road_surface.hpp"
 #include "render/sun_shadow.hpp"
+#include "render/surface_maps.hpp"
 #include "render/texture_image.hpp"
 
 #include <map>
@@ -23,12 +25,20 @@ namespace lcd {
 /// A model on the card, ready to draw
 class ModelView {
 public:
-    /// @param environment what it reflects; has to last as long as this
-    /// @param shadow the sun's, on this and thrown by it; has to last as long as this
+    /// What its shaders read besides its own; all of it has to last as long as this
+    struct Around {
+        /// What it reflects
+        const Environment& environment;
+        /// The sun's, on this and thrown by it
+        const SunShadow& shadow;
+        const SurfaceMaps& surfaces;
+        /// The road's own, for the materials that are the road
+        const RoadSurface& road;
+    };
     /// @param framesInFlight how many frames may be drawing at once
     /// @param multisampled whether the scene it is drawn to has several samples for each pixel
-    ModelView(const Device& device, const Environment& environment, const SunShadow& shadow,
-              const Model& model, std::size_t framesInFlight, bool multisampled);
+    ModelView(const Device& device, const Around& around, const Model& model, std::size_t framesInFlight,
+              bool multisampled);
 
     /// The scene now has several samples for each pixel, or one. The card must not be drawing.
     void setMultisampled(bool multisampled);
@@ -56,11 +66,22 @@ public:
         /// The parts whose light in this frame isn't their material's own
         std::span<const PartGlow> glowing;
     };
+    /// What a frame is drawn with, the same for all models in it
+    struct Scene {
+        const Camera& camera;
+        const Daylight& daylight;
+        float aspect = 1.0F;
+        SunShadows shadows = SunShadows::Soft;
+        /// The sun's shadow maps in this frame
+        std::span<const SunCascade, kSunCascades> cascades;
+        /// Whether the ground has its scanned detail
+        bool groundDetail = true;
+        /// How far along x and z the ground's detail is blurred (m); 0 for not at all
+        std::array<float, 2> groundBlur{};
+    };
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
-    /// @param cascades the sun's shadow maps in this frame
-    void prepare(std::size_t frame, const Shown& shown, const Camera& camera, const Daylight& daylight,
-                 float aspect, SunShadows shadows, std::span<const SunCascade, kSunCascades> cascades);
+    void prepare(std::size_t frame, const Shown& shown, const Scene& scene);
     /// What throws shadows, to one of the sun's maps. Between SunShadow::begin and end, aimed at that map
     void drawShadow(VkCommandBuffer commands, std::size_t frame, const SunCascade& map,
                     std::size_t cascade) const;
@@ -113,8 +134,7 @@ private:
 
     void loadGeometry(Upload& upload, const Model& model);
     void loadMaterials(Upload& upload, const Model& model);
-    void createDescriptors(const Environment& environment, const SunShadow& shadow, const Model& model,
-                           std::size_t framesInFlight);
+    void createDescriptors(const Model& model, std::size_t framesInFlight);
     void createPipelines();
     /// Shares the parts out to solidParts_ and seeThroughParts_
     void arrange();
@@ -122,6 +142,7 @@ private:
               const std::vector<Part>& parts) const;
 
     const Device& device_;
+    Around around_;
     std::optional<Buffer> vertices_;
     std::optional<Buffer> indices_;
     std::optional<Buffer> materials_;
@@ -154,7 +175,6 @@ private:
     /// For what throws shadows, without holes and with
     std::optional<Pipeline> shadow_;
     std::optional<Pipeline> cutShadow_;
-    SunShadowShape shadowShape_;
 
     /// Where the model has its nodes, and where the frame being drawn has them
     std::vector<Mat4> rest_;

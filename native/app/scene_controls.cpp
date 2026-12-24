@@ -1122,6 +1122,28 @@ void SceneControls::steer() {
         sound_->set(soundOf(live_->state(), onCar(), livePaused_, settings_.audio));
 }
 
+namespace {
+
+/// The car as it is drawn, for the marks its tyres leave: a little ahead of the last step that was worked out
+RoadMarks::Car rollingCar(const DriveState& state, const CarPose& drawn) {
+    RoadMarks::Car out;
+    const double aheadX = drawn.position.x - state.pose.position.x;
+    const double aheadZ = drawn.position.z - state.pose.position.z;
+    for (std::size_t i = 0; i < kWheels; i++)
+        out.wheels[i] = {state.wheelPlaces[i].x + aheadX, state.wheelPlaces[i].z + aheadZ,
+                         markLevel(state.slides[i]),
+                         RoadMarks::under(state.surfaces[i], state.slides[i].load)};
+    out.speed = std::abs(state.place.forwards);
+    out.turning = state.place.turning;
+    out.brake = state.brake;
+    const Vector3 left = rotated({1.0, 0.0, 0.0}, drawn.orientation);
+    out.leftX = left.x;
+    out.leftZ = left.z;
+    return out;
+}
+
+} // namespace
+
 SceneState SceneControls::state() {
     const auto now = Clock::now();
     const double seconds = std::chrono::duration<double>(now - since_).count();
@@ -1154,6 +1176,9 @@ SceneState SceneControls::state() {
         garage_->setLive(std::nullopt);
     }
     SceneState state;
+    state.seconds = seconds;
+    if (live_ && !livePaused_)
+        state.rolling = rollingCar(live_->state(), car);
     std::vector<CarDriver::Posed> figure;
     if (rig_->driver()) {
         CarDriver::Frame frame{.rimDeg = rig_->rimDegrees(car), .movement = {}, .seconds = livePaused_ ? 0.0 : seconds};

@@ -13,6 +13,8 @@ struct GraphicsChoice {
     /// Low at the resolution of the others
     bool sharpLow = false;
     bool sharpen = false;
+    /// The ground's detail is blurred along the camera's way
+    bool groundBlur = false;
 
     bool operator==(const GraphicsChoice&) const = default;
 };
@@ -23,6 +25,10 @@ struct GraphicsPlan {
     /// Several samples for each pixel; without them the edges are smoothed afterwards
     bool multisampled = true;
     SunShadows shadows = SunShadows::Soft;
+    /// The ground has its scanned detail from nearby, and cars leave marks on the road
+    /// (`setSurfaceDetailQuality`, TrackStateMap's `setQuality`)
+    bool groundDetail = true;
+    bool groundBlur = false;
     /// The scene's pixels for each of the window's, per side
     double scale = 1.0;
     /// A smaller scene is enlarged along its edges, not merely stretched

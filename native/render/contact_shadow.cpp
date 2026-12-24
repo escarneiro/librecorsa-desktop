@@ -45,7 +45,7 @@ PipelineOptions options(const VkDescriptorSetLayout& layout, VkSampleCountFlagBi
     out.strip = true;
     out.depthTest = true;
     out.depthSetWhileDrawing = true;
-    out.blend = true;
+    out.blend = PipelineOptions::Blend::Over;
     out.pushConstantBytes = sizeof(Constants);
     out.pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     out.descriptors = std::span(&layout, 1);

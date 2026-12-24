@@ -33,8 +33,16 @@ struct PipelineOptions {
     bool depthSetWhileDrawing = false;
     /// Each pixel's alpha says how many of its samples are covered
     bool alphaToCoverage = false;
-    /// Blends colours that were already multiplied by their alpha, rather than replacing what is there
-    bool blend = false;
+    enum class Blend {
+        /// Replaces what is there
+        None,
+        /// Colours that were already multiplied by their alpha are laid over it
+        Over,
+        /// Added to it, or taken away from it, alpha as well
+        Add,
+        Subtract
+    };
+    Blend blend = Blend::None;
     std::uint32_t pushConstantBytes = 0;
     VkShaderStageFlags pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT;
     /// For set 0, 1 and so on
@@ -45,6 +53,7 @@ struct PipelineOptions {
 /// vkCmdSetFrontFace have to be called before drawing; without, both sides of a triangle are drawn.
 class Pipeline {
 public:
+    using Blend = PipelineOptions::Blend;
     Pipeline(const Device& device, const PipelineOptions& options);
     ~Pipeline();
     Pipeline(const Pipeline&) = delete;

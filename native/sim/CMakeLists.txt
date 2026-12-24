@@ -90,6 +90,8 @@ add_library(lcd_sim STATIC
     tyre.hpp
     tyre_data.hpp
     tyre_heat.cpp
+    tyre_marks.cpp
+    tyre_marks.hpp
     tyre_heat.hpp
     tyre_load.cpp
     tyre_load.hpp

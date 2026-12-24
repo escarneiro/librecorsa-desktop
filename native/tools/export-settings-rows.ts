@@ -41,6 +41,7 @@ import {
   pressureUnit,
   quality,
   renderScale,
+  roadDetailBlur,
   sharpen,
   sharpLow,
   speedUnit,
@@ -272,6 +273,7 @@ for (const row of [quality, sharpLow, sharpen]) add(row);
 // Their options are words, the settings numbers
 add(renderScale, "renderScale");
 add(frameRate, "fpsCap");
+add(roadDetailBlur);
 for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'

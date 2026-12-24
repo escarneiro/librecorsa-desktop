@@ -1,14 +1,22 @@
 #include "app/track_painter.hpp"
 
+#include "sim/speed_plan.hpp"
+
 #include <QFont>
 #include <QFontMetricsF>
 #include <QImage>
 #include <QLinearGradient>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPen>
 #include <QPolygonF>
 
+#include <algorithm>
 #include <cstring>
+#include <limits>
 #include <random>
+#include <utility>
+#include <vector>
 
 // The colours and measures are those of the canvases in the web's src/lib/scene-builder.ts
 namespace lcd {
@@ -161,6 +169,55 @@ QImage paintBoards() {
 
 TrackPictures paintTrackPictures() {
     return {toImage(paintRoad()), toImage(paintRunoff()), toImage(paintGrass()), toImage(paintBoards())};
+}
+
+RubberLine paintRubberLine(const Track& track, int side) {
+    /// Of the ground around the line (m)
+    constexpr double margin = 40.0;
+    /// Of the line's darkest part (m)
+    constexpr double core = 2.2;
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    std::vector<std::pair<double, double>> line;
+    double lowX = inf;
+    double highX = -inf;
+    double lowZ = inf;
+    double highZ = -inf;
+    for (const TrackSample& s : track.samples()) {
+        const double right = lineOffset(s, RacingLine::F1);
+        const auto& [x, z] =
+            line.emplace_back(s.position.x + s.binormal.x * right, s.position.z + s.binormal.z * right);
+        lowX = std::min(lowX, x);
+        highX = std::max(highX, x);
+        lowZ = std::min(lowZ, z);
+        highZ = std::max(highZ, z);
+    }
+    if (line.empty())
+        return {Image{1, 1, {0, 0, 0, 255}}};
+    RubberLine out;
+    out.side = std::max(highX - lowX, highZ - lowZ) + 2.0 * margin;
+    out.x = (lowX + highX) / 2.0 - out.side / 2.0;
+    out.z = (lowZ + highZ) / 2.0 - out.side / 2.0;
+    const double scale = side / out.side;
+    QPolygonF points;
+    for (const auto& [x, z] : line)
+        points << QPointF((x - out.x) * scale, (z - out.z) * scale);
+    QPainterPath path;
+    path.addPolygon(points);
+    path.closeSubpath();
+    QImage picture = canvas(side, side, Qt::black);
+    QPainter painter(&picture);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(Qt::NoBrush);
+    // One over the other they get darker towards the middle
+    for (const auto& [width, alpha] :
+         {std::pair{core * 2.05, 0.28}, std::pair{core * 1.4, 0.5}, std::pair{core, 0.9}}) {
+        painter.setPen(QPen(withAlpha(QColor(255, 0, 0), alpha), width * scale, Qt::SolidLine, Qt::RoundCap,
+                            Qt::RoundJoin));
+        painter.drawPath(path);
+    }
+    painter.end();
+    out.picture = toImage(picture);
+    return out;
 }
 
 } // namespace lcd

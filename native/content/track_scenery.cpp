@@ -302,10 +302,10 @@ double startLights(const Track& track) {
 
 Model makeTrackScenery(const Track& track, TrackPictures pictures) {
     Builder out;
-    // In the web version a layer over the road makes it this rough
     Material asphalt =
-        painted("Road", 0.86, 0.08, out.texture(std::move(pictures.road), Wrap::Clamp, Wrap::Repeat));
+        painted("Road", 0.68, 0.08, out.texture(std::move(pictures.road), Wrap::Clamp, Wrap::Repeat));
     asphalt.doubleSided = true;
+    asphalt.road = true;
     out.add(road(track), std::move(asphalt));
 
     auto [light, dark] = startLine(track.samples()[0]);

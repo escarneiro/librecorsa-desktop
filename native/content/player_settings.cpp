@@ -160,6 +160,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"graphics", "sharpen"}, s.sharpen);
     visit.oneOf({"graphics", "fpsCap"}, s.fpsCap, {0.0, 30.0, 60.0, 90.0, 120.0});
     visit.boolean({"graphics", "driverBody"}, s.driverBody);
+    visit.boolean({"graphics", "roadDetailBlur"}, s.roadBlur);
     visit.choice({"ui", "units", "temperature"}, s.temperatureUnit, {"c", "f"});
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});

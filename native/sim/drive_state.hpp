@@ -3,6 +3,7 @@
 #include "sim/car_pose.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/surface.hpp"
+#include "sim/tyre_marks.hpp"
 #include "sim/tyre_slip.hpp"
 
 #include <array>
@@ -69,6 +70,10 @@ struct DriveState {
     std::array<double, kWheels> travelSpeeds{};
     /// What each wheel is on, or was last on when in the air
     std::array<Surface, kWheels> surfaces{};
+    /// Where each wheel hangs from the body, in the world: over its tyre
+    std::array<Vector3, kWheels> wheelPlaces{};
+    /// How each tyre slides, for its marks
+    std::array<TyreSlide, kWheels> slides{};
     std::array<TyreReading, kWheels> tyres{};
     /// The front tyres' best temperatures, low and high
     std::array<double, 2> tyreWindow{};

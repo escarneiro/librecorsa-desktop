@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -59,8 +60,26 @@ TrackMesh meshOf(const Json& c) {
         mesh.cutBoxes.push_back(b);
     }
     mesh.noShadowMeshes = c.value("noShadowMeshes", std::vector<std::string>{});
+    mesh.roadMaterials = c.value("roadMaterials", std::vector<std::string>{});
     mesh.noShadowMaterials = c.value("noShadowMaterials", std::vector<std::string>{});
     return mesh;
+}
+
+std::string nameOf(SurfaceKind kind) {
+    switch (kind) {
+    case SurfaceKind::Asphalt:
+        return "asphalt";
+    case SurfaceKind::Kerb:
+        return "kerb";
+    case SurfaceKind::Gravel:
+        return "gravel";
+    case SurfaceKind::Grass:
+        return "grass";
+    case SurfaceKind::Concrete:
+        return "concrete";
+    default:
+        return "";
+    }
 }
 
 /// Whether the node and all above it are drawn
@@ -93,10 +112,15 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
     std::size_t leaves = 0;
     std::size_t sparse = 0;
     std::size_t others = 0;
+    std::size_t roads = 0;
+    std::size_t closer = 0;
+    std::array<std::size_t, 6> surfaces{};
     for (std::size_t c = 0; c < cases.size(); c++) {
         CAPTURE(c);
         const Json& expected = cases[c];
         Model model = parseModel(decoded(expected.at("glb").get<std::string>()));
+        for (Texture& t : model.textures)
+            t.wrapU = t.wrapV = Wrap::Clamp;
         const TrackMesh mesh = meshOf(expected);
         CHECK(isBaked(model, "roadFitted") == expected.at("roadFitted").get<bool>());
         CHECK(isBaked(model, "seamsFilled") == expected.at("seamsFilled").get<bool>());
@@ -145,6 +169,16 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
                 CHECK(m.leaf == look.at("leaf").get<bool>());
                 CHECK(m.coverage == look.at("coverage").get<bool>());
                 CHECK(m.sparse == look.at("sparse").get<bool>());
+                CHECK(nameOf(m.surface) == look.value("surface", ""));
+                CHECK(m.road == look.value("road", false));
+                CHECK((m.groundDetail ? m.groundDetail->tile : 0.0) == look.value("closer", 0.0));
+                if (look.contains("glows") && !m.unlit)
+                    CHECK((m.emissiveTexture && !m.groundDetail) == look.at("glows").get<bool>());
+                if (m.groundDetail)
+                    CHECK(model.textures[*m.emissiveTexture].wrapU == Wrap::Repeat);
+                roads += m.road ? 1 : 0;
+                closer += m.groundDetail ? 1 : 0;
+                surfaces[static_cast<std::size_t>(m.surface)]++;
                 leaves += m.leaf ? 1 : 0;
                 sparse += m.sparse ? 1 : 0;
                 others += m.coverage && !m.sparse && !m.leaf ? 1 : 0;
@@ -158,6 +192,10 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
     CHECK(leaves > 50);
     CHECK(sparse > 50);
     CHECK(others > 50);
+    CHECK(roads > 30);
+    CHECK(closer > 30);
+    for (const std::size_t kind : surfaces)
+        CHECK(kind > 15);
 }
 
 TEST_CASE("a picture's alpha tells an opaque, a cut-out and a soft one apart") {

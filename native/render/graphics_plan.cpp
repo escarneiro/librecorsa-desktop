@@ -18,6 +18,8 @@ GraphicsPlan graphicsPlan(const GraphicsChoice& choice, double pixelRatio) {
     GraphicsPlan plan;
     plan.multisampled = choice.quality == Quality::High;
     plan.shadows = low ? SunShadows::None : plan.multisampled ? SunShadows::Soft : SunShadows::Even;
+    plan.groundDetail = !low;
+    plan.groundBlur = choice.groundBlur;
     plan.scale = effective / native;
     plan.edgeAdaptive = !low;
     // More for a smaller scene, which is blurred by being enlarged

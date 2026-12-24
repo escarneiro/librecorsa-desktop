@@ -34,6 +34,11 @@ DriveState stateOf(const DrivenCar& car) {
                         .onRoad = true};
         out.travelSpeeds[i] = wheel.travelSpeed;
         out.surfaces[i] = wheel.ground.surface;
+        out.wheelPlaces[i] = wheel.mountPlace;
+        out.slides[i] = {.load = wheel.load,
+                         .slip = wheel.slip,
+                         .speed = js::hypot(wheel.sliding, wheel.speedSideways),
+                         .locked = lockedShare(wheel.sliding, wheel.speedAlong)};
         // As the web's F12026CarSim telemetry
         TyreReading& tyre = out.tyres[i];
         const auto thousandths = [](double x) { return js::round(x * 1000.0) / 1000.0; };

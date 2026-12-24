@@ -105,6 +105,7 @@ const FIELDS: Field[] = [
   [["graphics", "sharpen"], "boolean"],
   [["graphics", "fpsCap"], "oneOf", [0, 30, 60, 90, 120]],
   [["graphics", "driverBody"], "boolean"],
+  [["graphics", "roadDetailBlur"], "boolean"],
   [["ui", "units", "temperature"], "choice", ["c", "f"]],
   [["ui", "units", "pressure"], "choice", ["bar", "psi"]],
   [["ui", "detail"], "choice", ["simple", "advanced"]],

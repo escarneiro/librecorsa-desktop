@@ -22,8 +22,9 @@ bool isBaked(const Model& model, const char* flag);
 /// materials cleaned (scan-materials.ts: no metal but what is named so, rough enough, a see-through material
 /// that is really opaque or cut out made so), and paint over the ground pulled towards the eye (the decal
 /// nodes, a material's `depthOffset`), cut-outs told apart: leaves, fences and nets, others (leaf-shading.ts,
-/// alpha-coverage.ts). The rest of the web's rules are for later steps of milestone 7: the rough diffuse of
-/// concrete, the asphalt's sheen, wetness, surface detail, wires. Nodes are taken in the order Three.js takes
+/// alpha-coverage.ts), and the road and what the ground is made of (asphalt-sheen.ts, surface-detail.ts,
+/// ground-detail.ts). The rest of the web's rules are for later steps of milestone 7: the rough diffuse of
+/// concrete, wetness, wires. Nodes are taken in the order Three.js takes
 /// them, as a material's copy for paint keeps what it was then.
 void prepareCircuitModel(Model& model, const TrackMesh& mesh);
 

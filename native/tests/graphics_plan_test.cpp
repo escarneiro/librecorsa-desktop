@@ -27,6 +27,7 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         CHECK(plan.multisampled == expected.at("multisampled").get<bool>());
         // Smoothed afterwards wherever it isn't drawn with several samples
         CHECK(plan.multisampled != expected.at("smoothed").get<bool>());
+        CHECK(plan.groundDetail == (expected.at("quality") != "low"));
         CHECK(plan.shadows == shadows.at(expected.at("shadows")));
         CHECK(plan.scale == doctest::Approx(expected.at("scale").get<double>()).epsilon(1e-12));
         CHECK(plan.edgeAdaptive == (expected.at("quality") != "low"));
