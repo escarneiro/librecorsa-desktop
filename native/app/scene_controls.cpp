@@ -193,6 +193,7 @@ void SceneControls::setContent(Content content) {
     wheels_ = content.wheels != nullptr ? *content.wheels : CarWheels();
     standIn_ = content.standIn;
     mirrors_ = content.mirrors;
+    headlamps_ = content.headlamps;
     seenMirrors_ = {};
     closedCabin_ = content.closedCabin;
     standInDrives_ = {};
@@ -1043,6 +1044,7 @@ void SceneControls::chooseTimeOfDay(const QString& id) {
     const PlayerSettings next = withTimeOfDay(settings_, id.toStdString(), circuitsOwnTime());
     const bool given = givenHour_.has_value();
     givenHour_.reset();
+    lights_.leaveToGame();
     if (next == settings_ && given)
         startDay();
     changeSettings(next);
@@ -1319,6 +1321,8 @@ SceneState SceneControls::drawn() {
         car = drivenPose();
         shape = recording_->shape();
     }
+    // Below it is where the model's origin is: its axles are where the car's data says
+    shape.middle -= rig_->axlesAhead();
     if (!live_) {
         hud_.hide();
         garage_->setLive(std::nullopt);
@@ -1358,8 +1362,8 @@ SceneState SceneControls::drawn() {
     readings.car.brake = picturedBraking_ ? 1.0 : 0.0;
     if (live_)
         readings = dashReadingsOf(live_->state(), hud_.deltaS());
-    CarSurroundings around;
-    around.sunElevationDeg = sky_.elevation;
+    workLights(now);
+    const CarSurroundings around = lampsAround();
     state.carGlow = rig_->lamps().glow(lamps_, readings.car, around, seconds);
     if (dash_ != nullptr) {
         CarDash::Frame shown = dash_->update(dashMemory_, readings, around, livePaused_ ? 0.0 : seconds);
@@ -1377,9 +1381,43 @@ SceneState SceneControls::drawn() {
     state.carGrime = grimeOn(under, grime_);
 
     aimCamera(seconds, car, shape, state);
+    lightLamps(car, shape, readings.car.brake > 0.05, state);
     placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
                  state);
     return state;
+}
+
+void SceneControls::workLights(Clock::time_point now) {
+    const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
+    const bool driven = live_ && !livePaused_ && !settingsOpen_;
+    const HeadlightButton::Step button = lightsButton_.update(pad_ && pad_->leftStick, nowMs, driven);
+    if (button.switches)
+        lights_.turn(sky_.elevation, sky_.rain);
+    flashing_ = flash_.update(flashHeld_ || button.flash, nowMs,
+                              driven && headlamps_ != nullptr && headlamps_->any());
+}
+
+CarSurroundings SceneControls::lampsAround() const {
+    CarSurroundings out;
+    out.sunElevationDeg = sky_.elevation;
+    // On the title screen the car stands with its lamps lit
+    out.headlights = titled() || lights_.on(sky_.elevation, sky_.rain);
+    out.highBeam = flashing_;
+    return out;
+}
+
+void SceneControls::lightLamps(const CarPose& car, const CarShape& shape, bool braking, SceneState& state) {
+    if (headlamps_ == nullptr)
+        return;
+    const bool on = lights_.on(sky_.elevation, sky_.rain);
+    const Headlamps::Beam beam = headlamps_->beam(on, flashing_);
+    const std::vector<PartGlow> glass = headlamps_->glass(beam, titled());
+    state.carGlow.insert(state.carGlow.end(), glass.begin(), glass.end());
+    const Matrix axes = CarRig::axes(car, shape);
+    state.headlamps = headlamps_->spots(beam, axes, picture_.quality == GraphicsChoice::Quality::High);
+    const Vec3& eye = state.camera.position;
+    state.flares = headlamps_->flares(beam, on, braking, axes, {eye[0], eye[1], eye[2]},
+                                      (driving_ || live_) && traitsOf(seat_).onCar);
 }
 
 void SceneControls::aimCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state) {
@@ -1491,6 +1529,7 @@ void SceneControls::handle(QEvent* event) {
     case QEvent::FocusOut:
         // Their release goes to another window
         held_ = {};
+        flashHeld_ = false;
         break;
     case QEvent::KeyPress: {
         const auto* press = static_cast<QKeyEvent*>(event);
@@ -1511,8 +1550,8 @@ void SceneControls::handle(QEvent* event) {
         case Qt::Key_C:
             changeSeat();
             break;
-        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD; and for testing
-        // O the odometer and U the computer's use
+        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD; for testing O
+        // the odometer and U the computer's use, and so L for the headlights, which U is in the web
         case Qt::Key_P:
             setAutopilot(!autopilot());
             break;
@@ -1525,6 +1564,9 @@ void SceneControls::handle(QEvent* event) {
         case Qt::Key_H:
             hudShown_ = !hudShown_;
             emit hudShownChanged();
+            break;
+        case Qt::Key_L:
+            lights_.turn(sky_.elevation, sky_.rain);
             break;
         case Qt::Key_O:
             setOdometerShown(!odometerShown_);
@@ -1645,6 +1687,9 @@ bool SceneControls::driveKey(int key, bool down) {
         return true;
     case Qt::Key_Q:
         pressed_.shiftDown = pressed_.shiftDown || down;
+        return true;
+    case Qt::Key_Y:
+        flashHeld_ = down;
         return true;
     case Qt::Key_N:
         pressed_.neutral = pressed_.neutral || down;

@@ -1132,6 +1132,26 @@ const char* SelfTest::tryInput() {
             // Left on, for the frames to come: finish() reads it
             press(Qt::Key_U);
         }
+        // The headlights: L switches them, Y flashes them while it is held
+        {
+            const auto reach = [&scene] {
+                const std::vector<LampSpot> beams = scene.state().headlamps;
+                return beams.empty() ? 0.0 : beams.front().range;
+            };
+            if (reach() != 0.0)
+                return "the headlights are on in daylight";
+            hold(Qt::Key_Y, QEvent::KeyPress);
+            const double flash = reach();
+            hold(Qt::Key_Y, QEvent::KeyRelease);
+            press(Qt::Key_L);
+            QThread::msleep(200);
+            const double low = reach();
+            if (low <= 0.0 || flash <= low)
+                return "L didn't switch the headlights on, or Y didn't flash them";
+            press(Qt::Key_L);
+            if (reach() != 0.0)
+                return "L didn't switch the headlights off";
+        }
         // The HUD's circuit map: drawn as the web's, the car moving on it, zoomed round the car by its setting
         {
             const auto* map = window_.overlay()->root()->findChild<QQuickItem*>("hudMap");

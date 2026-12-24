@@ -173,6 +173,20 @@ TEST_CASE("a car at rest is as its model has it") {
     CHECK(rig.eye(lcd::DrivingView::Cockpit)->fieldOfViewDeg == 60.0);
 }
 
+TEST_CASE("a model's origin need not be between its axles") {
+    lcd::Model model = lcd::loadModel(kCar);
+    const double usual = lcd::CarRig(model).axlesAhead();
+    CHECK(std::abs(usual) < 0.1);
+    for (lcd::Node& node : model.nodes)
+        if (node.name == "WHEEL_LF" || node.name == "WHEEL_RF")
+            node.local[14] += 0.3;
+    CHECK(lcd::CarRig(model).axlesAhead() == about(usual + 0.15));
+    for (lcd::Node& node : model.nodes)
+        if (node.name == "WHEEL_LR")
+            node.name = "GONE";
+    CHECK(lcd::CarRig(model).axlesAhead() == 0.0);
+}
+
 TEST_CASE("a body is lowered on its wheels, with the driver") {
     const lcd::Model model = lcd::loadModel(kCar);
     const lcd::CarRig rig(model, 0.1);

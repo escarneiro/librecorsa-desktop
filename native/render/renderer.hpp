@@ -10,6 +10,7 @@
 #include "render/glass.hpp"
 #include "render/gpu_timer.hpp"
 #include "render/graphics_plan.hpp"
+#include "render/lamp_flares.hpp"
 #include "render/mirror_clock.hpp"
 #include "render/mirror_glass.hpp"
 #include "render/mirror_strip.hpp"
@@ -59,6 +60,9 @@ struct SceneState {
     std::vector<std::size_t> carHidden;
     /// The car's lamps and instruments
     std::vector<PartGlow> carGlow;
+    /// Its headlamps' beams, and the glare of its lamps
+    std::vector<LampSpot> headlamps;
+    std::vector<LampFlare> flares;
     /// Its rims' parts that aren't there whole, and its tyres on the road
     std::vector<PartShare> carShares;
     std::vector<ShapedPart> carTyres;
@@ -207,6 +211,7 @@ private:
     /// If the card can do it
     std::optional<AirHaze> airHaze_;
     ContactShadow contactShadow_;
+    LampFlares flares_;
     CarReflections reflections_;
     ReflectionPace pace_;
     /// Of the frames, added up

@@ -361,6 +361,19 @@ web's picture of the same place.
   places at most 0.7 %. Different on purpose: the web works out the sky's tables at each start, here they come with the
   program (1.7 MB), so starting takes no longer and weak cards need nothing special; and the web leaves the haze out under a
   circuit's own start height, here it goes on. The clouds that the web draws in this sky are step 7.15.
+- **7.11**, part 1 (2026-12-24): the headlights. They come on by themselves with the sun under 6° (and in rain, once there is
+  any); L switches them, Y flashes the high beam while held, and on a gamepad pressing the left stick does both (a tap
+  flashes, holding it half a second switches). Two beams with the web's dipped shape light the road, the circuit and the
+  cars on High, one for both lamps on Medium and Low; the lamps' glass shines, front and tail lamps have their glare, and
+  dark glass over a lamp is made clear. Where the lamps are is found as the web finds it: from the mod's `lights` or
+  `emissives`, else by the parts' names, else from the car's class. Checked on 48 made-up cars in 576 poses against the
+  web's code. Beside the web at Spa and the Test Pad at night the pictures are alike, and the autopilot drives Spa at
+  midnight by them. At Spa on the RX 6600 the beams cost 0.4 ms at night, and at most 0.1 ms by day. Different on purpose:
+  U is the usage display here; and where a mod's list has a lamp in the cabin (the converter does that) or in the middle
+  of the car, the port passes it over, and a colour listed as dim doesn't dim the beam (the web's Audi has a quarter of
+  the light). Left out: what only LibreCorsa's own cars need (their own places for lamps, masks of the glass).
+  Found on the way: a car whose axles aren't evenly round its model's origin stood that much too far ahead or behind (the
+  Audi 10 cm, the others 1 to 7 cm).
 
 ### Later milestones
 

@@ -7,6 +7,7 @@
 #include "content/car_livery.hpp"
 #include "content/car_mirrors.hpp"
 #include "content/car_wheels.hpp"
+#include "content/headlamps.hpp"
 #include "content/model.hpp"
 #include "content/stand_in_driver.hpp"
 #include "render/road_surface.hpp"
@@ -48,6 +49,7 @@ struct LoadedCar {
     CarWheels wheels;
     std::optional<StandInDriver> standIn;
     CarMirrors mirrors;
+    Headlamps headlamps;
     /// As CarRig takes it
     double bodyDrop = 0.0;
     /// Its physics; none for a model on its own, which can be shown but not driven

@@ -312,26 +312,52 @@ void main() {
     float napMost = max(nap.r, max(nap.g, nap.b));
     float napSeen = napMost > 0.0 ? napAround(nv) : 0.0;
 
-    // The sun, where it lands and nothing stands before it
-    vec3 sunHere = daylight.sun.rgb;
-    float into = dot(back.xyz, eye.xyz - place);
-    if (dot(n, toSun) > 0.0 || (clearcoat > 0.0 && dot(coatNormal, toSun) > 0.0))
-        sunHere *= sunLight(place, outwards, into);
-    vec3 sun = clamp(dot(n, toSun), 0.0, 1.0) * sunHere;
-    float halfCosine = clamp(dot(toEye, normalize(toSun + toEye)), 0.0, 1.0);
-    vec3 direct = sun * matt * (1.0 - fresnel(plain, f90, halfCosine));
-    vec3 shine = brushed ? brushedHighlight(n, grain, beside, toEye, toSun, f0, f90, roughness)
-                         : highlight(n, toEye, toSun, f0, f90, roughness);
-    direct += sun * shine * (1.0 + f0 * (1.0 / (table.x + table.y) - 1.0));
+    vec3 direct = vec3(0.0);
     vec3 overNap = vec3(0.0);
-    if (napMost > 0.0) {
-        float nl = clamp(dot(n, toSun), 0.0, 1.0);
-        direct *= 1.0 - napMost * max(napSeen, napAround(nl));
-        overNap = sun * nap * napHighlight(nl, nv, clamp(dot(n, normalize(toSun + toEye)), 0.0, 1.0));
+    // On the lacquer, which lies smooth over the bumps, but for its own
+    float roughnessC = clearcoat > 0.0 ? smoothed(m.clearcoatRoughness, turn, coatX, coatY) : 1.0;
+    vec3 onCoat = vec3(0.0);
+    float into = dot(back.xyz, eye.xyz - place);
+    // The sun, where it lands and nothing stands before it, and then the headlamps
+    for (int i = 0; i < 3; i++) {
+        vec3 toLight = toSun;
+        vec3 lightHere = daylight.sun.rgb;
+        if (i > 0) {
+            Headlamp lamp = headlamps[i - 1];
+            if (lamp.at.w == 0.0)
+                break;
+            toLight = lamp.at.xyz - place;
+            float way = length(toLight);
+            if (way >= lamp.at.w)
+                continue;
+            lightHere = lamp.light.rgb * headlampShare(lamp, toLight, way);
+            toLight /= way;
+        }
+        float nl = dot(n, toLight);
+        float nlC = clearcoat > 0.0 ? dot(coatNormal, toLight) : 0.0;
+        if (max(nl, nlC) <= 0.0 || lightHere == vec3(0.0))
+            continue;
+        if (i == 0)
+            lightHere *= sunLight(place, outwards, into);
+        nl = clamp(nl, 0.0, 1.0);
+        vec3 lit = nl * lightHere;
+        vec3 between = normalize(toLight + toEye);
+        float halfCosine = clamp(dot(toEye, between), 0.0, 1.0);
+        vec3 here = lit * matt * (1.0 - fresnel(plain, f90, halfCosine));
+        vec3 shine = brushed ? brushedHighlight(n, grain, beside, toEye, toLight, f0, f90, roughness)
+                             : highlight(n, toEye, toLight, f0, f90, roughness);
+        here += lit * shine * (1.0 + f0 * (1.0 / (table.x + table.y) - 1.0));
+        if (napMost > 0.0) {
+            here *= 1.0 - napMost * max(napSeen, napAround(nl));
+            overNap += lit * nap * napHighlight(nl, nv, clamp(dot(n, between), 0.0, 1.0));
+        }
+        if (FINISHES && flakes.amount > 0.0)
+            here += lit * flakes.tint * flakes.amount * 5.0 * pow(clamp(dot(flakes.normal, between), 0.0, 1.0), 900.0);
+        direct += here;
+        if (clearcoat > 0.0)
+            onCoat += clamp(nlC, 0.0, 1.0) * lightHere *
+                      highlight(coatNormal, toEye, toLight, vec3(PLAIN_REFLECTION), 1.0, roughnessC);
     }
-    if (FINISHES && flakes.amount > 0.0)
-        direct += sun * flakes.tint * flakes.amount * 5.0 *
-                  pow(clamp(dot(flakes.normal, normalize(toSun + toEye)), 0.0, 1.0), 900.0);
 
     // Everything else around
     Scattered nonMetal = scatter(table, plain, f90);
@@ -362,13 +388,9 @@ void main() {
     // A layer of clear lacquer on top
     if (clearcoat > 0.0) {
         const vec3 f0c = vec3(PLAIN_REFLECTION);
-        // Lacquer lies smooth over the bumps, but for its own
-        float roughnessC = smoothed(m.clearcoatRoughness, turn, coatX, coatY);
         float nvC = clamp(dot(coatNormal, toEye), 0.0, 1.0);
         vec2 tableC = texture(reflectionTable, vec2(roughnessC, nvC)).rg;
-        vec3 coat = clamp(dot(coatNormal, toSun), 0.0, 1.0) * sunHere *
-                    highlight(coatNormal, toEye, toSun, f0c, 1.0, roughnessC);
-        coat += reflected(coatNormal, toEye, roughnessC) * shows * (f0c * tableC.x + tableC.y) * occlusion;
+        vec3 coat = onCoat + reflected(coatNormal, toEye, roughnessC) * shows * (f0c * tableC.x + tableC.y) * occlusion;
         light = light * (1.0 - clearcoat * fresnel(f0c, 1.0, nvC)) + coat * clearcoat;
     }
 

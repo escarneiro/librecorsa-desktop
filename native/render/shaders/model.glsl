@@ -1,5 +1,6 @@
 // What model.vert and model.frag share with model_view.cpp
 #include "daylight.glsl"
+#include "headlamp.glsl"
 #include "tyre_shape.glsl"
 
 layout(set = 0, binding = 0) uniform Frame {
@@ -39,6 +40,8 @@ layout(set = 0, binding = 0) uniform Frame {
     // tyre_look.glsl's `look` and `fit`
     vec4 tyreLooks[4];
     vec4 tyreFits[4];
+    // The car's, those that are on first
+    Headlamp headlamps[2];
 };
 
 struct Material {

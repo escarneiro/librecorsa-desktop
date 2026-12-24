@@ -90,6 +90,8 @@ struct PadReading {
     bool east = false;
     bool up = false;
     bool down = false;
+    /// The left stick pressed in: the headlights
+    bool leftStick = false;
 };
 
 /// Where a gamepad's pedals are

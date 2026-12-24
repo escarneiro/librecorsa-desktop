@@ -100,6 +100,7 @@ std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
     constexpr std::size_t kWest = 2;
     constexpr std::size_t kBack = 4;
     constexpr std::size_t kStart = 6;
+    constexpr std::size_t kLeftStick = 7;
     constexpr std::size_t kDpadUp = 11;
     constexpr std::size_t kDpadDown = 12;
     for (const InputDevice& device : devices) {
@@ -123,7 +124,8 @@ std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
                           .back = held(kBack),
                           .east = held(kEast),
                           .up = held(kDpadUp),
-                          .down = held(kDpadDown)};
+                          .down = held(kDpadDown),
+                          .leftStick = held(kLeftStick)};
     }
     return std::nullopt;
 }

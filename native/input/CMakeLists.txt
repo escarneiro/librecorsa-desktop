@@ -15,6 +15,8 @@ add_library(lcd_input STATIC
     force_feedback.cpp
     force_feedback.hpp
     force_limiter.hpp
+    headlight_switch.cpp
+    headlight_switch.hpp
     menu_pad.cpp
     menu_pad.hpp
     wheel.cpp

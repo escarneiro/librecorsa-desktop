@@ -24,6 +24,13 @@ namespace {
 using TyreConstants = std::array<std::array<float, 4>, 10>;
 constexpr std::size_t kTyres = 4;
 
+/// headlamp.glsl's
+struct HeadlampConstants {
+    std::array<float, 4> at;
+    std::array<float, 4> aim;
+    std::array<float, 4> light;
+};
+
 struct FrameConstants {
     Mat4 viewProjection;
     std::array<float, 4> right;
@@ -47,6 +54,7 @@ struct FrameConstants {
     std::array<TyreConstants, kTyres> tyres;
     std::array<std::array<float, 4>, kTyres> tyreLooks;
     std::array<std::array<float, 4>, kTyres> tyreFits;
+    std::array<HeadlampConstants, ModelView::kHeadlamps> headlamps;
 };
 /// The width of an edge that is the same everywhere (pixels of the map)
 constexpr float kEvenEdge = 2.5F;
@@ -719,7 +727,18 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
         scene.grime.ground,
         {},
         {},
+        {},
         {}};
+    for (std::size_t i = 0; i < std::min(scene.headlamps.size(), kHeadlamps); i++) {
+        const LampSpot& lamp = scene.headlamps[i];
+        const auto three = [](const auto& a, const auto& b, const auto& c, double w) {
+            return std::array{static_cast<float>(a), static_cast<float>(b), static_cast<float>(c),
+                              static_cast<float>(w)};
+        };
+        constants.headlamps[i] = {three(lamp.position.x, lamp.position.y, lamp.position.z, lamp.range),
+                                  three(lamp.direction.x, lamp.direction.y, lamp.direction.z, lamp.edge),
+                                  three(lamp.light[0], lamp.light[1], lamp.light[2], lamp.whole)};
+    }
     for (std::size_t i = 0; i < shapes_.size(); i++) {
         const auto [at, shape, look, radius, halfWidth] = shapes_[i];
         const auto four = [](double x, double y, double z, double w) {

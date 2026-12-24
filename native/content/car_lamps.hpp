@@ -30,10 +30,10 @@ struct PartGlow {
     Through through = Through::Emissive;
 };
 
-/// The lamps of a converted car. Those that its mod lists (`extFx.emissives`, from Assetto Corsa's lights.ini and
-/// ext_config.ini) shine as the web's `car-ext-lights.ts` lights them; and at the car's tail, those that aren't listed
-/// but have a lamp's name shine when it brakes, as in `car-headlights.ts`.
-/// Not ported, for the step that brings the night: headlights by name, flares, light on the road, race number panels.
+/// The lamps of a converted car. Those that its mod lists (`extFx.emissives`, from Assetto Corsa's lights.ini
+/// and ext_config.ini) shine as the web's `car-ext-lights.ts` lights them; and at the car's tail, those that
+/// aren't listed but have a lamp's name shine when it brakes, as in `car-headlights.ts`. The headlights'
+/// beams, and the glare of the lamps, are Headlamps'. Not ported: race number panels, flares of other lamps.
 class CarLamps {
 public:
     /// @param middle CarShape::middle, for where the tail begins
@@ -49,6 +49,9 @@ public:
     /// @param seconds since the last frame
     std::vector<PartGlow> glow(Memory& memory, const CarReadings& car, const CarSurroundings& around,
                                double seconds) const;
+    /// Whether the mod lists a lamp that lights this part
+    /// @param part of the node's mesh
+    bool lights(std::size_t node, std::size_t part) const;
 
 private:
     struct Place {

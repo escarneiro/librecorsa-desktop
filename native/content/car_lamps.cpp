@@ -1,6 +1,7 @@
 #include "content/car_lamps.hpp"
 
 #include "content/extfx_values.hpp"
+#include "content/lamp_parts.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -21,73 +22,22 @@ constexpr double kBrightest = 16.0;
 /// The same for one in the cabin, by day
 constexpr double kBrightestInCabin = 1.6;
 
-struct Box {
-    Vector3 low{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(),
-                std::numeric_limits<double>::infinity()};
-    Vector3 high{-std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
-                 -std::numeric_limits<double>::infinity()};
-
-    void add(const Vector3& p) {
-        low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
-        high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
-    }
-    bool empty() const { return !(low.x <= high.x); }
-    Vector3 middle() const { return {(low.x + high.x) * 0.5, (low.y + high.y) * 0.5, (low.z + high.z) * 0.5}; }
-};
-
-/// The box in the car's space around the box in the part's own: Three.js's Box3.applyMatrix4
-Box boxOf(const Model& model, const ThreeObject& mesh) {
-    Box own;
-    for (const Vertex& v : model.meshes[*mesh.mesh].parts[mesh.part].vertices)
-        own.add({v.position[0], v.position[1], v.position[2]});
-    Box out;
-    if (own.empty())
-        return out;
-    for (std::size_t corner = 0; corner < 8; corner++)
-        out.add(transformed({(corner & 4) != 0 ? own.high.x : own.low.x, (corner & 2) != 0 ? own.high.y : own.low.y,
-                             (corner & 1) != 0 ? own.high.z : own.low.z},
-                            mesh.world));
-    return out;
-}
-
-/// Around the driver's eye, as far as the dash, the seat, the switches and the roof
-bool inCabin(const Model& model, const ThreeTree& tree, std::size_t object, const std::array<double, 3>& eye) {
-    // With all that hangs from it
-    Box box;
-    tree.traverse(object, [&](std::size_t o) {
-        if (!tree.objects[o].mesh)
-            return;
-        const Box one = boxOf(model, tree.objects[o]);
-        if (!one.empty()) {
-            box.add(one.low);
-            box.add(one.high);
-        }
-    });
-    const Vector3 at = box.empty() ? Vector3{} : box.middle();
-    return std::abs(at.x) <= 0.8 && at.y >= eye[1] - 0.9 && at.y <= eye[1] + 0.45 && at.z >= eye[2] - 0.7 &&
-           at.z <= eye[2] + 1.2;
-}
-
-bool matches(const std::string& name, const std::regex& what) {
-    return std::regex_search(name, what);
-}
-
 // What cars' files call the lamps at the tail, and what sounds like one but isn't
 bool isTailLamp(const std::string& name) {
     static const std::regex kNames("tail_?light|rear_?light|brake_?light|stop_?light|lamp_?rear",
                                    std::regex::icase | std::regex::optimize);
-    return matches(name, kNames);
+    return hasWord(name, kNames);
 }
 bool isSomeLamp(const std::string& name) {
     static const std::regex kNames("(?:^|_)lights?(?:_?\\d+)?$|interactive_lights",
                                    std::regex::icase | std::regex::optimize);
-    return matches(name, kNames);
+    return hasWord(name, kNames);
 }
 bool isNoTailLamp(const std::string& name) {
     static const std::regex kNames("head_?light|front_?light|reverse|indicator|amber|dash|wheel|steer|interior|clearled|"
                                    "glass|caliper|disc|drum|reflector",
                                    std::regex::icase | std::regex::optimize);
-    return matches(name, kNames);
+    return hasWord(name, kNames);
 }
 
 /// A mirror's glass, which a mod lights to show a camera's picture: there the mirror itself is drawn
@@ -99,44 +49,12 @@ bool isMirrorGlass(const ThreeTree& tree, std::size_t object, const std::vector<
         return true;
     // A lamp in a mirror's housing is one, glass or not
     static const std::regex kLamp("turn|indic|blink|signal|light|led", std::regex::optimize);
-    if (std::ranges::any_of(keys, [](const std::string& key) { return matches(key, kLamp); }))
+    if (std::ranges::any_of(keys, [](const std::string& key) { return hasWord(key, kLamp); }))
         return false;
     const auto any = [&](const char* word) {
         return std::ranges::any_of(keys, [&](const std::string& key) { return key.find(word) != std::string::npos; });
     };
     return any("mirror") && (material.find("glass") != std::string::npos || any("glass"));
-}
-
-/// A part of a mesh that could be a lamp
-struct Slot {
-    std::size_t object;
-    std::vector<std::string> keys;
-    std::string material;
-};
-
-/// Those of one of the nodes and of one of the materials; without any such, those of either
-std::vector<std::size_t> slotsOf(const std::vector<Slot>& slots, const std::vector<std::string>& nodes,
-                                 const std::vector<std::string>& materials) {
-    std::vector<std::string> nodeKeys;
-    for (const std::string& name : nodes)
-        for (std::string& key : nameKeys(trimmed(name)))
-            nodeKeys.push_back(std::move(key));
-    std::vector<std::string> materialKeys;
-    for (const std::string& name : materials)
-        if (std::string key = lowerCase(trimmed(name)); !key.empty())
-            materialKeys.push_back(std::move(key));
-    std::vector<std::size_t> both;
-    std::vector<std::size_t> either;
-    for (std::size_t i = 0; i < slots.size(); i++) {
-        const bool byNode = std::ranges::any_of(
-            nodeKeys, [&](const std::string& key) { return std::ranges::find(slots[i].keys, key) != slots[i].keys.end(); });
-        const bool byMaterial = std::ranges::find(materialKeys, slots[i].material) != materialKeys.end();
-        if (byNode && byMaterial)
-            both.push_back(i);
-        if (byNode || byMaterial)
-            either.push_back(i);
-    }
-    return both.empty() ? either : both;
 }
 
 double smoothStep(double x, double from, double to) {
@@ -163,20 +81,7 @@ CarLamps::CarLamps(const Model& model, double middle) {
     const Json notes = carNotes(model, tree);
     const Json effects = effectsIn(notes);
 
-    // Not parts without light (Three.js's MeshBasicMaterial)
-    std::vector<Slot> slots;
-    const auto materialOf = [&](std::size_t object) -> Material {
-        const ThreeObject& mesh = tree.objects[object];
-        const auto& m = model.meshes[*mesh.mesh].parts[mesh.part].material;
-        return m ? model.materials[*m] : Material{};
-    };
-    for (const auto& [object, top] : partsOnBody(tree)) {
-        if (!tree.objects[object].mesh)
-            continue;
-        const Material material = materialOf(object);
-        if (!material.unlit)
-            slots.push_back({object, keysUpTo(tree, object, top), lowerCase(material.name)});
-    }
+    const std::vector<LampSlot> slots = lampSlots(model, tree);
 
     // The lamps the mod lists, by the parts they light
     std::vector<Json> entries = entriesIn(effects, "emissives");
@@ -210,7 +115,7 @@ CarLamps::CarLamps(const Model& model, double middle) {
         const std::size_t object = slots[s].object;
         if (channelsOf[s].empty() || isMirrorGlass(tree, object, slots[s].keys, slots[s].material))
             continue;
-        const Material material = materialOf(object);
+        const Material material = materialOf(model, tree.objects[object]);
         Glass glass;
         glass.channels = channelsOf[s];
         glass.cabin = eye && !lens[s] && inCabin(model, tree, object, *eye);
@@ -274,15 +179,12 @@ CarLamps::CarLamps(const Model& model, double middle) {
     const double forwards = middle - 0.5 * (axle("WHEEL_LF").value_or(1.5) + axle("WHEEL_LR").value_or(-1.5));
     for (std::size_t s = 0; s < slots.size(); s++) {
         const std::size_t object = slots[s].object;
-        bool wheel = false;
-        for (std::optional<std::size_t> at = object; at; at = tree.objects[*at].parent)
-            wheel = wheel || tree.objects[*at].name == "STEER" || tree.objects[*at].name == "STEER_BASE";
-        if (glassOf[s] || wheel)
+        if (glassOf[s] || onSteeringWheel(tree, object))
             continue;
-        const Box box = boxOf(model, tree.objects[object]);
+        const LampBox box = boxOf(model, tree.objects[object]);
         if (box.empty() || !(box.high.z + forwards < -0.5))
             continue;
-        const Material material = materialOf(object);
+        const Material material = materialOf(model, tree.objects[object]);
         const std::string& name = tree.objects[object].name;
         if (isNoTailLamp(material.name) || isNoTailLamp(name))
             continue;
@@ -290,6 +192,13 @@ CarLamps::CarLamps(const Model& model, double middle) {
             tailLamps_.push_back(
                 {{*tree.objects[object].node, tree.objects[object].part}, material.emissiveTexture.has_value()});
     }
+}
+
+bool CarLamps::lights(std::size_t node, std::size_t part) const {
+    return std::ranges::any_of(glasses_, [&](const Glass& glass) {
+        return std::ranges::any_of(glass.places,
+                                   [&](const Place& p) { return p.node == node && p.part == part; });
+    });
 }
 
 std::vector<PartGlow> CarLamps::glow(Memory& memory, const CarReadings& car, const CarSurroundings& around,

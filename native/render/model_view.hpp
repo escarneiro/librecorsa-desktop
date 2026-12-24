@@ -4,6 +4,7 @@
 #include "content/car_livery.hpp"
 #include "content/car_mirrors.hpp"
 #include "content/car_wheels.hpp"
+#include "content/headlamps.hpp"
 #include "content/model.hpp"
 #include "content/tyre_seating.hpp"
 #include "render/buffer.hpp"
@@ -59,6 +60,8 @@ public:
     static constexpr std::uint32_t kStripAside = kSidesAside + 1;
     static constexpr std::uint32_t kAside = kSidesAside + 2;
 
+    static constexpr std::size_t kHeadlamps = 2;
+
     /// The scene now has several samples for each pixel, or one. The card must not be drawing.
     void setMultisampled(bool multisampled);
 
@@ -110,6 +113,8 @@ public:
         /// Whether a car's surfaces have their detail (CarFinish)
         bool carFinishes = true;
         Grime grime{};
+        /// The car's that are on, kHeadlamps at most
+        std::span<const LampSpot> headlamps{};
     };
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one

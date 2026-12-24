@@ -32,6 +32,8 @@ public:
                              std::span<const CarDriver::Posed> driver = {}) const;
     /// From the car's axes, whose origin is on the ground between the axles, to the world
     static Matrix axes(const CarPose& car, const CarShape& shape);
+    /// How far ahead of the model's origin the point between its axles is
+    double axlesAhead() const { return axlesAhead_; }
     /// The same from its body's place in the model
     Matrix body(const CarPose& car, const CarShape& shape) const;
     /// From the car's axes to the world on the road under its centre of gravity: where its contact shadow
@@ -73,6 +75,7 @@ private:
     std::optional<CarDriver> driver_;
     CarLamps lamps_;
     double bodyDrop_ = 0.0;
+    double axlesAhead_ = 0.0;
     /// Each way
     double steeringLock_ = 0.0;
     /// For each node, whether it is a wheel, a hub or a part of one

@@ -37,12 +37,13 @@ if(LCD_BUILD_APP)
         driving_controls_test.cpp
         driving_settings_test.cpp
         force_test.cpp
+        headlight_switch_test.cpp
         input_test.cpp
         menu_nav_test.cpp
         main.cpp
         player_lap_test.cpp)
     target_include_directories(lcd_input_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-    target_link_libraries(lcd_input_tests PRIVATE lcd_content lcd_input SDL3::SDL3)
+    target_link_libraries(lcd_input_tests PRIVATE lcd_content lcd_input SDL3::SDL3 nlohmann_json::nlohmann_json)
     target_compile_definitions(lcd_input_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
     add_test(NAME input COMMAND lcd_input_tests)
 
@@ -56,6 +57,7 @@ if(LCD_BUILD_APP)
         daylight_test.cpp
         main.cpp
         graphics_plan_test.cpp
+        headlamp_light_test.cpp
         mirrors_shown_test.cpp
         reflection_pace_test.cpp
         road_marks_test.cpp
@@ -84,6 +86,7 @@ add_executable(lcd_content_tests
     car_dash_test.cpp
     car_finish_test.cpp
     car_lamps_test.cpp
+    headlamps_test.cpp
     car_livery_test.cpp
     car_mirrors_test.cpp
     car_wheels_test.cpp

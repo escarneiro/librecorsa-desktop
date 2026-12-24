@@ -58,6 +58,10 @@ add_library(lcd_content STATIC
     ktx2.cpp
     ktx2.hpp
     json_numbers.hpp
+    headlamps.cpp
+    headlamps.hpp
+    lamp_parts.cpp
+    lamp_parts.hpp
     locale_text.cpp
     locale_text.hpp
     mod_manifest.cpp

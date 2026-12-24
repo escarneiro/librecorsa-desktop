@@ -10,6 +10,7 @@
 #include "content/car_wheels.hpp"
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
+#include "content/headlamps.hpp"
 #include "content/player_settings.hpp"
 #include "content/recorded_drive.hpp"
 #include "content/stand_in_driver.hpp"
@@ -17,6 +18,7 @@
 #include "hud/hud_mirror.hpp"
 #include "input/driving.hpp"
 #include "input/force_feedback.hpp"
+#include "input/headlight_switch.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
 #include "sim/car_grime.hpp"
@@ -138,6 +140,7 @@ public:
         /// Of a car whose model has no driver
         const StandInDriver* standIn;
         const CarMirrors* mirrors;
+        const Headlamps* headlamps;
         /// It has a roof
         bool closedCabin = true;
         std::optional<CarData> data;
@@ -456,6 +459,12 @@ private:
     /// Whether the title screen's own camera looks at the standing car
     bool titled() const { return title_ && !driving_ && !live_ && !forPictures_; }
 
+    /// The headlights' button and the flash, each frame
+    void workLights(Clock::time_point now);
+    /// The car's lamps, and its cockpit's as far as they light by themselves
+    CarSurroundings lampsAround() const;
+    void lightLamps(const CarPose& car, const CarShape& shape, bool braking, SceneState& state);
+
     /// The car standing on the grid
     void park();
     /// Its wheels as they are drawn: how far round, how blurred, and on the road
@@ -480,6 +489,13 @@ private:
     CarDash::Memory dashMemory_;
     const StandInDriver* standIn_ = nullptr;
     const CarMirrors* mirrors_ = nullptr;
+    const Headlamps* headlamps_ = nullptr;
+    HeadlightSwitch lights_;
+    HeadlightButton lightsButton_;
+    FlashTimer flash_;
+    /// The flash's key
+    bool flashHeld_ = false;
+    bool flashing_ = false;
     hud::SeenMirrors seenMirrors_;
     QRectF mirrorPlace_;
     bool closedCabin_ = true;

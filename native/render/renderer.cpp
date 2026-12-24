@@ -71,7 +71,8 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
               VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(skyLight(moment_)), atmosphere_(device_), environment_(device_, atmosphere_),
       shadow_(device_), sky_(device_, atmosphere_, samples_.samples()),
-      contactShadow_(device_, samples_.samples()), reflections_(device_), surfaces_(device_),
+      contactShadow_(device_, samples_.samples()), flares_(device_, samples_.samples()),
+      reflections_(device_), surfaces_(device_),
       road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
       car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled,
                                        false)),
@@ -208,6 +209,7 @@ void Renderer::remakeScene() {
         depth_.setSamples(samples);
         sky_.setSamples(samples);
         contactShadow_.setSamples(samples);
+        flares_.setSamples(samples);
         car_->setMultisampled(plan_.multisampled);
         track_->setMultisampled(plan_.multisampled);
         if (mirrorGlass_)
@@ -361,7 +363,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                                  plan_.groundDetail,
                                  groundBlur(scene.camera),
                                  plan_.carFinishes,
-                                 scene.carGrime};
+                                 scene.carGrime,
+                                 scene.headlamps};
     nowMs_ += scene.seconds * 1000.0;
     pace_.setRate(plan_.reflections);
     std::optional<VkDescriptorImageInfo> reflects;
@@ -432,6 +435,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
         contactShadow_.draw(commands, ContactShadow::Of::Tyre, tyre, scene.camera, aspect);
     track_->drawSeeThrough(commands, frame_);
     car_->drawSeeThrough(commands, frame_);
+    flares_.draw(commands, scene.flares, scene.camera, aspect);
     vkCmdEndRendering(commands);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
     if (depthsRead)

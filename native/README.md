@@ -262,6 +262,14 @@ come from Linux's `/proc/stat`, and the whole card's and its memory from what it
 amdgpu does. What isn't known is left out. A card that has little to do slows its clock, so a high share at a low load
 is no sign of trouble: the time for a frame says more.
 
+The headlights come on by themselves in the dark. L switches them on or off while driving, Y flashes the high beam as long
+as it is held; on a gamepad pressing the left stick flashes, and switches when held for half a second. `content/headlamps`
+finds a car's lamps, `shaders/headlamp.glsl` has the beam's shape. The check:
+
+```sh
+npx tsx native/tools/headlamps-reference.ts > native/tests/headlamps_reference.json
+```
+
 `--full-garage` offers in the Garage what the web version left out in December 2026 as well: springs, dampers, brakes,
 differential, ride height and more on the Scirocco and the cars made on it, and a few rows on the Skylines
 (`content/full-garage.json`, taken from the web's sheets before that change). Without the option a car leaves the

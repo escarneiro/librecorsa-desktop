@@ -127,6 +127,8 @@ CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double mid
             corner.centre = {at[12], at[13], at[14]};
         }
     }
+    if (corners_[0].wheel && corners_[2].wheel)
+        axlesAhead_ = (corners_[0].centre.z + corners_[2].centre.z) / 2.0;
     steeringWheel_ = find(model, "STEER");
     placeEyes(model);
     for (std::size_t i = 0; i < model.nodes.size(); i++) {
