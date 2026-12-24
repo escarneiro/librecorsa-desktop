@@ -60,6 +60,9 @@ struct DriveState {
     double throttle = 0.0;
     double brake = 0.0;
     bool stalled = false;
+    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    double shaftSpeed = 0.0;
+    double shaftTorque = 0.0;
     /// What a boost gauge shows: the air's pressure is 1 bar
     double boostBar = 1.0;
     /// How fast each wheel's suspension is compressed (m/s)

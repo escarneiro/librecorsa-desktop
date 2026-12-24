@@ -43,6 +43,8 @@ lcd::CarSoundInputs inputsOf(const Json& f) {
     in.gear = f.at("gear");
     in.tcCut = f.at("tcCut");
     in.tcActive = f.at("tcActive");
+    in.shaftSpeed = f.at("shaftRadS");
+    in.shaftTorque = f.at("shaftNm");
     in.stalled = f.at("stalled");
     in.boostBar = f.at("boostBar");
     for (std::size_t i = 0; i < 4; i++) {
@@ -253,7 +255,7 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     // Every part the web version reads: those it plays for the player's car are played, the others read past
     const std::string whole = "{" + engine + R"(,
         "source": "made up", "loopSeconds": 2, "silentEvents": [], "limiterParamEffect": {}, "engineFront": [],
-        "throttleGainFront": {}, "cone": {}, "driveline": {}, "mgu": {}, "granular": {"tracks": []},
+        "throttleGainFront": {}, "cone": {}, "mgu": {}, "granular": {"tracks": []},
         "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1.2}],
         "transmission": [{"file": "g.ogg", "layer": "on", "drivetrainSpeed": 70, "gain": [[0, 1]],
                           "eq": [{"db": [0, -3, 2], "hz": [400, 3000], "slope": 1}]}],
@@ -299,8 +301,9 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
 
     CHECK(refusal("{" + engine + R"(, "sirens": []})").ends_with("sirens: not a part of a sound bank"));
     CHECK(refusal("{" + engine + R"(, "oneshots": [{"file": "pop.ogg"}]})").ends_with("oneshots[0].role: missing"));
-    CHECK(refusal("{" + engine + R"(, "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1, "gain": [[0, 1]]}]})")
-              .ends_with("turbo[0].gain: not a part of a loop"));
+    CHECK(refusal("{" + engine +
+                  R"(, "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1, "rpm": [[0, 1]]}]})")
+              .ends_with("turbo[0].rpm: not a part of a loop"));
     CHECK(refusal(R"({"engine": {"ext": [], "int": [{"file": "../x.ogg", "layer": "up", "rpm": -1}]}})") ==
           "Sound bank: manifest.json can't be played:\n  engine.ext: no loops\n  engine.int[0].file: not a file name "
           "in the bank's folder\n  engine.int[0].layer: neither \"on\" nor \"off\"\n  engine.int[0].rpm: not above 0");
@@ -368,6 +371,56 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     CHECK(still("0", "[]").ends_with("engine.ext[0].rpm: not above 0"));
     CHECK(still("-1", "[[0, 1], [4500, 1]]").ends_with("engine.ext[0].rpm: not above 0"));
     CHECK(refusal("{" + engine + R"(, "flatEngine": false, "shift": {"throttleCut": false}})") == "read");
+
+    // The gearbox's and the turbo's own events, with what they leave out
+    const lcd::SoundBankManifest box = lcd::readBankManifest("{" + engine + R"(,
+        "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1, "gain": [[0, 1]], "rate": [[0, 1]], "throttle": [[0, 1]]}],
+        "turboMix": {"view": {"ext": 0.5}, "maxBoost": 1.4, "bovBelow": 0.3, "bovThrottle": [[0, 1]]},
+        "driveline": {"kmhPerRadS": 1.1, "torqueRefNm": 1500, "gain": {"ext": 0.4}},
+        "gearWhine": {"file": "w.ogg", "baseHz": 900, "teeth": [14, 17]},
+        "gearMesh": {"gears": [{"drive": "d1.ogg", "coast": "c1.ogg", "shaftHz": 80}], "speedLevel": {"dbPerDoubling": 5},
+                     "resonances": [{"hz": 500, "db": 3}], "lowpassHz": 6000},
+        "gearMeshInt": {"gears": [{"drive": "d2.ogg", "coast": "c2.ogg", "shaftHz": 90, "ratio": 9}], "gain": {"int": 0.7}},
+        "tractionControl": {"file": "c.ogg", "views": {"ext": {"file": "ce.ogg"}, "int": {"file": "ci.ogg"}}},
+        "silentEvents": ["limiter", "wind"]})");
+    CHECK(box.turbo.at(0).rate.size() == 1);
+    CHECK(box.turboMix->view == std::array<double, 2>{0.5, 0.0});
+    CHECK(box.turboMix->blowOffBelow == 0.3);
+    CHECK(box.driveline->view == std::array<double, 2>{0.4, 1.0});
+    CHECK(box.driveline->floor == 0.15);
+    CHECK(!box.driveline->fullCoastTorque);
+    CHECK(box.gearWhine->teeth == std::vector<double>{14.0, 17.0});
+    CHECK(box.gearWhine->floor == 0.2);
+    CHECK(box.gearMesh->dbPerDoubling == 5.0);
+    CHECK(!box.gearMesh->refHz);
+    CHECK(box.gearMesh->resonances.at(0).q == 1.0);
+    CHECK(!box.gearMesh->pairs.at(0).ratio);
+    CHECK(box.gearMeshInside->pairs.at(0).ratio == 9.0);
+    CHECK(box.gearMeshInside->view == std::array<double, 2>{1.0, 0.7});
+    CHECK(box.noWind);
+    CHECK(!read.noWind);
+    // (A recording for both views isn't played, nor asked for, where each has its own)
+    CHECK(box.files() == std::vector<std::string>{"a.ogg", "c1.ogg", "c2.ogg", "ce.ogg", "ci.ogg", "d1.ogg",
+                                                  "d2.ogg", "t.ogg", "w.ogg"});
+    CHECK(
+        lcd::readBankManifest(
+            "{" + engine + R"(, "tractionControl": {"file": "c.ogg", "views": {"ext": {"file": "ce.ogg"}}}})")
+            .files() == std::vector<std::string>{"a.ogg", "c.ogg"});
+    refuses(R"("turboMix": {"maxBoost": 1})", "turboMix.view: missing");
+    refuses(R"("turboMix": {"view": {}, "maxBoost": 1, "bovThrottle": []})",
+            "turboMix.bovThrottle: an empty table");
+    refuses(R"("driveline": {"kmhPerRadS": 1})", "driveline.torqueRefNm: missing");
+    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 0, "teeth": [1]})", "gearWhine.baseHz: not above 0");
+    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 1, "teeth": []})",
+            "gearWhine.teeth: not a list of numbers");
+    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 1, "teeth": ["x"]})",
+            "gearWhine.teeth: not a list of numbers");
+    refuses(R"("gearMesh": {"gears": []})", "gearMesh.gears: no gears");
+    refuses(R"("gearMeshInt": {"gears": [{"drive": "../d.ogg", "coast": "c.ogg", "shaftHz": 1}]})",
+            "gearMeshInt.gears[0].drive: not a file name in the bank's folder");
+    refuses(R"("gearMesh": {"gears": [{"drive": "d.ogg", "coast": "c.ogg"}]})",
+            "gearMesh.gears[0].shaftHz: missing");
+    refuses(R"("silentEvents": "wind")", "silentEvents: not a list");
 }
 
 TEST_CASE("tables are read as the web's lerpTable reads them") {

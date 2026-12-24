@@ -324,6 +324,8 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         b.tcActive = in.tcActive;
         b.bodywork = bodyworkLevel(in, dt);
         b.stalled = in.stalled;
+        b.shaftSpeed = in.shaftSpeed;
+        b.shaftTorque = in.shaftTorque;
         bank->update(b, dt);
     }
 
@@ -407,7 +409,8 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         axleGain_->gain.setTarget(static_cast<float>(axleAmp), now, tau);
     }
     // (Silent with a bank of its own wind)
-    const double aeroGain = bank && bank->hasWind() ? 0.0 : clamp(u2 * 0.000012, 0.0, 0.075);
+    const double aeroGain =
+        bank && (bank->hasWind() || bank->silencesWind()) ? 0.0 : clamp(u2 * 0.000012, 0.0, 0.075);
     const double aeroCutoff = 260.0 + speedMs * 14.0;
     windFilter_->frequency.setTarget(static_cast<float>(aeroCutoff), now, 0.04);
     windGain_->gain.setTarget(static_cast<float>(aeroGain), now, 0.04);

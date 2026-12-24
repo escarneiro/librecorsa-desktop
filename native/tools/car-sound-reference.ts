@@ -54,6 +54,9 @@ interface Frame {
   tcCut: number;
   /** The traction control cutting (the web's F1 2026 telemetry gives it; the banks' cut loops play by it) */
   tcActive: boolean;
+  /** The driven wheels' mean speed (rad/s) and the torque of both, as every car of the web's tells them */
+  shaftRadS: number;
+  shaftNm: number;
   stalled: boolean;
   boostBar: number;
   slipRatios: number[];
@@ -188,6 +191,8 @@ function drive(
       gear: f.gear,
       tcCut: round(f.tcCut ?? 0, 3),
       tcActive: f.tcActive ?? false,
+      shaftRadS: round(f.shaftRadS ?? f.speedKmh / 3.6 / 0.33, 3),
+      shaftNm: Math.round(f.shaftNm ?? 2600 * f.throttle - 400),
       stalled: f.stalled ?? false,
       boostBar: round(f.boostBar ?? 1, 2),
       slipRatios: slip.map((s) => round(s)),
@@ -210,7 +215,10 @@ function filesOf(m: Record<string, any>): string[] {
   for (const key of ["turbo", "transmission", "oneshots"]) for (const e of m[key] ?? []) names.push(e.file);
   for (const view of ["ext", "int"]) for (const e of m.rpmShots?.[view] ?? []) names.push(e.file);
   for (const view of ["ext", "int"]) if (m.skid?.[view]) names.push(m.skid[view].file);
-  for (const key of ["tractionControl", "wind", "tyreRolling", "bodywork"]) if (m[key]) names.push(m[key].file);
+  if (m.tractionControl?.views) names.push(m.tractionControl.views.ext.file, m.tractionControl.views.int.file);
+  else if (m.tractionControl) names.push(m.tractionControl.file);
+  for (const key of ["wind", "tyreRolling", "bodywork", "gearWhine"]) if (m[key]) names.push(m[key].file);
+  for (const key of ["gearMesh", "gearMeshInt"]) for (const e of m[key]?.gears ?? []) names.push(e.drive, e.coast);
   return [...new Set(names)].sort();
 }
 
@@ -448,6 +456,72 @@ function roadBank(): Record<string, unknown> {
       ],
     },
     shift: { style: "sequential" },
+  };
+}
+
+/**
+ * A bank with its gearbox's and turbo's own events: turbo loops at their own gains with a blow-off, the transmission by
+ * the driveshafts, the whine of the pair in gear, every pair's mesh on both flanks (the cockpit's its own), the traction
+ * control and the limiter per view, and a car with no wind. `plain`: none of what is optional in those, no driveline (so
+ * the pedal sets the load), one pair of gears missing a file, and the mesh in both views
+ */
+function gearboxBank(plain: boolean): Record<string, unknown> {
+  const gears = (at: string, ratios: number[]) =>
+    ratios.map((ratio, i) => ({
+      drive: `mesh_${at}_${i + 1}_drive.wav`,
+      coast: `mesh_${at}_${i + 1}_coast${plain && i === 1 ? "_missing" : ""}.wav`,
+      shaftHz: 100 + 10 * i,
+      ...(plain ? {} : { ratio }),
+    }));
+  return {
+    sampleRate: SAMPLE_RATE,
+    loopSeconds: 0.5,
+    engine: {
+      ext: [loop("engine_ext_on.wav", "on", "rpm", 6000, { gain: [[0, 0.25]] }), loop("engine_ext_off.wav", "off", "rpm", 6000, { gain: [[0, 0.2]] })],
+      int: [loop("engine_int_on.wav", "on", "rpm", 6000, { gain: [[0, 0.25]] }), loop("engine_int_off.wav", "off", "rpm", 6000, { gain: [[0, 0.2]] })],
+    },
+    flatEngine: true,
+    rpmFloor: 500,
+    throttleCurve: { ext: [[0, 0], [1, 1]], int: [[0, 0], [1, 1]] },
+    turbo: [
+      loop("turbo_spool.wav", "on", "boost", 0.4, { gain: [[0, 0.1], [0.5, 0.6], [1.2, 0.3]], ...(plain ? {} : { rate: [[0, 0.6], [1.2, 1.5]], throttle: [[0, 0.3], [1, 1]] }) }),
+      loop("turbo_full.wav", "on", "boost", 1.0, { gain: [[0.4, 0], [1.2, 0.7]] }),
+    ],
+    turboMix: { view: { ext: 0.7, int: 1.1 }, maxBoost: 1.1, bovBelow: 0.45, ...(plain ? {} : { bovThrottle: [[0, 0.9], [0.5, 0]] }) },
+    transmission: [
+      loop("trans_on_60.wav", "on", "drivetrainSpeed", 60),
+      loop("trans_on_180.wav", "on", "drivetrainSpeed", 180),
+      loop("trans_off_100.wav", "off", "drivetrainSpeed", 100),
+    ],
+    ...(plain ? {} : { driveline: { kmhPerRadS: 1.2, torqueRefNm: 2000, coastTorqueRefNm: 500, floor: 0.1, gain: { ext: 0.4 } } }),
+    gearWhine: { file: "whine.wav", channels: 1, rms: 0.1, baseHz: 1700, teeth: [15, 18, 21, 23], ...(plain ? {} : { floor: 0.05, gain: { int: 0.5, ext: 0.15 } }) },
+    gearMesh: {
+      gears: gears("ext", [11.2, 8.1, 6.2, 5.0]),
+      ...(plain
+        ? { speedLevel: { dbPerDoubling: 4 } }
+        : { speedLevel: { dbPerDoubling: 6, refHz: 130 }, floor: 0.3, gain: { ext: 0.6, int: 0.9 }, resonances: [{ hz: 700, db: 6, q: 2 }, { hz: 1900, db: -5 }], lowpassHz: 5200 }),
+    },
+    ...(plain ? {} : { gearMeshInt: { gears: gears("int", [11.2, 8.1, 6.2, 5.0]), gain: { int: 0.8 }, resonances: [{ hz: 400, db: 4, q: 1.3 }] } }),
+    oneshots: [
+      shot("oneshot_gear_up.wav", "gear_up"),
+      shot("oneshot_gear_down.wav", "gear_down"),
+      shot("oneshot_limiter.wav", "limiter"),
+      ...(plain ? [] : [shot("oneshot_limiter_ext.wav", "limiter_ext", { gain: 0.6 })]),
+      shot("oneshot_blowoff_ext.wav", "blowoff_ext", { gain: 0.8, rate: 1.1 }),
+      shot("oneshot_blowoff_int.wav", "blowoff_int"),
+    ],
+    lift: { popMinRpm: 20000, crackleMinRpm: 20000, downshiftPopChance: 0 },
+    limiterRetriggerS: 0.4,
+    tractionControl: {
+      file: "tc.wav",
+      channels: 1,
+      rms: 0.1,
+      gain: { ext: 0.5, int: 0.8 },
+      ...(plain ? {} : { rate: { int: 1.15 } }),
+      release: [[0, 1], [0.3, 0.2], [0.6, 0]],
+      views: { ext: { file: "tc_ext.wav", channels: 1, rms: 0.1 }, int: { file: "tc_int.wav", channels: 1, rms: 0.1 } },
+    },
+    ...(plain ? {} : { silentEvents: ["limiter", "wind"] }),
   };
 }
 
@@ -745,6 +819,42 @@ function drives(): Drive[] {
     ),
   );
 
+  // The gearbox's and the turbo's own events: a launch with the clutch slipping (the revs far over the driveshafts'),
+  // up the gears onto the limiter in both views, lifts whose boost falls through the blow-off, the overrun, neutral and
+  // reverse, the traction control's cut outside and in the cockpit, a stall with boost
+  const box = [2.9, 2.1, 1.6, 1.3];
+  for (const plain of [false, true])
+    list.push(
+      drive(
+        plain ? "a bank of a gearbox's own events, on their defaults" : "a bank of a gearbox's and a turbo's own events",
+        "madeup",
+        8000,
+        9,
+        (t) => {
+          const gear = t < 1.6 ? 1 : t < 2.6 ? 2 : t < 3.6 ? 3 : t < 5 ? 4 : t < 5.6 ? 3 : t < 6 ? 2 : t < 6.4 ? 0 : t < 7 ? -1 : 2;
+          const speed = t < 5 ? 45 * t : t < 6 ? 225 - 130 * (t - 5) : t < 7 ? 20 : 60 + 20 * (t - 7);
+          const lift = (t > 2.4 && t < 2.8) || (t > 5 && t < 6.2) || (t > 7.6 && t < 7.9);
+          const stalled = t > 8.6;
+          const limiter = (t > 1.2 && t < 1.6) || (t > 4.2 && t < 5);
+          return {
+            speedKmh: speed,
+            rpm: stalled ? 0 : limiter ? 8000 : t < 0.8 ? 5200 : Math.min(8000, revs(speed, Math.max(1, gear), box, 900)),
+            throttle: lift ? 0 : t > 6.4 && t < 7 ? 0.3 : t > 3 && t < 3.4 ? 0.55 : 1,
+            gear,
+            // (The wheels spinning in top gear, past the loops' last speed)
+            shaftRadS: t > 4.2 && t < 4.6 ? 300 : t >= 4.6 && t < 5 ? 345 : undefined,
+            shaftNm: lift ? -350 : t > 7 ? 900 * Math.sin(5 * t) : 1700 - 200 * t,
+            boostBar: lift || stalled ? 1.1 : 1 + 1.25 * smooth((t % 2.6) / 0.9),
+            stalled,
+            tcActive: (t > 0.3 && t < 0.7) || (t > 4.4 && t < 4.7),
+            interior: (t > 4 && t < 5.8) || t > 7.5,
+          };
+        },
+        undefined,
+        madeUpBank(gearboxBank(plain)),
+      ),
+    );
+
   // BANK=folder (with OUT, LIMITER): a bank of one's own, through the gears and down again, lifts, the limiter,
   // a skid and the cockpit
   if (process.env.BANK) {
@@ -896,6 +1006,8 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
         mgukPowerKw: 0,
         liveTuner: { tcCutFraction: f.tcCut },
         f12026: { tcActive: f.tcActive },
+        driveshaftRadS: f.shaftRadS,
+        driveshaftTorqueNm: f.shaftNm,
         wheelSlipRatios: f.slipRatios,
         wheelSlipAnglesDeg: f.slipAnglesDeg,
         wheelLoadsN: f.loadsN,
@@ -927,7 +1039,7 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" });
   const list = drives().filter((d) => !process.env.ONLY || d.name.includes(process.env.ONLY));
   const parts: Float32Array[] = [];
-  for (const d of list) {
+  const record = async (d: Drive, index: number) => {
     const page = await browser.newPage();
     // The page's files: the bank and the bundled loops from the repository; a synthesised drive finds no loops
     await page.route("http://lc.test/**", async (route) => {
@@ -970,10 +1082,20 @@ async function main() {
       }
       d.spread = spread;
     }
-    parts.push(samples);
+    parts[index] = samples;
     await page.close();
     console.error(`${d.name}: ${d.frames.length} frames, ${Object.keys(d.spread ?? {}).length} steps vary`);
-  }
+  };
+  // Four drives at a time, each on a page of its own
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (next < list.length) {
+        const index = next++;
+        await record(list[index], index);
+      }
+    }),
+  );
   const version = browser.version();
   await browser.close();
   const total = parts.reduce((sum, p) => sum + p.length, 0);

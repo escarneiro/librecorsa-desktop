@@ -37,8 +37,11 @@ struct CarSoundInputs {
     int gear = 0;
     /// How much of the throttle the traction control takes, 0 to 1
     double tcCut = 0.0;
-    /// The traction control is cutting the engine (the web's F1 2026 alone tells it: never here so far)
+    /// The traction control is cutting the engine: a bank's own sound for it plays
     bool tcActive = false;
+    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    double shaftSpeed = 0.0;
+    double shaftTorque = 0.0;
     bool stalled = false;
     /// Absolute: 1 with no boost
     double boostBar = 1.0;

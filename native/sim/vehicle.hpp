@@ -455,6 +455,8 @@ public:
     /// Called from `step` at the start of each hit, and when one gets a lot harder
     std::function<void(const WallImpact&)> onWallImpact;
     void refit();
+    /// The wheels that the engine drives, left and right: of the main axle, with four-wheel drive
+    std::array<std::size_t, 2> driven() const;
 
 private:
     /// The body's, in the world
@@ -578,7 +580,6 @@ private:
     double ratio() const;
     double roadRpm(int gear, double speed) const;
     int gearForSpeed(double speed) const;
-    std::array<std::size_t, 2> driven() const;
     /// Of the other axle
     std::array<std::size_t, 2> notDriven() const;
     /// Their mean (rad/s)

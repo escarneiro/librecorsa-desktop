@@ -572,6 +572,9 @@ function run(d: Drive, index: number) {
   add("sim.fuelKg", () => own.fuelKg);
   add("sim.tcCut", () => own.tcCut);
   add("sim.absCut", () => own.absCut);
+  // What the car's sound hears of the driveshafts
+  add("sim.driveshaftRadS", () => t.driveshaftRadS!);
+  add("sim.driveshaftTorqueNm", () => t.driveshaftTorqueNm!);
 
   const keep = traced !== null && (traced.length === 0 || traced.includes(d.name));
   const rows: Float64Array[] = [];

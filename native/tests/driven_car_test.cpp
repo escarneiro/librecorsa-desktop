@@ -6,6 +6,7 @@
 #include "core/jsmath.hpp"
 #include "sim/corner_learning.hpp"
 #include "sim/drive_force.hpp"
+#include "sim/drive_state.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/ground.hpp"
 #include "sim/lap_ring.hpp"
@@ -183,6 +184,8 @@ const std::map<std::string, std::function<double(const lcd::DrivenCar&)>>& carFi
         {"sim.fuelKg", [](Car c) { return c.fuel(); }},
         {"sim.tcCut", [](Car c) { return c.electronics().traction(); }},
         {"sim.absCut", [](Car c) { return c.electronics().brakes(); }},
+        {"sim.driveshaftRadS", [](Car c) { return lcd::stateOf(c).shaftSpeed; }},
+        {"sim.driveshaftTorqueNm", [](Car c) { return lcd::stateOf(c).shaftTorque; }},
     };
     return all;
 }

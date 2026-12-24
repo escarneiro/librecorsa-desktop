@@ -57,6 +57,11 @@ double loadFilterHz(const SoundBankManifest::LoadFilter& spec, double load) {
     return spec.coastHz * js::pow(spec.loadHz / spec.coastHz, clamp01(load));
 }
 
+/// The spec's level where the views have crossed over to `viewMix`
+double levelOfView(const std::array<double, 2>& view, double viewMix) {
+    return view[kOutside] * (1 - viewMix) + view[kInside] * viewMix;
+}
+
 double sampleRange(const std::array<double, 2>& range, SoundRandom& random) {
     return range[0] + random.next() * std::max(0.0, range[1] - range[0]);
 }
@@ -121,12 +126,12 @@ public:
     }
 
     /// The name of a file in the bank's folder
-    std::string file(const Json& from, const std::string& where) {
-        if (!from.contains("file") || !from.at("file").is_string() || !plainName(from.at("file").get<std::string>())) {
-            problem(where + ".file", "not a file name in the bank's folder");
+    std::string file(const Json& from, const std::string& where, const std::string& key = "file") {
+        if (!from.contains(key) || !from.at(key).is_string() || !plainName(from.at(key).get<std::string>())) {
+            problem(where + "." + key, "not a file name in the bank's folder");
             return {};
         }
-        return from.at("file").get<std::string>();
+        return from.at(key).get<std::string>();
     }
 
     /// An object, or a problem
@@ -137,14 +142,14 @@ public:
         return false;
     }
 
-    /// A level per view, {"ext": x, "int": y}: a view not given is 0, as the web version reads it
-    std::array<double, 2> perView(const Json& from, const std::string& where) {
+    /// A level per view, {"ext": x, "int": y}: a view not given is `none`, as the web version reads it
+    std::array<double, 2> perView(const Json& from, const std::string& where, double none = 0.0) {
         std::array<double, 2> out{};
         if (!object(from, where))
             return out;
         onlyKnown(from, {"ext", "int"}, where, "not a view");
-        out[0] = number(from, "ext", where).value_or(0.0);
-        out[1] = number(from, "int", where).value_or(0.0);
+        out[0] = number(from, "ext", where).value_or(none);
+        out[1] = number(from, "int", where).value_or(none);
         return out;
     }
 
@@ -157,8 +162,53 @@ public:
     }
 };
 
-
 } // namespace
+
+DrivelineMix drivelineMix(const SoundBankManifest::Driveline& spec, double shaftSpeed, double shaftTorque) {
+    const double torque = std::isfinite(shaftTorque) ? shaftTorque : 0.0;
+    const double full =
+        js::max(1.0, torque >= 0.0 ? spec.fullTorque : spec.fullCoastTorque.value_or(spec.fullTorque));
+    const double floor = clamp01(spec.floor);
+    return {.axisKmh = std::abs(std::isfinite(shaftSpeed) ? shaftSpeed : 0.0) * spec.kmhPerRadS,
+            .onness = clamp01(0.5 + torque / (0.2 * js::max(1.0, spec.fullTorque))),
+            .level = floor + (1.0 - floor) * std::sqrt(clamp01(std::abs(torque) / full))};
+}
+
+WhineMix gearWhineMix(const SoundBankManifest::GearWhine& spec, double rpm, int gear, double load,
+                      double viewMix) {
+    const double teeth = gear >= 1 && static_cast<std::size_t>(gear) <= spec.teeth.size()
+                             ? spec.teeth[static_cast<std::size_t>(gear) - 1]
+                             : 0.0;
+    if (teeth == 0.0 || !std::isfinite(rpm) || rpm <= 0.0)
+        return {};
+    const double meshHz = (rpm / 60.0) * teeth;
+    return {.rate = js::min(4.0, js::max(0.25, meshHz / js::max(1.0, spec.baseHz))),
+            .gain = levelOfView(spec.view, viewMix) * clamp01(std::isfinite(load) ? load : 0.0)};
+}
+
+MeshMix gearMeshMix(const SoundBankManifest::GearMesh& spec, const std::array<double, 2>& view, double rpm,
+                    int gear, double load, double onness, double viewMix, double shaftSpeed) {
+    if (gear < 1 || static_cast<std::size_t>(gear) > spec.pairs.size() || !std::isfinite(rpm) || rpm <= 0.0)
+        return {};
+    const SoundBankManifest::GearMesh::Pair& pair = spec.pairs[static_cast<std::size_t>(gear) - 1];
+    double level = levelOfView(view, viewMix) * clamp01(std::isfinite(load) ? load : 0.0);
+    const double on = clamp01(std::isfinite(onness) ? onness : 0.0);
+    const double recorded = js::max(1.0, pair.shaftHz);
+    // The input shaft turns with the engine with the clutch home, and with the driveshafts (and 15 % for
+    // other sets of gears) while it slips
+    double shaftHz = rpm / 60.0;
+    if (pair.ratio && *pair.ratio > 0.0 && std::isfinite(shaftSpeed))
+        shaftHz = js::min(shaftHz, (std::abs(shaftSpeed) * *pair.ratio * 1.15) / (2.0 * kPi));
+    if (spec.dbPerDoubling) {
+        const double ref = js::max(1.0, spec.refHz.value_or(recorded));
+        level *= js::min(
+            1.0, js::pow(js::max(1e-6, shaftHz) / ref, *spec.dbPerDoubling / (20.0 * js::log10(2.0))));
+    }
+    return {.pair = gear - 1,
+            .rate = js::min(4.0, js::max(0.25, shaftHz / recorded)),
+            .drive = level * js::sin(on * kPi * 0.5),
+            .coast = level * js::cos(on * kPi * 0.5)};
+}
 
 double lerpTable(const SoundTable& table, double x) {
     if (table.empty())
@@ -183,11 +233,42 @@ SoundBankManifest readBankManifest(std::string_view text) {
     SoundBankManifest out;
     // Read by the web version for opponents only, or not at all for the player's car (see sound_bank.hpp)
     read.onlyKnown(json,
-                   {"source", "sampleRate", "loopSeconds", "engine", "granular", "turbo", "transmission",
-                    "transmissionMix", "oneshots", "backfire", "silentEvents", "rpmShots", "engineFront",
-                    "throttleGainFront", "cone", "throttleCurve", "throttleGain", "flatEngine", "rpmFloor",
-                    "limiterParamEffect", "lift", "skid", "tractionControl", "wind", "tyreRolling", "bodywork",
-                    "limiterRetriggerS", "shift", "driveline", "mgu", "loadFilter", "viewTone"},
+                   {"source",
+                    "sampleRate",
+                    "loopSeconds",
+                    "engine",
+                    "granular",
+                    "turbo",
+                    "turboMix",
+                    "transmission",
+                    "transmissionMix",
+                    "oneshots",
+                    "backfire",
+                    "silentEvents",
+                    "rpmShots",
+                    "engineFront",
+                    "throttleGainFront",
+                    "cone",
+                    "throttleCurve",
+                    "throttleGain",
+                    "flatEngine",
+                    "rpmFloor",
+                    "limiterParamEffect",
+                    "lift",
+                    "skid",
+                    "tractionControl",
+                    "wind",
+                    "tyreRolling",
+                    "bodywork",
+                    "limiterRetriggerS",
+                    "shift",
+                    "driveline",
+                    "mgu",
+                    "gearWhine",
+                    "gearMesh",
+                    "gearMeshInt",
+                    "loadFilter",
+                    "viewTone"},
                    "", "not a part of a sound bank");
     if (const auto rate = read.number(json, "sampleRate", ""))
         out.sampleRate = *rate;
@@ -291,7 +372,23 @@ SoundBankManifest readBankManifest(std::string_view text) {
             }
         }
     }
-    out.turbo = loops("turbo", "boost", {});
+    out.turbo = loops("turbo", "boost", {"gain", "throttle", "rate"});
+    if (json.contains("turboMix")) {
+        const Json& mix = json.at("turboMix");
+        if (read.object(mix, "turboMix")) {
+            read.onlyKnown(mix, {"view", "maxBoost", "bovBelow", "bovThrottle"}, "turboMix",
+                           "not a part of it");
+            SoundBankManifest::TurboMix m;
+            if (!mix.contains("view"))
+                read.problem("turboMix.view", "missing");
+            else
+                m.view = read.perView(mix.at("view"), "turboMix.view");
+            m.maxBoost = read.needed(mix, "maxBoost", "turboMix");
+            m.blowOffBelow = read.number(mix, "bovBelow", "turboMix");
+            m.blowOffThrottle = read.table(mix, "bovThrottle", "turboMix", true);
+            out.turboMix = std::move(m);
+        }
+    }
     out.transmission = loops("transmission", "drivetrainSpeed", {"gain", "throttle", "rate", "rpm", "eq"});
     if (json.contains("transmissionMix")) {
         const Json& mix = json.at("transmissionMix");
@@ -306,6 +403,100 @@ SoundBankManifest readBankManifest(std::string_view text) {
             m.maxSpeed = read.number(mix, "maxSpeed", "transmissionMix");
             out.transmissionMix = std::move(m);
         }
+    }
+    if (json.contains("driveline")) {
+        const Json& from = json.at("driveline");
+        if (read.object(from, "driveline")) {
+            read.onlyKnown(from, {"kmhPerRadS", "torqueRefNm", "coastTorqueRefNm", "floor", "gain"},
+                           "driveline", "not a part of it");
+            SoundBankManifest::Driveline d;
+            d.kmhPerRadS = read.needed(from, "kmhPerRadS", "driveline");
+            d.fullTorque = read.needed(from, "torqueRefNm", "driveline");
+            d.fullCoastTorque = read.number(from, "coastTorqueRefNm", "driveline");
+            d.floor = read.number(from, "floor", "driveline").value_or(d.floor);
+            if (from.contains("gain"))
+                d.view = read.perView(from.at("gain"), "driveline.gain", 1.0);
+            out.driveline = d;
+        }
+    }
+    if (json.contains("gearWhine")) {
+        const Json& from = json.at("gearWhine");
+        if (read.object(from, "gearWhine")) {
+            read.onlyKnown(from, {"file", "channels", "rms", "baseHz", "teeth", "floor", "gain"}, "gearWhine",
+                           "not a part of it");
+            SoundBankManifest::GearWhine w;
+            w.file = read.file(from, "gearWhine");
+            w.baseHz = read.needed(from, "baseHz", "gearWhine");
+            if (!(w.baseHz > 0.0))
+                read.problem("gearWhine.baseHz", "not above 0");
+            const Json teeth = from.value("teeth", Json());
+            if (!teeth.is_array() || teeth.empty() ||
+                !std::all_of(teeth.begin(), teeth.end(), [](const Json& n) { return n.is_number(); }))
+                read.problem("gearWhine.teeth", "not a list of numbers");
+            else
+                w.teeth = teeth.get<std::vector<double>>();
+            w.floor = read.number(from, "floor", "gearWhine").value_or(w.floor);
+            if (from.contains("gain"))
+                w.view = read.perView(from.at("gain"), "gearWhine.gain", 1.0);
+            out.gearWhine = std::move(w);
+        }
+    }
+    for (const auto& [key, into] :
+         {std::pair{"gearMesh", &out.gearMesh}, std::pair{"gearMeshInt", &out.gearMeshInside}}) {
+        if (!json.contains(key) || !read.object(json.at(key), key))
+            continue;
+        const Json& from = json.at(key);
+        const std::string at = key;
+        read.onlyKnown(from, {"gears", "speedLevel", "floor", "gain", "resonances", "lowpassHz"}, at,
+                       "not a part of it");
+        SoundBankManifest::GearMesh mesh;
+        const Json gears = from.value("gears", Json());
+        if (!gears.is_array() || gears.empty()) {
+            read.problem(at + ".gears", "no gears");
+        } else {
+            for (std::size_t i = 0; i < gears.size(); i++) {
+                const std::string where = at + ".gears[" + std::to_string(i) + "]";
+                if (!read.object(gears[i], where))
+                    continue;
+                read.onlyKnown(gears[i], {"drive", "coast", "shaftHz", "ratio"}, where,
+                               "not a part of a pair of gears");
+                mesh.pairs.push_back(
+                    {read.file(gears[i], where, "drive"), read.file(gears[i], where, "coast"),
+                     read.needed(gears[i], "shaftHz", where), read.number(gears[i], "ratio", where)});
+            }
+        }
+        if (from.contains("speedLevel") && read.object(from.at("speedLevel"), at + ".speedLevel")) {
+            const Json& speed = from.at("speedLevel");
+            read.onlyKnown(speed, {"dbPerDoubling", "refHz"}, at + ".speedLevel", "not a part of it");
+            mesh.dbPerDoubling = read.needed(speed, "dbPerDoubling", at + ".speedLevel");
+            mesh.refHz = read.number(speed, "refHz", at + ".speedLevel");
+        }
+        mesh.floor = read.number(from, "floor", at).value_or(mesh.floor);
+        if (from.contains("gain"))
+            mesh.view = read.perView(from.at("gain"), at + ".gain", 1.0);
+        if (from.contains("resonances")) {
+            const Json& list = from.at("resonances");
+            if (!list.is_array())
+                read.problem(at + ".resonances", "not a list");
+            for (std::size_t i = 0; list.is_array() && i < list.size(); i++) {
+                const std::string where = at + ".resonances[" + std::to_string(i) + "]";
+                if (!read.object(list[i], where))
+                    continue;
+                read.onlyKnown(list[i], {"hz", "db", "q"}, where, "not a part of a resonance");
+                mesh.resonances.push_back({read.needed(list[i], "hz", where),
+                                           read.needed(list[i], "db", where),
+                                           read.number(list[i], "q", where).value_or(1.0)});
+            }
+        }
+        mesh.lowpassHz = read.number(from, "lowpassHz", at);
+        *into = std::move(mesh);
+    }
+    if (json.contains("silentEvents")) {
+        const Json& events = json.at("silentEvents");
+        if (!events.is_array())
+            read.problem("silentEvents", "not a list");
+        else
+            out.noWind = std::find(events.begin(), events.end(), Json("wind")) != events.end();
     }
 
     if (json.contains("oneshots")) {
@@ -424,8 +615,8 @@ SoundBankManifest readBankManifest(std::string_view text) {
     if (json.contains("tractionControl")) {
         const Json& tc = json.at("tractionControl");
         if (read.object(tc, "tractionControl")) {
-            read.onlyKnown(tc, {"file", "channels", "rms", "gain", "rate", "release"}, "tractionControl",
-                           "not a part of it");
+            read.onlyKnown(tc, {"file", "channels", "rms", "gain", "rate", "release", "views"},
+                           "tractionControl", "not a part of it");
             SoundBankManifest::Traction t;
             t.file = read.file(tc, "tractionControl");
             if (tc.contains("gain"))
@@ -433,6 +624,25 @@ SoundBankManifest readBankManifest(std::string_view text) {
             if (tc.contains("rate"))
                 t.rate = read.perView(tc.at("rate"), "tractionControl.rate");
             t.release = read.table(tc, "release", "tractionControl", true);
+            if (tc.contains("views") && read.object(tc.at("views"), "tractionControl.views")) {
+                const Json& own = tc.at("views");
+                read.onlyKnown(own, {"ext", "int"}, "tractionControl.views", "not a view");
+                std::array<std::string, 2> files;
+                for (std::size_t v = 0; v < 2; v++) {
+                    const std::string at = std::string("tractionControl.views.") + views[v];
+                    if (!own.contains(views[v]) || !read.object(own.at(views[v]), at))
+                        continue;
+                    read.onlyKnown(own.at(views[v]), {"file", "channels", "rms"}, at, "not a part of a loop");
+                    files[v] = read.file(own.at(views[v]), at);
+                }
+                // (One alone is not played, in the web version neither)
+                if (!files[0].empty() && !files[1].empty()) {
+                    t.viewFiles = files;
+                    // (Its own pitch where a view gives none, which one loop for both hears as 0)
+                    if (tc.contains("rate") && tc.at("rate").is_object())
+                        t.rate = read.perView(tc.at("rate"), "tractionControl.rate", 1.0);
+                }
+            }
             out.tractionControl = std::move(t);
         }
     }
@@ -591,8 +801,18 @@ std::vector<std::string> SoundBankManifest::files() const {
     for (const auto& s : skid)
         if (s)
             out.push_back(s->file);
-    if (tractionControl)
+    if (tractionControl && tractionControl->viewFiles[0].empty())
         out.push_back(tractionControl->file);
+    else if (tractionControl)
+        out.insert(out.end(), tractionControl->viewFiles.begin(), tractionControl->viewFiles.end());
+    if (gearWhine)
+        out.push_back(gearWhine->file);
+    for (const auto* mesh : {&gearMesh, &gearMeshInside})
+        if (*mesh)
+            for (const auto& pair : (*mesh)->pairs) {
+                out.push_back(pair.drive);
+                out.push_back(pair.coast);
+            }
     for (const auto* a : {&wind, &tyreRolling, &bodywork})
         if (*a)
             out.push_back((*a)->file);
@@ -868,7 +1088,7 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
                 out.push_back(&loop);
         return out;
     };
-    turboOn_ = std::make_unique<LoopGrid>(graph, bus_, layer(m.turbo, true), random, std::vector<SoundNode*>{}, false);
+    turboOn_ = std::make_unique<LoopGrid>(graph, bus_, layer(m.turbo, true), random);
     turboOff_ = std::make_unique<LoopGrid>(graph, bus_, layer(m.turbo, false), random, std::vector<SoundNode*>{}, false);
     {
         // A recording's live EQ: its own chain in front of the bank's bus
@@ -883,8 +1103,11 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
     for (std::size_t v = 0; v < 2; v++)
         if (m.skid[v])
             skidVoices_[v] = std::make_unique<LoopVoice>(graph, *viewBus_[v], 0.0, random);
-    if (m.tractionControl)
+    if (m.tractionControl && m.tractionControl->viewFiles[0].empty())
         tcVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
+    else if (m.tractionControl)
+        for (auto& voice : tcViewVoices_)
+            voice = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
     // Ambient loops on the bank's bus, past the engine's filter
     if (m.wind)
         windVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
@@ -892,6 +1115,12 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
         rollingVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
     if (m.bodywork)
         bodyworkVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
+    if (m.gearWhine)
+        whineVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
+    if (m.gearMesh)
+        meshVoices_ = makeMesh(*m.gearMesh);
+    if (m.gearMeshInside)
+        meshVoicesInside_ = makeMesh(*m.gearMeshInside);
     // The one-shots' voices (the web version makes each as it plays it)
     if (!m.oneshots.empty()) {
         for (std::size_t i = 0; i < kShotVoices; i++) {
@@ -934,8 +1163,20 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
     for (std::size_t v = 0; v < 2; v++)
         if (m.skid[v])
             skidVoices_[v]->buffer = buffer(m.skid[v]->file);
-    if (m.tractionControl)
+    if (tcVoice_)
         tcVoice_->buffer = buffer(m.tractionControl->file);
+    for (std::size_t v = 0; v < 2; v++)
+        if (tcViewVoices_[v])
+            tcViewVoices_[v]->buffer = buffer(m.tractionControl->viewFiles[v]);
+    if (m.gearWhine)
+        whineVoice_->buffer = buffer(m.gearWhine->file);
+    for (const auto& [spec, voices] :
+         {std::pair{&m.gearMesh, &meshVoices_}, std::pair{&m.gearMeshInside, &meshVoicesInside_}}) {
+        for (std::size_t i = 0; i < voices->size(); i++) {
+            (*voices)[i][0]->buffer = buffer((*spec)->pairs[i].drive);
+            (*voices)[i][1]->buffer = buffer((*spec)->pairs[i].coast);
+        }
+    }
     if (m.wind)
         windVoice_->buffer = buffer(m.wind->file);
     if (m.tyreRolling)
@@ -968,6 +1209,47 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
     for (const auto& [role, shots] : oneshots_)
         lastOneshot_.emplace(role, kNone);
     lastOneshot_.emplace("pop_ext", kNone);
+}
+
+SoundBank::MeshVoices SoundBank::makeMesh(const SoundBankManifest::GearMesh& spec) {
+    // Through the case's and the cabin's fixed resonances, then the low-pass, into the bank's bus
+    SoundNode* into = &bus_;
+    if (spec.lowpassHz && *spec.lowpassHz > 0.0) {
+        auto& low = graph_.add<BiquadNode>(BiquadNode::Type::Lowpass);
+        low.frequency.set(static_cast<float>(*spec.lowpassHz));
+        // (In dB: a Butterworth's 0.707)
+        low.q.set(-3.0103f);
+        low.connect(*into);
+        into = &low;
+    }
+    for (std::size_t i = spec.resonances.size(); i-- > 0;) {
+        const auto& r = spec.resonances[i];
+        auto& peak = graph_.add<BiquadNode>(BiquadNode::Type::Peaking);
+        peak.frequency.set(static_cast<float>(r.hz));
+        peak.q.set(static_cast<float>(r.q));
+        peak.gain.set(static_cast<float>(r.db));
+        peak.connect(*into);
+        into = &peak;
+    }
+    MeshVoices voices(spec.pairs.size());
+    for (auto& pair : voices)
+        for (auto& voice : pair)
+            voice = std::make_unique<LoopVoice>(graph_, *into, 0.0, random_);
+    return voices;
+}
+
+void SoundBank::updateMesh(const SoundBankManifest::GearMesh& spec, MeshVoices& voices,
+                           const std::array<double, 2>& view, const BankInputs& in, const DrivelineMix* drive,
+                           double effThrottle, double onness, double fade, double now, double dt) {
+    const double floor = clamp01(spec.floor);
+    const double load = drive ? drive->level : floor + (1.0 - floor) * effThrottle;
+    const MeshMix mix = gearMeshMix(spec, view, in.rpm, in.gear, load * fade, drive ? drive->onness : onness,
+                                    viewMix_, in.shaftSpeed);
+    for (std::size_t i = 0; i < voices.size(); i++) {
+        const bool on = static_cast<int>(i) == mix.pair;
+        voices[i][0]->set(on ? mix.drive : 0.0, mix.rate, now, dt, 0.03, 0.015);
+        voices[i][1]->set(on ? mix.coast : 0.0, mix.rate, now, dt, 0.03, 0.015);
+    }
 }
 
 bool SoundBank::hasSkid() const {
@@ -1262,12 +1544,34 @@ void SoundBank::update(const BankInputs& in, double dt) {
     // The turbo, pitched a little with the boost so that it spools up
     const double onnessExt = lerpTable(m.throttleCurve[kOutside], effThrottle);
     const double boost = js::max(0.0, in.boostBarGauge);
-    const double boostFade = engineAlive * js::min(1.0, boost / 0.25) * (0.35 + 0.65 * js::min(1.0, boost / 2.2));
-    turboOn_->update(boost, boostFade * js::sin(onnessExt * kPi * 0.5), false, now, dt, tau);
-    turboOff_->update(boost, boostFade * js::cos(onnessExt * kPi * 0.5), false, now, dt, tau);
+    if (m.turboMix &&
+        std::any_of(m.turbo.begin(), m.turbo.end(), [](const auto& loop) { return !loop.gain.empty(); })) {
+        // The source's recordings: each one's gain and pitch over the boost its event hears, at the view's
+        // level
+        const auto& mix = *m.turboMix;
+        const double heard = js::min(mix.maxBoost, boost);
+        turboOn_->update(heard, engineAlive * perView(mix.view), false, now, dt, tau, 0.02, 1.0, effThrottle);
+        // Its blow-off, as the boost falls into the low end
+        if (mix.blowOffBelow && prevBoost_ >= *mix.blowOffBelow && heard < *mix.blowOffBelow &&
+            engineAlive > 0.0) {
+            const double level =
+                mix.blowOffThrottle.empty() ? 1.0 : lerpTable(mix.blowOffThrottle, effThrottle);
+            if (level > 1e-3)
+                playOneshot(in.inside ? "blowoff_int" : "blowoff_ext", level);
+        }
+        prevBoost_ = heard;
+    } else {
+        const double boostFade =
+            engineAlive * js::min(1.0, boost / 0.25) * (0.35 + 0.65 * js::min(1.0, boost / 2.2));
+        turboOn_->update(boost, boostFade * js::sin(onnessExt * kPi * 0.5), false, now, dt, tau);
+        turboOff_->update(boost, boostFade * js::cos(onnessExt * kPi * 0.5), false, now, dt, tau);
+    }
 
-    // The transmission's whine by the road speed (no physics here gives the driveshafts the web's `driveline` reads)
-    const double ds = js::min(300.0, js::max(0.0, in.speedKmh));
+    // The transmission's whine by the road speed, or by the driveshafts for a bank that tells how
+    std::optional<DrivelineMix> drive;
+    if (m.driveline)
+        drive = drivelineMix(*m.driveline, in.shaftSpeed, in.shaftTorque);
+    const double ds = js::min(drive ? 400.0 : 300.0, js::max(0.0, drive ? drive->axisKmh : in.speedKmh));
     const double minDs = transOn_->firstKey().value_or(20.0);
     const double dsFade = js::min(1.0, ds / js::max(20.0, minDs * 0.45));
     const double dsAxis = js::max(25.0, ds);
@@ -1282,9 +1586,29 @@ void SoundBank::update(const BankInputs& in, double dt) {
         transOn_->update(speed, lerpTable(mix.throttleGain, effThrottle) * perView(mix.view), true, now, dt, tau, 0.02,
                          1.0, effThrottle, rpm);
     } else {
-        transOn_->update(dsAxis, dsFade * js::sin(onnessExt * kPi * 0.5), true, now, dt, tau);
-        transOff_->update(dsAxis, dsFade * js::cos(onnessExt * kPi * 0.5), true, now, dt, tau);
+        const double onness = drive ? drive->onness : onnessExt;
+        const double level =
+            drive ? dsFade * drive->level * levelOfView(m.driveline->view, viewMix_) : dsFade;
+        transOn_->update(dsAxis, level * js::sin(onness * kPi * 0.5), true, now, dt, tau);
+        transOff_->update(dsAxis, level * js::cos(onness * kPi * 0.5), true, now, dt, tau);
     }
+
+    // The pair of gears in use, turning with the engine: as loud as the driveshafts' torque, or the pedal
+    const DrivelineMix* shafts = drive ? &*drive : nullptr;
+    if (whineVoice_) {
+        const double floor = clamp01(m.gearWhine->floor);
+        const double load = shafts ? shafts->level : floor + (1.0 - floor) * effThrottle;
+        const WhineMix whine = gearWhineMix(*m.gearWhine, in.rpm, in.gear, load * dsFade, viewMix_);
+        whineVoice_->set(whine.gain, whine.rate, now, dt, 0.03, 0.015);
+    }
+    if (m.gearMesh)
+        updateMesh(*m.gearMesh, meshVoices_,
+                   m.gearMeshInside ? std::array<double, 2>{m.gearMesh->view[kOutside], 0.0}
+                                    : m.gearMesh->view,
+                   in, shafts, effThrottle, onnessExt, dsFade, now, dt);
+    if (m.gearMeshInside)
+        updateMesh(*m.gearMeshInside, meshVoicesInside_, {0.0, m.gearMeshInside->view[kInside]}, in, shafts,
+                   effThrottle, onnessExt, dsFade, now, dt);
 
     // The source's own backfire: one per lift, from the pedal at its trigger down to its maximum
     if (const auto& bf = m.backfire) {
@@ -1363,8 +1687,17 @@ void SoundBank::update(const BankInputs& in, double dt) {
         tcOff_ = in.tcActive ? 0.0 : tcOff_ + dt;
         tcLevel_ = in.tcActive ? tcLevel_ + (1.0 - tcLevel_) * js::min(1.0, dt / 0.03)
                                : js::min(tcLevel_, lerpTable(tc->release, tcOff_));
-        tcVoice_->set(tcLevel_ * perView(*tc->gain), perView(tc->rate.value_or(std::array<double, 2>{1.0, 1.0})), now, dt,
-                      0.01);
+        if (tcVoice_)
+            tcVoice_->set(tcLevel_ * perView(*tc->gain),
+                          perView(tc->rate.value_or(std::array<double, 2>{1.0, 1.0})), now, dt, 0.01);
+        for (std::size_t view = 0; view < 2; view++) {
+            // Each view's own loop, crossed over as the views are
+            std::array<double, 2> level{};
+            level[view] = (*tc->gain)[view];
+            if (tcViewVoices_[view])
+                tcViewVoices_[view]->set(tcLevel_ * perView(level), tc->rate ? (*tc->rate)[view] : 1.0, now,
+                                         dt, 0.01);
+        }
     } else {
         tcLevel_ += ((in.tcActive ? 1.0 : 0.0) - tcLevel_) * js::min(1.0, dt / (in.tcActive ? 0.03 : 0.12));
         if (tcVoice_)
@@ -1388,7 +1721,9 @@ void SoundBank::update(const BankInputs& in, double dt) {
     // The rev limiter's bounce, again while held on it
     limiterCooldown_ = js::max(0.0, limiterCooldown_ - dt);
     if (rpm >= in.limiterRpm - 60.0 && thr > 0.9 && limiterCooldown_ == 0.0) {
-        playOneshot("limiter", in.inside ? 0.3 : 0.18);
+        // A bank's own limiter for the view at its level, or else the cockpit's recording
+        if (!playOneshot(in.inside ? "limiter_int" : "limiter_ext", 1.0))
+            playOneshot("limiter", in.inside ? 0.3 : 0.18);
         limiterCooldown_ = m.limiterRetrigger.value_or(0.9);
     }
 }

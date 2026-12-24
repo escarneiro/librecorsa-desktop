@@ -384,6 +384,10 @@ CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused, const Au
     in.gear = car.gear;
     // The web's tcCutFraction, to three places
     in.tcCut = js::round(js::max(0.0, 1.0 - car.traction) * 1000.0) / 1000.0;
+    // As the web's cars tell it: cutting by a fiftieth or more
+    in.tcActive = car.traction < 0.98;
+    in.shaftSpeed = car.shaftSpeed;
+    in.shaftTorque = car.shaftTorque;
     in.stalled = car.stalled;
     in.boostBar = js::round(car.boostBar * 100.0) / 100.0;
     bool kerb = false;
