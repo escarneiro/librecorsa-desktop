@@ -24,7 +24,8 @@ if(LCD_BUILD_APP)
         audio_test.cpp
         main.cpp
         car_sound_test.cpp
-    sound_graph_test.cpp)
+        sound_graph_test.cpp
+        ui_sound_test.cpp)
     target_include_directories(lcd_audio_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
     target_link_libraries(lcd_audio_tests PRIVATE lcd_audio SDL3::SDL3 nlohmann_json::nlohmann_json)
     target_compile_definitions(lcd_audio_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")

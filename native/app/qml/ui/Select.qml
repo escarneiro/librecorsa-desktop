@@ -30,6 +30,7 @@ Item {
     readonly property bool cursor: activeFocus || forceCursor
 
     function show() {
+        UiSounds.cue(disabled ? "refuse" : "confirm", select);
         if (!disabled)
             list.open();
     }
@@ -125,6 +126,15 @@ Item {
         readonly property bool up: below < 240 && above > below
 
         property int at: 0
+        /// Closed by a choice, not by a step back
+        property bool taken: false
+
+        function moveTo(i) {
+            if (i === at)
+                return;
+            at = i;
+            UiSounds.cue("move", select);
+        }
 
         width: Math.max(select.width, 224)
         height: Math.min(entries.contentHeight + 12 + 2, 360, (up ? above : below) - 6)
@@ -135,10 +145,15 @@ Item {
         closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutsideParent
 
         onAboutToShow: {
+            taken = false;
             at = Math.max(0, select.options.findIndex(o => o.id === select.value));
             entries.positionViewAtIndex(at, ListView.Contain);
         }
-        onClosed: select.forceActiveFocus()
+        onClosed: {
+            if (!taken)
+                UiSounds.cue("back", select);
+            select.forceActiveFocus();
+        }
 
         enter: Transition {}
         exit: Transition {}
@@ -173,8 +188,8 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             focus: true
 
-            Keys.onUpPressed: list.at = Math.max(0, list.at - 1)
-            Keys.onDownPressed: list.at = Math.min(select.options.length - 1, list.at + 1)
+            Keys.onUpPressed: list.moveTo(Math.max(0, list.at - 1))
+            Keys.onDownPressed: list.moveTo(Math.min(select.options.length - 1, list.at + 1))
             Keys.onReturnPressed: entries.choose(list.at)
             Keys.onEnterPressed: entries.choose(list.at)
             Keys.onSpacePressed: entries.choose(list.at)
@@ -182,8 +197,11 @@ Item {
 
             function choose(i) {
                 const o = select.options[i];
+                if (o)
+                    UiSounds.cue(o.disabled ? "refuse" : "confirm", select);
                 if (!o || o.disabled)
                     return;
+                list.taken = true;
                 if (o.id !== select.value)
                     select.chosen(o.id);
                 list.close();

@@ -30,6 +30,7 @@ Column {
 
         // A click from Enter or a pad's A moves the focus in
         function press() {
+            UiSounds.cue("confirm", button);
             const moveIn = !disclosure.open && Navigation.focusShown;
             disclosure.open = !disclosure.open;
             if (moveIn)

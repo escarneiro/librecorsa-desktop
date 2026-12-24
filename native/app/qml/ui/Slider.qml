@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 
 // A 6 px track with the volt fill to the value, the chalk thumb with a volt ring, and the value written on the right
 // (the web's Slider and .lc-range). Left and right step it; Shift, or a key held past six repeats, takes a tenth of
@@ -40,8 +41,10 @@ Item {
             return;
         const snapped = Math.min(to, Math.max(from, from + Math.round((next - from) / step) * step));
         const clean = Number(snapped.toFixed(decimals));
-        if (clean !== value)
+        if (clean !== value) {
+            UiSounds.cue("tick", slider, (clean - from) / span);
             moved(clean);
+        }
     }
     /// The thumb's centre runs from 10 px to the width less 10
     function at(v, width) {
@@ -126,6 +129,8 @@ Item {
             }
             onPressed: mouse => {
                 slider.forceActiveFocus();
+                if (slider.disabled)
+                    UiSounds.cue("refuse", slider);
                 take(mouse.x);
             }
             onPositionChanged: mouse => take(mouse.x)

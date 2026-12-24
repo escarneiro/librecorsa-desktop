@@ -41,6 +41,9 @@ import {
   steerStick,
   temperatureUnit,
   throttleHelp,
+  uiSoundOn,
+  uiSoundSet,
+  uiSoundVolume,
   wheelBrakeCurve,
   wheelSteerFilters,
 } from "../../src/components/settings/defs";
@@ -76,6 +79,8 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
+  // The fourth is made in the browser, for when its files do not load
+  uiSoundSet: { options: ["felt", "desk", "marimba"], why: "the port has the recorded sets only" },
   // Four views so far (milestone 7 brings the rest); with none saved the port starts behind the car
   camera: {
     options: ["chase", "cockpit", "nose"],
@@ -197,7 +202,8 @@ function described(row: RowDef, special?: string) {
         ...(own?.details?.[o.id] ?? o.detail ? { detail: own?.details?.[o.id] ?? o.detail } : {}),
       },
     ]);
-    if (row.columns !== undefined) out.columns = textOf(row.columns);
+    // (With options left out, as many across as there are)
+    if (row.columns !== undefined && !own?.options) out.columns = textOf(row.columns);
   }
   return out;
 }
@@ -250,7 +256,7 @@ add(temperatureUnit);
 add(pressureUnit);
 // The HUD's: only the map's mode so far (the circuit map, step 5.7)
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
-for (const row of [masterVolume, kerbVolume, mute]) add(row);
+for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
 const special = {
@@ -276,7 +282,11 @@ const texts = {
   field: settingsText.field,
   values: settingsText.values,
   driving: settingsText.driving,
-  audio: { sound: settingsText.audio.sound },
+  audio: {
+    sound: settingsText.audio.sound,
+    interfaceSound: settingsText.audio.interfaceSound,
+    interfaceSoundOff: settingsText.rows.uiSound.off,
+  },
   steeringPreset: settingsText.rows.steeringPreset,
   steeringFeel: setupText.steeringFeel,
   keyboard: { feel: setupText.keyboard.feel },

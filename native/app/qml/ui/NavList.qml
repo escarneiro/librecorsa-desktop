@@ -17,6 +17,10 @@ FocusScope {
 
     signal chosen(string id)
 
+    function take(id) {
+        UiSounds.cue("tab", list);
+        chosen(id);
+    }
     /// Chooses the category that many along; false past either end, where the menu navigation carries on
     function stepBy(sign) {
         let i = -1;
@@ -26,7 +30,7 @@ FocusScope {
         i += sign;
         if (i < 0 || i >= items.length)
             return false;
-        chosen(items[i].id);
+        take(items[i].id);
         return true;
     }
     /// Where the cursor is, for the menu navigation
@@ -48,10 +52,10 @@ FocusScope {
     Keys.onDownPressed: event => event.accepted = stepBy(1)
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Home && items.length > 0) {
-            chosen(items[0].id);
+            take(items[0].id);
             event.accepted = true;
         } else if (event.key === Qt.Key_End && items.length > 0) {
-            chosen(items[items.length - 1].id);
+            take(items[items.length - 1].id);
             event.accepted = true;
         }
     }
@@ -138,7 +142,7 @@ FocusScope {
                     onClicked: {
                         list.forceActiveFocus();
                         if (!entry.isChosen)
-                            list.chosen(entry.modelData.id);
+                            list.take(entry.modelData.id);
                     }
                 }
             }

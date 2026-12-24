@@ -37,6 +37,7 @@ Item {
     readonly property bool inert: loading || withReason || !enabled
 
     function press() {
+        UiSounds.cue(inert ? "refuse" : "confirm", button);
         if (!inert)
             clicked();
     }

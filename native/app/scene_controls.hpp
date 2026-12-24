@@ -345,6 +345,9 @@ private:
     /// @returns whether the pause menu took it
     bool menuKey(int key);
     /// The gamepad's buttons for the game, not the car: pause, restart, and the menu's
+    /// The pause menu's keys and pad: along its items, and back to the drive
+    void stepMenu(int by);
+    void resumeByKey();
     void padButtons();
     /// Writes the settings, if there is a file; a failure is shown as a problem
     void saveSettings();

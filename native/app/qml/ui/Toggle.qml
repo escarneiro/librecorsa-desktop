@@ -18,6 +18,7 @@ Item {
     signal toggled(bool checked)
 
     function flip() {
+        UiSounds.cue(disabled ? "refuse" : checked ? "toggleOff" : "toggleOn", toggle);
         if (!disabled)
             toggled(!checked);
     }

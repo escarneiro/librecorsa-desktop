@@ -50,6 +50,8 @@ Column {
                 readonly property bool worn: skin.id === picker.value
 
                 function choose() {
+                    if (!pill.worn)
+                        UiSounds.cue("confirm", pill);
                     picker.chosen(skin.id);
                 }
 

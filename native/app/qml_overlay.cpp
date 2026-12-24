@@ -6,6 +6,7 @@
 #include "app/input_status.hpp"
 #include "app/scene_controls.hpp"
 #include "app/sound_test.hpp"
+#include "app/ui_cues.hpp"
 
 #include <QCoreApplication>
 #include <QQmlComponent>
@@ -29,6 +30,8 @@ QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, const QUrl& pa
         qmlRegisterUncreatableType<Nav>("LibreCorsa.Native", 1, 0, "Nav", "Nav only marks parts: Nav.zone and so on");
         QJSEngine::setObjectOwnership(&Navigation::instance(), QJSEngine::CppOwnership);
         qmlRegisterSingletonInstance("LibreCorsa.Native", 1, 0, "Navigation", &Navigation::instance());
+        QJSEngine::setObjectOwnership(&UiCues::instance(), QJSEngine::CppOwnership);
+        qmlRegisterSingletonInstance("LibreCorsa.Native", 1, 0, "UiSounds", &UiCues::instance());
         return true;
     }();
     static_cast<void>(registered);

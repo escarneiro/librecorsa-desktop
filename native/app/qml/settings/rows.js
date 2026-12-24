@@ -4014,6 +4014,99 @@ var rows = {
   "advanced": false,
   "key": "audio.muted",
   "def": false
+ },
+ "uiSound": {
+  "id": "uiSound",
+  "kind": "toggle",
+  "label": "Interface sound",
+  "hint": "Soft sounds as you move through the menus. Never while driving.",
+  "advanced": false,
+  "key": "audio.uiSound",
+  "def": false
+ },
+ "uiSoundSet": {
+  "id": "uiSoundSet",
+  "kind": "tiles",
+  "label": "Sound set",
+  "hint": null,
+  "advanced": false,
+  "key": "audio.uiSoundSet",
+  "def": "felt",
+  "options": [
+   {
+    "id": "felt",
+    "label": "Felt piano",
+    "detail": "A real upright piano, played softly"
+   },
+   {
+    "id": "desk",
+    "label": "Desk",
+    "detail": "Taps, clicks and switches, no notes"
+   },
+   {
+    "id": "marimba",
+    "label": "Marimba",
+    "detail": "A real marimba with soft mallets"
+   }
+  ]
+ },
+ "uiSoundVolume": {
+  "id": "uiSoundVolume",
+  "kind": "slider",
+  "label": "Interface volume",
+  "hint": null,
+  "advanced": false,
+  "key": "audio.uiSoundVolume",
+  "def": 0.6,
+  "min": 0,
+  "max": 1,
+  "step": 0.05,
+  "values": [
+   0,
+   0.05,
+   0.1,
+   0.15,
+   0.2,
+   0.25,
+   0.3,
+   0.35,
+   0.4,
+   0.45,
+   0.5,
+   0.55,
+   0.6,
+   0.65,
+   0.7,
+   0.75,
+   0.8,
+   0.85,
+   0.9,
+   0.95,
+   1
+  ],
+  "labels": [
+   "Off",
+   "5%",
+   "10%",
+   "15%",
+   "20%",
+   "25%",
+   "30%",
+   "35%",
+   "40%",
+   "45%",
+   "50%",
+   "55%",
+   "60%",
+   "65%",
+   "70%",
+   "75%",
+   "80%",
+   "85%",
+   "90%",
+   "95%",
+   "100%"
+  ]
  }
 };
 
@@ -4236,7 +4329,9 @@ var texts = {
   "controllerSteering": "Controller steering"
  },
  "audio": {
-  "sound": "Sound"
+  "sound": "Sound",
+  "interfaceSound": "Interface sound",
+  "interfaceSoundOff": "Interface sound is off"
  },
  "steeringPreset": {
   "label": "Preset",

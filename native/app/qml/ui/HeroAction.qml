@@ -11,7 +11,15 @@ Item {
     property string detail
     property string size: "hero"
 
+    /// What it sounds like: "start" for Drive
+    property string sound: "confirm"
+
     signal clicked
+
+    function press() {
+        UiSounds.cue(hero.sound, hero);
+        clicked();
+    }
 
     readonly property var sizes: ({
             hero: { minHeight: 88, gap: 18, radius: Theme.cardRadius, padStart: 14, padEnd: 20, padY: 12, disc: 56, icon: 20, label: 44, detail: true, prompt: true },
@@ -25,9 +33,9 @@ Item {
     implicitHeight: Math.max(metrics.minHeight, words.height + 2 * metrics.padY)
     activeFocusOnTab: true
 
-    Keys.onReturnPressed: clicked()
-    Keys.onEnterPressed: clicked()
-    Keys.onSpacePressed: clicked()
+    Keys.onReturnPressed: press()
+    Keys.onEnterPressed: press()
+    Keys.onSpacePressed: press()
 
     Ring {
         partRadius: hero.metrics.radius
@@ -140,6 +148,6 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: hero.clicked()
+        onClicked: hero.press()
     }
 }

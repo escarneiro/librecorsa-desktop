@@ -1,5 +1,7 @@
 #include "app/scene_controls.hpp"
 
+#include "app/ui_cues.hpp"
+
 #include "app/title_content.hpp"
 #include "input/driving_settings.hpp"
 #include "sim/setup_sheet.hpp"
@@ -514,7 +516,18 @@ void SceneControls::setMenuChoice(int choice) {
     emit menuChoiceChanged();
 }
 
+void SceneControls::stepMenu(int by) {
+    UiCues::instance().cue(QStringLiteral("move"));
+    setMenuChoice(menuChoice_ + by);
+}
+
+void SceneControls::resumeByKey() {
+    UiCues::instance().cue(QStringLiteral("back"));
+    setPaused(false);
+}
+
 void SceneControls::choose(int item) {
+    UiCues::instance().cue(QStringLiteral("confirm"));
     switch (static_cast<MenuItem>(item)) {
     case MenuItem::Resume:
         setPaused(false);
@@ -1280,15 +1293,15 @@ bool SceneControls::menuKey(int key) {
         return false;
     switch (key) {
     case Qt::Key_Escape:
-        setPaused(false);
+        resumeByKey();
         return true;
     case Qt::Key_Up:
     case Qt::Key_W:
-        setMenuChoice(menuChoice_ - 1);
+        stepMenu(-1);
         return true;
     case Qt::Key_Down:
     case Qt::Key_S:
-        setMenuChoice(menuChoice_ + 1);
+        stepMenu(1);
         return true;
     case Qt::Key_Return:
     case Qt::Key_Enter:
@@ -1317,11 +1330,11 @@ void SceneControls::padButtons() {
         // Its own, through the menus' pad reading
     } else if (livePaused_) {
         if (pressed(&PadReading::start) || pressed(&PadReading::east))
-            setPaused(false);
+            resumeByKey();
         else if (pressed(&PadReading::up))
-            setMenuChoice(menuChoice_ - 1);
+            stepMenu(-1);
         else if (pressed(&PadReading::down))
-            setMenuChoice(menuChoice_ + 1);
+            stepMenu(1);
         else if (pressed(&PadReading::shiftUp))
             choose(menuChoice_);
     } else if (pressed(&PadReading::start)) {

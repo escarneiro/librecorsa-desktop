@@ -1,13 +1,18 @@
 find_package(nlohmann_json REQUIRED CONFIG)
 
-# Ogg Vorbis files, through the system's libvorbisfile. A build without it reads WAV files only
+# Ogg Vorbis and Ogg Opus files, through the system's libvorbisfile and libopusfile. A build without them reads WAV
+# files only
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(VORBISFILE QUIET IMPORTED_TARGET vorbisfile)
+    pkg_check_modules(OPUSFILE QUIET IMPORTED_TARGET opusfile)
 endif()
 if(NOT VORBISFILE_FOUND)
     message(WARNING "libvorbisfile not found (libvorbis-devel): Ogg Vorbis sound files can't be read, the cars' "
                     "sound banks among them")
+endif()
+if(NOT OPUSFILE_FOUND)
+    message(WARNING "libopusfile not found (opusfile-devel): the menus make no sound")
 endif()
 
 # audio: sound out through SDL3, and the small Web Audio the car's sound is played by. No Qt here, and SDL opens
@@ -28,6 +33,8 @@ add_library(lcd_audio STATIC
     output.hpp
     param.cpp
     param.hpp
+    shaper.cpp
+    shaper.hpp
     sound_bank.cpp
     sound_bank.hpp
     sound_buffer.hpp
@@ -37,10 +44,16 @@ add_library(lcd_audio STATIC
     sound_graph.hpp
     sound_random.hpp
     tone.cpp
-    tone.hpp)
+    tone.hpp
+    ui_sound.cpp
+    ui_sound.hpp
+    ui_sound_player.cpp
+    ui_sound_player.hpp)
 target_include_directories(lcd_audio PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(lcd_audio PUBLIC lcd_options lcd_core PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json $<$<BOOL:${VORBISFILE_FOUND}>:PkgConfig::VORBISFILE>)
-target_compile_definitions(lcd_audio PRIVATE LCD_HAVE_VORBIS=$<BOOL:${VORBISFILE_FOUND}>)
+target_link_libraries(lcd_audio PUBLIC lcd_options lcd_core PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json $<$<BOOL:${VORBISFILE_FOUND}>:PkgConfig::VORBISFILE>
+    $<$<BOOL:${OPUSFILE_FOUND}>:PkgConfig::OPUSFILE>)
+target_compile_definitions(lcd_audio PRIVATE LCD_HAVE_VORBIS=$<BOOL:${VORBISFILE_FOUND}>
+    LCD_HAVE_OPUS=$<BOOL:${OPUSFILE_FOUND}>)
 
 # The web's fallback engine loops (the project's own, AGPL-3.0), for a car without a bank of its own
 lcd_embed(lcd_audio ../../public/audio/f1_real_v6_low.wav kLoopLow)

@@ -91,6 +91,10 @@ const FIELDS: Field[] = [
   [["audio", "volume"], "number", 0, 1],
   [["audio", "kerbs"], "number", 0, 1.5],
   [["audio", "muted"], "boolean"],
+  [["audio", "uiSound"], "boolean"],
+  // Its fourth, "synth", the port has not: never in the made-up texts
+  [["audio", "uiSoundSet"], "choice", ["felt", "desk", "marimba"]],
+  [["audio", "uiSoundVolume"], "number", 0, 1],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
   [["hud", "mapMode"], "choice", ["full", "local"]],
   [["graphics", "driverBody"], "boolean"],

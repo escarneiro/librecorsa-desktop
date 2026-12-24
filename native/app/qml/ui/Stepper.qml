@@ -27,8 +27,10 @@ Item {
         if (disabled)
             return;
         const clamped = Math.min(to, Math.max(from, next));
-        if (clamped !== value)
+        if (clamped !== value) {
+            UiSounds.cue("tick", stepper, (clamped - from) / ((to - from) || 1));
             moved(clamped);
+        }
     }
 
     implicitWidth: row.width + 8
@@ -132,6 +134,8 @@ Item {
                         cursorShape: button.off ? Qt.ForbiddenCursor : Qt.PointingHandCursor
                         onPressed: {
                             stepper.forceActiveFocus();
+                            if (button.off)
+                                UiSounds.cue("refuse", stepper);
                             stepper.set(stepper.value + part.modelData * stepper.step);
                             hold.interval = 400;
                             hold.start();

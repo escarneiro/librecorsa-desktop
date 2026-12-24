@@ -147,6 +147,9 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"audio", "volume"}, s.audio.volume, 0.0, 1.0);
     visit.number({"audio", "kerbs"}, s.audio.kerbs, 0.0, 1.5);
     visit.boolean({"audio", "muted"}, s.audio.muted);
+    visit.boolean({"audio", "uiSound"}, s.audio.uiSound);
+    visit.choice({"audio", "uiSoundSet"}, s.audio.uiSoundSet, {"felt", "desk", "marimba"});
+    visit.number({"audio", "uiSoundVolume"}, s.audio.uiSoundVolume, 0.0, 1.0);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
     visit.boolean({"graphics", "driverBody"}, s.driverBody);

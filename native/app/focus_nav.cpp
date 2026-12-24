@@ -1,5 +1,7 @@
 #include "app/focus_nav.hpp"
 
+#include "app/ui_cues.hpp"
+
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMetaMethod>
@@ -8,6 +10,7 @@
 #include <QQuickWindow>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -148,6 +151,16 @@ QQuickItem* itemAt(QQuickItem* item, QPointF scenePoint) {
         if (QQuickItem* hit = itemAt(*c, scenePoint))
             return hit;
     return here ? item : nullptr;
+}
+
+/// The web's NAV_KEY_MS and GESTURE_MS: a focus landing this soon after an arrow is the player moving, and
+/// one that follows the mouse this soon after a key isn't
+constexpr double kDirectionMs = 80.0;
+constexpr double kGestureMs = 150.0;
+
+double steadyMs() {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
 }
 
 bool invoke(QQuickItem* item, const char* method) {
@@ -702,17 +715,56 @@ void Navigation::attach(QQuickWindow& window) {
             return;
         for (FocusNav* owner : owners())
             owner->remember(window_->activeFocusItem());
+        focusMoved();
     });
+}
+
+void Navigation::focusMoved() {
+    const FocusNav* top = FocusNav::top();
+    QQuickItem* part = top != nullptr ? top->active() : nullptr;
+    if (part == lastPart_)
+        return;
+    lastPart_ = part;
+    if (part == nullptr)
+        return;
+    // Anything else is the page moving the focus, or a press landing on its part: silent
+    const double now = steadyMs();
+    if (now - directionAt_ < kDirectionMs)
+        UiCues::instance().moved(part, false);
+    else if (hovering_ && now - keyAt_ > kGestureMs)
+        UiCues::instance().moved(part, true);
+}
+
+bool Navigation::onDisabledPart(QPointF scenePoint) const {
+    if (window_ == nullptr)
+        return false;
+    for (const QQuickItem* p = itemAt(window_->contentItem(), scenePoint); p != nullptr; p = p->parentItem())
+        if (p->activeFocusOnTab())
+            return !p->isEnabled();
+    return false;
 }
 
 void Navigation::before(const QEvent& event) {
     switch (event.type()) {
-    case QEvent::KeyPress:
+    case QEvent::KeyPress: {
         set(Mode::Keyboard, family_);
+        const auto& key = static_cast<const QKeyEvent&>(event);
+        keyAt_ = steadyMs();
+        if (dirOf(key.key()) || key.key() == Qt::Key_Tab || key.key() == Qt::Key_Backtab)
+            directionAt_ = keyAt_;
+        const bool typing = window_ != nullptr && isTextEntry(window_->activeFocusItem());
+        if (!key.isAutoRepeat() &&
+            (key.key() == Qt::Key_Escape || (key.key() == Qt::Key_Backspace && !typing)))
+            UiCues::instance().backPressed(window_);
         break;
-    case QEvent::MouseButtonPress:
+    }
+    case QEvent::MouseButtonPress: {
         set(Mode::Pointer, family_);
+        const auto& press = static_cast<const QMouseEvent&>(event);
+        if (press.button() == Qt::LeftButton && onDisabledPart(press.scenePosition()))
+            UiCues::instance().cue(QStringLiteral("refuse"));
         break;
+    }
     case QEvent::MouseMove: {
         // Some mice jitter by a pixel or two while a pad is in use
         const QPointF at = static_cast<const QMouseEvent&>(event).scenePosition();
@@ -738,7 +790,9 @@ bool Navigation::after(QEvent& event, bool taken) {
         // A press counts too: where a click rests while the page moves under it (see FocusNav::hover)
         if (at != lastMove_) {
             lastMove_ = at;
+            hovering_ = true;
             top->hover(at);
+            hovering_ = false;
         }
     } else if (event.type() == QEvent::MouseButtonPress) {
         lastMove_ = static_cast<const QMouseEvent&>(event).scenePosition();
@@ -765,6 +819,11 @@ void Navigation::padPress(const MenuPress& press, const std::function<bool(QKeyE
     // The parts take the pad's arrows, A and B as keys (a slider steps, an open list moves), and what they leave
     // comes back here. A text field's caret is no pad's: the pad moves on.
     int key = 0;
+    keyAt_ = steadyMs();
+    if (press.button <= MenuButton::Right)
+        directionAt_ = keyAt_;
+    else if (press.button == MenuButton::Back)
+        UiCues::instance().backPressed(window_);
     switch (press.button) {
     case MenuButton::Up:
         key = Qt::Key_Up;

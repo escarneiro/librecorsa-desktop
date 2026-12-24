@@ -100,6 +100,7 @@ FocusScope {
     function cycle(step) {
         const i = panels.indexOf(panel === "car" ? "garage" : panel);
         const from = i >= 0 ? i : step > 0 ? -1 : 0;
+        UiSounds.cue("tab", title);
         openPanel(panels[(from + step + panels.length) % panels.length]);
     }
 
@@ -161,8 +162,10 @@ FocusScope {
         enabled: title.visible && title.activeFocus
         autoFocus: false
         onStart: {
-            if (title.panel === "")
+            if (title.panel === "") {
+                UiSounds.cue("start", drive);
                 title.scene.drive();
+            }
         }
         // A browser steps back inside itself first, takes the arrows at its edges, and has F / X and / / Y
         onBack: {
@@ -244,6 +247,7 @@ FocusScope {
             detail: title.firstRun ? "Quick setup" : ""
             focus: true
             Nav.entry: true
+            sound: "start"
             onClicked: title.scene.drive()
         }
 
@@ -565,6 +569,7 @@ FocusScope {
             width: parent.width
             size: "slim"
             label: "Drive"
+            sound: "start"
             onClicked: title.scene.drive()
         }
         SlimRow {
@@ -754,7 +759,10 @@ FocusScope {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: Qt.openUrlExternally(link.modelData[1])
+                        onClicked: {
+                            UiSounds.cue("confirm", link);
+                            Qt.openUrlExternally(link.modelData[1]);
+                        }
                     }
                 }
             }

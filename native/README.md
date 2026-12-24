@@ -19,13 +19,15 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Reading the WebP pictures of mod circuits | BSD 3-Clause | `libwebp-devel` |
 | [Zstandard](https://facebook.github.io/zstd/) | Unpacking KTX2 pictures, with Basis Universal's transcoder in [third_party/](third_party/README.md) (openSUSE has no package of it) | BSD 3-Clause | `libzstd-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
+| [opusfile](https://opus-codec.org) | Reading the menus' sounds (Ogg Opus). Optional: without it Settings has no "Interface sound", and the tests that need it are skipped | BSD 3-Clause | `opusfile-devel` |
 
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
 
 ```sh
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
-    meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel libwebp-devel libzstd-devel
+    meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
+    libwebp-devel libzstd-devel
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -54,7 +56,7 @@ content from beside itself; run from its build folder, it reads it from the repo
 [packaging/](packaging/).
 
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
-runtime 6.11, which has Qt, Vulkan, glslang, ICU, libvorbis, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+runtime 6.11, which has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
 feedback) and read the home folder (cars and circuits given with `--car`, `--track` and `--mods`); its settings are kept in
@@ -130,7 +132,10 @@ mod car plays its own sound bank, from the folder its `mod.json` names: its engi
 converted Assetto Corsa car's, too). A file of the bank that is missing stays silent, as in the web version, and is
 named on the terminal; one of its engine loops missing, or a bank that can't be read, and the car plays the web
 version's own engine loops, built into the program, as the Scirocco does. The cockpit, hood and bumper views sound as
-from inside, and pausing stops it. While the car is driven, the web version's own HUD, its default layout (Blade), shows
+from inside, and pausing stops it. The menus can sound too, as the web version's do: a soft sound for each move, choice,
+step back, switch or step of a slider, never while driving, in one of three recorded sets (a felt piano, a desk,
+a marimba: `audio/ui/`, with where they come from). They are off until Settings › Audio › Interface sound turns them on.
+The web version's fourth set, made in the browser for when its files don't load, is left out. While the car is driven, the web version's own HUD, its default layout (Blade), shows
 the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
 to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
 predicted lap; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
@@ -148,7 +153,7 @@ the desktop's own fullscreen control; the program starts as it was left (`deskto
 key the web version never reads), and `--fullscreen` or `--windowed` start it so for one run without keeping it. The view (chase, cockpit, hood or bumper), force feedback and the
 speed's unit ("Speed: km/h" in the panel, or mph) are kept in `settings.json` in the system's config folder, with the
 rest of the web version's settings that the port has (the aid preset, gearbox and clutch, the steering assist, the
-keys', pad's and wheel's tuning, the wheel's force, the volume): a file from the web version drives the same
+keys', pad's and wheel's tuning, the wheel's force, the volume, the menus' sounds): a file from the web version drives the same
 (`~/.config/librecorsa-desktop/` on Linux; `--settings FILE` for another, `--settings ""` for none), in the web
 version's own layout and read by its rules; anything else in the file is left alone, and one that can't be read is
 moved aside to `settings.json.unreadable`. `--ffb` turns force feedback on for one run without keeping it; pictures and

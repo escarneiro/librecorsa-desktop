@@ -128,7 +128,10 @@ FocusScope {
             ] }
         ] },
         { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [
-            { id: "main", label: texts.screen.tabs.audio.main, cards: [{ title: texts.audio.sound, rows: ["volume", "kerbs", "muted"] }] }
+            { id: "main", label: texts.screen.tabs.audio.main, cards: [
+                { title: texts.audio.sound, rows: ["volume", "kerbs", "muted"] },
+                { title: texts.audio.interfaceSound, shown: () => UiSounds.available, rows: ["uiSound", "uiSoundSet", "uiSoundVolume"] }
+            ] }
         ] }
     ]
 
@@ -153,6 +156,7 @@ FocusScope {
         const inPane = nav.focusInZone("settings-pane");
         const tabs = category.tabs;
         const i = tabs.findIndex(t => t.id === tab.id);
+        UiSounds.cue("tab", screen);
         setTab(tabs[(i + dir + tabs.length) % tabs.length].id);
         if (inPane)
             Qt.callLater(() => nav.focusZone("settings-pane"));
@@ -266,6 +270,8 @@ FocusScope {
             return row.off;
         if ((row.id === "ffbGain" || row.id === "ffbInvert") && !ffbOn)
             return "";
+        if ((row.id === "uiSoundSet" || row.id === "uiSoundVolume") && !values["audio.uiSound"])
+            return texts.audio.interfaceSoundOff;
         if (row.kind === "test")
             return !ffbOn ? "" : screen.force.available ? null : texts.forces.needsWheel;
         return null;
@@ -768,6 +774,10 @@ FocusScope {
             id: tiles
 
             property var row: screen.emptyRow
+            readonly property var off: {
+                screen.values;
+                return screen.offOf(row);
+            }
             readonly property int columns: row.columns || Math.min(3, row.options.length)
             readonly property real tileWidth: (width - 16 - (columns - 1) * 8) / columns
 
@@ -791,6 +801,7 @@ FocusScope {
                     UiText {
                         role: "body"
                         text: tiles.row.label
+                        color: tiles.off !== null ? Theme.slate : Theme.chalk
                     }
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
@@ -803,6 +814,13 @@ FocusScope {
                             return screen.isChanged(tiles.row);
                         }
                     }
+                }
+                UiText {
+                    role: "hint"
+                    width: parent.width
+                    color: Theme.fog
+                    visible: !!tiles.off
+                    text: tiles.off || ""
                 }
                 Flow {
                     width: parent.width
@@ -827,6 +845,7 @@ FocusScope {
                             }
                             title: modelData.label
                             description: modelData.detail || ""
+                            disabled: tiles.off !== null
                             onSelected: screen.write(tiles.row, modelData.id)
                         }
                     }

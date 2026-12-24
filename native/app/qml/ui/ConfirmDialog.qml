@@ -40,10 +40,13 @@ Controls.Popup {
         // On the safe choice each time: the sheet would keep the focus on the one taken the last time
         (info ? confirm : cancel).focus = true;
     }
+    onOpened: UiSounds.cue("open", sheet)
     // Closed by a press outside: as Esc
     onClosed: {
-        if (!closing)
+        if (!closing) {
+            UiSounds.cue("close", sheet);
             cancelled();
+        }
         closing = false;
         if (opener && opener.visible && opener.enabled)
             opener.forceActiveFocus(Qt.OtherFocusReason);
@@ -129,7 +132,10 @@ Controls.Popup {
 
             root: sheet
             enabled: dialog.opened
-            onBack: dialog.finish("cancelled")
+            onBack: {
+                UiSounds.cue("close", sheet);
+                dialog.finish("cancelled");
+            }
         }
 
         Column {

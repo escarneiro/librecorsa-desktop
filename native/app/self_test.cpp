@@ -2,6 +2,7 @@
 
 #include "app/browser_model.hpp"
 #include "app/garage_model.hpp"
+#include "app/ui_cues.hpp"
 #include "content/setup_share.hpp"
 #include "sim/setup_sheet.hpp"
 
@@ -672,6 +673,47 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Escape);
         if (panelArea->isVisible())
             return "Esc didn't close Credits";
+
+        // The menus' sounds, each apart from the last: none while they are off, then what each press did
+        UiCues& cues = UiCues::instance();
+        if (cues.available()) {
+            const auto sounds = [&](int which) {
+                QCoreApplication::processEvents();
+                QThread::msleep(200);
+                const qsizetype before = cues.count();
+                press(which);
+                QCoreApplication::processEvents();
+                const qsizetype more = cues.count() - before;
+                return more == 0 ? QString() : more == 1 ? cues.last() : QStringLiteral("several");
+            };
+            const PlayerSettings silent = scene.settings();
+            item("driveAction")->forceActiveFocus();
+            if (!sounds(Qt::Key_Down).isEmpty())
+                return "the menus made a sound with their sounds off";
+            PlayerSettings loud = silent;
+            loud.audio.uiSound = true;
+            scene.changeSettings(loud);
+            if (sounds(Qt::Key_Up) != "move")
+                return "Up to Drive didn't sound like a move";
+            if (sounds(Qt::Key_E) != "tab" || sounds(Qt::Key_Escape) != "back")
+                return "E and Esc on the title screen didn't sound like a tab and a step back";
+            item("railCircuit")->forceActiveFocus();
+            if (sounds(Qt::Key_Return) != "confirm" || sounds(Qt::Key_Escape) != "back")
+                return "Enter on Circuit and Esc didn't sound like a choice and a step back";
+            if (scene.canDrive()) {
+                item("driveAction")->forceActiveFocus();
+                if (sounds(Qt::Key_Return) != "start")
+                    return "Drive didn't sound like the start";
+                if (!sounds(Qt::Key_Left).isEmpty() || !sounds(Qt::Key_Escape).isEmpty() || !scene.paused())
+                    return "a key sounded while driving";
+                if (sounds(Qt::Key_Down) != "move" || sounds(Qt::Key_Escape) != "back" || scene.paused())
+                    return "the pause menu's keys didn't sound like a move and a step back";
+                press(Qt::Key_Escape);
+                if (!quitToTitle())
+                    return "the pause menu's Main menu did nothing";
+            }
+            scene.changeSettings(silent);
+        }
     }
 
     // The Settings screen from the rail: Right into the pane (the assist level), Right and Enter pick Sim, Y shows Advanced, and

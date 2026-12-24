@@ -40,6 +40,7 @@ Item {
     readonly property real frameHeight: (width - 2 * edge) / aspect
 
     function choose() {
+        UiSounds.cue(disabled ? "refuse" : "confirm", tile);
         if (!disabled)
             selected();
     }

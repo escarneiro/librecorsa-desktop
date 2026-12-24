@@ -48,7 +48,7 @@ What works now (milestones 0 to 4, "first drive"):
 - **Controls**: keyboard, gamepads (the DualShock 4 among them) and the Logitech G29 wheel, with the web version's
   steering assist, pedal curves and force feedback.
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
-  web version does in Chrome.
+  web version does in Chrome; soft sounds in the menus, if you turn them on.
 - **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times, the delta to the best lap,
   and the circuit's map, whole or zoomed round the car.
 - **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
@@ -74,7 +74,7 @@ On openSUSE (other systems need the same libraries; [native/README.md](native/RE
 ```sh
 sudo zypper install cmake ninja gcc-c++ qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel \
-    libicu-devel libwebp-devel
+    opusfile-devel libicu-devel libwebp-devel
 cd native
 cmake --workflow --preset default        # configure, build and run the tests
 build/default/app/librecorsa-desktop
@@ -127,6 +127,7 @@ For the web game itself (running it, its scripts, its features) see
 - **The native code includes** ports of V8's maths functions (BSD, `native/third_party/v8-math`), of Chromium's Web
   Audio (BSD 3-Clause, `native/audio/LICENSE.chromium`), and of Adam D.'s gamepad assist and force-feedback ideas
   (MIT). It uses doctest (MIT) for its tests and the Geist Mono and Chakra Petch fonts (SIL Open Font Licence).
+  The menus' sounds are LibreCorsa's, made with Earshot (MIT) and free for any use.
 - **The test car**: the Bonneville's model is by everhard (CC BY 4.0), ported by Street Corsa Mods (CC BY-NC-SA 4.0).
 
 Full attribution is in [CREDITS.md](CREDITS.md), and the libraries the native code uses are listed in

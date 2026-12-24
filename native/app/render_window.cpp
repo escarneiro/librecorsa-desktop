@@ -2,6 +2,7 @@
 
 #include "app/screen_painter.hpp"
 #include "app/title_content.hpp"
+#include "app/ui_cues.hpp"
 #include "input/controls.hpp"
 
 #include <QKeyEvent>
@@ -63,7 +64,9 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const Game
     QObject::connect(&scene_, &SceneControls::settingsChanged, this, [this] {
         followSettings();
         followLivery();
+        UiCues::instance().follow(scene_.settings().audio);
     });
+    UiCues::instance().listenWhile([this] { return !scene_.live() || scene_.paused(); });
     QObject::connect(this, &QWindow::windowStateChanged, this, [this] { windowStateChanged(); });
 }
 
@@ -136,7 +139,9 @@ void RenderWindow::windowStateChanged() {
 
 // Before QWindow's destructor takes the surface away. The interface goes first: it draws with the renderer's
 // device.
-RenderWindow::~RenderWindow() = default;
+RenderWindow::~RenderWindow() {
+    UiCues::instance().close();
+}
 
 SceneControls::Content RenderWindow::content() const {
     const ContentTrack* listed = game_ ? game_->track(track_->id) : nullptr;
@@ -394,6 +399,9 @@ bool RenderWindow::tryDrawFrame() {
             {static_cast<std::uint32_t>(pixels.width()), static_cast<std::uint32_t>(pixels.height())}))
         return false;
     input_.update();
+    // The settings as well: those read at the start come without a change
+    UiCues::instance().follow(scene_.settings().audio);
+    UiCues::instance().update();
     // The game has this frame's buttons before the menus act on them: Start on the title screen starts the car,
     // and the game must see that press as held already, not as a new one that pauses it
     scene_.setGamepad(readPad(input_.all()));

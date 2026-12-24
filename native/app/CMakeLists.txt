@@ -41,6 +41,8 @@ add_executable(librecorsa-desktop
     title_content.hpp
     track_painter.cpp
     track_painter.hpp
+    ui_cues.cpp
+    ui_cues.hpp
     usage_monitor.cpp
     usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
@@ -144,6 +146,13 @@ qt_add_resources(librecorsa-desktop fonts PREFIX /fonts
     FILES ${LCD_FONTS}/geist-variable.woff2 ${LCD_FONTS}/geist-mono-variable.woff2
     ${LCD_FONTS}/chakra-petch-600-italic.woff2 ${LCD_FONTS}/chakra-petch-700-italic.woff2
     ${LCD_FONTS}/OFL-Geist.txt ${LCD_FONTS}/OFL-ChakraPetch.txt)
+
+# The menus' sounds (audio/ui/README.md says where they come from)
+set(LCD_UI_SOUNDS ${PROJECT_SOURCE_DIR}/audio/ui)
+file(GLOB_RECURSE LCD_UI_SOUND_FILES CONFIGURE_DEPENDS ${LCD_UI_SOUNDS}/*.ogg ${LCD_UI_SOUNDS}/*.json)
+# They are packed already
+qt_add_resources(librecorsa-desktop ui-sounds PREFIX /ui-sounds BASE ${LCD_UI_SOUNDS} FILES ${LCD_UI_SOUND_FILES}
+    OPTIONS --no-compress)
 
 install(TARGETS librecorsa-desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # The test car and circuit, with their licences beside them

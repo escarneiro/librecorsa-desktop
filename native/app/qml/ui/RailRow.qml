@@ -20,6 +20,11 @@ Item {
 
     signal clicked
 
+    function press() {
+        UiSounds.cue("confirm", row);
+        clicked();
+    }
+
     readonly property var sizes: ({
             lg: { minHeight: 60, gap: 16, radius: Theme.tileRadius, padX: 16, padY: 6, padTop: 8, icon: 24, labelRole: "disp", labelSize: 24, labelLine: 1 },
             md: { minHeight: 48, gap: 12, radius: Theme.rowRadius, padX: 14, padY: 4, padTop: 4, icon: 20, labelRole: "title", labelSize: 16, labelLine: 1.25 },
@@ -43,9 +48,9 @@ Item {
         }
     }
 
-    Keys.onReturnPressed: clicked()
-    Keys.onEnterPressed: clicked()
-    Keys.onSpacePressed: clicked()
+    Keys.onReturnPressed: press()
+    Keys.onEnterPressed: press()
+    Keys.onSpacePressed: press()
 
     PillFace {
         chosen: row.chosen
@@ -125,6 +130,6 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: row.clicked()
+        onClicked: row.press()
     }
 }

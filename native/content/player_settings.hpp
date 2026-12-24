@@ -92,6 +92,11 @@ struct AudioSettings {
     /// The kerbs' roar and rumble, 0 to 1.5 (kept; their sounds come later)
     double kerbs = 1.0;
     bool muted = false;
+    /// The menus' sounds: off unless turned on, as in the web version
+    bool uiSound = false;
+    /// "felt", "desk" or "marimba" (the web's fourth, "synth", is read as the default)
+    std::string uiSoundSet = "felt";
+    double uiSoundVolume = 0.6;
 
     bool operator==(const AudioSettings&) const = default;
 };

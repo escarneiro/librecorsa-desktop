@@ -36,6 +36,13 @@ AudioOutput::~AudioOutput() {
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 
+void AudioOutput::setPaused(bool paused) {
+    if (paused)
+        SDL_PauseAudioStreamDevice(stream_);
+    else
+        SDL_ResumeAudioStreamDevice(stream_);
+}
+
 void AudioOutput::onWanted(void* self, SDL_AudioStream* stream, int additionalBytes, int /*totalBytes*/) {
     // Not through stream_: the first call may come before the constructor has set it
     static_cast<AudioOutput*>(self)->give(stream, additionalBytes);

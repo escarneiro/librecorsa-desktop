@@ -21,6 +21,8 @@ Item {
     readonly property real edge: Theme.borderWidth(1.5, Screen.devicePixelRatio)
 
     function choose() {
+        if (disabled || !checked)
+            UiSounds.cue(disabled ? "refuse" : "confirm", tile);
         if (!disabled && !checked)
             selected();
     }

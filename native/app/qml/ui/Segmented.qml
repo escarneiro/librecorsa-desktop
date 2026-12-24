@@ -43,6 +43,8 @@ FocusScope {
             if (!options[i].disabled)
                 break;
         }
+        // The cursor goes along with the choice
+        UiSounds.cue("move", group);
         chosen(options[i].id);
     }
 
@@ -143,6 +145,8 @@ FocusScope {
                     cursorShape: pill.off ? Qt.ForbiddenCursor : Qt.PointingHandCursor
                     onClicked: {
                         group.forceActiveFocus();
+                        if (pill.off || !pill.isChosen)
+                            UiSounds.cue(pill.off ? "refuse" : "confirm", pill);
                         if (!pill.off && !pill.isChosen)
                             group.chosen(pill.modelData.id);
                     }

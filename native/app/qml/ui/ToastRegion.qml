@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 
 // Where toasts appear (the web's ToastRegion and useToasts): bottom centre, 24 px up. `show` adds one that leaves on
 // its own after `duration` ms; at most three at once, the oldest leaving first. Put it over the whole window.
@@ -12,6 +13,7 @@ Item {
             toasts.remove(0);
         toasts.append({ message: message, kind: tone || "neutral", born: Date.now() });
         sweep.restart();
+        UiSounds.cue("notify");
     }
 
     ListModel {

@@ -28,12 +28,16 @@ FocusScope {
                 return i;
         return -1;
     }
+    function take(id) {
+        UiSounds.cue("tab", bar);
+        chosen(id);
+    }
     /// Chooses the tab that many along; false past either end, where the menu navigation carries on
     function stepBy(sign) {
         const i = indexOf(value) + sign;
         if (i < 0 || i >= tabs.length)
             return false;
-        chosen(tabs[i].id);
+        take(tabs[i].id);
         return true;
     }
     function entries() {
@@ -66,7 +70,7 @@ FocusScope {
         const i = from ? Navigation.nearest(from, boxes, dir) : -1;
         if (i < 0)
             return false;
-        chosen(list[i].modelData.id);
+        take(list[i].modelData.id);
         return true;
     }
 
@@ -83,10 +87,10 @@ FocusScope {
     Keys.onDownPressed: event => event.accepted = across("down")
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Home && tabs.length > 0) {
-            chosen(tabs[0].id);
+            take(tabs[0].id);
             event.accepted = true;
         } else if (event.key === Qt.Key_End && tabs.length > 0) {
-            chosen(tabs[tabs.length - 1].id);
+            take(tabs[tabs.length - 1].id);
             event.accepted = true;
         }
     }
@@ -222,7 +226,7 @@ FocusScope {
                 onClicked: {
                     bar.forceActiveFocus();
                     if (!entry.isChosen)
-                        bar.chosen(entry.modelData.id);
+                        bar.take(entry.modelData.id);
                 }
             }
         }

@@ -238,6 +238,10 @@ private:
     Navigation() = default;
     void set(Mode mode, PadFamily family);
     void padPress(const MenuPress& press, const std::function<bool(QKeyEvent&)>& send);
+    /// For the menus' sounds: the focus went somewhere
+    void focusMoved();
+    /// The part under the pointer is one that can't be used now
+    bool onDisabledPart(QPointF scenePoint) const;
     bool sendingPad_ = false;
 
     Mode mode_ = Mode::Pointer;
@@ -246,6 +250,13 @@ private:
     QPointF lastMove_{-1, -1};
     MenuPadReader reader_;
     QPointer<QQuickWindow> window_;
+    /// The part that had the focus last
+    QPointer<QQuickItem> lastPart_;
+    /// When an arrow, Tab or the pad's directions, and any key, were last pressed (ms), and the pointer's own
+    /// move of the focus going on now
+    double directionAt_ = -1e9;
+    double keyAt_ = -1e9;
+    bool hovering_ = false;
 };
 
 /// The window's part with the focus, for the navigation

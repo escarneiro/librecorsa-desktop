@@ -1,4 +1,5 @@
 import QtQuick
+import LibreCorsa.Native
 
 // The pause menu while the live car stands: the web version's actions for a drive alone (PauseMenu.tsx) as far as
 // they are ported: Resume, Grid start, Garage and Settings (their screens over it), and Main menu back to the title screen. In the HUD's hard style: plates,
@@ -84,7 +85,11 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
-                        onEntered: menu.scene.menuChoice = parent.index
+                        onEntered: {
+                            if (!parent.chosen)
+                                UiSounds.cue("move", parent);
+                            menu.scene.menuChoice = parent.index;
+                        }
                         onClicked: menu.scene.choose(parent.index)
                     }
                 }

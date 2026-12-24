@@ -540,7 +540,10 @@ FocusScope {
                         enabled: (browser.detail.creditUrl || "") !== ""
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: Qt.openUrlExternally(browser.detail.creditUrl)
+                        onClicked: {
+                            UiSounds.cue("confirm", parent);
+                            Qt.openUrlExternally(browser.detail.creditUrl);
+                        }
                     }
                 }
             }

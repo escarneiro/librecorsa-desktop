@@ -18,8 +18,10 @@ Item {
     readonly property bool cursor: activeFocus || forceCursor
 
     function press() {
-        if (enabled)
-            clicked();
+        if (!enabled)
+            return;
+        UiSounds.cue("confirm", button);
+        clicked();
     }
 
     implicitWidth: size === "sm" ? 36 : 44

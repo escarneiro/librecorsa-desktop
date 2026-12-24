@@ -11,6 +11,10 @@
 #include <vorbis/vorbisfile.h>
 #endif
 
+#if LCD_HAVE_OPUS
+#include <opusfile.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -148,6 +152,50 @@ SoundBuffer decodeVorbis(std::span<const std::byte> file, double sampleRate) {
 }
 #endif
 
+#if LCD_HAVE_OPUS
+SoundBuffer decodeOpus(std::span<const std::byte> file, double sampleRate) {
+    int error = 0;
+    const std::unique_ptr<OggOpusFile, decltype(&op_free)> opus(
+        op_open_memory(reinterpret_cast<const unsigned char*>(file.data()), file.size(), &error), op_free);
+    if (!opus)
+        fail("not Ogg Opus, or damaged (libopusfile error " + std::to_string(error) + ")");
+    const int channels = op_channel_count(opus.get(), -1);
+    if (channels < 1 || channels > 2)
+        fail(std::to_string(channels) + " channels, where mono or stereo is wanted");
+    std::vector<float> samples;
+    // 120 ms, the longest packet
+    std::vector<float> packet(static_cast<std::size_t>(5760) * 2);
+    for (int holes = 0;;) {
+        int link = 0;
+        const int frames = op_read_float(opus.get(), packet.data(), static_cast<int>(packet.size()), &link);
+        if (frames == 0)
+            break;
+        if (frames == OP_HOLE) {
+            if (++holes > 1000)
+                fail("damaged throughout");
+            continue;
+        }
+        if (frames < 0)
+            fail("damaged (libopusfile error " + std::to_string(frames) + ")");
+        if (op_channel_count(opus.get(), link) != channels)
+            fail("streams of different formats one after the other");
+        samples.insert(samples.end(), packet.begin(),
+                       packet.begin() + static_cast<std::ptrdiff_t>(frames) * channels);
+        if (samples.size() > kMostSamples)
+            fail("longer than 10 minutes");
+    }
+    if (samples.empty())
+        fail("no sound in it");
+    // Opus always plays at 48 kHz
+    return fromInterleaved(samples.data(), samples.size(), channels, 48'000, sampleRate);
+}
+#endif
+
+/// An Ogg file whose first packet is Opus's: it comes after the page's 28 bytes
+bool isOpus(std::span<const std::byte> file) {
+    return file.size() >= 36 && startsWith(file.subspan(28), "OpusHead");
+}
+
 SoundBuffer decodeWav(std::span<const std::byte> file, double sampleRate) {
     SDL_IOStream* stream = SDL_IOFromConstMem(file.data(), file.size());
     if (!stream)
@@ -178,6 +226,13 @@ SoundBuffer decodeWav(std::span<const std::byte> file, double sampleRate) {
 } // namespace
 
 SoundBuffer decodeSound(std::span<const std::byte> file, double sampleRate) {
+    if (startsWith(file, "OggS") && isOpus(file)) {
+#if LCD_HAVE_OPUS
+        return decodeOpus(file, sampleRate);
+#else
+        fail("built without libopusfile, Ogg Opus can't be read");
+#endif
+    }
     if (startsWith(file, "OggS")) {
 #if LCD_HAVE_VORBIS
         return decodeVorbis(file, sampleRate);
@@ -187,11 +242,15 @@ SoundBuffer decodeSound(std::span<const std::byte> file, double sampleRate) {
     }
     if (startsWith(file, "RIFF"))
         return decodeWav(file, sampleRate);
-    fail("neither Ogg Vorbis nor WAV");
+    fail("neither Ogg Vorbis, Ogg Opus nor WAV");
 }
 
 bool readsVorbis() {
     return LCD_HAVE_VORBIS != 0;
+}
+
+bool readsOpus() {
+    return LCD_HAVE_OPUS != 0;
 }
 
 } // namespace lcd
