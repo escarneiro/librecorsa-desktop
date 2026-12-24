@@ -1,8 +1,9 @@
 #include "app/content_paths.hpp"
 #include "app/frame_timings.hpp"
+#include "app/loaded_scene.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
-#include "app/loaded_scene.hpp"
+#include "content/full_garage.hpp"
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
 #include "content/player_settings.hpp"
@@ -112,16 +113,20 @@ int main(int argc, char** argv) {
     const QCommandLineOption usage("usage",
                                    "Show the processors' and the graphics card's use from the start (U shows and "
                                    "hides it).");
+    const QCommandLineOption fullGarage(
+        "full-garage", "Offer in the Garage what the web version left out in December 2026 too: springs, "
+                       "dampers, brakes, differential and more on the Scirocco and cars made on it.");
     const QCommandLineOption windowed("windowed", "Start in a window this time, whatever the settings keep.");
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
                                  "instead of the title screen.");
-    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, modFolder, view, at, braking, recording, drive,
-                        autopilot, player, feedback, settingsFile, kit, fullscreen, windowed, dev, odometer,
-                        usage});
+    options.addOptions({validate, selfTest,   timings,   tone,  carFile,   trackFile, modFolder, view,
+                        at,       braking,    recording, drive, autopilot, player,    feedback,  settingsFile,
+                        kit,      fullscreen, windowed,  dev,   odometer,  usage,     fullGarage});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
+    lcd::offerFullGarage(options.isSet(fullGarage));
 
     if (options.isSet(fullscreen) && options.isSet(windowed))
         return fail("--fullscreen and --windowed: one or the other");

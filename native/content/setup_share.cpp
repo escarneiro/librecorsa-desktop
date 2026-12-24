@@ -1,6 +1,7 @@
 #include "content/setup_share.hpp"
 
 #include "content/car_file.hpp"
+#include "content/full_garage.hpp"
 #include "content/garage_file.hpp"
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
@@ -772,7 +773,14 @@ std::optional<std::string> fromBase64Url(std::u16string_view code) {
 } // namespace
 
 const ShareCar* shareCar(std::string_view vehicle) {
-    const auto& cars = shareCars();
+    // With the fuller garage a code carries its rows too; another player's game keeps what its own sheet has
+    static const auto full = [] {
+        auto all = shareCars();
+        for (auto& [id, car] : all)
+            car.garage.sheet = fullSheet(id, std::move(car.garage.sheet));
+        return all;
+    }();
+    const auto& cars = fullGarageOffered() ? full : shareCars();
     const auto found = cars.find(vehicle);
     return found == cars.end() ? nullptr : &found->second;
 }

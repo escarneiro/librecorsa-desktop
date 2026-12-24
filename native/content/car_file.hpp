@@ -72,4 +72,7 @@ std::optional<CarData> carOfModel(const std::filesystem::path& model);
 /// A car's garage tables (`tables.garage` of its file) from their JSON object; throws on what it can't read
 GarageData garageTablesOf(std::string_view json, const std::string& where);
 
+/// A setup sheet's pages (`sheet` of a JSON object) as those tables have them; throws on what it can't read
+std::vector<SetupGroup> setupSheetOf(std::string_view json, const std::string& where);
+
 } // namespace lcd

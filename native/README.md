@@ -253,6 +253,11 @@ come from Linux's `/proc/stat`, and the whole card's and its memory from what it
 amdgpu does. What isn't known is left out. A card that has little to do slows its clock, so a high share at a low load
 is no sign of trouble: the time for a frame says more.
 
+`--full-garage` offers in the Garage what the web version left out in December 2026 as well: springs, dampers, brakes,
+differential, ride height and more on the Scirocco and the cars made on it, and a few rows on the Skylines
+(`content/full-garage.json`, taken from the web's sheets before that change). Without the option a car leaves the
+garage without what was set there, and the next change to its setup drops it; setups saved by name keep it.
+
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
 self-test on each window system there is:

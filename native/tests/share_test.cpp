@@ -1,7 +1,10 @@
 // Shared setups against the web version's (tools/share-reference.ts): codes and JSON decoded, damaged or made up;
 // setups built from a car; shared setups put on a car
 
+#include "content/car_file.hpp"
+#include "content/full_garage.hpp"
 #include "content/setup_share.hpp"
+#include "sim/setup_sheet.hpp"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -10,7 +13,9 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -173,4 +178,54 @@ TEST_CASE("a file's name is made as the web version makes it") {
     CHECK(lcd::setupFileName(setup, "x") == "setup-vw-scirocco-gtx-Monza-low-wet.json");
     setup.name = u"??";
     CHECK(lcd::setupFileName(setup, "Fallback car") == "setup-vw-scirocco-gtx-Fallback car.json");
+}
+
+TEST_CASE("the fuller garage has back what the web version's sheets left out") {
+    struct Off {
+        ~Off() { lcd::offerFullGarage(false); }
+    } off;
+    const auto rowsOf = [](const std::vector<lcd::SetupGroup>& sheet) {
+        std::vector<std::string> ids;
+        for (const lcd::SetupGroup& page : sheet)
+            for (const lcd::SetupRow& row : page.rows)
+                ids.push_back(row.id);
+        return ids;
+    };
+    const auto pagesOf = [](const std::vector<lcd::SetupGroup>& sheet) {
+        std::vector<std::string> ids;
+        for (const lcd::SetupGroup& page : sheet)
+            ids.push_back(page.id);
+        return ids;
+    };
+    for (const auto& [id, more] :
+         {std::pair{"vw-scirocco-gtx", 27}, {"nissan-r33-jgtc", 3}, {"nissan-r32-jtcc", 4}, {"amg-gt3", 0}}) {
+        CAPTURE(std::string(id));
+        const auto& sheet = lcd::shareCar(id)->garage.sheet;
+        const auto rows = rowsOf(lcd::fullSheet(id, sheet));
+        CHECK(rows.size() == rowsOf(sheet).size() + static_cast<std::size_t>(more));
+        // None twice
+        CHECK(std::set(rows.begin(), rows.end()).size() == rows.size());
+    }
+    CHECK(pagesOf(lcd::fullSheet("vw-scirocco-gtx", lcd::ownCar("vw-scirocco-gtx").garage.sheet)) ==
+          std::vector<std::string>{"tyres", "electronics", "mechanical", "dampers", "aero", "fuel"});
+
+    // A mod's car on the Scirocco, and what a code keeps of its springs, only with the option
+    const std::filesystem::path model =
+        LCD_REPOSITORY "/test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/bonneville-58.glb";
+    lcd::ChassisSetup springs;
+    springs[lcd::ChassisField::SpringFrontPct] = 10.5; // on its slider's steps
+    springs[lcd::ChassisField::FuelDeltaKg] = 5.0;
+    for (const bool full : {false, true, false}) {
+        CAPTURE(full);
+        lcd::offerFullGarage(full);
+        const lcd::CarData car = lcd::carOfModel(model).value();
+        CHECK(lcd::clampedToSheet(car.garage.sheet, springs)[lcd::ChassisField::SpringFrontPct] ==
+              (full ? 10.5 : 0.0));
+        const lcd::SharedSetup shared =
+            lcd::buildSharedSetup("vw-scirocco-gtx", u"Mine", springs, {}, {}, {}, {});
+        CHECK(shared.chassis.size() == (full ? 2 : 1));
+        const auto back = lcd::decodeSetupShareCode(lcd::encodeSetupShareCode(shared));
+        REQUIRE(back);
+        CHECK(*back == shared);
+    }
 }

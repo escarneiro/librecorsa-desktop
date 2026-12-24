@@ -57,6 +57,8 @@ add_library(lcd_content STATIC
     mod_manifest.cpp
     mod_manifest.hpp
     model.cpp
+    full_garage.cpp
+    full_garage.hpp
     model.hpp
     model_buffers.cpp
     model_buffers.hpp
@@ -86,3 +88,4 @@ lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
 lcd_embed(lcd_content cars/nissan-r33-jgtc.json kSkylineR33)
 lcd_embed(lcd_content cars/nissan-r32-jtcc.json kSkylineR32)
 lcd_embed(lcd_content setup-share-cars.json kShareCars)
+lcd_embed(lcd_content full-garage.json kFullGarage)

@@ -1,6 +1,7 @@
 #include "content/car_file.hpp"
 
 #include "content/car_patch.hpp"
+#include "content/full_garage.hpp"
 #include "embedded/kScirocco.hpp"
 #include "embedded/kSkylineR32.hpp"
 #include "embedded/kSkylineR33.hpp"
@@ -1183,7 +1184,11 @@ std::optional<CarData> carOfModel(const std::filesystem::path& model) {
         const auto file = physics.at("file").get<std::string>();
         if (!isInside(file))
             throw std::runtime_error("its physics file isn't in the mod");
-        return changedCar(physics.at("base").get<std::string>(), contentsOf(folder / file), std::move(plan));
+        const auto base = physics.at("base").get<std::string>();
+        CarData car = changedCar(base, contentsOf(folder / file), std::move(plan));
+        if (fullGarageOffered())
+            car.garage.sheet = fullSheet(base, std::move(car.garage.sheet));
+        return car;
     });
 }
 
@@ -1220,6 +1225,14 @@ std::optional<ModCar> modCarOf(const std::filesystem::path& model) {
                                  skin.value("swatch", std::vector<std::string>{})});
         return car;
     });
+}
+
+std::vector<SetupGroup> setupSheetOf(std::string_view json, const std::string& where) {
+    const Json object = Json::parse(json);
+    Fields from(object, where);
+    std::vector<SetupGroup> out = objects<SetupGroup>(from, "sheet", setupGroup);
+    from.done();
+    return out;
 }
 
 GarageData garageTablesOf(std::string_view json, const std::string& where) {
