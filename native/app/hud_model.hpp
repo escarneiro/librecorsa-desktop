@@ -97,6 +97,8 @@ public:
     void hide();
     /// Another car: its laps aren't comparable with the last one's
     void forgetBest() { tracker_.reset(); }
+    /// To the best lap in the last update, + slower
+    std::optional<double> deltaS() const { return deltaS_; }
     /// Another car or circuit: their rev lights, lap and map, and nothing kept of the last
     void setContent(const Track& track, std::array<double, 2> revRange);
     /// The map zoomed round the car (the `hud.mapMode` setting's "local"), from the next frame
@@ -160,6 +162,7 @@ private:
     std::array<double, 2> revRange_;
     hud::SpeedUnit unit_ = hud::SpeedUnit::Kmh;
     LapDeltaTracker tracker_;
+    std::optional<double> deltaS_;
     hud::BladeReadings r_;
     QString lapWord_;
     QString odometer_;

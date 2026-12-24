@@ -328,7 +328,8 @@ std::vector<PartGlow> CarLamps::glow(Memory& memory, const CarReadings& car, con
             for (std::size_t c = 0; c < 3; c++)
                 shown[c] = light[g][c] * (1.0 / peak) * strength;
         for (const Place& place : glass.places)
-            out.push_back({place.node, place.part, shown, glass.throughColour});
+            out.push_back({place.node, place.part, shown,
+                           glass.throughColour ? PartGlow::Through::Colour : PartGlow::Through::Emissive});
     }
 
     // By name: any touch of the pedal lights them
@@ -340,7 +341,7 @@ std::vector<PartGlow> CarLamps::glow(Memory& memory, const CarReadings& car, con
             const double strength = lamp.pictured ? (braking ? 4.2 : 1.1) : braking ? 3.6 : 1.0;
             const std::array<double, 3> colour = lamp.pictured ? std::array{1.0, 1.0, 1.0} : kRed;
             out.push_back({lamp.place.node, lamp.place.part,
-                           {colour[0] * strength, colour[1] * strength, colour[2] * strength}, false});
+                           {colour[0] * strength, colour[1] * strength, colour[2] * strength}});
         }
     return out;
 }

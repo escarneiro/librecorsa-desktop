@@ -185,6 +185,12 @@ does for a desktop: ETC1S to BC1, or BC3 with alpha, UASTC to BC7, and plain pix
 run in Node over the pictures in `tests/ktx2/`: `npx tsx native/tools/ktx2-reference.ts >
 native/tests/ktx2_reference.json` (the tool's own notes say how to make the pictures, or many more, again).
 
+The car's lamps (`content/car_lamps`, `content/car_signals`) and instruments (`content/car_dash`, `content/dash_page`:
+needles, shift lights, digital dashes, odometers, the wheel's screen) are checked against the web's own code over made-up
+cars. That code is upstream's newer one until step 6.8, so `tools/lamps-reference.ts` and
+`tools/instruments-reference.ts` run inside a checkout of upstream's `main`; their own notes say how, and how to compare
+cars of one's own.
+
 The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each
 changed row (Delete or X) and card; each change is saved and takes effect at once, while driving too. Its rows are the

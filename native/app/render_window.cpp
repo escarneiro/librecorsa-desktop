@@ -1,5 +1,6 @@
 #include "app/render_window.hpp"
 
+#include "app/screen_painter.hpp"
 #include "app/title_content.hpp"
 #include "input/controls.hpp"
 
@@ -144,6 +145,7 @@ SceneControls::Content RenderWindow::content() const {
             .ground = track_->ground.get(),
             .walls = track_->walls.get(),
             .car = rig_.get(),
+            .dash = &car_->dash,
             .data = car_->data,
             .recording = recorded ? recording_.file : std::filesystem::path(),
             .carId = car_->id,
@@ -399,6 +401,8 @@ bool RenderWindow::tryDrawFrame() {
     SceneState scene = scene_.state();
     // The parts that other liveries show
     scene.carHidden.insert(scene.carHidden.end(), car_->paint.hidden.begin(), car_->paint.hidden.end());
+    for (const CarDash::Change& screen : scene_.takeScreens())
+        renderer_->setCarPicture(screen.texture, paintScreen(screen));
     return renderer_->drawFrame(scene);
 }
 

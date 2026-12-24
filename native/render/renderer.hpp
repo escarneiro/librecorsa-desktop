@@ -24,7 +24,7 @@ struct SceneState {
     std::vector<Mat4> car;
     /// Of those nodes, the ones not drawn: the driver's head, from the driver's eye
     std::vector<std::size_t> carHidden;
-    /// The car's lamps
+    /// The car's lamps and instruments
     std::vector<PartGlow> carGlow;
 };
 
@@ -44,6 +44,9 @@ public:
     void setModels(const Model& car, const LiveryPaint& paint, const Model& track);
     /// Another livery on the car from the next frame. Unchanged if this throws.
     void setPaint(const LiveryPaint& paint) { car_->setPaint(paint); }
+    /// Another picture on the car from the next frame, of the same size
+    /// @param texture in the car's Model::textures
+    void setCarPicture(std::size_t texture, Image picture) { car_->setPicture(texture, std::move(picture)); }
 
     /// The window has a new surface
     void attach(VkSurfaceKHR surface);

@@ -31,6 +31,8 @@ add_executable(librecorsa-desktop
     render_window.hpp
     scene_controls.cpp
     scene_controls.hpp
+    screen_painter.cpp
+    screen_painter.hpp
     self_test.cpp
     self_test.hpp
     sound_test.cpp

@@ -181,6 +181,9 @@ void SceneControls::setContent(Content content) {
     rig_ = content.car;
     driver_ = {};
     lamps_ = {};
+    dash_ = content.dash;
+    dashMemory_ = {};
+    screens_.clear();
     setCarSound(std::move(content.sound), content.soundSource);
     data_ = std::move(content.data);
     recordingFile_ = std::move(content.recording);
@@ -1116,13 +1119,19 @@ SceneState SceneControls::state() {
         }
     }
     // Out of the drive nobody is at the pedals
-    CarReadings readings;
-    readings.brake = picturedBraking_ ? 1.0 : 0.0;
+    DashReadings readings;
+    readings.car.brake = picturedBraking_ ? 1.0 : 0.0;
     if (live_)
-        readings = readingsOf(live_->state());
+        readings = dashReadingsOf(live_->state(), hud_.deltaS());
     CarSurroundings around;
     around.sunElevationDeg = sunElevationDeg(goldenHour());
-    state.carGlow = rig_->lamps().glow(lamps_, readings, around, seconds);
+    state.carGlow = rig_->lamps().glow(lamps_, readings.car, around, seconds);
+    if (dash_ != nullptr) {
+        CarDash::Frame shown = dash_->update(dashMemory_, readings, around, livePaused_ ? 0.0 : seconds);
+        state.carGlow.insert(state.carGlow.end(), shown.glow.begin(), shown.glow.end());
+        figure.insert(figure.end(), shown.needles.begin(), shown.needles.end());
+        std::ranges::move(shown.screens, std::back_inserter(screens_));
+    }
     for (const Matrix& node : rig_->pose(car, shape, figure))
         state.car.push_back(single(node));
 

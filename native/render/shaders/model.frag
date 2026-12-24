@@ -86,7 +86,8 @@ void main() {
     vec3 bump = texture(normalMap, uv).xyz * 2.0 - 1.0;
     float occlusion = 1.0 + m.occlusionStrength * (texture(occlusionMap, uv).r - 1.0);
     vec3 glowing = glows == 0 ? m.emissive.rgb : glow;
-    glowing *= glows == 2 ? texture(baseColour, uv).rgb : texture(emissiveMap, uv).rgb;
+    if (glows < 3)
+        glowing *= glows == 2 ? texture(baseColour, uv).rgb : texture(emissiveMap, uv).rgb;
     float face = gl_FrontFacing ? 1.0 : -1.0;
     vec3 surface = normalize(normal) * face;
 
@@ -164,6 +165,8 @@ void main() {
     float hazy = dot(back.xyz, eye.xyz - place) * daylight.haze.a;
     light = mix(daylight.haze.rgb, light, exp(-hazy * hazy));
 
+    if (glows == 4)
+        light = glow * colour.rgb;
     float alpha = mix(1.0, colour.a, m.blend);
     outColour = vec4(light * alpha, alpha);
 }

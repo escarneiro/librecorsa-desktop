@@ -232,6 +232,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const VkExtent2D size = extent();
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
     car_->prepare(frame_, scene.car, scene.carHidden, scene.carGlow, scene.camera, daylight_, aspect);
+    car_->renewPictures(commands, frame_);
     track_->prepare(frame_, {}, {}, {}, scene.camera, daylight_, aspect);
 
     transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);

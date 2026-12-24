@@ -17,8 +17,17 @@ struct PartGlow {
     std::size_t part = 0;
     /// Linear; well over 1 for a lamp
     std::array<double, 3> light{};
-    /// Through the material's colour texture, as a dash lit from behind, rather than its emissive one
-    bool throughColour = false;
+    enum class Through {
+        /// The material's emissive texture
+        Emissive,
+        /// Its colour texture, as a dash lit from behind
+        Colour,
+        /// No texture: the light itself
+        Nothing,
+        /// Its colour texture, and nothing else is seen of the part: a light's own picture, as a screen's figures are
+        Unlit
+    };
+    Through through = Through::Emissive;
 };
 
 /// The lamps of a converted car. Those that its mod lists (`extFx.emissives`, from Assetto Corsa's lights.ini and

@@ -49,11 +49,19 @@ std::uint32_t levelsOf(const Image& picture) {
         std::bit_width(static_cast<unsigned>(std::max(picture.width, picture.height))));
 }
 
+VkImageSubresourceRange levelsFrom(std::uint32_t first, std::uint32_t count = 1) {
+    return {VK_IMAGE_ASPECT_COLOR_BIT, first, count, 0, 1};
+}
+
+VkImageSubresourceLayers layers(std::uint32_t level) {
+    return {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
+}
+
 } // namespace
 
 TextureImage::TextureImage(const Device& device, Upload& upload, const Image& picture,
                            const Texture& settings, Holds holds)
-    : device_(device), levels_(settings.mipmaps ? levelsOf(picture) : 1) {
+    : device_(device), width_(picture.width), height_(picture.height), levels_(settings.mipmaps ? levelsOf(picture) : 1) {
     if (picture.packing != Image::Packing::Rgba && !device_.readsBlocks())
         throw std::runtime_error("This graphics card can't read the model's KTX2 pictures");
     VkImageCreateInfo image{};
@@ -118,18 +126,23 @@ VkDescriptorImageInfo TextureImage::descriptor() const {
     return {sampler_, view_, kShaderRead.layout};
 }
 
+VkOffset3D TextureImage::corner(std::uint32_t level) const {
+    return {std::max(width_ >> level, 1), std::max(height_ >> level, 1), 1};
+}
+
+void TextureImage::replace(VkCommandBuffer commands, VkBuffer from) const {
+    // The frame before may still read it
+    transition(commands, image_, levelsFrom(0, levels_), kShaderRead, kCopyTo);
+    VkBufferImageCopy whole{};
+    whole.imageSubresource = layers(0);
+    whole.imageExtent = {static_cast<std::uint32_t>(width_), static_cast<std::uint32_t>(height_), 1};
+    vkCmdCopyBufferToImage(commands, from, image_, kCopyTo.layout, 1, &whole);
+    makeSmaller(commands);
+}
+
 void TextureImage::copy(Upload& upload, const Image& picture) const {
     const VkCommandBuffer commands = upload.commands();
-    const auto level = [](std::uint32_t which, std::uint32_t count = 1) {
-        return VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, which, count, 0, 1};
-    };
-    const auto layers = [](std::uint32_t which) {
-        return VkImageSubresourceLayers{VK_IMAGE_ASPECT_COLOR_BIT, which, 0, 1};
-    };
-    transition(commands, image_, level(0, levels_), kFresh, kCopyTo);
-    const auto corner = [&](std::uint32_t which) {
-        return VkOffset3D{std::max(picture.width >> which, 1), std::max(picture.height >> which, 1), 1};
-    };
+    transition(commands, image_, levelsFrom(0, levels_), kFresh, kCopyTo);
     const auto fill = [&](std::uint32_t which, const std::vector<std::uint8_t>& pixels) {
         const VkOffset3D size = corner(which);
         VkBufferImageCopy whole{};
@@ -142,13 +155,16 @@ void TextureImage::copy(Upload& upload, const Image& picture) const {
     if (picture.ktx2) {
         for (std::uint32_t i = 1; i < levels_; i++)
             fill(i, picture.ktx2->smaller[i - 1]);
-        transition(commands, image_, level(0, levels_), kCopyTo, kShaderRead);
+        transition(commands, image_, levelsFrom(0, levels_), kCopyTo, kShaderRead);
         return;
     }
+    makeSmaller(commands);
+}
 
-    // Each smaller copy is made from the one before
+/// Each smaller copy is made from the one before
+void TextureImage::makeSmaller(VkCommandBuffer commands) const {
     for (std::uint32_t i = 1; i < levels_; i++) {
-        transition(commands, image_, level(i - 1), kCopyTo, kCopyFrom);
+        transition(commands, image_, levelsFrom(i - 1), kCopyTo, kCopyFrom);
         VkImageBlit half{};
         half.srcSubresource = layers(i - 1);
         half.srcOffsets[1] = corner(i - 1);
@@ -156,9 +172,9 @@ void TextureImage::copy(Upload& upload, const Image& picture) const {
         half.dstOffsets[1] = corner(i);
         vkCmdBlitImage(commands, image_, kCopyFrom.layout, image_, kCopyTo.layout, 1, &half,
                        VK_FILTER_LINEAR);
-        transition(commands, image_, level(i - 1), kCopyFrom, kShaderRead);
+        transition(commands, image_, levelsFrom(i - 1), kCopyFrom, kShaderRead);
     }
-    transition(commands, image_, level(levels_ - 1), kCopyTo, kShaderRead);
+    transition(commands, image_, levelsFrom(levels_ - 1), kCopyTo, kShaderRead);
 }
 
 } // namespace lcd

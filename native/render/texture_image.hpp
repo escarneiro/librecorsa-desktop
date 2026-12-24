@@ -25,11 +25,19 @@ public:
 
     /// For a descriptor of VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
     VkDescriptorImageInfo descriptor() const;
+    /// Another picture of the same size and packing in its place, from here on in the commands
+    /// @param from holds its pixels until the commands are done
+    void replace(VkCommandBuffer commands, VkBuffer from) const;
+    VkDeviceSize bytes() const { return static_cast<VkDeviceSize>(width_) * static_cast<VkDeviceSize>(height_) * 4; }
 
 private:
     void copy(Upload& upload, const Image& picture) const;
+    void makeSmaller(VkCommandBuffer commands) const;
+    VkOffset3D corner(std::uint32_t level) const;
 
     const Device& device_;
+    int width_;
+    int height_;
     std::uint32_t levels_;
     VkImage image_ = VK_NULL_HANDLE;
     VkDeviceMemory memory_ = VK_NULL_HANDLE;

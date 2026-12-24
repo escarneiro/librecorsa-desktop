@@ -4,6 +4,7 @@
 #include "app/garage_model.hpp"
 #include "app/hud_model.hpp"
 #include "audio/car_sound_player.hpp"
+#include "content/car_dash.hpp"
 #include "content/player_settings.hpp"
 #include "content/car_rig.hpp"
 #include "content/game_content.hpp"
@@ -110,6 +111,7 @@ public:
         /// Its barriers, met on that ground
         const Walls* walls;
         const CarRig* car;
+        const CarDash* dash;
         std::optional<CarData> data;
         /// A recorded drive of this car on this circuit, if there is one
         std::filesystem::path recording;
@@ -282,6 +284,8 @@ public:
 
     /// The scene now. Moves by the clock, whatever the frame rate.
     SceneState state();
+    /// The car's screens to be painted anew since it was last asked
+    std::vector<CarDash::Change> takeScreens() { return std::exchange(screens_, {}); }
     /// Mouse and keyboard events that the interface didn't take
     void handle(QEvent* event);
 
@@ -388,6 +392,9 @@ private:
     const CarRig* rig_;
     CarDriver::Memory driver_;
     CarLamps::Memory lamps_;
+    const CarDash* dash_ = nullptr;
+    CarDash::Memory dashMemory_;
+    std::vector<CarDash::Change> screens_;
     std::string carId_;
     std::string trackId_;
     QVariantMap shown_;

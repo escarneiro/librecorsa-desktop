@@ -117,7 +117,7 @@ TEST_CASE("the lamps shine as the web's do") {
                 const auto& material = model.meshes[*model.nodes[glow.node].mesh].parts[glow.part].material;
                 const bool pictured = material && model.materials[*material].emissiveTexture;
                 const bool fresh =
-                    shown.insert({{glow.node, glow.part}, {glow.light, glow.throughColour ? 2 : pictured ? 1 : 0}}).second;
+                    shown.insert({{glow.node, glow.part}, {glow.light, glow.through == PartGlow::Through::Colour ? 2 : pictured ? 1 : 0}}).second;
                 CHECK(fresh);
             }
             std::size_t found = 0;

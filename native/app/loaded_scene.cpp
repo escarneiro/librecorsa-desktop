@@ -39,9 +39,12 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     // A model on its own is shown as it is
     out.data = carOfModel(model);
     out.mod = modCarOf(model);
+    if (out.data)
+        out.bodyDrop = floorGap(out.model, *out.data).value_or(0.0);
+    // Last, as it adds to the model
+    out.dash = CarDash(out.model, out.data.value_or(CarData{}).revLights);
     if (!out.data)
         return out;
-    out.bodyDrop = floorGap(out.model, *out.data).value_or(0.0);
     // The car's own bank, as the web plays it; without one, or with one that can't be read here, the engine loops
     // built into the program
     out.soundSource = {.limiterRpm = out.data->gearbox.limiter, .physicsLimiterRpm = std::nullopt};

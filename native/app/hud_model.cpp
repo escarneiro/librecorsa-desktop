@@ -91,6 +91,7 @@ void HudModel::update(const DriveState& car, std::uint64_t runId) {
     in.rpm = js::round(car.engineRpm);
     in.revRange = revRange_;
     in.deltaS = deltaS;
+    deltaS_ = deltaS;
     in.currentLapTimeMs = times.now;
     in.outLap = times.outLap;
     in.lastLapTimeMs = times.last;

@@ -93,6 +93,10 @@ struct CarSignal {
     double level(const CarReadings& car, const CarSurroundings& around) const;
 };
 
+/// °C. Neither circulates in the simulation: guessed as the web guesses them
+double waterTemperature(const CarReadings& car);
+double oilTemperature(const CarReadings& car);
+
 /// A lamp's or needle's level a moment later, on its way to another
 /// @param upS, downS how long it takes to rise and to fall (time constants); 0 is at once
 double lagged(double now, double to, double seconds, double upS, double downS);

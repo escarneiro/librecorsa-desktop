@@ -32,6 +32,13 @@ public:
     /// @param paint read for this model
     void setPaint(const LiveryPaint& paint);
 
+    /// Another picture for one of the model's colour textures from the next frame, of the same size
+    /// @param texture in Model::textures
+    void setPicture(std::size_t texture, Image picture);
+    /// Before drawing a frame: puts the new pictures on the card. Outside vkCmdBeginRendering.
+    /// @param frame which of the frames in flight this is; the card has finished its last one
+    void renewPictures(VkCommandBuffer commands, std::size_t frame);
+
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
     /// @param nodes from each of the model's nodes to the world, or none to leave them as the model has them
@@ -99,6 +106,9 @@ private:
     std::optional<TextureImage> white_;
     /// As Model::materials: the model's own colour texture
     std::vector<const TextureImage*> ownColours_;
+    /// To be put on the card, by texture, and for each frame in flight what it reads them from
+    std::map<std::size_t, Image> renewed_;
+    std::vector<std::vector<std::unique_ptr<Buffer>>> staged_;
     /// The livery's
     std::vector<std::unique_ptr<TextureImage>> paint_;
 

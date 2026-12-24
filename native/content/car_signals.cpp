@@ -112,10 +112,6 @@ CarSignal CarSignal::in(const Json& entry) {
 double CarSignal::level(const CarReadings& car, const CarSurroundings& around) const {
     if (onlyWithHeadlights && !around.headlights)
         return 0.0;
-    // Neither circulates here: the web guesses them too
-    const auto guessed = [&](double idle, double byRevs, double byThrottle) {
-        return idle + between0And1(car.rpm / 12000.0) * byRevs + between0And1(car.throttle) * byThrottle;
-    };
     constexpr double kPressed = 0.4;
     constexpr double kSlips = 0.22;
     const auto when = [](bool on) { return on ? 1.0 : 0.0; };
@@ -164,15 +160,23 @@ double CarSignal::level(const CarReadings& car, const CarSurroundings& around) c
         case Source::FuelLow:
             return when(car.fuel <= low);
         case Source::WaterTemperature:
-            return share(guessed(82.0, 18.0, 6.0), low, high);
+            return share(waterTemperature(car), low, high);
         case Source::OilTemperature:
-            return share(guessed(90.0, 24.0, 8.0), low, high);
+            return share(oilTemperature(car), low, high);
         case Source::Stalled:
             return when(car.stalled);
         }
         return 0.0;
     }();
     return inverted ? 1.0 - raw : raw;
+}
+
+double waterTemperature(const CarReadings& car) {
+    return 82.0 + between0And1(car.rpm / 12000.0) * 18.0 + between0And1(car.throttle) * 6.0;
+}
+
+double oilTemperature(const CarReadings& car) {
+    return 90.0 + between0And1(car.rpm / 12000.0) * 24.0 + between0And1(car.throttle) * 8.0;
 }
 
 double lagged(double now, double to, double seconds, double upS, double downS) {

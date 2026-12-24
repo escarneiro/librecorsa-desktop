@@ -37,6 +37,7 @@ layout(push_constant) uniform Part {
     // From a vertex's number to its place in `skinned`
     int toSkinned;
     // Which light it gives off: its material's own (0), or `glow` through the emissive texture (1) or the colour's (2)
+    // or through none (3); or the part is nothing but `glow` through the colour texture (4)
     uint glows;
     vec3 glow;
 };

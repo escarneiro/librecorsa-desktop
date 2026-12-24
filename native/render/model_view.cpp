@@ -287,6 +287,7 @@ void ModelView::createDescriptors(const Environment& environment, const Model& m
         textureBindings[i] = {i, texture, 1, fragment, nullptr};
     textureLayout_ = descriptors_->layout(textureBindings);
 
+    staged_.resize(framesInFlight);
     for (std::size_t i = 0; i < framesInFlight; i++) {
         frameConstants_.push_back(std::make_unique<Buffer>(
             device_, sizeof(FrameConstants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Buffer::Memory::Shared));
@@ -331,6 +332,25 @@ void ModelView::setPaint(const LiveryPaint& paint) {
     for (std::size_t i = 0; i < colours.size(); i++)
         descriptors_->write(looks_[i].textures, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, colours[i]->descriptor());
     paint_ = std::move(next);
+}
+
+void ModelView::setPicture(std::size_t texture, Image picture) {
+    const std::unique_ptr<TextureImage>& at = textures_.at(texture);
+    if (!at || picture.packing != Image::Packing::Rgba || picture.pixels.size() != at->bytes())
+        throw std::logic_error("This isn't a picture for that texture");
+    renewed_.insert_or_assign(texture, std::move(picture));
+}
+
+void ModelView::renewPictures(VkCommandBuffer commands, std::size_t frame) {
+    staged_.at(frame).clear();
+    for (const auto& [texture, picture] : renewed_) {
+        auto pixels = std::make_unique<Buffer>(device_, picture.pixels.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                               Buffer::Memory::Shared);
+        pixels->write(std::as_bytes(std::span(picture.pixels)));
+        textures_[texture]->replace(commands, pixels->handle());
+        staged_[frame].push_back(std::move(pixels));
+    }
+    renewed_.clear();
 }
 
 void ModelView::createPipelines() {
@@ -428,7 +448,19 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
         PartConstants constants{nodes_[part.node], part.material, part.skin ? skins_[*part.skin].first : kNoBones,
                                 part.toSkinned, 0, {}, 0.0F};
         if (const auto lit = glow_.find({part.node, part.piece}); lit != glow_.end()) {
-            constants.glows = lit->second.throughColour ? 2 : 1;
+            switch (lit->second.through) {
+            case PartGlow::Through::Emissive:
+                constants.glows = 1;
+                break;
+            case PartGlow::Through::Colour:
+                constants.glows = 2;
+                break;
+            case PartGlow::Through::Nothing:
+                constants.glows = 3;
+                break;
+            case PartGlow::Through::Unlit:
+                constants.glows = 4;
+            }
             std::ranges::transform(lit->second.light, constants.glow.begin(),
                                    [](double v) { return static_cast<float>(v); });
         }

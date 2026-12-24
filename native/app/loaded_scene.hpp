@@ -2,6 +2,7 @@
 
 #include "audio/car_sound_files.hpp"
 #include "audio/car_sound_player.hpp"
+#include "content/car_dash.hpp"
 #include "content/car_file.hpp"
 #include "content/car_livery.hpp"
 #include "content/model.hpp"
@@ -38,6 +39,8 @@ struct LoadedCar {
     /// The menus' id, "" for a model given by its file alone
     std::string id;
     Model model;
+    /// Its instruments, for whose screens the model has pictures and parts of its own
+    CarDash dash;
     /// As CarRig takes it
     double bodyDrop = 0.0;
     /// Its physics; none for a model on its own, which can be shown but not driven
