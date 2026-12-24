@@ -109,8 +109,11 @@ Item {
         property bool urgent: false
         readonly property color ring: tone === "bad" ? Ui.Theme.alpha(Ui.Theme.loss, 0.7) : Ui.Theme.alpha(Ui.Theme.caution, 0.6)
 
-        width: noticeRow.width + 22
-        height: 36
+        /// One slim line (the web's `compact`): no detail, 28 px high
+        readonly property bool slim: hud.model.noticesCompact
+
+        width: noticeRow.width + (slim ? 16 : 22)
+        height: slim ? 28 : 36
 
         Ui.BoxShadow {
             anchors.fill: parent
@@ -160,9 +163,9 @@ Item {
         Row {
             id: noticeRow
 
-            x: 7
+            x: notice.slim ? 5 : 7
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
+            spacing: notice.slim ? 6 : 8
 
             Ui.Badge {
                 anchors.verticalCenter: parent.verticalCenter
@@ -174,6 +177,7 @@ Item {
             }
             Mono {
                 anchors.verticalCenter: parent.verticalCenter
+                visible: !notice.slim
                 text: notice.detail
                 size: 9
                 weight: 700

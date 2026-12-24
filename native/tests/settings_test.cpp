@@ -387,6 +387,8 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     CHECK(s.keyboard.steerSensitivity == 0.7);
     CHECK(setSettingField(s, "padTuning.steerStick", std::string("right")));
     CHECK(s.pad.steerStick == "right");
+    CHECK(setSettingField(s, "graphics.fpsCap", 90.0));
+    CHECK(s.fpsCap == 90.0);
     CHECK(setSettingField(s, "audio.muted", true));
     CHECK(s.audio.muted);
     CHECK(setSettingField(s, "ui.detail", std::string("advanced")));
@@ -403,6 +405,7 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     const PlayerSettings before = s;
     CHECK_FALSE(setSettingField(s, "wheel.nothing", 1.0));
     CHECK_FALSE(setSettingField(s, "wheel.ffbGain", true));
+    CHECK_FALSE(setSettingField(s, "graphics.fpsCap", 45.0));
     CHECK_FALSE(setSettingField(s, "ui.units.speed", std::string("knots")));
     CHECK_FALSE(setSettingField(s, "camera", std::string("free")));
     CHECK_FALSE(setSettingField(s, "audio.volume", std::nan("")));

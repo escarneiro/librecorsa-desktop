@@ -360,6 +360,7 @@ void SceneControls::watch(bool driven) {
         chase_.reset();
         // Reading a recording, or setting up the car, took a moment
         since_ = Clock::now();
+        steered_ = since_;
         // From behind and above
         view_ = {std::numbers::pi, 0.2, 8.0};
     } else {
@@ -665,6 +666,7 @@ void SceneControls::useSettings(SettingsFile file) {
     turnForceFeedback(settings_.wheel.ffbEnabled);
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     hud_.setMapLocal(settings_.mapMode == "local");
+    hud_.setNoticesCompact(settings_.noticeSize == "compact");
     emit speedUnitChanged();
     // The player's own aid levels are kept per assist preset
     loadSetup();
@@ -871,6 +873,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
         emit speedUnitChanged();
     }
     hud_.setMapLocal(settings_.mapMode == "local");
+    hud_.setNoticesCompact(settings_.noticeSize == "compact");
     if (settings_.wheel.ffbEnabled != before.wheel.ffbEnabled)
         turnForceFeedback(settings_.wheel.ffbEnabled);
     // Another preset chosen: its own levels on the car, now and next time (the web's `presetChosen`)
@@ -1081,6 +1084,28 @@ Camera SceneControls::fromCar(const CarRig::Eye& eye, const CarPose& car, const 
                     static_cast<float>(eye.fieldOfViewDeg * kPerDegree));
 }
 
+void SceneControls::steer() {
+    const auto now = Clock::now();
+    const double seconds = std::chrono::duration<double>(now - steered_).count();
+    steered_ = now;
+    if (live_)
+        padButtons();
+    if (!live_)
+        return;
+    // Each frame, as the car waits without; not while the pause menu has the keys and buttons
+    if (!livePaused_) {
+        const DrivingControls::Frame frame =
+            controls_.frame(held_, pressed_, pad_, wheel_, live_->state(), std::min(seconds, kLongestFrame));
+        live_->set(frame.input, frame.rim);
+        if (frame.takesOver)
+            setAutopilot(false);
+    }
+    pressed_ = {};
+    feel();
+    if (sound_)
+        sound_->set(soundOf(live_->state(), onCar(), livePaused_, settings_.audio));
+}
+
 SceneState SceneControls::state() {
     const auto now = Clock::now();
     const double seconds = std::chrono::duration<double>(now - since_).count();
@@ -1093,30 +1118,17 @@ SceneState SceneControls::state() {
     if (driving_ && !paused_)
         driven_ = std::fmod(driven_ + seconds, recording_->length());
 
+    steer();
     const bool driven = driving_ || live_;
     CarPose car = parked_;
     CarShape shape;
-    if (live_)
-        padButtons();
     if (live_) {
-        // Each frame, as the car waits without; not while the pause menu has the keys and buttons
-        if (!livePaused_) {
-            const DrivingControls::Frame frame =
-                controls_.frame(held_, pressed_, pad_, wheel_, live_->state(), std::min(seconds, kLongestFrame));
-            live_->set(frame.input, frame.rim);
-            if (frame.takesOver)
-                setAutopilot(false);
-        }
-        pressed_ = {};
-        feel();
         car = live_->pose(now);
         shape = live_->shape();
         readInstruments(live_->state());
         hud_.update(live_->state(), runId_,
                     std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
         garage_->setLive(live_->state());
-        if (sound_)
-            sound_->set(soundOf(live_->state(), onCar(), livePaused_, settings_.audio));
     } else if (driving_) {
         car = drivenPose();
         shape = recording_->shape();

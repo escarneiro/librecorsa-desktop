@@ -135,13 +135,15 @@ version's own engine loops, built into the program, as the Scirocco does. The co
 from inside, and pausing stops it. The menus can sound too, as the web version's do: a soft sound for each move, choice,
 step back, switch or step of a slider, never while driving, in one of three recorded sets (a felt piano, a desk,
 a marimba: `audio/ui/`, with where they come from). They are off until Settings › Audio › Interface sound turns them on.
-The web version's fourth set, made in the browser for when its files don't load, is left out. While the car is driven, the web version's own HUD, its default layout (Blade), shows
+The web version's fourth set, made in the browser for when its files don't load, is left out. Settings › Display ›
+Graphics can cap the frames drawn at 30, 60, 90 or 120 a second (none by default: as many as the screen shows); the
+keys, pedals and wheel are still read about as often as without. While the car is driven, the web version's own HUD, its default layout (Blade), shows
 the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
 to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
 predicted lap; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
 round the car with the road ahead pointing up (Settings › Display › HUD, in Advanced). They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
-driving the wrong way round the lap, after two seconds of it. (A warning of low fuel is there too, but as in the web version
+driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › Display › HUD says so. (A warning of low fuel is there too, but as in the web version
 only races burn fuel, so it waits for them.) "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers Resume, Grid start, Settings and Main menu, back to the title screen once you confirm it (↑ ↓ or
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back

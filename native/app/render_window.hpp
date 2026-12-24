@@ -8,6 +8,7 @@
 #include "app/scene_controls.hpp"
 #include "app/sound_test.hpp"
 #include "app/usage_monitor.hpp"
+#include "core/frame_pacer.hpp"
 #include "render/renderer.hpp"
 
 #include <QTimer>
@@ -129,6 +130,8 @@ private:
     std::unique_ptr<Renderer> renderer_;
     std::unique_ptr<QmlOverlay> overlay_;
     FrameLimiter limiter_;
+    /// The frame rate's cap: not every frame is drawn, but each reads the player's hands
+    FramePacer pacer_;
     UsageMonitor usage_;
     QTimer nextFrame_;
     bool failed_ = false;

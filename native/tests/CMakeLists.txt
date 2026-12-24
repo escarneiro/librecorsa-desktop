@@ -1,4 +1,5 @@
 add_executable(lcd_tests
+    frame_pacer_test.cpp
     jsmath_test.cpp
     main.cpp
     strict_fp_test.cpp

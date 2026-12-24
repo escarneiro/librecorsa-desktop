@@ -77,6 +77,8 @@ class HudModel : public QObject {
     Q_PROPERTY(QString mapPath READ mapPath NOTIFY mapChanged)
     /// Zoomed round the car, heading up
     Q_PROPERTY(bool mapLocal READ mapLocal NOTIFY mapChanged)
+    /// The warnings as one slim line each, without the detail
+    Q_PROPERTY(bool noticesCompact READ noticesCompact NOTIFY noticesCompactChanged)
     /// What of the map is shown (map units), and its size on the screen (px)
     Q_PROPERTY(QRectF mapViewBox READ mapViewBox NOTIFY mapMoved)
     Q_PROPERTY(double mapWidth READ mapWidth NOTIFY mapMoved)
@@ -112,6 +114,8 @@ public:
     void setContent(const Track& track, std::array<double, 2> revRange);
     /// The map zoomed round the car (the `hud.mapMode` setting's "local"), from the next frame
     void setMapLocal(bool local);
+    /// The `hud.noticeSize` setting's "compact"
+    void setNoticesCompact(bool compact);
 
     /// The palette's colour for a meaning
     static QColor colour(hud::Tone tone);
@@ -151,6 +155,7 @@ public:
     QString odometer() const { return odometer_; }
     QString mapPath() const { return mapPath_; }
     bool mapLocal() const { return view_.local; }
+    bool noticesCompact() const { return noticesCompact_; }
     QRectF mapViewBox() const { return {view_.viewBox[0], view_.viewBox[1], view_.viewBox[2], view_.viewBox[3]}; }
     double mapWidth() const { return view_.width; }
     double mapHeight() const { return view_.height; }
@@ -163,6 +168,7 @@ public:
 signals:
     void changed();
     void noticesChanged();
+    void noticesCompactChanged();
     /// Another circuit or mode
     void mapChanged();
     /// The car moved on the map
@@ -193,6 +199,7 @@ private:
     hud::HudMap map_;
     QString mapPath_;
     bool mapLocal_ = false;
+    bool noticesCompact_ = false;
     double progress_ = 0.0;
     hud::BladeMapView view_;
     bool shown_ = false;

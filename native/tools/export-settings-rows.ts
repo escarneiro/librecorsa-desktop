@@ -31,10 +31,12 @@ import {
   ffbFineTuning,
   ffbOn,
   ffbStrength,
+  frameRate,
   kerbVolume,
   keyboardFeel,
   masterVolume,
   mute,
+  noticeSize,
   pedalHelpStrength,
   pressureUnit,
   speedUnit,
@@ -81,6 +83,10 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
   // The fourth is made in the browser, for when its files do not load
   uiSoundSet: { options: ["felt", "desk", "marimba"], why: "the port has the recorded sets only" },
+  noticeSize: {
+    hint: "Compact shows the warnings (wrong way, low fuel) as one slim line, without the detail",
+    why: "the port has no races yet, whose notices the web means",
+  },
   // Four views so far (milestone 7 brings the rest); with none saved the port starts behind the car
   camera: {
     options: ["chase", "cockpit", "nose"],
@@ -256,6 +262,9 @@ add(temperatureUnit);
 add(pressureUnit);
 // The HUD's: only the map's mode so far (the circuit map, step 5.7)
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
+add(noticeSize);
+// Its options are words, the setting a number
+add(frameRate, "fpsCap");
 for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
@@ -302,6 +311,7 @@ const texts = {
     camera: { title: settingsText.display.camera.title },
     interface: settingsText.display.interface,
     hud: { title: settingsText.display.hud.title },
+    graphics: { title: settingsText.display.graphics.title },
   },
   pedals: { title: setupText.pedals.title },
   forces: setupText.forces,

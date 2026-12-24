@@ -120,7 +120,8 @@ FocusScope {
             ] }
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
-            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["mapMode"] }] },
+            { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["fpsCap"] }] },
+            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["noticeSize", "mapMode"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [{ title: texts.display.camera.title, rows: ["camera", "driverBody"] }] },
             { id: "interface", label: texts.screen.tabs.display.interface, cards: [
                 { title: "Window", rows: ["windowMode"] },
@@ -214,6 +215,8 @@ FocusScope {
             return from.padSensitivity;
         case "ffbCurve":
             return Math.round(-50 * Math.log2(from["wheel.ffbCurve"])) + 0;
+        case "fpsCap":
+            return String(from["graphics.fpsCap"]);
         case "camera":
             return insideViews.includes(from.camera) ? "cockpit" : ["hood", "nose"].includes(from.camera) ? from.camera : "chase";
         }
@@ -242,6 +245,9 @@ FocusScope {
         }
         case "ffbCurve":
             out["wheel.ffbCurve"] = Math.pow(2, -v / 50);
+            break;
+        case "fpsCap":
+            out["graphics.fpsCap"] = Number(v);
             break;
         default:
             out[row.special === "camera" ? "camera" : row.key] = v;

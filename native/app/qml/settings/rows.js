@@ -3868,6 +3868,56 @@ var rows = {
    }
   ]
  },
+ "noticeSize": {
+  "id": "noticeSize",
+  "kind": "segmented",
+  "label": "Race notices",
+  "hint": "Compact shows the warnings (wrong way, low fuel) as one slim line, without the detail",
+  "advanced": false,
+  "key": "hud.noticeSize",
+  "def": "full",
+  "options": [
+   {
+    "id": "full",
+    "label": "Full"
+   },
+   {
+    "id": "compact",
+    "label": "Compact"
+   }
+  ]
+ },
+ "fpsCap": {
+  "id": "fpsCap",
+  "kind": "select",
+  "label": "Frame rate",
+  "hint": "No limit matches your display's refresh rate. A lower cap reduces heat and steadies frame pacing.",
+  "advanced": false,
+  "special": "fpsCap",
+  "def": "0",
+  "options": [
+   {
+    "id": "0",
+    "label": "No limit"
+   },
+   {
+    "id": "30",
+    "label": "30 fps"
+   },
+   {
+    "id": "60",
+    "label": "60 fps"
+   },
+   {
+    "id": "90",
+    "label": "90 fps"
+   },
+   {
+    "id": "120",
+    "label": "120 fps"
+   }
+  ]
+ },
  "volume": {
   "id": "volume",
   "kind": "slider",
@@ -4405,6 +4455,9 @@ var texts = {
   },
   "hud": {
    "title": "What the HUD shows"
+  },
+  "graphics": {
+   "title": "Graphics"
   }
  },
  "pedals": {

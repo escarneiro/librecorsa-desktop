@@ -413,6 +413,13 @@ bool RenderWindow::tryDrawFrame() {
     force_.update();
     scene_.setWheelBusy(force_.running());
     sound_.update();
+    pacer_.setCap(scene_.settings().fpsCap);
+    if (!pacer_.shouldDraw(
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch())
+                .count())) {
+        scene_.steer();
+        return false;
+    }
     overlay_->update();
     renderer_->setGlass(overlay_->glass(), static_cast<float>(kGlassBlur * devicePixelRatio()));
     scene_.setPictureSize(width(), height());
@@ -448,8 +455,8 @@ void RenderWindow::drawFrame() {
 
 void RenderWindow::scheduleFrame() {
     const double screenRate = screen() != nullptr ? screen()->refreshRate() : 0.0;
-    nextFrame_.start(
-        limiter_.afterFrame((screenRate > 0.0 ? screenRate : kUsualScreenRate) * kOverScreenRate));
+    const double rate = (screenRate > 0.0 ? screenRate : kUsualScreenRate) * kOverScreenRate;
+    nextFrame_.start(limiter_.afterFrame(frameTicks(rate, pacer_.cap())));
 }
 
 } // namespace lcd

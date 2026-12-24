@@ -1037,6 +1037,20 @@ const char* SelfTest::tryInput() {
             if (hud->property("mapLocal").toBool() || map->width() == 204.0)
                 return "the HUD's map didn't go back to the whole lap";
         }
+        // The warnings, slim by their setting, and as they were
+        {
+            const auto* notice = window_.overlay()->root()->findChild<QQuickItem*>("wrongWayNotice");
+            const PlayerSettings before = scene.settings();
+            const double full = notice ? notice->height() : 0.0;
+            PlayerSettings slim = before;
+            slim.noticeSize = "compact";
+            scene.changeSettings(slim);
+            if (!notice || full != 36.0 || notice->height() != 28.0)
+                return "the HUD's warnings didn't slim down by their setting";
+            scene.changeSettings(before);
+            if (notice->height() != full)
+                return "the HUD's warnings didn't go back to their full size";
+        }
         // A setting changed while driving reaches the car (none is saved: the self-test keeps no file)
         {
             const PlayerSettings before = scene.settings();

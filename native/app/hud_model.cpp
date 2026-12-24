@@ -68,6 +68,13 @@ void HudModel::setMapLocal(bool local) {
     emit mapMoved();
 }
 
+void HudModel::setNoticesCompact(bool compact) {
+    if (compact == noticesCompact_)
+        return;
+    noticesCompact_ = compact;
+    emit noticesCompactChanged();
+}
+
 double HudModel::mapRotation() const {
     return view_.rotation.empty() ? 0.0 : std::stod(view_.rotation);
 }

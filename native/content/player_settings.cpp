@@ -85,7 +85,8 @@ bool isCarOrSkinId(const std::string& id) {
 }
 
 /// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
-/// `boolean` takes true or false, `choice` one of its words; anything else, or nothing, leaves the default
+/// `boolean` takes true or false, `choice` one of its words, `oneOf` one of its numbers; anything else, or
+/// nothing, leaves the default
 template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"assistPreset"}, s.assistPreset, {"pro", "semi_pro", "assisted"});
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
@@ -152,6 +153,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"audio", "uiSoundVolume"}, s.audio.uiSoundVolume, 0.0, 1.0);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
+    visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
+    visit.oneOf({"graphics", "fpsCap"}, s.fpsCap, {0.0, 30.0, 60.0, 90.0, 120.0});
     visit.boolean({"graphics", "driverBody"}, s.driverBody);
     visit.choice({"ui", "units", "temperature"}, s.temperatureUnit, {"c", "f"});
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});
@@ -187,6 +190,12 @@ struct Reader {
             for (const char* word : words)
                 if (*v == word)
                     value = word;
+    }
+    void oneOf(Path path, double& value, std::initializer_list<double> numbers) const {
+        if (const Json* v = at(doc, path); v && v->is_number())
+            for (const double number : numbers)
+                if (v->get<double>() == number)
+                    value = number;
     }
     /// The web's `parseIdList`, under `parseLibrary`'s rule that a group that isn't an object reads as empty
     void idList(Path path, std::vector<std::string>& list, std::size_t most) const {
@@ -235,6 +244,9 @@ struct Writer {
     void choice(Path path, const std::string& value, std::initializer_list<const char*>) const {
         placeOf(doc, path) = value;
     }
+    void oneOf(Path path, const double& value, std::initializer_list<double>) const {
+        placeOf(doc, path) = value;
+    }
     void idList(Path path, const std::vector<std::string>& list, std::size_t) const { placeOf(doc, path) = list; }
     void id(Path path, const std::optional<std::string>& value) const {
         if (value)
@@ -267,6 +279,9 @@ struct Lister {
     void choice(Path path, const std::string& value, std::initializer_list<const char*>) const {
         out.emplace_back(nameOf(path), value);
     }
+    void oneOf(Path path, const double& value, std::initializer_list<double>) const {
+        out.emplace_back(nameOf(path), value);
+    }
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void id(Path, const std::optional<std::string>&) const {}
     void carSkins(Path, const std::map<std::string, std::string>&) const {}
@@ -296,6 +311,14 @@ struct Setter {
             for (const char* word : words)
                 if (*v == word) {
                     field = word;
+                    done = true;
+                }
+    }
+    void oneOf(Path path, double& field, std::initializer_list<double> numbers) const {
+        if (const double* v = std::get_if<double>(&value); v && nameOf(path) == key)
+            for (const double number : numbers)
+                if (*v == number) {
+                    field = number;
                     done = true;
                 }
     }

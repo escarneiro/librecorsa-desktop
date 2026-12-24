@@ -36,7 +36,7 @@ const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", keys: { shiftUp: ["KeyE"] }, hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -97,6 +97,8 @@ const FIELDS: Field[] = [
   [["audio", "uiSoundVolume"], "number", 0, 1],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
   [["hud", "mapMode"], "choice", ["full", "local"]],
+  [["hud", "noticeSize"], "choice", ["full", "compact"]],
+  [["graphics", "fpsCap"], "oneOf", [0, 30, 60, 90, 120]],
   [["graphics", "driverBody"], "boolean"],
   [["ui", "units", "temperature"], "choice", ["c", "f"]],
   [["ui", "units", "pressure"], "choice", ["bar", "psi"]],
@@ -110,6 +112,7 @@ const TOO_BIG = 7.77e307;
 function fieldValue(f: Field): unknown {
   if (f[1] === "boolean") return value([true, false]);
   if (f[1] === "choice") return value([...f[2], f[2][0].toUpperCase(), ` ${f[2][0]}`]);
+  if (f[1] === "oneOf") return value([...f[2], ...f[2], 45, 60.5, -30, 240, "60", TOO_BIG]);
   const [lo, hi] = [f[2], f[3]];
   return value([lo, hi, lo + (hi - lo) * within(0, 1), lo + (hi - lo) * within(0, 1), lo - 1, hi * 2 + 1, -0, Math.round(lo + (hi - lo) / 2), 1e308, -1e308, TOO_BIG, -TOO_BIG]);
 }

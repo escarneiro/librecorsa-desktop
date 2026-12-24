@@ -146,6 +146,11 @@ struct PlayerSettings {
     std::string speedUnit = "kmh";
     /// The HUD's circuit map: the whole lap, "full", or zoomed round the car, "local" (`hud.mapMode`)
     std::string mapMode = "full";
+    /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
+    std::string noticeSize = "full";
+    /// Frames drawn a second at most: 30, 60, 90 or 120, or 0 for as many as the screen shows
+    /// (`graphics.fpsCap`)
+    double fpsCap = 0.0;
     /// The driver's suit and gloves show in the views from inside the car (`graphics.driverBody`)
     bool driverBody = false;
     /// "c" or "f" (`ui.units.temperature`)

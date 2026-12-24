@@ -282,7 +282,10 @@ public:
     /// @returns whether there is a recording; otherwise problem() says why not
     bool takePictureAt(double seconds, Seat seat);
 
-    /// The scene now. Moves by the clock, whatever the frame rate.
+    /// The player's hands on the car, and its sound: each frame, one that isn't drawn too (the frame rate's
+    /// cap)
+    void steer();
+    /// The scene now, steered as well. Moves by the clock, whatever the frame rate.
     SceneState state();
     /// The car's screens to be painted anew since it was last asked
     std::vector<CarDash::Change> takeScreens() { return std::exchange(screens_, {}); }
@@ -485,6 +488,7 @@ private:
     /// Where on the lap a picture is taken, if it isn't of the car
     std::optional<double> still_;
     Clock::time_point since_ = Clock::now();
+    Clock::time_point steered_ = since_;
     bool dragging_ = false;
     QPointF dragFrom_;
 };
