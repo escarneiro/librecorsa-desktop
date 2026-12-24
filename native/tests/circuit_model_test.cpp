@@ -91,6 +91,8 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
         const Json& expected = cases[c];
         Model model = parseModel(decoded(expected.at("glb").get<std::string>()));
         const TrackMesh mesh = meshOf(expected);
+        CHECK(isBaked(model, "roadFitted") == expected.at("roadFitted").get<bool>());
+        CHECK(isBaked(model, "seamsFilled") == expected.at("seamsFilled").get<bool>());
         prepareCircuitModel(model, mesh);
         const Json& nodes = expected.at("nodes");
         REQUIRE(nodes.size() == model.nodes.size());

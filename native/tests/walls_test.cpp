@@ -35,8 +35,8 @@ const Json& reference() {
     return made;
 }
 
-/// The circuit as the tool made it: its pit lane, box count and hill climb given
-lcd::TrackData circuitOf(const Json& entry) {
+/// The circuit as the tool made it: its pit lane, box count and hill climb given, and its model's description
+lcd::TrackData circuitOf(const Json& entry, const Json& mesh = nullptr) {
     if (entry.contains("circuitFile")) {
         std::ifstream in(entry["circuitFile"].get<std::string>());
         return lcd::parseTrack(std::string(std::istreambuf_iterator<char>(in), {}), "own");
@@ -55,6 +55,8 @@ lcd::TrackData circuitOf(const Json& entry) {
         const double length = raw["metadata"]["lengthMeters"].get<double>();
         raw["metadata"]["pointToPoint"] = {{"finishS", length * 0.8}, {"endS", length * 0.9}, {"startS", length * 0.95}};
     }
+    if (!mesh.is_null())
+        raw["metadata"]["mesh"] = mesh;
     return lcd::parseTrack(raw.dump(), name);
 }
 
@@ -140,13 +142,12 @@ TEST_CASE("a circuit model's walls are read as the web reads them") {
                                                          << (entry.contains("pitLane") ? ", a pit lane" : ""));
         lcd::TrackData data = circuitOf(pad ? Json{{"pitLane", nullptr}} : entry);
         const bool own = entry.contains("file");
-        if (pad) {
-            // The Test Pad's own pit lane (none)
-            std::ifstream in(kRepository / "test-content/tracks/test_pad/track_data.json");
-            data = lcd::parseTrack(std::string(std::istreambuf_iterator<char>(in), {}), "pad");
+        if (!own) {
+            Json mesh = {{"barrierMeshes", entry.at("barriers")}};
+            if (entry.contains("areas"))
+                mesh["barrierAreas"] = entry["areas"];
+            data = circuitOf(pad ? Json{{"pitLane", nullptr}} : entry, mesh);
         }
-        if (!own)
-            data.mesh.emplace().barrierMeshes = entry.at("barriers").get<std::vector<std::string>>();
         const lcd::Track track(data);
         const lcd::Model model =
             lcd::loadModel(own ? std::filesystem::path(entry["file"].get<std::string>())

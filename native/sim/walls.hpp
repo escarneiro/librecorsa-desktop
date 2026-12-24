@@ -38,8 +38,8 @@ public:
     /// face. Throws std::runtime_error when they are spread too far.
     explicit Walls(std::span<const Vector3> corners);
     /// The same, of colliders and drawn barriers (the web's `TrackWallQuery`). A drawn barrier keeps only its
-    /// upright faces at least half a metre long, and with `facesRoad` those facing the road; `leftOut` drops
-    /// faces of colliders only
+    /// upright faces at least 0.45 m long, or 0.2 m where they join end to end into a run of a metre, and with
+    /// `facesRoad` those facing the road; `leftOut` drops faces of colliders only
     Walls(std::span<const WallTriangle> triangles, const RoadFacing& facesRoad, const WallFilter& leftOut);
 
     const std::vector<WallFace>& faces() const { return faces_; }

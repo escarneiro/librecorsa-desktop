@@ -1295,8 +1295,6 @@ PitRoad pitRoadOf(const Model& model, const Track& track, const PitLane& lane, M
 CircuitColliders circuitColliders(const Model& model, const Track& track) {
     const TrackData& data = track.data();
     const bool conform = data.mesh && data.mesh->conformSurfaces;
-    const std::vector<std::string> none;
-    const std::vector<std::string>& barriers = data.mesh ? data.mesh->barrierMeshes : none;
     CircuitColliders out;
     std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model, conform, data.mesh && data.mesh->scanRunoff);
     if (layers)
@@ -1306,7 +1304,7 @@ CircuitColliders circuitColliders(const Model& model, const Track& track) {
         lane = PitLane::build(*data.pitLane, track, data.pitBoxes);
     const std::optional<WallFilter> laneFilter = lane ? pitLaneWallFilter(*lane) : std::nullopt;
     const RoadFacing facing = [&track](double x, double z, double nx, double nz) { return facesRoad(track, x, z, nx, nz); };
-    std::vector<WallTriangle> triangles = wallTriangles(model, barriers);
+    std::vector<WallTriangle> triangles = wallTriangles(model, data.mesh.value_or(TrackMesh{}));
     const auto build = [&](const WallFilter& leftOut) {
         return std::make_shared<const Walls>(triangles, facing, leftOut);
     };

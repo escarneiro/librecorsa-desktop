@@ -178,6 +178,13 @@ TrackMesh trackMesh(const Json& from) {
     out.scanRunoff = from.contains("scanRunoff") && from.at("scanRunoff").is_boolean() && from.at("scanRunoff").get<bool>();
     out.scenery = strings(from, "scenery");
     out.barrierMeshes = strings(from, "barrierMeshes");
+    if (const auto areas = from.find("barrierAreas"); areas != from.end())
+        for (const Json& area : *areas) {
+            DrawnBarrierArea& made = out.barrierAreas.emplace_back();
+            made.meshes = strings(area, "meshes");
+            for (const Json& point : area.at("within"))
+                made.within.push_back({point.at(0).get<double>(), point.at(1).get<double>()});
+        }
     out.noShadowMeshes = strings(from, "noShadowMeshes");
     out.noShadowMaterials = strings(from, "noShadowMaterials");
     return out;

@@ -112,7 +112,7 @@ TEST_CASE("a circuit model's ground is the web's") {
         const Model model = expected.contains("file") ? loadModel(expected.at("file").get<std::string>())
                                                       : parseModel(decoded(expected.at("glb").get<std::string>()));
         const bool fitted = expected.at("fitted").get<bool>();
-        const std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model, fitted);
+        const std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model, fitted, expected.value("scanRunoff", false));
         REQUIRE(layers.has_value() == !expected.at("ground").is_null());
         if (!layers)
             continue;

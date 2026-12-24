@@ -10,9 +10,10 @@
 namespace lcd {
 
 /// The triangles of a circuit model's barriers as the web's `TrackWallQuery.fromTrackRoot` finds them, in the world:
-/// every object tagged `collider: "wall"` or named `Track_Collider_Wall…`, and the drawn barriers `barrierMeshes`
-/// names (a mesh's name, or its exported parts `<name>_chunkN`)
-std::vector<WallTriangle> wallTriangles(const Model& model, const std::vector<std::string>& barrierMeshes);
+/// every object tagged `collider: "wall"` or named `Track_Collider_Wall…`, and the drawn barriers that `mesh`
+/// names (a mesh's name, or its exported parts `<name>_chunkN`): its `barrierMeshes` whole, and those of its
+/// `barrierAreas` where a triangle's middle lies in the area
+std::vector<WallTriangle> wallTriangles(const Model& model, const TrackMesh& mesh);
 
 /// A circuit model's walls as the web's `TrackWallQuery.fromTrackRoot` reads them in `trackColliders`: its drawn
 /// barriers' faces toward the lap's centreline, its colliders' faces across its pit lane left out. Without the pit

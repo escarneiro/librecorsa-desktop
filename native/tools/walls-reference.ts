@@ -7,8 +7,12 @@
  * - `tests/wall_models.glb`, written here from a fixed seed: wall colliders and drawn barriers along the Test Pad's lap
  *   (`TrackWallQuery.fromTrackRoot` with the game's `roadFacing`), tagged and named every way the web reads, nested,
  *   turned, scaled, stored as whole numbers or without indices, with faces too short, steep, facing away, and across a
- *   made-up pit lane. The walls' faces and `near` answers, with and without the lane, and with other barrier names;
+ *   made-up pit lane; rails in faces about as short as a wall's may be, alone and joined into runs. Barriers that are
+ *   walls in some areas only (`barrierAreas`). The walls' faces and `near` answers, with and without the lane, and with other barrier names;
  * - the Test Pad's made-up model (tools/pad-model.ts) as the driven-car reference reads its walls.
+ *
+ * Until step 6.8 ends it is made with upstream's newer code, in a checkout of upstream's main with this folder and
+ * `native/tests` copied into it.
  *
  * From the repository's root:
  *   npx tsx native/tools/walls-reference.ts > native/tests/walls_reference.json
@@ -318,6 +322,20 @@ function wallModel(track: ReturnType<typeof getActiveTrackData>): MadeNode[] {
   // Teeth whose faces turn from the road by just under and just over `roadFacing`'s limit (0.5)
   drawn.push({ name: "Armco_chunk21", parts: [rail(track, 460, 540, -9, 0, 1, 0.25, identity, { teeth: [6, 3] })] });
   drawn.push({ name: "Armco_chunk22", parts: [rail(track, 470, 530, 10, 0, 1, 0.25, identity, { teeth: [5.4, 3] })] });
+  // Rails in faces of about 0.2 and 0.45 m, the shortest that count joined in a run and alone, and runs of about 1 m
+  let at = 560;
+  let chunk = 40;
+  for (const face of [0.15, 0.17, 0.174, 0.178, 0.182, 0.186, 0.19, 0.194, 0.198, 0.202, 0.206, 0.21, 0.214, 0.22, 0.23, 0.3, 0.44, 0.448, 0.452, 0.46, 0.5])
+    for (const faces of face < 0.24 ? [2, 7] : [1, 2, 3, 4, 5, 6]) {
+      drawn.push({ name: `Armco_chunk${chunk++}`, parts: [rail(track, at, at + face * faces, pick([-9, 8]), 0, 1, face, identity)] });
+      at += face * faces + within(3, 6);
+    }
+  // Two rails, each too short, their ends together, a few millimetres apart and further
+  for (const gap of [0, 0, 0.002, 0.004, 0.006, 0.008, 0.012, 0.02, 0.05]) {
+    for (const [from, name] of [[at, "Armco"], [at + 0.6 + gap, "Tecpro"]] as const)
+      drawn.push({ name: `${name}_chunk${chunk++}`, parts: [strip(track, from, from + 0.6, () => 8, 0.3, 0, 1, -1, identity)] });
+    at += within(5, 8);
+  }
   return [...nodes, { name: "Track_Model", children: drawn }];
 }
 
@@ -434,9 +452,37 @@ async function load(glb: Buffer): Promise<THREE.Group> {
   return root;
 }
 
+interface Area {
+  meshes: string[];
+  within: [number, number][];
+}
+
+/** Areas over stretches of the lap: outlines of many shapes, some lying over each other, one with no points */
+function madeAreas(track: ReturnType<typeof getActiveTrackData>): Area[] {
+  const names = ["Armco", "Tecpro", "Rail", "Fence", "Armco_chunk7", "Armco_chunk", "Track_Collider_Wall"];
+  const out: Area[] = [{ meshes: ["Armco"], within: [] }];
+  for (let i = 0; i < 24; i++) {
+    const c = beside(track, within(0, track.totalLengthM), within(-12, 12));
+    const corners = pick([3, 4, 4, 5, 9]);
+    const turn = within(0, Math.PI);
+    // Round their middle in order, or (crossing itself) every second one first
+    const order = Array.from({ length: corners }, (_, k) => (corners === 5 ? (k * 2) % 5 : k));
+    const size = within(10, 90);
+    out.push({
+      meshes: Array.from({ length: pick([1, 2, 3]) }, () => pick(names)),
+      within: order.map((k) => {
+        const r = size * (corners === 9 ? within(0.3, 1) : 1);
+        const a = turn + (k / corners) * Math.PI * 2;
+        return [c[0] + Math.cos(a) * r, c[2] + Math.sin(a) * r];
+      }),
+    });
+  }
+  return out;
+}
+
 /** The walls' faces, and which are near made-up places */
-function wallsOf(root: THREE.Object3D, barriers: string[] | undefined, lane: PitLaneModel | null | undefined) {
-  const walls = TrackWallQuery.fromTrackRoot(root, barriers, roadFacing, pitLaneWallExcluder(lane));
+function wallsOf(root: THREE.Object3D, barriers: string[] | undefined, lane: PitLaneModel | null | undefined, areas?: Area[]) {
+  const walls = TrackWallQuery.fromTrackRoot(root, barriers, roadFacing, pitLaneWallExcluder(lane), areas);
   const out = new Int32Array(64);
   const track = getActiveTrackData(1200);
   const near: unknown[] = [];
@@ -495,12 +541,12 @@ void (async () => {
   if (process.env.MODEL) {
     const circuit = (await import("node:path")).resolve(process.env.CIRCUIT ?? "");
     const file = (await import("node:path")).resolve(process.env.MODEL);
-    const raw = JSON.parse(readFileSync(circuit, "utf8")) as RawTrackJson & { metadata: { mesh?: { barrierMeshes?: string[] } } };
+    const raw = JSON.parse(readFileSync(circuit, "utf8")) as RawTrackJson & { metadata: { mesh?: { barrierMeshes?: string[]; barrierAreas?: Area[] } } };
     setActiveTrack("own", raw);
     const lane = getActiveTrackData(1200).pitLane ?? null;
     const barriers = raw.metadata.mesh?.barrierMeshes;
     const root = await load(readFileSync(file));
-    process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/walls-reference.ts", lanes: [{ circuitFile: circuit, lane: lane ? laneOf(lane) : null }], models: [{ circuitFile: circuit, file, barriers: barriers ?? [], ...wallsOf(root, barriers, lane) }] })}\n`);
+    process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/walls-reference.ts", lanes: [{ circuitFile: circuit, lane: lane ? laneOf(lane) : null }], models: [{ circuitFile: circuit, file, barriers: barriers ?? [], ...wallsOf(root, barriers, lane, raw.metadata.mesh?.barrierAreas) }] })}\n`);
     return;
   }
   const lanes = laneCases();
@@ -526,6 +572,12 @@ void (async () => {
     const t = withLane("pad", lane ? padLane : null);
     const root = await load(glb);
     models.push({ barriers: barriers ?? [], ...(lane ? { pitLane: padLane } : {}), ...wallsOf(root, barriers ? [...barriers] : undefined, t.pitLane) });
+  }
+  // Barriers that are walls in some areas only, beside some that are walls whole
+  for (const [barriers, lane] of [[[], false], [["Tecpro"], true]] as const) {
+    const t = withLane("pad", lane ? padLane : null);
+    const areas = madeAreas(t);
+    models.push({ barriers, areas, ...(lane ? { pitLane: padLane } : {}), ...wallsOf(await load(glb), [...barriers], t.pitLane, areas) });
   }
   // The pad's model, as the driven-car reference reads its walls
   withLane("pad", base("pad").pitLane);

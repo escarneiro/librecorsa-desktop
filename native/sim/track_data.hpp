@@ -125,6 +125,15 @@ struct PitLaneData {
 /// A box of the world (min x, y, z, then max x, y, z): a circuit model's scenery standing on the racing line, left out
 using SceneryCutBox = std::array<double, 6>;
 
+/// Drawn barriers made walls within part of a circuit only (the web's `DrawnBarrierArea`): meshes drawn round the whole
+/// circuit, without a collider in one place
+struct DrawnBarrierArea {
+    /// Mesh names, matched as `barrierMeshes` are
+    std::vector<std::string> meshes;
+    /// The area's outline, [x, z] in the world: a face is a wall when its middle lies inside
+    std::vector<std::array<double, 2>> within;
+};
+
 /// The circuit's own model, as its metadata describes it (the web's `metadata.mesh`)
 struct TrackMesh {
     /// The model's file, from the package's folder
@@ -142,6 +151,7 @@ struct TrackMesh {
     std::vector<std::string> scenery;
     /// Drawn barriers without colliders, by mesh name: the cars hit them as walls
     std::vector<std::string> barrierMeshes;
+    std::vector<DrawnBarrierArea> barrierAreas;
     std::vector<std::string> noShadowMeshes;
     std::vector<std::string> noShadowMaterials;
 };

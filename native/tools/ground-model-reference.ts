@@ -7,16 +7,20 @@
  * translation, rotation and scale or as a matrix; two scenes. Half are laid out as a converted circuit: one or two
  * stretches of road with their collider, run-off, gravel, grass and kerbs, the second near enough that its bands lie over
  * the first's road. Half are read as fitted (`conformSurfaces`): the bands and collider fitted to the road and taken off
- * it where they lie on it, and the grass and kerbs then count otherwise.
+ * it where they lie on it, and the grass and kerbs then count otherwise. Of those, a third keep their bands as they are
+ * (`scanRunoff`).
  *
  * For each model: its layers (name, road collider, surface named, triangles and a hash of their corners as the web keeps
  * them, in float32) and the ground under places all over it, by `query`, `queryMany` and `queryBase`.
+ *
+ * Until step 6.8 ends it is made with upstream's newer code, in a checkout of upstream's main with this folder and
+ * `native/tests` copied into it.
  *
  * From the repository's root:
  *   npx tsx native/tools/ground-model-reference.ts > native/tests/circuit_ground_reference.json
  *
  * A circuit's own model instead, to check locally (`LCD_GROUND_REFERENCE=that.json` makes the test read it; never commit
- * one made of a mod): MODEL=path/to.glb FITTED=1 npx tsx native/tools/ground-model-reference.ts > that.json
+ * one made of a mod): MODEL=path/to.glb FITTED=1 [SCAN_RUNOFF=1] npx tsx native/tools/ground-model-reference.ts > that.json
  */
 import * as THREE from "three";
 import { readFileSync } from "node:fs";
@@ -264,6 +268,8 @@ function stretch(): Strip[] {
 interface Built {
   glb: Buffer;
   fitted: boolean;
+  /** Only the road collider is fitted */
+  scanRunoff?: boolean;
 }
 
 function makeModel(): Built {
@@ -451,7 +457,7 @@ async function run(built: Built) {
   root.updateMatrixWorld(true);
   // As trackColliders: no ground without a road collider
   if (!root.getObjectByName(ROAD)) return { ground: null };
-  const ground = TrackColliderQuery.fromTrackRoot(root, DEFAULT_SURFACE_TABLE, { conformSurfaces: built.fitted });
+  const ground = TrackColliderQuery.fromTrackRoot(root, DEFAULT_SURFACE_TABLE, { conformSurfaces: built.fitted, scanRunoff: built.scanRunoff });
   const buffers = ground.toBuffers();
   const layers = buffers.layers.map((layer, i) => {
     const own: number[] = [];
@@ -542,17 +548,19 @@ async function main(): Promise<void> {
   if (process.env.MODEL) {
     const file = resolve(process.env.MODEL);
     const fitted = process.env.FITTED === "1";
-    const result = await run({ glb: readFileSync(file), fitted });
-    process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/ground-model-reference.ts", cases: [{ file, fitted, ...result }] })}\n`);
+    const scanRunoff = process.env.SCAN_RUNOFF === "1";
+    const result = await run({ glb: readFileSync(file), fitted, scanRunoff });
+    process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/ground-model-reference.ts", cases: [{ file, fitted, scanRunoff, ...result }] })}\n`);
     return;
   }
   const cases = [];
   let grounds = 0;
   for (let c = 0; c < CASES; c++) {
     const built = makeModel();
-    const result = await run(built);
+    const scanRunoff = c % 3 === 1;
+    const result = await run({ ...built, scanRunoff });
     if (result.ground) grounds++;
-    cases.push({ glb: built.glb.toString("base64"), fitted: built.fitted, ...result });
+    cases.push({ glb: built.glb.toString("base64"), fitted: built.fitted, ...(scanRunoff ? { scanRunoff } : {}), ...result });
   }
   console.error(`${cases.length} models, ${grounds} with ground`);
   process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/ground-model-reference.ts", cases })}\n`);

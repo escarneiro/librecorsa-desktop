@@ -10,6 +10,9 @@
  * see-through and hidden pieces), and wall colliders across it (one with a drawn wall along it), between it and the lap,
  * and beyond it. The pit lane in each circuit's data.
  *
+ * Until step 6.8 ends it is made with upstream's newer code, in a checkout of upstream's main with this folder and
+ * `native/tests` copied into it.
+ *
  * From the repository's root:
  *   npx tsx native/tools/pit-road-reference.ts > native/tests/pit_road_reference.json
  * For a circuit of one's own (never commit what comes of a mod):
@@ -339,7 +342,7 @@ function madeCircuit(track: Track, k: number) {
   drawn.push(...scattered);
   if (k % 4 === 3) drawn.push({ name: "Track_Model", children: [{ name: "Pit_Patch", parts: [sheet(track, 1900, 1915, 1, (u) => lane(u) - 2, (u) => lane(u) + 2, 0.5, () => yD + 0.1)] }] });
   nodes.push({ name: "Track_Model", children: drawn });
-  const mesh = { conformSurfaces: rnd() < 0.5, ...(rnd() < 0.3 ? { barrierMeshes: ["Pit_Wall_Drawn"] } : {}) };
+  const mesh = { conformSurfaces: rnd() < 0.5, ...(k % 3 === 1 ? { scanRunoff: true } : {}), ...(rnd() < 0.3 ? { barrierMeshes: ["Pit_Wall_Drawn"] } : {}) };
   return { nodes, pitLane, mesh, pitboxes: realBoxes ? undefined : pick([12, 20, 30]) };
 }
 

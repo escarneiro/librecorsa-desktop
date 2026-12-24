@@ -7,6 +7,7 @@
 #include "sim/pit_lane.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace lcd {
@@ -26,23 +27,52 @@ bool namesBarrier(const std::string& name, const std::vector<std::string>& barri
     });
 }
 
+/// Whether (x, z) lies inside the outline (even-odd rule)
+bool inside(const std::vector<std::array<double, 2>>& outline, double x, double z) {
+    bool in = false;
+    for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++) {
+        const auto& [xi, zi] = outline[i];
+        const auto& [xj, zj] = outline[j];
+        if ((zi > z) != (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi)
+            in = !in;
+    }
+    return in;
+}
+
+using Areas = std::vector<const DrawnBarrierArea*>;
+
+struct FoundWall {
+    std::size_t object;
+    bool drawn = false;
+    /// For a drawn barrier that is a wall in some places only
+    Areas areas;
+};
+
 } // namespace
 
-std::vector<WallTriangle> wallTriangles(const Model& model, const std::vector<std::string>& barrierMeshes) {
+std::vector<WallTriangle> wallTriangles(const Model& model, const TrackMesh& mesh) {
     const ThreeTree tree = threeTree(model, "CircuitTrack");
     // The walls in the tree's order, each with all under it
-    std::vector<std::pair<std::size_t, bool>> walls;
+    std::vector<FoundWall> walls;
     tree.traverse([&](std::size_t o) {
         const ThreeObject& object = tree.objects[o];
         const auto collider = object.userData.find("collider");
         if ((collider != object.userData.end() && *collider == "wall") || object.name.starts_with("Track_Collider_Wall"))
-            walls.emplace_back(o, false);
-        else if (!barrierMeshes.empty() && object.mesh && namesBarrier(object.name, barrierMeshes))
-            walls.emplace_back(o, true);
+            walls.push_back({o, false, {}});
+        else if (object.mesh && namesBarrier(object.name, mesh.barrierMeshes))
+            walls.push_back({o, true, {}});
+        else if (object.mesh) {
+            Areas areas;
+            for (const DrawnBarrierArea& area : mesh.barrierAreas)
+                if (namesBarrier(object.name, area.meshes))
+                    areas.push_back(&area);
+            if (!areas.empty())
+                walls.push_back({o, true, std::move(areas)});
+        }
     });
     std::vector<WallTriangle> out;
-    for (const auto& [wall, drawn] : walls)
-        tree.traverse(wall, [&](std::size_t o) {
+    for (const FoundWall& wall : walls)
+        tree.traverse(wall.object, [&](std::size_t o) {
             const ThreeObject& object = tree.objects[o];
             if (!object.mesh)
                 return;
@@ -52,8 +82,15 @@ std::vector<WallTriangle> wallTriangles(const Model& model, const std::vector<st
                 const auto value = [&](std::size_t c) { return storedValue(p[c], part.positionType, part.positionNormalized); };
                 return transformed({value(0), value(1), value(2)}, object.world);
             };
-            for (std::size_t i = 0; i + 2 < part.indices.size(); i += 3)
-                out.push_back({corner(part.indices[i]), corner(part.indices[i + 1]), corner(part.indices[i + 2]), drawn});
+            for (std::size_t i = 0; i + 2 < part.indices.size(); i += 3) {
+                const WallTriangle made{corner(part.indices[i]), corner(part.indices[i + 1]), corner(part.indices[i + 2]),
+                                        wall.drawn};
+                const double x = (made.a.x + made.b.x + made.c.x) / 3;
+                const double z = (made.a.z + made.b.z + made.c.z) / 3;
+                if (wall.areas.empty() ||
+                    std::ranges::any_of(wall.areas, [&](const DrawnBarrierArea* area) { return inside(area->within, x, z); }))
+                    out.push_back(made);
+            }
         });
     return out;
 }
@@ -69,8 +106,7 @@ bool facesRoad(const Track& track, double x, double z, double nx, double nz) {
 
 Walls circuitWalls(const Model& model, const Track& track) {
     const TrackData& data = track.data();
-    const std::vector<std::string> none;
-    const std::vector<WallTriangle> triangles = wallTriangles(model, data.mesh ? data.mesh->barrierMeshes : none);
+    const std::vector<WallTriangle> triangles = wallTriangles(model, data.mesh.value_or(TrackMesh{}));
     std::optional<WallFilter> pit;
     if (data.pitLane)
         if (const std::optional<PitLane> lane = PitLane::build(*data.pitLane, track, data.pitBoxes))

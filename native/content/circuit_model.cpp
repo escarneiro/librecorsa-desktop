@@ -50,6 +50,13 @@ bool flag(const Json& extras, const char* key) {
     return found != extras.end() && truthy(*found);
 }
 
+/// Whether a tag is on, as the web's `inheritedTag` finds it: the nearest that isn't null or false counts, and may
+/// still be off (0 or an empty text)
+bool inherited(const Json& extras, const char* key, bool above) {
+    const auto found = extras.find(key);
+    return found == extras.end() || found->is_null() || *found == false ? above : truthy(*found);
+}
+
 /// Whether the name has one of the words, letters' case aside, as the web's regular expressions match
 template <std::size_t N> bool says(const std::string& name, const char* const (&words)[N]) {
     std::string lower = name;
@@ -82,7 +89,7 @@ public:
         if (!mesh_.cutBoxes.empty())
             for (std::size_t r = 0; r < model_.roots.size(); r++)
                 if (tops[r] == "Track_Model")
-                    cut(model_.roots[r], false);
+                    cut(model_.roots[r], false, false);
         for (std::size_t r = 0; r < model_.roots.size(); r++)
             visit(model_.roots[r], tops[r], false, false);
     }
@@ -101,19 +108,21 @@ private:
     static bool hides(const Json& extras) { return flag(extras, "collider") || flag(extras, "hidden"); }
 
     /// The cut boxes, on the parts of Track_Model's nodes that are drawn
-    void cut(std::size_t n, bool colliderAbove) {
+    void cut(std::size_t n, bool colliderAbove, bool cutAbove) {
         const Node& node = model_.nodes[n];
-        const bool collider = colliderAbove || hides(nodeExtras(n));
+        const Json extras = nodeExtras(n);
+        const bool collider = colliderAbove || hides(extras);
+        const bool alreadyCut = inherited(extras, "sceneryCut", cutAbove);
         if (node.mesh) {
             Mesh& mesh = model_.meshes[*node.mesh];
-            const bool partCollider = mesh.parts.size() > 1 && hides(extrasObject(mesh.extras));
-            if (!collider && !partCollider)
+            const Json own = mesh.parts.size() > 1 ? extrasObject(mesh.extras) : Json::object();
+            if (!collider && !hides(own) && !inherited(own, "sceneryCut", alreadyCut))
                 for (MeshPart& part : mesh.parts)
                     if (!cutAway(part))
                         cutBoxes(part, world_[n]);
         }
         for (const std::size_t child : node.children)
-            cut(child, collider);
+            cut(child, collider, alreadyCut);
     }
 
     void visit(std::size_t n, const std::string& top, bool colliderAbove, bool decalAbove) {
@@ -412,6 +421,20 @@ AlphaKind alphaKind(const Image& image) {
         static_cast<double>(kept) / std::max(visible, 1) >= kLeastKeptShare)
         return AlphaKind::Cutout;
     return AlphaKind::Soft;
+}
+
+bool isBaked(const Model& model, const char* flag) {
+    const ThreeTree tree = threeTree(model, "CircuitTrack");
+    bool found = false;
+    for (const ThreeObject& object : tree.objects) {
+        if (object.name != "Track_Model")
+            continue;
+        const auto said = object.userData.find(flag);
+        if (said == object.userData.end() || *said != true)
+            return false;
+        found = true;
+    }
+    return found;
 }
 
 void prepareCircuitModel(Model& model, const TrackMesh& mesh) {

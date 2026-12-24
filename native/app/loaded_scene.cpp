@@ -84,12 +84,14 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             }
             // The drawn road laid on that ground, so the wheels sit on what is seen
             if (mesh->conformSurfaces && out.ground) {
-                fitVisualRoad(model, *out.ground, mesh->roadMaterials);
+                if (!isBaked(model, "roadFitted"))
+                    fitVisualRoad(model, *out.ground, mesh->roadMaterials);
                 // Strips under the road's outer edges, where the ground beside it doesn't meet them, along the lap
                 std::vector<LapReach> lap;
                 for (const TrackSample& sample : out.track.samples())
                     lap.push_back({sample.position.x, sample.position.z, sample.width / 2 + 15});
-                fillRoadSeams(model, mesh->roadMaterials, lap);
+                if (!isBaked(model, "seamsFilled"))
+                    fillRoadSeams(model, mesh->roadMaterials, lap);
             }
             prepareCircuitModel(model, *mesh);
             out.scenery = std::move(model);

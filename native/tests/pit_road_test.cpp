@@ -106,18 +106,16 @@ TEST_CASE("the pit road, its ground and walls are built as the web builds them")
         const lcd::Track track(data);
         const lcd::Model model = lcd::loadModel(entry.contains("circuitFile") ? std::filesystem::path(file) : kRepository / file);
         const bool conform = data.mesh && data.mesh->conformSurfaces;
-        const std::vector<std::string> none;
-        const std::vector<std::string>& barriers = data.mesh ? data.mesh->barrierMeshes : none;
 
         // As circuitColliders takes the steps, to see what is added on the way
-        const std::optional<std::vector<lcd::GroundLayer>> layers = lcd::modelGroundLayers(model, conform);
+        const std::optional<std::vector<lcd::GroundLayer>> layers = lcd::modelGroundLayers(model, conform, data.mesh && data.mesh->scanRunoff);
         REQUIRE(layers);
         lcd::MeshGround ground(*layers, data.surfaces, conform);
         REQUIRE(data.pitLane);
         const std::optional<lcd::PitLane> lane = lcd::PitLane::build(*data.pitLane, track, data.pitBoxes);
         REQUIRE(lane);
         const std::optional<lcd::WallFilter> laneFilter = lcd::pitLaneWallFilter(*lane);
-        const lcd::Walls own(lcd::wallTriangles(model, barriers),
+        const lcd::Walls own(lcd::wallTriangles(model, data.mesh.value_or(lcd::TrackMesh{})),
                              [&](double x, double z, double nx, double nz) { return lcd::facesRoad(track, x, z, nx, nz); },
                              laneFilter ? *laneFilter : lcd::WallFilter());
         const lcd::PitRoad road = lcd::pitRoadOf(model, track, *lane, ground, own);

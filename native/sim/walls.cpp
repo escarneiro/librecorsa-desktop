@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <numeric>
 #include <set>
@@ -28,7 +29,13 @@ constexpr double kJoint = 0.06;
 /// A drawn barrier's face steeper than this (|normal.y|) is a top or an underside, and one shorter than this
 /// (m) a rounded end or a cap, not a wall
 constexpr double kDrawnMostUp = 0.5;
-constexpr double kDrawnShortest = 0.5;
+constexpr double kDrawnShortest = 0.45;
+/// But a rail bent round a tight corner is drawn in shorter faces: down to this long (m), they are a wall where they
+/// join end to end into a run whose box is at least `kLeastRun` (m) from corner to corner
+constexpr double kDrawnShortestInRun = 0.2;
+constexpr double kLeastRun = 1.0;
+/// Ends are joined when they are the same rounded to this (m)
+constexpr double kJoinWithin = 0.01;
 
 /// The triangle's two corners that are furthest apart seen from above, unless they are nearer than `shortest`,
 /// `leftOut` drops them, or another triangle had the same
@@ -58,6 +65,46 @@ std::optional<std::pair<Vector3, Vector3>> footOf(const Vector3& a, const Vector
     if (!seen.insert({rounded(start->x), rounded(start->z), rounded(end->x), rounded(end->z)}).second)
         return std::nullopt;
     return std::pair(*start, *end);
+}
+
+/// A face as found, before its numbers are narrowed. `start` has the lower x.
+struct Foot {
+    Vector3 start, end;
+    double low = 0.0;
+    double high = 0.0;
+};
+
+/// Of `faces`, those that join end to end into a run long enough to be a wall
+std::vector<Foot> inLongRuns(const std::vector<Foot>& faces) {
+    std::vector<std::size_t> parent(faces.size());
+    std::iota(parent.begin(), parent.end(), std::size_t{0});
+    const auto root = [&](std::size_t i) {
+        while (parent[i] != i)
+            i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    std::map<std::array<double, 2>, std::size_t> byEnd;
+    for (std::size_t i = 0; i < faces.size(); i++)
+        for (const Vector3* const end : {&faces[i].start, &faces[i].end}) {
+            const auto [known, isNew] = byEnd.emplace(
+                std::array{js::round(end->x / kJoinWithin), js::round(end->z / kJoinWithin)}, i);
+            if (!isNew)
+                parent[root(i)] = root(known->second);
+        }
+    std::map<std::size_t, LevelBox> boxes;
+    for (std::size_t i = 0; i < faces.size(); i++) {
+        const auto& [start, end, low, high] = faces[i];
+        LevelBox& box = boxes.try_emplace(root(i), LevelBox{kInfinity, kInfinity, -kInfinity, -kInfinity}).first->second;
+        box = {std::min({box.lowX, start.x, end.x}), std::min({box.lowZ, start.z, end.z}),
+               std::max({box.highX, start.x, end.x}), std::max({box.highZ, start.z, end.z})};
+    }
+    std::vector<Foot> out;
+    for (std::size_t i = 0; i < faces.size(); i++) {
+        const LevelBox& box = boxes.at(root(i));
+        if (js::hypot(box.highX - box.lowX, box.highZ - box.lowZ) >= kLeastRun)
+            out.push_back(faces[i]);
+    }
+    return out;
 }
 
 bool isFinite(const Vector3& v) {
@@ -107,7 +154,13 @@ Walls::Made Walls::make(std::span<const WallTriangle> triangles, const RoadFacin
                         const WallFilter& leftOut) {
     Made made;
     std::set<std::array<double, 4>> seen;
-    const auto narrow = [](double v) { return static_cast<float>(v); };
+    const auto add = [&made](const Foot& foot) {
+        const auto narrow = [](double v) { return static_cast<float>(v); };
+        const auto& [start, end, low, high] = foot;
+        made.faces.push_back({narrow(start.x), narrow(start.z), narrow(end.x), narrow(end.z), narrow(low), narrow(high)});
+        made.boxes.push_back(LevelBox{start.x, std::min(start.z, end.z), end.x, std::max(start.z, end.z)});
+    };
+    std::vector<Foot> shorter;
     for (const auto& [a, b, c, drawn] : triangles) {
         if (!isFinite(a) || !isFinite(b) || !isFinite(c))
             continue;
@@ -120,15 +173,18 @@ Walls::Made Walls::make(std::span<const WallTriangle> triangles, const RoadFacin
             if (facesRoad && !facesRoad((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3, e.x / size, e.z / size))
                 continue;
         }
-        const auto foot = footOf(a, b, c, drawn ? kDrawnShortest : kShortest, !drawn && leftOut ? &leftOut : nullptr, seen);
+        const auto foot = footOf(a, b, c, drawn ? kDrawnShortestInRun : kShortest, !drawn && leftOut ? &leftOut : nullptr, seen);
         if (!foot)
             continue;
         const auto& [start, end] = *foot;
-        made.faces.push_back({narrow(start.x), narrow(start.z), narrow(end.x), narrow(end.z),
-                              narrow(std::min({a.y, b.y, c.y})), narrow(std::max({a.y, b.y, c.y}))});
-        // `start` has the lower x
-        made.boxes.push_back(LevelBox{start.x, std::min(start.z, end.z), end.x, std::max(start.z, end.z)});
+        const Foot face{start, end, std::min({a.y, b.y, c.y}), std::max({a.y, b.y, c.y})};
+        if (drawn && js::hypot(start.x - end.x, start.z - end.z) < kDrawnShortest)
+            shorter.push_back(face);
+        else
+            add(face);
     }
+    for (const Foot& face : inLongRuns(shorter))
+        add(face);
     return made;
 }
 

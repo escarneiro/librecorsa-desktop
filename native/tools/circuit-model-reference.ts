@@ -19,12 +19,18 @@ import sharp from "sharp";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { cleanScanMaterial } from "../../src/lib/render/scan-materials";
+import { inheritedTag } from "../../src/lib/render/fit-visual-road";
 import { cutSceneryBoxes, isCutMaterialMesh } from "../../src/lib/scenery-cuts";
 
 const CASES = 120;
 /** Then models whose materials all meet the cleaning's rarer branches: see-through, stored kinds, concrete, unlit */
 const FOCUSED = 40;
 let focused = false;
+/** Then circuits that say what was done to them when they were built, on nodes, on what is in them and on their meshes */
+const TAGGED = 60;
+let tagged = false;
+const CUT_TAGS: unknown[] = [true, true, false, null, 0, "", undefined, undefined].map((sceneryCut) => ({ sceneryCut }));
+const BAKED_TAGS: unknown[] = [{ roadFitted: true, seamsFilled: true }, { roadFitted: true, seamsFilled: true }, { roadFitted: true }, {}, { seamsFilled: 1 }];
 
 const sceneBuilder = readFileSync("src/lib/scene-builder.ts", "utf8");
 
@@ -54,8 +60,12 @@ function cutDeclaration(source: string, head: string): string {
 
 const ts = (code: string) => transformSync(code, { loader: "ts" }).code;
 
-// The traverse's body, as a function of the names it uses
-const traverseBody = cutBetween(sceneBuilder, "root.traverse((obj) => {\n        // Exported node extras", "\n      });\n      return sceneryLoad");
+// The loop over the circuit's objects, as a function of the names it uses
+const loop = cutBetween(sceneBuilder, "const nodes: THREE.Object3D[] = [];\n      root.traverse(", "\n      return sceneryLoad.then(");
+const isTrackModelsBaked = new Function(`${ts(cutDeclaration(sceneBuilder, "function isTrackModelsBaked"))}\nreturn isTrackModelsBaked;`)() as (
+  root: THREE.Object3D,
+  flag: string
+) => boolean;
 const helpers = [
   cutDeclaration(sceneBuilder, "const DECAL_NODES"),
   cutDeclaration(sceneBuilder, "const ROUGH_DIFFUSE"),
@@ -67,12 +77,14 @@ const STUBS = [
   "sceneryKind", "prepareTreeGeometry", "singlePassTransparency", "registerCutout", "SPARSE_CUTOUT", "THIN_NODE",
   "applySceneryDetail", "applyAsphaltSheen", "sheenMask", "applyTracksideWetness", "surfaceKindForName",
   "applySurfaceDetail", "tieredAnisotropy", "applyWireAa", "isCircuitWater", "registerCircuitWater",
-  "noShadowMeshNames", "noShadowMaterialNames", "roadMaterialNames",
+  "noShadowMeshNames", "noShadowMaterialNames", "roadMaterialNames", "TRACK_SETUP_SLICE_MS", "yieldCpuSlice", "current",
+  "disposeTree", "SupersededLoad",
 ];
-const prepare = new Function(
-  "THREE", "root", "cutMaterialNames", "cutBoxes", "cleanScanMaterial", "cutSceneryBoxes", "isCutMaterialMesh", ...STUBS,
-  ts(`${helpers}\nconst decalClones = new WeakMap();\nconst box = new THREE.Box3();\nconst size = new THREE.Vector3();\n${traverseBody}});`)
-) as (...args: unknown[]) => void;
+const AsyncFunction = (async () => {}).constructor as FunctionConstructor;
+const prepare = new AsyncFunction(
+  "THREE", "root", "cutMaterialNames", "cutBoxes", "cleanScanMaterial", "cutSceneryBoxes", "isCutMaterialMesh", "inheritedTag", ...STUBS,
+  ts(`${helpers}\nconst decalClones = new WeakMap();\nconst box = new THREE.Box3();\nconst size = new THREE.Vector3();\nasync function run() {\n${loop}\n}`) + "\nawait run();"
+) as (...args: unknown[]) => Promise<void>;
 const stubs: Record<string, unknown> = {
   showColliders: false,
   colliderDebugMaterial: () => null,
@@ -98,6 +110,11 @@ const stubs: Record<string, unknown> = {
   noShadowMeshNames: new Set(),
   noShadowMaterialNames: new Set(),
   roadMaterialNames: new Set(),
+  TRACK_SETUP_SLICE_MS: Infinity,
+  yieldCpuSlice: () => Promise.resolve(),
+  current: () => true,
+  disposeTree: () => {},
+  SupersededLoad: Error,
 };
 
 function mulberry32(seed: number): () => number {
@@ -131,6 +148,8 @@ const NODE_EXTRAS: unknown[] = [
   { hidden: true }, { hidden: false }, { hidden: "no" }, { hidden: null }, { decal: true }, { decal: 0 },
   { decal: "yes" }, { decal: true, collider: false }, { collider: false }, { decal: false }, "text", 5, [1], null,
   { surface: "road", grip: 1, hidden: true }, { decal: [] }, { collider: {} },
+  { sceneryCut: true }, { sceneryCut: true }, { sceneryCut: false }, { sceneryCut: 0 }, { sceneryCut: "" }, { sceneryCut: null },
+  { roadFitted: true }, { seamsFilled: true }, { roadFitted: true, seamsFilled: true }, { roadFitted: 1 },
 ];
 const MATERIAL_NAMES = [
   "", "metal_rail", "Armco", "asphalt", "GRASS_01", "kerb", "steel_road", "concrete", "Concrete_Wall", "trees", "fence",
@@ -252,9 +271,10 @@ function makeModel(png: Buffer): Built {
       primitives.push(primitive);
     }
     const mesh: Record<string, unknown> = { primitives };
-    const name = pick(MESH_NAMES);
+    const name = tagged ? "Track_Model" : pick(MESH_NAMES);
     if (name) mesh.name = name;
-    if (chance(0.25)) mesh.extras = pick(NODE_EXTRAS.filter((e) => e !== undefined));
+    if (tagged) mesh.extras = pick(CUT_TAGS);
+    else if (chance(0.25)) mesh.extras = pick(NODE_EXTRAS.filter((e) => e !== undefined));
     meshes.push(mesh);
   }
   json.meshes = meshes;
@@ -266,8 +286,10 @@ function makeModel(png: Buffer): Built {
     const index = nodes.length - 1;
     if (name) node.name = name;
     if (chance(0.75)) node.mesh = Math.floor(random() * meshes.length);
-    const extras = focused ? pick([undefined, undefined, { decal: true }]) : pick(NODE_EXTRAS);
+    const extras = tagged ? { ...(pick(CUT_TAGS) as object), ...(pick(BAKED_TAGS) as object) } : focused ? pick([undefined, undefined, { decal: true }]) : pick(NODE_EXTRAS);
     if (extras !== undefined) node.extras = extras;
+    // Often what a circuit prepared when it was built says
+    if (!tagged && name === "Track_Model" && chance(0.4)) node.extras = pick([{ roadFitted: true, seamsFilled: true, sceneryCut: true }, { roadFitted: true }, { seamsFilled: true, roadFitted: "yes" }, { sceneryCut: true }]);
     if (chance(0.5)) node.translation = [between(-30, 30), between(-5, 5), between(-30, 30)];
     if (chance(0.4)) {
       const q = new THREE.Quaternion(between(-1, 1), between(-1, 1), between(-1, 1), between(-1, 1)).normalize();
@@ -276,7 +298,7 @@ function makeModel(png: Buffer): Built {
     if (chance(0.25)) node.scale = [pick([1, 2, 0.5, -1]), pick([1, 1.5]), pick([1, -1, 3])];
     if (depth < 3 && chance(0.55)) {
       const children: number[] = [];
-      for (let c = count(1, 3); c > 0; c--) children.push(makeNode(pick(CHILD_NAMES), depth + 1));
+      for (let c = count(1, 3); c > 0; c--) children.push(makeNode(tagged ? pick(["", "a"]) : pick(CHILD_NAMES), depth + 1));
       node.children = children;
     }
     return index;
@@ -284,7 +306,7 @@ function makeModel(png: Buffer): Built {
   const scenes: Record<string, unknown>[] = [];
   for (let s = chance(0.85) ? 1 : 2; s > 0; s--) {
     const roots: number[] = [];
-    for (let r = count(1, 5); r > 0; r--) roots.push(makeNode(focused && chance(0.7) ? "Track_Model" : pick(TOP_NAMES), 0));
+    for (let r = count(1, 5); r > 0; r--) roots.push(makeNode(tagged ? pick(["Track_Model", ""]) : focused && chance(0.7) ? "Track_Model" : pick(TOP_NAMES), 0));
     const scene: Record<string, unknown> = { nodes: roots };
     const name = pick(SCENE_NAMES);
     if (name) scene.name = name;
@@ -315,7 +337,7 @@ function makeModel(png: Buffer): Built {
 
   const names = materials.map((m) => (m.name as string | undefined) ?? "");
   const cutMaterials = chance(0.5) ? [] : [...new Set(Array.from({ length: count(1, 3) }, () => pick([...names, ""])))];
-  const cutBoxes = chance(0.4)
+  const cutBoxes = !tagged && chance(0.4)
     ? []
     : Array.from({ length: count(1, 3) }, () => {
         const c = [between(-35, 35), between(-10, 10), between(-35, 35)];
@@ -344,7 +366,7 @@ function materialOut(object: THREE.Mesh): Record<string, number | boolean> {
   };
 }
 
-async function run(built: Built): Promise<{ nodes: (PartOut[] | null)[] }> {
+async function run(built: Built): Promise<{ roadFitted: boolean; seamsFilled: boolean; nodes: (PartOut[] | null)[] }> {
   const loader = new GLTFLoader();
   loader.register(() => ({
     name: "reference",
@@ -355,8 +377,9 @@ async function run(built: Built): Promise<{ nodes: (PartOut[] | null)[] }> {
   const root = gltf.scene;
   root.name = "CircuitTrack";
   root.updateMatrixWorld(true);
-  prepare(
-    THREE, root, new Set(built.cutMaterials), built.cutBoxes, cleanScanMaterial, cutSceneryBoxes, isCutMaterialMesh,
+  const baked = { roadFitted: isTrackModelsBaked(root, "roadFitted"), seamsFilled: isTrackModelsBaked(root, "seamsFilled") };
+  await prepare(
+    THREE, root, new Set(built.cutMaterials), built.cutBoxes, cleanScanMaterial, cutSceneryBoxes, isCutMaterialMesh, inheritedTag,
     ...STUBS.map((name) => stubs[name])
   );
 
@@ -384,14 +407,15 @@ async function run(built: Built): Promise<{ nodes: (PartOut[] | null)[] }> {
   const roots = json.scenes[json.scene ?? 0].nodes ?? [];
   if (root.children.length !== roots.length) throw new Error("the scene's objects aren't its nodes");
   roots.forEach((r, i) => walk(r, root.children[i], true));
-  return { nodes: out };
+  return { ...baked, nodes: out };
 }
 
 async function main(): Promise<void> {
   const png = await softPng();
   const cases = [];
-  for (let c = 0; c < CASES + FOCUSED; c++) {
-    focused = c >= CASES;
+  for (let c = 0; c < CASES + FOCUSED + TAGGED; c++) {
+    focused = c >= CASES && c < CASES + FOCUSED;
+    tagged = c >= CASES + FOCUSED;
     const built = makeModel(png);
     const result = await run(built);
     cases.push({ glb: built.glb.toString("base64"), cutMaterials: built.cutMaterials, cutBoxes: built.cutBoxes, ...result });
