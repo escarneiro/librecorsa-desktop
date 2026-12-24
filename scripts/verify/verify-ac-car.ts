@@ -235,6 +235,72 @@ async function main(): Promise<void> {
       JSON.stringify(mg?.mirrors) === '[["MIRROR_0","hon_body_a"],["MIRROR_1","inner"]]' && JSON.stringify(mg?.meshes) === '{"1":"MIRROR_0","4":"MIRROR_1"}' && JSON.stringify(mg?.none) === '[]',
       mg ? JSON.stringify(mg) : mr.stderr.slice(-300),
     );
+
+    // The dials: analog_instruments.ini's needles (its tables, or ZERO and STEP), an odometer's figures as shares of the
+    // dial's picture, and clips that list nodes they leave where they are
+    const dialCode = `
+import json, os, struct, sys, tempfile
+sys.path.insert(0, 'scripts/cars')
+import numpy as np
+import ac_ext_config as x, port_ac_car as p
+data = {'analog_instruments.ini': '''[RPM_INDICATOR]
+OBJECT_NAME=
+ZERO=10
+STEP=0.03
+MIN_VALUE=1000 // idle
+[SPEED_INDICATOR]
+OBJECT_NAME=ARROW_KMH
+ZERO=5
+STEP=1
+[TURBO_INDICATOR]
+OBJECT_NAME=ARROW_T
+LUT=(0=0|1.5=90)
+[WATER_TEMP]
+OBJECT_NAME=ARROW_W
+ZERO=0
+STEP=0
+[PLACE_HOLDER_0]
+OBJECT_NAME=ARROW_CLOCK
+ZERO=45
+''', 'analog_speed_curve.lut': '0|0\\n100|80 ; so\\n200|120\\n'}
+fx = {'odometers': [{'node': 'DIAL', 'window': [100, 50, 200, 25]}, {'node': 'NONE', 'window': [1, 2, 3, 4]}]}
+x.place_odometers(fx, lambda name: (1000, 500) if name == 'DIAL' else None)
+
+def clip(path, tracks):
+    out = struct.pack('<ii', 1, len(tracks))
+    for name, places in tracks.items():
+        out += struct.pack('<i', len(name)) + name.encode() + struct.pack('<i', len(places))
+        for at in places:
+            m = np.eye(4, dtype='<f4')
+            m[3, :3] = at
+            out += m.tobytes()
+    open(path, 'wb').write(out)
+
+node = lambda name, parent, mesh=None: {'name': name, 'kind': 2 if mesh else 1, 'parent': parent, 'local': np.eye(4), 'world': np.eye(4), 'mesh': mesh}
+nodes = [node('COCKPIT', None), node('GAUGE', 0, {}), node('LEVER', 0), node('KNOB', 2, {}), node('ELSEWHERE', None), node('DOOR', 4, {})]
+with tempfile.TemporaryDirectory() as d:
+    clip(d + '/a', {'COCKPIT': [(0, 0, 0)] * 3, 'LEVER': [(0, 0, 0), (0, 1, 0), (0, 0, 0)], 'ELSEWHERE': [(0, 2, 0)] * 3})
+    clip(d + '/b', {'LEVER': [(0, 0, 0)] * 2, 'ELSEWHERE': [(0, 3, 0)] * 2})
+    clip(d + '/c', {'COCKPIT': [(0, 0, 0)] * 3})
+    plan = x.plan_ksanim_clips({'a': d + '/a', 'b': d + '/b', 'c': d + '/c'}, nodes)
+print(json.dumps({'needles': {n['node']: n.get('curve', n.get('placed')) for n in p.read_needles(data)}, 'odometers': fx['odometers'],
+                  'moved': sorted(nodes[i]['name'] for i in plan['animatedNodes']), 'meshes': sorted(nodes[i]['name'] for i in plan['animatedMeshes']),
+                  'tracks': {c: sorted(t) for c, t in plan['clips'].items()}}))
+`;
+    const dr = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'pillow', 'python', '-P', '-c', dialCode], { encoding: 'utf8' });
+    const dg = dr.status === 0 ? JSON.parse(dr.stdout.trim().split('\n').at(-1) ?? '{}') : null;
+    const why = dg ? JSON.stringify(dg) : dr.stderr.slice(-300);
+    check(
+      "the needles' angles: a table's where there is one, else from ZERO by STEP over MIN_VALUE; none for a needle that can't turn",
+      JSON.stringify(dg?.needles) === '{"ARROW_RPM":[[1000,10],[12000,340]],"ARROW_KMH":[[0,0],[100,80],[200,120]],"ARROW_T":[[1,0],[2.5,90]],"ARROW_CLOCK":45}',
+      why,
+    );
+    check("an odometer's window as shares of its dial's picture; none without a picture", JSON.stringify(dg?.odometers) === '[{"node":"DIAL","window":[0.1,0.1,0.2,0.05]}]', why);
+    check(
+      'a clip takes what it moves or puts elsewhere, and not a cockpit it only lists',
+      JSON.stringify(dg?.moved) === '["ELSEWHERE","LEVER"]' && JSON.stringify(dg?.meshes) === '["DOOR","KNOB"]' && JSON.stringify(dg?.tracks) === '{"a":["ELSEWHERE","LEVER"],"b":["ELSEWHERE","LEVER"]}',
+      why,
+    );
   }
 
   // ---------------------------------------------------------------------------------------------------------------------

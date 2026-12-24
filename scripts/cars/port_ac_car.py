@@ -282,6 +282,22 @@ def ancestors(nodes, i):
     return out
 
 
+def is_under(nodes, i, top):
+    """Whether node `i` is node `top` or hangs from it (indices; None for neither)"""
+    while i is not None and i != top:
+        i = nodes[i]['parent']
+    return i is not None
+
+
+def right_handed_rotation(m):
+    """The rotation of a 3x4 or 3x3 matrix without its scale, keeping where its Z points; turned over in Y where the matrix
+    mirrors"""
+    z = m[:3, 2] / np.linalg.norm(m[:3, 2])
+    x = m[:3, 0] - z * float(m[:3, 0] @ z)
+    x /= np.linalg.norm(x)
+    return np.stack([x, np.cross(z, x), z], axis=1)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Car data (data/ folder, else data.acd: Assetto Corsa's per-folder key, as Content Manager unpacks it)
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1715,6 +1731,97 @@ def read_rev_leds(data, nodes):
     if blink:
         out['blinkRpm'], out['blinkHz'] = blink
     return out
+
+
+# The dials of analog_instruments.ini by section: what the needle shows (`extFx.instruments`' kinds) and the node Assetto
+# Corsa turns when OBJECT_NAME is empty
+NEEDLE_SECTIONS = {
+    'RPM_INDICATOR': ('rpm', 'ARROW_RPM'),
+    'SPEED_INDICATOR': ('speed', 'ARROW_SPEED'),
+    'FUEL_INDICATOR': ('fuel', 'ARROW_FUEL'),
+    'WATER_TEMP': ('water_temp', None),
+    'OIL_TEMP': ('oil_temp', None),
+    'TURBO_INDICATOR': ('turbo', None),
+}
+# ext_config.ini's inputs for a needle of its own ([ANALOG_INDICATOR_...]) that the game has a value for
+NEEDLE_INPUTS = {'RPM': 'rpm', 'SPEED_KMH': 'speed', 'SPEED': 'speed', 'FUEL': 'fuel', 'WATER_TEMP': 'water_temp',
+                 'WATER_TEMPERATURE': 'water_temp', 'OIL_TEMP': 'oil_temp', 'OIL_TEMPERATURE': 'oil_temp',
+                 'TURBO_BOOST': 'turbo', 'GEAR': 'gear'}
+# A needle without a table turns no further than this from its zero (degrees), however far its value goes
+NEEDLE_SWEEP_DEG = 330.0
+
+
+def picture_size(textures, materials, nodes, name):
+    """The pixels (width, height) of the colour picture on the mesh called `name`, or None"""
+    mesh = next((n['mesh'] for n in nodes if n['name'] == name and n['mesh'] is not None), None)
+    raw = textures.get(materials[mesh['mat']]['maps'].get('txDiffuse')) if mesh is not None else None
+    if raw is None:
+        return None
+    try:
+        return Image.open(io.BytesIO(raw)).size
+    except (OSError, ValueError, NotImplementedError):
+        return None
+
+
+def read_curve(text):
+    """A table of `value|degrees` lines, or in one line `(value=degrees|value=degrees)`, as [[value, degrees]] rising in
+    value; [] for one of fewer than two points, which says nothing of what lies between"""
+    text = '\n'.join(re.split(r';|//|#', line)[0] for line in text.splitlines()).strip()
+    pairs = re.findall(r'([-+\d.eE]+)\s*=\s*([-+\d.eE]+)', text) if '=' in text else \
+        [line.split('|')[:2] for line in text.splitlines() if line.count('|') >= 1]
+    points = {}
+    for value, degrees in pairs:
+        if value.strip() and degrees.strip():
+            points[_atof(value.strip())] = _atof(degrees.strip())
+    return [[round(v, 4), round(points[v], 4)] for v in sorted(points)] if len(points) > 1 else []
+
+
+def read_needles(data, ext_cfg=None):
+    """The needles analog_instruments.ini turns, and those ext_config.ini adds: [{node (its kn5 name), kind, curve}], and
+    `placed` for one that only stands at an angle (PLACE_HOLDER_n). `curve` is [[value, degrees]]: a needle turns about its
+    node's own Z, from the pose the model has it in, + clockwise as the driver sees it. A table gives the angle where the
+    car has one (the speedometer's is analog_speed_curve.lut); else it is ZERO, and STEP for each unit over MIN_VALUE,
+    under which it stays. Units: km/h, rpm, litres, degrees Celsius, bar of pressure in all (1 without boost)"""
+    needles = {}
+    cp = ini(data.get('analog_instruments.ini', ''))
+
+    def straight(zero, step, low):
+        if not step:
+            return []
+        high = low + NEEDLE_SWEEP_DEG / abs(step)
+        return [[round(low, 4), round(zero, 4)], [round(high, 4), round(zero + step * (high - low), 4)]]
+
+    for name in cp.sections():
+        sec = {k.upper(): v.split('//')[0].strip() for k, v in cp[name].items()}
+        number = lambda key, sec=sec: _atof(sec.get(key, '0'))  # noqa: E731
+        base = re.sub(r'_\d+$', '', name.strip().upper())
+        node = sec.get('OBJECT_NAME', '')
+        if base == 'PLACE_HOLDER' and node:
+            needles[node] = {'node': node, 'placed': number('ZERO')}
+        if base not in NEEDLE_SECTIONS:
+            continue
+        kind, usual = NEEDLE_SECTIONS[base]
+        node = node or usual
+        curve = read_curve(data.get('analog_speed_curve.lut', '')) if kind == 'speed' else []
+        curve = curve or read_curve(sec.get('LUT', '')) or straight(number('ZERO'), number('STEP'), number('MIN_VALUE'))
+        if node and curve:
+            needles[node] = {'node': node, 'kind': kind, 'curve': curve}
+    for sec in ext_cfg.sections if ext_cfg else ():
+        kind = NEEDLE_INPUTS.get(sec.get('INPUT', '').split(';')[0].strip().upper())
+        node = sec.get('NAME', '').split(';')[0].strip()
+        if not sec.upper.startswith('ANALOG_INDICATOR') or not kind or not node:
+            continue
+        curve = read_curve(sec.get('LUT', ''))
+        if not curve and sec.get('RANGE') and sec.get('UPPER_BOUND'):
+            low, high, start = (_atof(sec.get(k, '0')) for k in ('LOWER_BOUND', 'UPPER_BOUND', 'START'))
+            curve = [[low, start], [high, start + _atof(sec.get('RANGE'))]] if high > low else []
+        if curve:
+            needles[node] = {'node': node, 'kind': kind, 'curve': curve}
+    for needle in needles.values():
+        # A dial reads the boost; the game's value has the air's own bar in it
+        if needle.get('kind') == 'turbo':
+            needle['curve'] = [[round(value + 1.0, 4), degrees] for value, degrees in needle['curve']]
+    return list(needles.values())
 
 
 def paint_swatch(path):
@@ -3152,7 +3259,8 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
             ext_fx['animatedNodes'] = sorted({nodes[i]['name'] for i in ext_anim_plan['animatedNodes']})
     else:
         ext_fx, ext_clip_paths = None, {}
-        ext_anim_plan = {'clips': {}, 'roots': [], 'animatedNodes': set(), 'animatedMeshes': set()}
+        ext_anim_plan = {'clips': {}, 'roots': [], 'animatedNodes': set(), 'animatedMeshes': set(),
+                         'meshToAnimAncestor': {}}
     ext_anim_meshes = ext_anim_plan['animatedMeshes']
     ext_preserved_nodes = ac_ext_config.preserved_node_names(ext_fx)
     ext_preserved_mats = ac_ext_config.preserved_material_names(ext_fx)
@@ -3165,6 +3273,38 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
             if nd_cfg.get('node'):
                 ext_pivot_nodes.add(nd_cfg['node'])
     static_parts = [p for p in parts if part_kn5_idx.get(id(p)) not in ext_anim_meshes]
+    # The dials' needles (analog_instruments.ini), each with the meshes under its node
+    needles = []
+    if auto or preset.get('ext_fx'):
+        for needle in read_needles(data, ext_cfg if auto else None):
+            for ni in (i for i, n in enumerate(nodes) if n['name'] == needle['node'] and n['kind'] == 1):
+                own = [p for p in parts if p[0] in ('body', 'steer') and p[8] is None and id(p) not in mirror_section
+                       and is_under(nodes, part_kn5_idx.get(id(p)), ni)]
+                if own and ac_ext_config.take_from_clips(ext_anim_plan, nodes, ni):
+                    needles.append({**needle, 'kn5': ni, 'on': own[0][0], 'parts': [p for p in own if p[0] == own[0][0]]})
+                    break
+        # The shift lights on the body, for a clip that lists the whole cockpit
+        for ni in (i for i, n in enumerate(nodes) if n['name'] in preset.get('led_nodes', ())):
+            ac_ext_config.take_from_clips(ext_anim_plan, nodes, ni)
+        taken = {id(p) for needle in needles for p in needle['parts']}
+        static_parts = [p for p in parts if part_kn5_idx.get(id(p)) not in ext_anim_meshes and id(p) not in taken]
+        if ext_fx is not None and ext_fx.get('animatedNodes'):
+            ext_fx['animatedNodes'] = sorted({nodes[i]['name'] for i in ext_anim_plan['animatedNodes']})
+        shown = [needle for needle in needles if 'curve' in needle]
+        if shown:
+            ext_fx = ext_fx if ext_fx is not None else {'version': 1}
+            # Two ends for a game that knows no curves
+            ext_fx.setdefault('instruments', {}).setdefault('needles', []).extend({
+                'kind': needle['kind'],
+                'node': needle['node'],
+                # (a mirroring node turns it the other way)
+                'axis': [0.0, 0.0, 1.0 if np.linalg.det(nodes[needle['kn5']]['world'][:3, :3]) > 0 else -1.0],
+                'minValue': needle['curve'][0][0],
+                'maxValue': needle['curve'][-1][0],
+                'minAngleDeg': needle['curve'][0][1],
+                'maxAngleDeg': needle['curve'][-1][1],
+                **({'curve': needle['curve']} if len(needle['curve']) > 2 else {}),
+            } for needle in shown)
     steer_parts = [p for p in static_parts if p[0] == 'steer']
     steer_tilt_err = 0.0
     if steer_parts:
@@ -3314,10 +3454,13 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
             uv = np.c_[(uv[:, 0] * W - box[0]) / (box[2] - box[0]), (uv[:, 1] * H - box[1]) / (box[3] - box[1])]
         return uv.astype(np.float32)
 
-    def prims(group, to_local=None, origin=None, key=lambda p: p[2], order=None):
+    def prims(group, to_local=None, origin=None, key=lambda p: p[2], order=None, frame=None):
         """One primitive per glTF material over `group` (parts), moved into a local frame. A preset with its own
-        material table keeps one per kn5 material, in `order` of their names (default alphabetical)"""
+        material table keeps one per kn5 material, in `order` of their names (default alphabetical). `frame`: that frame,
+        for one that isn't the steering wheel's"""
         out = []
+        if frame is not None:
+            to_local = np.linalg.inv(frame)
         groups = {}
         if auto:
             for p in group:
@@ -3334,7 +3477,7 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
                 pos = pos - origin
             if to_local is not None:
                 pos = pos @ to_local[:3, :3].T + to_local[:3, 3]
-                nrm = nrm @ M_steer[:3, :3]
+                nrm = nrm @ (M_steer if frame is None else frame)[:3, :3]
             out.append((mi, writer.add_primitive(pos, nrm, uv, tris, mi)))
         return out
 
@@ -3411,8 +3554,28 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
             if hub_prims:
                 hub_nodes.append(writer.add_mesh_node(f'HUB_{c}', hub_prims, translation=centre))
 
+    # The dials' needles: a node where Assetto Corsa turns it, with its meshes under it
+    needle_kids = {'body': [], 'steer': []}
+    for needle in needles:
+        world = nodes[needle['kn5']]['world']
+        frame = np.eye(4)
+        frame[:3, :3] = right_handed_rotation(world[:3, :3])
+        frame[:3, 3] = world[:3, 3] + shift
+        kids = []
+        # A mesh that lamps or the like name keeps its name
+        for name in sorted({p[7] if p[7] in ext_preserved_nodes else '' for p in needle['parts']}):
+            group = [p for p in needle['parts'] if (p[7] if p[7] in ext_preserved_nodes else '') == name]
+            kids.append(writer.add_mesh_node(name or f"{needle['node']}_NEEDLE",
+                                             [pi for _, pi in prims(group, frame=frame, order=lambda k: order0[k])]))
+        placed = np.eye(4)
+        if 'placed' in needle:
+            a = math.radians(needle['placed'])
+            placed[:2, :2] = [[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]
+        needle_kids[needle['on']].append(writer.add_node(
+            needle['node'], children=kids, matrix=(to_steer if needle['on'] == 'steer' else np.eye(4)) @ frame @ placed))
+
     # Steering wheel, in the STEER frame
-    steer_kids = []
+    steer_kids = needle_kids['steer']
     own_node = lambda p: (bool(preset['steer_nodes']) and p[7].startswith(preset['steer_nodes'])) or (p[7] in ext_preserved_nodes)  # noqa: E731
     for mi, pi in prims([p for p in steer_parts if not own_node(p)], to_local=to_steer):
         steer_kids.append(writer.add_mesh_node(f'STEER_{node_label(mi)}', [pi]))
@@ -3432,6 +3595,7 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     body_kids = [writer.add_mesh_node(f'BODY_{node_label(mi)}', [pi])
                  for mi, pi in prims([p for p in body_parts if p[8] is None and p[7] not in body_own_nodes and not is_mirror(p)],
                                      order=lambda k: order[k])]
+    body_kids += needle_kids['body']
     # Shift lights and extension-FX targeted nodes on the body: preserved as named child nodes
     body_leds = sorted({p[7] for p in body_parts if p[8] is None and p[7] in led_nodes and not is_mirror(p)})
     body_own = sorted({p[7] for p in body_parts if p[8] is None and p[7] in body_own_nodes and not is_mirror(p)})
@@ -3597,6 +3761,7 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     digital_items = read_digital_items(data, nodes, item_frames, materials)
 
     if ext_fx is not None:
+        ac_ext_config.place_odometers(ext_fx, lambda name: picture_size(textures, materials, nodes, name))
         kn5_to_gltf = {k: writer.j['materials'][mi]['name'] for k, mi in mat_index.items()}
         ac_ext_config.remap_material_names(ext_fx, kn5_to_gltf)
         ac_ext_config.remap_tyre_node_names(ext_fx, kn5_tyre_to_glb)

@@ -2920,12 +2920,25 @@ def _collect_odometer_section(sec: ExtSection, nodes: list[dict[str, Any]], mate
     entry: dict[str, Any] = {'kind': kind, 'attach': attach}
     if node_name:
         entry['node'] = node_name
-    if sec.get('POSITION'):
+    place = [_float(v, 0.0) for v in sec.get('POSITION', '').split(',') if v.strip()]
+    size = [_float(v, 0.0) for v in sec.get('SIZE', '').split(',') if v.strip()]
+    if len(place) == 2 and len(size) == 2 and min(size) > 0:
+        # Two numbers each: pixels of the picture on the dial, where its digits go (`place_odometers` makes them shares)
+        entry['window'] = [*place, *size]
+        if sec.get('COUNT'):
+            entry['digits'] = _int(sec.get('COUNT'), 6 if kind == 'main' else 4)
+        for key, field in (('BACKGROUND', 'background'), ('LAST_DIGIT_COLOR', 'lastColor'),
+                           ('LAST_DIGIT_BACKGROUND', 'lastBackground')):
+            if sec.get(key):
+                entry[field] = _parse_color(sec.get(key))
+        if abs(_float(sec.get('OUTPUT_MULT'), 1.0) - 0.621371) < 0.01:
+            entry['units'] = 'mi'
+    elif sec.get('POSITION'):
         pos_w = np.array(_pos_to_glb(_vec3(sec.get('POSITION')), shift), dtype=np.float64)
         if attach == 'STEER' and to_steer is not None:
             pos_w = to_steer[:3, :3] @ pos_w + to_steer[:3, 3]
         entry['position'] = _r3(pos_w)
-    if sec.get('SIZE'):
+    if sec.get('SIZE') and 'window' not in entry:
         entry['sizeM'] = round(_float(sec.get('SIZE'), 0.015), 4)
     if sec.get('COLOR'):
         entry['color'] = _parse_color(sec.get('COLOR'))
@@ -2939,6 +2952,23 @@ def _collect_odometer_section(sec: ExtSection, nodes: list[dict[str, Any]], mate
     if sec.get('INITIAL_KM') or sec.get('START_VALUE'):
         entry['initialKm'] = round(_float(sec.get('INITIAL_KM') or sec.get('START_VALUE'), 0.0), 1)
     out.append(entry)
+
+
+def place_odometers(ext_fx: dict[str, Any] | None, picture_size: Callable[[str], tuple[int, int] | None]) -> None:
+    """Make each odometer's `window` shares of the dial's picture (left, top, width, height), whatever size it is
+    written in. `picture_size` gives the pixels of the picture on a kn5 mesh, or None; without it the digits go"""
+    kept = []
+    for entry in (ext_fx or {}).get('odometers', ()):
+        if 'window' in entry:
+            size = picture_size(entry.get('node', ''))
+            if not size:
+                continue
+            entry['window'] = [round(v / size[i % 2], 6) for i, v in enumerate(entry['window'])]
+        kept.append(entry)
+    if kept:
+        ext_fx['odometers'] = kept
+    elif ext_fx:
+        ext_fx.pop('odometers', None)
 
 
 def _collect_instruments_section(sec: ExtSection, sec_i: int, nodes: list[dict[str, Any]],
@@ -3349,6 +3379,7 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
     """Read `.ksanim` clips and identify animated KN5 node indices and their descendant mesh indices."""
     clips: dict[str, dict[str, list[np.ndarray]]] = {}
     animated_node_indices: set[int] = set()
+    still_in: dict[str, dict[str, list[np.ndarray]]] = {}
     by_name: dict[str, list[int]] = {}
     for i, nd in enumerate(nodes):
         by_name.setdefault(nd['name'], []).append(i)
@@ -3359,16 +3390,30 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
         except Exception:
             continue
         matched_tracks: dict[str, list[np.ndarray]] = {}
+        still: dict[str, list[np.ndarray]] = {}
         for tname, mats in tracks.items():
             if not mats or tname not in by_name:
                 continue
             # Prefer transform node (kind == 1) when both dummy & mesh share a name
             cands = by_name[tname]
             chosen = next((idx for idx in cands if nodes[idx].get('kind') == 1), cands[0])
+            # Many clips list nodes that they leave where the model has them, a whole cockpit with its steering wheel
+            # among them
+            local = nodes[chosen].get('local')
+            rest = mats[0] if local is None else local
+            if all(float(np.abs(np.asarray(m) - rest).max()) <= 1e-4 for m in mats):
+                still[tname] = mats
+                continue
             animated_node_indices.add(chosen)
             matched_tracks[tname] = mats
+        # But what another clip moves goes back to its place in this one
+        still_in[cname] = still
         if matched_tracks:
             clips[cname] = matched_tracks
+
+    moved = {nodes[i]['name'] for i in animated_node_indices}
+    for cname, tracks in clips.items():
+        tracks.update({name: mats for name, mats in still_in[cname].items() if name in moved})
 
     # Find every mesh node that is an animated node or descends from one
     animated_mesh_indices: set[int] = set()
@@ -3391,6 +3436,34 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
         'animatedMeshes': animated_mesh_indices,
         'meshToAnimAncestor': mesh_to_anim_ancestor,
     }
+
+
+def take_from_clips(plan: dict[str, Any], nodes: list[dict[str, Any]], top: int) -> bool:
+    """Take node `top` and all that hangs from it out of what the clips move, for something else to move it. Clips list
+    many nodes that stay where they are, a whole cockpit among them. False, with the plan as it was, where a clip moves
+    what `top` hangs from"""
+    above: list[int] = []
+    cur = nodes[top].get('parent')
+    while cur is not None:
+        above.append(cur)
+        cur = nodes[cur].get('parent')
+    for i in above:
+        if i not in plan['animatedNodes']:
+            continue
+        for tracks in plan['clips'].values():
+            mats = tracks.get(nodes[i]['name'], [])
+            if any(float(np.abs(np.asarray(m) - np.asarray(mats[0])).max()) > 1e-4 for m in mats):
+                return False
+    under = {top}
+    # Parents come before their children
+    for i in range(top + 1, len(nodes)):
+        if nodes[i].get('parent') in under:
+            under.add(i)
+    plan['animatedNodes'] -= under
+    plan['animatedMeshes'] -= under
+    for i in under:
+        plan['meshToAnimAncestor'].pop(i, None)
+    return True
 
 
 def export_ksanim_clips(
