@@ -97,6 +97,7 @@ const FIELDS: Field[] = [
   [["audio", "uiSoundVolume"], "number", 0, 1],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
   [["hud", "mapMode"], "choice", ["full", "local"]],
+  [["hud", "virtualMirror"], "choice", ["auto", "always", "off"]],
   [["hud", "noticeSize"], "choice", ["full", "compact"]],
   // Its fourth, "ultra", the port has not: never in the made-up texts
   [["graphics", "quality"], "choice", ["low", "medium", "high"]],
@@ -105,6 +106,8 @@ const FIELDS: Field[] = [
   [["graphics", "sharpen"], "boolean"],
   [["graphics", "fpsCap"], "oneOf", [0, 30, 60, 90, 120]],
   [["graphics", "driverBody"], "boolean"],
+  // Null in the web's defaults: the preset's
+  [["graphics", "carMirrors"], "boolean"],
   [["graphics", "roadDetailBlur"], "boolean"],
   [["cameraFeel", "speedFov"], "number", 0, 1],
   [["cameraFeel", "vignette"], "number", 0, 1],

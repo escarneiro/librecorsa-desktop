@@ -28,6 +28,8 @@ add_library(lcd_content STATIC
     car_dash.hpp
     car_lamps.cpp
     car_lamps.hpp
+    car_mirrors.cpp
+    car_mirrors.hpp
     car_livery.cpp
     car_livery.hpp
     car_file.cpp

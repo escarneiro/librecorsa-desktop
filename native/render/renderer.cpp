@@ -54,7 +54,7 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 } // namespace
 
 Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const LiveryPaint& paint,
-                   const Model& track, const RoadPlan& road)
+                   const CarMirrors& mirrors, const Model& track, const RoadPlan& road)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -76,8 +76,11 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
                                        false)),
       track_(std::make_unique<ModelView>(device_, around(*road_), track, kFramesInFlight, plan_.multisampled,
                                          true)),
-      glass_(device_, kFramesInFlight), overlay_(device_), bloom_(device_), occlusion_(device_),
-      toneMap_(device_), picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
+      mirrorGlass_(mirrors.live() ? std::make_unique<MirrorGlass>(device_, mirrors, samples_.samples())
+                                  : nullptr),
+      mirrorStrip_(device_), glass_(device_, kFramesInFlight), overlay_(device_), bloom_(device_),
+      occlusion_(device_), toneMap_(device_),
+      picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
     car_->setPaint(paint);
     try {
@@ -94,20 +97,25 @@ Renderer::~Renderer() {
     destroyFrames();
 }
 
-void Renderer::setModels(const Model& car, const LiveryPaint& paint, const Model& track,
-                         const RoadPlan& road) {
+void Renderer::setModels(const Model& car, const LiveryPaint& paint, const CarMirrors& mirrors,
+                         const Model& track, const RoadPlan& road) {
     auto nextRoad = std::make_unique<RoadSurface>(device_, road, kFramesInFlight);
-    const auto view = [&](const Model& model, bool reflected) {
+    const auto view = [&](const Model& model, bool aside) {
         return std::make_unique<ModelView>(device_, around(*nextRoad), model, kFramesInFlight,
-                                           plan_.multisampled, reflected);
+                                           plan_.multisampled, aside);
     };
     auto nextCar = view(car, false);
     nextCar->setPaint(paint);
     auto nextTrack = view(track, true);
+    auto nextGlass = mirrors.live()
+                         ? std::make_unique<MirrorGlass>(device_, mirrors, sceneSamples(plan_.multisampled))
+                         : nullptr;
     // The frames in flight may still read the old ones
     device_.waitIdle();
     car_ = std::move(nextCar);
     track_ = std::move(nextTrack);
+    mirrorGlass_ = std::move(nextGlass);
+    glassDrawn_ = stripDrawn_ = false;
     // Which they read
     road_ = std::move(nextRoad);
     pace_.startOver();
@@ -192,6 +200,8 @@ void Renderer::remakeScene() {
         contactShadow_.setSamples(samples);
         car_->setMultisampled(plan_.multisampled);
         track_->setMultisampled(plan_.multisampled);
+        if (mirrorGlass_)
+            mirrorGlass_->setSamples(samples);
     }
     const auto side = [&](std::uint32_t window) {
         const auto most = static_cast<double>(device_.largestImage());
@@ -343,7 +353,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
         reflects = reflections_.reflected();
     car_->prepare(frame_,
                   {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow, scene.carShares,
-                   scene.carTyres, reflects},
+                   scene.carTyres, scene.carMaterials, reflects},
                   drawn);
     car_->renewPictures(commands, frame_);
     track_->prepare(frame_, {}, drawn);
@@ -355,6 +365,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     }
     shadow_.end(commands);
     drawReflections(commands, scene, drawn);
+    drawMirrors(commands, scene, drawn);
 
     if (plan_.multisampled)
         transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
@@ -394,6 +405,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     beginRendering(commands, size, colour, &depthTarget);
     // The nearest first, so that less is drawn only to be covered
     car_->drawSolid(commands, frame_);
+    if (mirrorGlass_ && scene.mirrors.body)
+        mirrorGlass_->draw(commands, scene.camera.viewProjection(aspect), *scene.mirrors.body);
     track_->drawSolid(commands, frame_);
     sky_.draw(commands, scene.camera, daylight_, aspect);
     if (scene.carFootprint)
@@ -427,15 +440,43 @@ void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene
                                     drawn.cascades,
                                     drawn.groundDetail,
                                     drawn.groundBlur};
-        track_->prepareReflected(frame_, side, seen);
+        track_->prepareAside(frame_, side, seen);
         reflections_.beginSide(commands, side);
-        track_->drawReflectedSolid(commands, frame_, side);
+        track_->drawAsideSolid(commands, frame_, side);
         sky_.drawReflected(commands, camera, daylight_);
-        track_->drawReflectedSeeThrough(commands, frame_, side);
+        track_->drawAsideSeeThrough(commands, frame_, side);
         reflections_.endSide(commands, side);
     }
     if (step.blurs)
         reflections_.blur(commands);
+}
+
+void Renderer::drawMirrors(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn) {
+    const bool due = mirrorClock_.next(scene.seconds * 1000.0);
+    const bool glass = mirrorGlass_ && scene.mirrors.body;
+    // In the first frame that shows them in any case
+    if (glass && (due || !glassDrawn_))
+        drawBehind(commands, mirrorGlass_->behind(), mirrorGlass_->camera(*scene.mirrors.body),
+                   ModelView::kMirrorsAside, drawn);
+    glassDrawn_ = glass;
+    const bool strip = scene.mirrors.strip.has_value();
+    if (strip && (due || !stripDrawn_))
+        drawBehind(commands, mirrorStrip_.behind(), MirrorStrip::camera(scene.mirrors.strip->car),
+                   ModelView::kStripAside, drawn);
+    stripDrawn_ = strip;
+}
+
+void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const RearCamera& from,
+                          std::uint32_t picture, const ModelView::Scene& drawn) {
+    const ModelView::Scene seen{
+        from.camera,   drawn.daylight, from.aspect,        static_cast<float>(view.picture().extent().height),
+        drawn.shadows, drawn.cascades, drawn.groundDetail, drawn.groundBlur};
+    track_->prepareAside(frame_, picture, seen);
+    view.begin(commands);
+    track_->drawAsideSolid(commands, frame_, picture);
+    sky_.drawBehind(commands, from.camera, daylight_, from.aspect);
+    track_->drawAsideSeeThrough(commands, frame_, picture);
+    view.end(commands);
 }
 
 void Renderer::adaptEye(const SceneState& scene) {
@@ -461,9 +502,21 @@ void Renderer::drawGraded(VkCommandBuffer commands, const SceneState& scene) {
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     beginRendering(commands, sceneExtent(), colour, nullptr);
-    toneMap_.draw(commands, {static_cast<float>(daylight_.exposure * glare_.exposure()) * scene.exposure,
-                             sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled, plan_.glows,
-                             plan_.occlusionSamples > 0, scene.speedBlur, scene.darkening});
+    const float exposure = static_cast<float>(daylight_.exposure * glare_.exposure()) * scene.exposure;
+    toneMap_.draw(commands, {exposure, sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled,
+                             plan_.glows, plan_.occlusionSamples > 0, scene.speedBlur, scene.darkening});
+    if (scene.mirrors.strip) {
+        // From the window's pixels to the scene's
+        MirrorStrip::Place place = scene.mirrors.strip->place;
+        const float across = static_cast<float>(sceneExtent().width) / static_cast<float>(extent().width);
+        const float down = static_cast<float>(sceneExtent().height) / static_cast<float>(extent().height);
+        place.x *= across;
+        place.width *= across;
+        place.y *= down;
+        place.height *= down;
+        place.unit *= across;
+        mirrorStrip_.draw(commands, place, exposure);
+    }
     vkCmdEndRendering(commands);
     transition(commands, graded_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
 }

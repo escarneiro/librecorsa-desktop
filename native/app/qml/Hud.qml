@@ -15,6 +15,13 @@ Item {
     property bool odometerShown: false
     /// Where the top centre is free from (px): under what else is drawn there
     property real topTaken: 0
+    /// The mirror at the top of the screen, which the scene draws (SceneControls::mirrorPlace)
+    property rect mirror
+    /// Under it
+    readonly property real mirrorEnd: mirror.height > 0 ? mirror.y + mirror.height + 10 : 0
+
+    /// Of the odometer
+    readonly property real odometerTop: Math.max(edge, mirrorEnd)
 
     // useBladeFit: past 2.4:1 the HUD keeps to a centred frame, and it shrinks with a smaller screen to 0.9
     readonly property real frameW: Math.min(width, height * 2.4)
@@ -508,6 +515,20 @@ Item {
         }
     }
 
+    // A frame round the mirror, so that its sky is never taken for the real one
+    Item {
+        objectName: "mirrorFrame"
+        visible: hud.mirror.height > 0
+        x: hud.mirror.x
+        y: hud.mirror.y
+        width: hud.mirror.width
+        height: hud.mirror.height
+
+        Ui.BoxShadow { anchors.fill: parent; radius: 6; offsetY: 14; blur: 40; colour: "#80000000" }
+        Ui.BoxShadow { anchors.fill: parent; radius: 6; spread: 4; colour: "#24ffffff" }
+        Ui.BoxShadow { anchors.fill: parent; radius: 6; spread: 3; colour: hud.voidInk }
+    }
+
     // ---- Top right: lap timing ----
     Rectangle {
         id: timing
@@ -781,7 +802,7 @@ Item {
         objectName: "hudOdometer"
         visible: hud.odometerShown
         anchors.horizontalCenter: parent.horizontalCenter
-        y: hud.edge
+        y: hud.odometerTop
         width: odometerText.implicitWidth + 28
         height: 36
         color: hud.plate
@@ -801,7 +822,7 @@ Item {
     Column {
         objectName: "hudNotices"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.max(20, hud.topTaken, hud.odometerShown ? hud.edge + 44 * hud.fit : 0)
+        y: Math.max(20, hud.topTaken, hud.mirrorEnd, hud.odometerShown ? hud.odometerTop + 44 * hud.fit : 0)
         spacing: 12
         transformOrigin: Item.Top
         scale: hud.fit

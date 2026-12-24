@@ -22,11 +22,13 @@ import {
   autoGearbox,
   brakeHelp,
   cameraFeelRows,
+  carMirrors,
   collisionGuard,
   controllerFineTuning,
   controllerSteerAssist,
   defaultView,
   driverBody,
+  mirror,
   ffbEffects,
   hudAdvanced,
   ffbFineTuning,
@@ -91,6 +93,14 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
   // The fourth is made in the browser, for when its files do not load
   uiSoundSet: { options: ["felt", "desk", "marimba"], why: "the port has the recorded sets only" },
+  virtualMirror: {
+    hint: "The rear-view strip at the top of the screen. Auto keeps it for races, which come later; Always shows it in every view near the car. The mirrors on the car itself are a separate setting: Car mirrors (3D), under Display > Graphics.",
+    why: "the port has no other cars yet",
+  },
+  carMirrors: {
+    hint: "The mirrors on the car itself: wing mirrors and the interior mirror. Off, their glass is dark and the graphics card has less to draw. The rear-view strip at the top of the screen is a separate setting: Virtual mirror (HUD), under Display > HUD.",
+    why: "the port runs on no phone",
+  },
   noticeSize: {
     hint: "Compact shows the warnings (wrong way, low fuel) as one slim line, without the detail",
     why: "the port has no races yet, whose notices the web means",
@@ -265,6 +275,8 @@ add(collisionGuard);
 // Display, audio
 add(defaultView, "camera");
 add(driverBody);
+add(carMirrors);
+add(mirror);
 add(speedUnit);
 add(temperatureUnit);
 add(pressureUnit);

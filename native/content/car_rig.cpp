@@ -160,6 +160,14 @@ double CarRig::rimDegrees(const CarPose& car) const {
     return car.steering * steeringLock_ / kPerDegree;
 }
 
+Matrix CarRig::axes(const CarPose& car, const CarShape& shape) {
+    return multiply(placement(car.position, car.orientation), moved({0.0, 0.0, shape.middle}));
+}
+
+Matrix CarRig::body(const CarPose& car, const CarShape& shape) const {
+    return multiply(axes(car, shape), moved({0.0, -bodyDrop_, 0.0}));
+}
+
 Matrix CarRig::onRoad(const CarPose& car, const CarShape& shape) const {
     // Up along the car to the road under each wheel, from the plane the body has under it
     const double up = std::max(0.5, rotated({0.0, 1.0, 0.0}, car.orientation).y);
@@ -181,7 +189,6 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
     Model posed = skeleton_;
     for (const CarDriver::Posed& part : driver)
         posed.nodes[part.node].local = part.local;
-    const Vector3 forward{0.0, 0.0, shape.middle};
     const Vector3 up = rotated({0.0, 1.0, 0.0}, car.orientation);
     for (std::size_t i = 0; i < kWheels; i++) {
         const Corner& corner = corners_[i];
@@ -204,8 +211,8 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
         Matrix& local = posed.nodes[*steeringWheel_].local;
         local = multiply(local, turnedZ(car.steering * steeringLock_));
     }
-    const Matrix place = multiply(placement(car.position, car.orientation), moved(forward));
-    const Matrix bodyPlace = multiply(place, moved({0.0, -bodyDrop_, 0.0}));
+    const Matrix place = axes(car, shape);
+    const Matrix bodyPlace = body(car, shape);
     std::vector<Matrix> out = posed.worldMatrices();
     for (std::size_t i = 0; i < out.size(); i++)
         out[i] = multiply(onWheel_[i] ? place : bodyPlace, out[i]);

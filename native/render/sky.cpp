@@ -39,7 +39,7 @@ PipelineOptions options(VkSampleCountFlagBits samples) {
 } // namespace
 
 Sky::Sky(const Device& device, VkSampleCountFlagBits samples)
-    : device_(device), reflected_(device, options(VK_SAMPLE_COUNT_1_BIT)) {
+    : device_(device), plain_(device, options(VK_SAMPLE_COUNT_1_BIT)) {
     setSamples(samples);
 }
 
@@ -52,17 +52,25 @@ void Sky::draw(VkCommandBuffer commands, const Camera& camera, const Daylight& d
 }
 
 void Sky::drawReflected(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight) const {
-    draw(commands, reflected_, camera, daylight, 1.0F, 0.0F);
+    draw(commands, plain_, camera, daylight, 1.0F, 0.0F);
+}
+
+void Sky::drawBehind(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight,
+                     float aspect) const {
+    draw(commands, plain_, camera, daylight, aspect, 1.0F);
 }
 
 void Sky::draw(VkCommandBuffer commands, const Pipeline& pipeline, const Camera& camera,
                const Daylight& daylight, float aspect, float sunDisc) {
     const Camera::Axes& axes = camera.axes;
     const float edge = std::tan(camera.fieldOfView / 2.0F);
-    // The lens shift moves the picture across: a point's ray is the one 2 × shiftX to its left
+    // The lens shift moves the picture across: a point's ray is the one 2 × shiftX to its left, and so
+    // upwards
     const float shift = 2.0F * camera.shiftX * edge * aspect;
-    const Vec3 back{axes.back[0] + shift * axes.right[0], axes.back[1] + shift * axes.right[1],
-                    axes.back[2] + shift * axes.right[2]};
+    const float lift = 2.0F * camera.shiftY * edge;
+    Vec3 back{};
+    for (std::size_t i = 0; i < 3; i++)
+        back[i] = axes.back[i] + shift * axes.right[i] + lift * axes.up[i];
     View view{scaled(axes.right, edge * aspect), scaled(axes.up, edge), scaled(back, 1.0F), daylight};
     view.right[3] = sunDisc;
     pipeline.bind(commands);

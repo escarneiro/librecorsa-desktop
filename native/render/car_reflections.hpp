@@ -3,6 +3,7 @@
 #include "render/attachment.hpp"
 #include "render/camera.hpp"
 #include "render/environment_map.hpp"
+#include "render/model_view.hpp"
 
 namespace lcd {
 
@@ -10,7 +11,7 @@ namespace lcd {
 /// time (reflection_pace.hpp)
 class CarReflections {
 public:
-    static constexpr std::uint32_t kSides = 6;
+    static constexpr std::uint32_t kSides = ModelView::kSidesAside;
 
     explicit CarReflections(const Device& device);
 

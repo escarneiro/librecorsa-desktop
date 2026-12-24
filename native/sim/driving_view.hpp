@@ -27,6 +27,18 @@ enum class DrivingView {
 };
 inline constexpr std::size_t kDrivingViews = 12;
 
+/// When a view has the HUD's mirror, if the player leaves it to the game (hud/hud_mirror)
+enum class HudMirror {
+    /// With others about: the car's own mirrors aren't in the picture
+    Alone,
+    /// The same, for a car whose own don't show its sides
+    WithoutCars,
+    /// In races
+    InRaces,
+    /// Not even if the player always wants it: too far from the car
+    Never
+};
+
 struct ViewTraits {
     /// In the settings' `camera`
     std::string_view name;
@@ -40,6 +52,11 @@ struct ViewTraits {
     bool usualFieldOfView = false;
     /// From behind the car
     bool chases = false;
+    /// The driver's mirrors are in front of it
+    bool facesMirrors = false;
+    /// It may have a converted car's mirrors in the picture
+    bool seesMirrors = false;
+    HudMirror hudMirror = HudMirror::Never;
 };
 
 /// A place on a car's body to watch from, looking forwards

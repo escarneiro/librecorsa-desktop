@@ -161,6 +161,7 @@ SceneControls::Content RenderWindow::content() const {
             .dash = &car_->dash,
             .wheels = &car_->wheels,
             .standIn = car_->standIn ? &*car_->standIn : nullptr,
+            .mirrors = &car_->mirrors,
             .closedCabin = !car_->mod || (car_->mod->classId != "f1" && car_->mod->classId != "fs"),
             .data = car_->data,
             .recording = recorded ? recording_.file : std::filesystem::path(),
@@ -236,7 +237,7 @@ void RenderWindow::finishLoading() {
         // Onto the card first: if that fails, what is shown stays
         if (renderer_)
             renderer_->setModels(car ? car->model : car_->model, car ? car->paint : car_->paint,
-                                 track ? track->scenery : track_->scenery,
+                                 car ? car->mirrors : car_->mirrors, track ? track->scenery : track_->scenery,
                                  track ? track->road : track_->road);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
@@ -414,7 +415,7 @@ bool RenderWindow::tryDrawFrame() {
             renderer_->attach(surface);
         else
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_->model,
-                                                   car_->paint, track_->scenery, track_->road);
+                                                   car_->paint, car_->mirrors, track_->scenery, track_->road);
     }
     finishLoading();
     finishLivery();
@@ -429,8 +430,8 @@ bool RenderWindow::tryDrawFrame() {
     }
     // Qt's sizes are in units that the screen's scaling multiplies
     const QSize pixels = (QSizeF(size()) * devicePixelRatio()).toSize();
-    GraphicsPlan plan =
-        graphicsPlan(graphics_.value_or(graphicsChoiceOf(scene_.settings())), devicePixelRatio());
+    const GraphicsChoice choice = graphics_.value_or(graphicsChoiceOf(scene_.settings()));
+    GraphicsPlan plan = graphicsPlan(choice, devicePixelRatio());
     plan.shadows = shadows_.value_or(plan.shadows);
     renderer_->setGraphics(plan);
     if (!renderer_->resize(
@@ -460,7 +461,10 @@ bool RenderWindow::tryDrawFrame() {
     }
     overlay_->update();
     renderer_->setGlass(overlay_->glass(), static_cast<float>(kGlassBlur * devicePixelRatio()));
-    scene_.setPictureSize(width(), height());
+    scene_.setPicture({.width = double(width()),
+                       .height = double(height()),
+                       .pixelRatio = devicePixelRatio(),
+                       .quality = choice.quality});
     SceneState scene = scene_.state();
     // The parts that other liveries show
     scene.carHidden.insert(scene.carHidden.end(), car_->paint.hidden.begin(), car_->paint.hidden.end());

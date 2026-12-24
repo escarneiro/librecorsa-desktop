@@ -28,6 +28,14 @@ Camera cameraAt(const Vec3& position, const Vec3& lookAt, const Vec3& up, float 
     return {position, {right, cross(back, right), back}, fieldOfView};
 }
 
+Camera cameraThrough(const Vec3& position, const Camera::Axes& axes, float left, float right, float bottom,
+                     float top) {
+    Camera out{position, axes, 2.0F * std::atan((top - bottom) / 2.0F)};
+    out.shiftX = -(left + right) / 2.0F / (right - left);
+    out.shiftY = -(bottom + top) / 2.0F / (top - bottom);
+    return out;
+}
+
 Camera OrbitCamera::camera() const {
     const float level = distance * std::cos(pitch);
     const Vec3 position{target[0] + level * std::sin(yaw), target[1] + distance * std::sin(pitch),
@@ -57,7 +65,8 @@ Mat4 Camera::viewProjection(float aspect) const {
     // it, which is 0
     const float beyond = farthest > 0.0F ? kNearest / (farthest - kNearest) : 0.0F;
     const float scale = 1.0F / std::tan(fieldOfView / 2.0F);
-    // A shift adds 2 × shiftX to x / w (-1 to 1 across the picture) at every depth, as w is -z
+    // A shift adds 2 × shiftX to x / w (-1 to 1 across the picture) at every depth, as w is -z; and as much
+    // upwards takes 2 × shiftY from y / w
     const Mat4 projection{scale / aspect,
                           0.0F,
                           0.0F,
@@ -67,7 +76,7 @@ Mat4 Camera::viewProjection(float aspect) const {
                           0.0F,
                           0.0F, //
                           -2.0F * shiftX,
-                          0.0F,
+                          2.0F * shiftY,
                           beyond,
                           -1.0F, //
                           0.0F,

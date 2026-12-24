@@ -4,6 +4,7 @@
 #include "content/body_floor.hpp"
 #include "content/car_driver.hpp"
 #include "content/car_finish.hpp"
+#include "content/car_rig.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/circuit_model.hpp"
 #include "content/mod_manifest.hpp"
@@ -48,6 +49,8 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.wheels = CarWheels(out.model);
     out.dash = CarDash(out.model, out.data.value_or(CarData{}).revLights);
     out.standIn = StandInDriver::in(out.model);
+    if (const std::optional<CarEye> eye = eyeOf(out.model, "cockpit"))
+        out.mirrors = CarMirrors(out.model, eye->position);
     findCarCasters(out.model);
     if (!out.data)
         return out;

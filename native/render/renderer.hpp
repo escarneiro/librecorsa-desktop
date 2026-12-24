@@ -8,6 +8,9 @@
 #include "render/glass.hpp"
 #include "render/gpu_timer.hpp"
 #include "render/graphics_plan.hpp"
+#include "render/mirror_clock.hpp"
+#include "render/mirror_glass.hpp"
+#include "render/mirror_strip.hpp"
 #include "render/model_view.hpp"
 #include "render/occlusion.hpp"
 #include "render/overlay.hpp"
@@ -27,6 +30,21 @@
 
 namespace lcd {
 
+/// The mirrors that show the road behind in a frame
+struct SceneMirrors {
+    /// The car's own (CarMirrors): from its model to the world. None while they are out of the picture or
+    /// off.
+    std::optional<Mat4> body;
+    struct Strip {
+        /// The car's axes, from its origin on the ground, to the world
+        Mat4 car;
+        /// In the window's pixels
+        MirrorStrip::Place place;
+    };
+    /// The HUD's
+    std::optional<Strip> strip;
+};
+
 /// What the picture shows
 struct SceneState {
     Camera camera;
@@ -41,6 +59,8 @@ struct SceneState {
     /// Its rims' parts that aren't there whole, and its tyres on the road
     std::vector<PartShare> carShares;
     std::vector<ShapedPart> carTyres;
+    std::vector<PartMaterial> carMaterials;
+    SceneMirrors mirrors;
     /// Where the car stands, and each of its tyres
     std::optional<Footprint> carFootprint;
     std::vector<Footprint> tyreFootprints;
@@ -65,17 +85,19 @@ class Renderer {
 public:
     /// @param car, track what to show, the car in its livery; not needed afterwards. The track is in the
     /// world's coordinates.
+    /// @param mirrors the car's; not needed afterwards
     /// @param road the track's; not needed afterwards
     Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const LiveryPaint& paint,
-             const Model& track, const RoadPlan& road);
+             const CarMirrors& mirrors, const Model& track, const RoadPlan& road);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
     /// Shows another car and circuit from the next frame. The new ones are loaded onto the card first; the
     /// old ones go once the card has finished with them. Unchanged if this throws.
-    /// @param car, track, road as in the constructor
-    void setModels(const Model& car, const LiveryPaint& paint, const Model& track, const RoadPlan& road);
+    /// @param car, mirrors, track, road as in the constructor
+    void setModels(const Model& car, const LiveryPaint& paint, const CarMirrors& mirrors, const Model& track,
+                   const RoadPlan& road);
     /// Another livery on the car from the next frame. Unchanged if this throws.
     void setPaint(const LiveryPaint& paint) { car_->setPaint(paint); }
     /// Another picture on the car from the next frame, of the same size
@@ -141,6 +163,10 @@ private:
     void drawScene(VkCommandBuffer commands, const SceneState& scene);
     /// The part of what the car reflects that is due in this frame, after the shadows
     void drawReflections(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn);
+    /// What the mirrors show, if it is due in this frame, after the shadows
+    void drawMirrors(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn);
+    void drawBehind(VkCommandBuffer commands, const RearView& view, const RearCamera& from,
+                    std::uint32_t picture, const ModelView::Scene& drawn);
     /// The exposure for an eye that looks where this camera does
     void adaptEye(const SceneState& scene);
     /// What tone_map.frag adds to the scene
@@ -176,6 +202,13 @@ private:
     std::unique_ptr<RoadSurface> road_;
     std::unique_ptr<ModelView> car_;
     std::unique_ptr<ModelView> track_;
+    /// Of a car whose own can show the road behind
+    std::unique_ptr<MirrorGlass> mirrorGlass_;
+    MirrorStrip mirrorStrip_;
+    MirrorClock mirrorClock_;
+    // Whether they have something to show yet
+    bool glassDrawn_ = false;
+    bool stripDrawn_ = false;
     Glass glass_;
     Overlay overlay_;
     Bloom bloom_;

@@ -26,12 +26,15 @@ float litAt(vec2 at, float depth) {
     return textureLod(sunShadowMap, vec3(at, depth), 0.0);
 }
 
-float cascadeLight(mat4 look, vec3 place) {
+/// @param map which of the two, that lie beside each other in the picture
+float cascadeLight(mat4 look, vec3 place, int map) {
     vec3 at = (look * vec4(place, 1.0)).xyz;
     at.z += SHADOW_BIAS;
-    if (any(lessThan(at.xy, vec2(0.0))) || any(greaterThan(at.xyz, vec3(1.0))))
+    // The maps are made for what the scene's own camera sees. A mirror's and the car's reflections see what is behind
+    // that too: beside a map or beyond its end, where nothing is known to be in the shadow
+    float across = at.x * 2.0 - float(map);
+    if (any(lessThan(vec3(across, at.yz), vec3(0.0))) || any(greaterThan(vec3(across, at.yz), vec3(1.0))))
         return 1.0;
-    // Two maps beside each other
     float side = float(textureSize(sunShadowMap, 0).y);
     // Turned at random from pixel to pixel, so that few places looked at don't show as bands. Three.js divides by the size
     // of one map across the picture of both too, which makes the disc twice as wide across as it is high
@@ -74,7 +77,7 @@ float sunLight(vec3 place, vec3 outwards, float into) {
     for (int i = 1; i >= 0; i--) {
         vec4 depths = shadowDepths[i];
         if (into >= depths.x && into < depths.y)
-            lit = mix(cascadeLight(shadowLook[i], off), lit, smoothstep(depths.z, depths.y, into));
+            lit = mix(cascadeLight(shadowLook[i], off, i), lit, smoothstep(depths.z, depths.y, into));
     }
     return lit;
 }

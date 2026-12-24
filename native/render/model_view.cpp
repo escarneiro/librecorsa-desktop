@@ -1,6 +1,5 @@
 #include "render/model_view.hpp"
 
-#include "render/car_reflections.hpp"
 #include "render/scene_format.hpp"
 
 #include <algorithm>
@@ -340,17 +339,17 @@ bool mirrors(const Mat4& m) {
 } // namespace
 
 ModelView::ModelView(const Device& device, const Around& around, const Model& model,
-                     std::size_t framesInFlight, bool multisampled, bool reflected)
+                     std::size_t framesInFlight, bool multisampled, bool aside)
     : device_(device), around_(around) {
     scene_.multisampled = multisampled;
-    if (reflected)
-        reflected_.emplace();
+    if (aside)
+        aside_.emplace();
     Upload upload(device_);
     loadGeometry(upload, model);
     loadMaterials(upload, model);
     upload.finish();
     createDescriptors(model, framesInFlight);
-    for (Target* target : {&scene_, reflected_ ? &*reflected_ : nullptr})
+    for (Target* target : {&scene_, aside_ ? &*aside_ : nullptr})
         if (target != nullptr) {
             arrange(*target);
             createPipelines(*target);
@@ -501,7 +500,7 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
     constexpr VkDescriptorType uniform = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     constexpr VkDescriptorType storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     constexpr VkDescriptorType texture = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    const std::size_t each = 1 + (reflected_ ? std::size_t{CarReflections::kSides} : 0);
+    const std::size_t each = 1 + (aside_ ? std::size_t{kAside} : 0);
     const auto frames = static_cast<std::uint32_t>(framesInFlight * each);
     const auto looks = static_cast<std::uint32_t>(model.materials.size() + 1);
     const std::array sizes{
@@ -550,8 +549,8 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
     };
     for (std::size_t frame = 0; frame < framesInFlight; frame++) {
         addPicture(scene_, frame);
-        for (std::size_t side = 0; reflected_ && side < CarReflections::kSides; side++)
-            addPicture(*reflected_, frame);
+        for (std::size_t i = 0; aside_ && i < kAside; i++)
+            addPicture(*aside_, frame);
     }
     for (std::size_t i = 0; i <= model.materials.size(); i++) {
         const Material m = i < model.materials.size() ? model.materials[i] : Material{};
@@ -674,6 +673,9 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
         tyres_[{tyre.at.node, tyre.at.part}] = static_cast<std::uint32_t>(shapes_.size());
         shapes_.push_back(tyre);
     }
+    remade_.clear();
+    for (const PartMaterial& part : shown.materials)
+        remade_[{part.at.node, part.at.part}] = static_cast<std::uint32_t>(part.material);
     if (!skins_.empty()) {
         for (const Bones& skin : skins_)
             for (std::size_t i = 0; i < skin.joints.size(); i++)
@@ -689,8 +691,8 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
     aim(scene_, frame, scene);
 }
 
-void ModelView::prepareReflected(std::size_t frame, std::uint32_t side, const Scene& scene) {
-    aim(*reflected_, frame * CarReflections::kSides + side, scene);
+void ModelView::prepareAside(std::size_t frame, std::uint32_t picture, const Scene& scene) {
+    aim(*aside_, frame * kAside + picture, scene);
 }
 
 void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
@@ -765,6 +767,11 @@ std::uint32_t ModelView::tyreOf(const Part& part) const {
     return found == tyres_.end() ? kNoTyre : found->second;
 }
 
+std::uint32_t ModelView::materialOf(const Part& part) const {
+    const auto found = remade_.find({part.node, part.piece});
+    return found == remade_.end() ? part.material : found->second;
+}
+
 void ModelView::drawSolid(VkCommandBuffer commands, std::size_t frame) const {
     draw(commands, scene_, frame, *scene_.solid, scene_.multisampled ? &*scene_.cutOut : nullptr,
          scene_.solidParts);
@@ -774,15 +781,13 @@ void ModelView::drawSeeThrough(VkCommandBuffer commands, std::size_t frame) cons
     draw(commands, scene_, frame, *scene_.seeThrough, nullptr, scene_.seeThroughParts);
 }
 
-void ModelView::drawReflectedSolid(VkCommandBuffer commands, std::size_t frame, std::uint32_t side) const {
-    draw(commands, *reflected_, frame * CarReflections::kSides + side, *reflected_->solid, nullptr,
-         reflected_->solidParts);
+void ModelView::drawAsideSolid(VkCommandBuffer commands, std::size_t frame, std::uint32_t picture) const {
+    draw(commands, *aside_, frame * kAside + picture, *aside_->solid, nullptr, aside_->solidParts);
 }
 
-void ModelView::drawReflectedSeeThrough(VkCommandBuffer commands, std::size_t frame,
-                                        std::uint32_t side) const {
-    draw(commands, *reflected_, frame * CarReflections::kSides + side, *reflected_->seeThrough, nullptr,
-         reflected_->seeThroughParts);
+void ModelView::drawAsideSeeThrough(VkCommandBuffer commands, std::size_t frame,
+                                    std::uint32_t picture) const {
+    draw(commands, *aside_, frame * kAside + picture, *aside_->seeThrough, nullptr, aside_->seeThroughParts);
 }
 
 void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const SunCascade& map,
@@ -851,7 +856,8 @@ void ModelView::draw(VkCommandBuffer commands, const Target& target, std::size_t
             !part.skin &&
             !inPicture(target.toPicture, transform(world, part.centre), part.reach * stretch(world) + kWiden))
             continue;
-        const Look& look = looks_[part.material];
+        const std::uint32_t material = materialOf(part);
+        const Look& look = looks_[material];
         // Both have the same layout, so what was bound stays
         if (const Pipeline* wanted = cutOut != nullptr && look.coverage ? cutOut : &pipeline;
             wanted != bound) {
@@ -868,7 +874,7 @@ void ModelView::draw(VkCommandBuffer commands, const Target& target, std::size_t
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
                                 &look.textures, 0, nullptr);
         PartConstants constants{nodes_[part.node],
-                                part.material,
+                                material,
                                 part.skin ? skins_[*part.skin].first : kNoBones,
                                 part.toSkinned,
                                 0,

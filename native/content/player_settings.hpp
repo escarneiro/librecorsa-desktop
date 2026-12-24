@@ -148,6 +148,8 @@ struct PlayerSettings {
     std::string speedUnit = "kmh";
     /// The HUD's circuit map: the whole lap, "full", or zoomed round the car, "local" (`hud.mapMode`)
     std::string mapMode = "full";
+    /// The mirror at the top of the screen: "auto", "always" or "off" (`hud.virtualMirror`)
+    std::string virtualMirror = "auto";
     /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
     std::string noticeSize = "full";
     /// "low", "medium" or "high" (`graphics.quality`); the web's "ultra" needs its other renderer
@@ -163,6 +165,9 @@ struct PlayerSettings {
     double fpsCap = 0.0;
     /// The driver's suit and gloves show in the views from inside the car (`graphics.driverBody`)
     bool driverBody = false;
+    /// The car's own mirrors show the road behind (`graphics.carMirrors`); none where the player leaves it to
+    /// the quality (`carMirrorsOn`)
+    std::optional<bool> carMirrors;
     /// The road's detail is blurred along the way at speed (`graphics.roadDetailBlur`)
     bool roadBlur = false;
     /// `cameraFeel`
@@ -192,6 +197,9 @@ struct PlayerSettings {
 
 /// A setting's value: a number, true or false, or a word
 using SettingValue = std::variant<double, bool, std::string>;
+
+/// Whether the car's own mirrors are live: the player's choice, else not on Low
+bool carMirrorsOn(const PlayerSettings& settings);
 
 /// Each kept field by its place in the file, "wheel.ffbGain" or "ui.units.speed", and "camera" ("" for none)
 std::vector<std::pair<std::string, SettingValue>> settingFields(const PlayerSettings& settings);

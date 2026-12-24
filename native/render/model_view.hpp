@@ -2,6 +2,7 @@
 
 #include "content/car_lamps.hpp"
 #include "content/car_livery.hpp"
+#include "content/car_mirrors.hpp"
 #include "content/car_wheels.hpp"
 #include "content/model.hpp"
 #include "content/tyre_seating.hpp"
@@ -47,9 +48,16 @@ public:
     };
     /// @param framesInFlight how many frames may be drawing at once
     /// @param multisampled whether the scene it is drawn to has several samples for each pixel
-    /// @param reflected whether it is also drawn to what the car reflects (car_reflections.hpp)
+    /// @param aside whether it is also drawn to other pictures than the scene (kAside)
     ModelView(const Device& device, const Around& around, const Model& model, std::size_t framesInFlight,
-              bool multisampled, bool reflected);
+              bool multisampled, bool aside);
+
+    /// Those: the sides of what the car reflects (car_reflections.hpp), and then what its mirrors and the
+    /// HUD's show. They have one sample for each pixel.
+    static constexpr std::uint32_t kSidesAside = 6;
+    static constexpr std::uint32_t kMirrorsAside = kSidesAside;
+    static constexpr std::uint32_t kStripAside = kSidesAside + 1;
+    static constexpr std::uint32_t kAside = kSidesAside + 2;
 
     /// The scene now has several samples for each pixel, or one. The card must not be drawing.
     void setMultisampled(bool multisampled);
@@ -80,6 +88,8 @@ public:
         std::span<const PartShare> shares{};
         /// A car's tyres that stand on a road
         std::span<const ShapedPart> tyres{};
+        /// The parts with another material than their own
+        std::span<const PartMaterial> materials{};
         /// What it reflects in this frame (a samplerCube), if not Around::environment
         std::optional<VkDescriptorImageInfo> reflects{};
     };
@@ -112,11 +122,11 @@ public:
     /// What can be seen through, once everything solid and the sky are there
     void drawSeeThrough(VkCommandBuffer commands, std::size_t frame) const;
 
-    /// The same for one side of what the car reflects, after prepare() and before anything of the next side
-    /// @param scene as seen by CarReflections::camera
-    void prepareReflected(std::size_t frame, std::uint32_t side, const Scene& scene);
-    void drawReflectedSolid(VkCommandBuffer commands, std::size_t frame, std::uint32_t side) const;
-    void drawReflectedSeeThrough(VkCommandBuffer commands, std::size_t frame, std::uint32_t side) const;
+    /// The same for one of the other pictures, after prepare() and before anything of the next one
+    /// @param picture up to kAside
+    void prepareAside(std::size_t frame, std::uint32_t picture, const Scene& scene);
+    void drawAsideSolid(VkCommandBuffer commands, std::size_t frame, std::uint32_t picture) const;
+    void drawAsideSeeThrough(VkCommandBuffer commands, std::size_t frame, std::uint32_t picture) const;
 
 private:
     /// Some triangles with one material, at one place
@@ -163,7 +173,7 @@ private:
     void loadGeometry(Upload& upload, const Model& model);
     void loadMaterials(Upload& upload, const Model& model);
     void createDescriptors(const Model& model, std::size_t framesInFlight);
-    /// Something that it is drawn to: the scene, or what the car reflects
+    /// Something that it is drawn to: the scene, or the other pictures
     struct Target {
         bool multisampled = false;
         /// For each frame in flight, all the pictures it may draw
@@ -181,6 +191,7 @@ private:
 
     float shareOf(const Part& part) const;
     std::uint32_t tyreOf(const Part& part) const;
+    std::uint32_t materialOf(const Part& part) const;
     void createPipelines(Target& target) const;
     void createShadowPipelines();
     /// Shares the parts out to the solid and the others
@@ -215,7 +226,7 @@ private:
     VkDescriptorSetLayout textureLayout_ = VK_NULL_HANDLE;
     std::optional<Descriptors> descriptors_;
     Target scene_;
-    std::optional<Target> reflected_;
+    std::optional<Target> aside_;
     /// What the scene's sets have it reflect
     std::vector<VkImageView> reflects_;
     /// As Model::materials, and then one for parts without
@@ -235,6 +246,7 @@ private:
     std::map<std::pair<std::size_t, std::size_t>, double> shares_;
     std::map<std::pair<std::size_t, std::size_t>, std::uint32_t> tyres_;
     std::vector<ShapedPart> shapes_;
+    std::map<std::pair<std::size_t, std::size_t>, std::uint32_t> remade_;
     std::map<std::pair<std::size_t, std::size_t>, PartGlow> glow_;
     std::vector<Bones> skins_;
     std::vector<Mat4> boneMatrices_;

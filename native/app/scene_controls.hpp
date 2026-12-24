@@ -5,6 +5,7 @@
 #include "app/hud_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/car_dash.hpp"
+#include "content/car_mirrors.hpp"
 #include "content/car_rig.hpp"
 #include "content/car_wheels.hpp"
 #include "content/game_content.hpp"
@@ -13,8 +14,10 @@
 #include "content/recorded_drive.hpp"
 #include "content/stand_in_driver.hpp"
 #include "content/tyre_seating.hpp"
+#include "hud/hud_mirror.hpp"
 #include "input/driving.hpp"
 #include "input/force_feedback.hpp"
+#include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
 #include "sim/car_grime.hpp"
 #include "sim/drive_thread.hpp"
@@ -26,6 +29,7 @@
 
 #include <QObject>
 #include <QPointF>
+#include <QRectF>
 #include <QVariantMap>
 
 #include <chrono>
@@ -67,6 +71,8 @@ class SceneControls : public QObject {
     /// The processors' and graphics card's use, for testing: U shows and hides it. The text is UsageMonitor's.
     Q_PROPERTY(bool usageShown READ usageShown WRITE setUsageShown NOTIFY usageShownChanged)
     Q_PROPERTY(QString usage READ usage NOTIFY usageChanged)
+    /// Where the HUD's mirror is; empty while it isn't there
+    Q_PROPERTY(QRectF mirrorPlace READ mirrorPlace NOTIFY mirrorPlaceChanged)
     /// "kmh" or "mph"
     Q_PROPERTY(QString speedUnit READ speedUnit WRITE setSpeedUnit NOTIFY speedUnitChanged)
     /// The pause menu's highlighted item (`kMenu`)
@@ -122,6 +128,7 @@ public:
         const CarWheels* wheels;
         /// Of a car whose model has no driver
         const StandInDriver* standIn;
+        const CarMirrors* mirrors;
         /// It has a roof
         bool closedCabin = true;
         std::optional<CarData> data;
@@ -227,8 +234,18 @@ public:
     /// @param space that part's share of the window's width
     Q_INVOKABLE void frameTitle(double frameX, double space);
     bool canDrive() const { return data_.has_value(); }
-    /// The window's size in its own units, for the title camera's framing
-    void setPictureSize(double width, double height);
+    /// How the scene is shown
+    struct Picture {
+        /// The window's size in its own units
+        double width = 1280.0;
+        double height = 720.0;
+        /// The screen's pixels for each of them
+        double pixelRatio = 1.0;
+        GraphicsChoice::Quality quality = GraphicsChoice::Quality::High;
+    };
+    void setPicture(const Picture& picture) { picture_ = picture; }
+    /// The HUD's mirror, in the window's units; empty while it isn't there
+    QRectF mirrorPlace() const { return mirrorPlace_; }
     /// Off for this run with H, as in the web
     bool hudShown() const { return hudShown_; }
     bool odometerShown() const { return odometerShown_; }
@@ -317,6 +334,7 @@ signals:
     void autopilotChanged();
     void instrumentsChanged();
     void seatChanged();
+    void mirrorPlaceChanged();
     void problemChanged();
     void statusChanged();
     void forPicturesChanged();
@@ -400,6 +418,13 @@ private:
     bool hasView(Seat seat) const { return !traitsOf(seat).onCar || rig_->eye(seat) != nullptr; }
     /// The camera of the view it is driven in
     void placeCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
+    /// Where the scene is seen from: a view of the driven car, the title screen's, or the one the player
+    /// turns
+    void aimCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
+    /// Which mirrors show the road behind, once the camera is there
+    void placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state);
+    /// Whether the title screen's own camera looks at the standing car
+    bool titled() const { return title_ && !driving_ && !live_ && !forPictures_; }
 
     /// The car standing on the grid
     void park();
@@ -424,6 +449,9 @@ private:
     const CarDash* dash_ = nullptr;
     CarDash::Memory dashMemory_;
     const StandInDriver* standIn_ = nullptr;
+    const CarMirrors* mirrors_ = nullptr;
+    hud::SeenMirrors seenMirrors_;
+    QRectF mirrorPlace_;
     bool closedCabin_ = true;
     StandInDriver::Memory standInDrives_;
     CarWheels wheels_;
@@ -474,8 +502,7 @@ private:
     int menuChoice_ = 0;
     bool title_ = true;
     TitleCamera titleCamera_;
-    double pictureWidth_ = 1280.0;
-    double pictureHeight_ = 720.0;
+    Picture picture_;
     /// Last frame's buttons, for their presses
     PadReading padBefore_;
     std::shared_ptr<const CarSoundFiles> soundFiles_;

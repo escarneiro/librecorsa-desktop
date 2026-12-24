@@ -27,6 +27,8 @@ struct Camera {
     /// Moves the picture across without turning the camera (a lens shift, as three.js's view offset): what it
     /// looks at sits this share of the picture's width right of the middle
     float shiftX = 0.0F;
+    /// The same upwards: this share of the picture's height over the middle
+    float shiftY = 0.0F;
     /// Nothing farther than this is drawn, or 0 for no such end
     float farthest = 0.0F;
 
@@ -34,6 +36,11 @@ struct Camera {
     /// @param aspect the picture's width over its height
     Mat4 viewProjection(float aspect) const;
 };
+
+/// A camera that shows no more than a window: from `left` to `right` and from `bottom` to `top`, one metre
+/// away. The picture's aspect has to be the window's.
+Camera cameraThrough(const Vec3& position, const Camera::Axes& axes, float left, float right, float bottom,
+                     float top);
 
 /// A camera that looks from one point to another
 /// @param up what is upwards in the picture, as near as can be; not along the way it looks

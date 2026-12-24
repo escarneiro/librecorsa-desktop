@@ -49,6 +49,9 @@ private:
     /// Clicks and types as a person would, from our window's events on
     /// @returns what didn't work, or nullptr
     const char* tryInput();
+    /// The car's mirrors and the HUD's, in the views and with the settings that have them
+    /// @returns what didn't work, or nullptr
+    const char* tryMirrors();
     void finish(const char* problem);
     /// F11 and Alt+Enter, `k` frames after the resizing ended
     /// @returns what didn't work, or nullptr
@@ -75,6 +78,8 @@ private:
     bool windowModeDone_ = false;
     bool graphicsDone_ = false;
     int graphicsFrom_ = -1;
+    /// The view before the graphics' step
+    QString graphicsSeat_;
     bool contentDone_ = false;
     int contentFrom_ = -1;
     int contentStage_ = 0;

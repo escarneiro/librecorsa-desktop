@@ -30,6 +30,10 @@ public:
     /// @param driver what of the driver moves (CarDriver::pose)
     std::vector<Matrix> pose(const CarPose& car, const CarShape& shape,
                              std::span<const CarDriver::Posed> driver = {}) const;
+    /// From the car's axes, whose origin is on the ground between the axles, to the world
+    static Matrix axes(const CarPose& car, const CarShape& shape);
+    /// The same from its body's place in the model
+    Matrix body(const CarPose& car, const CarShape& shape) const;
     /// From the car's axes to the world on the road under its centre of gravity: where its contact shadow
     /// lies. The body itself sinks under the road as the tyres and springs give way, and rises over kerbs
     Matrix onRoad(const CarPose& car, const CarShape& shape) const;

@@ -37,6 +37,12 @@ add_library(lcd_render STATIC
     gpu_timer.hpp
     graphics_plan.cpp
     graphics_plan.hpp
+    mirror_clock.cpp
+    mirror_clock.hpp
+    mirror_glass.cpp
+    mirror_glass.hpp
+    mirror_strip.cpp
+    mirror_strip.hpp
     model_view.cpp
     model_view.hpp
     occlusion.cpp
@@ -47,6 +53,8 @@ add_library(lcd_render STATIC
     picture.hpp
     pipeline.cpp
     pipeline.hpp
+    rear_view.cpp
+    rear_view.hpp
     reflection_pace.cpp
     reflection_pace.hpp
     rendering.cpp
@@ -94,6 +102,9 @@ lcd_add_shaders(lcd_render
     shaders/glass_blur.frag
     shaders/glass_down.frag
     shaders/mend_cube.comp
+    shaders/mirror_glass.frag
+    shaders/mirror_glass.vert
+    shaders/mirror_strip.frag
     shaders/model.frag
     shaders/model.vert
     shaders/picture.frag

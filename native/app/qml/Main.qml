@@ -32,6 +32,7 @@ Item {
         anchors.fill: parent
         model: root.scene.hud
         odometerShown: root.scene.odometerShown
+        mirror: root.scene.mirrorPlace
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
@@ -48,7 +49,7 @@ Item {
         visible: root.scene.usageShown && !root.scene.title && !root.scene.forPictures
         opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
         anchors.horizontalCenter: parent.horizontalCenter
-        y: hud.edge + (hud.visible && hud.odometerShown ? 44 * hud.fit : 0)
+        y: hud.odometerTop + (hud.visible && hud.odometerShown ? 44 * hud.fit : 0)
         width: usageText.implicitWidth + 28
         height: usageText.implicitHeight + 16
         color: hud.plate

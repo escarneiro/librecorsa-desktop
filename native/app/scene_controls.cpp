@@ -189,6 +189,8 @@ void SceneControls::setContent(Content content) {
     dashMemory_ = {};
     wheels_ = content.wheels != nullptr ? *content.wheels : CarWheels();
     standIn_ = content.standIn;
+    mirrors_ = content.mirrors;
+    seenMirrors_ = {};
     closedCabin_ = content.closedCabin;
     standInDrives_ = {};
     wheelSpin_ = {};
@@ -602,11 +604,6 @@ void SceneControls::frameTitle(double frameX, double space) {
     titleCamera_.frame(frameX, space);
 }
 
-void SceneControls::setPictureSize(double width, double height) {
-    pictureWidth_ = width;
-    pictureHeight_ = height;
-}
-
 void SceneControls::setOdometerShown(bool shown) {
     if (shown == odometerShown_)
         return;
@@ -708,6 +705,8 @@ QVariantMap SceneControls::settingDefaults() const {
     // With no wheel type chosen the wheel shows as its base fills it (settingValues), and so do its defaults: a row
     // the player never touched isn't marked as changed
     PlayerSettings defaults;
+    // What follows the quality defaults to the chosen one's
+    defaults.carMirrors = settings_.quality != "low";
     if (!settings_.wheel.typeChosen)
         defaults.wheel = wheelForBase(defaults.wheel, "belt_gear");
     return mapOf(defaults);
@@ -1188,7 +1187,7 @@ void SceneControls::drawWheels(CarPose& car, const CarShape& shape, double secon
 
 SceneState SceneControls::state() {
     SceneState out = drawn();
-    if (standIn_ == nullptr || out.car.empty() || pictureHeight_ <= 0.0)
+    if (standIn_ == nullptr || out.car.empty() || picture_.height <= 0.0)
         return out;
     // A sleeve cut open by the edge of the picture would show its inside
     const Camera::Axes& axes = out.camera.axes;
@@ -1198,7 +1197,7 @@ SceneState SceneControls::state() {
     const Matrix toCamera{right.x, up.x, back.x, 0.0, right.y,         up.y,         back.y,         0.0,
                           right.z, up.z, back.z, 0.0, -dot(right, at), -dot(up, at), -dot(back, at), 1.0};
     const double half = Camera::kNearest * std::tan(out.camera.fieldOfView / 2.0);
-    const Vector3 near{half * pictureWidth_ / pictureHeight_, half, Camera::kNearest};
+    const Vector3 near{half * picture_.width / picture_.height, half, Camera::kNearest};
     for (const StandInDriver::Limb& limb : standIn_->limbs()) {
         Matrix place;
         std::ranges::copy(out.car[limb.node], place.begin());
@@ -1290,17 +1289,25 @@ SceneState SceneControls::drawn() {
         grime_ = grimeAfter(grime_, grimeSource(live_->state()), seconds);
     state.carGrime = grimeOn(under, grime_);
 
-    if (title_ && !driven && !forPictures_) {
+    aimCamera(seconds, car, shape, state);
+    placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
+                 state);
+    return state;
+}
+
+void SceneControls::aimCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state) {
+    if (titled()) {
         const double wheelbase = data_ ? data_->chassis.wheelbase : kUsualWheelbase;
-        const TitleCamera::View view = titleCamera_.update(seconds, car, wheelbase, pictureWidth_, pictureHeight_);
+        const TitleCamera::View view =
+            titleCamera_.update(seconds, car, wheelbase, picture_.width, picture_.height);
         state.camera = cameraAt(single(view.position), single(view.lookAt), single(view.up),
                                 static_cast<float>(view.fieldOfViewDeg * kPerDegree));
         state.camera.shiftX = static_cast<float>(view.frameX);
-        return state;
+        return;
     }
-    if (driven && seat_ != Seat::Around) {
+    if ((driving_ || live_) && seat_ != Seat::Around) {
         placeCamera(seconds, car, shape, state);
-        return state;
+        return;
     }
     const bool road = flying_ || still_;
     const Subject subject =
@@ -1313,7 +1320,52 @@ SceneState SceneControls::drawn() {
     camera.pitch = static_cast<float>(view_.pitch);
     camera.distance = static_cast<float>(view_.distance);
     state.camera = camera.camera();
-    return state;
+}
+
+void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state) {
+    const bool driven = driving_ || live_;
+    const ViewTraits& view = traitsOf(driven ? seat_ : Seat::Around);
+    // The driver's own; from behind the car they are small, and only worth it on High
+    const bool wanted = mirrors_ != nullptr && mirrors_->live() && view.seesMirrors && !titled() &&
+                        (!view.chases || picture_.quality == GraphicsChoice::Quality::High);
+    const Matrix body = rig_->body(car, shape);
+    const auto wide = [](const Vec3& v) { return Vector3{v[0], v[1], v[2]}; };
+    const Camera& camera = state.camera;
+    const Onlooker from{wide(camera.position), wide(camera.axes.right),
+                        wide(camera.axes.up),  wide(camera.axes.back),
+                        camera.fieldOfView,    picture_.width / std::max(picture_.height, 1.0),
+                        picture_.height,       Camera::kNearest};
+    const bool framed = seenMirrors_.update(wanted && mirrors_->inView(body, from, true), nowMs);
+    // The web's `carMirrorsOn`, for the quality the scene is shown in
+    const bool on = settings_.carMirrors.value_or(picture_.quality != GraphicsChoice::Quality::Low);
+    if (on && wanted && mirrors_->inView(body, from, false)) {
+        state.mirrors.body = single(body);
+        for (const PartPlace& part : mirrors_->parts())
+            state.carShares.push_back({part, 0.0});
+    } else if (!on && mirrors_ != nullptr && driven && view.facesMirrors) {
+        state.carMaterials.assign(mirrors_->dark().begin(), mirrors_->dark().end());
+    }
+
+    const std::optional<hud::MirrorPlace> place = hud::mirrorPlace(picture_.width);
+    const hud::MirrorChoice choice = settings_.virtualMirror == "always" ? hud::MirrorChoice::Always
+                                     : settings_.virtualMirror == "off"  ? hud::MirrorChoice::Off
+                                                                         : hud::MirrorChoice::Auto;
+    // Nobody else drives here until races come
+    const bool shown = driven && place &&
+                       hud::mirrorWanted({.view = view.hudMirror,
+                                          .choice = choice,
+                                          .carMirrorsCoverSides = framed && mirrors_->coverSides()});
+    if (shown) {
+        const auto pixels = [&](double units) { return static_cast<float>(units * picture_.pixelRatio); };
+        state.mirrors.strip = {single(CarRig::axes(car, shape)),
+                               {pixels(place->x), pixels(place->y), pixels(place->width),
+                                pixels(place->height), pixels(1.0), static_cast<float>(hud::kMirrorCorners)}};
+    }
+    const QRectF now = shown ? QRectF(place->x, place->y, place->width, place->height) : QRectF();
+    if (now != mirrorPlace_) {
+        mirrorPlace_ = now;
+        emit mirrorPlaceChanged();
+    }
 }
 
 void SceneControls::handle(QEvent* event) {

@@ -153,6 +153,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"audio", "uiSoundVolume"}, s.audio.uiSoundVolume, 0.0, 1.0);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
+    visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
     visit.choice({"graphics", "quality"}, s.quality, {"low", "medium", "high"});
     visit.number({"graphics", "renderScale"}, s.renderScale, 0.5, 1.5);
@@ -160,6 +161,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"graphics", "sharpen"}, s.sharpen);
     visit.oneOf({"graphics", "fpsCap"}, s.fpsCap, {0.0, 30.0, 60.0, 90.0, 120.0});
     visit.boolean({"graphics", "driverBody"}, s.driverBody);
+    visit.byPreset({"graphics", "carMirrors"}, s.carMirrors, s.quality != "low");
     visit.boolean({"graphics", "roadDetailBlur"}, s.roadBlur);
     visit.number({"cameraFeel", "speedFov"}, s.cameraFeel.widening, 0.0, 1.0);
     visit.number({"cameraFeel", "vignette"}, s.cameraFeel.darkening, 0.0, 1.0);
@@ -194,6 +196,10 @@ struct Reader {
     void boolean(Path path, bool& value) const {
         if (const Json* v = at(doc, path); v && v->is_boolean())
             value = v->get<bool>();
+    }
+    void byPreset(Path path, std::optional<bool>& value, bool) const {
+        const Json* v = at(doc, path);
+        value = v && v->is_boolean() ? std::optional(v->get<bool>()) : std::nullopt;
     }
     void choice(Path path, std::string& value, std::initializer_list<const char*> words) const {
         if (const Json* v = at(doc, path); v && v->is_string())
@@ -251,6 +257,9 @@ struct Writer {
 
     void number(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
     void boolean(Path path, const bool& value) const { placeOf(doc, path) = value; }
+    void byPreset(Path path, const std::optional<bool>& value, bool) const {
+        placeOf(doc, path) = value ? Json(*value) : Json(nullptr);
+    }
     void choice(Path path, const std::string& value, std::initializer_list<const char*>) const {
         placeOf(doc, path) = value;
     }
@@ -286,6 +295,10 @@ struct Lister {
 
     void number(Path path, const double& value, double, double) const { out.emplace_back(nameOf(path), value); }
     void boolean(Path path, const bool& value) const { out.emplace_back(nameOf(path), value); }
+    /// As it is now
+    void byPreset(Path path, const std::optional<bool>& value, bool presets) const {
+        out.emplace_back(nameOf(path), value.value_or(presets));
+    }
     void choice(Path path, const std::string& value, std::initializer_list<const char*>) const {
         out.emplace_back(nameOf(path), value);
     }
@@ -313,6 +326,13 @@ struct Setter {
     void boolean(Path path, bool& field) const {
         if (const bool* v = std::get_if<bool>(&value); v && nameOf(path) == key) {
             field = *v;
+            done = true;
+        }
+    }
+    /// The preset's own is no choice, and changes with it (the web's `withCarMirrors`)
+    void byPreset(Path path, std::optional<bool>& field, bool presets) const {
+        if (const bool* v = std::get_if<bool>(&value); v && nameOf(path) == key) {
+            field = *v == presets ? std::nullopt : std::optional(*v);
             done = true;
         }
     }
@@ -403,6 +423,10 @@ PlayerSettings parsePlayerSettings(const std::string& text) {
     } catch (const Json::parse_error&) {
         return {};
     }
+}
+
+bool carMirrorsOn(const PlayerSettings& settings) {
+    return settings.carMirrors.value_or(settings.quality != "low");
 }
 
 std::vector<std::pair<std::string, SettingValue>> settingFields(const PlayerSettings& settings) {

@@ -252,7 +252,7 @@ web's picture of the same place.
 | [x] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), cloth, brushed metal, glass at grazing angles, dirt; what the web corrects in cars' materials and dark cabins (`ported-car-materials.ts`, `cabin-albedo-floor.ts`) | M | The cars beside the web's from four sides |
 | [x] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
 | [x] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`). Two commits: the wheels, tyres and driver, then the cameras | L | A lap in each camera on the Scirocco and a converted car |
-| [ ] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
+| [x] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [ ] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
 | [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
 | [ ] | **7.12** Particles: tyre smoke, dust, grass and gravel, sparks (`visual-fx.ts`, `floor-sparks.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
@@ -335,6 +335,17 @@ web's picture of the same place.
   does, and a view that a car's model has no place for isn't offered. Left out, as they weren't in this plan: the driver's
   own field of view (`cockpitFovDeg`), the neck, the helmet camera, looking around with the right stick
   (`head-motion.ts`), and moving the seat (`camera-nudges.ts`).
+
+- **7.9** (done 2026-12-24): the mirrors on a converted car show the road behind as its driver sees it in them, aimed as a
+  driver would set them, from one picture that has no more in it than they reflect. The HUD's mirror is the web's strip at the
+  top of the screen; Auto keeps it for races, which come with milestone 8, so until then it shows only when set to Always.
+  Two settings: Car mirrors (3D), which follows the quality until chosen (off, and dark glass, on Low), and Virtual mirror
+  (HUD). Compared with the web's code: the glass, its aim, the window and from where it is seen on 60 made-up cars, how often
+  it is drawn, and when and where the strip is there; and by eye beside the web's cockpit in the GT-R and the Bonneville. At
+  Spa on the RX 6600 the car's mirrors cost 0.08 ms a frame, and the strip as much again (at 2500 MHz). Found on the way:
+  what lay behind the scene's camera, away from the sun, was drawn in the shadow in the car's reflections (step 7.7) and
+  would have been in the mirrors. The player's own car is in neither, as in the web. Left out: a screen in place of a mirror
+  (`extFx.mirrors` with `isMonitor`), as no car here has one, and the mirrors of the web's own cars.
 
 ### Later milestones
 

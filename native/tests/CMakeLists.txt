@@ -53,6 +53,7 @@ if(LCD_BUILD_APP)
         car_reflections_test.cpp
         main.cpp
         graphics_plan_test.cpp
+        mirrors_shown_test.cpp
         reflection_pace_test.cpp
         road_marks_test.cpp
         sun_cascades_test.cpp)
@@ -65,6 +66,7 @@ endif()
 add_executable(lcd_hud_tests
     hud_test.cpp
     hud_map_test.cpp
+    hud_mirror_test.cpp
     hud_notices_test.cpp
     main.cpp
     tyre_card_test.cpp)
@@ -80,6 +82,7 @@ add_executable(lcd_content_tests
     car_finish_test.cpp
     car_lamps_test.cpp
     car_livery_test.cpp
+    car_mirrors_test.cpp
     car_wheels_test.cpp
     car_test.cpp
     circuit_ground_test.cpp

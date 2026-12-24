@@ -3825,6 +3825,38 @@ var rows = {
   "key": "graphics.driverBody",
   "def": false
  },
+ "carMirrors": {
+  "id": "carMirrors",
+  "kind": "toggle",
+  "label": "Car mirrors (3D)",
+  "hint": "The mirrors on the car itself: wing mirrors and the interior mirror. Off, their glass is dark and the graphics card has less to draw. The rear-view strip at the top of the screen is a separate setting: Virtual mirror (HUD), under Display > HUD.",
+  "advanced": false,
+  "key": "graphics.carMirrors",
+  "def": true
+ },
+ "virtualMirror": {
+  "id": "virtualMirror",
+  "kind": "segmented",
+  "label": "Virtual mirror (HUD)",
+  "hint": "The rear-view strip at the top of the screen. Auto keeps it for races, which come later; Always shows it in every view near the car. The mirrors on the car itself are a separate setting: Car mirrors (3D), under Display > Graphics.",
+  "advanced": false,
+  "key": "hud.virtualMirror",
+  "def": "auto",
+  "options": [
+   {
+    "id": "auto",
+    "label": "Auto"
+   },
+   {
+    "id": "always",
+    "label": "Always"
+   },
+   {
+    "id": "off",
+    "label": "Off"
+   }
+  ]
+ },
  "speedUnit": {
   "id": "speedUnit",
   "kind": "segmented",

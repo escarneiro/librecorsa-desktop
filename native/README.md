@@ -330,6 +330,13 @@ Where each driving view's camera is, and what shakes it, is in `sim/driving_came
 npx tsx native/tools/driving-camera-reference.ts > native/tests/driving_camera_reference.json
 ```
 
+A converted car's mirrors (its `MIRROR` parts) show the road behind: `content/car_mirrors` aims them and finds what one picture
+must show, `render/mirror_glass` draws it. The strip at the top of the screen is `hud/hud_mirror` and `render/mirror_strip`:
+
+```sh
+npx tsx native/tools/mirrors-reference.ts > native/tests/mirrors_reference.json
+```
+
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
 self-test on each window system there is:

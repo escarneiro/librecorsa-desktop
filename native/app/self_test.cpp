@@ -337,6 +337,13 @@ const char* SelfTest::graphicsStep(int k) {
                                   Choice{"high", 1.0, false, false}};
     constexpr int kFramesEach = 4;
     const auto n = static_cast<std::size_t>(k / kFramesEach);
+    // With both mirrors, but for the car's own on Low
+    if (k == 0) {
+        graphicsSeat_ = window_.scene().seatName();
+        window_.scene().setAutopilot(true);
+        window_.scene().setSeatName("cockpit");
+        window_.scene().setSettings({{"hud.virtualMirror", "always"}});
+    }
     if (n < kChoices.size() && k % kFramesEach == 0) {
         const Choice& c = kChoices[n];
         window_.scene().setSettings({{"graphics.quality", c.quality},
@@ -355,6 +362,11 @@ const char* SelfTest::graphicsStep(int k) {
             return "the scene wasn't drawn at the resolution chosen";
     }
     if (n >= kChoices.size()) {
+        if (window_.scene().live() && window_.scene().mirrorPlace().isEmpty())
+            return "the HUD's mirror wasn't drawn";
+        window_.scene().setSettings({{"hud.virtualMirror", "auto"}});
+        window_.scene().setSeatName(graphicsSeat_);
+        window_.scene().setLive(false);
         window_.resize(windowedSize_);
         graphicsDone_ = true;
     }
@@ -929,6 +941,8 @@ const char* SelfTest::tryInput() {
             if (scene.seatName() != other || scene.state().camera.position == before)
                 return "a view from the settings isn't shown";
         }
+        if (const char* problem = tryMirrors())
+            return problem;
     }
     // The garage's setup kept for the car goes on it as it starts: here a lighter fuel load
     QTemporaryDir garageFolder;
@@ -1183,6 +1197,42 @@ const char* SelfTest::tryInput() {
             return "the car didn't stop being driven";
     }
     // Goes on while the window changes
+    return nullptr;
+}
+
+const char* SelfTest::tryMirrors() {
+    SceneControls& scene = window_.scene();
+    const QString seat = scene.seatName();
+    scene.setPicture({.width = 1280.0, .height = 720.0, .pixelRatio = 2.0});
+    scene.setSeatName("cockpit");
+    scene.setSettings({{"graphics.carMirrors", true}, {"hud.virtualMirror", "always"}});
+    const SceneMirrors on = scene.state().mirrors;
+    if (!on.strip || scene.mirrorPlace() != QRectF(474, 12, 333, 83) || on.strip->place.x != 948.0F ||
+        on.strip->place.width != 666.0F || on.strip->place.unit != 2.0F)
+        return "the HUD's mirror isn't at the top of the screen";
+    scene.setSettings({{"graphics.carMirrors", false}, {"hud.virtualMirror", "auto"}});
+    const SceneState off = scene.state();
+    if (off.mirrors.strip || !scene.mirrorPlace().isEmpty())
+        return "the HUD's mirror is there without a race";
+    if (off.mirrors.body || (on.body && off.carMaterials.empty()))
+        return "the car's mirrors aren't dark when they are off";
+    scene.setSettings({{"graphics.carMirrors", true}, {"hud.virtualMirror", "always"}});
+    scene.setSeatName("helicopter");
+    if (scene.state().mirrors.strip)
+        return "the view from the helicopter has a mirror";
+    // What the quality has anyway is no choice, and follows it
+    scene.setSettings({{"graphics.quality", "low"}});
+    const auto isOn = [&](const QVariantMap& of) { return of.value("graphics.carMirrors").toBool(); };
+    if (isOn(scene.settingDefaults()) || isOn(scene.settingValues()))
+        return "the car's mirrors don't follow the quality";
+    scene.setSettings({{"graphics.carMirrors", true}});
+    if (!isOn(scene.settingValues()))
+        return "the car's mirrors can't be chosen on Low";
+    scene.setSettings({{"graphics.carMirrors", false}, {"hud.virtualMirror", "auto"}});
+    scene.setSettings({{"graphics.quality", "high"}});
+    if (!isOn(scene.settingValues()))
+        return "the car's mirrors don't follow the quality back";
+    scene.setSeatName(seat);
     return nullptr;
 }
 
