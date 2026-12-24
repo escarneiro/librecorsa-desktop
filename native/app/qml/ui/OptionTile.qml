@@ -10,6 +10,10 @@ Item {
     property string title
     property string description
     property bool disabled: false
+    /// Before the title
+    property string icon
+    /// The line under it in the figures' type
+    property bool mono: false
     property bool forceCursor: false
 
     signal selected
@@ -62,10 +66,20 @@ Item {
             width: parent.width
             height: title.height
 
+            Icon {
+                id: sign
+
+                anchors.verticalCenter: title.verticalCenter
+                name: tile.icon
+                size: 16
+                colour: Theme.slate
+                visible: tile.icon !== ""
+            }
             UiText {
                 id: title
 
-                width: parent.width - (check.visible ? check.width + 8 : 0)
+                x: sign.visible ? sign.width + 8 : 0
+                width: parent.width - x - (check.visible ? check.width + 8 : 0)
                 role: "body"
                 size: 15
                 weight: 600
@@ -92,6 +106,7 @@ Item {
             lineHeightFactor: 1.4
             color: tile.checked ? Theme.fog : Theme.slate
             text: tile.description
+            font.family: tile.mono ? Theme.mono : Theme.sans
             visible: text !== ""
             wrapMode: Text.Wrap
             maximumLineCount: 2

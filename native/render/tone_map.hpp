@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/attachment.hpp"
+#include "render/colour_look.hpp"
 #include "render/descriptors.hpp"
 #include "render/pipeline.hpp"
 #include "render/sampler.hpp"
@@ -24,6 +25,7 @@ public:
         /// At speed, away from the middle: 0 to 1
         float speedBlur = 0.0F;
         float darkening = 0.0F;
+        ColourLook look;
     };
     /// All in kShaderRead's layout while it is drawn; null for what isn't there
     struct Pictures {

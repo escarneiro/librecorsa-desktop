@@ -20,6 +20,7 @@
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
 #include "sim/car_grime.hpp"
+#include "sim/day_clock.hpp"
 #include "sim/drive_thread.hpp"
 #include "sim/driving_camera.hpp"
 #include "sim/driving_view.hpp"
@@ -85,6 +86,14 @@ class SceneControls : public QObject {
     /// wheel's fields as the plugged-in base drives with them
     Q_PROPERTY(QVariantMap settingValues READ settingValues NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap settingDefaults READ settingDefaults NOTIFY settingsChanged)
+    /// When a drive starts here, as `timesOfDay()` names it, and the circuit's own time if it has one ("" if
+    /// not)
+    Q_PROPERTY(QString timeOfDay READ timeOfDay NOTIFY conditionsChanged)
+    Q_PROPERTY(QString circuitTime READ circuitTime NOTIFY conditionsChanged)
+    /// The hour now, and whole °C: of the driven car's surroundings, or of a drive's start
+    Q_PROPERTY(double hour READ hour NOTIFY conditionsChanged)
+    Q_PROPERTY(double airTemperature READ airTemperature NOTIFY conditionsChanged)
+    Q_PROPERTY(double roadTemperature READ roadTemperature NOTIFY conditionsChanged)
     /// What the title screen says of the circuit and the car (title_content.hpp)
     Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged)
     /// The ids of the car and circuit driven ("" for one given by its file alone)
@@ -107,8 +116,8 @@ class SceneControls : public QObject {
 public:
     using Seat = DrivingView;
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
-    enum class MenuItem { Resume, GridStart, Garage, Settings, MainMenu };
-    static constexpr int kMenuItems = 5;
+    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu };
+    static constexpr int kMenuItems = 6;
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
@@ -281,6 +290,17 @@ public:
     /// Puts a livery on a car, both by id, at once (while driving too), and keeps it (the web's `setCarSkin`)
     /// @returns false for one it doesn't have, or wears already by the player's choice
     Q_INVOKABLE bool chooseSkin(const QString& carId, const QString& skin);
+    QString timeOfDay() const;
+    QString circuitTime() const;
+    double hour() const { return shownDay_.hour; }
+    double airTemperature() const { return shownDay_.air; }
+    double roadTemperature() const { return shownDay_.road; }
+    /// The hour of a time of day, by its name
+    Q_INVOKABLE double hourOfTime(const QString& id) const;
+    /// Picks when drives start, by its name, kept in the settings; one under way goes on from there at once
+    Q_INVOKABLE void chooseTimeOfDay(const QString& id);
+    /// For this run only, as from the command line, until another time is picked
+    void startAt(double hour);
     /// What the live car sounds like: played while it is live. Without it the car is silent.
     void setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source);
     bool hasCarSound() const { return soundFiles_ != nullptr; }
@@ -353,6 +373,9 @@ signals:
     void settingsAsked();
     /// The pause menu's Garage
     void garageAsked();
+    /// The pause menu's Conditions
+    void conditionsAsked();
+    void conditionsChanged();
     /// The pause menu's Main menu: the interface asks first, as this ends the drive (`toTitle`)
     void titleAsked();
     /// The player asked to close the program
@@ -416,6 +439,13 @@ private:
     /// The view the player keeps, or behind the car where this one hasn't it
     Seat keptSeat(const std::string& view) const;
     bool hasView(Seat seat) const { return !traitsOf(seat).onCar || rig_->eye(seat) != nullptr; }
+    /// The hour a drive starts at
+    double startHour() const;
+    std::optional<std::string> circuitsOwnTime() const;
+    /// The hour a drive starts at on the live car, if there is one: the day begins again
+    void startDay();
+    /// The hour, the temperatures and the sun as they are now
+    void followDay(Clock::time_point now);
     /// The camera of the view it is driven in
     void placeCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
     /// Where the scene is seen from: a view of the driven car, the title screen's, or the one the player
@@ -551,6 +581,19 @@ private:
     Clock::time_point steered_ = since_;
     bool dragging_ = false;
     QPointF dragFrom_;
+    /// Given for this run
+    std::optional<double> givenHour_;
+    /// As the menus show it
+    struct ShownDay {
+        double hour = 0.0;
+        double air = 0.0;
+        double road = 0.0;
+
+        bool operator==(const ShownDay&) const = default;
+    };
+    ShownDay shownDay_;
+    SkyMoment sky_;
+    Clock::time_point skyAt_{};
 };
 
 } // namespace lcd

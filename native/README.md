@@ -330,6 +330,15 @@ Where each driving view's camera is, and what shakes it, is in `sim/driving_came
 npx tsx native/tools/driving-camera-reference.ts > native/tests/driving_camera_reference.json
 ```
 
+`sim/day_clock` is the hour on the circuit: the sun's course, the air's and the road's temperature. `render/daylight` turns
+the sun's place into the light, the haze, the sky and the exposure, and `render/colour_look` into the small change of colours
+at dusk and at night. `--time 19:30`, or a name such as `dusk`, starts drives and pictures at that hour, whatever the
+settings keep. All of it is compared with the web version's own:
+
+```sh
+npx tsx native/tools/daylight-reference.ts > native/tests/daylight_reference.json
+```
+
 A converted car's mirrors (its `MIRROR` parts) show the road behind: `content/car_mirrors` aims them and finds what one picture
 must show, `render/mirror_glass` draws it. The strip at the top of the screen is `hud/hud_mirror` and `render/mirror_strip`:
 

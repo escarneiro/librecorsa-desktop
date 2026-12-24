@@ -342,6 +342,23 @@ TEST_CASE("numbers past a double's range are taken as JSON.parse takes them") {
     CHECK(parsePlayerSettings(R"({"camera":"1e999"})").camera == std::nullopt);
 }
 
+TEST_CASE("a time of day picked is kept as the web keeps it") {
+    const Json picked = reference()["timesPicked"];
+    CHECK(picked.size() == 9 * 9 * 8);
+    for (const Json& row : picked) {
+        CAPTURE(row.dump());
+        PlayerSettings settings;
+        settings.timeOfDay = row[0].get<std::string>();
+        settings.timeOfDayChosen = row[1].get<bool>();
+        const auto own = row[2].is_null() ? std::nullopt : std::optional(row[2].get<std::string>());
+        CHECK(lcd::timeOfDayOn(settings, own) == row[4].get<std::string>());
+        const PlayerSettings next = lcd::withTimeOfDay(settings, row[3].get<std::string>(), own);
+        CHECK(next.timeOfDay == row[5].get<std::string>());
+        CHECK(next.timeOfDayChosen == row[6].get<bool>());
+    }
+    CHECK(lcd::withTimeOfDay({}, "evening", std::nullopt) == PlayerSettings{});
+}
+
 TEST_CASE("settings by name: every field, set by the reader's rules") {
     const PlayerSettings usual;
     const auto fields = settingFields(usual);

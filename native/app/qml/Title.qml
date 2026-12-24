@@ -6,6 +6,7 @@ import QtQuick.Shapes
 import LibreCorsa.Native
 import "ui"
 import "title"
+import "conditions"
 
 // The title screen over the live scene (the web's TitleMenu): the logo and the input in use at the top; bottom left the
 // rail with what the port has (Drive, the circuit and the car, Settings, Credits and Quit); bottom right what Drive
@@ -27,7 +28,7 @@ FocusScope {
     /// No settings were kept yet: Drive says it is the quick setup, as the web's first visit does
     property bool firstRun: false
 
-    /// The open panel: circuit, garage or credits; none on the title screen itself
+    /// The open panel: circuit, garage, conditions or credits; none on the title screen itself
     property string panel: ""
 
     readonly property var circuit: content.circuit || ({})
@@ -40,14 +41,15 @@ FocusScope {
     readonly property real railWidth: Math.min(width >= 1280 ? 500 : 460, width - 2 * padX)
     readonly property string speedUnit: scene ? scene.speedUnit : "kmh"
 
+    readonly property var timeNames: ({ dawn: "Dawn", morning: "Morning", noon: "Noon", midday: "Midday", afternoon: "Afternoon", golden_hour: "Golden hour", dusk: "Dusk", night: "Night" })
     readonly property var classNames: ({ f1: "Open-wheel", gt3: "GT", hypercar: "Hypercar", proto: "Proto", stock: "Stock Car", classic: "Classic", road: "Road", fs: "Formula Student" })
     readonly property var classColours: ({ f1: "pink", gt3: "cyan", hypercar: "azure", proto: "purple", stock: "crimson", classic: "lemon", road: "amber", fs: "green" })
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
-    readonly property var panels: ["circuit", "garage", "credits"]
-    readonly property var panelTitles: ({ circuit: "Circuit", garage: "Garage", credits: "Credits", car: "Car" })
-    readonly property var panelWidths: ({ circuit: 1480, garage: 1000, credits: 1160, car: 1480 })
+    readonly property var panels: ["circuit", "garage", "conditions", "credits"]
+    readonly property var panelTitles: ({ circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", car: "Car" })
+    readonly property var panelWidths: ({ circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, car: 1480 })
     /// The car browser came back to the garage: the cursor goes to Change car
     property bool backToChangeCar: false
     readonly property real slimWidth: 240
@@ -56,7 +58,7 @@ FocusScope {
         // The car browser is the garage's
         return ({ circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
                   car: slim ? slimGarage : garageRow,
-                  credits: slim ? slimCredits : creditsRow })[id];
+                  conditions: slim ? slimConditions : conditionsRow, credits: slim ? slimCredits : creditsRow })[id];
     }
     /// The cursor on a panel's entry in the rail shown (in the panel where the rail is hidden)
     function focusEntry(id) {
@@ -288,6 +290,18 @@ FocusScope {
                     label: "Garage"
                     detail: (title.car.title || "") + (title.car.tyres ? " · " + title.car.tyres : "")
                     onClicked: title.openPanel("garage")
+                }
+                RailRow {
+                    id: conditionsRow
+
+                    objectName: "railConditions"
+                    width: grid.cell
+                    size: "md"
+                    alignTop: true
+                    icon: "conditions"
+                    label: "Conditions"
+                    detail: title.timeNames[title.scene.timeOfDay] || ""
+                    onClicked: title.openPanel("conditions")
                 }
                 RailRow {
                     id: settingsRow
@@ -586,6 +600,13 @@ FocusScope {
             panelId: "garage"
             icon: "garage"
         }
+        SlimRow {
+            id: slimConditions
+
+            objectName: "slimConditions"
+            panelId: "conditions"
+            icon: "conditions"
+        }
         RailRow {
             objectName: "slimSettings"
             width: slimRail.width
@@ -636,7 +657,7 @@ FocusScope {
                 id: panelLoader
 
                 width: parent.width
-                sourceComponent: ({ circuit: circuitPanel, garage: garagePanel, credits: creditsPanel,
+                sourceComponent: ({ circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel,
                                     car: carPanel })[title.panel] || null
             }
         }
@@ -693,6 +714,14 @@ FocusScope {
                     focusChangeCar();
                 }
             }
+        }
+    }
+    Component {
+        id: conditionsPanel
+
+        ConditionsSheet {
+            width: parent ? parent.width : 0
+            scene: title.scene
         }
     }
     Component {

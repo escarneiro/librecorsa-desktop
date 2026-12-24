@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace lcd {
 
@@ -79,6 +80,11 @@ struct DriveState {
     std::array<TyreReading, kWheels> tyres{};
     /// The front tyres' best temperatures, low and high
     std::array<double, 2> tyreWindow{};
+
+    /// The hour on the circuit, if it has one (DrivenCar::setDay), and how warm the air and the road are (°C)
+    std::optional<double> hour;
+    double air = 0.0;
+    double road = 0.0;
 
     /// Steps of `kVehicleStep` since the drive began
     std::uint64_t steps = 0;

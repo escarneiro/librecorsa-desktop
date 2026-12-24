@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import "ui" as Ui
 import "settings" as Settings
 import "garage" as Garage
+import "conditions" as Conditions
 
 // Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
 // (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
@@ -37,7 +38,7 @@ Item {
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
-        opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
     }
 
     // The computer's use, for testing: with or without the HUD, under the odometer's place at the top centre. The
@@ -47,7 +48,7 @@ Item {
 
         objectName: "usagePlate"
         visible: root.scene.usageShown && !root.scene.title && !root.scene.forPictures
-        opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
         anchors.horizontalCenter: parent.horizontalCenter
         y: hud.odometerTop + (hud.visible && hud.odometerShown ? 44 * hud.fit : 0)
         width: usageText.implicitWidth + 28
@@ -325,7 +326,7 @@ Item {
         anchors.fill: parent
         scene: root.scene
         visible: root.scene.paused && !root.scene.forPictures
-        opacity: settingsScreen.visible || garageScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
     }
 
     // Over the pause menu
@@ -340,6 +341,13 @@ Item {
         // Under the Settings screen only the scene shows (hidden by opacity: the focus to go back to stays)
         opacity: settingsScreen.visible ? 0 : 1
         onSettingsAsked: settingsScreen.open("driving")
+    }
+
+    Conditions.ConditionsScreen {
+        id: conditionsScreen
+
+        objectName: "conditionsScreen"
+        scene: root.scene
     }
 
     // Over the title screen, the pause menu or the Garage
@@ -366,7 +374,7 @@ Item {
     Binding {
         target: root.scene
         property: "settingsOpen"
-        value: settingsScreen.visible || garageScreen.visible || quitCard.visible
+        value: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || quitCard.visible
     }
     Connections {
         target: root.scene
@@ -378,6 +386,9 @@ Item {
         }
         function onGarageAsked() {
             Qt.callLater(() => garageScreen.open());
+        }
+        function onConditionsAsked() {
+            Qt.callLater(() => conditionsScreen.open());
         }
         function onTitleAsked() {
             Qt.callLater(() => quitCard.open());

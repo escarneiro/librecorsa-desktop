@@ -10,6 +10,7 @@
  *   npx tsx native/tools/settings-reference.ts > native/tests/settings_reference.json
  */
 import { parsePlayerSettings, pushLibraryRecent, toggleLibraryFavorite, type ContentLibrary, type LibraryKind } from "../../src/lib/settings/player-settings";
+import { TIME_OF_DAY_PRESETS, applyConditionsChoice, resolveTimeOfDay, DEFAULT_SESSION_CONDITIONS } from "../../src/lib/sim/weather";
 import { DRIVING_CAMERA_MODES } from "../../src/lib/render/camera-modes";
 
 /** mulberry32 from a fixed seed: the texts are written out with their answers, so any repeatable chance will do */
@@ -114,6 +115,9 @@ const FIELDS: Field[] = [
   [["cameraFeel", "radialBlur"], "number", 0, 1],
   [["cameraFeel", "shake"], "number", 0, 1],
   [["cameraFeel", "outside"], "boolean"],
+  [["conditions", "timeOfDay"], "choice", TIME_OF_DAY_PRESETS],
+  [["conditions", "timeScale"], "number", 0, 120],
+  [["timeOfDayChosen"], "boolean"],
   [["ui", "units", "temperature"], "choice", ["c", "f"]],
   [["ui", "units", "pressure"], "choice", ["bar", "psi"]],
   [["ui", "detail"], "choice", ["simple", "advanced"]],
@@ -228,7 +232,16 @@ function readOf(s: Record<string, unknown>, path: string[]): unknown {
   return here;
 }
 
-const DEFAULTS = parsePlayerSettings({}) as unknown as Record<string, unknown>;
+// Of no save at all: of an empty one, the web takes the time of day for the player's pick
+const DEFAULTS = parsePlayerSettings(undefined) as unknown as Record<string, unknown>;
+
+/**
+ * The program's one other reading: a file with no `conditions` and no `timeOfDayChosen` is its own from before it had
+ * them (every save of the web's has the first), and nothing was picked
+ */
+function neverAsked(raw: unknown): boolean {
+  return typeof raw === "object" && raw !== null && !Array.isArray(raw) && !("conditions" in raw) && typeof (raw as Record<string, unknown>).timeOfDayChosen !== "boolean";
+}
 
 /** Whether the file names a wheel type the web takes: the program keeps a chosen type apart from the default */
 function typeChosen(raw: unknown): boolean {
@@ -249,6 +262,7 @@ for (let i = 0; i < COUNT; i++) {
     // As loadPlayerSettings: the defaults
   }
   const s = parsePlayerSettings(raw) as unknown as Record<string, unknown>;
+  if (neverAsked(raw)) s.timeOfDayChosen = false;
   // As the program writes them, where they differ from the defaults: each field at its place, the wheel's type
   // wherever the file chose one
   const fields: Record<string, unknown> = {};
@@ -290,4 +304,18 @@ for (let r = 0; r < 80; r++) {
   libraryRuns.push({ steps, after });
 }
 
-console.log(JSON.stringify({ libraryRuns, tool: `settings-reference.ts with Node ${process.versions.node}`, drivingViews: DRIVING_CAMERA_MODES, cases }));
+/** [kept, chosen, the circuit's own, picked, shown, then kept, then chosen]: the Conditions panel's tiles */
+const timesPicked: unknown[] = [];
+for (const kept of TIME_OF_DAY_PRESETS)
+  for (const chosen of [false, true]) {
+    if (!chosen && kept !== DEFAULT_SESSION_CONDITIONS.timeOfDay) continue; // Never kept so
+    for (const own of [undefined, ...TIME_OF_DAY_PRESETS])
+      for (const picked of TIME_OF_DAY_PRESETS) {
+        const saved = { ...DEFAULT_SESSION_CONDITIONS, timeOfDay: kept };
+        const shown = resolveTimeOfDay(saved, chosen, own);
+        const next = applyConditionsChoice(saved, chosen, shown, { ...shown, timeOfDay: picked }, own);
+        timesPicked.push([kept, chosen, own ?? null, picked, shown.timeOfDay, next.conditions.timeOfDay, next.timeOfDayChosen]);
+      }
+  }
+
+console.log(JSON.stringify({ libraryRuns, timesPicked, tool: `settings-reference.ts with Node ${process.versions.node}`, drivingViews: DRIVING_CAMERA_MODES, cases }));

@@ -1,6 +1,5 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-#include "daylight.glsl"
 #include "sky.glsl"
 
 layout(push_constant) uniform View {
@@ -9,12 +8,12 @@ layout(push_constant) uniform View {
     vec4 right;
     vec4 up;
     vec4 back;
-    Daylight daylight;
+    SkyLook look;
 };
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 outColour;
 
 void main() {
     vec3 direction = normalize(at.x * right.xyz - at.y * up.xyz - back.xyz);
-    outColour = vec4(skyLight(direction, daylight.toSun.xyz, right.w), 1.0);
+    outColour = vec4(skyLight(direction, look, right.w, length(fwidth(direction))), 1.0);
 }

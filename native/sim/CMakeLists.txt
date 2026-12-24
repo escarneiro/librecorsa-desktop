@@ -35,6 +35,8 @@ add_library(lcd_sim STATIC
     title_camera.hpp
     contact_patch.cpp
     contact_patch.hpp
+    day_clock.cpp
+    day_clock.hpp
     drive_force.cpp
     drive_force.hpp
     drive_state.cpp

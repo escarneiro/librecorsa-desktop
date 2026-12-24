@@ -66,6 +66,8 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/title/ContentBrowser.qml
     qml/title/CreditsPanel.qml
     qml/title/Facts.qml
+    qml/conditions/ConditionsScreen.qml
+    qml/conditions/ConditionsSheet.qml
     qml/garage/CompoundGlyph.qml
     qml/garage/GarageScreen.qml
     qml/garage/GarageSheet.qml
@@ -112,6 +114,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/NavList.qml
     qml/ui/OptionTile.qml
     qml/ui/PadGlyph.qml
+    qml/ui/PauseScreen.qml
     qml/ui/PillFace.qml
     qml/ui/PromptBar.qml
     qml/ui/RailRow.qml

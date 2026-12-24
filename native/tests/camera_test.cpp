@@ -1,5 +1,4 @@
 #include "render/camera.hpp"
-#include "render/daylight.hpp"
 
 #include <doctest/doctest.h>
 
@@ -98,14 +97,4 @@ TEST_CASE("a camera may lean") {
     CHECK(camera.axes.up[0] == about(1.0));
     CHECK(camera.axes.right[1] == about(-1.0));
     CHECK(camera.axes.back[2] == about(1.0));
-}
-
-TEST_CASE("the evening sun is 14 degrees up") {
-    const lcd::Daylight light = lcd::goldenHour();
-    const auto& s = light.toSun;
-    CHECK(s[0] * s[0] + s[1] * s[1] + s[2] * s[2] == about(1.0));
-    CHECK(s[1] == about(std::sin(14.0 * std::numbers::pi / 180.0)));
-    // The web version's, which it turns by 90 degrees for a car that points to +x
-    CHECK(s[0] == about(0.774913));
-    CHECK(s[2] == about(-0.583939));
 }

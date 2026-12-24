@@ -23,6 +23,8 @@ namespace lcd {
 namespace {
 
 constexpr double kTurn = 2.0 * std::numbers::pi;
+/// A drive's start, if nothing says otherwise: midday
+constexpr double kUsualHour = 14.0;
 constexpr double kSpinPerSecond = kTurn / 24.0;
 constexpr double kPerPixel = 0.006;
 constexpr double kPerKey = kTurn / 72.0;
@@ -142,6 +144,7 @@ GarageModel::Folders SceneControls::garageFolders() {
 
 void SceneControls::setGameContent(std::shared_ptr<const GameContent> content) {
     game_ = std::move(content);
+    startDay();
     refreshBrowsers();
 }
 
@@ -212,6 +215,7 @@ void SceneControls::setContent(Content content) {
     trackId_ = std::move(content.trackId);
     shown_ = std::move(content.shown);
     showWornLivery();
+    startDay();
     // Kept as the web keeps them: the choice, and the recents (the web's `pushLibraryRecent` on each change)
     if (settingsFile_) {
         PlayerSettings next = settings_;
@@ -438,6 +442,9 @@ void SceneControls::setLive(bool live) {
         // A button held as the car starts (Start on the title screen) is no press for the game
         padBefore_ = pad_.value_or(PadReading{});
         live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_, walls_);
+        // Cold tyres are as warm as the air
+        startDay();
+        live_->ask([](DrivenCar& car) { car.toGrid(); });
         // A new session: the last one's best lap is no reference
         hud_.forgetBest();
         live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
@@ -552,6 +559,9 @@ void SceneControls::choose(int item) {
         break;
     case MenuItem::Garage:
         emit garageAsked();
+        break;
+    case MenuItem::Conditions:
+        emit conditionsAsked();
         break;
     case MenuItem::Settings:
         emit settingsAsked();
@@ -675,6 +685,7 @@ void SceneControls::useSettings(SettingsFile file) {
     emit speedUnitChanged();
     // The player's own aid levels are kept per assist preset
     loadSetup();
+    startDay();
     applySettings();
     emit settingsChanged();
 }
@@ -901,6 +912,9 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
             emit seatChanged();
         }
     }
+    if (settings_.timeOfDay != before.timeOfDay || settings_.timeScale != before.timeScale ||
+        settings_.timeOfDayChosen != before.timeOfDayChosen)
+        startDay();
     applySettings();
     saveSettings();
     setup_.tuner = shownTuner();
@@ -992,6 +1006,77 @@ void SceneControls::readInstruments(const DriveState& car) {
     if (car.times.last)
         instruments_ += QString(" (last %1)").arg(time(*car.times.last));
     emit instrumentsChanged();
+}
+
+std::optional<std::string> SceneControls::circuitsOwnTime() const {
+    const ContentTrack* track = game_ ? game_->track(trackId_) : nullptr;
+    return track != nullptr ? track->defaultTimeOfDay : std::nullopt;
+}
+
+QString SceneControls::timeOfDay() const {
+    // None of them for an hour given
+    return givenHour_ ? QString() : QString::fromStdString(timeOfDayOn(settings_, circuitsOwnTime()));
+}
+
+QString SceneControls::circuitTime() const {
+    return QString::fromStdString(circuitsOwnTime().value_or(""));
+}
+
+double SceneControls::hourOfTime(const QString& id) const {
+    return hourOf(id.toStdString()).value_or(0.0);
+}
+
+double SceneControls::startHour() const {
+    if (givenHour_)
+        return *givenHour_;
+    return hourOf(timeOfDayOn(settings_, circuitsOwnTime())).value_or(kUsualHour);
+}
+
+void SceneControls::startAt(double hour) {
+    givenHour_ = hour;
+    startDay();
+}
+
+void SceneControls::chooseTimeOfDay(const QString& id) {
+    if (!hourOf(id.toStdString()))
+        return;
+    const PlayerSettings next = withTimeOfDay(settings_, id.toStdString(), circuitsOwnTime());
+    const bool given = givenHour_.has_value();
+    givenHour_.reset();
+    if (next == settings_ && given)
+        startDay();
+    changeSettings(next);
+}
+
+void SceneControls::startDay() {
+    skyAt_ = {};
+    if (live_)
+        live_->ask([day = DayClock(startHour(), settings_.timeScale)](DrivenCar& car) { car.setDay(day); });
+    emit conditionsChanged();
+}
+
+void SceneControls::followDay(Clock::time_point now) {
+    // Ten times a second, as the web: shadows then don't crawl in every frame
+    if (now - skyAt_ < std::chrono::milliseconds(100))
+        return;
+    skyAt_ = now;
+    double hour = startHour();
+    double air = lcd::airTemperature(hour);
+    double road = lcd::roadTemperature(hour);
+    if (live_)
+        if (const DriveState& car = live_->state(); car.hour) {
+            hour = *car.hour;
+            air = car.air;
+            road = car.road;
+        }
+    const SunPlace sun = sunAt(hour);
+    sky_ = {.elevation = sun.elevation, .azimuth = sun.azimuth};
+    // Each change draws the interface again: whole minutes and degrees
+    const ShownDay shown{std::round(hour * 60.0) / 60.0, std::round(air), std::round(road)};
+    if (shown == shownDay_)
+        return;
+    shownDay_ = shown;
+    emit conditionsChanged();
 }
 
 QString SceneControls::seatName() const {
@@ -1238,7 +1323,9 @@ SceneState SceneControls::drawn() {
         hud_.hide();
         garage_->setLive(std::nullopt);
     }
+    followDay(now);
     SceneState state;
+    state.sky = sky_;
     state.seconds = seconds;
     state.frozen = live_ ? livePaused_ : driving_ && paused_;
     state.carPlace = {car.position.x, car.position.y, car.position.z};
@@ -1272,7 +1359,7 @@ SceneState SceneControls::drawn() {
     if (live_)
         readings = dashReadingsOf(live_->state(), hud_.deltaS());
     CarSurroundings around;
-    around.sunElevationDeg = sunElevationDeg(goldenHour());
+    around.sunElevationDeg = sky_.elevation;
     state.carGlow = rig_->lamps().glow(lamps_, readings.car, around, seconds);
     if (dash_ != nullptr) {
         CarDash::Frame shown = dash_->update(dashMemory_, readings, around, livePaused_ ? 0.0 : seconds);

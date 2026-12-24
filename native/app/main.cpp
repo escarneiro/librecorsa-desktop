@@ -8,6 +8,7 @@
 #include "content/garage_file.hpp"
 #include "content/player_settings.hpp"
 #include "core/strict_fp.hpp"
+#include "sim/day_clock.hpp"
 
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -15,6 +16,7 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTime>
 #include <QVulkanInstance>
 
 #include <algorithm>
@@ -133,10 +135,14 @@ int main(int argc, char** argv) {
                                      "(the same edge everywhere) or soft "
                                      "(softer the farther what throws them is).",
                                      "kind");
-    options.addOptions({graphics,  validate,  shadows,  selfTest, timings,      tone, carFile,
-                        trackFile, modFolder, view,     at,       braking,      dirt, recording,
-                        drive,     autopilot, player,   feedback, settingsFile, kit,  fullscreen,
-                        windowed,  dev,       odometer, usage,    fullGarage});
+    const QCommandLineOption time("time",
+                                  "The hour drives start at this time, whatever the settings keep: 19:30, or "
+                                  "dawn, morning, noon, midday, afternoon, golden_hour, dusk or night.",
+                                  "hour");
+    options.addOptions({time,       graphics,  validate,  shadows,  selfTest, timings,      tone,
+                        carFile,    trackFile, modFolder, view,     at,       braking,      dirt,
+                        recording,  drive,     autopilot, player,   feedback, settingsFile, kit,
+                        fullscreen, windowed,  dev,       odometer, usage,    fullGarage});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -168,6 +174,16 @@ int main(int argc, char** argv) {
     const QStringList shadowKinds{"none", "even", "soft"}; // As lcd::SunShadows
     if (options.isSet(shadows) && !shadowKinds.contains(options.value(shadows)))
         return fail("--shadows takes none, even or soft");
+
+    std::optional<double> hour;
+    if (options.isSet(time)) {
+        const QString wanted = options.value(time);
+        hour = lcd::hourOf(wanted.toStdString());
+        if (const QTime clock = QTime::fromString(wanted, "H:mm"); clock.isValid())
+            hour = clock.hour() + clock.minute() / 60.0;
+        if (!hour)
+            return fail("--time takes an hour, such as 19:30, or the name of a time of day, such as dusk");
+    }
 
     std::vector<double> from;
     for (const QString& number : options.value(view).split(',', Qt::SkipEmptyParts)) {
@@ -389,6 +405,8 @@ int main(int argc, char** argv) {
             // The garage's setups beside them, as the web keeps them apart in the browser
             window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
         }
+        if (hour)
+            window.scene().startAt(*hour);
         // Quit on the title screen (or Ctrl+Q): as the window's own close button
         QObject::connect(&window.scene(), &lcd::SceneControls::quitAsked, &window, &QWindow::close,
                          Qt::QueuedConnection);

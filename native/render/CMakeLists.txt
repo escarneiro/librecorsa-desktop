@@ -20,6 +20,8 @@ add_library(lcd_render STATIC
     contact_shadow.cpp
     contact_shadow.hpp
     computed_image.hpp
+    colour_look.cpp
+    colour_look.hpp
     daylight.cpp
     daylight.hpp
     depth.hpp

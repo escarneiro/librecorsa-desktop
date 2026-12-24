@@ -69,7 +69,7 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
              VK_IMAGE_ASPECT_COLOR_BIT),
       graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
               VK_IMAGE_ASPECT_COLOR_BIT),
-      daylight_(goldenHour()), environment_(device_, daylight_), shadow_(device_),
+      daylight_(skyLight(moment_)), environment_(device_), shadow_(device_),
       sky_(device_, samples_.samples()), contactShadow_(device_, samples_.samples()), reflections_(device_),
       surfaces_(device_), road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
       car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled,
@@ -303,6 +303,8 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     constexpr ImageUse presenting{VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
 
+    if (scene.sky != moment_)
+        daylight_ = skyLight(moment_ = scene.sky);
     adaptEye(scene);
     drawScene(commands, scene);
     drawEffects(commands, scene);
@@ -331,12 +333,15 @@ std::array<float, 2> Renderer::groundBlur(const Camera& camera) {
 void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const VkExtent2D size = sceneExtent();
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
-    const Vec3 toSun{daylight_.toSun[0], daylight_.toSun[1], daylight_.toSun[2]};
+    const std::array<float, 4>& light = daylight_.light.toSun;
+    const Vec3 toSun{light[0], light[1], light[2]};
+    if (renewal_.due(moment_, scene.seconds))
+        environment_.renew(commands, daylight_);
     const auto cascades = sunCascades(scene.camera, aspect, toSun, shadow_.shape());
     road_->advance(commands, frame_, plan_.groundDetail, scene.seconds,
                    scene.rolling ? &*scene.rolling : nullptr);
     const ModelView::Scene drawn{scene.camera,
-                                 daylight_,
+                                 daylight_.light,
                                  aspect,
                                  static_cast<float>(size.height),
                                  plan_.shadows,
@@ -408,7 +413,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (mirrorGlass_ && scene.mirrors.body)
         mirrorGlass_->draw(commands, scene.camera.viewProjection(aspect), *scene.mirrors.body);
     track_->drawSolid(commands, frame_);
-    sky_.draw(commands, scene.camera, daylight_, aspect);
+    sky_.draw(commands, scene.camera, daylight_.sky, aspect);
     if (scene.carFootprint)
         contactShadow_.draw(commands, ContactShadow::Of::Car, *scene.carFootprint, scene.camera, aspect);
     for (const Footprint& tyre : scene.tyreFootprints)
@@ -443,7 +448,7 @@ void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene
         track_->prepareAside(frame_, side, seen);
         reflections_.beginSide(commands, side);
         track_->drawAsideSolid(commands, frame_, side);
-        sky_.drawReflected(commands, camera, daylight_);
+        sky_.drawReflected(commands, camera, daylight_.sky);
         track_->drawAsideSeeThrough(commands, frame_, side);
         reflections_.endSide(commands, side);
     }
@@ -474,7 +479,7 @@ void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const 
     track_->prepareAside(frame_, picture, seen);
     view.begin(commands);
     track_->drawAsideSolid(commands, frame_, picture);
-    sky_.drawBehind(commands, from.camera, daylight_, from.aspect);
+    sky_.drawBehind(commands, from.camera, daylight_.sky, from.aspect);
     track_->drawAsideSeeThrough(commands, frame_, picture);
     view.end(commands);
 }
@@ -482,8 +487,11 @@ void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const 
 void Renderer::adaptEye(const SceneState& scene) {
     const Vec3& back = scene.camera.axes.back;
     const SunGlare::Direction view{-double{back[0]}, -double{back[1]}, -double{back[2]}};
-    const SunGlare::Direction toSun{daylight_.toSun[0], daylight_.toSun[1], daylight_.toSun[2]};
-    glare_.advance(scene.seconds, SunGlare::dazzling(view, toSun, sunElevationDeg(daylight_), 0.0, 0.0));
+    // Not the moon
+    const std::array<float, 4>& sun = daylight_.sky.toSun;
+    const SunGlare::Direction toSun{sun[0], sun[1], sun[2]};
+    glare_.advance(scene.seconds,
+                   SunGlare::dazzling(view, toSun, moment_.elevation, moment_.cloud, moment_.rain));
 }
 
 void Renderer::drawEffects(VkCommandBuffer commands, const SceneState& scene) {
@@ -502,9 +510,10 @@ void Renderer::drawGraded(VkCommandBuffer commands, const SceneState& scene) {
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     beginRendering(commands, sceneExtent(), colour, nullptr);
-    const float exposure = static_cast<float>(daylight_.exposure * glare_.exposure()) * scene.exposure;
-    toneMap_.draw(commands, {exposure, sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled,
-                             plan_.glows, plan_.occlusionSamples > 0, scene.speedBlur, scene.darkening});
+    const float exposure = static_cast<float>(daylight_.light.exposure * glare_.exposure()) * scene.exposure;
+    toneMap_.draw(commands,
+                  {exposure, sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled, plan_.glows,
+                   plan_.occlusionSamples > 0, scene.speedBlur, scene.darkening, colourLook(moment_)});
     if (scene.mirrors.strip) {
         // From the window's pixels to the scene's
         MirrorStrip::Place place = scene.mirrors.strip->place;

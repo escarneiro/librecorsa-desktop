@@ -347,6 +347,15 @@ web's picture of the same place.
   would have been in the mirrors. The player's own car is in neither, as in the web. Left out: a screen in place of a mirror
   (`extFx.mirrors` with `isMonitor`), as no car here has one, and the mirrors of the web's own cars.
 
+- **7.10**, part 1 (2026-12-24): the hour. The eight times of day of the web, on the title screen's and the pause menu's new
+  Conditions page, and how fast time passes there (still, or 1 to 60 times as fast). **Drives now start at midday**, as in the
+  web, or at a circuit's own time; before, it was always the golden hour. The sun's course, light, haze, exposure, sky,
+  moon and stars, the air's and the road's temperature (so the tyres': the road has 50 °C at midday, 41 °C before) and the
+  colours of dusk and night are the web's in 700 made-up skies, clear, cloudy and in rain. The sky's picture that cars reflect
+  is made again as the sun moves on. Beside the web at Spa from dawn to night the pictures are alike but for the headlights
+  (7.11). Left out: the colours of three circuits that only LibreCorsa has (Monaco, VIR, Qiddiya). Clouds and rain are in the
+  curves but can't be chosen yet: 7.13, 7.15 and milestone 8. Part 2, the physical sky of Medium and High, is next.
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.

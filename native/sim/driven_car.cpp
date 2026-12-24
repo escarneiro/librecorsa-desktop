@@ -319,6 +319,16 @@ void DrivenCar::settle() {
     timer_.look(place_.forwards, place_.offTrack);
 }
 
+void DrivenCar::setDay(const DayClock& day) {
+    day_ = day;
+    feelDay();
+}
+
+void DrivenCar::feelDay() {
+    vehicle_.surroundings.air = day_->air();
+    vehicle_.surroundings.road = day_->road();
+}
+
 void DrivenCar::drive(double seconds, const PlayerInput& input) {
     if (!std::isfinite(seconds) || seconds <= 0.0)
         return;
@@ -328,6 +338,10 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
         steps++;
     waiting_ -= steps * kVehicleStep;
     const double driven = steps * kVehicleStep;
+    if (day_) {
+        day_->advance(driven);
+        feelDay();
+    }
 
     if (autopilotDrives) {
         if (autopilotIdle_ > kStale)

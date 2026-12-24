@@ -172,6 +172,13 @@ struct PlayerSettings {
     bool roadBlur = false;
     /// `cameraFeel`
     CameraFeel cameraFeel;
+    /// When a drive starts: one of `timesOfDay()` (`conditions.timeOfDay`), and whether the player picked it
+    /// (`timeOfDayChosen`). Until then a circuit with a time of its own, as for a night race, starts at that
+    /// (`timeOfDayOn`).
+    std::string timeOfDay = "midday";
+    bool timeOfDayChosen = false;
+    /// Hours that pass on the circuit for each real one; 0 for a time that stays (`conditions.timeScale`)
+    double timeScale = 0.0;
     /// "c" or "f" (`ui.units.temperature`)
     std::string temperatureUnit = "c";
     /// "bar" or "psi" (`ui.units.pressure`): the garage's tyre pressures
@@ -197,6 +204,14 @@ struct PlayerSettings {
 
 /// A setting's value: a number, true or false, or a word
 using SettingValue = std::variant<double, bool, std::string>;
+
+/// When a drive starts on a circuit (the web's `resolveTimeOfDay`)
+/// @param circuits the circuit's own time of day, if it has one
+std::string timeOfDayOn(const PlayerSettings& settings, const std::optional<std::string>& circuits);
+/// Another time of day picked on that circuit (the web's `applyConditionsChoice`): the one it would start at
+/// anyway goes back to following the circuits. No change for a name that is none, or the one shown.
+PlayerSettings withTimeOfDay(const PlayerSettings& settings, const std::string& picked,
+                             const std::optional<std::string>& circuits);
 
 /// Whether the car's own mirrors are live: the player's choice, else not on Low
 bool carMirrorsOn(const PlayerSettings& settings);

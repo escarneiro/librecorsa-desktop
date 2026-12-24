@@ -104,6 +104,10 @@ DriveState stateOf(const DrivenCar& car) {
     out.brakes = car.electronics().brakes();
     out.aids = car.aids;
     out.autopilot = car.autopilotDrives;
+    if (car.day())
+        out.hour = car.day()->hour();
+    out.air = vehicle.surroundings.air;
+    out.road = vehicle.surroundings.road;
     return out;
 }
 

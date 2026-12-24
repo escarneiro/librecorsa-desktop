@@ -48,6 +48,7 @@ struct SceneMirrors {
 /// What the picture shows
 struct SceneState {
     Camera camera;
+    SkyMoment sky;
     /// From each of the car model's nodes to the world
     std::vector<Mat4> car;
     /// Of those nodes, the ones not drawn, but in shadows: the driver's head, from the driver's eye
@@ -189,7 +190,10 @@ private:
     Attachment scene_;
     /// As a screen shows it
     Attachment graded_;
-    Daylight daylight_;
+    /// Of the frame
+    SkyMoment moment_;
+    SkyLight daylight_;
+    SkyRenewal renewal_;
     Environment environment_;
     SunShadow shadow_;
     Sky sky_;

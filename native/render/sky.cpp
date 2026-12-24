@@ -17,7 +17,7 @@ struct View {
     std::array<float, 4> right;
     std::array<float, 4> up;
     std::array<float, 4> back;
-    Daylight daylight;
+    SkyLook look;
 };
 
 std::array<float, 4> scaled(const Vec3& v, float by) {
@@ -47,21 +47,21 @@ void Sky::setSamples(VkSampleCountFlagBits samples) {
     pipeline_.emplace(device_, options(samples));
 }
 
-void Sky::draw(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight, float aspect) const {
-    draw(commands, *pipeline_, camera, daylight, aspect, 1.0F);
+void Sky::draw(VkCommandBuffer commands, const Camera& camera, const SkyLook& look, float aspect) const {
+    draw(commands, *pipeline_, camera, look, aspect, 1.0F);
 }
 
-void Sky::drawReflected(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight) const {
-    draw(commands, plain_, camera, daylight, 1.0F, 0.0F);
+void Sky::drawReflected(VkCommandBuffer commands, const Camera& camera, const SkyLook& look) const {
+    draw(commands, plain_, camera, look, 1.0F, 0.0F);
 }
 
-void Sky::drawBehind(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight,
+void Sky::drawBehind(VkCommandBuffer commands, const Camera& camera, const SkyLook& look,
                      float aspect) const {
-    draw(commands, plain_, camera, daylight, aspect, 1.0F);
+    draw(commands, plain_, camera, look, aspect, 1.0F);
 }
 
-void Sky::draw(VkCommandBuffer commands, const Pipeline& pipeline, const Camera& camera,
-               const Daylight& daylight, float aspect, float sunDisc) {
+void Sky::draw(VkCommandBuffer commands, const Pipeline& pipeline, const Camera& camera, const SkyLook& look,
+               float aspect, float sunDisc) {
     const Camera::Axes& axes = camera.axes;
     const float edge = std::tan(camera.fieldOfView / 2.0F);
     // The lens shift moves the picture across: a point's ray is the one 2 × shiftX to its left, and so
@@ -71,7 +71,7 @@ void Sky::draw(VkCommandBuffer commands, const Pipeline& pipeline, const Camera&
     Vec3 back{};
     for (std::size_t i = 0; i < 3; i++)
         back[i] = axes.back[i] + shift * axes.right[i] + lift * axes.up[i];
-    View view{scaled(axes.right, edge * aspect), scaled(axes.up, edge), scaled(back, 1.0F), daylight};
+    View view{scaled(axes.right, edge * aspect), scaled(axes.up, edge), scaled(back, 1.0F), look};
     view.right[3] = sunDisc;
     pipeline.bind(commands);
     vkCmdPushConstants(commands, pipeline.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof view, &view);

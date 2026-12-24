@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/autopilot.hpp"
+#include "sim/day_clock.hpp"
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
 #include "sim/steering_assist.hpp"
@@ -118,6 +119,11 @@ public:
     /// Where they stand (the web's `getLiveTunerState`), those the car has
     GarageTuner tuner() const;
 
+    /// The hour, from now on: the air and the road are as warm as it makes them, and it goes on with the
+    /// drive. Tyres already on the car keep their heat. Without it both stay as at the golden hour.
+    void setDay(const DayClock& day);
+    const std::optional<DayClock>& day() const { return day_; }
+
     /// Drives on by some seconds, at most a quarter of one
     void drive(double seconds, const PlayerInput& input);
 
@@ -162,6 +168,7 @@ private:
     void putAt(double s, double lateral, double speed, bool keepTyres);
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
     void settle();
+    void feelDay();
     /// A cold pressure at the tyres' temperature as the setup sheet states it, or back
     double sheetPressure(double pressure, bool toSheet) const;
     DriverInput playerInput(const PlayerInput& input, std::optional<double> direct);
@@ -194,6 +201,7 @@ private:
     /// psi, at the tyres' own temperature for cold pressures: front left, front right, rear left, rear right
     std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;
+    std::optional<DayClock> day_;
     std::uint64_t wallImpacts_ = 0;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;

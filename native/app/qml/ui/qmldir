@@ -17,6 +17,7 @@ Meter 1.0 Meter.qml
 NavList 1.0 NavList.qml
 OptionTile 1.0 OptionTile.qml
 PadGlyph 1.0 PadGlyph.qml
+PauseScreen 1.0 PauseScreen.qml
 PillFace 1.0 PillFace.qml
 PromptBar 1.0 PromptBar.qml
 RailRow 1.0 RailRow.qml

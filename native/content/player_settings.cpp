@@ -2,6 +2,7 @@
 
 #include "content/json_numbers.hpp"
 #include "content/mod_manifest.hpp"
+#include "sim/day_clock.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -168,6 +169,10 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"cameraFeel", "radialBlur"}, s.cameraFeel.blur, 0.0, 1.0);
     visit.number({"cameraFeel", "shake"}, s.cameraFeel.shake, 0.0, 1.0);
     visit.boolean({"cameraFeel", "outside"}, s.cameraFeel.outside);
+    visit.choice({"conditions", "timeOfDay"}, s.timeOfDay,
+                 {"dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"});
+    visit.number({"conditions", "timeScale"}, s.timeScale, 0.0, 120.0);
+    visit.boolean({"timeOfDayChosen"}, s.timeOfDayChosen);
     visit.choice({"ui", "units", "temperature"}, s.temperatureUnit, {"c", "f"});
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});
@@ -386,6 +391,13 @@ PlayerSettings parsed(const Json& raw) {
                                                     isCameraKept(camera->get<std::string>()))
         settings.camera = camera->get<std::string>();
     eachField(settings, Reader{raw});
+    // The web's rule for a save that doesn't say: any other than the default of that time was the player's
+    // pick. (A file with no conditions at all is this program's own from before it had them: nothing was
+    // picked.)
+    if (const Json* chosen = field(raw, "timeOfDayChosen"); chosen == nullptr || !chosen->is_boolean())
+        settings.timeOfDayChosen = field(raw, "conditions") != nullptr && settings.timeOfDay != "golden_hour";
+    if (!settings.timeOfDayChosen)
+        settings.timeOfDay = PlayerSettings{}.timeOfDay;
     // Older saves only have the preset: the tuning starts from it
     if (const Json* pad = field(raw, "padTuning"); pad == nullptr || !isObject(*pad))
         padFromSensitivity(settings.pad, settings.padSensitivity);
@@ -423,6 +435,21 @@ PlayerSettings parsePlayerSettings(const std::string& text) {
     } catch (const Json::parse_error&) {
         return {};
     }
+}
+
+std::string timeOfDayOn(const PlayerSettings& settings, const std::optional<std::string>& circuits) {
+    return settings.timeOfDayChosen ? settings.timeOfDay : circuits.value_or(settings.timeOfDay);
+}
+
+PlayerSettings withTimeOfDay(const PlayerSettings& settings, const std::string& picked,
+                             const std::optional<std::string>& circuits) {
+    PlayerSettings out = settings;
+    if (!hourOf(picked) || picked == timeOfDayOn(settings, circuits))
+        return out;
+    const std::string usual = PlayerSettings{}.timeOfDay;
+    out.timeOfDayChosen = picked != circuits.value_or(usual);
+    out.timeOfDay = out.timeOfDayChosen ? picked : usual;
+    return out;
 }
 
 bool carMirrorsOn(const PlayerSettings& settings) {

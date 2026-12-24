@@ -681,6 +681,40 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Down);
         press(Qt::Key_Return);
         QCoreApplication::processEvents();
+        // Conditions: on the time that the drive began at; Right to the next one, chosen, and the drive's
+        // hour with it
+        {
+            const QQuickItem* root = window_.overlay()->root();
+            auto* conditions = root->findChild<QQuickItem*>("conditionsScreen");
+            if (conditions == nullptr || !conditions->isVisible())
+                return "the pause menu's Conditions didn't open";
+            window_.overlay()->polish();
+            const auto tile = [conditions](const char* name) { return shownItem(conditions, name); };
+            const QQuickItem* midday = tile("time-midday");
+            if (midday == nullptr || !midday->hasActiveFocus())
+                return "Conditions didn't start on the time chosen";
+            if (scene.hour() != 14.0)
+                return "the drive didn't begin at midday";
+            press(Qt::Key_Left);
+            const QQuickItem* before = tile("time-noon");
+            if (before == nullptr || !before->hasActiveFocus())
+                return "Left from midday didn't reach noon";
+            press(Qt::Key_Return);
+            for (int i = 0; i < 100 && scene.hour() != 12.0; i++) {
+                QThread::msleep(10);
+                scene.state();
+            }
+            if (scene.hour() != 12.0 || scene.settings().timeOfDay != "noon" ||
+                scene.state().sky.elevation < 70.0)
+                return "noon chosen in Conditions didn't come";
+            scene.chooseTimeOfDay("midday");
+            press(Qt::Key_Escape);
+            if (conditions->isVisible() || !scene.paused() || scene.menuChoice() != 3)
+                return "Esc didn't close Conditions onto the pause menu";
+        }
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QCoreApplication::processEvents();
         const auto* settingsScreen = window_.overlay()->root()->findChild<QQuickItem*>("settingsScreen");
         if (settingsScreen == nullptr || !settingsScreen->isVisible())
             return "the pause menu's Settings didn't open the Settings screen";
@@ -688,17 +722,17 @@ const char* SelfTest::tryInput() {
         // from the categories, closed onto the pause menu
         press(Qt::Key_W);
         press(Qt::Key_Escape);
-        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != 3)
+        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != 4)
             return "Esc didn't close the Settings screen onto the pause menu";
         press(Qt::Key_Down);
-        if (!scene.paused() || scene.menuChoice() != 4)
+        if (!scene.paused() || scene.menuChoice() != 5)
             return "the pause menu has no Main menu";
         press(Qt::Key_Return);
         // It asks first
         if (!asks(true) || scene.title() || !scene.live())
             return "Main menu didn't ask before it ended the drive";
         press(Qt::Key_Return);
-        if (!asks(false) || scene.title() || !scene.paused() || scene.menuChoice() != 4)
+        if (!asks(false) || scene.title() || !scene.paused() || scene.menuChoice() != 5)
             return "Keep driving didn't go back to the pause menu";
         press(Qt::Key_Return);
         if (!asks(true))

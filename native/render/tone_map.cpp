@@ -21,6 +21,8 @@ struct Constants {
     float nearest;
     float speedBlur;
     float darkening;
+    std::int32_t looks;
+    ColourLook look;
 };
 
 constexpr std::uint32_t kPictures = 4;
@@ -70,7 +72,9 @@ void ToneMap::draw(VkCommandBuffer commands, const Settings& settings) const {
                               settings.glowing ? 1 : 0,
                               settings.creases ? Camera::kNearest : 0.0F,
                               settings.speedBlur,
-                              settings.darkening};
+                              settings.darkening,
+                              settings.look == ColourLook{} ? 0 : 1,
+                              settings.look};
     vkCmdPushConstants(commands, pipeline_.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                        &constants);
     vkCmdDraw(commands, 3, 1, 0, 0);

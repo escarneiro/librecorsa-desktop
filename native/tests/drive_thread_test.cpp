@@ -111,6 +111,37 @@ TEST_CASE("a drive on its thread is the same as without one") {
     CHECK(drive.state().place.forwards > 5.0);
 }
 
+TEST_CASE("the hour goes on with the drive, and warms the car's surroundings") {
+    // On tyres that a garage would warm, so that they start as the air when they aren't
+    lcd::CarData data = bonneville();
+    for (auto& compound : data.compounds)
+        compound.front.pressure.blanketTemperature = compound.rear.pressure.blanketTemperature = 70.0;
+    lcd::DrivenCar car(data, testPad());
+    CHECK(!lcd::stateOf(car).hour);
+    CHECK(lcd::stateOf(car).air == 27.0);
+    CHECK(lcd::stateOf(car).road == 41.0);
+
+    // An hour each minute, from the dawn's cold
+    lcd::DayClock day(6.3, 60.0);
+    car.setDay(day);
+    CHECK(lcd::stateOf(car).hour == 6.3);
+    CHECK(lcd::stateOf(car).air == day.air());
+    CHECK(lcd::stateOf(car).road == day.road());
+    car.toGrid();
+    // Tyres put on cold are as warm as that air, not as the golden hour's
+    for (const lcd::TyreReading& tyre : lcd::stateOf(car).tyres)
+        CHECK(tyre.temp == std::round(day.air()));
+    for (int i = 0; i < 600; i++) {
+        car.drive(0.1, {});
+        day.advance(0.1);
+    }
+    const lcd::DriveState now = lcd::stateOf(car);
+    CHECK(*now.hour == doctest::Approx(7.3).epsilon(1e-4));
+    CHECK(now.air == doctest::Approx(day.air()).epsilon(1e-4));
+    CHECK(now.road == doctest::Approx(day.road()).epsilon(1e-4));
+    CHECK(now.air > lcd::airTemperature(6.3));
+}
+
 TEST_CASE("poses are those of the recorded lap") {
     const std::filesystem::path file = kRepository / "native/traces/test-pad-lap.lctrace";
     if (!std::filesystem::exists(file)) {

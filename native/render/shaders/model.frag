@@ -338,7 +338,7 @@ void main() {
     Scattered metal = scatter(table, colour.rgb, f90);
     vec3 notReflected = 1.0 - nonMetal.once - nonMetal.more;
     vec3 around = textureLod(surroundings, n, float(textureQueryLevels(surroundings) - 1)).rgb; // Over PI
-    float shows = finished ? m.shows.x : 1.0;
+    float shows = (finished ? m.shows.x : 1.0) * daylight.surroundings;
     around *= shows;
     vec3 fill = mix(daylight.fromBelow.rgb, daylight.fromAbove.rgb, 0.5 * n.y + 0.5);
     vec3 diffuse = matt * notReflected * (fill + around * PI);

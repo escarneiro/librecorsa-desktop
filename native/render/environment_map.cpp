@@ -86,7 +86,10 @@ EnvironmentMap::EnvironmentMap(const Device& device, MadeBy by)
 }
 
 void EnvironmentMap::begin(VkCommandBuffer commands) const {
-    transition(commands, sharp_.image(), sharp_.range(), kFresh,
+    // Whatever it shows goes; blur() may have just read it
+    ImageUse before = blurredBefore_ ? kLookedUp : kFresh;
+    before.layout = kFresh.layout;
+    transition(commands, sharp_.image(), sharp_.range(), before,
                by_ == MadeBy::Computing ? kComputed : kDrawn);
 }
 

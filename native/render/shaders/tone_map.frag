@@ -16,6 +16,7 @@
 //   misrepresented as being the original software. 3. This notice may not be removed or altered from any source
 //   distribution.
 #include "tone_curve.glsl"
+#include "colour_look.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 0, binding = 1) uniform sampler2D glow;   // bloom.hpp
@@ -34,6 +35,9 @@ layout(push_constant) uniform Settings {
     /// At speed: away from the middle the picture is blurred, and darker. 0 to 1
     float speedBlur;
     float darkening;
+    /// 1 if the colours are changed
+    int looks;
+    ColourLook look;
 };
 layout(location = 0) out vec4 outColour;
 
@@ -241,6 +245,8 @@ void main() {
     if (sharpness > 0.001)
         light = sharpened(gl_FragCoord.xy, own, light);
     vec3 shown = toneMapped(light * exposure);
+    if (looks != 0)
+        shown = pow(looked(pow(shown, vec3(1.0 / 2.2)), look), vec3(2.2));
     if (darkening > 0.0) {
         float outwards = length((uv - 0.5) * 2.0) * 0.70710678;
         // As the eye sees it

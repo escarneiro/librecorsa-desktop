@@ -21,7 +21,7 @@ public:
 
     /// Only its first level needs making. Always in VK_IMAGE_LAYOUT_GENERAL
     const ComputedImage& sharp() const { return sharp_; }
-    /// Before the first is made
+    /// Before the first is made, and before any that is computed
     void begin(VkCommandBuffer commands) const;
     /// Before and after a side of the sharp picture is drawn, between vkCmdBeginRendering and
     /// vkCmdEndRendering
