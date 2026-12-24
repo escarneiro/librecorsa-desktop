@@ -17,6 +17,9 @@ struct Camera {
         Vec3 back;
     };
 
+    /// Nothing nearer than this is drawn
+    static constexpr float kNearest = 0.05F;
+
     Vec3 position;
     Axes axes;
     /// From the picture's bottom to its top

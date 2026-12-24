@@ -3,7 +3,7 @@
 
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProjection;
-    // The camera's axes and place
+    // The camera's axes and place, and in eye.w a pixel's width at a distance of 1 m
     vec4 right;
     vec4 up;
     vec4 back;
@@ -49,7 +49,7 @@ struct Material {
     // The ground's detail (SurfaceLook): how wide its map is (0 for none), how strong its slopes, its roughness and its
     // colour are
     vec4 surface;
-    // From where on it fades and where it is gone (m), and 1 for the road
+    // From where on it fades and where it is gone (m), 1 for the road, and a cable's radius (m), 0 for all else
     vec4 ground;
     // The average colour of a ground's closer picture, which lies in the emissive one's place, and how wide it is; 0 for
     // none

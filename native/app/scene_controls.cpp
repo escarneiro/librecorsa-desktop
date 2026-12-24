@@ -1221,14 +1221,22 @@ SceneState SceneControls::state() {
         state.camera.shiftX = static_cast<float>(view.frameX);
         return state;
     }
+    const CarRig::Eye* eye = eyeOf(seat_);
+    CameraFeelNow feel;
+    if (live_ && (seat_ == Seat::Chase || eye != nullptr))
+        feel = cameraFeelNow(settings_.cameraFeel, eye != nullptr, live_->state().place.forwards * 3.6);
+    state.speedBlur = static_cast<float>(feel.blur);
+    state.darkening = static_cast<float>(feel.darkening);
     if (driven && seat_ == Seat::Chase) {
         const ChaseCamera::View view = chase_.update(paused_ ? 0.0 : seconds, car, shape);
         state.camera = cameraAt(single(view.position), single(view.lookAt), single(view.up),
-                                static_cast<float>(view.fieldOfViewDeg * kPerDegree));
+                                static_cast<float>((view.fieldOfViewDeg + feel.widerDeg) * kPerDegree));
         return state;
     }
-    if (const CarRig::Eye* eye = eyeOf(seat_); driven && eye != nullptr) {
-        state.camera = fromCar(*eye, car, shape);
+    if (driven && eye != nullptr) {
+        CarRig::Eye wider = *eye;
+        wider.fieldOfViewDeg += feel.widerDeg;
+        state.camera = fromCar(wider, car, shape);
         return state;
     }
     const bool road = flying_ || still_;

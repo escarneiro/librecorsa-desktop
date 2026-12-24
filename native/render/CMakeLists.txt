@@ -10,6 +10,8 @@ add_library(lcd_render STATIC
     barrier.hpp
     buffer.cpp
     buffer.hpp
+    bloom.cpp
+    bloom.hpp
     camera.cpp
     camera.hpp
     computed_image.cpp
@@ -33,6 +35,8 @@ add_library(lcd_render STATIC
     graphics_plan.hpp
     model_view.cpp
     model_view.hpp
+    occlusion.cpp
+    occlusion.hpp
     overlay.cpp
     overlay.hpp
     picture.cpp
@@ -50,10 +54,14 @@ add_library(lcd_render STATIC
     sampler.cpp
     sampler.hpp
     scene_format.hpp
+    screen_pass.cpp
+    screen_pass.hpp
     sky.cpp
     sky.hpp
     sun_cascades.cpp
     sun_cascades.hpp
+    sun_glare.cpp
+    sun_glare.hpp
     sun_shadow.cpp
     sun_shadow.hpp
     surface_maps.cpp
@@ -71,6 +79,9 @@ add_library(lcd_render STATIC
 target_include_directories(lcd_render PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_render PUBLIC lcd_content lcd_options Vulkan::Vulkan)
 lcd_add_shaders(lcd_render
+    shaders/bloom_bright.frag
+    shaders/bloom_down.frag
+    shaders/bloom_up.frag
     shaders/contact_shadow.frag
     shaders/contact_shadow.vert
     shaders/filter_cube.comp
@@ -81,6 +92,8 @@ lcd_add_shaders(lcd_render
     shaders/picture.frag
     shaders/picture.vert
     shaders/reflection_table.comp
+    shaders/occlusion.frag
+    shaders/occlusion_blur.frag
     shaders/road_fade.frag
     shaders/road_marks.frag
     shaders/road_marks.vert

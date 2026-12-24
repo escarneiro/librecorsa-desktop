@@ -25,6 +25,7 @@ import { cleanScanMaterial, SPARSE_CUTOUT } from "../../src/lib/render/scan-mate
 import { inheritedTag } from "../../src/lib/render/fit-visual-road";
 import { applySurfaceDetail, surfaceKindForName, type SurfaceKind } from "../../src/lib/render/surface-detail";
 import { castShadowExtra, SHADOW_RECEIVE_ONLY, shouldMeshCastShadow } from "../../src/lib/scene-builder";
+import { applyWireAa } from "../../src/lib/render/wire-aa";
 import { cutSceneryBoxes, isCutMaterialMesh } from "../../src/lib/scenery-cuts";
 
 const CASES = 120;
@@ -71,6 +72,10 @@ const GROUND_EXTRAS: unknown[] = [
   { groundDetail: true }, { groundDetail: null }, { groundDetail: { tileM: -1, mean: [1, 1, 1] } }, { groundDetail: { tileM: 7, mean: [0.4, 0.3, 0.2] }, depthOffset: -1 },
   { groundDetail: { tileM: 7, mean: [0.4, 0.3, 0.2] }, alphaKind: "cutout" }, { groundDetail: { tileM: 3, mean: [1, 1, 1, 1] } },
 ];
+/** Then circuits of cables: tubes a few centimetres across, long and short, by their materials' names, some of them see-through */
+const CABLED = 60;
+let cabled = false;
+const CABLE_NAMES = ["stahlseil", "Cable_1", "WIRE", "cbl", "rope", "barbed_wire", "wire_asph", "cable concrete", "wire", "steel"];
 const SHADOW_TOPS = ["Track_Model", "Track_Model", "Track_Model", "Prop_Tree", "Env_Hill", "Track_Fence", "Track_Kerbs", "Terrain", "Lake", "Scenery", "prop_low", "Track_Pit_Markings", "Track_Runoff_Paint"];
 const SHADOW_NAMES = ["", "a", "wall", "wall", "post.1", "post.1", "Prop_x"];
 const SHADOW_EXTRAS: unknown[] = [
@@ -137,6 +142,8 @@ const prepare = new AsyncFunction(
 ) as (...args: unknown[]) => Promise<void>;
 /** What a material was given, but for the grass that a photo of the ground gets by itself */
 const surfaces = new WeakMap<THREE.Material, SurfaceKind>();
+/** The radius of each cable */
+const cables = new WeakMap<THREE.Material, number>();
 const stubs: Record<string, unknown> = {
   showColliders: false,
   colliderDebugMaterial: () => null,
@@ -164,7 +171,10 @@ const stubs: Record<string, unknown> = {
     if (applySurfaceDetail(mat, kind)) surfaces.set(mat, kind);
   },
   tieredAnisotropy: () => {},
-  applyWireAa: () => {},
+  applyWireAa: (mesh: THREE.Mesh) => {
+    const radius = applyWireAa(mesh);
+    if (radius !== null) cables.set(mesh.material as THREE.Material, radius);
+  },
   isCircuitWater: () => false,
   registerCircuitWater: () => {},
   roadMaterialNames: new Set(),
@@ -296,9 +306,9 @@ function makeModel(png: Buffer): Built {
       if (chance(0.8)) material.emissiveTexture = { index: 0 };
       if (chance(0.2)) material.emissiveFactor = [0.1, 0, 0.2];
     }
-    const name = ground ? pick(GROUND_NAMES) : cutOut ? pick(CUT_OUT_NAMES) : focused ? pick(["concrete", "Concrete_Wall", "trees", ""]) : pick(MATERIAL_NAMES);
+    const name = cabled ? pick(CABLE_NAMES) : ground ? pick(GROUND_NAMES) : cutOut ? pick(CUT_OUT_NAMES) : focused ? pick(["concrete", "Concrete_Wall", "trees", ""]) : pick(MATERIAL_NAMES);
     if (name) material.name = name;
-    const mode = cutOut ? pick(["MASK", "MASK", "MASK", "BLEND"]) : focused ? "BLEND" : pick([undefined, "OPAQUE", "MASK", "BLEND", "BLEND", "BLEND"]);
+    const mode = cabled ? pick([undefined, "OPAQUE", "MASK", "BLEND"]) : cutOut ? pick(["MASK", "MASK", "MASK", "BLEND"]) : focused ? "BLEND" : pick([undefined, "OPAQUE", "MASK", "BLEND", "BLEND", "BLEND"]);
     if (mode) material.alphaMode = mode;
     if (chance(focused ? 0.6 : 0.35)) material.alphaCutoff = pick([0.1, 0.5, 0.7]);
     if (cutOut && chance(0.1)) material.alphaCutoff = 0;
@@ -319,11 +329,14 @@ function makeModel(png: Buffer): Built {
     const primitives: Record<string, unknown>[] = [];
     for (let p = chance(0.6) ? 1 : count(2, 3); p > 0; p--) {
       const vertices = count(3, 12);
+      const thick = cabled ? pick([0.002, 0.03, 0.05, 0.08]) : 0;
+      const tall = cabled ? pick([0.2, 0.45, 1, 5]) : 0;
       const position: number[] = [];
       const normal: number[] = [];
       const uv: number[] = [];
       for (let v = 0; v < vertices; v++) {
-        position.push(between(-20, 20), shadowed ? between(-0.62, 0.62) : between(-20, 20), between(-20, 20));
+        if (cabled) position.push(between(0, thick), (v % 2) * tall + between(0, thick), between(0, thick));
+        else position.push(between(-20, 20), shadowed ? between(-0.62, 0.62) : between(-20, 20), between(-20, 20));
         normal.push(0, 1, 0);
         uv.push(random(), random());
       }
@@ -378,7 +391,7 @@ function makeModel(png: Buffer): Built {
   const scenes: Record<string, unknown>[] = [];
   for (let s = chance(0.85) ? 1 : 2; s > 0; s--) {
     const roots: number[] = [];
-    for (let r = count(1, 5); r > 0; r--) roots.push(makeNode(ground ? pick(GROUND_TOPS) : shadowed ? pick(SHADOW_TOPS) : tagged ? pick(["Track_Model", ""]) : (focused || cutOut) && chance(0.7) ? "Track_Model" : pick(TOP_NAMES), 0));
+    for (let r = count(1, 5); r > 0; r--) roots.push(makeNode(cabled ? pick(["Track_Model", "Track_Model", "Scenery", "Track_Kerbs", "Track_Markings"]) : ground ? pick(GROUND_TOPS) : shadowed ? pick(SHADOW_TOPS) : tagged ? pick(["Track_Model", ""]) : (focused || cutOut) && chance(0.7) ? "Track_Model" : pick(TOP_NAMES), 0));
     const scene: Record<string, unknown> = { nodes: roots };
     const name = pick(SCENE_NAMES);
     if (name) scene.name = name;
@@ -443,6 +456,7 @@ function materialOut(object: THREE.Mesh): Record<string, number | boolean | stri
     order: object.renderOrder,
     leaf: m.customProgramCacheKey().includes("scenery-leaf"),
     coverage: m.alphaToCoverage,
+    cable: cables.get(m) ?? 0,
     sparse: m.customProgramCacheKey().includes("fence-far"),
     ...(ground || patches.includes("surface-detail") ? { surface: patches.includes("surface-detail") ? (surfaces.get(m) ?? "grass") : "" } : {}),
     ...(ground
@@ -499,15 +513,17 @@ async function main(): Promise<void> {
   setAlphaToCoverage(true);
   const png = await softPng();
   const cases = [];
-  for (let c = 0; c < CASES + FOCUSED + TAGGED + SHADOWED + CUT_OUT + GROUND; c++) {
+  for (let c = 0; c < CASES + FOCUSED + TAGGED + SHADOWED + CUT_OUT + GROUND + CABLED; c++) {
     focused = c >= CASES && c < CASES + FOCUSED;
     tagged = c >= CASES + FOCUSED && c < CASES + FOCUSED + TAGGED;
     shadowed = c >= CASES + FOCUSED + TAGGED && c < CASES + FOCUSED + TAGGED + SHADOWED;
-    ground = c >= CASES + FOCUSED + TAGGED + SHADOWED + CUT_OUT;
-    cutOut = !ground && c >= CASES + FOCUSED + TAGGED + SHADOWED;
+    cabled = c >= CASES + FOCUSED + TAGGED + SHADOWED + CUT_OUT + GROUND;
+    ground = !cabled && c >= CASES + FOCUSED + TAGGED + SHADOWED + CUT_OUT;
+    cutOut = !ground && !cabled && c >= CASES + FOCUSED + TAGGED + SHADOWED;
     if (c === CASES + FOCUSED + TAGGED) random = mulberry32(20261224);
     if (cutOut && c === CASES + FOCUSED + TAGGED + SHADOWED) random = mulberry32(20261225);
     if (c === CASES + FOCUSED + TAGGED + SHADOWED + CUT_OUT) random = mulberry32(20261226);
+    if (c === CASES + FOCUSED + TAGGED + SHADOWED + CUT_OUT + GROUND) random = mulberry32(20261227);
     const built = makeModel(png);
     const result = await run(built);
     cases.push({ glb: built.glb.toString("base64"), cutMaterials: built.cutMaterials, cutBoxes: built.cutBoxes, ...(shadowed ? { noShadowMeshes: built.noShadowMeshes, noShadowMaterials: built.noShadowMaterials } : {}), ...(ground ? { roadMaterials: built.roadMaterials } : {}), ...result });

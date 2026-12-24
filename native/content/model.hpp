@@ -125,7 +125,7 @@ struct Material {
     /// Pulled towards the eye by this much, as Three.js's polygonOffset with factor and units both this, negated:
     /// paint lying on the ground beneath it
     double depthBias = 0.0;
-    /// Whether it hides what is drawn after it and behind (glTF's see-through materials never do)
+    /// Whether it hides what is drawn after it and behind (glTF's see-through materials don't)
     bool depthWrite = true;
     /// A circuit's cut-out: its edges cover some of a pixel's samples (the web's `registerCutout`)
     bool coverage = false;
@@ -140,6 +140,9 @@ struct Material {
     /// has its own detail, and `surface` is None.
     bool road = false;
     std::optional<GroundDetail> groundDetail;
+    /// A circuit's cable, built as a tube this thick (its radius, m): far away it is drawn a pixel wide, and
+    /// as much fainter (wire-aa.ts). 0 for anything else.
+    double cable = 0.0;
     /// Drawn after those of a lower order (Three.js's renderOrder), the solid ones and the see-through ones apart
     int drawOrder = 0;
 };

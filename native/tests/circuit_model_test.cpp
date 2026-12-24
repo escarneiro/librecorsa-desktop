@@ -7,9 +7,11 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -114,6 +116,7 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
     std::size_t others = 0;
     std::size_t roads = 0;
     std::size_t closer = 0;
+    std::size_t cables = 0;
     std::array<std::size_t, 6> surfaces{};
     for (std::size_t c = 0; c < cases.size(); c++) {
         CAPTURE(c);
@@ -163,12 +166,14 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
                 const bool blend = m.alphaMode == AlphaMode::Blend;
                 CHECK(blend == look.at("blend").get<bool>());
                 CHECK((m.alphaMode == AlphaMode::Mask ? m.alphaCutoff : 0.0) == look.at("alphaTest").get<double>());
-                CHECK((!blend && m.depthWrite) == look.at("depthWrite").get<bool>());
+                CHECK(m.depthWrite == look.at("depthWrite").get<bool>());
                 CHECK(m.depthBias == look.at("depthBias").get<double>());
                 CHECK(m.drawOrder == look.at("order").get<int>());
                 CHECK(m.leaf == look.at("leaf").get<bool>());
                 CHECK(m.coverage == look.at("coverage").get<bool>());
                 CHECK(m.sparse == look.at("sparse").get<bool>());
+                CHECK(m.cable == look.at("cable").get<double>());
+                cables += m.cable > 0.0 ? 1 : 0;
                 CHECK(nameOf(m.surface) == look.value("surface", ""));
                 CHECK(m.road == look.value("road", false));
                 CHECK((m.groundDetail ? m.groundDetail->tile : 0.0) == look.value("closer", 0.0));
@@ -194,8 +199,41 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
     CHECK(others > 50);
     CHECK(roads > 30);
     CHECK(closer > 30);
+    CHECK(cables > 30);
     for (const std::size_t kind : surfaces)
         CHECK(kind > 15);
+}
+
+TEST_CASE("a cable is as thick as its normals say, however many sides it has") {
+    const auto cableOf = [](int sides, double radius) {
+        Model model;
+        model.materials.emplace_back().name = "bridge_cable";
+        MeshPart& part = model.meshes.emplace_back().parts.emplace_back();
+        part.material = 0;
+        for (int i = 0; i <= sides; i++) {
+            const double turned = 2.0 * std::numbers::pi * i / sides;
+            const auto x = static_cast<float>(std::cos(turned));
+            const auto z = static_cast<float>(std::sin(turned));
+            const auto r = static_cast<float>(radius);
+            for (const float y : {0.0F, 3.0F})
+                part.vertices.push_back({{x * r, y, z * r}, {x, 0.0F, z}, {0.0F, 0.0F}});
+        }
+        for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(sides); i++)
+            for (const std::uint32_t corner : {0U, 1U, 2U, 2U, 1U, 3U})
+                part.indices.push_back(2 * i + corner);
+        Node& node = model.nodes.emplace_back();
+        node.name = "Track_Model";
+        node.mesh = 0;
+        node.local = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        model.roots = {0};
+        prepareCircuitModel(model, TrackMesh{});
+        return model.materials[*model.meshes[*model.nodes[0].mesh].parts[0].material].cable;
+    };
+    // The web's hexagon
+    CHECK(cableOf(6, 0.03) == doctest::Approx(0.018).epsilon(1e-4));
+    CHECK(cableOf(24, 0.03) == doctest::Approx(0.018).epsilon(1e-4));
+    // Its edges are 4 cm long
+    CHECK(cableOf(48, 0.3) == 0.0);
 }
 
 TEST_CASE("a picture's alpha tells an opaque, a cut-out and a soft one apart") {

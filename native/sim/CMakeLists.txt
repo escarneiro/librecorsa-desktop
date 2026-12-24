@@ -16,6 +16,8 @@ add_library(lcd_sim STATIC
     brush_tyre.hpp
     car_data.cpp
     car_data.hpp
+    camera_feel.cpp
+    camera_feel.hpp
     car_setup.cpp
     car_setup.hpp
     car_outline.cpp

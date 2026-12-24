@@ -1,16 +1,19 @@
 #pragma once
 
 #include "render/attachment.hpp"
+#include "render/bloom.hpp"
 #include "render/contact_shadow.hpp"
 #include "render/environment.hpp"
 #include "render/glass.hpp"
 #include "render/gpu_timer.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/model_view.hpp"
+#include "render/occlusion.hpp"
 #include "render/overlay.hpp"
 #include "render/picture.hpp"
 #include "render/road_surface.hpp"
 #include "render/sky.hpp"
+#include "render/sun_glare.hpp"
 #include "render/sun_shadow.hpp"
 #include "render/surface_maps.hpp"
 #include "render/swapchain.hpp"
@@ -40,6 +43,9 @@ struct SceneState {
     double seconds = 0.0;
     /// The car as it leaves rubber and marks on the road, while it is driven
     std::optional<RoadMarks::Car> rolling;
+    /// Away from the middle the picture is blurred and darker, as at speed: 0 to 1
+    float speedBlur = 0.0F;
+    float darkening = 0.0F;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
@@ -121,7 +127,11 @@ private:
     /// How far the ground's detail is blurred in this frame, as the camera has moved since the last
     std::array<float, 2> groundBlur(const Camera& camera);
     void drawScene(VkCommandBuffer commands, const SceneState& scene);
-    void drawGraded(VkCommandBuffer commands);
+    /// The exposure for an eye that looks where this camera does
+    void adaptEye(const SceneState& scene);
+    /// What tone_map.frag adds to the scene
+    void drawEffects(VkCommandBuffer commands, const SceneState& scene);
+    void drawGraded(VkCommandBuffer commands, const SceneState& scene);
     /// Sharpened once enlarged along its edges, not before
     bool sharpensLater() const;
     void drawPicture(VkCommandBuffer commands, const Swapchain::Image& target);
@@ -134,6 +144,8 @@ private:
     /// The scene with several samples for each pixel, if it is drawn so, and then with one
     Attachment samples_;
     Attachment depth_;
+    /// One of those samples, for what reads depths
+    Attachment depthOnce_;
     Attachment scene_;
     /// As a screen shows it
     Attachment graded_;
@@ -148,10 +160,13 @@ private:
     std::unique_ptr<ModelView> track_;
     Glass glass_;
     Overlay overlay_;
+    Bloom bloom_;
+    Occlusion occlusion_;
     ToneMap toneMap_;
     Picture picture_;
     /// Where the camera was in the last frame, for the ground's blur
     std::optional<Vec3> cameraBefore_;
+    SunGlare glare_;
     std::vector<GlassPane> panes_;
     float blur_ = 0.0F;
     std::array<GpuTimer, kFramesInFlight> timers_;

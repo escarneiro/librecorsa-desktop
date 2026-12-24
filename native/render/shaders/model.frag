@@ -21,6 +21,7 @@ layout(set = 1, binding = 5) uniform sampler2D surfaceDetail;   // SurfaceMaps
 layout(location = 0) in vec3 normal;
 layout(location = 1) in vec2 uv;
 layout(location = 2) in vec3 place;
+layout(location = 3) in float there; // Less than 1 for a cable drawn wider than it is
 layout(location = 0) out vec4 outColour;
 
 #include "ground_detail.glsl"
@@ -108,6 +109,7 @@ float smoothed(float roughness, float turn, vec3 bumpsX, vec3 bumpsY) {
 void main() {
     Material m = materials[material];
     vec4 colour = texture(baseColour, uv) * m.baseColour;
+    colour.a *= there;
     vec3 metalRough = texture(metallicRoughness, uv).rgb;
     vec3 bump = texture(normalMap, uv).xyz * 2.0 - 1.0;
     float occlusion = 1.0 + m.occlusionStrength * (texture(occlusionMap, uv).r - 1.0);

@@ -287,6 +287,15 @@ what a car leaves, `render/road_surface` keeps it in a picture on the card. What
 npx tsx native/tools/road-marks-reference.ts > native/tests/road_marks_reference.json
 ```
 
+Over the finished scene come the darkening of creases (`render/occlusion`; Medium and High), the glow round bright things
+(`render/bloom`; High) and, facing a low sun, a darker picture that glows less (`render/sun_glare`); `shaders/tone_map.frag`
+puts them together. Settings › Display › Camera has effects that grow with the car's speed, all off at first: a wider view,
+darker corners and a blur away from the middle (`sim/camera_feel`). How much of each is checked against the web's code:
+
+```sh
+npx tsx native/tools/after-effects-reference.ts > native/tests/after_effects_reference.json
+```
+
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
 self-test on each window system there is:

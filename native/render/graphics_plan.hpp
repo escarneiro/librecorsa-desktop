@@ -29,6 +29,10 @@ struct GraphicsPlan {
     /// (`setSurfaceDetailQuality`, TrackStateMap's `setQuality`)
     bool groundDetail = true;
     bool groundBlur = false;
+    /// Bright things glow (`plan.bloom`)
+    bool glows = true;
+    /// Around each pixel, to find how dark creases are (`plan.ao`); 0 if they aren't darkened
+    int occlusionSamples = 12;
     /// The scene's pixels for each of the window's, per side
     double scale = 1.0;
     /// A smaller scene is enlarged along its edges, not merely stretched

@@ -248,10 +248,10 @@ web's picture of the same place.
 | [x] | **7.2** Trees and leaves: alpha to coverage (`alpha-coverage.ts`), leaves matt, lit alike from both sides and kept whole far away (`leaf-shading.ts`) | M | Trees at Spa and Monza no longer shimmer or thin out with distance |
 | [x] | **7.3** Graphics settings: Quality (Low, Medium, High), Render resolution, Sharpen, Driver body, each saved as the web's, and what each turns off (`adaptive-quality.ts`: `presetPlan`); the scene drawn at its own size and scaled up. Automatic quality only if a real card needs it | M | Each preset looks and costs what it should; changing one while driving is seamless |
 | [x] | **7.4** The road and the ground: the asphalt's grain and rubbered line, `surface-detail.ts`, `ground-detail.ts`, `asphalt-sheen.ts` and `track-state-map.ts`' dry half (the marks that tyres leave), Road detail blur | L | The road reads as a road from the cockpit at speed, on the Test Pad and on imported circuits |
-| [ ] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping. Also cables kept a pixel wide (`wire-aa.ts`) | M | Pictures beside the web's agree; the cost of each is known |
+| [x] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping. Also cables kept a pixel wide (`wire-aa.ts`) | M | Pictures beside the web's agree; the cost of each is known |
 | [ ] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), glass at grazing angles, dark lamp covers cleared, race number panels | M | The cars beside the web's from four sides |
 | [ ] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
-| [ ] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake | L | A lap in each camera on the Scirocco and a converted car |
+| [ ] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`) | L | A lap in each camera on the Scirocco and a converted car |
 | [ ] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [ ] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
 | [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
@@ -290,6 +290,15 @@ web's picture of the same place.
   frame (3.05 before), Medium 2.63 (2.27), Low 2.08 (2.01; it has neither the scans nor the marks). Left out: Ultra's
   extras (`grass-edge.ts`, the off-road map, parallax) and the slightly softer light on rough concrete; puddles and the
   drying line are the wet half, step 7.13's.
+- **7.5** (done 2026-12-24): how much the low sun dazzles and what each effect at speed comes to are the web's to the last
+  bit, and each preset's effects the web's. The glow, the darkened creases (both switched off and on in both programs) and the
+  blur at speed by eye beside the web's on the Test Pad. On the RX 6600 at 1920 x 1080 and 2500 MHz, at Spa's start:
+  occlusion 0.57 ms a frame on High and 0.21 on Medium, the glow 0.27 (High only), the effects at speed under 0.1; in all
+  High 4.12 ms (3.24 before), Medium 2.94 (2.63), Low 2.04; Laguna Seca's High 3.88. The effects at speed are off until
+  asked for in Settings › Display › Camera; the camera's shake comes with step 7.8. Which cables are kept a pixel wide is
+  compared with the web's code on made-up circuits, with one difference on purpose: the web takes every tube for a
+  hexagon, so the thick, many-sided cables of a bridge (High Speed Ring's) pass for wires there and vanish far away; here
+  a tube's normals say how thick it is.
 
 ### Later milestones
 

@@ -221,6 +221,7 @@ private:
             m.alphaMode = AlphaMode::Blend;
         else if (alpha != "OPAQUE")
             fail("unknown transparency \"" + alpha + "\"");
+        m.depthWrite = m.alphaMode != AlphaMode::Blend;
         m.alphaCutoff = from.value("alphaCutoff", m.alphaCutoff);
         m.doubleSided = from.value("doubleSided", m.doubleSided);
         m.baseColorTexture = textureIn(pbr, "baseColorTexture");

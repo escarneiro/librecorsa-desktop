@@ -42,6 +42,10 @@ import {
   quality,
   renderScale,
   roadDetailBlur,
+  speedFov,
+  speedVignette,
+  radialBlur,
+  cameraFeelOutside,
   sharpen,
   sharpLow,
   speedUnit,
@@ -274,6 +278,8 @@ for (const row of [quality, sharpLow, sharpen]) add(row);
 add(renderScale, "renderScale");
 add(frameRate, "fpsCap");
 add(roadDetailBlur);
+// Their fifth, the camera's shake, comes with step 7.8
+for (const row of [speedFov, speedVignette, radialBlur, cameraFeelOutside]) add(row);
 for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
@@ -318,7 +324,12 @@ const texts = {
       .replace("{road}", String(CAR_WHEEL_LOCKS_DEG.liana)),
   },
   display: {
-    camera: { title: settingsText.display.camera.title },
+    camera: {
+      title: settingsText.display.camera.title,
+      speedTitle: settingsText.display.camera.speedTitle,
+      // No headset or three screens in the port
+      speedDescription: settingsText.display.camera.speedDescription.replace(", in VR, and on three screens", ""),
+    },
     interface: settingsText.display.interface,
     hud: { title: settingsText.display.hud.title },
     graphics: { title: settingsText.display.graphics.title },

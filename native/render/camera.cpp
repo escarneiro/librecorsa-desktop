@@ -7,9 +7,6 @@ namespace lcd {
 
 namespace {
 
-/// Nothing nearer than this is drawn
-constexpr float kNear = 0.05F;
-
 float dot(const Vec3& a, const Vec3& b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
@@ -56,13 +53,13 @@ Mat4 Camera::viewProjection(float aspect) const {
                     -dot(up, position),
                     -dot(back, position),
                     1.0F};
-    // Vulkan's y points down. Depth becomes kNear / distance.
+    // Vulkan's y points down. Depth becomes kNearest / distance.
     const float scale = 1.0F / std::tan(fieldOfView / 2.0F);
     // A shift adds 2 × shiftX to x / w (-1 to 1 across the picture) at every depth, as w is -z
-    const Mat4 projection{scale / aspect,       0.0F,   0.0F,  0.0F,  //
-                          0.0F,                 -scale, 0.0F,  0.0F,  //
-                          -2.0F * shiftX,       0.0F,   0.0F,  -1.0F, //
-                          0.0F,                 0.0F,   kNear, 0.0F};
+    const Mat4 projection{scale / aspect, 0.0F,   0.0F,     0.0F,  //
+                          0.0F,           -scale, 0.0F,     0.0F,  //
+                          -2.0F * shiftX, 0.0F,   0.0F,     -1.0F, //
+                          0.0F,           0.0F,   kNearest, 0.0F};
     return multiply(projection, view);
 }
 

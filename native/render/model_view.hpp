@@ -71,6 +71,8 @@ public:
         const Camera& camera;
         const Daylight& daylight;
         float aspect = 1.0F;
+        /// The picture's height in pixels
+        float pixelsTall = 1.0F;
         SunShadows shadows = SunShadows::Soft;
         /// The sun's shadow maps in this frame
         std::span<const SunCascade, kSunCascades> cascades;

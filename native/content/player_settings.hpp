@@ -1,5 +1,7 @@
 #pragma once
 
+#include "sim/camera_feel.hpp"
+
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -163,6 +165,8 @@ struct PlayerSettings {
     bool driverBody = false;
     /// The road's detail is blurred along the way at speed (`graphics.roadDetailBlur`)
     bool roadBlur = false;
+    /// `cameraFeel`: its `shake` is to come
+    CameraFeel cameraFeel;
     /// "c" or "f" (`ui.units.temperature`)
     std::string temperatureUnit = "c";
     /// "bar" or "psi" (`ui.units.pressure`): the garage's tyre pressures

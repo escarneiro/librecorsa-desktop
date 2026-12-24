@@ -67,7 +67,7 @@ struct MaterialConstants {
     float singleCutoff;
     /// SurfaceLook's tile, bumps, roughness and colour; tile 0 for no detail
     std::array<float, 4> surface;
-    /// Its `whole` and `gone`, and whether this is the road
+    /// Its `whole` and `gone`, whether this is the road, and a cable's radius (m)
     std::array<float, 4> ground;
     /// The average colour of the ground's closer picture, which is the emissive one, and how wide it is (m);
     /// 0 for none
@@ -165,6 +165,7 @@ MaterialConstants constantsOf(const Material& m) {
         out.surface = {look.tile, look.bumps, look.roughness, look.colour};
         out.ground = {look.whole, look.gone, m.road ? 1.0F : 0.0F, 0.0F};
     }
+    out.ground[3] = static_cast<float>(m.cable);
     if (m.groundDetail) {
         out.closer = four(m.groundDetail->mean, m.groundDetail->tile);
         // It is divided by them
@@ -401,7 +402,7 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
 
     const std::array frameBindings{
         VkDescriptorSetLayoutBinding{0, uniform, 1, VK_SHADER_STAGE_VERTEX_BIT | fragment, nullptr},
-        VkDescriptorSetLayoutBinding{1, storage, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{1, storage, 1, VK_SHADER_STAGE_VERTEX_BIT | fragment, nullptr},
         VkDescriptorSetLayoutBinding{2, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{3, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{4, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
@@ -548,11 +549,12 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
     }
     const Camera::Axes& axes = scene.camera.axes;
     const Vec3 eye = scene.camera.position;
+    const float pixel = 2.0F * std::tan(scene.camera.fieldOfView / 2.0F) / scene.pixelsTall;
     FrameConstants constants{scene.camera.viewProjection(scene.aspect),
                              four(axes.right),
                              four(axes.up),
                              four(axes.back),
-                             four(eye),
+                             {eye[0], eye[1], eye[2], pixel},
                              scene.daylight,
                              {},
                              {},
@@ -667,7 +669,7 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
         // Depth is reversed (1 near): towards the eye is up
         vkCmdSetDepthBiasEnable(commands, look.depthBias != 0.0F ? VK_TRUE : VK_FALSE);
         vkCmdSetDepthBias(commands, look.depthBias, 0.0F, look.depthBias);
-        vkCmdSetDepthWriteEnable(commands, look.depthWrite && !look.seeThrough ? VK_TRUE : VK_FALSE);
+        vkCmdSetDepthWriteEnable(commands, look.depthWrite ? VK_TRUE : VK_FALSE);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
                                 &look.textures, 0, nullptr);
         PartConstants constants{nodes_[part.node],

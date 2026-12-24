@@ -7,6 +7,7 @@
  */
 import "./css-stub";
 import { presetPlan, renderSizes, type RenderQuality } from "../../src/lib/render/adaptive-quality";
+import { AO } from "../../src/lib/render/lighting-look";
 import { POST_LOOK, rcasSharpnessForRatio } from "../../src/lib/render/golden-hour-environment";
 
 const cases: unknown[] = [];
@@ -28,6 +29,8 @@ for (const quality of ["low", "medium", "high"] as RenderQuality[])
             multisampled: POST_LOOK.postSamples(quality, plan.msaa, false) > 0,
             smoothed: POST_LOOK.postAntiAlias(quality, plan.msaa, false),
             shadows: plan.shadows === "off" ? "none" : plan.softShadows ? "soft" : "even",
+            glows: plan.bloom,
+            occlusionSamples: plan.ao ? (quality === "high" ? AO.samplesHigh : AO.samplesMedium) : 0,
             scale,
             // applyGraphicsQuality, off Ultra
             sharpness: plan.sharpen ? Math.max(0.4, rcasSharpnessForRatio(scale)) : 0,

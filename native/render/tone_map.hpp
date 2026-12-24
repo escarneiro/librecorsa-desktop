@@ -19,13 +19,24 @@ public:
         float sharpness = 0.0F;
         /// Smooths its edges, for a scene with one sample for each pixel
         bool smoothed = false;
+        bool glowing = false;
+        bool creases = false;
+        /// At speed, away from the middle: 0 to 1
+        float speedBlur = 0.0F;
+        float darkening = 0.0F;
+    };
+    /// All in kShaderRead's layout while it is drawn; null for what isn't there
+    struct Pictures {
+        VkImageView scene = VK_NULL_HANDLE;
+        VkImageView glow = VK_NULL_HANDLE;
+        VkImageView creases = VK_NULL_HANDLE;
+        VkImageView depths = VK_NULL_HANDLE;
     };
 
     explicit ToneMap(const Device& device);
 
     /// The scene was made again. The card must not be drawing.
-    /// @param scene in kShaderRead's layout while it is drawn
-    void read(const Attachment& scene);
+    void read(const Pictures& from);
 
     /// Covers the whole picture. Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and
     /// scissor set.
@@ -35,7 +46,7 @@ private:
     SmoothSampler sampler_;
     Descriptors descriptors_;
     VkDescriptorSetLayout layout_;
-    VkDescriptorSet scene_;
+    VkDescriptorSet pictures_;
     Pipeline pipeline_;
 };
 

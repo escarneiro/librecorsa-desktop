@@ -1,8 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 
-// From the scene's light to a picture of the same size: its edges smoothed, if it has one sample for each pixel, then
-// sharpened, then what a screen can show. As the web version's HdrFxaaEffect and RcasEffect
+// From the scene's light to a picture of the same size: its edges smoothed, if it has one sample for each pixel, creases
+// darkened, the glow of bright things added, then sharpened, then what a screen can show. As the web version's HdrFxaaEffect and RcasEffect
 // (src/lib/render/golden-hour-environment.ts). The sharpening is AMD's RCAS (FidelityFX Super Resolution 1, MIT licence, in
 // the repository's CREDITS.md). The smoothing is Timothy Lottes' FXAA as the postprocessing library has it, altered:
 //
@@ -18,12 +18,22 @@
 #include "tone_curve.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
+layout(set = 0, binding = 1) uniform sampler2D glow;   // bloom.hpp
+layout(set = 0, binding = 2) uniform sampler2D found;  // occlusion.hpp
+layout(set = 0, binding = 3) uniform sampler2D depths;
 layout(push_constant) uniform Settings {
     float exposure;
     /// 0 leaves it as it is
     float sharpness;
     /// 1 to smooth its edges
     int smoothing;
+    /// 1 if bright things glow
+    int glowing;
+    /// Creases are darkened; a depth is this over the distance (m). 0 if they aren't
+    float nearest;
+    /// At speed: away from the middle the picture is blurred, and darker. 0 to 1
+    float speedBlur;
+    float darkening;
 };
 layout(location = 0) out vec4 outColour;
 
@@ -31,6 +41,22 @@ const float LEAST_EDGE = 0.0312;
 const float LEAST_EDGE_SHARE = 0.125;
 const float WITHIN_PIXEL = 0.75;
 const int STEPS = 12;
+
+/// How much of the light that bright things spread is added
+const float GLOW = 0.4;
+/// Creases are darkened less from here to here (m): far away, and right before the eye, where the walls of a cockpit
+/// are; and less where it is this bright
+const vec2 CREASES_FAR = vec2(40.0, 110.0);
+const vec2 CREASES_NEAR = vec2(0.4, 1.8);
+const float CREASES_LEAST = 0.25;
+const vec2 CREASES_BRIGHT = vec2(2.5, 8.0);
+/// At speed, from the middle (0) to the corners (1): the blur's length as a share of the way to the middle, and how
+/// much darker the corners get
+const float STREAK = 0.14;
+const float STREAKS_FROM = 0.3;
+const int STREAK_STEPS = 10;
+const float DARKER_FROM = 0.35;
+const float DARKEST = 0.6;
 
 vec3 usable(vec3 light) {
     return any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : max(light, vec3(0.0));
@@ -156,10 +182,69 @@ vec3 sharpened(vec2 at, vec3 own, vec3 light) {
     return light * clamp(wanted / y, 0.65, 1.5);
 }
 
+/// Streaks towards the middle of the picture, longest in the corners
+/// @return false where they are shorter than a pixel
+bool blurredBySpeed(vec2 at, out vec3 light) {
+    vec2 size = vec2(textureSize(scene, 0));
+    vec2 fromMiddle = at - 0.5 * size;
+    float outwards = length(fromMiddle) / (0.5 * length(size));
+    float share = speedBlur * STREAK * smoothstep(STREAKS_FROM, 1.0, outwards);
+    if (share * length(fromMiddle / size) * min(size.x, size.y) < 0.75)
+        return false;
+    // Each pixel starts a little further on, so that a long streak looks like grain, not like copies
+    float start = fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))));
+    light = vec3(0.0);
+    for (int i = 0; i < STREAK_STEPS; i++)
+        light += sceneAt(at - fromMiddle * share * (float(i) + start) / float(STREAK_STEPS));
+    light /= float(STREAK_STEPS);
+    return true;
+}
+
+/// What is left of the light in a crease, from the half-size picture: of its four nearest pixels, those as far away count
+/// @param light bright things keep theirs
+float leftInCreases(vec3 light) {
+    float depth = texelFetch(depths, ivec2(gl_FragCoord.xy), 0).r;
+    if (depth <= 1e-7)
+        return 1.0;
+    float far = nearest / depth;
+    vec2 size = vec2(textureSize(found, 0));
+    vec2 at = gl_FragCoord.xy / vec2(textureSize(scene, 0)) * size - 0.5;
+    vec2 between = fract(at);
+    float sum = 0.0;
+    float weights = 0.0;
+    for (int y = 0; y < 2; y++)
+        for (int x = 0; x < 2; x++) {
+            vec2 other = textureLod(found, (floor(at) + 0.5 + vec2(x, y)) / size, 0.0).rg;
+            float w = (x == 0 ? 1.0 - between.x : between.x) * (y == 0 ? 1.0 - between.y : between.y) /
+                      (0.02 + abs(other.g - far) / max(far, 0.1));
+            sum += other.r * w;
+            weights += w;
+        }
+    float share = (1.0 - smoothstep(CREASES_FAR.x, CREASES_FAR.y, far)) *
+                  mix(CREASES_LEAST, 1.0, smoothstep(CREASES_NEAR.x, CREASES_NEAR.y, far)) *
+                  (1.0 - smoothstep(CREASES_BRIGHT.x, CREASES_BRIGHT.y, luminance(light)));
+    return mix(1.0, weights > 0.0 ? sum / weights : 1.0, share);
+}
+
 void main() {
     vec3 own = usable(texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb);
-    vec3 light = smoothing != 0 ? smoothedEdges(gl_FragCoord.xy, own) : own;
+    vec3 light = own;
+    if (!(speedBlur > 0.0 && blurredBySpeed(gl_FragCoord.xy, light)))
+        light = smoothing != 0 ? smoothedEdges(gl_FragCoord.xy, own) : own;
+    if (nearest > 0.0)
+        light *= leftInCreases(light);
+    vec2 uv = gl_FragCoord.xy / vec2(textureSize(scene, 0));
+    if (glowing != 0) {
+        vec3 more = textureLod(glow, uv, 0.0).rgb * GLOW;
+        light += more - min(light * more, 1.0);
+    }
     if (sharpness > 0.001)
         light = sharpened(gl_FragCoord.xy, own, light);
-    outColour = vec4(toneMapped(light * exposure), 1.0);
+    vec3 shown = toneMapped(light * exposure);
+    if (darkening > 0.0) {
+        float outwards = length((uv - 0.5) * 2.0) * 0.70710678;
+        // As the eye sees it
+        shown *= pow(1.0 - smoothstep(DARKER_FROM, 1.0, outwards) * DARKEST * darkening, 2.2);
+    }
+    outColour = vec4(shown, 1.0);
 }

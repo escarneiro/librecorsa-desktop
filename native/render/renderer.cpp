@@ -25,11 +25,18 @@ constexpr ImageUse kSceneBefore{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_F
                                 VK_ACCESS_2_NONE};
 constexpr VkPipelineStageFlags2 kDepthStages =
     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-constexpr ImageUse kDepthBefore{VK_IMAGE_LAYOUT_UNDEFINED, kDepthStages,
+constexpr ImageUse kDepthBefore{VK_IMAGE_LAYOUT_UNDEFINED,
+                                kDepthStages | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
 constexpr ImageUse kDepthDrawing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, kDepthStages,
                                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+
+/// Depths, too, become one for each pixel where colours are written
+constexpr ImageUse kDepthResolving{
+    VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
 
 /// A camera that went farther than this between two frames was put elsewhere (m)
 constexpr float kCameraCut = 12.0F;
@@ -52,8 +59,12 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
                sceneSamples(plan_.multisampled)),
-      depth_(device_, depth::kFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
-             sceneSamples(plan_.multisampled)),
+      depth_(device_, depth::kFormat,
+             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+             VK_IMAGE_ASPECT_DEPTH_BIT, sceneSamples(plan_.multisampled)),
+      depthOnce_(device_, depth::kFormat,
+                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT),
       scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
              VK_IMAGE_ASPECT_COLOR_BIT),
       graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -64,8 +75,8 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled)),
       track_(
           std::make_unique<ModelView>(device_, around(*road_), track, kFramesInFlight, plan_.multisampled)),
-      glass_(device_, kFramesInFlight), overlay_(device_), toneMap_(device_),
-      picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
+      glass_(device_, kFramesInFlight), overlay_(device_), bloom_(device_), occlusion_(device_),
+      toneMap_(device_), picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
     car_->setPaint(paint);
     try {
@@ -150,7 +161,8 @@ bool Renderer::resize(VkExtent2D windowSize) {
     if (!swapchain_)
         return false;
     if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height) {
-        if (wanted_.multisampled != plan_.multisampled || wanted_.scale != plan_.scale) {
+        if (wanted_.multisampled != plan_.multisampled || wanted_.scale != plan_.scale ||
+            wanted_.glows != plan_.glows || wanted_.occlusionSamples != plan_.occlusionSamples) {
             // The frames in flight still use the old images
             device_.waitIdle();
             remakeScene();
@@ -189,10 +201,23 @@ void Renderer::remakeScene() {
     depth_.resize(size);
     if (scene_.resize(size)) {
         graded_.resize(size);
-        toneMap_.read(scene_);
         picture_.read(graded_);
         glass_.read(graded_);
     }
+    ToneMap::Pictures pictures{scene_.view()};
+    if (plan_.glows) {
+        bloom_.read(scene_);
+        pictures.glow = bloom_.view();
+    }
+    if (plan_.occlusionSamples > 0) {
+        if (plan_.multisampled)
+            depthOnce_.resize(size);
+        const Attachment& depths = plan_.multisampled ? depthOnce_ : depth_;
+        occlusion_.read(depths);
+        pictures.creases = occlusion_.view();
+        pictures.depths = depths.view();
+    }
+    toneMap_.read(pictures);
 }
 
 bool Renderer::drawFrame(const SceneState& scene) {
@@ -266,8 +291,10 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     constexpr ImageUse presenting{VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
 
+    adaptEye(scene);
     drawScene(commands, scene);
-    drawGraded(commands);
+    drawEffects(commands, scene);
+    drawGraded(commands, scene);
     glass_.prepare(frame_, panes_, static_cast<float>(blur_ * plan_.scale));
     glass_.draw(commands, frame_);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, kColourTarget);
@@ -299,6 +326,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const ModelView::Scene drawn{scene.camera,
                                  daylight_,
                                  aspect,
+                                 static_cast<float>(size.height),
                                  plan_.shadows,
                                  cascades,
                                  plan_.groundDetail,
@@ -339,6 +367,16 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     depthTarget.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depthTarget.clearValue.depthStencil.depth = depth::kFarthest;
+    const bool creases = plan_.occlusionSamples > 0;
+    if (creases && plan_.multisampled) {
+        transition(commands, depthOnce_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, kSceneBefore, kDepthResolving);
+        // Every card can do this one
+        depthTarget.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+        depthTarget.resolveImageView = depthOnce_.view();
+        depthTarget.resolveImageLayout = kDepthResolving.layout;
+    } else if (creases) {
+        depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    }
     beginRendering(commands, size, colour, &depthTarget);
     // The nearest first, so that less is drawn only to be covered
     car_->drawSolid(commands, frame_);
@@ -350,9 +388,26 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     car_->drawSeeThrough(commands, frame_);
     vkCmdEndRendering(commands);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
+    if (creases)
+        transition(commands, (plan_.multisampled ? depthOnce_ : depth_).image(), VK_IMAGE_ASPECT_DEPTH_BIT,
+                   plan_.multisampled ? kDepthResolving : kDepthDrawing, kShaderRead);
 }
 
-void Renderer::drawGraded(VkCommandBuffer commands) {
+void Renderer::adaptEye(const SceneState& scene) {
+    const Vec3& back = scene.camera.axes.back;
+    const SunGlare::Direction view{-double{back[0]}, -double{back[1]}, -double{back[2]}};
+    const SunGlare::Direction toSun{daylight_.toSun[0], daylight_.toSun[1], daylight_.toSun[2]};
+    glare_.advance(scene.seconds, SunGlare::dazzling(view, toSun, sunElevationDeg(daylight_), 0.0, 0.0));
+}
+
+void Renderer::drawEffects(VkCommandBuffer commands, const SceneState& scene) {
+    if (plan_.glows)
+        bloom_.draw(commands, static_cast<float>(glare_.glowsFrom()));
+    if (plan_.occlusionSamples > 0)
+        occlusion_.draw(commands, scene.camera, plan_.occlusionSamples);
+}
+
+void Renderer::drawGraded(VkCommandBuffer commands, const SceneState& scene) {
     transition(commands, graded_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -361,8 +416,9 @@ void Renderer::drawGraded(VkCommandBuffer commands) {
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     beginRendering(commands, sceneExtent(), colour, nullptr);
-    toneMap_.draw(commands,
-                  {daylight_.exposure, sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled});
+    toneMap_.draw(commands, {static_cast<float>(daylight_.exposure * glare_.exposure()),
+                             sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled, plan_.glows,
+                             plan_.occlusionSamples > 0, scene.speedBlur, scene.darkening});
     vkCmdEndRendering(commands);
     transition(commands, graded_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
 }

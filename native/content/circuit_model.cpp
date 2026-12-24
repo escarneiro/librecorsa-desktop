@@ -45,6 +45,18 @@ constexpr const char* kConcreteNames[] = {"concrete", "apron",   "paving",  "pav
                                           "cement",   "pitwall", "pit_wall"};
 constexpr const char* kAsphaltNames[] = {"asph",     "apsh",    "tarmac",      "pitlane",
                                          "pit_lane", "parking", "service_road"};
+// wire-aa.ts: a cable by its name, whose triangles are thin and long: half of them have a shortest edge
+// under, and half a longest edge over these (m)
+constexpr const char* kCable[] = {"seil", "cable", "wire", "cbl"};
+constexpr double kThinEdge = 0.05;
+constexpr double kLongEdge = 0.5;
+/// A tube's radius for each metre of the edges round it
+constexpr double kRadiusOfEdge = 0.6;
+constexpr double kThinnestCable = 0.002;
+/// Normals nearer to each other than this (their tips, m) are the same
+constexpr double kLeastTurn = 0.001;
+/// About so many of its triangles are measured
+constexpr std::size_t kMeasured = 4000;
 /// Glassier than this, a surface gets no detail
 constexpr double kLeastOpacity = 0.6;
 constexpr double kSoftLow = 0.15;
@@ -283,10 +295,13 @@ private:
             setMaterial(n, part, made->second);
             tellCutOut(made->second, n, part);
             tellGround(made->second, top, decal);
+            if (!decal)
+                tellCable(made->second, n, part);
             return;
         }
         tellCutOut(material, n, part);
         tellGround(material, top, decal);
+        tellCable(material, n, part);
         // A converted circuit's paint, a millimetre or two over the ground under it
         if (model_.materials[material].unlit)
             return;
@@ -323,6 +338,61 @@ private:
         }
     }
 
+    /// A cable built as a tube: the first part drawn in the material that is thin and long makes it one
+    void tellCable(std::size_t material, std::size_t n, std::size_t part) {
+        Material& m = model_.materials[material];
+        if (m.unlit || m.cable > 0.0 || isCutOut(m) || !says(m.name, kCable))
+            return;
+        const auto [thin, far] = edges(model_.meshes[*model_.nodes[n].mesh].parts[part], world_[n]);
+        if (!(thin < kThinEdge) || !(far > kLongEdge))
+            return;
+        m.cable = std::max(kThinnestCable, thin * kRadiusOfEdge);
+        m.alphaMode = AlphaMode::Blend;
+        m.depthWrite = true;
+    }
+
+    /// Of the tube that has this edge round it, by how much its normals turn along it; 0 without normals that
+    /// do. The web takes every tube for a hexagon, whose edges are as long as its radius: a bridge's thick
+    /// cables, with many sides, would pass for wires and vanish far away.
+    static double tubeRadius(const MeshPart& part, double edge, std::uint32_t a, std::uint32_t b) {
+        const auto normal = [&](std::uint32_t vertex) {
+            const auto& n = part.vertices[vertex].normal;
+            return Vector3{n[0], n[1], n[2]};
+        };
+        const double turn = length(normal(a) - normal(b));
+        return turn > kLeastTurn ? edge / turn : 0.0;
+    }
+
+    /// The middle one of its triangles' shortest edges and of their longest, in the world; endlessly thick
+    /// without any
+    static std::pair<double, double> edges(const MeshPart& part, const Matrix& world) {
+        const std::size_t triangles = part.indices.size() / 3;
+        if (triangles == 0)
+            return {INFINITY, 0.0};
+        std::vector<double> shortest;
+        std::vector<double> longest;
+        for (std::size_t t = 0; t < triangles; t += std::max<std::size_t>(1, triangles / kMeasured)) {
+            std::array<Vector3, 3> corners;
+            for (std::size_t k = 0; k < 3; k++) {
+                const auto& at = part.vertices[part.indices[3 * t + k]].position;
+                corners[k] = transformed({at[0], at[1], at[2]}, world);
+            }
+            const std::array lengths{length(corners[0] - corners[1]), length(corners[1] - corners[2]),
+                                     length(corners[2] - corners[0])};
+            const auto [least, most] = std::ranges::minmax(lengths);
+            const auto across = static_cast<std::size_t>(std::ranges::min_element(lengths) - lengths.begin());
+            shortest.push_back(std::max(least, tubeRadius(part, least, part.indices[3 * t + across],
+                                                          part.indices[3 * t + (across + 1) % 3])));
+            longest.push_back(most);
+        }
+        const auto middle = [](std::vector<double>& of) {
+            const auto at = of.begin() + static_cast<std::ptrdiff_t>(of.size() / 2);
+            std::ranges::nth_element(of, at);
+            return *at;
+        };
+        return {middle(shortest), middle(longest)};
+    }
+
     /// Once for each material, even if another shader took the detail away since
     void giveSurface(std::size_t material, SurfaceKind kind) {
         Material& m = model_.materials[material];
@@ -353,6 +423,7 @@ private:
         Material copy = model_.materials[index];
         shadeAnew(copy);
         copy.coverage = false;
+        copy.cable = 0.0;
         return copy;
     }
 
