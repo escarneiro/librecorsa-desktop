@@ -40,8 +40,8 @@ FocusScope {
     readonly property real railWidth: Math.min(width >= 1280 ? 500 : 460, width - 2 * padX)
     readonly property string speedUnit: scene ? scene.speedUnit : "kmh"
 
-    readonly property var classNames: ({ f1: "Open-wheel", gt3: "GT3", proto: "Proto", classic: "Classic", road: "Road" })
-    readonly property var classColours: ({ f1: "pink", gt3: "cyan", proto: "purple", classic: "lemon", road: "amber" })
+    readonly property var classNames: ({ f1: "Open-wheel", gt3: "GT", hypercar: "Hypercar", proto: "Proto", stock: "Stock Car", classic: "Classic", road: "Road", fs: "Formula Student" })
+    readonly property var classColours: ({ f1: "pink", gt3: "cyan", hypercar: "azure", proto: "purple", stock: "crimson", classic: "lemon", road: "amber", fs: "green" })
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
@@ -244,7 +244,7 @@ FocusScope {
             objectName: "driveAction"
             width: parent.width
             label: "Drive"
-            detail: title.firstRun ? "Quick setup" : ""
+            detail: title.scene.driveWaits ? "Loading…" : title.firstRun ? "Quick setup" : ""
             focus: true
             Nav.entry: true
             sound: "start"

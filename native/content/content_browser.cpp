@@ -26,7 +26,8 @@ double rankIn(const std::vector<std::string>& list, const std::string& id) {
     return it == list.end() ? kInfinity : static_cast<double>(it - list.begin());
 }
 
-const std::vector<std::string> kCarClasses{"f1", "gt3", "proto", "classic", "road"};
+const std::vector<std::string> kCarClasses{"f1",    "gt3",     "hypercar", "proto",
+                                           "stock", "classic", "road",     "fs"};
 /// The qualities the car browser's Physics filter offers (a mod's is never one)
 const std::vector<std::string> kCarQualities{"own", "shared", "era"};
 const std::vector<std::string> kCircuitTypes{"permanent", "street", "oval", "hillclimb"};
@@ -156,20 +157,58 @@ BrowserView browse(const BrowserDefinition& d, const BrowserState& state) {
     const auto chosen = std::ranges::find_if(view.visible, [&](std::size_t i) { return d.idOf(i) == state.selectedId; });
     if (chosen != view.visible.end())
         view.selected = *chosen;
-    else if (!view.visible.empty())
-        view.selected = view.visible.front();
+    else if (!view.groups.empty())
+        view.selected = view.groups.front().items.front();
     view.filtered = !isBlank(state.query) || !narrowing.empty();
     return view;
+}
+
+BrowserStart browserStart(const BrowserDefinition& d, const std::optional<BrowserLeft>& left,
+                          const std::optional<std::string>& inUse) {
+    BrowserStart start;
+    start.state.selectedId = inUse;
+    if (!d.sorts.empty())
+        start.state.sortId = d.sorts.front().id;
+    if (!left)
+        return start;
+    // The sort hides nothing: it stays
+    if (std::ranges::find(d.sorts, left->state.sortId, &BrowserSort::id) != d.sorts.end())
+        start.state.sortId = left->state.sortId;
+    const bool moved = left->from != inUse;
+    if (!moved) {
+        start.state.selectedId = left->state.selectedId;
+        start.scroll = left->scroll;
+    }
+    if (moved && inUse) {
+        // As one browses with it, is the one in use there?
+        BrowserState then = left->state;
+        then.selectedId = inUse;
+        const BrowserView view = browse(d, then);
+        bool listed = false;
+        for (std::size_t i = 0; i < d.count && !listed; i++)
+            listed = d.idOf(i) == *inUse;
+        const bool shown =
+            std::ranges::any_of(view.visible, [&](std::size_t i) { return d.idOf(i) == *inUse; });
+        if (listed && !shown)
+            return start;
+    }
+    start.state.query = left->state.query;
+    start.state.picks = left->state.picks;
+    return start;
 }
 
 const CarClassText& carClassText(const std::string& classId) {
     static const std::map<std::string, CarClassText> kTexts{
         {"f1", {"Formula Open-Wheel", "Single-seaters \u00b7 DRS / active aero", "#CCFF00"}},
-        {"gt3", {"GT3", "Closed-wheel \u00b7 ABS / TC", "#00E5FF"}},
+        {"gt3", {"GT", "Closed-wheel \u00b7 ABS / TC", "#00E5FF"}},
+        {"hypercar", {"Hypercar", "Endurance top class \u00b7 high downforce \u00b7 TC", "#4DA6FF"}},
         {"proto", {"Prototypes", "Closed-wheel \u00b7 high downforce \u00b7 TC", "#B388FF"}},
+        {"stock", {"Stock Car", "Tube frame \u00b7 V8 \u00b7 slicks", "#FF2A3C"}},
         {"classic",
-         {"Classic GT & Touring", "Sports prototypes, Group 4, Group A and JGTC \u00b7 1966\u20131998", "#FFD23F"}},
+         {"Classic GT & Touring", "Sports prototypes, Group 4, Group A and JGTC \u00b7 1966\u20131998",
+          "#FFD23F"}},
         {"road", {"Road cars", "Road-legal \u00b7 street tyres", "#FF8A3D"}},
+        {"fs", {"Formula Student", "Student-built single-seaters \u00b7 bike engines", "#00E676"}},
     };
     // The web's `carClass`: an unknown class is the first
     const auto it = kTexts.find(classId);

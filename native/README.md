@@ -323,7 +323,8 @@ the web's ContentBrowser with CarBrowser's and CircuitBrowser's cards): the sear
 the sort, the wall of cards under their headings and the detail pane with Choose car or Load circuit. Arrows or the
 D-pad walk the wall and show the card under the cursor in the pane, right off the wall goes into the pane, Enter or A
 on a card goes to its main action, Esc or B from the pane back to its card; F or X stars, / or Y goes to the search; a
-double click loads. Circuits' outlines are worked out on a thread as the browser opens; a car's picture is the
+double click loads. A car picked and left without Choose car is taken all the same, with a notice, and a browser reopened
+within ten minutes is as it was left. Circuits' outlines are worked out on a thread as the browser opens; a car's picture is the
 `thumb.webp` beside its model. A car's liveries are picked by their swatches here or in the Garage (also while
 driving), and kept for each car. Credits names who made what this version uses. `--dev` opens the old test panel
 instead (the self-test goes through the title screen to it). The logo is drawn from the web's own; after a change

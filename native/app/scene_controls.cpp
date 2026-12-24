@@ -79,6 +79,7 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     };
     carBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Cars, hooks(true));
     circuitBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Circuits, hooks(false));
+    QObject::connect(carBrowser_.get(), &BrowserModel::tookPick, this, &SceneControls::carChangedTo);
     garage_ = std::make_unique<GarageModel>(GarageModel::Hooks{
         .chassis = [this](const ChassisSetup& chassis) {
             setup_.chassis = chassis;
@@ -557,7 +558,22 @@ void SceneControls::setTitle(bool shown) {
     emit titleChanged();
 }
 
+void SceneControls::loaded() {
+    if (!std::exchange(driveWaits_, false))
+        return;
+    emit loadingChanged();
+    if (loadProblem_.isEmpty() && title_ && !settingsOpen_)
+        drive();
+}
+
 void SceneControls::drive() {
+    // Straight from the car browser: in the car picked there
+    carBrowser_->takePick();
+    if (loading_) {
+        if (!std::exchange(driveWaits_, true))
+            emit loadingChanged();
+        return;
+    }
     if (!data_)
         return;
     setAutopilot(false);

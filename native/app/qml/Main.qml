@@ -388,6 +388,14 @@ Item {
 
         anchors.fill: parent
     }
+    // The car browser was left on another car
+    Connections {
+        target: root.scene
+
+        function onCarChangedTo(title) {
+            toasts.show("Car changed to " + title, "good");
+        }
+    }
     // What went wrong shows in the test panel; without it, as a toast
     Connections {
         target: root.scene

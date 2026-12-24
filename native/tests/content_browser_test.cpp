@@ -277,6 +277,37 @@ TEST_CASE("the car browser lists, counts and sorts as the web's") {
     CHECK(n >= 300);
 }
 
+TEST_CASE("a browser opens where the web's does: as it was left, or on the one now in use") {
+    const Written& w = written();
+    int kept = 0;
+    int moved = 0;
+    int letGo = 0;
+    for (const Json& c : reference()["startCases"]) {
+        INFO(c.dump().substr(0, 900));
+        const BrowserDefinition d = carBrowser(w.content, libraryOf(c["library"]));
+        const std::string inUse = c["inUse"].get<std::string>();
+        std::optional<BrowserLeft> left;
+        if (!c["left"].is_null())
+            left = BrowserLeft{stateOf(c["left"]), c["left"]["from"].get<std::string>(), 123.5};
+        const BrowserStart start = browserStart(d, left, inUse);
+        const Json& web = c["start"];
+        CHECK(start.state.query == web["query"].get<std::string>());
+        CHECK(start.state.picks == web["picks"].get<std::map<std::string, std::string>>());
+        CHECK(start.state.sortId == web["sortId"].get<std::string>());
+        CHECK((start.state.selectedId ? Json(*start.state.selectedId) : Json()) == web["selectedId"]);
+        CHECK(start.scroll == (web["scrolled"].get<bool>() ? std::optional(123.5) : std::nullopt));
+        if (left && start.scroll)
+            kept++;
+        else if (left && start.state.query == left->state.query && start.state.picks == left->state.picks)
+            moved++;
+        else if (left)
+            letGo++;
+    }
+    CHECK(kept > 100);
+    CHECK(moved > 100);
+    CHECK(letGo > 100);
+}
+
 TEST_CASE("the circuit browser lists, counts and sorts as the web's") {
     const Written& w = written();
     int n = 0;

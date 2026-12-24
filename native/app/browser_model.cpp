@@ -18,6 +18,9 @@ namespace lcd {
 
 namespace {
 
+/// How long a browser's search, picks and place are kept after it is left (the web's `LEFT_FOR_MS`)
+constexpr std::chrono::minutes kLeftFor{10};
+
 QString text(const std::string& s) {
     return QString::fromStdString(s);
 }
@@ -73,6 +76,8 @@ void BrowserModel::setWorld(World world) {
     if (newContent) {
         layoutOf_.clear();
         state_.selectedId.reset();
+        left_.reset();
+        pending_.reset();
         if (kind_ == Kind::Circuits)
             startOutlines();
     }
@@ -289,10 +294,6 @@ QString BrowserModel::emptyText() const {
     return text(filters.empty() ? "No " + things + "." : "No " + things + " in " + filters + ".");
 }
 
-QString BrowserModel::noDetailText() const {
-    return view_.visible.empty() ? "No card to show. Clear the search or filters." : "Pick a card to see it here.";
-}
-
 void BrowserModel::setQuery(const QString& query) {
     if (query.toStdString() == state_.query)
         return;
@@ -300,19 +301,53 @@ void BrowserModel::setQuery(const QString& query) {
     update();
 }
 
-void BrowserModel::reset() {
-    state_.query.clear();
-    state_.picks.clear();
-    state_.selectedId.reset();
-    // The car driven, the circuit loaded
-    if (world_.content) {
-        if (kind_ == Kind::Cars) {
-            state_.selectedId = world_.car;
-        } else if (const ContentVenue* venue = world_.content->venueOf(world_.track)) {
-            state_.selectedId = venue->id;
-        }
-    }
+std::optional<std::string> BrowserModel::inUse() const {
+    if (!world_.content)
+        return std::nullopt;
+    if (kind_ == Kind::Cars)
+        return world_.car;
+    const ContentVenue* venue = world_.content->venueOf(world_.track);
+    return venue ? std::optional(venue->id) : std::nullopt;
+}
+
+double BrowserModel::open() {
+    if (left_ && std::chrono::steady_clock::now() - leftAt_ >= kLeftFor)
+        left_.reset();
+    BrowserStart start = browserStart(definition_, left_, inUse());
+    state_ = std::move(start.state);
+    pending_.reset();
     update();
+    return start.scroll.value_or(-1.0);
+}
+
+void BrowserModel::leave(double scroll) {
+    left_ = BrowserLeft{state_, inUse(), scroll};
+    leftAt_ = std::chrono::steady_clock::now();
+    if (pending_)
+        QMetaObject::invokeMethod(this, &BrowserModel::takePick, Qt::QueuedConnection);
+}
+
+void BrowserModel::reset() {
+    left_.reset();
+    open();
+}
+
+void BrowserModel::pickCard(const QString& id) {
+    pending_ = id.toStdString();
+    select(id);
+}
+
+void BrowserModel::takePick() {
+    const std::optional<std::string> picked = std::exchange(pending_, std::nullopt);
+    if (kind_ != Kind::Cars || !picked || !hooks_.choose)
+        return;
+    const std::optional<std::size_t> item = indexOf(*picked);
+    // Gone from the list, the one driven already, or one that can't be driven
+    if (!item || actionOf(*item).value("disabled").toBool())
+        return;
+    const QString title = text(world_.content->cars[*item].title);
+    hooks_.choose(*picked);
+    emit tookPick(title);
 }
 
 void BrowserModel::pick(const QString& groupId, const QString& filterId) {
@@ -363,6 +398,7 @@ bool BrowserModel::run(const QString& id) {
     const QVariantMap act = actionOf(*item);
     if (act.value("disabled").toBool())
         return false;
+    pending_.reset();
     if (kind_ == Kind::Cars) {
         hooks_.choose(world_.content->cars[*item].id);
     } else {

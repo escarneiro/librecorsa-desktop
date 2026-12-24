@@ -160,6 +160,28 @@ const browserView = new Function(
   `),
 ) as <T>(...args: unknown[]) => View<T>;
 
+/** Where a browser starts, from how it was left and the one in use: its own lines */
+const browserStart = new Function(
+  "useState",
+  "left",
+  "props",
+  "items",
+  "idOf",
+  "searchText",
+  "filterGroups",
+  "sorts",
+  ts(`
+    ${cutConst(browserSource, "ALL")}
+    ${cutConst(browserSource, "fold")}
+    ${cutConst(browserSource, "matches")}
+    ${cutBetween(browserSource, "  /** The one in use changed elsewhere since it was left", "  // The wall's first arrival")}
+    return { query, picks, sortId, selectedId: selectedId ?? null, scrolled: left !== null && !moved };
+  `),
+) as (...args: unknown[]) => { query: string; picks: Record<string, string>; sortId: string; selectedId: string | null; scrolled: boolean };
+/** React's, for one render */
+const useStateOnce = (init: unknown) => [typeof init === "function" ? init() : init, () => {}];
+const useRefOnce = (init: unknown) => ({ current: init });
+
 /** The browsers' own `pick`: "all" lets every group's pick go, "any" this group's */
 const pickRule = new Function("setPicks", "ALL", "ANY", `${ts(cutConst(browserSource, "pick"))}; return pick;`);
 function picked(picks: Record<string, string>, groupId: string, id: string): Record<string, string> {
@@ -180,6 +202,8 @@ interface CarBrowserParts {
 const carBrowser = new Function(
   "library",
   "useState",
+  "useRef",
+  "carId",
   "usePopularRanks",
   "popularRank",
   "tx",
@@ -191,6 +215,8 @@ const carBrowser = new Function(
   "compareCarsByClassAndYear",
   "F1_MOD_PHYSICS_OPTIONS",
   ts(`
+    // What a race and a room say about the car: none here
+    const lockedReason = null, lobbyRestriction = null, onLeaveWithCar = undefined;
     ${cutConst(carSource, "QUALITIES")}
     ${cutConst(carSource, "byName")}
     ${cutConst(carSource, "SUB_SEP")}
@@ -297,7 +323,7 @@ function carOf(i: number, folder: string) {
     title: pick(TITLES),
     sub: chance(0.03) ? "" : pick(SUBS),
     badge: pick(["Pontiac", "VW", "Ford", "Ēlan", "GT"]),
-    classId: pick(["road", "road", "classic", "gt3", "proto", "f1"]),
+    classId: pick(["road", "road", "classic", "gt3", "proto", "f1", "hypercar", "stock", "fs"]),
     year,
     model: `cars/c${i}/c${i}.glb`,
     sound: chance(0.5) ? { dir: `cars/c${i}/audio`, limiterRpm: 7000 } : { car: "vw-scirocco-gtx" },
@@ -569,7 +595,7 @@ const sortsOut = <T>(sorts: Sort<T>[]) => sorts.map((s) => ({ id: s.id, label: s
 const carCases = [];
 for (let i = 0; i < 300; i++) {
   const library = libraryOf();
-  const parts = carBrowser({ library }, () => [null, () => {}], () => null, () => Infinity, txOf("carBrowser"), carClassesInUse,
+  const parts = carBrowser({ library }, () => [null, () => {}], useRefOnce, "", () => null, () => Infinity, txOf("carBrowser"), carClassesInUse,
     carClass, carQualityMeta, CAR_QUALITY_META, CARS, compareCarsByClassAndYear, F1_MOD_PHYSICS_OPTIONS);
   const { steps, picks } = picksOf(parts.filterGroups);
   const query = queryOf();
@@ -582,6 +608,20 @@ for (let i = 0; i < 300; i++) {
     sorts: i === 0 ? sortsOut(parts.sorts) : undefined,
     view: viewOut(view, parts.filterGroups, (c) => c.id),
   });
+}
+
+/** Left somehow, and opened again with the same car in use or another */
+const startCases = [];
+for (let i = 0; i < 1500; i++) {
+  const library = libraryOf();
+  const parts = carBrowser({ library }, () => [null, () => {}], useRefOnce, "", () => null, () => Infinity, txOf("carBrowser"), carClassesInUse,
+    carClass, carQualityMeta, CAR_QUALITY_META, CARS, compareCarsByClassAndYear, F1_MOD_PHYSICS_OPTIONS);
+  const inUse = chance(0.95) ? pick(carIds) : "gone";
+  const { steps, picks } = picksOf(parts.filterGroups);
+  const left = chance(0.05) ? null : { query: queryOf(), picks, sortId: chance(0.9) ? pick(parts.sorts).id : "gone",
+    selectedId: chance(0.9) ? pick([...carIds, "gone"]) : undefined, from: chance(0.4) ? inUse : pick([...carIds, "gone"]), scrollTop: 0, at: 0 };
+  const start = browserStart(useStateOnce, left, { initialSelectedId: inUse }, CARS, (c: CarDefinition) => c.id, parts.searchText, parts.filterGroups, parts.sorts);
+  startCases.push({ library, inUse, left: left && { query: left.query, steps, sortId: left.sortId, selectedId: left.selectedId ?? null, from: left.from }, start });
 }
 
 const circuitCases = [];
@@ -608,7 +648,7 @@ for (let i = 0; i < 300; i++) {
 }
 
 const empty: Library = { favorites: { cars: [], circuits: [] }, recent: { cars: [], circuits: [] } };
-const carParts = carBrowser({ library: empty }, () => [null, () => {}], () => null, () => Infinity, txOf("carBrowser"), carClassesInUse,
+const carParts = carBrowser({ library: empty }, () => [null, () => {}], useRefOnce, "", () => null, () => Infinity, txOf("carBrowser"), carClassesInUse,
   carClass, carQualityMeta, CAR_QUALITY_META, CARS, compareCarsByClassAndYear, F1_MOD_PHYSICS_OPTIONS);
 const circuitParts = circuitBrowser({ library: empty }, CIRCUIT_VENUES, "", {}, useMemo, () => null, () => Infinity,
   txOf("circuitBrowser"), CIRCUIT_QUALITY_META, CIRCUIT_REGIONS, circuitRegionLabel, CIRCUIT_TYPE_LABELS, CIRCUIT_TYPES,
@@ -618,7 +658,7 @@ const circuitParts = circuitBrowser({ library: empty }, CIRCUIT_VENUES, "", {}, 
 const factCars = Array.from({ length: 400 }, (_, i) => {
   const year = pick([1958, 1966, 2001, 19, 2026]);
   const parts = Array.from({ length: Math.floor(within(0, 4)) }, () => pick([`${year}`, `${year} GTX`, "x", "", `1${year}`, "élan", "ßpeed", `${year}5`, "4.0 L", "\u{1D538}lpha", "ŉo"]));
-  return { id: `f${i}`, classId: pick(["road", "gt3", "f1", "classic", "proto"]), title: pick([...TITLES, `${year} Car`, `Car ${year}`, `Car${year}`]),
+  return { id: `f${i}`, classId: pick(["road", "gt3", "f1", "classic", "proto", "hypercar", "stock", "fs"]), title: pick([...TITLES, `${year} Car`, `Car ${year}`, `Car${year}`]),
     sub: parts.join(pick([" · ", " ·", "·", " · "])), badge: "B", quality: "mod", year, credit: { author: pick(AUTHORS) } } as unknown as CarDefinition;
 });
 const facts = factCars.map((c) => ({ title: c.title, sub: c.sub, classId: c.classId, year: c.year, card: carParts.cardFacts(c), detail: carParts.detailFacts(c), search: carParts.searchText(c) }));
@@ -641,6 +681,7 @@ const out = {
   carSearch: CARS.map(carParts.searchText),
   circuitSearch: CIRCUIT_VENUES.map(circuitParts.searchText),
   carCases,
+  startCases,
   circuitCases,
   facts,
 };

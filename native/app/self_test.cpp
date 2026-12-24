@@ -364,9 +364,30 @@ const char* SelfTest::contentStep(int k) {
             return "loading a circuit from the browser didn't load it";
         if (circuits->run(venueId))
             return "the circuit browser loaded a circuit twice";
-        // Asked for while the circuit loads: it comes after
-        if (!cars->run(kCopiedCar))
-            return "choosing a car in the browser didn't load it";
+        // The car browser comes back as it was left, on the same car
+        cars->reset();
+        cars->setQuery("copy");
+        cars->leave(37.0);
+        if (cars->open() != 37.0 || cars->query() != "copy")
+            return "the car browser didn't open as it was left";
+        cars->reset();
+        if (cars->open() != -1.0 || !cars->query().isEmpty())
+            return "the car browser kept its search over a fresh start";
+        // A card picked and left without "Choose car" is taken, but not one stepped back from. Asked for
+        // while the circuit loads: it comes after
+        QString told;
+        const auto listening = QObject::connect(&scene, &SceneControls::carChangedTo, &scene,
+                                                [&told](const QString& title) { told = title; });
+        cars->pickCard(kCopiedCar);
+        cars->stepBack();
+        cars->takePick();
+        if (!told.isEmpty())
+            return "a car stepped back from was taken";
+        cars->pickCard(kCopiedCar);
+        cars->takePick();
+        QObject::disconnect(listening);
+        if (!told.endsWith("(copy)"))
+            return "a car picked and left without its button wasn't taken";
         next();
         return nullptr;
     }

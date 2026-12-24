@@ -83,6 +83,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(QObject* circuitBrowser READ circuitBrowser CONSTANT)
     /// Another car or circuit is being loaded: the one shown stays until it is ready
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+    /// Drive was chosen while something loads: it starts once that is shown
+    Q_PROPERTY(bool driveWaits READ driveWaits NOTIFY loadingChanged)
     /// Why the last car or circuit chosen couldn't be loaded, or empty
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadingChanged)
     /// The Garage (GarageModel): the car's setup
@@ -143,9 +145,12 @@ public:
     Q_INVOKABLE void nextCar();
     Q_INVOKABLE void nextCircuit();
     bool loading() const { return loading_; }
+    bool driveWaits() const { return driveWaits_; }
     QString loadProblem() const { return loadProblem_; }
     /// The window's loading: under way, or over, with why it failed if it did
     void setLoading(bool loading, const QString& problem = {});
+    /// Nothing is left to load: Drive starts now if it waited, unless the loading failed
+    void loaded();
 
     /// Where the camera is around its subject
     struct View {
@@ -327,6 +332,9 @@ signals:
     /// A car or circuit was chosen: the window loads them, and calls setContent once they are ready
     /// @param carId, trackId the ones to drive, "" for those driven now
     void loadAsked(const QString& carId, const QString& trackId);
+    /// The car browser was left with a car picked and "Choose car" not pressed: it is taken, and the player
+    /// told
+    void carChangedTo(const QString& title);
 
 private:
     /// Where the Garage's setup files go and come from
@@ -407,6 +415,7 @@ private:
     std::string trackId_;
     QVariantMap shown_;
     std::shared_ptr<const GameContent> game_;
+    bool driveWaits_ = false;
     bool loading_ = false;
     QString loadProblem_;
     /// The circuit last asked for while loading

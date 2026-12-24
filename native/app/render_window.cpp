@@ -213,6 +213,8 @@ void RenderWindow::finishLoading() {
         std::fprintf(stderr, "%s\n", loaded.problem.c_str());
         scene_.setLoading(false, QString::fromStdString(loaded.problem));
         startLoading();
+        if (!loading_.valid())
+            scene_.loaded();
         return;
     }
     auto car = loaded.car ? std::make_unique<LoadedCar>(std::move(*loaded.car)) : nullptr;
@@ -227,6 +229,8 @@ void RenderWindow::finishLoading() {
         std::fprintf(stderr, "%s\n", e.what());
         scene_.setLoading(false, QString::fromUtf8(e.what()));
         startLoading();
+        if (!loading_.valid())
+            scene_.loaded();
         return;
     }
     if (car) {
@@ -243,6 +247,8 @@ void RenderWindow::finishLoading() {
     startLoading();
     // Its livery may have been changed while it was loading
     followLivery();
+    if (!loading_.valid())
+        scene_.loaded();
 }
 
 void RenderWindow::followLivery() {

@@ -10,6 +10,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -45,9 +46,8 @@ class BrowserModel : public QObject {
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY changed)
     /// "3 of 11 venues"
     Q_PROPERTY(QString shownOf READ shownOf NOTIFY changed)
-    /// What an empty wall says, and what an empty detail pane says
+    /// What an empty wall says
     Q_PROPERTY(QString emptyText READ emptyText NOTIFY changed)
-    Q_PROPERTY(QString noDetailText READ noDetailText NOTIFY changed)
     /// A search or a narrowing pick is on
     Q_PROPERTY(bool filtered READ filtered NOTIFY changed)
 
@@ -98,11 +98,25 @@ public:
     QString selectedId() const;
     QString shownOf() const;
     QString emptyText() const;
-    QString noDetailText() const;
     bool filtered() const { return view_.filtered; }
 
-    /// As on opening: no search or picks, the car driven or the circuit loaded in the detail pane
-    Q_INVOKABLE void reset();
+    /// The screen opens: as it was left up to ten minutes ago, else no search or picks and the car driven or
+    /// the circuit loaded in the detail pane (`browserStart`)
+    /// @returns where the wall was scrolled, or -1 to go to the selected card
+    Q_INVOKABLE double open();
+    /// The screen goes, its wall scrolled this far. A car picked on purpose and not taken since is taken now
+    /// (`takePick`), once the screen is gone
+    Q_INVOKABLE void leave(double scroll);
+    /// Forgets how it was left, and opens
+    void reset();
+    /// The player picked this card on purpose (a click, Enter or A), not only passed over it
+    Q_INVOKABLE void pickCard(const QString& id);
+    /// The player stepped back from the picked card's main action
+    Q_INVOKABLE void stepBack() { pending_.reset(); }
+    /// Takes the car that was picked on purpose and left without its "Choose car" (the web's
+    /// `browser-leave.ts`: a player drove a whole session in the old car, believing it was the one picked). A
+    /// circuit is never taken so
+    void takePick();
     /// A group's category ("all" lets every pick go, "any" this group's)
     Q_INVOKABLE void pick(const QString& groupId, const QString& filterId);
     Q_INVOKABLE void clearAll();
@@ -125,6 +139,8 @@ signals:
     void detailChanged();
     /// A card's main action ran: the screen may close
     void ran();
+    /// `takePick` took this car, by its title
+    void tookPick(const QString& title);
 
 private:
     void define();
@@ -133,6 +149,8 @@ private:
     QVariantMap detailOf(std::size_t item) const;
     /// The main action's {label, disabled, current, note}
     QVariantMap actionOf(std::size_t item) const;
+    /// The car driven, or the venue of the circuit loaded
+    std::optional<std::string> inUse() const;
     std::optional<std::size_t> indexOf(const std::string& id) const;
     std::string lengthText(double metres) const;
     /// Works out each circuit's outline, on a thread of its own
@@ -145,6 +163,11 @@ private:
     BrowserDefinition definition_;
     BrowserState state_;
     BrowserView view_;
+    /// How it was left, and when
+    std::optional<BrowserLeft> left_;
+    std::chrono::steady_clock::time_point leftAt_;
+    /// The card picked on purpose whose main action hasn't run
+    std::optional<std::string> pending_;
     QVariantList filterGroups_;
     QVariantMap filterChoices_;
     QVariantList groups_;

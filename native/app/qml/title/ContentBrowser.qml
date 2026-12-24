@@ -47,7 +47,7 @@ FocusScope {
     }
     /// Shows the card in the pane; the keys and a pad are taken to its main action
     function choose(id) {
-        model.select(id);
+        model.pickCard(id);
         if (Navigation.mode !== "pointer")
             focusDetail();
     }
@@ -71,6 +71,7 @@ FocusScope {
     /// @returns whether it went somewhere
     function goBack() {
         if (pane.activeFocus) {
+            model.stepBack();
             focusGrid();
             return true;
         }
@@ -84,8 +85,77 @@ FocusScope {
             return focusDetail(), true;
         return false;
     }
-    /// The screen opened: no search or picks, the card in use in the pane (where the cursor goes into it)
-    Component.onCompleted: model.reset()
+    /// Where the wall opens: scrolled as it was left, or -1 for the card in the pane
+    property real opensAt: -1
+    /// The wall is still being laid out for the first time
+    property bool opening: true
+    function placeWall() {
+        const most = wall.contentHeight - wall.height;
+        if (!opening || most <= 1)
+            return;
+        if (opensAt >= 0) {
+            wall.contentY = Math.min(opensAt, most);
+            return;
+        }
+        const tile = tileOf(model.selectedId);
+        if (!tile)
+            return;
+        // Only if it is below what shows; a heading's room over it
+        const top = tile.mapToItem(wall.contentItem, 0, 0).y;
+        wall.contentY = top + tile.height > wall.height ? Math.min(top - 48, most) : 0;
+    }
+    /// The card the cursor was last on, and its place on the wall
+    property string lastCard: ""
+    property int lastPlace: 0
+    function placesOnWall() {
+        const ids = [];
+        for (const g of model.groups)
+            for (const r of g.runs)
+                ids.push(...r.ids);
+        return ids;
+    }
+    function noteCard(id) {
+        lastCard = id;
+        lastPlace = Math.max(0, placesOnWall().indexOf(id));
+    }
+    /// A change took the focused card off the wall (unstarred under Favourites): on to the one in its place, or to the
+    /// empty wall's Clear
+    function keepCursor() {
+        const at = Window.activeFocusItem;
+        const lost = !at || !at.visible || at === browser || at === wall;
+        if (lastCard === "" || !lost || !browser.activeFocus && at)
+            return;
+        const ids = placesOnWall();
+        // (Still there: its tile was made again)
+        const next = ids.includes(lastCard) ? tileOf(lastCard) : ids.length ? tileOf(ids[Math.min(lastPlace, ids.length - 1)]) : clearButton.visible ? clearButton : search;
+        if (next)
+            next.forceActiveFocus();
+    }
+
+    // As it was left, or on the card in use
+    Component.onCompleted: {
+        opensAt = model.open();
+        search.text = model.query;
+        placeWall();
+        opened.start();
+    }
+    Component.onDestruction: model.leave(wall.contentY)
+
+    Timer {
+        id: opened
+
+        interval: 300
+        onTriggered: {
+            browser.placeWall();
+            browser.opening = false;
+        }
+    }
+    Connections {
+        target: browser.model
+        function onGroupsChanged() {
+            Qt.callLater(browser.keepCursor);
+        }
+    }
 
     implicitHeight: bar.height + 16 + bodyHeight + 16 + foot.height
 
@@ -230,7 +300,9 @@ FocusScope {
         y: bar.height + 16
         width: browser.width - browser.detailWidth - 16
         height: browser.bodyHeight
-        contentHeight: wallColumn.height
+        // The last row's line under its card shows too; empty, its message is in the middle
+        contentHeight: browser.model.groups.length > 0 ? wallColumn.height + 10 : height
+        onContentHeightChanged: browser.placeWall()
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         Nav.zone: "browser-grid"
@@ -327,6 +399,9 @@ FocusScope {
                 text: browser.model.emptyText
             }
             Button {
+                id: clearButton
+
+                objectName: "browserClear"
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: browser.model.filtered
                 size: "sm"
@@ -418,7 +493,7 @@ FocusScope {
                         objectName: "detailTitle"
                         width: parent.width
                         role: "h3"
-                        wrapMode: Text.WrapAnywhere
+                        wrapMode: Text.Wrap
                         text: browser.detail.title || ""
                     }
                     UiText {
@@ -549,14 +624,20 @@ FocusScope {
             }
         }
 
-        UiText {
+        // Nothing to show: the wall says why and offers Clear; the pane keeps its place, its picture well empty
+        Well {
             x: 18
             y: 18
             width: parent.width - 36
-            role: "body"
-            wrapMode: Text.Wrap
+            height: Math.round(width * 9 / 16)
             visible: browser.detail.id === undefined
-            text: browser.model.noDetailText
+
+            Icon {
+                anchors.centerIn: parent
+                name: "browse"
+                size: 28
+                colour: Theme.dim
+            }
         }
 
         // The main action and the star
@@ -699,13 +780,19 @@ FocusScope {
         title: card.title || ""
         meta: card.meta || ""
         titleLines: 2
-        chosen: modelData === browser.model.selectedId
-        Nav.entry: chosen
+        /// The detail pane shows it
+        readonly property bool previewed: modelData === browser.model.selectedId
+        // The one in use is lit white and stays so; the cursor is volt
+        chosen: card.inUse === true
+        Nav.entry: previewed
         onSelected: browser.choose(tile.modelData)
         onDoubleClicked: browser.model.run(tile.modelData)
         // The arrows and a pad show what they land on; the mouse only by clicking
         onActiveFocusChanged: {
-            if (activeFocus && Navigation.mode !== "pointer" && !chosen)
+            if (!activeFocus)
+                return;
+            browser.noteCard(tile.modelData);
+            if (Navigation.mode !== "pointer" && !previewed)
                 browser.model.select(tile.modelData);
         }
         Component.onCompleted: {
@@ -721,8 +808,38 @@ FocusScope {
             }
         }
 
+        // The card the detail pane shows: a short chalk line under it, in the gap between the rows
+        Rectangle {
+            parent: tile
+            x: tile.width * 0.3
+            y: tile.height + 6
+            width: tile.width * 0.4
+            height: 2
+            radius: 1
+            color: Theme.alpha(Theme.chalk, 0.7)
+            visible: tile.previewed
+        }
+
         media: [
             Image {
+                /// When it was asked for: one that takes a moment fades in, one at hand is there at once
+                property double asked: Date.now()
+
+                onSourceChanged: asked = Date.now()
+                onStatusChanged: {
+                    if (status === Image.Ready && Date.now() - asked > 60)
+                        arriving.restart();
+                }
+                NumberAnimation on opacity {
+                    id: arriving
+
+                    running: false
+                    from: 0
+                    to: 1
+                    duration: 180
+                    easing.type: Easing.OutCubic
+                }
+
                 // The web's p-2.5 pt-9: the car under the badges
                 x: 10
                 y: 36

@@ -90,7 +90,7 @@ struct BrowserView {
     std::vector<std::vector<std::size_t>> counts;
     /// Each group's pick in effect (an index into its filters), none for none
     std::vector<std::optional<std::size_t>> picked;
-    /// The detail pane's: the selected one if visible, else the first visible
+    /// The detail pane's: the selected one if visible, else the first of the first group
     std::optional<std::size_t> selected;
     /// The labels of the picks that narrow the list
     std::vector<std::string> narrowLabels;
@@ -99,6 +99,27 @@ struct BrowserView {
     /// The sort in effect
     std::size_t sort = 0;
 };
+
+/// How a browser was left, for coming back to it
+struct BrowserLeft {
+    BrowserState state;
+    /// The one in use then
+    std::optional<std::string> from;
+    /// How far the wall was scrolled, in its own pixels
+    double scroll = 0.0;
+};
+
+struct BrowserStart {
+    BrowserState state;
+    /// Where the wall was scrolled; none: it goes to the selected card
+    std::optional<double> scroll;
+};
+
+/// Where a browser opens (the web's ContentBrowser, `left`): as it was left, or on the one in use now if that
+/// changed elsewhere meanwhile, without a search or picks that would hide it
+/// @param left none: never opened, or left too long ago
+BrowserStart browserStart(const BrowserDefinition& definition, const std::optional<BrowserLeft>& left,
+                          const std::optional<std::string>& inUse);
 
 BrowserView browse(const BrowserDefinition& definition, const BrowserState& state);
 

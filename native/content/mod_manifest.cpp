@@ -91,7 +91,8 @@ const Ending kGlb{{".glb"}, ".glb"};
 
 const std::vector<std::string> kDirections{"clockwise", "anticlockwise"};
 const std::vector<std::string> kCircuitTypes{"permanent", "street", "oval", "hillclimb"};
-const std::vector<std::string> kCarClasses{"f1", "gt3", "proto", "classic", "road"};
+const std::vector<std::string> kCarClasses{"f1",    "gt3",     "hypercar", "proto",
+                                           "stock", "classic", "road",     "fs"};
 const std::vector<std::string> kFinishes{"gloss", "satin", "matte", "metallic", "chrome"};
 const std::vector<std::string> kAtlasLayouts{"views", "unfolded"};
 const std::vector<std::string> kTimesOfDay{"dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk",
@@ -532,12 +533,13 @@ std::optional<ManifestCar> car(Problems& p, const std::string& where, const Json
     c.year = num(p, where + ".year", fieldOf(v, "year"), 1890, 2100, false, true).value_or(2000.0);
     c.model = path(p, where + ".model", fieldOf(v, "model"), &kGlb).value_or("");
     std::set<std::string> skinIds;
-    c.skins = list<ManifestSkin>(p, where + ".skins", fieldOf(v, "skins"), 64, [&](const Json& s, const std::string& w) {
-        std::optional<ManifestSkin> parsed = skin(p, w, s, skinIds);
-        if (parsed && parsed->atlas)
-            p.add(w + ".atlas", "atlas liveries are only supported for built-in cars");
-        return parsed;
-    });
+    c.skins = list<ManifestSkin>(
+        p, where + ".skins", fieldOf(v, "skins"), 128, [&](const Json& s, const std::string& w) {
+            std::optional<ManifestSkin> parsed = skin(p, w, s, skinIds);
+            if (parsed && parsed->atlas)
+                p.add(w + ".atlas", "atlas liveries are only supported for built-in cars");
+            return parsed;
+        });
     c.credit = credit(p, where + ".credit", fieldOf(v, "credit"), true);
     return c;
 }
@@ -611,19 +613,124 @@ Json skinJson(const ManifestSkin& s) {
 
 const ModKnownIds& gameKnownIds() {
     static const ModKnownIds known{
-        {"lc26", "lc25", "f1-2007", "amg-gt3", "bmw-m4-gt3", "bmw-m6-gt3", "mtr-496r", "zonda-c12r", "lc-lmdh", "liana",
-         "nissan-r33-jgtc", "nissan-r32-jtcc", "bmw-m1-procar", "vw-scirocco-gtx", "chaparral-2d", "chaparral-2d-67",
-         "porsche-934-rsr", "ka100"},
-        {"f1-2007", "amg-gt3", "bmw-m4-gt3", "bmw-m6-gt3", "mtr-496r", "zonda-c12r", "lc-lmdh", "liana",
-         "nissan-r33-jgtc", "nissan-r32-jtcc", "bmw-m1-procar", "vw-scirocco-gtx", "chaparral-2d", "chaparral-2d-67",
-         "porsche-934-rsr"},
+        {"lc26",
+         "lc25",
+         "f1-2007",
+         "cat04",
+         "amg-gt3",
+         "bmw-m4-gt3",
+         "bmw-m6-gt3",
+         "mx5-gt4",
+         "aston-vantage-gte",
+         "porsche-911-rsr",
+         "ferrari-488-gte",
+         "nissan-gtr-gt1",
+         "lc-gt3",
+         "mtr-496r",
+         "zonda-c12r",
+         "ligier-jsp4",
+         "audi-r8-hit",
+         "oreca-07",
+         "vanwall-680",
+         "lc-lmdh",
+         "liana",
+         "nissan-r33-jgtc",
+         "nissan-r32-jtcc",
+         "bmw-m1-procar",
+         "vw-scirocco-gtx",
+         "chaparral-2d",
+         "chaparral-2d-67",
+         "porsche-934-rsr",
+         "copa-montana",
+         "ka100"},
+        {"f1-2007",
+         "cat04",
+         "amg-gt3",
+         "bmw-m4-gt3",
+         "bmw-m6-gt3",
+         "mx5-gt4",
+         "aston-vantage-gte",
+         "porsche-911-rsr",
+         "ferrari-488-gte",
+         "nissan-gtr-gt1",
+         "lc-gt3",
+         "mtr-496r",
+         "zonda-c12r",
+         "ligier-jsp4",
+         "audi-r8-hit",
+         "oreca-07",
+         "vanwall-680",
+         "lc-lmdh",
+         "liana",
+         "nissan-r33-jgtc",
+         "nissan-r32-jtcc",
+         "bmw-m1-procar",
+         "vw-scirocco-gtx",
+         "chaparral-2d",
+         "chaparral-2d-67",
+         "porsche-934-rsr",
+         "copa-montana"},
         {"lc26", "lc25", "amg-gt3", "bmw-m4-gt3", "lc-lmdh"},
         {"lc26", "lc25"},
-        {"lc26", "lc25", "f12026-car", "amg-gt3", "liana", "mtr-496r", "lc-lmdh", "nissan-r33-jgtc", "nissan-r32-jtcc",
-         "bmw-m1-procar", "vw-scirocco-gtx", "chaparral-2d", "chaparral-2d-67", "porsche-934-rsr", "f1-2007",
-         "bmw-m6-gt3", "zonda-c12r", "ka100"},
-        {"f12026-car", "amg-gt3", "liana", "mtr-496r", "lc-lmdh", "nissan-r33-jgtc", "nissan-r32-jtcc", "bmw-m1-procar",
-         "vw-scirocco-gtx", "chaparral-2d", "chaparral-2d-67", "porsche-934-rsr", "f1-2007", "bmw-m6-gt3", "zonda-c12r",
+        {"lc26",
+         "lc25",
+         "f12026-car",
+         "amg-gt3",
+         "liana",
+         "mtr-496r",
+         "lc-lmdh",
+         "nissan-r33-jgtc",
+         "nissan-r32-jtcc",
+         "bmw-m1-procar",
+         "vw-scirocco-gtx",
+         "chaparral-2d",
+         "chaparral-2d-67",
+         "porsche-934-rsr",
+         "copa-montana",
+         "f1-2007",
+         "cat04",
+         "bmw-m6-gt3",
+         "mx5-gt4",
+         "aston-vantage-gte",
+         "porsche-911-rsr",
+         "ferrari-488-gte",
+         "nissan-gtr-gt1",
+         "lc-gt3",
+         "zonda-c12r",
+         "ligier-jsp4",
+         "audi-r8-hit",
+         "oreca-07",
+         "vanwall-680",
+         "ka100"},
+        {"lc26",
+         "lc25",
+         "f12026-car",
+         "amg-gt3",
+         "liana",
+         "mtr-496r",
+         "lc-lmdh",
+         "nissan-r33-jgtc",
+         "nissan-r32-jtcc",
+         "bmw-m1-procar",
+         "vw-scirocco-gtx",
+         "chaparral-2d",
+         "chaparral-2d-67",
+         "porsche-934-rsr",
+         "copa-montana",
+         "f1-2007",
+         "cat04",
+         "bmw-m6-gt3",
+         "mx5-gt4",
+         "aston-vantage-gte",
+         "porsche-911-rsr",
+         "ferrari-488-gte",
+         "nissan-gtr-gt1",
+         "lc-gt3",
+         "zonda-c12r",
+         "ligier-jsp4",
+         "audi-r8-hit",
+         "oreca-07",
+         "vanwall-680",
          "ka100"},
     };
     return known;

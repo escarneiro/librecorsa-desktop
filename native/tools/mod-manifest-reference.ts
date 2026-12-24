@@ -143,7 +143,7 @@ function valueFor(key: string): unknown {
     case "type":
       return KINDS(["permanent", "street", "oval", "hillclimb", "rally"]);
     case "classId":
-      return KINDS(["f1", "gt3", "proto", "classic", "road", "truck"]);
+      return KINDS(["f1", "gt3", "hypercar", "proto", "stock", "classic", "road", "fs", "truck"]);
     case "finish":
       return KINDS(["gloss", "satin", "matte", "metallic", "chrome", "shiny"]);
     case "layout":
@@ -263,7 +263,8 @@ function focused(): string[] {
   docs.push({ ...circuits, skins: Array.from({ length: 257 }, (_, i) => ({ ...circuits.skins[0], id: `s${i}` })) });
   docs.push({ ...withCar, cars: Array.from({ length: 16 }, (_, i) => ({ ...withCar.cars[0], id: `c${i}` })) });
   docs.push({ ...withCar, cars: Array.from({ length: 17 }, (_, i) => ({ ...withCar.cars[0], id: `c${i}` })) });
-  docs.push({ ...withCar, cars: [{ ...withCar.cars[0], skins: Array.from({ length: 65 }, (_, i) => ({ ...circuits.skins[0], car: undefined, id: `s${i}` })) }] });
+  docs.push({ ...withCar, cars: [{ ...withCar.cars[0], skins: Array.from({ length: 128 }, (_, i) => ({ ...circuits.skins[0], car: undefined, id: `s${i}` })) }] });
+  docs.push({ ...withCar, cars: [{ ...withCar.cars[0], skins: Array.from({ length: 129 }, (_, i) => ({ ...circuits.skins[0], car: undefined, id: `s${i}` })) }] });
   docs.push({ ...withCar, cars: [{ ...withCar.cars[0], bodyPlan: Array(64).fill([9.99, -9.99]) }] });
   docs.push({ format: 1, id: "a.b", name: "n", version: "1", credit: { author: "a", license: "l" } });
   docs.push({ format: 1, id: "a.b", name: "n", version: "1", credit: { author: "a", license: "l" }, tracks: [], cars: [], skins: [] });
