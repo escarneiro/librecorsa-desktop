@@ -20,8 +20,8 @@
 /// `content/car_file.hpp` fills it. Metres, kg, N, Nm and seconds; y is up, and forwards is positive. Engine
 /// speeds are rpm, as in the files.
 ///
-/// For later, with the first car that has it: hybrid drive, electric and four-wheel drive, DRS, a plank that
-/// wears, cooling that costs drag, locking by the brakes.
+/// For later, with the first car that has it: hybrid and electric drive, DRS, a plank that wears, cooling that
+/// costs drag.
 namespace lcd {
 
 struct FuelTank {
@@ -285,6 +285,31 @@ struct DifferentialData {
     };
     /// Missing: they don't twist
     std::optional<Shafts> shafts = std::nullopt;
+    /// Of a road car's stability control: it brakes the faster wheel of an axle that the engine drives
+    struct ByBrakes {
+        /// How much faster than the other the wheel turns, as a share: from there on, and for all of it
+        struct Map {
+            /// Nm
+            double most = 0.0;
+            double from = 0.0;
+            double full = 0.0;
+        };
+        Map power;
+        Map coast;
+    };
+    std::optional<ByBrakes> byBrakes = std::nullopt;
+};
+
+/// The axle that the engine doesn't drive itself gets torque too, through a coupling in the middle, while the driven
+/// one turns faster and the driver is on the throttle
+struct FourWheelDrive {
+    /// Nm for each rad/s between the axles, and the most of it, on the axle
+    double slope = 0.0;
+    double most = 0.0;
+    /// The most in each forward gear. Missing: `most`
+    std::optional<CurvePoints> mostByGear = std::nullopt;
+    /// Of the axle that the coupling drives; without shafts that twist
+    DifferentialData differential;
 };
 
 struct BrakeData {
@@ -495,7 +520,7 @@ struct CarData {
     std::string name;
     /// The model it drives as, which the garage keeps setups by: a mod's is its base car's
     std::string model;
-    /// The axle that the engine drives
+    /// The axle that the engine drives, or drives first
     bool frontWheelDrive = false;
     ChassisData chassis;
     AxleData front;
@@ -504,6 +529,8 @@ struct CarData {
     GearboxData gearbox;
     ClutchData clutch;
     DifferentialData differential;
+    /// Missing: two wheels are driven
+    std::optional<FourWheelDrive> fourWheelDrive = std::nullopt;
     BrakeData brakes;
     AeroData aero;
     std::vector<Compound> compounds;

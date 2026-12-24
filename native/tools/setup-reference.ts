@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F12026CarSim";
+import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 import { aeroPackageEffect } from "../../src/lib/sim/aero-package";
@@ -116,7 +117,7 @@ function someTuner(): GarageTuner {
 const tunerValues = (t: GarageTuner) => TUNER_DIALS.map((d) => (t as Record<string, number | undefined>)[d] ?? null);
 
 /** A car's sheet over made-up setups */
-function sheets(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" = MODEL, count = 250) {
+function sheets(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" | "nissan-r32-jtcc" = MODEL, count = 250) {
   const out = [];
   for (let i = 0; i < count; i++) {
     const own = someTyreSetup();
@@ -445,4 +446,6 @@ console.log(JSON.stringify({
   packageEffects: packageEffects(),
   r33Sheets: sheets("nissan-r33-jgtc", 120),
   r33Cars: listed(cars({ "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, winged: WINGED }, true)),
+  r32Sheets: sheets("nissan-r32-jtcc", 120),
+  r32Cars: listed(cars({ "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE }, true)),
 }));

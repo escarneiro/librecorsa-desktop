@@ -2,6 +2,7 @@
 
 #include "content/car_patch.hpp"
 #include "embedded/kScirocco.hpp"
+#include "embedded/kSkylineR32.hpp"
 #include "embedded/kSkylineR33.hpp"
 
 #include <nlohmann/json.hpp>
@@ -554,21 +555,41 @@ ClutchData clutch(Fields& from) {
     return out;
 }
 
+DifferentialData plates(Fields& set) {
+    DifferentialData made;
+    made.power = set.number("power");
+    made.coast = set.number("coast");
+    made.preload = set.number("preload");
+    made.faces = set.number("friction_faces");
+    made.powerRamp = set.number("power_ramp_deg");
+    made.coastRamp = set.number("coast_ramp_deg");
+    return made;
+}
+
 DifferentialData differential(Fields& from) {
     from.leaveOut({"type"}); // There is only one
-    DifferentialData out = need(from, "settings", [](Fields& set) {
-        DifferentialData made;
-        made.power = set.number("power");
-        made.coast = set.number("coast");
-        made.preload = set.number("preload");
-        made.faces = set.number("friction_faces");
-        made.powerRamp = set.number("power_ramp_deg");
-        made.coastRamp = set.number("coast_ramp_deg");
-        return made;
-    });
+    DifferentialData out = need(from, "settings", plates);
     out.shafts = maybe(from, "halfshaft", [](Fields& shaft) {
         return DifferentialData::Shafts{shaft.number("stiffnessNmPerRad"), shaft.number("dampingNmsPerRad")};
     });
+    out.byBrakes = maybe(from, "brakeLock", [](Fields& lock) {
+        const auto map = [](Fields& one) {
+            return DifferentialData::ByBrakes::Map{one.number("torqueNm"), one.number("deadZone"), one.number("fullSpin")};
+        };
+        return DifferentialData::ByBrakes{need(lock, "power", map), need(lock, "coast", map)};
+    });
+    return out;
+}
+
+FourWheelDrive fourWheelDrive(Fields& from) {
+    FourWheelDrive out = need(from, "centre", [](Fields& centre) {
+        FourWheelDrive made;
+        made.slope = centre.number("rampNmPerRadS");
+        made.most = centre.number("maxTorqueNm");
+        made.mostByGear = centre.maybeCurve("maxTorqueByGear");
+        return made;
+    });
+    out.differential = need(from, "secondaryDiff", plates);
     return out;
 }
 
@@ -946,6 +967,7 @@ CarData car(const Json& profile) {
     out.gearbox = need(config, "gearbox", gearbox);
     out.clutch = need(config, "clutch", clutch);
     out.differential = need(config, "differential", differential);
+    out.fourWheelDrive = maybe(config, "awd", fourWheelDrive);
     out.brakes = need(config, "brakes", brakes);
     out.aero = need(config, "aero", aero);
     tyres(out, config);
@@ -1001,7 +1023,8 @@ struct OwnCar {
     std::string_view id;
     std::span<const unsigned char> file;
 };
-const std::array kOwnCars{OwnCar{"vw-scirocco-gtx", kScirocco}, OwnCar{"nissan-r33-jgtc", kSkylineR33}};
+const std::array kOwnCars{OwnCar{"vw-scirocco-gtx", kScirocco}, OwnCar{"nissan-r33-jgtc", kSkylineR33},
+                          OwnCar{"nissan-r32-jtcc", kSkylineR32}};
 
 Json ownProfile(std::string_view id) {
     const auto found = std::ranges::find(kOwnCars, id, &OwnCar::id);
@@ -1023,6 +1046,18 @@ bool isInside(const std::string& file) {
     const std::filesystem::path path(file);
     return !file.empty() && file.find_first_of("\\:") == file.npos && path.is_relative() &&
            std::ranges::none_of(path, [](const auto& part) { return part == ".." || part == "."; });
+}
+
+/// The rev lights of the car it is made on, moved with the changed car's shift point, and all lit by its
+/// limiter at the latest. The web version leaves them where they are: an engine that turns slower never lights them.
+/// @param usualShift where the car it is made on shifts up
+void moveRevLights(CarData& car, double usualShift) {
+    double scale = car.gearbox.shiftUp / usualShift;
+    if (car.revLights[1] * scale > car.gearbox.limiter)
+        scale = car.gearbox.limiter / car.revLights[1];
+    if (scale > 0.0 && scale != 1.0)
+        for (double& rpm : car.revLights)
+            rpm *= scale;
 }
 
 } // namespace
@@ -1073,8 +1108,10 @@ CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan)
             all += "\n  " + problem;
         throw std::runtime_error(all);
     }
+    const double usualShift = own.at("config").at("gearbox").at("gears").at("upshift_rpm").get<double>();
     profile["tables"] = std::move(tables);
     CarData out = car(profile);
+    moveRevLights(out, usualShift);
     if (!plan.empty())
         out.chassis.plan = std::move(plan);
     return out;

@@ -52,18 +52,28 @@ const Json& reference() {
     return all;
 }
 
+/// Its rev lights, which are also the force's shift cue, where the web version leaves them: at those of the
+/// car it is made on
+lcd::CarData withLightsOf(const std::string& id, lcd::CarData car) {
+    car.revLights = lcd::ownCar(id).revLights;
+    return car;
+}
+
 const lcd::CarData& carOf(const std::string& name) {
     if (name == "own") {
-        static const lcd::CarData own = lcd::carOfModel(reference().at("ownModel").get<std::string>()).value();
+        static const lcd::CarData own = withLightsOf(
+            reference().at("ownBase").get<std::string>(), lcd::carOfModel(reference().at("ownModel").get<std::string>()).value());
         return own;
     }
     static const std::map<std::string, lcd::CarData> cars{
         {"vw-scirocco-gtx", lcd::ownCar("vw-scirocco-gtx")},
         {"nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc")},
+        {"nissan-r32-jtcc", lcd::ownCar("nissan-r32-jtcc")},
         {"odd", lcd::wholeCar(reference().at("cars").at("odd").dump())},
-        {"bonneville", lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
-                                                     "/bonneville-58/bonneville-58.glb")
-                           .value()}};
+        {"bonneville",
+         withLightsOf("vw-scirocco-gtx", lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
+                                                                       "/bonneville-58/bonneville-58.glb")
+                                             .value())}};
     return cars.at(name);
 }
 

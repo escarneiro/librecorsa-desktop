@@ -25,6 +25,10 @@ double cotangent(double degrees) {
     return 1.0 / js::tan(js::max(5.0, degrees) * kRadians);
 }
 
+/// With four-wheel drive: the throttle from which on the coupling holds with all it has, and the brake that opens it
+constexpr double kCouplingThrottle = 0.05;
+constexpr double kCouplingBrake = 0.1;
+
 /// The friction of a differential's plates with its dial turned from where it usually is
 double dialled(double friction, double level, double usual) {
     const auto factor = [](double at) { return 0.65 + ((std::clamp(at, 1.0, 12.0) - 1.0) / 11.0) * 0.7; };
@@ -55,6 +59,10 @@ double Vehicle::ratio() const {
 
 std::array<std::size_t, 2> Vehicle::driven() const {
     return car_.frontWheelDrive ? std::array<std::size_t, 2>{0, 1} : std::array<std::size_t, 2>{2, 3};
+}
+
+std::array<std::size_t, 2> Vehicle::notDriven() const {
+    return car_.frontWheelDrive ? std::array<std::size_t, 2>{2, 3} : std::array<std::size_t, 2>{0, 1};
 }
 
 double Vehicle::drivenSpin() const {
@@ -120,7 +128,8 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
             ? (js::max(0.0, -engine.torque) * clutch * std::abs(ratio()) * efficiency) / 2.0
             : 0.0;
     brake(time, input, byEngine);
-    turnWheels(time, engine, clutch, roadTorque);
+    lockByBrakes(engine.torque > 0.0);
+    turnWheels(time, engine, clutch, input, roadTorque);
 }
 
 /// How far the clutch is closed, from 0 to 1
@@ -155,11 +164,12 @@ double Vehicle::closeClutchByItself(const DriverInput& input, double rpm) const 
     const double closes = bites + (data.closes - data.bites);
     const double t = std::clamp((rpm - bites) / (closes - bites), 0.0, 1.0);
     const double closed = std::abs(drivenSpin() * ratio()) * kToRpm >= closes ? 1.0 : t * t * (3.0 - 2.0 * t);
-    if (byWheels >= idle)
-        return closed;
-    // Open at a standstill until the driver wants to go
-    return closed *
-           js::max(std::clamp(input.throttle / 0.05, 0.0, 1.0), smoothStep(byWheels, 0.7 * idle, idle));
+    // Open at a standstill until the driver wants to go. Asked this way round, wheels that turn at no number at all
+    // (before a car that has blown up is put down again) leave the clutch, the engine and the fuel as they are
+    if (byWheels < idle)
+        return closed *
+               js::max(std::clamp(input.throttle / 0.05, 0.0, 1.0), smoothStep(byWheels, 0.7 * idle, idle));
+    return closed;
 }
 
 /// Still between the gears, on a gearbox that opens its clutch for it
@@ -315,10 +325,30 @@ void Vehicle::brake(double time, const DriverInput& input, double engineBraking)
     }
 }
 
-/// Finds the torques of the clutch, the differential and the brakes that hold everything together as far as
-/// they can, and what the engine and the wheels turn at then. Torques add up over the part of a step, as
-/// impulses (Nms).
-void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const PerWheel& roadTorque) {
+void Vehicle::lockByBrakes(bool power) {
+    const std::optional<DifferentialData::ByBrakes>& data = car_.differential.byBrakes;
+    if (!data)
+        return;
+    const DifferentialData::ByBrakes::Map& map = power ? data->power : data->coast;
+    const auto hold = [&](const std::array<std::size_t, 2>& pair) {
+        VehicleWheel& left = state_.wheels[pair[0]];
+        VehicleWheel& right = state_.wheels[pair[1]];
+        const double a = std::abs(left.spin);
+        const double b = std::abs(right.spin);
+        const double faster = js::max(a, b) / js::max(1.0, js::min(a, b)) - 1.0;
+        const double share = std::clamp((faster - map.from) / js::max(1e-6, map.full - map.from), 0.0, 1.0);
+        (a > b ? left : right).brakeTorque += share * map.most;
+    };
+    hold(driven());
+    if (car_.fourWheelDrive)
+        hold(notDriven());
+}
+
+/// Finds the torques of the clutch, the differentials, the coupling and the brakes that hold everything
+/// together as far as they can, and what the engine and the wheels turn at then. Torques add up over the part
+/// of a step, as impulses (Nms).
+void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const DriverInput& input,
+                         const PerWheel& roadTorque) {
     Drivetrain& out = state_.drive;
     std::array<VehicleWheel, 4>& wheels = state_.wheels;
     const auto [left, right] = driven();
@@ -366,6 +396,36 @@ void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const
     const double coastLock =
         dialled(data.coast, setup.coastLock, 4.0) * data.faces * cotangent(data.coastRamp);
 
+    // The coupling of a four-wheel drive is a damper that only helps the engine, and the other axle's differential
+    const std::optional<FourWheelDrive>& four = car_.fourWheelDrive;
+    const auto [otherLeft, otherRight] = notDriven();
+    double coupling = 0.0;
+    double couplingMass = 0.0;
+    double couplingSoftness = 0.0;
+    double mostBackwards = 0.0;
+    double mostForwards = 0.0;
+    double otherSides = 0.0;
+    double otherMass = 0.0;
+    double otherPower = 0.0;
+    double otherCoast = 0.0;
+    if (four) {
+        couplingSoftness = 1.0 / (time * js::max(1e-6, four->slope));
+        couplingMass = 1.0 / (0.25 * (1.0 / inertia[otherLeft] + 1.0 / inertia[otherRight] + 1.0 / inertia[left] +
+                                      1.0 / inertia[right]) +
+                              couplingSoftness);
+        const double held = std::clamp(input.throttle / kCouplingThrottle, 0.0, 1.0) *
+                            std::clamp(1.0 - input.brake / kCouplingBrake, 0.0, 1.0);
+        const double most = (couplingByGear_ && out.gear > 0 ? couplingByGear_->at(out.gear) : four->most) * held * time;
+        if (gear < 0.0)
+            mostBackwards = -most;
+        else
+            mostForwards = most;
+        const DifferentialData& other = four->differential;
+        otherMass = 1.0 / (1.0 / inertia[otherLeft] + 1.0 / inertia[otherRight]);
+        otherPower = other.power * other.faces * cotangent(other.powerRamp);
+        otherCoast = other.coast * other.faces * cotangent(other.coastRamp);
+    }
+
     PerWheel byBrakes{};
     double byClutch = 0.0;
     double bySides = 0.0;
@@ -390,7 +450,20 @@ void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const
             spin[left] -= (half * more) / inertia[left];
             spin[right] -= (half * more) / inertia[right];
         }
-        const double torque = (-byClutch / time) * gear;
+        if (four) {
+            const double slip = 0.5 * (spin[otherLeft] + spin[otherRight]) - 0.5 * (spin[left] + spin[right]);
+            const double before = coupling;
+            coupling = std::clamp(before - (slip + couplingSoftness * before) * couplingMass, mostBackwards,
+                                  mostForwards);
+            const double more = 0.5 * (coupling - before);
+            spin[otherLeft] += more / inertia[otherLeft];
+            spin[otherRight] += more / inertia[otherRight];
+            spin[left] -= more / inertia[left];
+            spin[right] -= more / inertia[right];
+        }
+        double torque = (-byClutch / time) * gear;
+        if (four)
+            torque -= coupling / time;
         out.locking = data.preload + std::abs(torque) * (torque >= 0.0 ? powerLock : coastLock);
         const double slip = spin[left] - spin[right];
         const double most = out.locking * time;
@@ -399,7 +472,20 @@ void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const
         const double more = bySides - before;
         spin[left] += more / inertia[left];
         spin[right] -= more / inertia[right];
+        if (four) {
+            const double given = (gear < 0.0 ? -coupling : coupling) / time;
+            out.coupledLocking =
+                four->differential.preload + std::abs(given) * (given >= 0.0 ? otherPower : otherCoast);
+            const double mostHere = out.coupledLocking * time;
+            const double was = otherSides;
+            otherSides = std::clamp(was - (spin[otherLeft] - spin[otherRight]) * otherMass, -mostHere, mostHere);
+            const double added = otherSides - was;
+            spin[otherLeft] += added / inertia[otherLeft];
+            spin[otherRight] -= added / inertia[otherRight];
+        }
     }
+    if (four)
+        out.coupled = coupling / time;
 
     if (data.shafts) {
         const double stiffness = data.shafts->stiffness;
@@ -412,6 +498,13 @@ void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const
     for (std::size_t i = 0; i < wheels.size(); i++) {
         wheels[i].driveTorque = i == left || i == right ? -(byClutch / time) * half : 0.0;
         wheels[i].spin = spin[i];
+    }
+    if (four) {
+        const double each = (0.5 * coupling) / time;
+        wheels[left].driveTorque -= each;
+        wheels[right].driveTorque -= each;
+        wheels[otherLeft].driveTorque = each;
+        wheels[otherRight].driveTorque = each;
     }
 }
 

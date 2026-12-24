@@ -252,6 +252,21 @@ Values valuesOf(const lcd::CarData& car) {
     using Shafts = lcd::DifferentialData::Shafts;
     out.add("differential", {d.power, d.coast, d.preload, d.faces, d.powerRamp, d.coastRamp,
                              of(d.shafts, &Shafts::stiffness), of(d.shafts, &Shafts::damping)});
+    using Lock = lcd::DifferentialData::ByBrakes;
+    std::vector<std::optional<double>> lock;
+    for (const auto map : {&Lock::power, &Lock::coast}) {
+        const auto one = d.byBrakes ? std::optional((*d.byBrakes).*map) : std::nullopt;
+        lock.insert(lock.end(), {of(one, &Lock::Map::most), of(one, &Lock::Map::from), of(one, &Lock::Map::full)});
+    }
+    out.add("lock", {lock[0], lock[1], lock[2], lock[3], lock[4], lock[5]});
+    using Four = lcd::FourWheelDrive;
+    const std::optional<Four>& four = car.fourWheelDrive;
+    const auto other = four ? std::optional(four->differential) : std::nullopt;
+    using Plates = lcd::DifferentialData;
+    out.add("awd", {of(four, &Four::slope), of(four, &Four::most), of(other, &Plates::power), of(other, &Plates::coast),
+                    of(other, &Plates::preload), of(other, &Plates::faces), of(other, &Plates::powerRamp),
+                    of(other, &Plates::coastRamp)});
+    out.curve("awd.byGear", four ? four->mostByGear : std::nullopt);
 
     const lcd::BrakeData& b = car.brakes;
     out.add("brakes", {b.most, b.frontShare, b.shareStep, b.byWire, b.handbrake, b.startTemperature,
@@ -373,7 +388,7 @@ std::string changing(const char* place, const Json& value) {
 
 TEST_CASE("a mod's file changes a car as in the web version, and is refused for the same reasons") {
     std::map<std::string, Json> cars;
-    for (const std::string id : {"vw-scirocco-gtx", "nissan-r33-jgtc"}) {
+    for (const std::string id : {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc"}) {
         cars[id] = Json::parse(contentsOf(kRepository / "native/content/cars" / (id + ".json")));
         cars[id].erase("tables");
     }
@@ -459,7 +474,27 @@ TEST_CASE("every value of a car is the web version's") {
         read++;
     }
     CHECK(read > 100);
-    CHECK(inFull == 12);
+    CHECK(inFull == 14);
+}
+
+TEST_CASE("a changed car's rev lights follow its own shift point") {
+    const auto lights = [](const char* id, const Json& gears) {
+        const Json file = {{"format", 1}, {"profile", {{"config", {{"gearbox", {{"gears", gears}}}}}}}};
+        return lcd::changedCar(id, file.dump(), {}).revLights;
+    };
+    // As they are on a car with other parts, to the last bit
+    for (const char* id : {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc"})
+        CHECK(lights(id, Json::object()) == lcd::ownCar(id).revLights);
+    // The Scirocco's are 5800 and 7000 with its shift at 7000: an old V8 shifts at 4400 and has its limit at 5100
+    const auto slow = lights("vw-scirocco-gtx", {{"upshift_rpm", 4400}, {"redline_rpm", 5100}});
+    CHECK(slow[0] == doctest::Approx(5800.0 * 4400.0 / 7000.0));
+    CHECK(slow[1] == doctest::Approx(4400.0));
+    const auto fast = lights("nissan-r32-jtcc", {{"upshift_rpm", 8690}, {"redline_rpm", 9500}});
+    CHECK(fast[1] == doctest::Approx(7500.0 * 1.1));
+    // A lower limiter alone moves them too
+    const auto limited = lights("vw-scirocco-gtx", {{"redline_rpm", 5000}});
+    CHECK(limited[1] == doctest::Approx(5000.0));
+    CHECK(limited[0] == doctest::Approx(5800.0 * 5000.0 / 7000.0));
 }
 
 TEST_CASE("the Bonneville is found from its model, and the game's own car by its name") {
@@ -472,9 +507,11 @@ TEST_CASE("the Bonneville is found from its model, and the game's own car by its
     CHECK(car->compound(lcd::CompoundSlot::Wet).front.force.referenceLoad == 5010.0);
     CHECK(car->compound(lcd::CompoundSlot::Soft).rear.force.referenceLoad == 4100.0);
     CHECK_FALSE(car->autopilot.limits);
-    // Its steering wheel is the Scirocco's, whose physics it changes, as in the web version
+    // Its steering wheel is the Scirocco's, whose physics it changes, as in the web version; its rev lights are
+    // its own, as it never turns at the Scirocco's 5800
     CHECK(car->wheelLock == 900.0);
-    CHECK(car->revLights == std::array{5800.0, 7000.0});
+    CHECK(car->revLights[0] == doctest::Approx(5800.0 * 4400.0 / 7000.0));
+    CHECK(car->revLights[1] == doctest::Approx(4400.0));
 
     const lcd::CarData own = lcd::ownCar("vw-scirocco-gtx");
     CHECK(own.name == "Volkswagen Scirocco GTX 16V");
@@ -538,6 +575,16 @@ TEST_CASE("a car of the game's own with something new in it is refused") {
                               "/tables/new", "/tables/limits/new", "/speedProfile/new", "/braking/new",
                               "/config/tyreCompounds/PhysicsTyreCompound_Road_Street/modelData/new"}) {
         Json car = Json::parse(own);
+        car[Json::json_pointer(place)] = 1;
+        CAPTURE(place);
+        CHECK_THROWS_WITH_AS(lcd::wholeCar(car.dump()), doctest::Contains(".new: the desktop version can't"),
+                             std::runtime_error);
+    }
+    const std::string driven = contentsOf(kRepository / "native/content/cars/nissan-r32-jtcc.json");
+    CHECK_NOTHROW(lcd::wholeCar(driven));
+    for (const char* place : {"/config/awd/new", "/config/awd/centre/new", "/config/awd/secondaryDiff/new",
+                              "/config/differential/brakeLock/new", "/config/differential/brakeLock/coast/new"}) {
+        Json car = Json::parse(driven);
         car[Json::json_pointer(place)] = 1;
         CAPTURE(place);
         CHECK_THROWS_WITH_AS(lcd::wholeCar(car.dump()), doctest::Contains(".new: the desktop version can't"),

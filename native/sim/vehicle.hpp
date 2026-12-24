@@ -215,6 +215,9 @@ struct Drivetrain {
     double clutchSlip = 0.0;
     /// The most that the differential holds the wheels together with
     double locking = 0.0;
+    /// With four-wheel drive: what the coupling in the middle gives the other axle (Nm), and that one's `locking`
+    double coupled = 0.0;
+    double coupledLocking = 0.0;
     // Of the half shafts: their mean, and half of what they differ by
     double shaftTwist = 0.0;
     double shaftTwistDifference = 0.0;
@@ -384,7 +387,7 @@ struct Surroundings {
     double spray = 0.0;
 };
 
-/// Not ported yet: cars with a hybrid or electric drive, moving wings or four driven wheels
+/// Not ported yet: cars with a hybrid or electric drive or moving wings
 /// (`car_file` refuses them), the simpler physics of the computer drivers' cars, and driving along a pit lane
 /// without physics.
 class Vehicle {
@@ -559,12 +562,16 @@ private:
     bool shiftingDown() const;
     Engine runEngine(double time, const DriverInput& input, double rpm, double speed, double& clutch);
     void brake(double time, const DriverInput& input, double engineBraking);
-    void turnWheels(double time, const Engine& engine, double clutch, const PerWheel& roadTorque);
+    void lockByBrakes(bool power);
+    void turnWheels(double time, const Engine& engine, double clutch, const DriverInput& input,
+                    const PerWheel& roadTorque);
     /// Turns of the engine for one of the wheels: negative in reverse, 0 in neutral
     double ratio() const;
     double roadRpm(int gear, double speed) const;
     int gearForSpeed(double speed) const;
     std::array<std::size_t, 2> driven() const;
+    /// Of the other axle
+    std::array<std::size_t, 2> notDriven() const;
     /// Their mean (rad/s)
     double drivenSpin() const;
 
@@ -612,6 +619,8 @@ private:
     Curve overrun_;
     Curve throttle_;
     std::optional<Curve> torqueForGear_;
+    /// `FourWheelDrive::mostByGear`
+    std::optional<Curve> couplingByGear_;
     struct Wing {
         Curve lift;
         Curve drag;

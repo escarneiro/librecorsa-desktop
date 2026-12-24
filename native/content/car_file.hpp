@@ -10,7 +10,8 @@
 
 namespace lcd {
 
-/// Whether the desktop version has this one of the game's cars: `vw-scirocco-gtx` and `nissan-r33-jgtc` so far
+/// Whether the desktop version has this one of the game's cars: `vw-scirocco-gtx`, `nissan-r33-jgtc` and
+/// `nissan-r32-jtcc` so far
 bool hasOwnCar(std::string_view id);
 
 /// One of the game's own cars, by its id

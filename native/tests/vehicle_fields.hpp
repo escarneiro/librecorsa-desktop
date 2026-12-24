@@ -237,6 +237,8 @@ inline const Fields& fields() {
         add("vehicle.clutchEngagement", [](S s) { return s.drive.clutch; });
         add("vehicle.clutchSlipNorm", [](S s) { return s.drive.clutchSlip; });
         add("vehicle.lsdLockTorque", [](S s) { return s.drive.locking; });
+        add("vehicle.centreCouplingTorqueNm", [](S s) { return s.drive.coupled; });
+        add("vehicle.coupledLockTorqueNm", [](S s) { return s.drive.coupledLocking; });
         add("vehicle.shaftTwistMeanRad", [](S s) { return s.drive.shaftTwist; });
         add("vehicle.shaftTwistHalfDiffRad", [](S s) { return s.drive.shaftTwistDifference; });
         add("vehicle.dynamicBrakeBias", [](S s) { return s.drive.brakeShare; });

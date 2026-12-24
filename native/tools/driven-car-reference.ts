@@ -12,7 +12,7 @@
  * Drives with a garage setup (`setup` events) put it on the car as the web's session does: the tyres' first, then the
  * chassis'.
  *
- * With `CAR=` and the model of a mod's car (its `.glb`), only the R33's drives, by that car: `LCD_DRIVEN_CAR_REFERENCE=` and
+ * With `CAR=` and the model of a mod's car (its `.glb`), only the drives of the car it is made on (the R32's or the R33's), by that car: `LCD_DRIVEN_CAR_REFERENCE=` and
  * the file made then has the test check them. For personal use: nothing made from such a car goes into the repository.
  *
  * When a drive differs, `--traces "its name"` writes it as a trace to `native/traces/reference/` too. With that there, the
@@ -23,6 +23,7 @@ import path from "node:path";
 import * as THREE from "three";
 import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import type { VehicleInputs } from "../../src/lib/sim/f12026-car/VehiclePhysics";
+import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 import { brakingGuideFor, circuitBrakingGuide } from "../../src/lib/sim/speed-profile";
@@ -42,7 +43,7 @@ import { StateReader } from "./trace-recorder/state-reader";
 import { packTrace, writeTrace } from "./trace-recorder/trace-format";
 
 const ROOT = path.resolve(__dirname, "../..");
-const CARS: Record<string, CarSimProfile> = { bonneville: bonnevilleProfile(), "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE };
+const CARS: Record<string, CarSimProfile> = { bonneville: bonnevilleProfile(), "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE };
 const TRACKS = { pad: "test-content/tracks/test_pad/track_data.json", hilly: "native/tests/hilly_track.json", padModel: "test-content/tracks/test_pad/track_data.json" };
 /** A Scirocco with what neither of them has: race-style traction control, downforce, no tyre blankets, nothing measured */
 const ODD = structuredClone(VW_SCIROCCO_SIM_PROFILE) as CarSimProfile;
@@ -68,7 +69,7 @@ type Course = [t: number, value: number][];
 type Climb = { finishS: number; endS: number; startS: number };
 interface Drive {
   name: string;
-  car: "bonneville" | "vw-scirocco-gtx" | "odd" | "nissan-r33-jgtc" | "own";
+  car: "bonneville" | "vw-scirocco-gtx" | "odd" | "nissan-r33-jgtc" | "nissan-r32-jtcc" | "own";
   track: keyof typeof TRACKS;
   climb?: Climb;
   seconds: number;
@@ -124,6 +125,7 @@ const FORCE_SETTINGS: FfbShapeSettings[] = [
 /** The rev lights of the Scirocco and the cars made from it: a mod's are its base car's, as its steering wheel's lock is */
 const SHIFT_CAR = "vw-scirocco-gtx";
 const R33 = "nissan-r33-jgtc";
+const R32 = "nissan-r32-jtcc";
 const steady = (value: number): Course => [[0, value]];
 
 const DRIVES: Drive[] = [
@@ -399,8 +401,34 @@ DRIVES.push(
   { name: "the R33 changes to wets in rain", car: R33, track: "pad", seconds: 40, frames: EVEN, autopilot: steady(1), pace: 1, water: 1.2, wetness: 1, events: [{ at: 0, setup: { compound: "medium" } }, { at: 12, setup: { compound: "wet" } }] },
   { name: "the R33 on intermediates on a dry road", car: R33, track: "hilly", seconds: 30, frames: EVEN, autopilot: steady(1), pace: 1, events: [{ at: 0, setup: { tyres: someTyres(), compound: "intermediate" } }, { at: 15, setup: { compound: "intermediate" } }] },
 );
+// The Skyline R32: four driven wheels
+DRIVES.push(
+  { name: "the R32's lap", car: R32, track: "pad", seconds: 80, frames: EVEN, autopilot: steady(1), pace: 1 },
+  { name: "the R32 over hills in rain", car: R32, track: "hilly", seconds: 50, frames: UNEVEN, autopilot: steady(1), pace: 1, water: 0.6, wetness: 0.9, burnsFuel: true },
+  { name: "the R32 by hand on a wheel", car: R32, track: "pad", seconds: 20, frames: STEPS, wheel: true, manual: true, clutchPedal: true, aids: { traction: 5, tractionCut: 5, abs: 5 }, inputs: { throttle: [[0, 0], [1, 0.5], [2, 1], [11, 1], [11.1, 0], [14, 1]], clutch: [[0, 1], [1.2, 1], [2.4, 0]], brake: [[11, 0], [11.2, 1], [13.5, 1], [13.6, 0]], steer: [[0, 0], [5, 0], [6, 0.12], [8, -0.12], [10, 0], [15, 0.3], [18, -0.2]] }, shifts: [[0.6, "up"], [5, "up"], [8, "up"], [12, "down"], [12.6, "down"]] },
+  { name: "the R32 on keys", car: R32, track: "pad", seconds: 16, frames: UNEVEN, inputs: { throttle: steady(1), keys: WEAVE } },
+  { name: "the R32 on wets", car: R32, track: "pad", seconds: 30, frames: EVEN, autopilot: steady(1), pace: 1, water: 1.2, wetness: 1, events: [{ at: 0, setup: { compound: "wet", tyres: someTyres(), chassis: someChassis(0.6) } }] },
+);
+for (const traction of [1, 5, 10])
+  DRIVES.push({ name: `the R32 with traction ${traction}`, car: R32, track: "pad", seconds: 10, frames: EVEN, aids: { traction, tractionCut: 13 - traction, abs: traction }, ...(traction === 5 ? { water: 1, wetness: 0.8 } : {}), inputs: { throttle: [[0.5, 0], [0.6, 1], [7.5, 1], [7.6, 0]], brake: [[7.6, 0], [7.8, 1]], steer: [[0, 0.6], [2, 0], [3, 0.7], [6, -0.8]] } });
+for (let i = 0; i < 8; i++) {
+  const seconds = 16;
+  DRIVES.push({
+    name: `the R32 by chance ${i + 1}`, car: R32, track: pick(["pad", "hilly"] as const), seconds, frames: pick([EVEN, UNEVEN, STEPS, [0.007]]),
+    aids: { traction: Math.floor(between(0, 12.99)), tractionCut: Math.floor(between(1, 12.99)), abs: Math.floor(between(0, 12.99)) },
+    wheel: some(0.5), burnsFuel: some(0.4), warm: some(0.5), engineMap: 1 + Math.floor(between(0, 4.99)),
+    ...(some(0.4) ? { water: between(0, 1.5), wetness: between(0, 1) } : {}),
+    inputs: { throttle: course(seconds, () => (some(0.6) ? 1 : between(0, 1))), brake: course(seconds, () => (some(0.7) ? 0 : between(0, 1))), steer: course(seconds, () => (some(0.3) ? 0 : between(-0.6, 0.6))) },
+    shifts: Array.from({ length: 3 }, () => [between(0.1, seconds), pick(["up", "down"] as const)]),
+    events: [
+      { at: 0, setup: { tyres: someTyres(), chassis: someChassis(0.4), compound: pick(["soft", "medium", "hard", "intermediate", "wet"] as const) } },
+      { at: 0.2, s: between(0, 6000), speed: between(0, 55), lateral: between(-2, 2), keepTyres: some(0.5) },
+    ],
+  });
+}
 if (process.env.CAR) {
-  for (const d of DRIVES.splice(0).filter((d) => d.car === R33)) DRIVES.push({ ...d, car: "own" });
+  const base = CARS.own.model === R32 ? R32 : R33;
+  for (const d of DRIVES.splice(0).filter((d) => d.car === base)) DRIVES.push({ ...d, car: "own" });
 }
 
 // ---- Driving them
@@ -573,7 +601,7 @@ function run(d: Drive, index: number) {
     sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, ...steering, steerRim: d.wheel ?? false, ...shift });
     if (feel && force) {
       const rimDeg = d.wheel && has("steer") ? at("steer") * RIM_PER_STEER : null;
-      const out = feel.shape({ telemetry: { ...t, f12026: { ...t.f12026!, carId: d.car === R33 ? R33 : d.car === "own" ? CARS.own.model! : SHIFT_CAR } }, wheel: force.settings, dtS: dt, rimDeg, carLockDeg: RIM_LOCK, hwDamper: false });
+      const out = feel.shape({ telemetry: { ...t, f12026: { ...t.f12026!, carId: d.car === R33 || d.car === R32 ? d.car : d.car === "own" ? CARS.own.model! : SHIFT_CAR } }, wheel: force.settings, dtS: dt, rimDeg, carLockDeg: RIM_LOCK, hwDamper: false });
       felt.kerb += Number(out.kerb > 0);
       felt.abs += Number(out.abs > 0);
       felt.rough += Number(out.rough > 0);
@@ -718,7 +746,7 @@ if (process.env.EDGES_ONLY) process.exit(0);
 const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map((d, i) => run(d, i));
 const names = drives[0].names;
 console.log(JSON.stringify({
-  ...(process.env.CAR ? { ownModel: path.resolve(process.env.CAR) } : {}), chunk: CHUNK, names, padEdges, padBarriers: PAD_BARRIERS, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
+  ...(process.env.CAR ? { ownModel: path.resolve(process.env.CAR), ownBase: CARS.own.model } : {}), chunk: CHUNK, names, padEdges, padBarriers: PAD_BARRIERS, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
   guides: (["pad", "hilly"] as const).flatMap((track) => [...Object.keys(CARS), null].flatMap((car) => (["f1", "gt3", "road"] as const).map((line) => guide(track, car, line)))).concat((["pad", "hilly"] as const).flatMap((track) => [100, 180, 250].flatMap((count) => [...Object.keys(CARS), null].map((car) => guide(track, car, "gt3", count))))),
 }));
 })();

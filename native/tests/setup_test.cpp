@@ -395,6 +395,8 @@ TEST_CASE("the setup sheet is the web version's") {
     checkSheet(scirocco(), reference().at("sheets"));
     REQUIRE(reference().at("r33Sheets").size() == 120);
     checkSheet(lcd::ownCar("nissan-r33-jgtc"), reference().at("r33Sheets"));
+    REQUIRE(reference().at("r32Sheets").size() == 120);
+    checkSheet(lcd::ownCar("nissan-r32-jtcc"), reference().at("r32Sheets"));
 }
 
 namespace {
@@ -499,6 +501,7 @@ const lcd::CarData& carOf(const std::string& name) {
     static const std::map<std::string, lcd::CarData> cars{
         {"vw-scirocco-gtx", scirocco()},
         {"nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc")},
+        {"nissan-r32-jtcc", lcd::ownCar("nissan-r32-jtcc")},
         {"flat", lcd::wholeCar(reference().at("flat").dump())},
         {"winged", lcd::wholeCar(reference().at("winged").dump())},
         {"odd", lcd::wholeCar(reference().at("odd").dump())},
@@ -588,6 +591,7 @@ TEST_CASE("the garage tells what a wing package does as the web version does") {
 
 TEST_CASE("wing clicks and aero packages turn the wings as in the web version") {
     CHECK(checkSetups(reference().at("r33Cars")) == 100);
+    CHECK(checkSetups(reference().at("r32Cars")) == 50);
     // The web's cars so far have one step for both wings
     lcd::CarData car = carOf("nissan-r33-jgtc");
     car.garage.frontWingClick = 0.5;
@@ -607,7 +611,7 @@ TEST_CASE("wing clicks and aero packages turn the wings as in the web version") 
 
 TEST_CASE("a car's own tyres and dials are a new car's") {
     const lcd::Track pad(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"), 1200);
-    for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville", "nissan-r33-jgtc"}) {
+    for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville", "nissan-r33-jgtc", "nissan-r32-jtcc"}) {
         CAPTURE(name);
         const lcd::CarData data = carOf(name);
         const lcd::DrivenCar car(data, pad);

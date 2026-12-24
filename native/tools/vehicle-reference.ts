@@ -14,6 +14,7 @@ import * as THREE from "three";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { F12007_SIM_PROFILE } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { KA100_KART_SIM_PROFILE } from "../../src/lib/sim/kart/Ka100Sim";
+import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { SUZUKI_LIANA_SIM_PROFILE } from "../../src/lib/sim/road/SuzukiLianaSim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
@@ -43,7 +44,6 @@ function simpler(profile: CarSimProfile): CarSimProfile {
   const drop = (from: unknown, ...names: string[]) => names.forEach((n) => delete (from as Loose)[n]);
   const c = out.config;
   drop(c.engine, "outputPowerCap", "ramAirGainPerKPa", "wetPedalMap");
-  drop(c.differential, "brakeLock");
   drop(c.chassis, "unsprungInertiaAtHubs");
   drop(c.suspensions.front, "steerJacking");
   drop(c.aero, "cooling", "wakeSensitivity");
@@ -63,6 +63,7 @@ const CARS: Record<string, CarSimProfile> = {
   f1: simpler(F12007_SIM_PROFILE),
   kart: simpler(KA100_KART_SIM_PROFILE),
   r33: simpler(NISSAN_R33_SIM_PROFILE),
+  r32: simpler(NISSAN_R32_SIM_PROFILE),
   liana: simpler(SUZUKI_LIANA_SIM_PROFILE),
 };
 /** A Scirocco with what none of them has */
@@ -112,6 +113,19 @@ CARS.blown = structuredClone(CARS.r33);
   for (const wing of aero.wings) Object.assign(wing, { lutYaw_CL_mult: [[0, 1], [8, 0.9], [25, 0.55]], lutYaw_CD_mult: [[0, 1], [10, 0.94], [30, 0.7]] });
   aero.plank = { y: CARS.sprung.config.aero.floorOffsetY - 0.012, frontZ: 0.9, rearZ: -1.05 };
 }
+/** Four driven wheels the other way round: the engine on the front ones, a coupling that holds by the gear, a rear differential that locks */
+CARS.allround = structuredClone(CARS.liana);
+Object.assign(CARS.allround.config, {
+  awd: {
+    centre: { rampNmPerRadS: 220, maxTorqueNm: 700, maxTorqueByGear: [[1, 1600], [2, 900], [4, 250]] },
+    secondaryDiff: { power: 0.35, coast: 0.2, preload: 25, friction_faces: 2, power_ramp_deg: 50, coast_ramp_deg: 40 },
+  },
+});
+CARS.allround.config.engine.powerCurve = CARS.allround.config.engine.powerCurve.map(([rpm, power]) => [rpm, power * 3]) as typeof CARS.allround.config.engine.powerCurve;
+CARS.allround.config.differential.brakeLock!.coast = { torqueNm: 45, deadZone: 0.02, fullSpin: 0.15 };
+/** And one whose coupled axle lets a wheel on ice spin more than any of the first axle's */
+CARS.loose = structuredClone(CARS.allround);
+CARS.loose.config.awd = { centre: { rampNmPerRadS: 9000, maxTorqueNm: 6000 }, secondaryDiff: { power: 0, coast: 0, preload: 0, friction_faces: 2, power_ramp_deg: 50, coast_ramp_deg: 40 } };
 /** In `test-content/`, so not in the file */
 const BONNEVILLE = JSON.parse(JSON.stringify(bonnevilleProfile())) as CarSimProfile;
 
@@ -367,6 +381,30 @@ const DRIVES: Drive[] = [
     inputs: { throttle: [[0, 1], [8, 0.4], [10, 1]], steer: [[0, 0], [2, 0.1], [4, -0.15], [7, 0.2], [10, 0]], brake: [[0, 0], [8, 0], [8.1, 0.6], [9.5, 0]] },
   },
   {
+    name: "four driven wheels off the line", car: "r32", seconds: 12, around: { grip: [0.5, 0.9, 0.6, 0.35] },
+    inputs: { throttle: [[0, 0], [0.3, 1], [5, 1], [5.05, 0.02], [6, 0.04], [7, 1]], steer: [[0, 0], [1, 0.3], [3, -0.5], [6, 0.4], [9, 0]] },
+  },
+  {
+    name: "four driven wheels round bends in the wet", car: "r32", seconds: 16, tyres: "wet", track: "hilly", at: { s: 200, speed: 28 }, around: { wetness: 0.8, water: 0.4 },
+    inputs: { throttle: [[0, 1], [4, 1], [4.1, 0], [6, 0], [6.2, 0.6], [9, 1]], brake: [[0, 0], [4.1, 0], [4.2, 0.03], [4.7, 0.07], [5.2, 0.12], [5.6, 0.6], [6, 0], [7, 0.06], [8, 0]], steer: [[0, 0], [2, 0.25], [4, -0.3], [7, 0.45], [11, -0.4], [14, 0]] },
+  },
+  {
+    name: "four driven wheels in reverse and neutral", car: "r32", seconds: 9, setup: { automaticGearbox: false }, shifts: [[0.05, "reverse"], [4, "neutral"], [6, "first"]],
+    inputs: { throttle: [[0, 0.2], [0.5, 1], [3.5, 1], [3.6, 0], [4.4, 0.8], [5.5, 0], [6.2, 1]], steer: [[0, 0.4], [2, -0.4], [7, 0.6]] },
+  },
+  {
+    name: "a coupling that holds by the gear", car: "allround", seconds: 20,
+    around: { grip: [0.6, 0.45, 0.9, 1] }, inputs: { throttle: [[0, 1], [9, 1], [9.05, 0], [11, 0], [11.1, 1]], brake: [[0, 0], [9.1, 0], [9.3, 0.5], [10.8, 0]], steer: [[0, 0], [2, 0.5], [5, -0.5], [9, 0.2], [12, 0.7], [16, -0.6]] },
+  },
+  {
+    name: "a coupling that holds by the gear, in reverse", car: "allround", seconds: 7, setup: MANUAL, shifts: [[0.05, "reverse"], [3.5, "neutral"], [4.2, "first"]],
+    inputs: { clutch: [[0, 1], [0.4, 1], [1.2, 0], [3.4, 0], [3.5, 1], [4.4, 1], [5, 0]], throttle: [[0, 0.5], [1, 0.9], [3.4, 0], [4.4, 0.8]], steer: [[0, -0.5], [5, 0.5]] },
+  },
+  {
+    name: "ice under one wheel of the axle that is coupled", car: "loose", seconds: 14, around: { grip: [1.3, 1.3, 0.06, 1] },
+    inputs: { throttle: [[0, 1]] },
+  },
+  {
     // What is faster has blown up, and is put down again
     name: "faster than any car", car: "f1", seconds: 2, at: { speed: 215 }, inputs: { throttle: [[0, 1]], steer: [[0, 0.1]] },
   },
@@ -403,7 +441,7 @@ function randomDrive(i: number): Drive {
   const seconds = 6;
   const shifts: Drive["shifts"] = [];
   for (let t = from(0, 1); t < seconds; t = Math.round((t + from(0.05, 1.5)) * 1000) / 1000) shifts.push([t, pick(["up", "up", "up", "up", "down", "down", "down", "neutral", "first", "reverse"] as const)]);
-  const car = pick([...Object.keys(CARS), "bonneville", "odd", "odd"]);
+  const car = pick([...Object.keys(CARS).filter((name) => name !== "loose"), "bonneville", "odd", "odd"]);
   const track = maybe(0.35, () => pick(["hilly", "pad"] as const));
   const manual = chance() < 0.4;
   const low = from(-0.5, 0.4);
@@ -488,7 +526,7 @@ const HASHED = new Set([
   "vehicle.force.x", "vehicle.force.y", "vehicle.force.z", "vehicle.torque.x", "vehicle.torque.y", "vehicle.torque.z", "vehicle.bodySpecificForce.x",
   "vehicle.bodySpecificForce.y", "vehicle.bodySpecificForce.z", "vehicle.chassisTwistRad", "vehicle.chassisTwistVelRadS", "vehicle.aeroFrontN", "vehicle.aeroDownN",
   "vehicle.aeroDragN", "vehicle.aeroYawDeg", "vehicle.rideFront", "vehicle.rideRear", "vehicle.gear", "vehicle.engineOmega", "vehicle.icePlate", "vehicle.clutchEngagement",
-  "vehicle.clutchSlipNorm", "vehicle.lsdLockTorque", "vehicle.shaftTwistMeanRad", "vehicle.shaftTwistHalfDiffRad", "vehicle.dynamicBrakeBias",
+  "vehicle.clutchSlipNorm", "vehicle.lsdLockTorque", "vehicle.centreCouplingTorqueNm", "vehicle.coupledLockTorqueNm", "vehicle.shaftTwistMeanRad", "vehicle.shaftTwistHalfDiffRad", "vehicle.dynamicBrakeBias",
   "vehicle.iceMechanicalPowerW", "vehicle.driveshaftPowerW", "vehicle.shiftTimer", "vehicle.limiterTimer", "vehicle.sinceUpshiftS", "vehicle.sinceDownshiftS",
   "telemetry.lonG", "telemetry.latG", "telemetry.ffbTorqueNorm", "vehicle.totalMassKg", "vehicle.fuelKg", "vehicle.airDensity", "vehicle.ambientC", "vehicle.trackTempC",
   "vehicle.turboBoost", "vehicle.turboBoostBar", "vehicle.pendingShift", "vehicle.wallContactNow", "vehicle.wallContactPeakMs",

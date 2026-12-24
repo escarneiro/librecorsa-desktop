@@ -154,6 +154,8 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
       inertia_{car_.chassis.pitchInertia, car_.chassis.yawInertia, car_.chassis.rollInertia} {
     if (car_.engine.torqueForGear)
         torqueForGear_.emplace(*car_.engine.torqueForGear);
+    if (car_.fourWheelDrive && car_.fourWheelDrive->mostByGear)
+        couplingByGear_.emplace(*car_.fourWheelDrive->mostByGear);
     const auto maybeCurve = [](const std::optional<CurvePoints>& points) {
         return points ? std::optional<Curve>(*points) : std::nullopt;
     };

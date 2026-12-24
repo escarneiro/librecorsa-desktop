@@ -128,10 +128,15 @@ void Vehicle::shiftByItself(const DriverInput& input) {
         .onGround = false,
     };
     double slip = -std::numeric_limits<double>::infinity();
-    for (const std::size_t i : driven()) {
-        car.onGround = car.onGround || state_.wheels[i].load > 1.0;
-        slip = js::max(slip, state_.wheels[i].slipRatio);
-    }
+    const auto watch = [&](const std::array<std::size_t, 2>& pair) {
+        for (const std::size_t i : pair) {
+            car.onGround = car.onGround || state_.wheels[i].load > 1.0;
+            slip = js::max(slip, state_.wheels[i].slipRatio);
+        }
+    };
+    watch(driven());
+    if (car_.fourWheelDrive)
+        watch(notDriven());
     car.spinning = slip > kSpinning;
     const int direction = autoShift(car, gearbox, drive.own);
     if (direction == 0)

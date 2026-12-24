@@ -112,6 +112,8 @@ const std::map<std::string, Optional, std::less<>>& optionals() {
                 "(times and speeds above 0), and throttleInBoostLaw (true or false) if it has one")},
         {"profile.config.engine.torqueByGear",
          {curveUpTo(32), "[gear, torque share] points, gears rising, shares 0 or more"}},
+        {"profile.config.awd.centre.maxTorqueByGear",
+         {curveUpTo(32), "[gear, Nm] points, gears rising, torques 0 or more"}},
         {"profile.config.engine.airDensitySensitivity", {isPositiveOr0, "a share of 0 or more"}},
         {"profile.config.chassis.fuelTank",
          object({{"y", isNumber}, {"z", isNumber}}, {}, "{ y, z } (m from the CG)")},

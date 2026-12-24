@@ -148,10 +148,15 @@ void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const Aid
         return slow ? js::max(0.0, wheel.spin * wheel.rollingRadius - wheel.speedAlong) / kBlendSpeed
                     : js::max(0.0, wheel.slipRatio);
     };
-    const double leftSlip = slipOf(left);
-    const double rightSlip = slipOf(right);
-    const double slip =
-        kLargerShare * js::max(leftSlip, rightSlip) + kMeanShare * (0.5 * (leftSlip + rightSlip));
+    const auto slipOfAxle = [&](const VehicleWheel& one, const VehicleWheel& two) {
+        const double a = slipOf(one);
+        const double b = slipOf(two);
+        return kLargerShare * js::max(a, b) + kMeanShare * (0.5 * (a + b));
+    };
+    double slip = slipOfAxle(left, right);
+    // With four-wheel drive the axle that spins more; the slide is still the first one's
+    if (vehicle.car().fourWheelDrive)
+        slip = js::max(slip, slipOfAxle(vehicle.state().wheels[front ? 2 : 0], vehicle.state().wheels[front ? 3 : 1]));
     const double excess = js::max(0.0, slip - wanted);
 
     const auto follow = [&](double to, double closing, double opening) {

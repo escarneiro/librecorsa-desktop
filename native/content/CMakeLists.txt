@@ -74,4 +74,5 @@ target_link_libraries(lcd_content
     PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
 lcd_embed(lcd_content cars/nissan-r33-jgtc.json kSkylineR33)
+lcd_embed(lcd_content cars/nissan-r32-jtcc.json kSkylineR32)
 lcd_embed(lcd_content setup-share-cars.json kShareCars)

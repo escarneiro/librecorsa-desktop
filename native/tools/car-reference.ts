@@ -14,6 +14,7 @@ import type { AidDials, CarSimProfile } from "../../src/lib/sim/f12026-car/F1202
 import { resolveAxleCompliance } from "../../src/lib/sim/f12026-car/suspension-compliance";
 import { BUMP_RUBBER_DEFAULTS, createTyreRuntime } from "../../src/lib/sim/f12026-car/VehiclePhysics";
 import type { LutPoints } from "../../src/lib/sim/lut";
+import { NISSAN_R32_SIM_PROFILE as SKYLINE_4 } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE as SKYLINE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE as SCIROCCO } from "../../src/lib/sim/road/VwSciroccoSim";
 import { buildDoubleWishboneHardpoints } from "../../src/lib/sim/suspension-kinematics";
@@ -93,6 +94,11 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
   add("clutch", c.clutch.maxTorqueNm, c.clutch.biteRpm, c.clutch.lockRpm, c.clutch.launchRpm, c.clutch.antiStall ?? false);
   const d = c.differential.settings;
   add("differential", d.power, d.coast, d.preload, d.friction_faces, d.power_ramp_deg, d.coast_ramp_deg, c.differential.halfshaft?.stiffnessNmPerRad, c.differential.halfshaft?.dampingNmsPerRad);
+  const lock = c.differential.brakeLock;
+  add("lock", ...[lock?.power, lock?.coast].flatMap((map) => [map?.torqueNm, map?.deadZone, map?.fullSpin]));
+  const second = c.awd?.secondaryDiff;
+  add("awd", c.awd?.centre.rampNmPerRadS, c.awd?.centre.maxTorqueNm, second?.power, second?.coast, second?.preload, second?.friction_faces, second?.power_ramp_deg, second?.coast_ramp_deg);
+  curve("awd.byGear", c.awd?.centre.maxTorqueByGear);
 
   const b = c.brakes;
   const material = b.discMaterial ?? "carbon-ceramic";
@@ -561,6 +567,34 @@ for (const [at, value] of [
     for (const wing of config.aero.wings) delete wing.lutYaw_CL_mult;
     config.aero.wings[0].lutYaw_CD_mult = [[0, 1], [20, 0.7]];
   });
+}
+// The Skyline R32: four driven wheels, and a differential that the brakes lock
+const at32 = collect(SKYLINE_4, []);
+const AWD: Place = ["config", "awd"];
+const BY_GEAR = [[1, 9000], [2, 4100.5], [3, 0], [6, 610]];
+run("the R32", { format: 1, profile: {} }, true, true, undefined, SKYLINE_4);
+run("an R32 with other parts", { format: 1, profile: { config: {
+  awd: { centre: { rampNmPerRadS: 210, maxTorqueNm: 2400, maxTorqueByGear: BY_GEAR }, secondaryDiff: { power: 0.2, coast: 0.1, preload: 15, friction_faces: 2, power_ramp_deg: 50, coast_ramp_deg: 60 } },
+  differential: { brakeLock: { power: { torqueNm: 80, deadZone: 0.03, fullSpin: 0.2 }, coast: { torqueNm: 20, deadZone: 0.04, fullSpin: 0.3 } } },
+} } }, true, true, undefined, SKYLINE_4);
+makeUp(120, at32, [
+  ...additionsFor(["config", "tyreCompounds", Object.keys(SKYLINE_4.config.tyreCompounds)[0]]),
+  [[...AWD, "centre", "maxTorqueByGear"], [BY_GEAR, [[1, 5], [2, 5]], [[1, -1], [2, 5]]]],
+], SKYLINE_4);
+for (const [at, value] of [
+  ...at32.filter(({ at, value: v }) => typeof v === "number" && ["awd", "brakeLock"].some((n) => at.includes(n))).flatMap(({ at }): [Place, unknown][] => [[at, 0], [at, "1"]]),
+  ...[BY_GEAR, [[1, 5]], [[2, 1], [1, 1]], [[1, -1], [2, 1]], [[-1, 1], [2, 1]], [[1, 1], [2]], 5, { "1": 5 }, Array.from({ length: 33 }, (_, i) => [i, 1]), Array.from({ length: 32 }, (_, i) => [i, 1])].map((v): [Place, unknown] => [[...AWD, "centre", "maxTorqueByGear"], v]),
+  [[...AWD, "centre", "other"], 1], [[...AWD, "secondaryDiff", "maxTorqueByGear"], BY_GEAR], [AWD, 1], [["config", "differential", "brakeLock", "other"], 1],
+] as [Place, unknown][]) {
+  const profile = {};
+  put(profile, at, value);
+  run(`the R32's ${at.join(".")} = ${JSON.stringify(value).slice(0, 60)}`, { format: 1, profile }, false, false, undefined, SKYLINE_4);
+}
+// What another car hasn't can't be added to it
+for (const [at, value] of [[AWD, SKYLINE_4.config.awd], [[...AWD, "centre", "maxTorqueByGear"], BY_GEAR], [["config", "differential", "brakeLock"], SKYLINE_4.config.differential.brakeLock]] as [Place, unknown][]) {
+  const profile = {};
+  put(profile, at, value);
+  run(`the Scirocco with ${at.join(".")}`, { format: 1, profile }, false, false);
 }
 // More mistakes than are told
 run("wrong everywhere", { format: 1, profile: { config: { engine: { powerCurve: Array.from({ length: 70 }, () => [1, "x"]) }, nothing: 1 } } }, false, false);
