@@ -4,19 +4,24 @@
 #include "render/daylight.hpp"
 #include "render/pipeline.hpp"
 
+#include <optional>
+
 namespace lcd {
 
 /// The sky, wherever nothing else is
 class Sky {
 public:
-    explicit Sky(const Device& device);
+    Sky(const Device& device, VkSampleCountFlagBits samples);
+    /// Of the scene it is drawn to. The card must not be drawing.
+    void setSamples(VkSampleCountFlagBits samples);
 
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set: after what is
     /// solid, which it stays behind, and before what can be seen through
     void draw(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight, float aspect) const;
 
 private:
-    Pipeline pipeline_;
+    const Device& device_;
+    std::optional<Pipeline> pipeline_;
 };
 
 } // namespace lcd

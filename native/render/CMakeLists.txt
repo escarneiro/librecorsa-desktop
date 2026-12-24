@@ -28,16 +28,22 @@ add_library(lcd_render STATIC
     glass.cpp
     glass.hpp
     gpu_timer.hpp
+    graphics_plan.cpp
+    graphics_plan.hpp
     model_view.cpp
     model_view.hpp
     overlay.cpp
     overlay.hpp
+    picture.cpp
+    picture.hpp
     pipeline.cpp
     pipeline.hpp
     rendering.cpp
     rendering.hpp
     renderer.cpp
     renderer.hpp
+    sampler.cpp
+    sampler.hpp
     scene_format.hpp
     sky.cpp
     sky.hpp
@@ -65,6 +71,7 @@ lcd_add_shaders(lcd_render
     shaders/glass_down.frag
     shaders/model.frag
     shaders/model.vert
+    shaders/picture.frag
     shaders/picture.vert
     shaders/reflection_table.comp
     shaders/shadow.frag

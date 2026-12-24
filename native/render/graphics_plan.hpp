@@ -1,0 +1,39 @@
+#pragma once
+
+#include "render/sun_shadow.hpp"
+
+namespace lcd {
+
+/// What the player chose in Settings > Display > Graphics
+struct GraphicsChoice {
+    enum class Quality { Low, Medium, High };
+    Quality quality = Quality::High;
+    /// Of the preset's own resolution, per side: 0.5 to 1.5
+    double renderScale = 1.0;
+    /// Low at the resolution of the others
+    bool sharpLow = false;
+    bool sharpen = false;
+
+    bool operator==(const GraphicsChoice&) const = default;
+};
+
+/// What the renderer does for it: the web version's `presetPlan`, `renderSizes` and `applyGraphicsQuality`
+/// (adaptive-quality.ts, golden-hour-environment.ts)
+struct GraphicsPlan {
+    /// Several samples for each pixel; without them the edges are smoothed afterwards
+    bool multisampled = true;
+    SunShadows shadows = SunShadows::Soft;
+    /// The scene's pixels for each of the window's, per side
+    double scale = 1.0;
+    /// A smaller scene is enlarged along its edges, not merely stretched
+    bool edgeAdaptive = true;
+    /// 0 to 1
+    float sharpness = 0.0F;
+
+    bool operator==(const GraphicsPlan&) const = default;
+};
+
+/// @param pixelRatio the screen's pixels for each of the interface's units: 2 on a screen set to 200 %
+GraphicsPlan graphicsPlan(const GraphicsChoice& choice, double pixelRatio);
+
+} // namespace lcd

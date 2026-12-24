@@ -3,29 +3,36 @@
 #include "render/attachment.hpp"
 #include "render/descriptors.hpp"
 #include "render/pipeline.hpp"
+#include "render/sampler.hpp"
 
 namespace lcd {
 
-/// Turns the scene's light into a picture for the screen, with the scene blurred behind panes of glass
+/// The scene as a screen shows it, at the scene's own size (tone_map.hpp to picture.hpp)
+constexpr VkFormat kGradedFormat = VK_FORMAT_R8G8B8A8_SRGB;
+
+/// Turns the scene's light into a picture for the screen, of the same size
 class ToneMap {
 public:
-    /// @param colourFormat of the picture
-    /// @param glass the layout of set 1: Glass::pictureLayout()
-    /// @param overlay the layout of set 2: Overlay::layout()
-    ToneMap(const Device& device, VkFormat colourFormat, VkDescriptorSetLayout glass,
-            VkDescriptorSetLayout overlay);
+    struct Settings {
+        float exposure = 1.0F;
+        /// 0 leaves it as it is
+        float sharpness = 0.0F;
+        /// Smooths its edges, for a scene with one sample for each pixel
+        bool smoothed = false;
+    };
+
+    explicit ToneMap(const Device& device);
 
     /// The scene was made again. The card must not be drawing.
-    /// @param scene of the picture's size, in kShaderRead's layout while it is drawn
+    /// @param scene in kShaderRead's layout while it is drawn
     void read(const Attachment& scene);
 
     /// Covers the whole picture. Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and
     /// scissor set.
-    /// @param glass Glass::pictureSet() of this frame
-    /// @param overlay Overlay::set(), in kShaderRead's layout
-    void draw(VkCommandBuffer commands, float exposure, VkDescriptorSet glass, VkDescriptorSet overlay) const;
+    void draw(VkCommandBuffer commands, const Settings& settings) const;
 
 private:
+    SmoothSampler sampler_;
     Descriptors descriptors_;
     VkDescriptorSetLayout layout_;
     VkDescriptorSet scene_;

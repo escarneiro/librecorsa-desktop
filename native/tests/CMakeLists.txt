@@ -50,6 +50,7 @@ if(LCD_BUILD_APP)
     add_executable(lcd_render_tests
         camera_test.cpp
         main.cpp
+        graphics_plan_test.cpp
         sun_cascades_test.cpp)
     target_include_directories(lcd_render_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
     target_compile_definitions(lcd_render_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")

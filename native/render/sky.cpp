@@ -23,12 +23,12 @@ std::array<float, 4> scaled(const Vec3& v, float by) {
     return {v[0] * by, v[1] * by, v[2] * by, 0.0F};
 }
 
-PipelineOptions options() {
+PipelineOptions options(VkSampleCountFlagBits samples) {
     PipelineOptions out;
     out.vertex = picture_vert;
     out.fragment = sky_frag;
     out.colourFormat = kSceneFormat;
-    out.samples = kSceneSamples;
+    out.samples = samples;
     out.depthTest = true;
     out.pushConstantBytes = sizeof(View);
     out.pushConstantStages = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -37,7 +37,13 @@ PipelineOptions options() {
 
 } // namespace
 
-Sky::Sky(const Device& device) : pipeline_(device, options()) {}
+Sky::Sky(const Device& device, VkSampleCountFlagBits samples) : device_(device) {
+    setSamples(samples);
+}
+
+void Sky::setSamples(VkSampleCountFlagBits samples) {
+    pipeline_.emplace(device_, options(samples));
+}
 
 void Sky::draw(VkCommandBuffer commands, const Camera& camera, const Daylight& daylight, float aspect) const {
     const Camera::Axes& axes = camera.axes;
@@ -47,8 +53,8 @@ void Sky::draw(VkCommandBuffer commands, const Camera& camera, const Daylight& d
     const Vec3 back{axes.back[0] + shift * axes.right[0], axes.back[1] + shift * axes.right[1],
                     axes.back[2] + shift * axes.right[2]};
     const View view{scaled(axes.right, edge * aspect), scaled(axes.up, edge), scaled(back, 1.0F), daylight};
-    pipeline_.bind(commands);
-    vkCmdPushConstants(commands, pipeline_.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof view, &view);
+    pipeline_->bind(commands);
+    vkCmdPushConstants(commands, pipeline_->layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof view, &view);
     vkCmdDraw(commands, 3, 1, 0, 0);
 }
 

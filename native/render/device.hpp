@@ -27,6 +27,8 @@ public:
     float anisotropy() const { return anisotropy_; }
     /// Whether it reads pictures packed in blocks (BC1 to BC7), as every desktop's card does
     bool readsBlocks() const { return readsBlocks_; }
+    /// The most pixels an image may have on a side
+    std::uint32_t largestImage() const { return largestImage_; }
 
     /// A kind of memory out of `allowed` (VkMemoryRequirements::memoryTypeBits) with these properties.
     /// @throws std::runtime_error when there is none
@@ -44,6 +46,7 @@ private:
     std::string pciAddress_;
     float anisotropy_ = 1.0F;
     bool readsBlocks_ = false;
+    std::uint32_t largestImage_ = 0;
 };
 
 } // namespace lcd

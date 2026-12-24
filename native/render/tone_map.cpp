@@ -11,43 +11,47 @@ namespace {
 #include "shaders/picture.vert.h"
 #include "shaders/tone_map.frag.h"
 
-constexpr std::array kSize{VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1}};
-constexpr std::array kBinding{VkDescriptorSetLayoutBinding{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1,
+/// As tone_map.frag has it
+struct Constants {
+    float exposure;
+    float sharpness;
+    std::int32_t smoothing;
+};
+
+constexpr std::array kSize{VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1}};
+constexpr std::array kBinding{VkDescriptorSetLayoutBinding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                                                            VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
 
-PipelineOptions options(VkFormat colourFormat, const std::array<VkDescriptorSetLayout, 3>& layouts) {
+PipelineOptions options(const VkDescriptorSetLayout& layout) {
     PipelineOptions out;
     out.vertex = picture_vert;
     out.fragment = tone_map_frag;
-    out.colourFormat = colourFormat;
+    out.colourFormat = kGradedFormat;
     out.hasDepth = false;
-    out.pushConstantBytes = sizeof(float);
+    out.pushConstantBytes = sizeof(Constants);
     out.pushConstantStages = VK_SHADER_STAGE_FRAGMENT_BIT;
-    out.descriptors = layouts;
+    out.descriptors = std::span(&layout, 1);
     return out;
 }
 
 } // namespace
 
-ToneMap::ToneMap(const Device& device, VkFormat colourFormat, VkDescriptorSetLayout glass,
-                 VkDescriptorSetLayout overlay)
-    : descriptors_(device, 1, kSize), layout_(descriptors_.layout(kBinding)),
-      scene_(descriptors_.allocate(layout_)),
-      pipeline_(device, options(colourFormat, {layout_, glass, overlay})) {}
+ToneMap::ToneMap(const Device& device)
+    : sampler_(device), descriptors_(device, 1, kSize), layout_(descriptors_.layout(kBinding)),
+      scene_(descriptors_.allocate(layout_)), pipeline_(device, options(layout_)) {}
 
 void ToneMap::read(const Attachment& scene) {
-    descriptors_.write(scene_, 0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                       VkDescriptorImageInfo{VK_NULL_HANDLE, scene.view(), kShaderRead.layout});
+    descriptors_.write(scene_, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                       VkDescriptorImageInfo{sampler_.handle(), scene.view(), kShaderRead.layout});
 }
 
-void ToneMap::draw(VkCommandBuffer commands, float exposure, VkDescriptorSet glass,
-                   VkDescriptorSet overlay) const {
+void ToneMap::draw(VkCommandBuffer commands, const Settings& settings) const {
     pipeline_.bind(commands);
-    const std::array sets{scene_, glass, overlay};
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.layout(), 0,
-                            static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
-    vkCmdPushConstants(commands, pipeline_.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof exposure,
-                       &exposure);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.layout(), 0, 1, &scene_, 0,
+                            nullptr);
+    const Constants constants{settings.exposure, settings.sharpness, settings.smoothed ? 1 : 0};
+    vkCmdPushConstants(commands, pipeline_.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
+                       &constants);
     vkCmdDraw(commands, 3, 1, 0, 0);
 }
 

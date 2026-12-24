@@ -17,6 +17,8 @@ layout(set = 0, binding = 0) uniform Frame {
     // How wide a shadow's edge may be (pixels of the map), and 1 if that grows with the distance to what throws it. Width 0
     // for no shadows.
     vec4 shadowEdge;
+    // x: 1 if there are several samples for each pixel
+    vec4 several;
 };
 
 struct Material {
@@ -31,9 +33,10 @@ struct Material {
     float occlusionStrength;
     float alphaCutoff; // Less alpha than this is a hole; negative for materials without any
     float blend;       // 1 if alpha shows what is behind, 0 if it means nothing
-    float coverage;    // 1 if alpha says how many of a pixel's samples are covered (a circuit's cut-outs)
+    float coverage;    // 1 if alpha says how many of a pixel's samples are covered (a circuit's cut-outs), 2 for fences
     float leaf;        // 1 for leaves and the like on cards
     float shadowCutoff; // As alphaCutoff, for its shadow
+    float singleCutoff; // As both, where each pixel has one sample
 };
 layout(set = 0, binding = 1, std430) readonly buffer Materials {
     Material materials[];

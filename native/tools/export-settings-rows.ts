@@ -39,6 +39,10 @@ import {
   noticeSize,
   pedalHelpStrength,
   pressureUnit,
+  quality,
+  renderScale,
+  sharpen,
+  sharpLow,
   speedUnit,
   steerStick,
   temperatureUnit,
@@ -77,6 +81,7 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
     hint: "In the view from inside the car. From outside the driver always shows.",
     why: "the port has no replays or Trackside TV yet",
   },
+  sharpLow: { hint: "Renders Low preset at Medium resolution", why: "the port has no automatic quality" },
   // The port plays these through SDL's force feedback, as every other force
   ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
@@ -263,7 +268,9 @@ add(pressureUnit);
 // The HUD's: only the map's mode so far (the circuit map, step 5.7)
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
-// Its options are words, the setting a number
+for (const row of [quality, sharpLow, sharpen]) add(row);
+// Their options are words, the settings numbers
+add(renderScale, "renderScale");
 add(frameRate, "fpsCap");
 for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
 
@@ -291,6 +298,7 @@ const texts = {
   field: settingsText.field,
   values: settingsText.values,
   driving: settingsText.driving,
+  sharpLowOff: settingsText.rows.sharpLow.off,
   audio: {
     sound: settingsText.audio.sound,
     interfaceSound: settingsText.audio.interfaceSound,

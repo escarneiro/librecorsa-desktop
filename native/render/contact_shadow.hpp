@@ -25,18 +25,21 @@ Image contactShade();
 /// src/lib/render/contact-shadow.ts)
 class ContactShadow {
 public:
-    explicit ContactShadow(const Device& device);
+    ContactShadow(const Device& device, VkSampleCountFlagBits samples);
+    /// Of the scene it is drawn to. The card must not be drawing.
+    void setSamples(VkSampleCountFlagBits samples);
 
     /// Over what is solid and under what can be seen through. Between vkCmdBeginRendering and
     /// vkCmdEndRendering, with the viewport and scissor set.
     void draw(VkCommandBuffer commands, const Footprint& footprint, const Camera& camera, float aspect) const;
 
 private:
+    const Device& device_;
     std::optional<TextureImage> shade_;
     Descriptors descriptors_;
     VkDescriptorSetLayout layout_;
     VkDescriptorSet set_;
-    Pipeline pipeline_;
+    std::optional<Pipeline> pipeline_;
 };
 
 } // namespace lcd

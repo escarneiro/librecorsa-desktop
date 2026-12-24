@@ -7,6 +7,7 @@ layout(set = 1, binding = 0) uniform sampler2D baseColour;
 layout(location = 0) in vec2 uv;
 
 void main() {
-    if (texture(baseColour, uv).a < materials[material].shadowCutoff)
+    Material m = materials[material];
+    if (texture(baseColour, uv).a < (several.x > 0.0 ? m.shadowCutoff : m.singleCutoff))
         discard;
 }

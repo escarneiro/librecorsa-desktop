@@ -3887,6 +3887,146 @@ var rows = {
    }
   ]
  },
+ "quality": {
+  "id": "quality",
+  "kind": "tiles",
+  "label": "Quality",
+  "hint": null,
+  "advanced": false,
+  "key": "graphics.quality",
+  "def": "high",
+  "options": [
+   {
+    "id": "low",
+    "label": "Low",
+    "detail": "No shadows or bloom, lower resolution"
+   },
+   {
+    "id": "medium",
+    "label": "Medium",
+    "detail": "Shadows, no bloom"
+   },
+   {
+    "id": "high",
+    "label": "High",
+    "detail": "Full effects"
+   }
+  ],
+  "columns": 3
+ },
+ "sharpLow": {
+  "id": "sharpLow",
+  "kind": "toggle",
+  "label": "Sharp Low",
+  "hint": "Renders Low preset at Medium resolution",
+  "advanced": false,
+  "key": "graphics.sharpLow",
+  "def": false
+ },
+ "sharpen": {
+  "id": "sharpen",
+  "kind": "toggle",
+  "label": "Sharpen",
+  "hint": "Sharpens edges and track surface detail after scaling",
+  "advanced": false,
+  "key": "graphics.sharpen",
+  "def": false
+ },
+ "renderScale": {
+  "id": "renderScale",
+  "kind": "select",
+  "label": "Render resolution",
+  "hint": null,
+  "advanced": false,
+  "special": "renderScale",
+  "def": "1.00",
+  "options": [
+   {
+    "id": "0.50",
+    "label": "50%"
+   },
+   {
+    "id": "0.55",
+    "label": "55%"
+   },
+   {
+    "id": "0.60",
+    "label": "60%"
+   },
+   {
+    "id": "0.65",
+    "label": "65%"
+   },
+   {
+    "id": "0.70",
+    "label": "70%"
+   },
+   {
+    "id": "0.75",
+    "label": "75%"
+   },
+   {
+    "id": "0.80",
+    "label": "80%"
+   },
+   {
+    "id": "0.85",
+    "label": "85%"
+   },
+   {
+    "id": "0.90",
+    "label": "90%"
+   },
+   {
+    "id": "0.95",
+    "label": "95%"
+   },
+   {
+    "id": "1.00",
+    "label": "100%"
+   },
+   {
+    "id": "1.05",
+    "label": "105%"
+   },
+   {
+    "id": "1.10",
+    "label": "110%"
+   },
+   {
+    "id": "1.15",
+    "label": "115%"
+   },
+   {
+    "id": "1.20",
+    "label": "120%"
+   },
+   {
+    "id": "1.25",
+    "label": "125%"
+   },
+   {
+    "id": "1.30",
+    "label": "130%"
+   },
+   {
+    "id": "1.35",
+    "label": "135%"
+   },
+   {
+    "id": "1.40",
+    "label": "140%"
+   },
+   {
+    "id": "1.45",
+    "label": "145%"
+   },
+   {
+    "id": "1.50",
+    "label": "150%"
+   }
+  ]
+ },
  "fpsCap": {
   "id": "fpsCap",
   "kind": "select",
@@ -4378,6 +4518,7 @@ var texts = {
   "keyboardSteering": "Keyboard steering",
   "controllerSteering": "Controller steering"
  },
+ "sharpLowOff": "Requires Quality set to Low",
  "audio": {
   "sound": "Sound",
   "interfaceSound": "Interface sound",

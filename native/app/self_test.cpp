@@ -79,6 +79,11 @@ void SelfTest::frameShown() {
     } else if (!windowModeDone_) {
         if (const char* problem = windowModeStep(n - sizesEnd))
             finish(problem);
+    } else if (!graphicsDone_) {
+        if (graphicsFrom_ < 0)
+            graphicsFrom_ = n;
+        if (const char* problem = graphicsStep(n - graphicsFrom_))
+            finish(problem);
     } else if (!contentDone_) {
         if (contentFrom_ < 0)
             contentFrom_ = n;
@@ -315,6 +320,45 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     QFile out(QString::fromStdString((to / "mod.json").string()));
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(manifest).toJson()) < 0)
         throw std::runtime_error("The self-test's package can't be written");
+}
+
+const char* SelfTest::graphicsStep(int k) {
+    struct Choice {
+        const char* quality;
+        double renderScale;
+        bool sharpLow;
+        bool sharpen;
+    };
+    // The last one is the settings' own at the start
+    constexpr std::array kChoices{Choice{"low", 1.0, false, false},   Choice{"low", 0.5, true, true},
+                                  Choice{"medium", 0.7, false, true}, Choice{"medium", 1.0, false, true},
+                                  Choice{"high", 0.6, false, true},   Choice{"high", 1.5, false, true},
+                                  Choice{"high", 0.6, false, false},  Choice{"low", 1.5, false, false},
+                                  Choice{"high", 1.0, false, false}};
+    constexpr int kFramesEach = 4;
+    const auto n = static_cast<std::size_t>(k / kFramesEach);
+    if (n < kChoices.size() && k % kFramesEach == 0) {
+        const Choice& c = kChoices[n];
+        window_.scene().setSettings({{"graphics.quality", c.quality},
+                                     {"graphics.renderScale", c.renderScale},
+                                     {"graphics.sharpLow", c.sharpLow},
+                                     {"graphics.sharpen", c.sharpen}});
+        // Another size of the window at the same moment, now and then
+        if (n % 3 == 1)
+            window_.resize(windowedSize_ - QSize(10 * static_cast<int>(n), 0));
+    } else if (n < kChoices.size() && k % kFramesEach == kFramesEach - 1 &&
+               window_.devicePixelRatio() == 1.0) {
+        const VkExtent2D window = window_.renderer()->extent();
+        const VkExtent2D scene = window_.renderer()->sceneExtent();
+        const double wanted = std::round(window.width * kChoices[n].renderScale);
+        if (scene.width != static_cast<std::uint32_t>(wanted))
+            return "the scene wasn't drawn at the resolution chosen";
+    }
+    if (n >= kChoices.size()) {
+        window_.resize(windowedSize_);
+        graphicsDone_ = true;
+    }
+    return nullptr;
 }
 
 const char* SelfTest::contentStep(int k) {
@@ -833,6 +877,9 @@ const char* SelfTest::tryInput() {
     const double dragged = scene.view().yaw;
     if (dragged == still)
         return "dragging the scene did nothing";
+    mouse(QEvent::MouseMove, QPointF(620, 350));
+    if (scene.view().yaw != dragged)
+        return "the scene still turned with the mouse's button let go";
     QWheelEvent wheel(QPointF(600, 350), window_.mapToGlobal(QPointF(600, 350)), QPoint(), QPoint(0, 120),
                       Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
     const double distance = scene.view().distance;

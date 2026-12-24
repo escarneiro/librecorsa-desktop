@@ -36,12 +36,12 @@ constexpr std::array kPoolSizes{VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED
 constexpr std::array kBinding{VkDescriptorSetLayoutBinding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                                                            VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
 
-PipelineOptions options(const VkDescriptorSetLayout& layout) {
+PipelineOptions options(const VkDescriptorSetLayout& layout, VkSampleCountFlagBits samples) {
     PipelineOptions out;
     out.vertex = contact_shadow_vert;
     out.fragment = contact_shadow_frag;
     out.colourFormat = kSceneFormat;
-    out.samples = kSceneSamples;
+    out.samples = samples;
     out.strip = true;
     out.depthTest = true;
     out.depthSetWhileDrawing = true;
@@ -104,13 +104,18 @@ Image contactShade() {
     return out;
 }
 
-ContactShadow::ContactShadow(const Device& device)
-    : descriptors_(device, 1, kPoolSizes), layout_(descriptors_.layout(kBinding)),
-      set_(descriptors_.allocate(layout_)), pipeline_(device, options(layout_)) {
+ContactShadow::ContactShadow(const Device& device, VkSampleCountFlagBits samples)
+    : device_(device), descriptors_(device, 1, kPoolSizes), layout_(descriptors_.layout(kBinding)),
+      set_(descriptors_.allocate(layout_)) {
+    setSamples(samples);
     Upload upload(device);
     shade_.emplace(device, upload, contactShade(), Texture{}, TextureImage::Holds::Data);
     upload.finish();
     descriptors_.write(set_, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, shade_->descriptor());
+}
+
+void ContactShadow::setSamples(VkSampleCountFlagBits samples) {
+    pipeline_.emplace(device_, options(layout_, samples));
 }
 
 void ContactShadow::draw(VkCommandBuffer commands, const Footprint& footprint, const Camera& camera,
@@ -121,13 +126,13 @@ void ContactShadow::draw(VkCommandBuffer commands, const Footprint& footprint, c
     const Constants constants{multiply(camera.viewProjection(aspect), place),
                               {footprint.size[0] / 2.0F, footprint.size[1] / 2.0F},
                               kOpacity};
-    pipeline_.bind(commands);
+    pipeline_->bind(commands);
     vkCmdSetDepthBiasEnable(commands, VK_TRUE);
     vkCmdSetDepthBias(commands, kNearer, 0.0F, kNearer);
     vkCmdSetDepthWriteEnable(commands, VK_FALSE);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.layout(), 0, 1, &set_, 0,
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_->layout(), 0, 1, &set_, 0,
                             nullptr);
-    vkCmdPushConstants(commands, pipeline_.layout(),
+    vkCmdPushConstants(commands, pipeline_->layout(),
                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                        &constants);
     vkCmdDraw(commands, 4, 1, 0, 0);

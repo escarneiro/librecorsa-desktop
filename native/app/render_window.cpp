@@ -29,6 +29,14 @@ constexpr double kUsualScreenRate = 60.0;
 /// `blur(20px)` is a standard deviation
 constexpr double kGlassBlur = 20.0;
 
+GraphicsChoice graphicsChoiceOf(const PlayerSettings& settings) {
+    using Quality = GraphicsChoice::Quality;
+    return {settings.quality == "low"      ? Quality::Low
+            : settings.quality == "medium" ? Quality::Medium
+                                           : Quality::High,
+            settings.renderScale, settings.sharpLow, settings.sharpen};
+}
+
 } // namespace
 
 namespace {
@@ -349,9 +357,24 @@ bool RenderWindow::event(QEvent* event) {
         break;
     // The interface has the first choice; the scene gets what is left
     case QEvent::MouseButtonPress:
-    case QEvent::MouseButtonRelease:
-    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseButtonDblClick: {
+        const bool taken = overlay_ && overlay_->deliver(event);
+        sceneHasMouse_ = !taken;
+        if (!taken)
+            scene_.handle(event);
+        return true;
+    }
+    // Whoever got the press gets the rest until the button is let go: Qt calls these taken even where nothing
+    // in the interface wanted them
     case QEvent::MouseMove:
+    case QEvent::MouseButtonRelease:
+        if (overlay_)
+            overlay_->deliver(event);
+        if (sceneHasMouse_)
+            scene_.handle(event);
+        if (event->type() == QEvent::MouseButtonRelease)
+            sceneHasMouse_ = false;
+        return true;
     case QEvent::Wheel:
     case QEvent::KeyPress:
     case QEvent::KeyRelease:
@@ -401,6 +424,10 @@ bool RenderWindow::tryDrawFrame() {
     }
     // Qt's sizes are in units that the screen's scaling multiplies
     const QSize pixels = (QSizeF(size()) * devicePixelRatio()).toSize();
+    GraphicsPlan plan =
+        graphicsPlan(graphics_.value_or(graphicsChoiceOf(scene_.settings())), devicePixelRatio());
+    plan.shadows = shadows_.value_or(plan.shadows);
+    renderer_->setGraphics(plan);
     if (!renderer_->resize(
             {static_cast<std::uint32_t>(pixels.width()), static_cast<std::uint32_t>(pixels.height())}))
         return false;
@@ -432,7 +459,6 @@ bool RenderWindow::tryDrawFrame() {
     SceneState scene = scene_.state();
     // The parts that other liveries show
     scene.carHidden.insert(scene.carHidden.end(), car_->paint.hidden.begin(), car_->paint.hidden.end());
-    scene.shadows = shadows_;
     for (const CarDash::Change& screen : scene_.takeScreens())
         renderer_->setCarPicture(screen.texture, paintScreen(screen));
     return renderer_->drawFrame(scene);

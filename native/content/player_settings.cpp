@@ -154,6 +154,10 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
+    visit.choice({"graphics", "quality"}, s.quality, {"low", "medium", "high"});
+    visit.number({"graphics", "renderScale"}, s.renderScale, 0.5, 1.5);
+    visit.boolean({"graphics", "sharpLow"}, s.sharpLow);
+    visit.boolean({"graphics", "sharpen"}, s.sharpen);
     visit.oneOf({"graphics", "fpsCap"}, s.fpsCap, {0.0, 30.0, 60.0, 90.0, 120.0});
     visit.boolean({"graphics", "driverBody"}, s.driverBody);
     visit.choice({"ui", "units", "temperature"}, s.temperatureUnit, {"c", "f"});

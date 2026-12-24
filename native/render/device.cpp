@@ -123,10 +123,11 @@ Device::Device(VkInstance instance, VkSurfaceKHR surface) {
     VkPhysicalDeviceFeatures has{};
     vkGetPhysicalDeviceFeatures(physical_, &has);
     VkPhysicalDeviceFeatures wanted{};
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(physical_, &properties);
+    largestImage_ = properties.limits.maxImageDimension2D;
     if (has.samplerAnisotropy == VK_TRUE) {
         wanted.samplerAnisotropy = VK_TRUE;
-        VkPhysicalDeviceProperties properties{};
-        vkGetPhysicalDeviceProperties(physical_, &properties);
         anisotropy_ = std::min(kAnisotropy, properties.limits.maxSamplerAnisotropy);
     }
     wanted.textureCompressionBC = has.textureCompressionBC;

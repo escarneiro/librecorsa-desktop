@@ -246,7 +246,7 @@ web's picture of the same place.
 | :-- | :-- | :-: | :-- |
 | [x] | **7.1** The sun's shadows: two cascades to 250 m in one 4096 x 2048 map (`golden-hour-environment.ts`, `SunLightShadow`), which parts of a circuit and a car cast them (`scene-builder.ts`: `shouldMeshCastShadow`, the packages' `castShadow`, `noShadowMeshes` and `noShadowMaterials`), cut-out leaves and fences with their holes, edges softer the farther the caster (`soft-sun-shadow.ts`), the soft dark patch under a car (`contact-shadow.ts`) | L | The car, trees and stands throw shadows that hold still while driving; the casters and cascades are the web's |
 | [x] | **7.2** Trees and leaves: alpha to coverage (`alpha-coverage.ts`), leaves matt, lit alike from both sides and kept whole far away (`leaf-shading.ts`) | M | Trees at Spa and Monza no longer shimmer or thin out with distance |
-| [ ] | **7.3** Graphics settings: Quality (Low, Medium, High), Render resolution, Sharpen, Driver body, each saved as the web's, and what each turns off (`adaptive-quality.ts`: `presetPlan`); the scene drawn at its own size and scaled up. Automatic quality only if a real card needs it | M | Each preset looks and costs what it should; changing one while driving is seamless |
+| [x] | **7.3** Graphics settings: Quality (Low, Medium, High), Render resolution, Sharpen, Driver body, each saved as the web's, and what each turns off (`adaptive-quality.ts`: `presetPlan`); the scene drawn at its own size and scaled up. Automatic quality only if a real card needs it | M | Each preset looks and costs what it should; changing one while driving is seamless |
 | [ ] | **7.4** The road and the ground: the asphalt's grain and rubbered line on the Test Pad, `surface-detail.ts`, `ground-detail.ts`, `asphalt-sheen.ts` and `track-state-map.ts`' dry half, grass at the edges (`grass-edge.ts`) | L | The road reads as a road from the cockpit at speed, on the Test Pad and on imported circuits |
 | [ ] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping | M | Pictures beside the web's agree; the cost of each is known |
 | [ ] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), glass at grazing angles, dark lamp covers cleared, race number panels | M | The cars beside the web's from four sides |
@@ -266,13 +266,22 @@ web's picture of the same place.
   at Laguna Seca's, so the web's kept maps of what stands still (`static-shadow-fit.ts`) aren't ported: nothing needs
   them yet. The patch under a car lies on the mean of the ground under its wheels; the web also asks for the ground
   under its middle, which here belongs to the simulation's thread. Left out: `tyre-contact-shadow.ts` and Ultra's
-  finer maps. `--shadows none|even|soft` until step 7.3 gives them a setting.
+  finer maps. `--shadows none|even|soft` draws them so whatever the settings say.
 - **7.2** (done 2026-12-24): which materials are leaves, sparse (fences, nets, wire) or other cut-outs, compared with the
   web's code; the picture by eye beside the web's at Laguna Seca. No cost to measure on the RX 6600. Not here:
   `scenery-instances.ts` and `scenery-detail.ts`, which are only for RISE Motordrome's own files, sealed and not to be
-  ported; fences that fade to a veil far away (`fence-far`), only without several samples to a pixel, so step 7.3's.
+  ported; fences that fade to a veil far away (`fence-far`), only without several samples to a pixel: done in step 7.3.
   As in the web, skid marks that a circuit's import didn't mark as paint (`depthOffset`) are taken for leaves and come
   out thick and black from afar (Laguna Seca's `marks`): the importer's to mend.
+- **7.3** (done 2026-12-24): High has four samples to a pixel and soft shadows; Medium FXAA and shadows with even edges;
+  Low FXAA and no shadows. The scene is drawn at its own size, graded, and brought to the window's by the last pass
+  (FSR 1's EASU and RCAS on Medium and High, plainly on Low); what each choice asks for is compared with the web's code
+  in 648 cases. On the RX 6600 at 1920 x 1080, at Spa's start and the card's clock taken as 2500 MHz: High 3.05 ms a
+  frame, Medium 2.27, Low 2.01, and at 70 % 2.14, 1.79 and 1.12. A change while driving took 0.6 to 6.2 ms. Bloom,
+  ambient occlusion and reflections join the presets with their own steps. Left out: automatic quality, which this card
+  doesn't need, and Ultra. Found on the way: see-through parts are now laid in the web's order, by how far into the
+  picture they are instead of how far away, or a fence hid the stand behind it; and a drag on the scene, which Qt
+  sometimes kept to itself, or which went on after the button was let go.
 
 ### Later milestones
 

@@ -148,6 +148,14 @@ struct PlayerSettings {
     std::string mapMode = "full";
     /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
     std::string noticeSize = "full";
+    /// "low", "medium" or "high" (`graphics.quality`); the web's "ultra" needs its other renderer
+    std::string quality = "high";
+    /// Of the preset's own resolution, per side (`graphics.renderScale`)
+    double renderScale = 1.0;
+    /// Low at the resolution of the others (`graphics.sharpLow`)
+    bool sharpLow = false;
+    /// `graphics.sharpen`
+    bool sharpen = false;
     /// Frames drawn a second at most: 30, 60, 90 or 120, or 0 for as many as the screen shows
     /// (`graphics.fpsCap`)
     double fpsCap = 0.0;

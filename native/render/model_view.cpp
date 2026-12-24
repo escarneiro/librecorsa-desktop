@@ -33,6 +33,8 @@ struct FrameConstants {
     /// How wide an edge may be (pixels of the map), and whether it grows with the distance to what throws it;
     /// 0 for none
     std::array<float, 4> shadowEdge;
+    /// Whether there are several samples for each pixel
+    std::array<float, 4> several;
 };
 /// The width of an edge that is the same everywhere (pixels of the map)
 constexpr float kEvenEdge = 2.5F;
@@ -53,12 +55,14 @@ struct MaterialConstants {
     float alphaCutoff;
     /// Whether alpha shows what is behind
     float blend;
-    /// Whether alpha says how many of a pixel's samples are covered
+    /// 1 if alpha says how many of a pixel's samples are covered, where there are several; 2 for fences and
+    /// the like among those
     float coverage;
     float leaf;
     /// As alphaCutoff, for its shadow
     float shadowCutoff;
-    float unused;
+    /// As alphaCutoff, for itself and its shadow, where each pixel has one sample
+    float singleCutoff;
 };
 static_assert(sizeof(MaterialConstants) == 96, "as model.glsl's Material, whose vec4 rounds its size up");
 /// A cut-out's cut where its edges cover some of the samples, against its own: a pixel right at the cut would
@@ -130,8 +134,9 @@ MaterialConstants constantsOf(const Material& m) {
     out.blend = m.alphaMode == AlphaMode::Blend ? 1.0F : 0.0F;
     out.leaf = m.leaf ? 1.0F : 0.0F;
     out.shadowCutoff = out.alphaCutoff;
+    out.singleCutoff = out.alphaCutoff;
     if (m.coverage) {
-        out.coverage = 1.0F;
+        out.coverage = m.sparse ? 2.0F : 1.0F;
         out.alphaCutoff = static_cast<float>(m.alphaCutoff * kCoverageCut);
         out.shadowCutoff = kCoverageShadowCut;
     }
@@ -205,14 +210,36 @@ bool mirrors(const Mat4& m) {
 } // namespace
 
 ModelView::ModelView(const Device& device, const Environment& environment, const SunShadow& shadow,
-                     const Model& model, std::size_t framesInFlight)
-    : device_(device), shadowShape_(shadow.shape()) {
+                     const Model& model, std::size_t framesInFlight, bool multisampled)
+    : device_(device), shadowShape_(shadow.shape()), multisampled_(multisampled) {
     Upload upload(device_);
     loadGeometry(upload, model);
     loadMaterials(upload, model);
     upload.finish();
     createDescriptors(environment, shadow, model, framesInFlight);
+    arrange();
     createPipelines();
+}
+
+void ModelView::setMultisampled(bool multisampled) {
+    if (multisampled == multisampled_)
+        return;
+    multisampled_ = multisampled;
+    arrange();
+    createPipelines();
+}
+
+void ModelView::arrange() {
+    solidParts_.clear();
+    seeThroughParts_.clear();
+    for (const Part& part : parts_) {
+        const Look& look = looks_[part.material];
+        (look.seeThrough || (look.sparse && !multisampled_) ? seeThroughParts_ : solidParts_).push_back(part);
+    }
+    // Lower orders first, as Three.js draws them, and in each the cut-outs last: they are the dearer ones
+    std::ranges::stable_sort(solidParts_, {}, [&](const Part& part) {
+        return std::pair(orders_[part.material], looks_[part.material].coverage);
+    });
 }
 
 void ModelView::loadGeometry(Upload& upload, const Model& model) {
@@ -293,9 +320,7 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
             part.skin = part.skin ? model.nodes[n].skin : std::nullopt;
             const std::vector<bool>& casts = model.nodes[n].casts;
             part.casts = part.piece < casts.size() && casts[part.piece];
-            const bool blend = part.material < model.materials.size() &&
-                               model.materials[part.material].alphaMode == AlphaMode::Blend;
-            (blend ? seeThroughParts_ : solidParts_).push_back(part);
+            parts_.push_back(part);
             if (part.casts && part.indexCount > 0)
                 castingParts_.push_back(part);
         }
@@ -303,11 +328,6 @@ void ModelView::loadGeometry(Upload& upload, const Model& model) {
     std::ranges::stable_partition(castingParts_, [&](const Part& part) {
         return part.material >= model.materials.size() ||
                model.materials[part.material].alphaMode != AlphaMode::Mask;
-    });
-    // Lower orders first, as Three.js draws them, and in each the cut-outs last: they are the dearer ones
-    std::ranges::stable_sort(solidParts_, {}, [&](const Part& part) {
-        const bool cut = part.material < model.materials.size() && model.materials[part.material].coverage;
-        return std::pair(orders_[part.material], cut);
     });
 }
 
@@ -389,7 +409,8 @@ void ModelView::createDescriptors(const Environment& environment, const SunShado
         }
         ownColours_.push_back(m.baseColorTexture ? textures_[*m.baseColorTexture].get() : &*white_);
         looks_.push_back({set, m.doubleSided, static_cast<float>(m.depthBias), m.depthWrite,
-                          m.alphaMode == AlphaMode::Mask, m.coverage});
+                          m.alphaMode == AlphaMode::Mask, m.coverage, m.coverage && m.sparse,
+                          m.alphaMode == AlphaMode::Blend});
     }
 }
 
@@ -437,7 +458,7 @@ void ModelView::createPipelines() {
     options.vertex = model_vert;
     options.fragment = model_frag;
     options.colourFormat = kSceneFormat;
-    options.samples = kSceneSamples;
+    options.samples = sceneSamples(multisampled_);
     options.vertexBytes = sizeof(Vertex);
     options.vertexAttributes = kVertexAttributes;
     options.depthTest = true;
@@ -450,7 +471,7 @@ void ModelView::createPipelines() {
     options.alphaToCoverage = true;
     cutOut_.emplace(device_, options);
     options.alphaToCoverage = false;
-    // Glass hides nothing, so that what is behind it can still be drawn
+    // Glass hides nothing, so that what is behind it can still be drawn (depthSetWhileDrawing)
     options.depthWrite = false;
     options.blend = true;
     seeThrough_.emplace(device_, options);
@@ -502,7 +523,8 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Camera& cam
                              {},
                              {},
                              {},
-                             {}};
+                             {},
+                             {multisampled_ ? 1.0F : 0.0F}};
     for (std::size_t i = 0; i < kSunCascades; i++) {
         constants.shadowDraw[i] = cascades[i].draw;
         constants.shadowLook[i] = cascades[i].look;
@@ -514,27 +536,27 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Camera& cam
         constants.shadowEdge = {static_cast<float>(shadowShape_.radius), 1.0F, 0.0F, 0.0F};
     frameConstants_[frame]->write(std::as_bytes(std::span(&constants, 1)));
 
-    // The farthest first, as each is laid over what is there
-    const auto distance = [&](const Part& part) {
+    // The farthest into the picture first, as each is laid over what is there
+    const auto depth = [&](const Part& part) {
         const Vec3 centre = transform(nodes_[part.node], part.centre);
         float sum = 0.0F;
         for (std::size_t i = 0; i < 3; i++)
-            sum += (centre[i] - eye[i]) * (centre[i] - eye[i]);
+            sum += (eye[i] - centre[i]) * axes.back[i];
         return sum;
     };
     std::ranges::stable_sort(seeThroughParts_, [&](const Part& a, const Part& b) {
         if (orders_[a.material] != orders_[b.material])
             return orders_[a.material] < orders_[b.material];
-        return distance(a) > distance(b);
+        return depth(a) > depth(b);
     });
 }
 
 void ModelView::drawSolid(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, frame, *solid_, &*cutOut_, solidParts_, true);
+    draw(commands, frame, *solid_, multisampled_ ? &*cutOut_ : nullptr, solidParts_);
 }
 
 void ModelView::drawSeeThrough(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, frame, *seeThrough_, nullptr, seeThroughParts_, false);
+    draw(commands, frame, *seeThrough_, nullptr, seeThroughParts_);
 }
 
 void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const SunCascade& map,
@@ -582,7 +604,7 @@ void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const Su
 }
 
 void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline,
-                     const Pipeline* cutOut, const std::vector<Part>& parts, bool writesDepth) const {
+                     const Pipeline* cutOut, const std::vector<Part>& parts) const {
     const VkBuffer vertices = vertices_->handle();
     constexpr VkDeviceSize start = 0;
     pipeline.bind(commands);
@@ -608,7 +630,7 @@ void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline
         // Depth is reversed (1 near): towards the eye is up
         vkCmdSetDepthBiasEnable(commands, look.depthBias != 0.0F ? VK_TRUE : VK_FALSE);
         vkCmdSetDepthBias(commands, look.depthBias, 0.0F, look.depthBias);
-        vkCmdSetDepthWriteEnable(commands, writesDepth && look.depthWrite ? VK_TRUE : VK_FALSE);
+        vkCmdSetDepthWriteEnable(commands, look.depthWrite && !look.seeThrough ? VK_TRUE : VK_FALSE);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
                                 &look.textures, 0, nullptr);
         PartConstants constants{nodes_[part.node],

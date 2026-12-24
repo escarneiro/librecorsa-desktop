@@ -62,20 +62,6 @@ PipelineOptions passOptions(std::span<const std::uint32_t> fragment, const VkDes
 constexpr ImageUse kAnyBefore{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                               VK_ACCESS_2_NONE};
 
-VkSampler makeSampler(const Device& device) {
-    VkSamplerCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    info.magFilter = VK_FILTER_LINEAR;
-    info.minFilter = VK_FILTER_LINEAR;
-    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    VkSampler sampler = VK_NULL_HANDLE;
-    check(vkCreateSampler(device.handle(), &info, nullptr, &sampler), "vkCreateSampler");
-    return sampler;
-}
-
 } // namespace
 
 Glass::Glass(const Device& device, std::size_t framesInFlight)
@@ -84,13 +70,12 @@ Glass::Glass(const Device& device, std::size_t framesInFlight)
                VK_IMAGE_ASPECT_COLOR_BIT),
       across_(device, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
               VK_IMAGE_ASPECT_COLOR_BIT),
-      sampler_(makeSampler(device)),
-      descriptors_(device, static_cast<std::uint32_t>(3 + framesInFlight), kPoolSizes),
+      sampler_(device), descriptors_(device, static_cast<std::uint32_t>(3 + framesInFlight), kPoolSizes),
       sourceLayout_(descriptors_.layout(kSourceBinding)),
-      pictureLayout_(descriptors_.layout(kPictureBindings)), fromScene_(descriptors_.allocate(sourceLayout_)),
-      fromBlurred_(descriptors_.allocate(sourceLayout_)), fromAcross_(descriptors_.allocate(sourceLayout_)),
-      paneCount_(framesInFlight, 0), blur_(framesInFlight, 0.0F),
-      down_(device, passOptions(glass_down_frag, sourceLayout_, sizeof(float))),
+      pictureLayout_(descriptors_.layout(kPictureBindings)),
+      fromPicture_(descriptors_.allocate(sourceLayout_)), fromBlurred_(descriptors_.allocate(sourceLayout_)),
+      fromAcross_(descriptors_.allocate(sourceLayout_)), paneCount_(framesInFlight, 0),
+      blur_(framesInFlight, 0.0F), down_(device, passOptions(glass_down_frag, sourceLayout_, 0)),
       blurPass_(device, passOptions(glass_blur_frag, sourceLayout_, sizeof(BlurConstants))) {
     for (std::size_t i = 0; i < framesInFlight; i++) {
         panes_.push_back(std::make_unique<Buffer>(
@@ -103,26 +88,22 @@ Glass::Glass(const Device& device, std::size_t framesInFlight)
     }
 }
 
-Glass::~Glass() {
-    vkDestroySampler(device_.handle(), sampler_, nullptr);
-}
-
-void Glass::read(const Attachment& scene) {
-    const VkExtent2D size = scene.extent();
+void Glass::read(const Attachment& graded) {
+    const VkExtent2D size = graded.extent();
     const VkExtent2D small{std::max(1U, (size.width + kShrink - 1) / kShrink),
                            std::max(1U, (size.height + kShrink - 1) / kShrink)};
     blurred_.resize(small);
     across_.resize(small);
     ready_ = false;
-    descriptors_.write(fromScene_, 0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                       VkDescriptorImageInfo{VK_NULL_HANDLE, scene.view(), kShaderRead.layout});
+    descriptors_.write(fromPicture_, 0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                       VkDescriptorImageInfo{VK_NULL_HANDLE, graded.view(), kShaderRead.layout});
     descriptors_.write(fromBlurred_, 0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
                        VkDescriptorImageInfo{VK_NULL_HANDLE, blurred_.view(), kShaderRead.layout});
     descriptors_.write(fromAcross_, 0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
                        VkDescriptorImageInfo{VK_NULL_HANDLE, across_.view(), kShaderRead.layout});
     for (const VkDescriptorSet set : pictureSets_)
         descriptors_.write(set, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                           VkDescriptorImageInfo{sampler_, blurred_.view(), kShaderRead.layout});
+                           VkDescriptorImageInfo{sampler_.handle(), blurred_.view(), kShaderRead.layout});
 }
 
 void Glass::prepare(std::size_t frame, std::span<const GlassPane> panes, float blur) {
@@ -151,13 +132,14 @@ void Glass::pass(VkCommandBuffer commands, const Pipeline& pipeline, VkDescripto
     pipeline.bind(commands);
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1, &source, 0,
                             nullptr);
-    vkCmdPushConstants(commands, pipeline.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       static_cast<std::uint32_t>(constants.size()), constants.data());
+    if (!constants.empty())
+        vkCmdPushConstants(commands, pipeline.layout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           static_cast<std::uint32_t>(constants.size()), constants.data());
     vkCmdDraw(commands, 3, 1, 0, 0);
     vkCmdEndRendering(commands);
 }
 
-void Glass::draw(VkCommandBuffer commands, std::size_t frame, float exposure) {
+void Glass::draw(VkCommandBuffer commands, std::size_t frame) {
     if (paneCount_[frame] == 0) {
         // The picture's pass binds it all the same
         if (!ready_)
@@ -170,7 +152,7 @@ void Glass::draw(VkCommandBuffer commands, std::size_t frame, float exposure) {
     const int reach = std::clamp(static_cast<int>(std::ceil(3.0F * sigma)), 0, kMostReach);
 
     transition(commands, blurred_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kAnyBefore, kColourTarget);
-    pass(commands, down_, fromScene_, blurred_, std::as_bytes(std::span(&exposure, 1)));
+    pass(commands, down_, fromPicture_, blurred_, {});
     transition(commands, blurred_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
     if (reach == 0)
         return;

@@ -53,8 +53,11 @@ private:
     /// F11 and Alt+Enter, `k` frames after the resizing ended
     /// @returns what didn't work, or nullptr
     const char* windowModeStep(int k);
-    /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k` frames
-    /// after the window mode's step
+    /// Each graphics preset, sizes of the scene and sharpening, `k` frames after the window mode's step
+    /// @returns what didn't work, or nullptr
+    const char* graphicsStep(int k);
+    /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k`
+    /// frames after the graphics' step
     /// @returns what didn't work, or nullptr
     const char* contentStep(int k);
     /// A bare X server (Xvfb): nobody to make a window fullscreen
@@ -70,6 +73,8 @@ private:
     std::optional<lcd::DriveStats> driveStats_;
     std::set<std::pair<std::uint32_t, std::uint32_t>> sizes_;
     bool windowModeDone_ = false;
+    bool graphicsDone_ = false;
+    int graphicsFrom_ = -1;
     bool contentDone_ = false;
     int contentFrom_ = -1;
     int contentStage_ = 0;

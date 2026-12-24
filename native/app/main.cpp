@@ -120,15 +120,20 @@ int main(int argc, char** argv) {
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
                                  "instead of the title screen.");
-    const QCommandLineOption shadows(
-        "shadows",
-        "The sun's shadows: none, even (the same edge everywhere) or soft (softer the "
-        "farther what throws them is).",
-        "kind", "soft");
-    options.addOptions({validate,   shadows,   selfTest, timings,  tone,         carFile,
-                        trackFile,  modFolder, view,     at,       braking,      recording,
-                        drive,      autopilot, player,   feedback, settingsFile, kit,
-                        fullscreen, windowed,  dev,      odometer, usage,        fullGarage});
+    const QCommandLineOption graphics("graphics",
+                                      "The graphics, whatever the settings say: low, medium or high, then if "
+                                      "wanted the scene's resolution in "
+                                      "percent and \"sharpen\", as in medium,70,sharpen.",
+                                      "preset");
+    const QCommandLineOption shadows("shadows",
+                                     "The sun's shadows, whatever Quality in the settings says: none, even "
+                                     "(the same edge everywhere) or soft "
+                                     "(softer the farther what throws them is).",
+                                     "kind");
+    options.addOptions({graphics,  validate,  shadows,  selfTest,     timings, tone,       carFile,
+                        trackFile, modFolder, view,     at,           braking, recording,  drive,
+                        autopilot, player,    feedback, settingsFile, kit,     fullscreen, windowed,
+                        dev,       odometer,  usage,    fullGarage});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -139,8 +144,26 @@ int main(int argc, char** argv) {
     if (const char* problem = lcd::strictFpProblem())
         return fail(QString("This build's arithmetic is wrong for the physics: ") + problem);
 
+    std::optional<lcd::GraphicsChoice> graphicsWanted;
+    if (options.isSet(graphics)) {
+        const QStringList levels{"low", "medium", "high"}; // As lcd::GraphicsChoice::Quality
+        QStringList wanted = options.value(graphics).split(',');
+        graphicsWanted.emplace();
+        const auto level = levels.indexOf(wanted.takeFirst());
+        graphicsWanted->quality = static_cast<lcd::GraphicsChoice::Quality>(level);
+        graphicsWanted->sharpen = !wanted.isEmpty() && wanted.last() == "sharpen";
+        if (graphicsWanted->sharpen)
+            wanted.removeLast();
+        bool isNumber = true;
+        if (!wanted.isEmpty())
+            graphicsWanted->renderScale = wanted.takeFirst().toDouble(&isNumber) / 100.0;
+        const double scale = graphicsWanted->renderScale;
+        if (level < 0 || !isNumber || !(scale >= 0.5 && scale <= 1.5) || !wanted.isEmpty())
+            return fail(
+                "--graphics takes low, medium or high, then a resolution from 50 to 150 and \"sharpen\"");
+    }
     const QStringList shadowKinds{"none", "even", "soft"}; // As lcd::SunShadows
-    if (!shadowKinds.contains(options.value(shadows)))
+    if (options.isSet(shadows) && !shadowKinds.contains(options.value(shadows)))
         return fail("--shadows takes none, even or soft");
 
     std::vector<double> from;
@@ -324,7 +347,10 @@ int main(int argc, char** argv) {
             window.setPage(QUrl(QStringLiteral("qrc:/qml/Kit.qml")),
                            {{QStringLiteral("only"), group == "all" ? QString() : group}});
         }
-        window.setShadows(static_cast<lcd::SunShadows>(shadowKinds.indexOf(options.value(shadows))));
+        if (graphicsWanted)
+            window.setGraphics(*graphicsWanted);
+        if (options.isSet(shadows))
+            window.setShadows(static_cast<lcd::SunShadows>(shadowKinds.indexOf(options.value(shadows))));
         window.resize(1280, 720);
         window.onError = [](const QString& why) {
             fail(why);

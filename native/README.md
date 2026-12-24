@@ -269,8 +269,16 @@ differential, ride height and more on the Scirocco and the cars made on it, and 
 (`content/full-garage.json`, taken from the web's sheets before that change). Without the option a car leaves the
 garage without what was set there, and the next change to its setup drops it; setups saved by name keep it.
 
-`--shadows none`, `even` or `soft` (the default) says how the sun's shadows are drawn: not at all, with edges of one
-width, or with edges softer the farther what throws them; `--timings` shows what each costs.
+Settings › Display › Graphics has Quality (Low, Medium, High), the resolution the scene is drawn at, Sharpen and Sharp
+Low. `--graphics high,70,sharpen` (a quality, then if wanted a resolution from 50 to 150 percent and `sharpen`) draws so
+for one run whatever the settings say, as pictures with `--view` and `--drive`, which don't read them, need.
+`--shadows none`, `even` or `soft` does the same for the sun's shadows alone: none, with edges of one width, or with
+edges softer the farther what throws them. `--timings` shows what each costs; the card slows its clock when it has
+little to do, so compare times only at the same clock. What each quality asks for is checked against the web's code:
+
+```sh
+npx tsx native/tools/graphics-plan-reference.ts > native/tests/graphics_plan_reference.json
+```
 
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the

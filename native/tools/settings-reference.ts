@@ -98,6 +98,11 @@ const FIELDS: Field[] = [
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
   [["hud", "mapMode"], "choice", ["full", "local"]],
   [["hud", "noticeSize"], "choice", ["full", "compact"]],
+  // Its fourth, "ultra", the port has not: never in the made-up texts
+  [["graphics", "quality"], "choice", ["low", "medium", "high"]],
+  [["graphics", "renderScale"], "number", 0.5, 1.5],
+  [["graphics", "sharpLow"], "boolean"],
+  [["graphics", "sharpen"], "boolean"],
   [["graphics", "fpsCap"], "oneOf", [0, 30, 60, 90, 120]],
   [["graphics", "driverBody"], "boolean"],
   [["ui", "units", "temperature"], "choice", ["c", "f"]],

@@ -5,6 +5,8 @@
 #include "render/rendering.hpp"
 #include "render/scene_format.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
@@ -43,17 +45,21 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
-               kSceneSamples),
+               sceneSamples(plan_.multisampled)),
       depth_(device_, depth::kFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
-             kSceneSamples),
+             sceneSamples(plan_.multisampled)),
       scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
              VK_IMAGE_ASPECT_COLOR_BIT),
-      daylight_(goldenHour()), environment_(device_, daylight_), shadow_(device_), sky_(device_),
-      contactShadow_(device_),
-      car_(std::make_unique<ModelView>(device_, environment_, shadow_, car, kFramesInFlight)),
-      track_(std::make_unique<ModelView>(device_, environment_, shadow_, track, kFramesInFlight)),
-      glass_(device_, kFramesInFlight), overlay_(device_),
-      toneMap_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
+      graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+              VK_IMAGE_ASPECT_COLOR_BIT),
+      daylight_(goldenHour()), environment_(device_, daylight_), shadow_(device_),
+      sky_(device_, samples_.samples()), contactShadow_(device_, samples_.samples()),
+      car_(std::make_unique<ModelView>(device_, environment_, shadow_, car, kFramesInFlight,
+                                       plan_.multisampled)),
+      track_(std::make_unique<ModelView>(device_, environment_, shadow_, track, kFramesInFlight,
+                                         plan_.multisampled)),
+      glass_(device_, kFramesInFlight), overlay_(device_), toneMap_(device_),
+      picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
     car_->setPaint(paint);
     try {
@@ -71,9 +77,11 @@ Renderer::~Renderer() {
 }
 
 void Renderer::setModels(const Model& car, const LiveryPaint& paint, const Model& track) {
-    auto nextCar = std::make_unique<ModelView>(device_, environment_, shadow_, car, kFramesInFlight);
+    auto nextCar =
+        std::make_unique<ModelView>(device_, environment_, shadow_, car, kFramesInFlight, plan_.multisampled);
     nextCar->setPaint(paint);
-    auto nextTrack = std::make_unique<ModelView>(device_, environment_, shadow_, track, kFramesInFlight);
+    auto nextTrack = std::make_unique<ModelView>(device_, environment_, shadow_, track, kFramesInFlight,
+                                                 plan_.multisampled);
     // The frames in flight may still read the old ones
     device_.waitIdle();
     car_ = std::move(nextCar);
@@ -129,21 +137,50 @@ void Renderer::detach() {
 bool Renderer::resize(VkExtent2D windowSize) {
     if (!swapchain_)
         return false;
-    if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height)
+    if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height) {
+        if (wanted_.multisampled != plan_.multisampled || wanted_.scale != plan_.scale) {
+            // The frames in flight still use the old images
+            device_.waitIdle();
+            remakeScene();
+        }
+        plan_ = wanted_;
         return true;
+    }
     stale_ = !swapchain_->create(windowSize);
     if (stale_)
         return false;
     // Making the swapchain waited for the card, so the old images are free
-    samples_.resize(swapchain_->extent());
-    depth_.resize(swapchain_->extent());
-    if (scene_.resize(swapchain_->extent())) {
-        toneMap_.read(scene_);
-        glass_.read(scene_);
-    }
     overlay_.resize(swapchain_->extent());
+    remakeScene();
     madeFor_ = windowSize;
     return true;
+}
+
+void Renderer::remakeScene() {
+    plan_ = wanted_;
+    const VkSampleCountFlagBits samples = sceneSamples(plan_.multisampled);
+    if (samples != depth_.samples()) {
+        samples_.setSamples(samples);
+        depth_.setSamples(samples);
+        sky_.setSamples(samples);
+        contactShadow_.setSamples(samples);
+        car_->setMultisampled(plan_.multisampled);
+        track_->setMultisampled(plan_.multisampled);
+    }
+    const auto side = [&](std::uint32_t window) {
+        const auto most = static_cast<double>(device_.largestImage());
+        return static_cast<std::uint32_t>(std::clamp(std::round(window * plan_.scale), 1.0, most));
+    };
+    const VkExtent2D size{side(extent().width), side(extent().height)};
+    if (plan_.multisampled)
+        samples_.resize(size);
+    depth_.resize(size);
+    if (scene_.resize(size)) {
+        graded_.resize(size);
+        toneMap_.read(scene_);
+        picture_.read(graded_);
+        glass_.read(graded_);
+    }
 }
 
 bool Renderer::drawFrame(const SceneState& scene) {
@@ -218,8 +255,9 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
 
     drawScene(commands, scene);
-    glass_.prepare(frame_, panes_, blur_);
-    glass_.draw(commands, frame_, daylight_.exposure);
+    drawGraded(commands);
+    glass_.prepare(frame_, panes_, static_cast<float>(blur_ * plan_.scale));
+    glass_.draw(commands, frame_);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, kColourTarget);
     overlay_.beginReading(commands);
     drawPicture(commands, target);
@@ -230,35 +268,40 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
 }
 
 void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
-    const VkExtent2D size = extent();
+    const VkExtent2D size = sceneExtent();
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
     const Vec3 toSun{daylight_.toSun[0], daylight_.toSun[1], daylight_.toSun[2]};
     const auto cascades = sunCascades(scene.camera, aspect, toSun, shadow_.shape());
     car_->prepare(frame_, {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow}, scene.camera,
-                  daylight_, aspect, scene.shadows, cascades);
+                  daylight_, aspect, plan_.shadows, cascades);
     car_->renewPictures(commands, frame_);
-    track_->prepare(frame_, {}, scene.camera, daylight_, aspect, scene.shadows, cascades);
+    track_->prepare(frame_, {}, scene.camera, daylight_, aspect, plan_.shadows, cascades);
     shadow_.begin(commands);
-    for (std::size_t i = 0; i < kSunCascades && scene.shadows != SunShadows::None; i++) {
+    for (std::size_t i = 0; i < kSunCascades && plan_.shadows != SunShadows::None; i++) {
         SunShadow::aim(commands, cascades[i]);
         car_->drawShadow(commands, frame_, cascades[i], i);
         track_->drawShadow(commands, frame_, cascades[i], i);
     }
     shadow_.end(commands);
 
-    transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
+    if (plan_.multisampled)
+        transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
     transition(commands, depth_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, kDepthBefore, kDepthDrawing);
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    colour.imageView = samples_.view();
+    colour.imageView = scene_.view();
     colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-    colour.resolveImageView = scene_.view();
-    colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     // The sky covers whatever the car and the track don't
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    if (plan_.multisampled) {
+        colour.imageView = samples_.view();
+        colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+        colour.resolveImageView = scene_.view();
+        colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    }
     VkRenderingAttachmentInfo depthTarget{};
     depthTarget.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     depthTarget.imageView = depth_.view();
@@ -279,6 +322,25 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
 }
 
+void Renderer::drawGraded(VkCommandBuffer commands) {
+    transition(commands, graded_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
+    VkRenderingAttachmentInfo colour{};
+    colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colour.imageView = graded_.view();
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    beginRendering(commands, sceneExtent(), colour, nullptr);
+    toneMap_.draw(commands,
+                  {daylight_.exposure, sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled});
+    vkCmdEndRendering(commands);
+    transition(commands, graded_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
+}
+
+bool Renderer::sharpensLater() const {
+    return plan_.edgeAdaptive && plan_.scale < 1.0;
+}
+
 void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& target) {
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -287,7 +349,7 @@ void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& tar
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     beginRendering(commands, extent(), colour, nullptr);
-    toneMap_.draw(commands, daylight_.exposure, glass_.pictureSet(frame_), overlay_.set());
+    picture_.draw(commands, sharpensLater(), plan_.sharpness, glass_.pictureSet(frame_), overlay_.set());
     vkCmdEndRendering(commands);
 }
 

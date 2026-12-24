@@ -5,8 +5,10 @@
 #include "render/environment.hpp"
 #include "render/glass.hpp"
 #include "render/gpu_timer.hpp"
+#include "render/graphics_plan.hpp"
 #include "render/model_view.hpp"
 #include "render/overlay.hpp"
+#include "render/picture.hpp"
 #include "render/sky.hpp"
 #include "render/sun_shadow.hpp"
 #include "render/swapchain.hpp"
@@ -30,7 +32,6 @@ struct SceneState {
     std::vector<std::size_t> carHidden;
     /// The car's lamps and instruments
     std::vector<PartGlow> carGlow;
-    SunShadows shadows = SunShadows::Soft;
     /// Where the car stands
     std::optional<Footprint> carFootprint;
 };
@@ -55,6 +56,9 @@ public:
     /// @param texture in the car's Model::textures
     void setCarPicture(std::size_t texture, Image picture) { car_->setPicture(texture, std::move(picture)); }
 
+    /// How the next frames are drawn. A change in the scene's size or samples waits for the card.
+    void setGraphics(const GraphicsPlan& plan) { wanted_ = plan; }
+
     /// The window has a new surface
     void attach(VkSurfaceKHR surface);
     /// The window's surface is about to go
@@ -77,8 +81,10 @@ public:
 
     const Device& device() const { return device_; }
     const Overlay& overlay() const { return overlay_; }
-    /// The picture's size in pixels
-    VkExtent2D extent() const { return depth_.extent(); }
+    /// The window's size in pixels
+    VkExtent2D extent() const { return overlay_.picture().extent(); }
+    /// The scene's
+    VkExtent2D sceneExtent() const { return scene_.extent(); }
     /// How long the card took for the latest frame it has finished, if it can tell
     std::optional<double> gpuMilliseconds() const { return gpuMs_; }
 
@@ -97,18 +103,27 @@ private:
 
     void createFrame(Frame& frame) const;
     void destroyFrames();
+    /// What depends on the window's size and on the plan
+    void remakeScene();
     void record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
                 const SceneState& scene);
     void drawScene(VkCommandBuffer commands, const SceneState& scene);
+    void drawGraded(VkCommandBuffer commands);
+    /// Sharpened once enlarged along its edges, not before
+    bool sharpensLater() const;
     void drawPicture(VkCommandBuffer commands, const Swapchain::Image& target);
 
     Device device_;
     std::optional<Swapchain> swapchain_;
     VkFormat colourFormat_;
-    /// The scene with several samples for each pixel, and then with one
+    GraphicsPlan plan_;
+    GraphicsPlan wanted_;
+    /// The scene with several samples for each pixel, if it is drawn so, and then with one
     Attachment samples_;
     Attachment depth_;
     Attachment scene_;
+    /// As a screen shows it
+    Attachment graded_;
     Daylight daylight_;
     Environment environment_;
     SunShadow shadow_;
@@ -119,6 +134,7 @@ private:
     Glass glass_;
     Overlay overlay_;
     ToneMap toneMap_;
+    Picture picture_;
     std::vector<GlassPane> panes_;
     float blur_ = 0.0F;
     std::array<GpuTimer, kFramesInFlight> timers_;

@@ -26,8 +26,12 @@ public:
     /// @param environment what it reflects; has to last as long as this
     /// @param shadow the sun's, on this and thrown by it; has to last as long as this
     /// @param framesInFlight how many frames may be drawing at once
+    /// @param multisampled whether the scene it is drawn to has several samples for each pixel
     ModelView(const Device& device, const Environment& environment, const SunShadow& shadow,
-              const Model& model, std::size_t framesInFlight);
+              const Model& model, std::size_t framesInFlight, bool multisampled);
+
+    /// The scene now has several samples for each pixel, or one. The card must not be drawing.
+    void setMultisampled(bool multisampled);
 
     /// Another paint on its materials, or its own again. Waits for the card to finish the frames it draws; unchanged if
     /// this throws.
@@ -93,8 +97,11 @@ private:
         bool depthWrite;
         /// Has holes
         bool cut;
-        /// Its edges cover some of a pixel's samples
+        /// Its edges cover some of a pixel's samples, where there are several
         bool coverage;
+        /// A fence, a net and the like: with one sample, far away it is a veil
+        bool sparse;
+        bool seeThrough;
     };
 
     /// As Skin, with its bones' place in the buffer of all
@@ -109,8 +116,10 @@ private:
     void createDescriptors(const Environment& environment, const SunShadow& shadow, const Model& model,
                            std::size_t framesInFlight);
     void createPipelines();
+    /// Shares the parts out to solidParts_ and seeThroughParts_
+    void arrange();
     void draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline, const Pipeline* cutOut,
-              const std::vector<Part>& parts, bool writesDepth) const;
+              const std::vector<Part>& parts) const;
 
     const Device& device_;
     std::optional<Buffer> vertices_;
@@ -156,12 +165,14 @@ private:
     std::map<std::pair<std::size_t, std::size_t>, PartGlow> glow_;
     std::vector<Bones> skins_;
     std::vector<Mat4> boneMatrices_;
+    std::vector<Part> parts_;
     std::vector<Part> solidParts_;
     std::vector<Part> seeThroughParts_;
     /// Of both, those that throw shadows: first those without holes
     std::vector<Part> castingParts_;
     /// As Model::materials: drawOrder
     std::vector<int> orders_;
+    bool multisampled_;
 };
 
 } // namespace lcd

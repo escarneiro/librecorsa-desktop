@@ -29,8 +29,22 @@ const float PLAIN_REFLECTION = 0.04;
 const float LEAF_REFLECTION = 0.2;
 const float LEAF_ALPHA = 0.6;
 
+/// Where each pixel has one sample, a fence whose texture is this many halvings away turns from strands into a veil, and
+/// the veil's least alpha (alpha-coverage.ts): strands thinner than a pixel would break into crawling dots
+const float VEIL_BEGINS = 0.75;
+const float VEIL_WHOLE = 2.0;
+const float LEAST_VEIL = 0.03;
+
 float square(float x) {
     return x * x;
+}
+
+/// How often the colour texture's size is halved here
+float halvings() {
+    vec2 texels = vec2(textureSize(baseColour, 0));
+    vec2 stepX = dFdx(uv) * texels;
+    vec2 stepY = dFdy(uv) * texels;
+    return 0.5 * log2(max(max(dot(stepX, stepX), dot(stepY, stepY)), 1e-8));
 }
 
 /// How much is reflected: f0 seen squarely, f90 at a glancing angle
@@ -120,14 +134,16 @@ void main() {
     vec3 bumpsX = dFdx(n - surface);
     vec3 bumpsY = dFdy(n - surface);
 
-    if (m.leaf > 0.0) {
-        vec2 texels = vec2(textureSize(baseColour, 0));
-        vec2 stepX = dFdx(uv) * texels;
-        vec2 stepY = dFdy(uv) * texels;
-        colour.a *= 1.0 + LEAF_ALPHA * max(0.0, 0.5 * log2(max(max(dot(stepX, stepX), dot(stepY, stepY)), 1e-8)));
-    }
+    if (m.leaf > 0.0)
+        colour.a *= 1.0 + LEAF_ALPHA * max(0.0, halvings());
     float covered = 1.0;
-    if (m.coverage > 0.0) {
+    float veil = 1.0;
+    if (several.x == 0.0) {
+        float far = m.coverage == 2.0 ? smoothstep(VEIL_BEGINS, VEIL_WHOLE, halvings()) : 0.0;
+        if (colour.a < mix(m.singleCutoff, LEAST_VEIL, far))
+            discard;
+        veil = mix(1.0, colour.a, far);
+    } else if (m.coverage > 0.0) {
         covered = smoothstep(0.0, 1.0, (colour.a - m.alphaCutoff) / max(fwidth(colour.a), 1e-6));
         if (covered == 0.0)
             discard;
@@ -195,6 +211,6 @@ void main() {
 
     if (glows == 4)
         light = glow * colour.rgb;
-    float alpha = mix(1.0, colour.a, m.blend);
+    float alpha = mix(veil, colour.a, m.blend);
     outColour = vec4(light * alpha, alpha * covered);
 }

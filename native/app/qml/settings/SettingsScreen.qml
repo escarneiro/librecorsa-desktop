@@ -120,9 +120,9 @@ FocusScope {
             ] }
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
-            { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["fpsCap"] }] },
+            { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody"] }] },
             { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["noticeSize", "mapMode"] }] },
-            { id: "camera", label: texts.screen.tabs.display.camera, cards: [{ title: texts.display.camera.title, rows: ["camera", "driverBody"] }] },
+            { id: "camera", label: texts.screen.tabs.display.camera, cards: [{ title: texts.display.camera.title, rows: ["camera"] }] },
             { id: "interface", label: texts.screen.tabs.display.interface, cards: [
                 { title: "Window", rows: ["windowMode"] },
                 { title: texts.display.interface.units, rows: ["speedUnit", "temperatureUnit", "pressureUnit"] }
@@ -215,6 +215,8 @@ FocusScope {
             return from.padSensitivity;
         case "ffbCurve":
             return Math.round(-50 * Math.log2(from["wheel.ffbCurve"])) + 0;
+        case "renderScale":
+            return (Math.round(from["graphics.renderScale"] * 20) / 20).toFixed(2);
         case "fpsCap":
             return String(from["graphics.fpsCap"]);
         case "camera":
@@ -245,6 +247,9 @@ FocusScope {
         }
         case "ffbCurve":
             out["wheel.ffbCurve"] = Math.pow(2, -v / 50);
+            break;
+        case "renderScale":
+            out["graphics.renderScale"] = Number(v);
             break;
         case "fpsCap":
             out["graphics.fpsCap"] = Number(v);
@@ -278,6 +283,8 @@ FocusScope {
             return "";
         if ((row.id === "uiSoundSet" || row.id === "uiSoundVolume") && !values["audio.uiSound"])
             return texts.audio.interfaceSoundOff;
+        if (row.id === "sharpLow" && values["graphics.quality"] !== "low")
+            return texts.sharpLowOff;
         if (row.kind === "test")
             return !ffbOn ? "" : screen.force.available ? null : texts.forces.needsWheel;
         return null;

@@ -51,6 +51,8 @@ public:
         pageProperties_ = properties;
     }
 
+    /// These two, whatever the settings say
+    void setGraphics(const GraphicsChoice& choice) { graphics_ = choice; }
     void setShadows(SunShadows shadows) { shadows_ = shadows; }
 
     SceneControls& scene() { return scene_; }
@@ -130,7 +132,10 @@ private:
     /// After the input: it uses its devices
     ForceTest force_{input_};
     std::unique_ptr<Renderer> renderer_;
-    SunShadows shadows_ = SunShadows::Soft;
+    /// The last mouse button was pressed on the scene, not on the interface, and is still down
+    bool sceneHasMouse_ = false;
+    std::optional<GraphicsChoice> graphics_;
+    std::optional<SunShadows> shadows_;
     std::unique_ptr<QmlOverlay> overlay_;
     FrameLimiter limiter_;
     /// The frame rate's cap: not every frame is drawn, but each reads the player's hands
