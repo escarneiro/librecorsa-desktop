@@ -107,7 +107,11 @@ Image decodeKtx2(std::span<const std::byte> file) {
                         : reader.get_has_alpha() != 0 ? Image::Packing::Bc3
                                                       : Image::Packing::Bc1;
     Ktx2Extras& own = image.ktx2.emplace();
-    own.srgb = reader.get_dfd_color_primaries() == basist::KTX2_DF_PRIMARIES_BT709 &&
+    // From the description itself: a damaged file's byte may be none of the enum's values that the reader's
+    // getter gives, and that would be undefined behaviour
+    constexpr std::uint32_t kPrimariesByte = 13;
+    own.srgb = reader.get_dfd().size() > kPrimariesByte &&
+               reader.get_dfd()[kPrimariesByte] == basist::KTX2_DF_PRIMARIES_BT709 &&
                reader.get_dfd_transfer_func() == basist::KTX2_KHR_DF_TRANSFER_SRGB;
     own.smaller.resize(levels - 1);
 

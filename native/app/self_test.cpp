@@ -55,7 +55,9 @@ SelfTest::SelfTest(RenderWindow& window, const int& validationMessages)
     window_.onFrame = [this] { frameShown(); };
     QObject::connect(&deadline_, &QTimer::timeout, &window_, [this] { finish("took too long"); });
     deadline_.setSingleShot(true);
-    deadline_.start(kDeadlineMs);
+    // A sanitizer makes everything many times slower
+    const int seconds = qEnvironmentVariableIntValue("LCD_SELF_TEST_SECONDS");
+    deadline_.start(seconds > 0 ? seconds * 1000 : kDeadlineMs);
 }
 
 void SelfTest::frameShown() {

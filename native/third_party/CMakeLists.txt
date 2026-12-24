@@ -27,4 +27,8 @@ if(MSVC)
 else()
     # As its own build does: it reads memory as other types
     target_compile_options(basisu_transcoder PRIVATE -w -fno-strict-aliasing)
+    # And blocks wherever they lie in a file; its other undefined behaviour stays checked
+    if(LCD_SANITIZE MATCHES "undefined")
+        target_compile_options(basisu_transcoder PRIVATE -fno-sanitize=alignment)
+    endif()
 endif()

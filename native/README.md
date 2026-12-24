@@ -279,7 +279,8 @@ QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
 ```
 
 Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
-unloaded before the check. Look for `lcd::` in it: that would be ours.
+unloaded before the check. Look for `lcd::` in it: that would be ours. Under `tsan` it needs a build by GCC (Clang's
+runtime stops in Qt's thread pool), and more time than its two minutes: `LCD_SELF_TEST_SECONDS=540`.
 
 When its output goes to a pipe or a file, Qt writes its own messages, QML's errors among them, to the system journal
 (`journalctl --user`); `QT_FORCE_STDERR_LOGGING=1` keeps them in the output.

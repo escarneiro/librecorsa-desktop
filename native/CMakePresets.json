@@ -21,7 +21,7 @@
       "name": "asan",
       "displayName": "Clang, memory and undefined-behaviour checks",
       "inherits": "clang",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "LCD_SANITIZE": "address,undefined" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_CXX_FLAGS_DEBUG": "-O1 -g", "LCD_SANITIZE": "address,undefined" }
     },
     {
       "name": "tsan",
