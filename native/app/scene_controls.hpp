@@ -45,8 +45,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool autopilot READ autopilot WRITE setAutopilot NOTIFY autopilotChanged)
     Q_PROPERTY(QString instruments READ instruments NOTIFY instrumentsChanged)
     Q_PROPERTY(QString seat READ seatName WRITE setSeatName NOTIFY seatChanged)
-    /// The car has a driver's eye: the cockpit view can be chosen
-    Q_PROPERTY(bool canCockpit READ canCockpit NOTIFY contentChanged)
+    /// The driving views this car has, as `seat` names them
+    Q_PROPERTY(QStringList views READ views NOTIFY contentChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(bool forPictures READ forPictures NOTIFY forPicturesChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -91,7 +91,7 @@ class SceneControls : public QObject {
 
 public:
     /// Where a driving car is watched from
-    enum class Seat { Chase, Cockpit, Around };
+    enum class Seat { Chase, Cockpit, Hood, Bumper, Around };
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
     enum class MenuItem { Resume, GridStart, Garage, Settings, MainMenu };
     static constexpr int kMenuItems = 5;
@@ -259,9 +259,9 @@ public:
     QString instruments() const { return instruments_; }
     Seat seat() const { return seat_; }
     QString seatName() const;
-    /// "chase" or "cockpit", kept as the player's view (Settings)
+    /// "chase", "cockpit", "hood" or "nose" (the bumper, by the web's name), kept as the player's view (Settings)
     void setSeatName(const QString& name);
-    bool canCockpit() const;
+    QStringList views() const;
     /// The next place to watch from
     Q_INVOKABLE void changeSeat();
     /// Why the recording doesn't play, or empty
@@ -362,7 +362,13 @@ private:
     WheelSettings playerWheel() const;
     /// The recording's car as it is now
     CarPose drivenPose() const;
-    Camera fromCockpit(const CarPose& car, const CarShape& shape) const;
+    /// The place on the car a view is from; none for the views from outside, and those the car hasn't
+    const CarRig::Eye* eyeOf(Seat seat) const;
+    /// The view the player keeps, or behind the car where this one hasn't it
+    Seat keptSeat(const std::string& view) const;
+    /// On the car: heard as from inside it
+    bool onCar() const { return eyeOf(seat_) != nullptr; }
+    static Camera fromCar(const CarRig::Eye& eye, const CarPose& car, const CarShape& shape);
 
     /// The car standing on the grid
     void park();

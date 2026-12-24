@@ -762,12 +762,20 @@ const char* SelfTest::tryInput() {
         return "the camera didn't come back to the car";
     // Recordings are made with a tool: a computer may have none
     scene.setDriving(true);
-    for (int i = 0; scene.driving() && i < 3; i++) {
-        const Vec3 before = scene.state().camera.position;
-        QThread::msleep(20);
-        if (scene.state().camera.position == before)
-            return "the recorded lap stands still";
-        scene.changeSeat();
+    if (scene.driving()) {
+        // Every view this car has, round the car last, and back to the first
+        QStringList names;
+        const QString first = scene.seatName();
+        do {
+            const Vec3 before = scene.state().camera.position;
+            QThread::msleep(20);
+            if (scene.state().camera.position == before)
+                return "the recorded lap stands still";
+            names << scene.seatName();
+            scene.changeSeat();
+        } while (scene.seatName() != first && names.size() < 10);
+        if (names != QStringList{"chase", "cockpit", "hood", "nose", "around the car"})
+            return "the camera key does not go round the five views in their order";
     }
     // The garage's setup kept for the car goes on it as it starts: here a lighter fuel load
     QTemporaryDir garageFolder;

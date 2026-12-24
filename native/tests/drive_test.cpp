@@ -249,5 +249,7 @@ TEST_CASE("a model without a car's parts stays as it is") {
                            R"({"cameras":{"cockpit":{"pos":"here"}}})", false, std::nullopt});
     const lcd::CarRig rig(model);
     CHECK_FALSE(rig.driversEye());
+    CHECK_FALSE(rig.bumper());
+    CHECK_FALSE(rig.hood());
     CHECK(rig.pose(rig.atRest({}, 0.0), {})[0] == model.nodes[0].local);
 }

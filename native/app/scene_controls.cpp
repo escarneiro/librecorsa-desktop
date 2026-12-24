@@ -590,15 +590,36 @@ void SceneControls::setSpeedUnit(const QString& unit) {
     emit speedUnitChanged();
 }
 
-void SceneControls::seatAsKept() {
-    // The web's views as the ones here: from the driver's seat or behind the car (the rest of them later)
-    if (settings_.camera) {
-        const std::string& view = *settings_.camera;
-        const bool inside = view == "cockpit" || view == "cockpit_shoulder" || view == "dash" || view == "nose";
-        seat_ = inside && rig_->driversEye() ? Seat::Cockpit : Seat::Chase;
-    } else if (seat_ == Seat::Cockpit && !rig_->driversEye()) {
-        seat_ = Seat::Chase;
+const CarRig::Eye* SceneControls::eyeOf(Seat seat) const {
+    const auto there = [](const std::optional<CarRig::Eye>& eye) { return eye ? &*eye : nullptr; };
+    switch (seat) {
+    case Seat::Cockpit:
+        return there(rig_->driversEye());
+    case Seat::Hood:
+        return there(rig_->hood());
+    case Seat::Bumper:
+        return there(rig_->bumper());
+    case Seat::Chase:
+    case Seat::Around:
+        break;
     }
+    return nullptr;
+}
+
+SceneControls::Seat SceneControls::keptSeat(const std::string& view) const {
+    // The web's other views as the nearest here: from the driver's seat or behind the car (the rest of them later)
+    const Seat seat = view == "hood"   ? Seat::Hood
+                      : view == "nose" ? Seat::Bumper
+                      : view == "cockpit" || view == "cockpit_shoulder" || view == "dash" ? Seat::Cockpit
+                                                                                          : Seat::Chase;
+    return eyeOf(seat) != nullptr ? seat : Seat::Chase;
+}
+
+void SceneControls::seatAsKept() {
+    if (settings_.camera)
+        seat_ = keptSeat(*settings_.camera);
+    else if (seat_ != Seat::Around && eyeOf(seat_) == nullptr)
+        seat_ = Seat::Chase;
     emit seatChanged();
 }
 
@@ -839,8 +860,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     garage_->setTemperatureUnit(settings_.temperatureUnit);
     garage_->setSpeedUnit(settings_.speedUnit);
     if (settings_.camera != before.camera && settings_.camera) {
-        const bool inside = *settings_.camera == "cockpit";
-        const Seat seat = inside && rig_->driversEye() ? Seat::Cockpit : Seat::Chase;
+        const Seat seat = keptSeat(*settings_.camera);
         if (seat != seat_) {
             seat_ = seat;
             emit seatChanged();
@@ -945,6 +965,10 @@ QString SceneControls::seatName() const {
         return "chase";
     case Seat::Cockpit:
         return "cockpit";
+    case Seat::Hood:
+        return "hood";
+    case Seat::Bumper:
+        return "nose";
     case Seat::Around:
         break;
     }
@@ -952,30 +976,35 @@ QString SceneControls::seatName() const {
 }
 
 void SceneControls::setSeatName(const QString& name) {
-    if (name != "chase" && name != "cockpit")
+    if (name != "chase" && name != "cockpit" && name != "hood" && name != "nose")
         return;
-    const Seat seat = name == "cockpit" && rig_->driversEye() ? Seat::Cockpit : Seat::Chase;
+    const Seat seat = keptSeat(name.toStdString());
     if (seat == seat_)
         return;
     seat_ = seat;
     emit seatChanged();
-    settings_.camera = seat_ == Seat::Chase ? "chase" : "cockpit";
+    settings_.camera = seatName().toStdString();
     saveSettings();
 }
 
-bool SceneControls::canCockpit() const {
-    return rig_->driversEye().has_value();
+QStringList SceneControls::views() const {
+    QStringList out{"chase"};
+    for (const auto& [seat, name] : {std::pair{Seat::Cockpit, "cockpit"}, std::pair{Seat::Hood, "hood"},
+                                     std::pair{Seat::Bumper, "nose"}})
+        if (eyeOf(seat) != nullptr)
+            out << name;
+    return out;
 }
 
 void SceneControls::changeSeat() {
-    if (seat_ == Seat::Around)
-        seat_ = Seat::Chase;
-    else
-        seat_ = seat_ == Seat::Chase && rig_->driversEye() ? Seat::Cockpit : Seat::Around;
+    // On to the next that this car has
+    do
+        seat_ = seat_ == Seat::Around ? Seat::Chase : static_cast<Seat>(static_cast<int>(seat_) + 1);
+    while (seat_ != Seat::Chase && seat_ != Seat::Around && eyeOf(seat_) == nullptr);
     emit seatChanged();
     // The player's driving view, as the web keeps it; the view around the car is none of the web's
     if (seat_ != Seat::Around) {
-        settings_.camera = seat_ == Seat::Chase ? "chase" : "cockpit";
+        settings_.camera = seatName().toStdString();
         saveSettings();
     }
 }
@@ -1016,8 +1045,7 @@ CarPose SceneControls::drivenPose() const {
     return recording_->at(driven_);
 }
 
-Camera SceneControls::fromCockpit(const CarPose& car, const CarShape& shape) const {
-    const CarRig::Eye& eye = *rig_->driversEye();
+Camera SceneControls::fromCar(const CarRig::Eye& eye, const CarPose& car, const CarShape& shape) {
     const Vector3 seat = eye.position + Vector3{0.0, 0.0, shape.middle};
     const Vector3 position = car.position + rotated(seat, car.orientation);
     const Vector3 looking = rotated({0.0, std::sin(eye.pitch), std::cos(eye.pitch)}, car.orientation);
@@ -1060,7 +1088,7 @@ SceneState SceneControls::state() {
         hud_.update(live_->state(), runId_);
         garage_->setLive(live_->state());
         if (sound_)
-            sound_->set(soundOf(live_->state(), seat_ == Seat::Cockpit, livePaused_, settings_.audio));
+            sound_->set(soundOf(live_->state(), onCar(), livePaused_, settings_.audio));
     } else if (driving_) {
         car = drivenPose();
         shape = recording_->shape();
@@ -1101,8 +1129,8 @@ SceneState SceneControls::state() {
                                 static_cast<float>(view.fieldOfViewDeg * kPerDegree));
         return state;
     }
-    if (driven && seat_ == Seat::Cockpit) {
-        state.camera = fromCockpit(car, shape);
+    if (const CarRig::Eye* eye = eyeOf(seat_); driven && eye != nullptr) {
+        state.camera = fromCar(*eye, car, shape);
         return state;
     }
     const bool road = flying_ || still_;

@@ -3781,6 +3781,16 @@ var rows = {
     "id": "cockpit",
     "label": "Cockpit",
     "detail": "Driver's eye"
+   },
+   {
+    "id": "hood",
+    "label": "Hood",
+    "detail": "Ahead of the windscreen"
+   },
+   {
+    "id": "nose",
+    "label": "Bumper",
+    "detail": "Low at the front of the car"
    }
   ]
  },

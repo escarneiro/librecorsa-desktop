@@ -205,6 +205,13 @@ TEST_CASE("the settings file keeps them, and the rest of it") {
     CHECK(SettingsFile(file.path()).load() == mine);
     CHECK_FALSE(std::filesystem::exists(std::filesystem::path(file.path()) += ".new"));
 
+    // The port's own view, which isn't one of the web's
+    CHECK_FALSE(isDrivingCameraMode("hood"));
+    CHECK(setSettingField(mine, "camera", std::string("hood")));
+    CHECK_FALSE(setSettingField(mine, "camera", std::string("roof")));
+    file.save(mine);
+    CHECK(SettingsFile(file.path()).load().camera == "hood");
+
     // The web's other fields, and fields of the same groups, stay as they were
     write(file.path(), R"({"device":"wheel","camera":"chase","wheel":{"type":"belt_gear","ffbGain":0.8},"ui":{"scale":1.2,"palette":"tritan","units":{"temperature":"f"}},"hud":{"preset":"blade"}})");
     const PlayerSettings read = file.load();

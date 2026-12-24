@@ -25,6 +25,11 @@ using Json = nlohmann::ordered_json;
 constexpr std::array kDrivingViews{"chase_close", "chase",   "chase_far", "chase_low",  "tv_pod",  "cockpit_shoulder",
                                    "cockpit",     "dash",    "nose",      "helicopter", "tv_side"};
 
+/// The web's views and the port's own
+bool isCameraKept(const std::string& mode) {
+    return mode == "hood" || isDrivingCameraMode(mode);
+}
+
 /// Not a document of fields: null, a number, a list... (`isObj`)
 bool isObject(const Json& v) { return v.is_object(); }
 
@@ -320,7 +325,7 @@ PlayerSettings parsed(const Json& raw) {
     if (!isObject(raw))
         return settings;
     if (const Json* camera = field(raw, "camera"); camera && camera->is_string() &&
-                                                    isDrivingCameraMode(camera->get<std::string>()))
+                                                    isCameraKept(camera->get<std::string>()))
         settings.camera = camera->get<std::string>();
     eachField(settings, Reader{raw});
     // Older saves only have the preset: the tuning starts from it
@@ -373,7 +378,7 @@ std::vector<std::pair<std::string, SettingValue>> settingFields(const PlayerSett
 bool setSettingField(PlayerSettings& settings, const std::string& key, const SettingValue& value) {
     if (key == "camera") {
         const std::string* v = std::get_if<std::string>(&value);
-        if (v == nullptr || (!v->empty() && !isDrivingCameraMode(*v)))
+        if (v == nullptr || (!v->empty() && !isCameraKept(*v)))
             return false;
         settings.camera = v->empty() ? std::nullopt : std::optional(*v);
         return true;

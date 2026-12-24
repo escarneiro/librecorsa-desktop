@@ -127,8 +127,8 @@ mod car plays its own sound bank, from the folder its `mod.json` names: its engi
 the gear changes, limiter, blow-off, pops and backfires, its own skid, traction control, wind, tyres and bodywork (a
 converted Assetto Corsa car's, too). A file of the bank that is missing stays silent, as in the web version, and is
 named on the terminal; one of its engine loops missing, or a bank that can't be read, and the car plays the web
-version's own engine loops, built into the program, as the Scirocco does. The cockpit view sounds as from
-inside, and pausing stops it. While the car is driven, the web version's own HUD, its default layout (Blade), shows
+version's own engine loops, built into the program, as the Scirocco does. The cockpit, hood and bumper views sound as
+from inside, and pausing stops it. While the car is driven, the web version's own HUD, its default layout (Blade), shows
 the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
 to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
 predicted lap; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
@@ -138,10 +138,10 @@ back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
 on the grid for a new run, as the web version's does in practice: standing, the autopilot off, the lap times and best
 lap kept. The web version's Backspace gives a flying lap; that needs its AI's planner, so it waits for milestone 8. H
-hides the HUD for the run, C changes the view, Ctrl+Q quits. F11 or Alt+Enter switch between a window and fullscreen
+hides the HUD for the run, C changes the view (behind the car, cockpit, hood, bumper, around the car), Ctrl+Q quits. F11 or Alt+Enter switch between a window and fullscreen
 (on the screen the window is on) anywhere, in the menus and while driving, as does Settings › Display › Interface and
 the desktop's own fullscreen control; the program starts as it was left (`desktop.windowMode` in the settings file, a
-key the web version never reads), and `--fullscreen` or `--windowed` start it so for one run without keeping it. The view (chase or cockpit), force feedback and the
+key the web version never reads), and `--fullscreen` or `--windowed` start it so for one run without keeping it. The view (chase, cockpit, hood or bumper), force feedback and the
 speed's unit ("Speed: km/h" in the panel, or mph) are kept in `settings.json` in the system's config folder, with the
 rest of the web version's settings that the port has (the aid preset, gearbox and clutch, the steering assist, the
 keys', pad's and wheel's tuning, the wheel's force, the volume): a file from the web version drives the same
@@ -234,7 +234,7 @@ LCD_DRIVE_SECONDS=3600 build/gcc/tests/lcd_content_tests -tc="a long drive*"
 
 "Play the recorded lap" shows the web version's car driving the Test Pad, from a trace that
 [tools/trace-recorder](tools/trace-recorder/README.md) makes (`--recording FILE` for another one); C changes the view:
-chase, cockpit, around the car. `--drive chase,30` keeps it still 30 seconds in, for pictures. The panel has live bars for each controller plugged in:
+chase, cockpit, hood, bumper, around the car. `--drive chase,30` keeps it still 30 seconds in, for pictures. The panel has live bars for each controller plugged in:
 wheels (so far the Logitech G29), gamepads, where the left stick steers and the right one is the throttle (up) and the
 brake (down), and the plain axes of anything else. "Play tone" plays a quiet test tone and counts gaps in the sound;
 `--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then left, after three seconds; any

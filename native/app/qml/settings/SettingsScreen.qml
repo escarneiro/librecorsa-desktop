@@ -188,7 +188,7 @@ FocusScope {
     function same(a, b) {
         return typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-6 : a === b;
     }
-    readonly property var insideViews: ["cockpit", "cockpit_shoulder", "dash", "nose"]
+    readonly property var insideViews: ["cockpit", "cockpit_shoulder", "dash"]
     function matchingPreset(group, from) {
         for (const p of special.steeringPresets)
             if (special.assistSliders.every(s => Math.abs(from[group + "." + s.key] - p.tuning[s.key]) < s.step / 2))
@@ -211,7 +211,7 @@ FocusScope {
         case "ffbCurve":
             return Math.round(-50 * Math.log2(from["wheel.ffbCurve"])) + 0;
         case "camera":
-            return insideViews.includes(from.camera) ? "cockpit" : "chase";
+            return insideViews.includes(from.camera) ? "cockpit" : ["hood", "nose"].includes(from.camera) ? from.camera : "chase";
         }
         return from[row.key];
     }
@@ -713,9 +713,9 @@ FocusScope {
 
             Select {
                 value: String(screen.valueOf(r.row))
-                // The cockpit only in a car with a driver's seat
-                options: r.row.special === "camera" && !screen.scene.canCockpit
-                    ? r.row.options.map(o => Object.assign({}, o, { disabled: o.id === "cockpit" })) : r.row.options
+                // Only the views this car has
+                options: r.row.special === "camera"
+                    ? r.row.options.map(o => Object.assign({}, o, { disabled: !screen.scene.views.includes(o.id) })) : r.row.options
                 onChosen: id => screen.write(r.row, id)
             }
         }

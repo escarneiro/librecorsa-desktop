@@ -30,7 +30,7 @@ public:
     /// On level ground at this place, with its wheels straight
     CarPose atRest(const Vector3& position, double yaw) const;
 
-    /// Where the driver's eyes are, and which way they look
+    /// A place on the body to watch from, looking forwards
     struct Eye {
         /// In the model, with its body as low as it sits
         Vector3 position;
@@ -39,6 +39,10 @@ public:
         double fieldOfViewDeg;
     };
     const std::optional<Eye>& driversEye() const { return eye_; }
+    /// Just over the front bumper, as the converter measured it (the web's nose view)
+    const std::optional<Eye>& bumper() const { return bumper_; }
+    /// Ahead of the windscreen (`hoodPlace`), in a car with a driver's eye
+    const std::optional<Eye>& hood() const { return hood_; }
 
 private:
     struct Corner {
@@ -53,6 +57,8 @@ private:
     std::array<Corner, kWheels> corners_;
     std::optional<std::size_t> steeringWheel_;
     std::optional<Eye> eye_;
+    std::optional<Eye> bumper_;
+    std::optional<Eye> hood_;
     std::optional<CarDriver> driver_;
     double bodyDrop_ = 0.0;
     /// Each way

@@ -1,5 +1,7 @@
 #include "content/car_rig.hpp"
 
+#include "content/hood_view.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -44,10 +46,14 @@ std::optional<std::size_t> find(const Model& model, const std::string& name) {
     return static_cast<std::size_t>(found - model.nodes.begin());
 }
 
-std::optional<CarRig::Eye> eyeIn(const std::string& extras) {
+/// The hood view's, as the converter's cameras on the car
+constexpr double kHoodPitch = -3.0 * kPerDegree;
+constexpr double kHoodFieldOfView = 60.0;
+
+std::optional<CarRig::Eye> eyeIn(const std::string& extras, const char* name) {
     // Mods come from anywhere: what isn't as it should be isn't there
     const Json notes = Json::parse(extras, nullptr, false);
-    const Json::json_pointer where("/cameras/cockpit");
+    const Json::json_pointer where(std::string("/cameras/") + name);
     if (notes.is_discarded() || !notes.contains(where))
         return std::nullopt;
     try {
@@ -69,7 +75,9 @@ CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock)
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
         if (!eye_)
-            eye_ = eyeIn(node.extras);
+            eye_ = eyeIn(node.extras, "cockpit");
+        if (!bumper_)
+            bumper_ = eyeIn(node.extras, "bumper");
     }
     const std::vector<Matrix> world = model.worldMatrices();
     for (std::size_t i = 0; i < kWheels; i++) {
@@ -83,7 +91,11 @@ CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock)
     }
     steeringWheel_ = find(model, "STEER");
     if (eye_)
-        eye_->position.y -= bodyDrop;
+        if (const std::optional<Vector3> place = hoodPlace(model, eye_->position))
+            hood_ = Eye{*place, kHoodPitch, kHoodFieldOfView};
+    for (std::optional<Eye>* eye : {&eye_, &bumper_, &hood_})
+        if (*eye)
+            (*eye)->position.y -= bodyDrop;
     for (std::size_t i = 0; i < model.nodes.size(); i++) {
         std::optional<std::size_t> at = i;
         while (at &&

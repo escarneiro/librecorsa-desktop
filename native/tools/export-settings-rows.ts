@@ -57,7 +57,7 @@ import setupText from "../../src/i18n/messages/en/setup.json";
 const OUT = path.join(__dirname, "../app/qml/settings/rows.js");
 
 /** Rows and texts the port says otherwise, and why */
-const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string, string>; off?: string; options?: string[]; def?: string; why: string }> = {
+const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string, string>; off?: string; options?: string[]; added?: { id: string; label: string; detail: string; before: string }[]; labels?: Record<string, string>; def?: string; why: string }> = {
   // No racing line yet (milestone 7): the levels say what they do here
   assistLevel: {
     details: { beginner: "Full TC & ABS", intermediate: "TC & ABS", sim: "TC and ABS where fitted" },
@@ -73,8 +73,15 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
-  // Two views so far (milestone 7 brings the rest); with none saved the port starts behind the car
-  camera: { options: ["chase", "cockpit"], def: "chase", why: "the port has the chase and cockpit views only" },
+  // Four views so far (milestone 7 brings the rest); with none saved the port starts behind the car
+  camera: {
+    options: ["chase", "cockpit", "nose"],
+    added: [{ id: "hood", label: "Hood", detail: "Ahead of the windscreen", before: "nose" }],
+    labels: { nose: "Bumper" },
+    details: { nose: "Low at the front of the car" },
+    def: "chase",
+    why: "the port has these of the web's views, and a hood view of its own",
+  },
 };
 
 /** The fields of the saved settings, flattened: "wheel.ffbGain" */
@@ -179,11 +186,14 @@ function described(row: RowDef, special?: string) {
     if (row.mark !== undefined) out.mark = row.mark;
   }
   if (row.kind !== "toggle" && row.kind !== "slider") {
-    out.options = optionsOf(row).filter((o) => !own?.options || own.options.includes(o.id)).map((o) => ({
-      id: o.id,
-      label: o.label,
-      ...(own?.details?.[o.id] ?? o.detail ? { detail: own?.details?.[o.id] ?? o.detail } : {}),
-    }));
+    out.options = optionsOf(row).filter((o) => !own?.options || own.options.includes(o.id)).flatMap((o) => [
+      ...(own?.added ?? []).filter((a) => a.before === o.id).map(({ id, label, detail }) => ({ id, label, detail })),
+      {
+        id: o.id,
+        label: own?.labels?.[o.id] ?? o.label,
+        ...(own?.details?.[o.id] ?? o.detail ? { detail: own?.details?.[o.id] ?? o.detail } : {}),
+      },
+    ]);
     if (row.columns !== undefined) out.columns = textOf(row.columns);
   }
   return out;

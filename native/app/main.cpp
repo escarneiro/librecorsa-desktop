@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
     const QCommandLineOption recording("recording", "The drive to play: a trace of a lap.", "file",
                                        lcd::builtInRecording());
     const QCommandLineOption drive("drive",
-                                   "For pictures: the recorded drive from here (chase, cockpit or around), "
+                                   "For pictures: the recorded drive from here (chase, cockpit, hood, bumper or around), "
                                    "this many seconds in, such as chase,30.",
                                    "view,seconds");
     const QCommandLineOption autopilot("autopilot", "Let the autopilot drive from the start.");
@@ -146,7 +146,7 @@ int main(int argc, char** argv) {
     }
 
     const QStringList moment = options.value(drive).split(',');
-    const QStringList seats{"chase", "cockpit", "around"}; // As SceneControls::Seat
+    const QStringList seats{"chase", "cockpit", "hood", "bumper", "around"}; // As SceneControls::Seat
     bool momentIsGood = moment.size() == 2 && seats.contains(moment[0]);
     const double seconds = momentIsGood ? moment[1].toDouble(&momentIsGood) : 0.0;
     if (options.isSet(drive) && !(momentIsGood && std::isfinite(seconds) && !options.isSet(view)))

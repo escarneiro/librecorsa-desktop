@@ -13,11 +13,13 @@ target_include_directories(lcd_stb_image SYSTEM PUBLIC ${LCD_STB_DIR})
 
 add_library(lcd_content STATIC
     body_floor.cpp
+    hood_view.cpp
     circuit_ground.cpp
     circuit_ground.hpp
     circuit_model.cpp
     circuit_model.hpp
     body_floor.hpp
+    hood_view.hpp
     car_driver.cpp
     car_driver.hpp
     car_livery.cpp

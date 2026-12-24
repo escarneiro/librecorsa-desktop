@@ -78,6 +78,7 @@ add_executable(lcd_content_tests
     circuit_model_test.cpp
     content_browser_test.cpp
     drive_test.cpp
+    hood_view_test.cpp
     drive_thread_test.cpp
     driven_car_test.cpp
     ground_test.cpp
