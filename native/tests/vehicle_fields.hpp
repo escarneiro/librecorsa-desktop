@@ -132,6 +132,7 @@ inline void addWheel(Fields& fields, std::size_t index, const std::string& name)
     add("mz", [](W w) { return w.aligning; });
     add("mzRack", [](W w) { return w.aligningAtRack; });
     add("mzTwist", [](W w) { return w.twisting; });
+    add("mzTwistRack", [](W w) { return w.twistingAtRack; });
     add("gyroSteerNm", [](W w) { return w.gyro; });
     add("twistRad", [](W w) { return w.twist; });
     add("twistSteerRad", [](W w) { return w.ownSteer; });

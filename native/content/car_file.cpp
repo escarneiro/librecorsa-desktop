@@ -495,6 +495,16 @@ TurboData turbo(Fields& from) {
     return out;
 }
 
+std::vector<TurboData> turbos(Fields& from, const char* name) {
+    std::vector<TurboData> out;
+    for (const Json& one : from.at(name)) {
+        Fields fields(one, from.where(name) + "[" + std::to_string(out.size()) + "]");
+        out.push_back(turbo(fields));
+        fields.done();
+    }
+    return out;
+}
+
 EngineData engine(Fields& from) {
     EngineData out;
     out.power = from.curve("powerCurve");
@@ -509,6 +519,8 @@ EngineData engine(Fields& from) {
         return EngineData::Response{response.number("rise"), response.number("fall")};
     });
     out.turbo = maybe(from, "turbo", turbo);
+    if (from.has("extraTurbos"))
+        out.moreTurbos = turbos(from, "extraTurbos");
     return out;
 }
 
@@ -587,6 +599,7 @@ FourWheelDrive fourWheelDrive(Fields& from) {
         made.slope = centre.number("rampNmPerRadS");
         made.most = centre.number("maxTorqueNm");
         made.mostByGear = centre.maybeCurve("maxTorqueByGear");
+        made.mostOverrun = centre.number("overrunTorqueNm", made.mostOverrun);
         return made;
     });
     out.differential = need(from, "secondaryDiff", plates);
@@ -892,6 +905,8 @@ GarageData garage(Fields& from) {
     };
     out.oldTractionLevels = oldLevels("oldTcLevels");
     out.oldAbsLevels = oldLevels("oldAbsLevels");
+    out.racedTraction = from.flag("racedTc");
+    out.racedAbs = from.flag("racedAbs");
     if (from.has("onlyTyre"))
         out.onlyTyre = from.text("onlyTyre");
     out.oneAeroPackage = from.flag("oneAeroPackage", true);
@@ -980,6 +995,8 @@ CarData car(const Json& profile) {
     // The web's switch for the turbo in the engine's data
     if (!from.flag("turbo"))
         out.engine.turbo.reset();
+    if (!out.engine.turbo)
+        out.engine.moreTurbos.clear();
     out.chassis.steeringRatio = from.number("steerRatio", out.chassis.steeringRatio);
     out.fuelPerSpeed = from.maybeNumber("fuelLPerS1000Rpm");
     out.fuelFlow = from.number("fuelFlowKgS", out.fuelFlow);

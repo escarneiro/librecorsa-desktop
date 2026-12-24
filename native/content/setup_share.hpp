@@ -70,16 +70,17 @@ SharedSetup buildSharedSetup(std::string_view vehicle, std::u16string_view name,
                              std::optional<std::string> aero, const GarageTuner& tuner);
 
 /// A shared setup on the player's car (`resolveSetupForCar`; its compound and aero package are read from the
-/// shared setup itself). The fuel load stays the player's
+/// shared setup itself). The fuel load stays the player's, and the TC and ABS levels are what `preset` allows
 struct ResolvedSetup {
     ChassisSetup chassis;
     TyreSetup tyres;
     GarageTuner tuner{};
     bool differentCar = false;
 };
-ResolvedSetup resolveSetupForCar(const SharedSetup& shared, std::string_view vehicle, const GarageData& garage,
-                                 bool f1, const TyreSetup& tyres, const TyreSetupLimits& limits,
-                                 const GarageTuner& tuner, std::optional<double> fuelOffset);
+ResolvedSetup resolveSetupForCar(const SharedSetup& shared, std::string_view vehicle,
+                                 const GarageData& garage, bool f1, const TyreSetup& tyres,
+                                 const TyreSetupLimits& limits, const GarageTuner& tuner,
+                                 std::optional<double> fuelOffset, std::string_view preset);
 
 /// Its pieces for the summary line (`summarizeSharedSetup`): none of them means the car's baseline
 struct SharedSetupSummary {

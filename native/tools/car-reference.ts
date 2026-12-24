@@ -99,6 +99,7 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
   const second = c.awd?.secondaryDiff;
   add("awd", c.awd?.centre.rampNmPerRadS, c.awd?.centre.maxTorqueNm, second?.power, second?.coast, second?.preload, second?.friction_faces, second?.power_ramp_deg, second?.coast_ramp_deg);
   curve("awd.byGear", c.awd?.centre.maxTorqueByGear);
+  add("awd.overrun", c.awd && (c.awd.centre.overrunTorqueNm ?? 0));
 
   const b = c.brakes;
   const material = b.discMaterial ?? "carbon-ceramic";
@@ -180,7 +181,9 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
 
   add("response", e.torqueResponseS?.rise, e.torqueResponseS?.fall);
   const turbo = profile.turbo ? e.turbo : undefined;
-  add("turbo", turbo?.maxBoost, turbo?.referenceRpm, turbo?.gamma, turbo?.spoolUpS, turbo?.spoolRefRpm, turbo?.spoolDownS, turbo?.displayMaxBoostBar, turbo && (turbo.throttleInBoostLaw ?? false));
+  const more = (turbo && e.extraTurbos) ?? [];
+  add("turbos", more.length);
+  for (const t of [turbo, ...more]) add("turbo", t?.maxBoost, t?.referenceRpm, t?.gamma, t?.spoolUpS, t?.spoolRefRpm, t?.spoolDownS, t?.displayMaxBoostBar, t && (t.throttleInBoostLaw ?? false));
   add("antiLag", turbo?.antiLag?.boost, turbo?.antiLag?.belowPlate, turbo?.antiLag?.minRpm);
   a.wings.forEach((w, i) => {
     curve(`wings[${i}].liftForYaw`, w.lutYaw_CL_mult);
@@ -324,6 +327,15 @@ run("a car with other parts", {
 for (const file of [[], "x", {}, { format: 2, profile: {} }, { format: "1", profile: {} }, { format: 1 }, { format: 1, profile: [] }, { format: 1, profile: null }]) run("not a file", file, false, false);
 
 run("a Scirocco with a turbo", { format: 1, profile: { turbo: true, config: { engine: { turbo: { maxBoost: 0.6, referenceRpm: 4100, gamma: 1.8, spoolUpS: 0.5, spoolRefRpm: 4900, spoolDownS: 0.2, displayMaxBoostBar: 0.9 } } } } }, true, true);
+
+const SMALL = { maxBoost: 0.2, referenceRpm: 2600, gamma: 2.1, spoolUpS: 0.3, spoolRefRpm: 3100, spoolDownS: 0.15, displayMaxBoostBar: 0.4 };
+const EXTRA = { ...SMALL, maxBoost: 0.5, referenceRpm: 5200, throttleInBoostLaw: true };
+run("a Scirocco with three turbos", { format: 1, profile: { turbo: true, config: { engine: { turbo: EXTRA, extraTurbos: [SMALL, EXTRA] } } } }, true, true);
+run("turbos switched off", { format: 1, profile: { turbo: false, config: { engine: { turbo: EXTRA, extraTurbos: [SMALL] } } } }, true, false);
+run("more turbos without a first", { format: 1, profile: { turbo: true, config: { engine: { extraTurbos: [SMALL] } } } }, true, false);
+for (const extraTurbos of [[], SMALL, null, [1], [SMALL, { ...SMALL, spoolUpS: 0 }], [{ ...SMALL, other: 1 }], Array.from({ length: 8 }, () => SMALL), Array.from({ length: 9 }, () => SMALL)])
+  run("lists of turbos", { format: 1, profile: { turbo: true, config: { engine: { turbo: EXTRA, extraTurbos } } } }, false, false);
+for (const ffbReferenceNm of [450, 0, -1, "600"]) run("the steering's full torque", { format: 1, profile: { config: { chassis: { ffbReferenceNm } } } }, false, false);
 
 // Made up: a few places of the car, or ones it may add, get a value that is mostly right
 let state = 12345;

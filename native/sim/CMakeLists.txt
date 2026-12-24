@@ -53,6 +53,8 @@ add_library(lcd_sim STATIC
     lap_timer.hpp
     mesh_ground.cpp
     mesh_ground.hpp
+    corner_learning.cpp
+    corner_learning.hpp
     own_line.cpp
     own_line.hpp
     rev_range.cpp

@@ -58,13 +58,13 @@ CarSlip carSlip(const std::array<WheelSlip, 4>& wheels) {
     };
 }
 
-double throttleSlipAllowance(double speedKmh, double strength) {
-    return 0.25 + (0.35 - 0.25) * clamp((speedKmh - 40.0) / 120.0, 0.0, 1.0) +
-           (0.5 - clamp(strength, 0.0, 1.0)) * 0.4;
+double keyThrottleAllowance(double speedKmh, double strength) {
+    return 0.05 + (0.12 - 0.05) * clamp((speedKmh - 40.0) / 120.0, 0.0, 1.0) -
+           clamp(strength, 0.0, 1.0) * 0.24;
 }
 
-double brakeSlipMargin(double strength) {
-    return -0.05 + (0.35 - -0.05) * clamp(strength, 0.0, 1.0);
+double keyBrakeMargin(double strength) {
+    return 0.22 + (0.42 - 0.22) * clamp(strength, 0.0, 1.0);
 }
 
 } // namespace lcd

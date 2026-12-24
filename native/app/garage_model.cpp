@@ -80,6 +80,7 @@ void GarageModel::setWorld(World world) {
     presets_ = std::move(world.presets);
     pressureUnit_ = world.pressureUnit;
     temperatureUnit_ = world.temperatureUnit;
+    assistPreset_ = world.assistPreset;
     buildPages();
     if (newCar) {
         undo_ = {};
@@ -103,8 +104,9 @@ void GarageModel::setOwnTyres(const TyreSetup& own, bool on) {
 
 void GarageModel::buildPages() {
     sheet_ = car_ ? sheetFor(car_->garage.sheet, ownTyres_) : std::vector<SetupGroup>{};
+    shown_ = car_ ? sheetOnPreset(sheet_, car_->garage, assistPreset_) : sheet_;
     pages_.clear();
-    for (const SetupGroup& group : sheet_) {
+    for (const SetupGroup& group : shown_) {
         QVariantList rows;
         for (const SetupRow& row : group.rows)
             rows.append(QVariantMap{{"id", qs(row.id)},
@@ -220,6 +222,15 @@ void GarageModel::setLive(const std::optional<DriveState>& car) {
     emit liveTyresChanged();
 }
 
+void GarageModel::setAssistPreset(const std::string& preset) {
+    if (preset == assistPreset_)
+        return;
+    assistPreset_ = preset;
+    buildPages();
+    emit carChanged();
+    emit valuesChanged();
+}
+
 void GarageModel::setPressureUnit(const std::string& unit) {
     if (unit == pressureUnit_)
         return;
@@ -261,7 +272,7 @@ QVariantMap GarageModel::values() const {
 
 QVariantMap GarageModel::changedCounts() const {
     QVariantMap out;
-    for (const SetupGroup& group : sheet_)
+    for (const SetupGroup& group : shown_)
         out[qs(group.id)] = static_cast<int>(
             std::ranges::count_if(group.rows, [this](const SetupRow& row) { return changed(row, rowValue(row, state_)); }));
     return out;
@@ -298,6 +309,20 @@ QString GarageModel::aeroPackageName() const {
     return qs(std::string(kAeroPackageNames[static_cast<std::size_t>(aeroPackage_)]));
 }
 
+bool GarageModel::offers(AeroPackage package) const {
+    return car_ && car_->aeroPackages[static_cast<std::size_t>(package)] !=
+                       car_->aeroPackages[static_cast<std::size_t>(AeroPackage::Balanced)];
+}
+
+QStringList GarageModel::aeroPackages() const {
+    QStringList out;
+    for (std::size_t i = 0; i < kAeroPackages; i++)
+        if (const auto package = static_cast<AeroPackage>(i);
+            package == AeroPackage::Balanced || offers(package))
+            out.append(qs(std::string(kAeroPackageNames[i])));
+    return out;
+}
+
 QVariantMap GarageModel::aeroEffect() const {
     if (!choosesAero())
         return {};
@@ -311,6 +336,9 @@ QVariantMap GarageModel::aeroEffect() const {
                                   .arg(js::round(miles ? kPackageSpeed / 1.609344 : kPackageSpeed), 0, 'f', 0)
                                   .arg(miles ? "mph" : "km/h")}};
     if (aeroPackage_ == AeroPackage::Balanced) {
+        // The range between the two, where the car has both
+        if (!offers(AeroPackage::LowDownforce) || !offers(AeroPackage::HighDownforce))
+            return {};
         out["low"] = kilograms(of(AeroPackage::LowDownforce).downforce);
         out["high"] = kilograms(of(AeroPackage::HighDownforce).downforce);
     } else {
@@ -620,7 +648,7 @@ void GarageModel::applyCode(const QString& text, bool save) {
         std::ranges::find(kChassisFieldNames, std::string_view("fuelDeltaKg")) - kChassisFieldNames.begin());
     const ResolvedSetup resolved =
         resolveSetupForCar(*shared, model_, car_->garage, own && own->f1, state_.tyres, car_->tyreLimits,
-                           state_.tuner, state_.chassis.values[fuel]);
+                           state_.tuner, state_.chassis.values[fuel], assistPreset_);
     const ShareCar* from = shareCar(shared->vehicle);
     // Its own name, or what car it came from; then, saved, one not taken: "Name (2)" and on
     const QString rawLabel =

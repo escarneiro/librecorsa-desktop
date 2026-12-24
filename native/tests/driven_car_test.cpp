@@ -2,12 +2,14 @@
 #include "content/circuit_ground.hpp"
 #include "content/circuit_walls.hpp"
 #include "content/model.hpp"
-#include "core/jsmath.hpp"
 #include "content/track_file.hpp"
+#include "core/jsmath.hpp"
+#include "sim/corner_learning.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/ground.hpp"
 #include "sim/lap_ring.hpp"
+#include "sim/own_line.hpp"
 #include "sim/speed_plan.hpp"
 #include "vehicle_fields.hpp"
 
@@ -319,6 +321,10 @@ void follow(const Json& drive) {
         car.aids = {.traction = drive["aids"]["traction"],
                     .tractionCut = drive["aids"]["tractionCut"],
                     .abs = drive["aids"]["abs"]};
+    if (drive.value("pro", false)) {
+        car.aids = car.vehicle().car().pro;
+        car.onPro = true;
+    }
     car.automaticGearbox = !drive.value("manual", false);
     car.automaticClutch = !drive.value("clutchPedal", false);
     car.restsInNeutral = drive.value("restsInNeutral", false);
@@ -357,6 +363,7 @@ void follow(const Json& drive) {
         {"input.steer", [&] { return given.steer; }},
         {"input.ignitionCut", [&] { return given.ignition; }},
         {"input.clutch", [&] { return given.clutch; }},
+        {"input.handbrake", [&] { return given.handbrake; }},
         {"input.brakeWheelScale[0]", [&] { return given.brakes[0]; }},
         {"input.brakeWheelScale[1]", [&] { return given.brakes[1]; }},
         {"input.brakeWheelScale[2]", [&] { return given.brakes[2]; }},
@@ -449,6 +456,7 @@ void follow(const Json& drive) {
         read("throttle", input.throttle);
         read("brake", input.brake);
         read("clutch", input.clutch);
+        read("handbrake", input.handbrake);
         // The web's tool gives a wheel's place unless the drive is steered by keys or a stick alone
         const auto has = [&](const char* name) { return drive.contains("inputs") && drive["inputs"].contains(name); };
         if (has("steer") || !(has("keys") || has("stick"))) {
@@ -499,6 +507,18 @@ void follow(const Json& drive) {
     }
     CHECK(hash.text() == hashes.back().get<std::string>());
     CHECK(next + 1 == hashes.size());
+    if (drive.contains("corners") && drive["corners"].is_null()) {
+        // Without measured limits, as a car from a file, it learns nothing
+        CHECK_FALSE(car.autopilot().learning());
+    } else if (drive.contains("corners")) {
+        REQUIRE(car.autopilot().learning());
+        const lcd::CornerLearning& learnt = *car.autopilot().learning();
+        CHECK(learnt.gains() == drive["corners"]["gain"].get<std::vector<float>>());
+        CHECK(learnt.passes() == drive["corners"]["passes"].get<std::vector<int>>());
+        // A drive in which nothing was learnt would show nothing, but on a damp road none should be
+        CHECK(std::ranges::any_of(learnt.passes(), [](int passes) { return passes > 1; }) ==
+              (drive.value("wetness", 0.0) == 0.0));
+    }
     if (feel)
         CHECK_MESSAGE(felt.text() == drive["force"]["hash"].get<std::string>(), "the wheel's force");
 }
@@ -510,6 +530,61 @@ TEST_CASE("drivers, aids and laps are the web version's") {
         const std::string name = drive.at("name");
         SUBCASE(name.c_str()) {
             follow(drive);
+        }
+    }
+}
+
+/// As `lessons` in tools/driven-car-reference.ts
+TEST_CASE("the autopilot learns its corners from made-up passes as the web version does") {
+    constexpr double kStretch = 60.0;
+    constexpr double kPlanned = 40.0;
+    for (const Json& lesson : reference().at("lessons")) {
+        const std::string name = lesson.at("car");
+        CAPTURE(name);
+        CAPTURE(lesson.at("seed").get<int>());
+        const lcd::Track track = trackOf(lesson);
+        const lcd::OwnLine line(carOf(name), track, nullptr);
+        lcd::CornerLearning learning(line.cornered(), line.speeds(), track.length(), line.gain() != 1.0);
+        Chance chance(lesson.at("seed").get<std::uint32_t>());
+        const auto of = [&](double low, double high) { return low + chance.next() * (high - low); };
+        std::size_t lap = 0;
+        for (const Json& after : lesson.at("laps")) {
+            CAPTURE(lap++);
+            for (double from = 0.0; from < track.length(); from += kStretch) {
+                const double use = chance.next() < 0.04 ? of(0.2, 1.2) : of(0.94, 0.985);
+                const double pace = chance.next() < 0.1 ? of(0.75, 1.15) : of(0.97, 1.03);
+                const double quick = chance.next() < 0.06 ? of(0.95, 1.07) : of(0.98, 1.02);
+                const double yaw = chance.next() < 0.1 ? of(0.0, 0.2) : of(0.2, 0.3);
+                const double slide = chance.next() < 0.06 ? of(0.0, 0.2) : of(0.02, 0.08);
+                const double away = chance.next() < 0.1 ? of(1.0, 2.7) : of(0.0, 1.3);
+                const bool off = chance.next() < 0.004;
+                const bool wet = chance.next() < 0.02;
+                if (chance.next() < 0.02)
+                    learning.placed();
+                const double step = chance.next() < 0.2 ? 1.0 / 100.0 : 1.0 / 400.0;
+                for (double s = from; s < std::min(track.length(), from + kStretch); s += 0.5) {
+                    const double share = (s - from) / kStretch;
+                    const double limit = kPlanned * pace;
+                    const double speed = limit * quick;
+                    learning.observe({.s = s,
+                                      .speed = speed,
+                                      .limit = limit,
+                                      .planned = kPlanned,
+                                      .away = away * share,
+                                      .slide = -slide * share,
+                                      .off = off,
+                                      .disturbed = wet,
+                                      .use = use,
+                                      .turning = std::abs(speed * (yaw * (1.0 - 0.25 * share))),
+                                      .step = step});
+                }
+            }
+            CHECK(learning.gains() == after.at("gain").get<std::vector<float>>());
+            CHECK(learning.passes() == after.at("passes").get<std::vector<int>>());
+            Hash shares;
+            for (const float share : learning.shares())
+                shares.add(static_cast<double>(share));
+            CHECK(shares.text() == after.at("shares").get<std::string>());
         }
     }
 }

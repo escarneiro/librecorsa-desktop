@@ -283,11 +283,13 @@ for (let k = 0; k < 600; k++) {
   const tyre = tyreOf(target);
   const tuner = tunerOf();
   const fuel = maybe(0.8) ? Number((-10 + chance() * 60).toFixed(1)) : undefined;
-  const r = resolveSetupForCar(shared, target, tyre, (t) => clampTyreSetup(target, t), "soft", "balanced", tuner, fuel);
+  const preset = pick(["pro", "semi_pro", "assisted"] as const);
+  const r = resolveSetupForCar(shared, target, tyre, (t) => clampTyreSetup(target, t), "soft", "balanced", tuner, fuel, preset);
   const l = TYRE_SETUP_LIMITS[target];
   resolved.push({
     shared: JSON.stringify(shared),
     target,
+    preset,
     limits: [l.pressurePsi.min, l.pressurePsi.max, l.camberFrontDeg.min, l.camberFrontDeg.max, l.camberRearDeg.min, l.camberRearDeg.max],
     tyre: tyreList(tyre),
     tuner: tunerList(tuner),

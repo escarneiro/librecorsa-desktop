@@ -329,7 +329,7 @@ const std::map<std::string, std::function<Results(Inputs&, std::uint32_t)>> kFun
     {"slipMargins",
      [](Inputs& in, std::uint32_t) -> Results {
          const std::array v{in.around(0, 300), in.around(-0.2, 1.2), in.around(-0.2, 1.2)};
-         return {lcd::throttleSlipAllowance(v[0], v[1]), lcd::brakeSlipMargin(v[2])};
+         return {lcd::keyThrottleAllowance(v[0], v[1]), lcd::keyBrakeMargin(v[2])};
      }},
 
     {"groundUnder",

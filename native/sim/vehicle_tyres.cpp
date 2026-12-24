@@ -27,6 +27,8 @@ constexpr double kSlow = 4.0;
 constexpr double kSlowDamping = 0.3;
 /// Where the push of a leaning tyre is all there (m/s)
 constexpr double kFullLean = 3.0;
+/// Of a leaning tyre at the most (rad): past a right angle its tangent would change sides
+constexpr double kMostSlipAngle = 1.5;
 
 /// A hit on a kerb pushes the wheel back by this share of it
 constexpr double kKerbPush = 0.35;
@@ -230,6 +232,7 @@ void Vehicle::gripTyre(VehicleWheel& wheel, Footing& on, std::size_t index, doub
         wheel.aligning = 0.0;
         wheel.aligningAtRack = 0.0;
         wheel.twisting = 0.0;
+        wheel.twistingAtRack = 0.0;
         wheel.twist = 0.0;
         wheel.tipping = 0.0;
         return;
@@ -249,7 +252,8 @@ void Vehicle::gripTyre(VehicleWheel& wheel, Footing& on, std::size_t index, doub
         peak = brushPeakSlip(brush, load, base, wheel.pressure / data.pressure.best) *
                (1.0 + wheel.wear.graining);
         const double byCamber = js::sin(wheel.camber) * data.camber.thrust * js::min(1.0, speed / kFullLean);
-        const double sideSlip = js::tan(js::atan(wheel.sideSlip) - byCamber);
+        const double sideSlip =
+            js::tan(clamped(js::atan(wheel.sideSlip) - byCamber, -kMostSlipAngle, kMostSlipAngle));
         const BrushForces shares = brushForces(brush, wheel.slipRatio, sideSlip, peak);
         wheel.slip = shares.slip;
         const double atSpeed =
@@ -286,8 +290,10 @@ void Vehicle::gripTyre(VehicleWheel& wheel, Footing& on, std::size_t index, doub
     wheel.grip = base;
     wheel.peakSlipAngle = js::atan(peak);
 
-    const double perMostX = 1.0 / (frictionX * load);
-    const double perMostY = 1.0 / (frictionY * load);
+    const double mostX = frictionX * load;
+    const double mostY = frictionY * load;
+    const double perMostX = mostX > 0.0 ? 1.0 / mostX : 0.0;
+    const double perMostY = mostY > 0.0 ? 1.0 / mostY : 0.0;
     const double bySlip = js::hypot(along * perMostX, sideways * perMostY);
     const double slow = js::max(0.0, 1.0 - speed / kSlow);
     double used = bySlip;
@@ -347,7 +353,14 @@ void Vehicle::twistTyre(VehicleWheel& wheel, const Footing& on, Stiffness stiffn
     wheel.twist = stepTwist(wheel.twist, turning * time, speed * time, halfLength, most);
     const double twisting = turning - (speed / js::max(1e-3, halfLength)) * wheel.twist;
     const double mostTorque = rate * most;
-    wheel.twisting = -clamped(rate * (wheel.twist + kTwistDamping * twisting), -mostTorque, mostTorque);
+    const auto torque = [&](double damping) {
+        return -clamped(rate * (wheel.twist + damping * twisting), -mostTorque, mostTorque);
+    };
+    wheel.twisting = torque(kTwistDamping);
+    // The damping keeps a parked car's steering wheel still, but would make it kick on a car that rolls
+    const double slow = js::max(0.0, 1.0 - speed / kSlow);
+    wheel.twistingAtRack =
+        slow > 0.0 ? torque(slow * kTwistDamping) : -clamped(rate * wheel.twist, -mostTorque, mostTorque);
 }
 
 double Vehicle::steeringTorque(VehicleWheel& wheel, const Footing& on) const {
@@ -368,7 +381,7 @@ double Vehicle::steeringTorque(VehicleWheel& wheel, const Footing& on) const {
                        .along = on.along,
                        .sideways = on.sideways,
                        .load = wheel.load,
-                       .aligning = wheel.aligningAtRack + wheel.twisting,
+                       .aligning = wheel.aligningAtRack + wheel.twistingAtRack,
                        .tipping = wheel.tipping};
     const double byTyre = kingpinMoment(loads);
 

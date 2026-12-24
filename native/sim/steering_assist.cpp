@@ -12,6 +12,11 @@ namespace {
 /// Of the smoothing while the keys steer
 constexpr double kKeyboardRate = 0.5;
 constexpr double kToDegrees = 180.0 / std::numbers::pi;
+// Of the front tyres' peak slip that the assist steers to: usually, and at least and at most. The best of a
+// corner is left to a wheel or to a stick without the assist.
+constexpr double kTargetSlip = 0.85;
+constexpr double kLeastTargetSlip = 0.55;
+constexpr double kMostTargetSlip = 0.88;
 /// Of the stick, shaped, that takes the steering from the keys
 constexpr double kStickTakeover = 0.05;
 // The car's own key steering goes from slow to fast between these (m/s)
@@ -73,8 +78,9 @@ double keySteerRate(const KeyboardSteer& car, double speed) {
 
 AssistTuning sane(const AssistTuning& tuning) {
     const AssistTuning usual;
-    return {within(tuning.selfSteer, 0.0, 1.0, usual.selfSteer), within(tuning.damping, 0.0, 1.0, usual.damping),
-            within(tuning.calm, 0.0, 1.0, usual.calm), within(tuning.gripMargin, -0.25, 0.25, usual.gripMargin),
+    return {within(tuning.selfSteer, 0.0, 1.0, usual.selfSteer),
+            within(tuning.damping, 0.0, 1.0, usual.damping), within(tuning.calm, 0.0, 1.0, usual.calm),
+            within(tuning.gripMargin, -0.25, 0.03, usual.gripMargin),
             within(tuning.mostSelfSteer, 5.0, 30.0, usual.mostSelfSteer)};
 }
 
@@ -87,16 +93,19 @@ DeviceAssist deviceAssist(const AssistTuning& tuning, bool keyboard) {
         .mostSelfSteer = t.mostSelfSteer,
         .mostLimitCut = 3.0 * s + 3.5,
         .countersteerResponse = (1.0 - s) * 0.2 + 0.1,
-        .targetSlip = 0.95 - (s - 0.5) * 0.04 + t.gripMargin,
+        .targetSlip = js::max(kLeastTargetSlip,
+                              js::min(kMostTargetSlip, kTargetSlip - (s - 0.5) * 0.04 + t.gripMargin)),
         // Slower for the keys: a key can't steer by degrees, so at speed a tap stays a nudge
         .rateWithSpeed = (1.0 - t.calm) * 0.2 - (keyboard ? 0.35 : 0.1),
     };
 }
 
-SteeringAssistSettings steeringAssistSettings(const AssistTuning& stick, double stickRate, const AssistTuning& keys,
-                                              double keyRise, double keyReturn) {
-    return {deviceAssist(stick, false), stickRate, deviceAssist(keys, true), ramp(kKeySteerRise, keyRise),
-            ramp(kKeySteerReturn, keyReturn)};
+SteeringAssistSettings steeringAssistSettings(const AssistTuning& stick, double stickRate,
+                                              const AssistTuning& keys, double keyRise, double keyReturn,
+                                              double keySensitivity) {
+    return {deviceAssist(stick, false),       stickRate,
+            deviceAssist(keys, true),         ramp(kKeySteerRise, keyRise),
+            ramp(kKeySteerReturn, keyReturn), within(keySensitivity, 0.5, 1.5, 1.0)};
 }
 
 SmoothTowards::SmoothTowards(double rate, double linearity, double low, double high, double start)
@@ -174,7 +183,7 @@ double SteeringAssist::update(double stick, double keys, bool keyboard, const As
     // The keys first ramp, quicker back to the centre than out of it, at the car's own pace for this speed
     const double kbDir = js::sign(keys);
     const double kbBaseMult = steeringRate(speed, lockDeg, kKeyboardRate, set.keys.rateWithSpeed);
-    const double kbInMult = kbBaseMult * keySteerRate(car.keyboard, speed);
+    const double kbInMult = kbBaseMult * keySteerRate(car.keyboard, speed) * set.keySensitivity;
     const double kbOutMult = kbBaseMult * car.keyboard.back;
     const double kbState = keyboard_.state;
     const bool kbCentring = std::abs(kbState) - js::sign(kbState) * kbDir > 0.0;
@@ -217,7 +226,7 @@ double SteeringAssist::update(double stick, double keys, bool keyboard, const As
     const double straightening = clamp(selfSteer_.get(rawSelfSteer, seconds), -2.0, 2.0) * selfSteerStrength;
 
     // The limit that keeps the front tyres just under their peak slip
-    const double targetSlipDeg = peakDeg * active.targetSlip;
+    const double targetSlipDeg = peakDeg * clamp(active.targetSlip, kLeastTargetSlip, kMostTargetSlip);
     const double maxLimitReduction =
         lerp(targetSlipDeg * 0.4, targetSlipDeg * 0.75, clamp01(active.mostLimitCut / 10.0));
     const double angleSubLimit = lerp(maxLimitReduction, maxLimitReduction * 0.9, car.brake);

@@ -34,7 +34,7 @@ struct AssistTuning {
     double damping = 0.5;
     /// Of calmer steering at speed
     double calm = 0.5;
-    /// Taken from 95 % of the tyres' peak slip, from -0.25 to 0.25
+    /// Added to 85 % of the tyres' peak slip, from -0.25 to 0.03
     double gripMargin = 0.0;
     /// The most that the wheels turn by themselves (degrees, 5 to 30)
     double mostSelfSteer = 25.0;
@@ -67,12 +67,17 @@ struct SteeringAssistSettings {
     // Of the keys' ramp, out of the centre and back to it: higher is quicker
     double keyRise = 1.0;
     double keyReturn = 1.0;
+    /// Of a held key's steering out of the centre
+    double keySensitivity = 1.0;
 };
 
 /// @param stickRate the stick's smoothing, 0.35 to 0.75
 /// @param keyRise, keyReturn seconds of the keys' ramp out of the centre and back
-SteeringAssistSettings steeringAssistSettings(const AssistTuning& stick, double stickRate, const AssistTuning& keys,
-                                              double keyRise = kKeySteerRise, double keyReturn = kKeySteerReturn);
+/// @param keySensitivity how quickly a held key steers, 0.5 to 1.5
+SteeringAssistSettings steeringAssistSettings(const AssistTuning& stick, double stickRate,
+                                              const AssistTuning& keys, double keyRise = kKeySteerRise,
+                                              double keyReturn = kKeySteerReturn,
+                                              double keySensitivity = 1.0);
 
 /// The car, as the assist reads it
 struct AssistedCar {

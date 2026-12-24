@@ -4,6 +4,7 @@
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 #include "sim/car_setup.hpp"
+#include "sim/setup_sheet.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -426,7 +427,7 @@ std::optional<SavedAids> readSavedAids(std::string_view text, const GarageData& 
             any = true;
         }
         if (any)
-            out.presets.emplace_back(preset, levels);
+            out.presets.emplace_back(preset, aidsOnPreset(levels, garage, preset));
     }
     return out;
 }
@@ -455,13 +456,15 @@ GarageTuner aidLevelsOf(const SavedAids& aids, std::string_view preset) {
     return {};
 }
 
-SavedAids withAidLevels(SavedAids aids, std::string_view preset, const GarageTuner& levels) {
+SavedAids withAidLevels(SavedAids aids, std::string_view preset, const GarageTuner& levels,
+                        const GarageData& garage) {
     GarageTuner next = aidLevelsOf(aids, preset);
     for (const TunerDial dial : kAidDials) {
         const auto i = static_cast<std::size_t>(dial);
         if (const std::optional<double> level = dialLevel(dial, levels[i]))
             next[i] = level;
     }
+    next = aidsOnPreset(next, garage, preset);
     for (auto& [name, kept] : aids.presets)
         if (name == preset) {
             kept = next;
@@ -490,7 +493,7 @@ void GarageFile::keepAidLevels(std::string_view model, std::string_view preset, 
                                const GarageData& garage) {
     const std::optional<std::string> text = entry(aidsKey(model));
     const SavedAids saved = (text ? readSavedAids(*text, garage) : std::nullopt).value_or(SavedAids{});
-    keep(model, withAidLevels(saved, preset, levels));
+    keep(model, withAidLevels(saved, preset, levels, garage));
 }
 
 void GarageFile::forgetAidLevels(std::string_view model, std::string_view preset, const GarageData& garage) {

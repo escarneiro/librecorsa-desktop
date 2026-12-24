@@ -38,7 +38,8 @@ function magic(decays: boolean): TyresCompoundData {
   return {
     ...from,
     rearOverride: undefined,
-    wear: undefined,
+    // Level at its best for a while: where that ends says where its cliff is
+    wear: decays ? undefined : { ...from.wear!, curve: [[0, 98], [4, 100], [8, 100], [12, 97], [14, 94], [16, 86], [18, 78]] },
     pressureData: air,
     camberData: { ...from.camberData, contact_camber_c2: decays ? from.camberData.contact_camber_c2 : 0 },
     modelData: {
@@ -237,7 +238,7 @@ printFingerprints("tyre-reference.ts", 100_000, {
     const s = slip.axleSlip(wheel(), wheel(), wheel(), wheel());
     return [s.frontSlipDeg, s.frontNdSlip, s.rearNdSlip, s.totalNdSlip, s.brakeNdSlip, s.frontSlipRatioAbs, Number(s.frontOnRoad), Number(s.frontGrounded)];
   },
-  slipMargins: () => [slip.throttleSlipAllowance(around(0, 300), around(-0.2, 1.2)), slip.brakeSlipMargin(around(-0.2, 1.2))],
+  slipMargins: () => [slip.keyboardThrottleSlipAllowance(around(0, 300), around(-0.2, 1.2)), slip.keyboardBrakeSlipMargin(around(-0.2, 1.2))],
 
   groundUnder: (i) => {
     const ground = madeUpGround(i);

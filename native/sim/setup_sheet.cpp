@@ -44,6 +44,45 @@ std::vector<SetupGroup> sheetFor(const std::vector<SetupGroup>& sheet, const Tyr
     return out;
 }
 
+std::vector<SetupGroup> sheetOnPreset(std::vector<SetupGroup> sheet, const GarageData& garage,
+                                      std::string_view preset) {
+    if (preset != kOwnAidsPreset)
+        return sheet;
+    for (SetupGroup& group : sheet)
+        std::erase_if(group.rows, [&](const SetupRow& row) {
+            if (row.kind != Kind::Tuner)
+                return false;
+            switch (static_cast<TunerDial>(row.field)) {
+            case TunerDial::TractionLevel:
+            case TunerDial::TractionCutLevel:
+            case TunerDial::TractionSlipAngleLevel:
+                return !garage.racedTraction;
+            case TunerDial::AbsLevel:
+                return !garage.racedAbs;
+            default:
+                return false;
+            }
+        });
+    std::erase_if(sheet,
+                  [](const SetupGroup& group) { return group.id == "electronics" && group.rows.empty(); });
+    return sheet;
+}
+
+GarageTuner aidsOnPreset(GarageTuner levels, const GarageData& garage, std::string_view preset) {
+    const auto allow = [&](TunerDial dial, bool raced) {
+        std::optional<double>& level = levels[static_cast<std::size_t>(dial)];
+        if (!level)
+            return;
+        if (preset == kOwnAidsPreset && !raced)
+            level = 0.0;
+        else if (std::isfinite(*level))
+            level = js::max(0.0, js::min(12.0, js::round(*level)));
+    };
+    allow(TunerDial::TractionLevel, garage.racedTraction);
+    allow(TunerDial::AbsLevel, garage.racedAbs);
+    return levels;
+}
+
 TyreSetupLimits sheetTyreRanges(const std::vector<SetupGroup>& sheet) {
     TyreSetupLimits out;
     for (const SetupGroup& group : sheet)

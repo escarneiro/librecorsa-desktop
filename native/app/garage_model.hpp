@@ -46,6 +46,8 @@ class GarageModel : public QObject {
     /// to the car, as the texts under menu.garage's `aeroPackageRange` (balanced: what the others would) or
     /// `aeroPackageVsBalanced` take it: {speed, low, high} or {speed, downforce, drag}
     Q_PROPERTY(bool choosesAero READ choosesAero NOTIFY carChanged)
+    /// The packages to choose from: the balanced one, and those that aren't the same wings
+    Q_PROPERTY(QStringList aeroPackages READ aeroPackages NOTIFY carChanged)
     Q_PROPERTY(QString aeroPackage READ aeroPackageName NOTIFY valuesChanged)
     Q_PROPERTY(QVariantMap aeroEffect READ aeroEffect NOTIFY valuesChanged)
     /// The last thing done, for the note under the saved setups: {key (a menu.garage text), name, page, max, undo,
@@ -91,6 +93,8 @@ public:
         std::string temperatureUnit = "c";
         /// "kmh" or "mph"
         std::string speedUnit = "kmh";
+        /// The player's, by its id
+        std::string assistPreset;
     };
 
     /// Where an exported setup goes, and where Load .json looks
@@ -108,6 +112,8 @@ public:
     /// What the car's dials show now
     void setTuner(const GarageTuner& tuner);
     void setPressureUnit(const std::string& unit);
+    /// Which aids the pages offer
+    void setAssistPreset(const std::string& preset);
     void setTemperatureUnit(const std::string& unit);
     void setSpeedUnit(const std::string& unit);
     /// The live car each frame, none without one
@@ -124,6 +130,7 @@ public:
     QVariantList compounds() const;
     QString compoundName() const;
     bool choosesAero() const;
+    QStringList aeroPackages() const;
     QString aeroPackageName() const;
     QVariantMap aeroEffect() const;
     QVariantMap note() const { return note_; }
@@ -177,6 +184,8 @@ private:
     const CarData* car_ = nullptr;
     std::string model_;
     std::vector<SetupGroup> sheet_;
+    /// What the pages show of it on the assist preset
+    std::vector<SetupGroup> shown_;
     TyreSetup ownTyres_;
     SetupState state_;
     CompoundSlot compound_ = CompoundSlot::Soft;
@@ -185,6 +194,7 @@ private:
     std::string pressureUnit_ = "bar";
     std::string temperatureUnit_ = "c";
     std::string speedUnit_ = "kmh";
+    std::string assistPreset_;
     bool watching_ = false;
     QVariantMap liveTyres_;
     QVariantList pages_;
@@ -197,6 +207,8 @@ private:
     QTimer copiedTimer_;
 
     void buildPages();
+    /// The package is other wings than the balanced one
+    bool offers(AeroPackage package) const;
     const SetupRow* rowOf(const QString& id) const;
     QString shown(const SetupRow& row, double value) const;
     /// Sends the state's chassis, tyres or dials to the car

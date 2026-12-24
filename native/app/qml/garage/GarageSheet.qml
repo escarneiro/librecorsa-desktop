@@ -72,7 +72,16 @@ Column {
     readonly property var counts: model.changedCounts
     readonly property var emptyValue: ({ value: 0, text: "", baseText: "", changed: false })
     /// The short tab names of the long pages (the web's `TAB_NAME`)
-    readonly property var tabNames: ({ aero: "tabAero", geometry: "tabGeometry", mechanical: "tabMechanical" })
+    readonly property var tabNames: ({
+        aero: "tabAero",
+        geometry: "tabGeometry",
+        mechanical: "tabMechanical",
+        chassis: "tabChassis",
+        drivetrain: "tabDrivetrain",
+        brakesAero: "tabBrakesAero"
+    })
+    /// The package on the car: one that is the balanced one's wings counts as it
+    readonly property string aeroPackage: model.aeroPackages.includes(model.aeroPackage) ? model.aeroPackage : "balanced"
     readonly property var assistWords: ({ pro: texts.assistOff, semi_pro: texts.assistTcAbs, assisted: texts.assistFull })
 
     width: parent ? parent.width : 0
@@ -627,20 +636,22 @@ Column {
             label: sheet.texts.aeroPackage
             hint: {
                 const hints = { low_downforce: "lowDownforceHint", balanced: "balancedHint", high_downforce: "highDownforceHint" };
-                const kind = sheet.model.aeroPackage;
-                return sheet.texts[hints[kind]] + " "
-                    + sheet.tx(kind === "balanced" ? "aeroPackageRange" : "aeroPackageVsBalanced", sheet.model.aeroEffect);
+                const kind = sheet.aeroPackage;
+                const effect = sheet.model.aeroEffect;
+                // Empty with only one package beside the balanced one, and that one on the car
+                return effect.speed === undefined ? sheet.texts[hints[kind]] : sheet.texts[hints[kind]] + " "
+                    + sheet.tx(kind === "balanced" ? "aeroPackageRange" : "aeroPackageVsBalanced", effect);
             }
 
             Segmented {
                 width: parent.parent.parent.width - 16
                 fill: true
-                value: sheet.model.aeroPackage
+                value: sheet.aeroPackage
                 options: [
                     { id: "low_downforce", label: sheet.texts.lowDownforce },
                     { id: "balanced", label: sheet.texts.balanced },
                     { id: "high_downforce", label: sheet.texts.highDownforce }
-                ]
+                ].filter(o => sheet.model.aeroPackages.includes(o.id))
                 onChosen: id => sheet.model.setAeroPackage(id)
             }
         }

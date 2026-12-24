@@ -40,6 +40,8 @@ struct BodyTwist {
     double frontShare = 0.46;
     /// Degrees
     double most = 2.5;
+    /// Of the stiffness, as the garage sets it: from 0.25 to 2.5
+    double scale = 1.0;
 };
 
 /// Half of an outline around the body, seen from above
@@ -211,6 +213,8 @@ struct EngineData {
     };
     std::optional<Response> response = std::nullopt;
     std::optional<TurboData> turbo = std::nullopt;
+    /// Each spools up by itself and adds its boost. Only on an engine with `turbo`
+    std::vector<TurboData> moreTurbos;
 };
 
 struct GearboxData {
@@ -308,6 +312,8 @@ struct FourWheelDrive {
     double most = 0.0;
     /// The most in each forward gear. Missing: `most`
     std::optional<CurvePoints> mostByGear = std::nullopt;
+    /// The most of it the other way round, without throttle: the engine brakes the other axle too
+    double mostOverrun = 0.0;
     /// Of the axle that the coupling drives; without shafts that twist
     DifferentialData differential;
 };
@@ -488,14 +494,15 @@ struct MeasuredLimits {
     std::vector<double> braking;
 };
 
-/// How quickly a car's held key turns it in, as shares of the keyboard's usual ramp
+/// How quickly a car's held key turns it in, as shares of the keyboard's usual ramp. At first that of a car
+/// without its own.
 struct KeyboardSteer {
     /// In slow corners, below 60 km/h
-    double slow = 1.0;
+    double slow = 1.18;
     /// Above 200 km/h
-    double fast = 1.0;
+    double fast = 0.78;
     /// Back to the centre once the key is let go
-    double back = 1.0;
+    double back = 1.1;
 };
 
 /// What the autopilot knows about the car

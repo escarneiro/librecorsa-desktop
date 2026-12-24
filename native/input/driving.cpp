@@ -12,9 +12,10 @@ namespace {
 constexpr double kStickPedalOuter = 0.05;
 /// How far ahead the slip is guessed from how it changes (s)
 constexpr double kSlipAhead = 0.045;
-/// How quickly the key pedal's share changes, each second, for each unit of slip below the peak; three times
-/// as quickly above it
-constexpr double kShareRate = 10.0;
+// How quickly the key pedal's share grows, each second, for each unit of slip below where it eases off, and
+// how quickly it falls above it: a held key keeps clear of the tyres' peak
+constexpr double kShareRise = 3.0;
+constexpr double kShareFall = 28.0;
 // The player takes the car back from the autopilot with these
 constexpr double kTakeOverPedal = 0.15;
 constexpr double kTakeOverStick = 0.3;
@@ -60,8 +61,8 @@ double KeyPedalHelp::Pedal::update(bool held, double pedal, double slip, double 
     const double rate = std::isfinite(before) && seconds > 0.0 ? (slip - before) / seconds : 0.0;
     before = slip;
     const double ahead = clamp(slip + kSlipAhead * rate, 0.0, 2.0);
-    const double drive = ahead < 1.0 ? 1.0 - ahead : 3.0 * (1.0 - ahead);
-    scale = clamp(scale + seconds * kShareRate * drive, least, 1.0);
+    const double change = (ahead < 1.0 ? kShareRise : kShareFall) * (1.0 - ahead);
+    scale = clamp(scale + seconds * change, least, 1.0);
     return scale;
 }
 
@@ -76,7 +77,7 @@ double KeyPedalHelp::brake(bool held, double pedal, double slip, double seconds,
         return 1.0;
     }
     const double s = clamp(strength, 0.0, 1.0);
-    return brake_.update(held, pedal, slip + brakeSlipMargin(s), lerp(0.5, 0.1, s), seconds);
+    return brake_.update(held, pedal, slip + keyBrakeMargin(s), lerp(0.5, 0.1, s), seconds);
 }
 
 double KeyPedalHelp::throttle(bool held, double pedal, double slip, double speed, double seconds, bool active,
@@ -87,8 +88,9 @@ double KeyPedalHelp::throttle(bool held, double pedal, double slip, double speed
     }
     const double s = clamp(strength, 0.0, 1.0);
     const double kmh = speed * 3.6;
-    const double least = js::min(0.9, lerp(0.6, 0.8, clamp((kmh - 40.0) / 120.0, 0.0, 1.0)) - (s - 0.5) * 0.25);
-    return throttle_.update(held, pedal, slip - throttleSlipAllowance(kmh, s), least, seconds);
+    const double least =
+        js::min(0.85, lerp(0.48, 0.72, clamp((kmh - 40.0) / 120.0, 0.0, 1.0)) - (s - 0.5) * 0.25);
+    return throttle_.update(held, pedal, slip - keyThrottleAllowance(kmh, s), least, seconds);
 }
 
 void KeyPedalHelp::reset() {

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 
 namespace lcd {
 
@@ -49,6 +50,16 @@ constexpr double kRoadLeast = 0.1;
 constexpr double kRoadCloses = 10.0;
 constexpr double kRoadOpens = 2.0;
 
+// The player's on a car that raced without: it cuts sooner and deeper, and lets the power back slowly
+constexpr double kAddedSlip = 0.76;
+constexpr double kAddedFirstSlip = 0.36;
+constexpr double kAddedFirstCut = 1.9;
+constexpr double kAddedSecondSlope = 1.4;
+constexpr double kAddedLeast = 0.5;
+constexpr double kAddedReturn = 0.25;
+/// Hz
+constexpr double kAddedMostReturn = 5.8;
+
 /// What the sideways slip leaves of a setting's `share` of the peak, as a share of it
 double besideSlide(double share, double slide) {
     const double sideways = js::min(1.0, js::max(0.0, slide));
@@ -58,6 +69,37 @@ double besideSlide(double share, double slide) {
 // ---- ABS
 
 constexpr Scale kAbsScale{1.6, 1.2, 0.98, 0.93, 0.88, 0.84, 0.8, 0.76, 0.72, 0.68, 0.64, 0.6};
+
+/// The player's on a dry road, on a car that raced without
+constexpr Scale kAddedAbsScale{0.84, 0.79, 0.74, 0.7, 0.66, 0.62, 0.58, 0.55, 0.52, 0.48, 0.45, 0.42};
+
+/// How ABS works beside its slips. On a wet road all of it goes back to the plain ABS.
+struct AbsManner {
+    /// At most, times a second that it changes its mind
+    double rate = std::numeric_limits<double>::infinity();
+    // Shares of the plain ABS's
+    double build = 1.0;
+    double lookahead = 1.0;
+    /// How far each wheel goes its own way past the one that is let through least
+    double ownWay = 1.0;
+    // The pump's cycles: Hz, the part of each in which it lets pressure out, and how much
+    double pumps = 0.0;
+    double duty = 0.0;
+    double depth = 0.0;
+};
+constexpr AbsManner kAddedAbs{.rate = 75.0,
+                              .build = 0.54,
+                              .lookahead = 0.65,
+                              .ownWay = 0.48,
+                              .pumps = 10.5,
+                              .duty = 0.28,
+                              .depth = 0.68};
+constexpr double kAddedWetRate = 240.0;
+/// The player's on a car that raced with it
+constexpr AbsManner kRacedAbs{.lookahead = 0.82, .pumps = 13.0, .duty = 0.16, .depth = 0.52};
+/// ABS is at work below this share of the pressure, and its pump lets all of it out from so much less on
+constexpr double kAbsWorks = 0.995;
+constexpr double kAbsWorksFully = 0.03;
 
 /// It leaves the brakes alone below this (m/s)
 constexpr double kLeastAbsSpeed = 1.5;
@@ -80,6 +122,7 @@ void DriverAids::reset(const Vehicle& vehicle) {
     traction_ = 1.0;
     leastBraking_ = 1.0;
     channels_ = {};
+    pumping_ = 0.0;
     for (std::size_t i = 0; i < spins_.size(); i++)
         spins_[i] = vehicle.state().wheels[i].spin;
 }
@@ -129,6 +172,10 @@ void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const Aid
         tight.least, 1.0 - tight.gain * js::pow(std::abs(sideways) / kGravity, tight.exponent) - forSlide);
 
     double wanted = setting * aim.scale * cornering;
+    // The player's on a car that raced without traction control
+    const bool added = byDriver && vehicle.car().pro.traction == 0 && !data.roadTraction;
+    const double milder = added && lightness > 0.0 ? 1.0 - lightness * (1.0 - kAddedSlip) : 1.0;
+    wanted *= milder;
     double firstSlip = kFirstSlip;
     double returnShare = kReturnShare;
     const double wet = byDriver ? clamp(vehicle.surroundings.wetness, 0.0, 1.0) : 0.0;
@@ -137,10 +184,14 @@ void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const Aid
         const double share = fromScale(kTractionScale, level);
         const double caution = lowGripCaution(js::min(left.grip, right.grip));
         const double beside = 1.0 - lightness * (1.0 - besideSlide(share, slide));
-        const double wetWanted = share * aim.peak * caution * beside * cornering;
+        const double wetWanted = share * milder * aim.peak * caution * beside * cornering;
         wanted += (wetWanted - wanted) * wet;
         firstSlip *= 1.0 - wet * (1.0 - js::min(1.0, (aim.peak * share) / setting));
         returnShare *= 1.0 - wet * (1.0 - kWetReturnShare);
+    }
+    if (added) {
+        firstSlip *= kAddedFirstSlip;
+        returnShare *= kAddedReturn;
     }
 
     const bool slow = vehicle.speed() < kBlendSpeed;
@@ -170,13 +221,17 @@ void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const Aid
     }
     const double depth = std::clamp(dials.levels.tractionCut, 1, 12);
     const double dial = (depth - 1.0) / 11.0;
-    const double first = js::min(1.0, excess / firstSlip) * kFirstCut * (0.55 + 0.45 * dial);
+    const double first =
+        js::min(1.0, excess / firstSlip) * kFirstCut * (added ? kAddedFirstCut : 1.0) * (0.55 + 0.45 * dial);
     const double second = excess > firstSlip ? ((excess - firstSlip) / js::max(0.04, aim.peak)) *
-                                                   (kSecondSlope + kSecondSlopeByDial * dial)
+                                                   (kSecondSlope + kSecondSlopeByDial * dial) *
+                                                   (added ? kAddedSecondSlope : 1.0)
                                              : 0.0;
-    const double least = js::max(0.05, kLeast - kLeastByDial * depth);
+    const double usualLeast = kLeast - kLeastByDial * depth;
+    const double least = js::max(0.05, added ? usualLeast * kAddedLeast : usualLeast);
+    const double opening = data.tractionRate * returnShare;
     follow(excess > 0.0 ? js::max(least, 1.0 - first - second) : 1.0, data.tractionRate,
-           data.tractionRate * returnShare);
+           added ? js::min(kAddedMostReturn, opening) : opening);
     input.ignition = traction_;
 }
 
@@ -185,22 +240,45 @@ void DriverAids::limitLocking(DriverInput& input, const Vehicle& vehicle, const 
     const int level = std::clamp(dials.levels.abs, 0, 12);
     const double speed = vehicle.speed();
     const bool on = level > 0 && (!dials.abs || fromTable(*dials.abs, level) > 0.0);
+    if (leastBraking_ == 1.0) {
+        for (AbsChannel& channel : channels_)
+            channel.pressure = 1.0;
+        pumping_ = 0.0;
+    }
     if (!on || !(speed > kLeastAbsSpeed) || !(input.brake > 0.01)) {
         leastBraking_ = 1.0;
         channels_ = {};
+        pumping_ = 0.0;
         input.brakes = {1.0, 1.0, 1.0, 1.0};
         return;
     }
-    const AbsSettings settings{.rate = vehicle.car().electronics.absRate,
-                               .releaseShare = 0.65,
-                               .buildShare = 0.16,
-                               .gain = 12.5,
-                               .least = 0.08,
-                               .lookahead = 0.016};
+    const auto& wheels = vehicle.state().wheels;
+    const bool byDriver = dials.abs == nullptr;
+    /// The player's on a car that raced without
+    const bool added = byDriver && !(vehicle.car().pro.abs > 0);
+    const AbsManner manner = !byDriver ? AbsManner{} : added ? kAddedAbs : kRacedAbs;
+    const double wet =
+        clamp(js::max(vehicle.surroundings.wetness, vehicle.surroundings.water / 1.0), 0.0, 1.0);
+    // On loose ground too it looks as far ahead as the plain one
+    const double slippery =
+        added ? wet : js::max(wet, clamp((0.95 - js::min(wheels[0].grip, wheels[1].grip)) / 0.08, 0.0, 1.0));
+    const auto towardsPlain = [](double from, double share) { return from + (1.0 - from) * share; };
+    const double usualRate = vehicle.car().electronics.absRate;
+    const AbsSettings settings{
+        .rate = added ? js::min(usualRate, manner.rate + (kAddedWetRate - manner.rate) * wet) : usualRate,
+        .releaseShare = 0.65,
+        .buildShare = 0.16,
+        .buildScale = towardsPlain(manner.build, wet),
+        .gain = 12.5,
+        .least = 0.08,
+        .lookahead = 0.016 * towardsPlain(manner.lookahead, slippery)};
     const double slowing = js::max(0.0, -along);
-    leastBraking_ = 1.0;
+    const double depth = manner.depth * (1.0 - wet);
+    const bool venting =
+        manner.pumps > 0.0 && depth > 0.0 && leastBraking_ < kAbsWorks && pumping_ < manner.duty;
+    double least = 1.0;
     for (std::size_t i = 0; i < channels_.size(); i++) {
-        const VehicleWheel& wheel = vehicle.state().wheels[i];
+        const VehicleWheel& wheel = wheels[i];
         AbsAim aim{
             .peak = wheel.peakBraking, .dryPeak = vehicle.tyre(wheel.front).peakBraking, .grip = wheel.grip};
         if (!wheel.front)
@@ -209,7 +287,9 @@ void DriverAids::limitLocking(DriverInput& input, const Vehicle& vehicle, const 
         if (dials.abs)
             aim.drySlip = fromTable(*dials.abs, level);
         else
-            aim.peakShare = fromScale(kAbsScale, level);
+            aim.peakShare = added ? fromScale(kAddedAbsScale, level) +
+                                        (fromScale(kAbsScale, level) - fromScale(kAddedAbsScale, level)) * wet
+                                  : fromScale(kAbsScale, level);
         const AbsInput seen{.slip = -wheel.slipRatio,
                             .wantedSlip = absSlip(aim),
                             .wheelAcceleration = (wheel.spin - spins_[i]) / kVehicleStep,
@@ -218,9 +298,24 @@ void DriverAids::limitLocking(DriverInput& input, const Vehicle& vehicle, const 
                             .speed = speed,
                             .grip = wheel.grip,
                             .step = kVehicleStep};
+        const double before = channels_[i].pressure;
         stepAbs(channels_[i], seen, settings);
-        input.brakes[i] = channels_[i].pressure;
-        leastBraking_ = js::min(leastBraking_, channels_[i].pressure);
+        // No pressure comes back while the pump lets it out
+        if (venting && channels_[i].pressure > before)
+            channels_[i].pressure = before;
+        least = js::min(least, channels_[i].pressure);
+    }
+    const bool works = least < kAbsWorks;
+    pumping_ = manner.pumps > 0.0 && works ? std::fmod(pumping_ + kVehicleStep * manner.pumps, 1.0) : 0.0;
+    const double left = depth > 0.0 && works ? absVent(pumping_, manner.duty, depth) : 1.0;
+    const double ownWay = towardsPlain(manner.ownWay, wet);
+    leastBraking_ = 1.0;
+    for (std::size_t i = 0; i < channels_.size(); i++) {
+        const double own = channels_[i].pressure;
+        const double shared = added && least < 1.0 ? least + ownWay * (own - least) : own;
+        const double working = clamp((kAbsWorks - shared) / kAbsWorksFully, 0.0, 1.0);
+        input.brakes[i] = shared * (1.0 - working * (1.0 - left));
+        leastBraking_ = js::min(leastBraking_, input.brakes[i]);
     }
 }
 

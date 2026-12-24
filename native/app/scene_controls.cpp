@@ -757,7 +757,8 @@ void SceneControls::loadSetup() {
                        .presets = std::move(presets),
                        .pressureUnit = settings_.pressureUnit,
                        .temperatureUnit = settings_.temperatureUnit,
-                       .speedUnit = settings_.speedUnit});
+                       .speedUnit = settings_.speedUnit,
+                       .assistPreset = settings_.assistPreset});
 }
 
 bool SceneControls::keepSetup(const std::function<void(GarageFile&)>& keep) {
@@ -778,7 +779,7 @@ GarageTuner SceneControls::shownTuner() const {
         return {};
     AidLevels aids = aidLevels(*data_, settings_.assistPreset);
     VehicleSetup setup;
-    tune(*data_, aids, setup, dials_);
+    tune(*data_, aids, setup, dials_, settings_.assistPreset == "pro");
     return tunerOf(*data_, aids, setup);
 }
 
@@ -828,11 +829,13 @@ void SceneControls::applySettings() {
     controls_.wheel.tuning = wheelTuning(playerWheel(), controls_.wheel.tuning);
     if (!live_)
         return;
-    live_->ask([assist = assistSettings(controls_.pad, controls_.keys), aids = aidLevels(*data_, settings_.assistPreset),
-                gearbox = settings_.autoGearbox, clutch = settings_.autoClutch,
-                stick = settings_.gamepadAssist, dials = dials_](DrivenCar& car) {
+    live_->ask([assist = assistSettings(controls_.pad, controls_.keys),
+                aids = aidLevels(*data_, settings_.assistPreset), gearbox = settings_.autoGearbox,
+                clutch = settings_.autoClutch, stick = settings_.gamepadAssist, dials = dials_,
+                pro = settings_.assistPreset == "pro"](DrivenCar& car) {
         car.steeringAssist().settings = assist;
         car.aids = aids;
+        car.onPro = pro;
         car.setTuner(dials);
         car.automaticGearbox = gearbox;
         car.automaticClutch = clutch;
@@ -859,6 +862,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
         for (const TunerDial dial : kAidDials)
             dials_[static_cast<std::size_t>(dial)] = std::nullopt;
     }
+    garage_->setAssistPreset(settings_.assistPreset);
     if (settings_.pressureUnit != before.pressureUnit)
         garage_->setPressureUnit(settings_.pressureUnit);
     garage_->setTemperatureUnit(settings_.temperatureUnit);

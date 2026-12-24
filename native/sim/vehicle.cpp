@@ -36,6 +36,8 @@ constexpr double kLeastClimb = 0.0005;
 // Where the suspension hangs at its end (N/m and Ns/m)
 constexpr double kDroopRate = 1'000'000.0;
 constexpr double kDroopDamping = 3000.0;
+/// From rest to the bump stop, whatever its packers (m)
+constexpr double kLeastStopGap = 0.002;
 
 // Of the floor on the road (N/m, Ns/m, and its friction)
 constexpr double kFloorRate = 2'000'000.0;
@@ -165,16 +167,12 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
                           maybeCurve(wing.dragForYaw)});
     if (const std::optional<AeroMap>& map = car_.aero.map)
         mapLeans_ = {MapLean(map->roll), MapLean(map->yaw)};
-    if (const std::optional<BodyTwist>& twist = car_.chassis.twist) {
-        twistStiffness_ = twist->stiffness * kDegrees;
-        twistDamping_ = twist->damping * kDegrees;
-        twistFrontShare_ = std::clamp(twist->frontShare, 0.2, 0.8);
-        twistMost_ = twist->most * kRadians;
-    }
+    setTwist();
     for (std::size_t i = 0; i < state_.wheels.size(); i++)
         state_.wheels[i] = makeWheel(car_, i);
     state_.air.wings.resize(wings_.size());
     state_.drive.engineSpeed = car_.engine.idle * kFromRpm;
+    state_.drive.moreBoosts.resize(car_.engine.moreTurbos.size());
     surroundings.airDensity = car_.aero.airDensity;
     makeOutline(car_.compounds.at(compound));
     resetTyres();
@@ -196,6 +194,28 @@ void Vehicle::setFuel(double mass) {
 void Vehicle::fitTyres(std::size_t compound) {
     tyres_ = tyresOf(car_.compounds.at(compound));
     resetTyres();
+}
+
+void Vehicle::setTwist() {
+    const std::optional<BodyTwist>& twist = car_.chassis.twist;
+    if (!twist)
+        return;
+    const double scale = clamp(twist->scale, 0.25, 2.5);
+    twistStiffness_ = twist->stiffness * kDegrees * scale;
+    // Damped as much for its stiffness as before
+    twistDamping_ = twist->damping * kDegrees * std::sqrt(scale);
+    twistFrontShare_ = std::clamp(twist->frontShare, 0.2, 0.8);
+    twistMost_ = twist->most * kRadians;
+}
+
+void Vehicle::changeCar(const CarData& car) {
+    const bool newLinks = car.front.links != car_.front.links;
+    car_ = car;
+    if (newLinks)
+        suspensions_[0] = Suspension(car_.front.links);
+    setTwist();
+    for (VehicleWheel& wheel : state_.wheels)
+        wheel.mount.x = (wheel.left ? 0.5 : -0.5) * (wheel.front ? car_.front : car_.rear).track;
 }
 
 void Vehicle::refit() {
@@ -301,6 +321,7 @@ void Vehicle::clearMovement() {
     state_.push = {};
     state_.drive = Drivetrain{};
     state_.drive.engineSpeed = car_.engine.idle * kFromRpm;
+    state_.drive.moreBoosts.resize(car_.engine.moreTurbos.size());
     state_.air = AirForces{};
     state_.air.wings.resize(wings_.size());
     state_.steering = SteeringPull{};
@@ -391,8 +412,14 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
             wheel.sideSlip = 0.0;
         }
         // It has been driving already
+        const double rpm = engineRpm();
+        const auto spun = [&](const TurboData& turbo) {
+            return js::min(turbo.most * wastegate(), turbo.steadyBoost(rpm));
+        };
         if (car_.engine.turbo)
-            state_.drive.boost = car_.engine.turbo->steadyBoost(engineRpm());
+            state_.drive.boost = spun(*car_.engine.turbo);
+        for (std::size_t i = 0; i < car_.engine.moreTurbos.size(); i++)
+            state_.drive.moreBoosts[i] = spun(car_.engine.moreTurbos[i]);
     }
     // Over all the parts that settled it, as the web version's force feedback takes it
     state_.steering.settled = steeringSum_ / ((kHeldSteps + (rolling ? 0 : kFreeSteps)) * kParts);
@@ -653,7 +680,7 @@ void Vehicle::pressSprings(double time, const std::array<WheelStance, 4>& stance
 void Vehicle::pressSprings(const AxleData& data, VehicleWheel& left, VehicleWheel& right, double leftLeverage,
                            double rightLeverage, double pitching, double time, double heaveGap) const {
     const BumpStop& stop = data.bumpStop;
-    const double gap = stop.gap - stop.packers;
+    const double gap = js::max(kLeastStopGap, stop.gap - stop.packers);
     // More would shake the light wheel
     const double mostDamping = (0.35 * data.hubMass) / time;
     const auto press = [&](VehicleWheel& wheel, double leverage) {

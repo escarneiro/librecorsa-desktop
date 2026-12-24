@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <utility>
 
 namespace lcd {
 
@@ -33,6 +34,8 @@ constexpr double kUsualAir = 1.06;
 constexpr double kSeaLevelAir = 1.225;
 /// Of measured limits
 constexpr double kLimitsUsed = 0.95;
+/// Of measured cornering, which drivers go well past. Not where the front wheels both drive and turn the car.
+constexpr double kPastCornering = 1.1;
 
 /// m/s², from limits in g. What the car gains with speed comes from the air.
 double measuredAt(const std::vector<double>& speeds, const std::vector<double>& limits, double speed,
@@ -69,29 +72,27 @@ RacingLine drivenLine(const CarData& car) {
     return car.autopilot.line == RacingLine::F1 ? RacingLine::F1 : RacingLine::Gt3;
 }
 
-/// The line's shape at each place
-struct OwnLine::Bends {
-    /// 1/m, without sign
-    std::vector<double> sharpness;
-    std::vector<double> crest;
-    // Gravity's parts: onto the road as a share of all, and into the corner (m/s²)
-    std::vector<double> pressing;
-    std::vector<double> helping;
-};
-
 OwnLine::OwnLine(const CarData& car, const Track& track, const AutopilotEdges* edges)
     : length_(track.length()), edges_(edges), line_(drivenLine(car)),
       margin_(0.5 * js::max(car.front.track, car.rear.track) + kEdgeRoom),
       air_(airDensityAt(track.data().baseAltitude)), braking_(car.autopilot.braking),
       airBraking_((car.autopilot.airBraking * air_) / kUsualAir), airSpeed_(car.autopilot.airSpeed),
-      limits_(car.autopilot.limits) {
+      limits_(car.autopilot.limits),
+      gain_(car.frontWheelDrive && !car.fourWheelDrive ? 1.0 : kPastCornering) {
     speeds_.resize(static_cast<std::size_t>(std::ceil(length_ / kStep)));
     step_ = length_ / static_cast<double>(speeds_.size());
-    const Bends found = bends(track);
-    if (limits_)
-        planMeasured(found);
-    else
+    Bends found = bends(track);
+    if (limits_) {
+        bends_ = std::move(found);
+        planMeasured(bends_, {});
+    } else {
         planByBrakes(found);
+    }
+}
+
+void OwnLine::plan(std::span<const float> shares) {
+    if (limits_)
+        planMeasured(bends_, shares);
 }
 
 double OwnLine::at(const TrackSample& sample) const {
@@ -110,9 +111,20 @@ double OwnLine::at(const TrackSample& sample) const {
 }
 
 double OwnLine::speedAt(double s) const {
-    const auto n = static_cast<double>(speeds_.size());
-    return static_cast<double>(
-        speeds_[static_cast<std::size_t>(std::floor((s / length_) * n)) % speeds_.size()]);
+    const std::size_t n = speeds_.size();
+    const double place = s / step_;
+    const double before = std::floor(place);
+    const double t = place - before;
+    const std::size_t i = around(0, static_cast<int>(before), n);
+    const double a = static_cast<double>(speeds_[i]);
+    const double b = static_cast<double>(speeds_[around(i, 1, n)]);
+    return t == 0.0 || a == b ? a : a + (b - a) * t;
+}
+
+double OwnLine::fullBraking(double speed, double wet) const {
+    return (limits_ ? measuredAt(limits_->speeds, limits_->braking, speed, air_)
+                    : braking(speed, 1.0) / kBrakesUsed) *
+           wet;
 }
 
 double OwnLine::braking(double speed, double wet) const {
@@ -123,7 +135,7 @@ double OwnLine::braking(double speed, double wet) const {
 }
 
 double OwnLine::cornering(double speed) const {
-    return measuredAt(limits_->speeds, limits_->cornering, speed, air_) * kLimitsUsed;
+    return measuredAt(limits_->speeds, limits_->cornering, speed, air_) * kLimitsUsed * gain_;
 }
 
 OwnLine::Bends OwnLine::bends(const Track& track) const {
@@ -167,9 +179,9 @@ OwnLine::Bends OwnLine::bends(const Track& track) const {
     return out;
 }
 
-void OwnLine::planMeasured(const Bends& bends) {
+void OwnLine::planMeasured(const Bends& bends, std::span<const float> shares) {
     const std::size_t n = speeds_.size();
-    const double sideways = limits_->cornering.front() * kLimitsUsed;
+    const double sideways = limits_->cornering.front() * kLimitsUsed * gain_;
     const double along = limits_->braking.front() * kLimitsUsed;
     std::vector<double> crest(n);
     /// What the road's shape adds to the load, for each kg
@@ -177,7 +189,8 @@ void OwnLine::planMeasured(const Bends& bends) {
         return kGravity * (bends.pressing[i] - 1.0) - crest[i] * v * v;
     };
     const auto cornered = [&](std::size_t i, double v) {
-        return js::max(0.5, cornering(v) + sideways * loaded(i, v));
+        const double share = shares.empty() ? 1.0 : static_cast<double>(shares[i]);
+        return js::max(0.5, (cornering(v) + sideways * loaded(i, v)) * share);
     };
     for (std::size_t i = 0; i < n; i++) {
         crest[i] = threeOf(bends.crest, i) / 4.0;
@@ -196,13 +209,16 @@ void OwnLine::planMeasured(const Bends& bends) {
             }
         speeds_[i] = static_cast<float>(low);
     }
+    cornered_ = speeds_;
     // Back from each place to the one before, twice round
     for (std::size_t pass = 0; pass < 2 * n; pass++) {
         const std::size_t i = n - 1 - pass % n;
         const std::size_t next = around(i, 1, n);
         const double v = static_cast<double>(speeds_[next]);
         const double most = cornered(next, v) + bends.helping[next];
-        const double used = js::max(0.0, v * v * bends.sharpness[next] - bends.helping[next]);
+        // The way there turns as sharply as the sharper of its ends
+        const double used =
+            js::max(0.0, v * v * js::max(bends.sharpness[i], bends.sharpness[next]) - bends.helping[next]);
         const double share = js::min(1.0, used / js::max(1e-6, most));
         const double slowing = js::max(0.5, braking(v, 1.0) + along * loaded(next, v)) *
                                std::sqrt(js::max(0.15, 1.0 - share * share));

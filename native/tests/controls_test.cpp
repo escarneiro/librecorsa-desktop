@@ -67,7 +67,8 @@ public:
         const AssistTuning keys = sliders();
         const double rise = in.around(-0.1, 0.7);
         const double back = in.around(-0.1, 0.5);
-        return lcd::steeringAssistSettings(stick, rate, keys, rise, back);
+        const double sensitivity = chance(0.3) ? 1.0 : in.around(0.3, 1.7);
+        return lcd::steeringAssistSettings(stick, rate, keys, rise, back, sensitivity);
     }
 
     Inputs in;
@@ -188,8 +189,9 @@ std::map<std::string, std::function<std::vector<double>(Draw&, int)>> functions(
     out["keyboardRampScales"] = [](Draw& d, int) {
         const double rise = d.in.around(-0.2, 1.0);
         const double back = d.in.around(-0.2, 1.0);
-        const lcd::SteeringAssistSettings s = lcd::steeringAssistSettings({}, 0.5, {}, rise, back);
-        return std::vector{s.keyRise, s.keyReturn};
+        const lcd::SteeringAssistSettings s =
+            lcd::steeringAssistSettings({}, 0.5, {}, rise, back, d.in.around(0.3, 1.7));
+        return std::vector{s.keyRise, s.keyReturn, s.keySensitivity};
     };
     out["deviceAssistTuning"] = [](Draw& d, int) {
         const AssistTuning sliders = d.sliders();

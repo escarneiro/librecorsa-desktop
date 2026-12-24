@@ -126,6 +126,20 @@ CARS.allround.config.differential.brakeLock!.coast = { torqueNm: 45, deadZone: 0
 /** And one whose coupled axle lets a wheel on ice spin more than any of the first axle's */
 CARS.loose = structuredClone(CARS.allround);
 CARS.loose.config.awd = { centre: { rampNmPerRadS: 9000, maxTorqueNm: 6000 }, secondaryDiff: { power: 0, coast: 0, preload: 0, friction_faces: 2, power_ramp_deg: 50, coast_ramp_deg: 40 } };
+/** Two more turbos beside the first, each with its own lag, with the throttle inside the boost's law and without */
+const [SMALL, BIG] = [
+  { maxBoost: 0.25, referenceRpm: 2800, gamma: 2.2, spoolUpS: 0.25, spoolRefRpm: 3000, spoolDownS: 0.12, displayMaxBoostBar: 0.35 },
+  { maxBoost: 0.55, referenceRpm: 5600, gamma: 1.6, spoolUpS: 0.9, spoolRefRpm: 5200, spoolDownS: 0.4, displayMaxBoostBar: 0.8, antiLag: { boost: 0.2, belowPlate: 0.4, minRpm: 3500 } },
+];
+CARS.three = structuredClone(CARS.r33);
+Object.assign(CARS.three.config.engine, { extraTurbos: [SMALL, BIG] });
+CARS.threeInLaw = structuredClone(CARS.blown);
+Object.assign(CARS.threeInLaw.config.engine, { extraTurbos: [SMALL, { ...BIG, maxBoost: 0 }] });
+/** And a coupling that lets the engine brake all four wheels, in reverse too */
+CARS.braked = structuredClone(CARS.allround);
+Object.assign(CARS.braked.config.awd!.centre, { overrunTorqueNm: 450 });
+/** Not for the drives by chance, which would all change with them */
+const LATER = ["loose", "three", "threeInLaw", "braked"];
 /** In `test-content/`, so not in the file */
 const BONNEVILLE = JSON.parse(JSON.stringify(bonnevilleProfile())) as CarSimProfile;
 
@@ -136,7 +150,7 @@ type Course = [number, number][];
 type Slot = "soft" | "medium" | "hard" | "intermediate" | "wet";
 interface Setup {
   rideHeight?: number; frontToe?: number; rearToe?: number; brakeShareSteps?: number; frontDucts?: number; rearDucts?: number; engineBraking?: number;
-  engineMap?: number; coastLock?: number; powerLock?: number; automaticClutch?: boolean; automaticGearbox?: boolean; blankets?: boolean; coldStart?: boolean;
+  engineMap?: number; coastLock?: number; powerLock?: number; automaticClutch?: boolean; automaticGearbox?: boolean; blankets?: boolean; coldStart?: boolean; wastegate?: number;
 }
 type Point = [number, number, number];
 interface Layer {
@@ -405,6 +419,46 @@ const DRIVES: Drive[] = [
     inputs: { throttle: [[0, 1]] },
   },
   {
+    name: "three turbos up and down", car: "three", seconds: 16, at: { speed: 18 },
+    inputs: { throttle: [[0, 1], [5, 1], [5.05, 0], [6, 0], [6.05, 1], [9, 1], [9.1, 0.35], [11, 0.35], [11.1, 1]], brake: [[0, 0], [5.1, 0], [5.2, 0.6], [5.9, 0.6], [6, 0]], steer: [[0, 0], [2, 0.1], [4, -0.1], [8, 0]] },
+    again: { at: 14, speed: 45, keepTyres: true },
+  },
+  {
+    name: "three turbos with the wastegate open", car: "three", seconds: 9, at: { speed: 30 }, setup: { wastegate: 0.7 },
+    inputs: { throttle: [[0, 1], [4, 1], [4.05, 0], [4.8, 0], [4.9, 0.6], [6, 1]] }, again: { at: 7, speed: 50, keepTyres: true },
+  },
+  {
+    name: "three turbos in one law", car: "threeInLaw", seconds: 14, at: { speed: 25 },
+    inputs: { throttle: [[0, 1], [4, 1], [4.05, 0], [6, 0], [6.1, 0.3], [8, 0.7], [10, 1]], brake: [[0, 0], [4.1, 0], [4.3, 0.7], [5.8, 0]], steer: [[0, 0], [5, 0.3], [8, -0.2], [11, 0]] },
+  },
+  {
+    name: "a wastegate past its limit, in one law", car: "threeInLaw", seconds: 7, at: { speed: 35 }, setup: { wastegate: 0.1 },
+    inputs: { throttle: [[0, 1], [3, 1], [3.05, 0.2], [5, 0.5], [6, 1]] }, again: { at: 5.5, speed: 50, keepTyres: true },
+  },
+  {
+    name: "a wastegate above its limit", car: "blown", seconds: 5, at: { speed: 35 }, setup: { wastegate: 1.6 }, inputs: { throttle: [[0, 1], [3, 0.4], [4, 1]] },
+  },
+  {
+    name: "four wheels braked by the engine", car: "braked", seconds: 14, around: { grip: [0.5, 0.8, 0.35, 0.6] }, at: { speed: 25 },
+    inputs: { throttle: [[0, 1], [3, 1], [3.05, 0], [6, 0], [6.1, 0.02], [7, 0.04], [8, 0.06], [9, 1], [11, 0]], steer: [[0, 0], [2, 0.3], [5, -0.4], [8, 0.2], [11, 0]], handbrake: [[0, 0], [11.5, 0], [11.6, 1], [12.5, 1], [12.6, 0]] },
+  },
+  {
+    name: "four wheels braked by the engine, backwards", car: "braked", seconds: 9, setup: MANUAL, around: { grip: [0.6, 0.6, 0.4, 0.4] }, shifts: [[0.05, "reverse"], [6, "neutral"], [6.6, "first"]],
+    inputs: { clutch: [[0, 1], [0.4, 1], [1.2, 0], [5.9, 0], [6, 1], [6.8, 1], [7.4, 0]], throttle: [[0, 0.5], [1, 0.9], [3, 0.9], [3.1, 0], [5, 0.03], [6.5, 0.5]], steer: [[0, -0.3], [4, 0.4]] },
+  },
+  {
+    // The driven wheels turn backwards in a forward gear, and the automatic clutch may not take them for fast ones
+    name: "thrown backwards in gear", car: "scirocco", seconds: 6, at: { speed: -14 }, inputs: { throttle: [[0, 0], [1.5, 0], [1.7, 1], [4, 1], [4.1, 0]], steer: [[0, 0.05]] },
+  },
+  {
+    name: "held at the limiter, and driven past it", car: "bonneville", seconds: 12, setup: MANUAL, at: { speed: 12 },
+    inputs: { clutch: [[0, 0]], throttle: [[0, 1], [9, 1], [9.1, 0]] }, shifts: [[7.6, "first"]],
+  },
+  {
+    // Its only gear turns the engine past the limiter
+    name: "faster than its gear allows", car: "kart", seconds: 6, at: { speed: 48 }, inputs: { throttle: [[0, 1], [1, 1], [1.05, 0], [1.6, 0.5], [2, 1]] },
+  },
+  {
     // What is faster has blown up, and is put down again
     name: "faster than any car", car: "f1", seconds: 2, at: { speed: 215 }, inputs: { throttle: [[0, 1]], steer: [[0, 0.1]] },
   },
@@ -441,7 +495,7 @@ function randomDrive(i: number): Drive {
   const seconds = 6;
   const shifts: Drive["shifts"] = [];
   for (let t = from(0, 1); t < seconds; t = Math.round((t + from(0.05, 1.5)) * 1000) / 1000) shifts.push([t, pick(["up", "up", "up", "up", "down", "down", "down", "neutral", "first", "reverse"] as const)]);
-  const car = pick([...Object.keys(CARS).filter((name) => name !== "loose"), "bonneville", "odd", "odd"]);
+  const car = pick([...Object.keys(CARS).filter((name) => !LATER.includes(name)), "bonneville", "odd", "odd"]);
   const track = maybe(0.35, () => pick(["hilly", "pad"] as const));
   const manual = chance() < 0.4;
   const low = from(-0.5, 0.4);
@@ -516,7 +570,7 @@ const LEFT_OUT = [
   "vehicle.mapAero",
   "telemetry.clutch", "telemetry.downforceN", "telemetry.dragN", "telemetry.aeroHeight", "telemetry.AERO_BALANCE", "telemetry.LSD_LOCKING_TORQUE",
   "vehicle.stepIcePowerSumW", "vehicle.stepShaftPowerSumW", "vehicle.stepPowerSamples", "vehicle.ffbS", "vehicle.aiStepTick", "vehicle.rearKinKey", "vehicle.diffActivePhase", "vehicle.lastStepTimeS",
-  "vehicle.probeElapsedS", "vehicle.timeAccumulator", "vehicle.autoClutch", "vehicle.pitEvPrevKmh", "vehicle.wallContactStep", "vehicle.wallImpactStep", "input.",
+  "vehicle.probeElapsedS", /* in the gauge's boost and the torque */ "vehicle.extraTurboBoosts", "vehicle.timeAccumulator", "vehicle.autoClutch", "vehicle.pitEvPrevKmh", "vehicle.wallContactStep", "vehicle.wallImpactStep", "input.",
 ];
 
 /** What is hashed, besides the wheels and what `run` adds. `tests/vehicle_fields.hpp` knows them all. */
@@ -590,6 +644,7 @@ function run(d: Drive) {
   v.brakeDuctScale = { front: s.frontDucts ?? 1, rear: s.rearDucts ?? 1 };
   v.engineBrakingScale = s.engineBraking ?? 1;
   v.engineMap = s.engineMap ?? 1;
+  v.turboWastegateScale = s.wastegate ?? 1;
   if (s.coastLock !== undefined) v.diffEntryLevel = s.coastLock;
   if (s.powerLock !== undefined) v.diffExitLevel = s.powerLock;
   v.autoClutch = s.automaticClutch ?? true;

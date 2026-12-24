@@ -18,7 +18,7 @@ import { aeroPackageEffect } from "../../src/lib/sim/aero-package";
 import { WING_CLICK_DEG, CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP, type GaragePreset, type GarageTuner, loadChassisSetup, loadGaragePresets, saveGaragePresets } from "../../src/lib/sim/car-setup";
 import { clampChassisToCarSheet, clampSetupToSheet, setupSheet, type SetupState } from "../../src/lib/sim/setup-sheet";
 import { loadTyreSetup, TYRE_SETUP_LIMITS } from "../../src/lib/sim/tyre-setup";
-import type { LiveTunerPatch, TyreSetup } from "../../src/types/f1";
+import type { LiveTunerPatch, TyreSetup, VehicleModelId } from "../../src/types/f1";
 import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import { AID_DIALS, forgetAidLevels, loadAidLevels, saveAidLevels } from "../../src/lib/sim/player-aids";
 import { bonnevilleProfile } from "./trace-recorder/scenarios";
@@ -188,6 +188,7 @@ type Axle = "front" | "rear";
 function readings(sim: F12026CarSim): Record<string, number> {
   const config = (sim as unknown as { config: CarSimProfile["config"] }).config;
   const v = sim.vehicle;
+  const links = (v as unknown as { frontSuspHardpoints: Record<"tyreTop" | "tyreBottom" | "carTopFront" | "carTopRear", number[]> }).frontSuspHardpoints;
   const out: Record<string, number> = {};
   for (const axle of ["front", "rear"] as Axle[]) {
     const s = config.suspensions[axle];
@@ -220,6 +221,18 @@ function readings(sim: F12026CarSim): Record<string, number> {
   Object.assign(out, {
     brakeTorque: config.brakes.maxTorqueNm,
     diffPreload: config.differential.settings.preload,
+    diffPower: config.differential.settings.power,
+    diffCoast: config.differential.settings.coast,
+    finalDrive: config.gearbox.finalDrive,
+    couplingMost: config.awd?.centre.maxTorqueNm ?? NaN,
+    couplingSlope: config.awd?.centre.rampNmPerRadS ?? NaN,
+    wastegate: config.engine.turbo ? v.turboWastegateScale : 1,
+    frontTrack: config.chassis.trackWidthFront,
+    rearTrack: config.chassis.trackWidthRear,
+    upperBall: links.tyreTop[2],
+    upperFront: links.carTopFront[2],
+    upperRear: links.carTopRear[2],
+    lowerBall: links.tyreBottom[2],
     frontHeight: config.aero.front_target_height,
     rearHeight: config.aero.rear_target_height,
     frontWing: config.aero.wings.find((w) => w.name === "FRONT_WING")?.angleDeg ?? NaN,
@@ -244,7 +257,7 @@ function readings(sim: F12026CarSim): Record<string, number> {
     out[`tuner.${dial}`] = tuner[dial];
   tyreValues(t).forEach((x, i) => (out[`tyres.${TYRE_FIELDS[i]}`] = x));
   v.wheels.forEach((w, i) => {
-    Object.assign(out, { [`wheel${i}.staticHubDist`]: w.staticHubDist, [`wheel${i}.springPreload`]: w.springPreload, [`wheel${i}.coldPressure`]: w.coldPressurePsi, [`wheel${i}.pressure`]: w.pressurePsi });
+    Object.assign(out, { [`wheel${i}.staticHubDist`]: w.staticHubDist, [`wheel${i}.springPreload`]: w.springPreload, [`wheel${i}.mount`]: w.hardpoint.x, [`wheel${i}.coldPressure`]: w.coldPressurePsi, [`wheel${i}.pressure`]: w.pressurePsi });
   });
   return out;
 }
@@ -383,22 +396,22 @@ function savedAids(): unknown {
 }
 
 /** The aid levels kept per car and preset (player-aids.ts): read for each preset, then kept and forgotten in turn */
-function aids() {
-  const key = `lc.garage.aids.${MODEL}`;
+function aids(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" = MODEL) {
+  const key = `lc.garage.aids.${model}`;
   const out = [];
   for (let i = 0; i < 400; i++) {
     const text = some(0.04) ? pick(["{", "", "nope"]) : JSON.stringify(savedAids());
     stored.set(key, text);
-    const read = ASSIST_PRESETS.map((p) => dialsOf(loadAidLevels(MODEL, p) ?? {}));
+    const read = ASSIST_PRESETS.map((p) => dialsOf(loadAidLevels(model, p) ?? {}));
     const steps = [];
     for (let k = 0; k < 3; k++) {
       const preset = pick(ASSIST_PRESETS);
       if (some(0.3)) {
-        forgetAidLevels(MODEL, preset);
+        forgetAidLevels(model, preset);
         steps.push({ preset, forget: true, then: stored.get(key) ?? null });
       } else {
         const levels = someAidDials();
-        saveAidLevels(MODEL, preset, levels);
+        saveAidLevels(model, preset, levels);
         steps.push({ preset, levels: dialsOf(levels), then: stored.get(key) ?? null });
       }
     }
@@ -448,4 +461,14 @@ console.log(JSON.stringify({
   r33Cars: listed(cars({ "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, winged: WINGED }, true)),
   r32Sheets: sheets("nissan-r32-jtcc", 120),
   r32Cars: listed(cars({ "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE }, true)),
+  // Raced with ABS and without traction control: the Pro preset leaves it the one
+  r33Aids: aids("nissan-r33-jgtc"),
+  // Which rows each preset shows, by the sheet's pages
+  presetRows: [MODEL, "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "f1-2007"].flatMap((car) =>
+    ASSIST_PRESETS.map((preset) => ({
+      car,
+      preset,
+      pages: setupSheet(car as VehicleModelId, TYRE_SETUP_LIMITS[car as VehicleModelId], someTyreSetup(), preset).map((g) => [g.id, ...g.params.map((p) => p.id)]),
+    })),
+  ),
 }));

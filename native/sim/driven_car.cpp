@@ -129,6 +129,7 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     // Never past the engine's whole overrun (1 / the coast torque scale of the RAC mode, which is 1 on every car
     // the desktop version takes)
     live.engineBraking = js::min(pctScale(s[F::EngineBrakingPct]), 1.0);
+    live.wastegate = pctScale(s[F::TurboBoostPct]);
     live.frontDucts = js::max(0.3, 1.0 + s[F::BrakeDuctFront] * kBrakeDuctStep);
     live.rearDucts = js::max(0.3, 1.0 + s[F::BrakeDuctRear] * kBrakeDuctStep);
     const double ratio = base_.garage.steeringRatio;
@@ -229,10 +230,10 @@ TyreSetup DrivenCar::tyres() const {
 }
 
 void DrivenCar::setTuner(const GarageTuner& dials) {
-    tune(base_, aids, vehicle_.setup, dials);
+    tune(base_, aids, vehicle_.setup, dials, onPro);
 }
 
-void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials) {
+void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials, bool onPro) {
     using D = TunerDial;
     const auto at = [&dials](D dial) -> std::optional<double> {
         const std::optional<double>& value = dials[static_cast<std::size_t>(dial)];
@@ -242,20 +243,21 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
         return static_cast<int>(clamp(js::round(value), static_cast<double>(least), static_cast<double>(most)));
     };
     if (const auto value = at(D::TractionLevel))
-        aids.traction = level(*value, 0, 12);
+        aids.traction = onPro && car.pro.traction <= 0 ? 0 : level(*value, 0, 12);
     if (const auto value = at(D::TractionCutLevel))
         aids.tractionCut = level(*value, 1, 12);
     if (const auto value = at(D::AbsLevel))
-        aids.abs = level(*value, 0, 12);
+        aids.abs = onPro && car.pro.abs <= 0 ? 0 : level(*value, 0, 12);
     const BrakeData& brakes = car.brakes;
     // A car braking on its rear axle alone has no bias to dial. The share wanted is kept as steps on top of the
     // car's own, as the web keeps the driver's EBB offset
     if (const auto value = at(D::BrakeBiasPct); value && brakes.frontShare >= 0.05) {
-        const double wanted = clamp(clamp(*value / 100.0, 0.45, 0.78), js::min(0.3, brakes.frontShare),
-                                    js::max(0.8, brakes.frontShare));
+        const double wanted = clamp(clamp(*value / 100.0, 0.45, 0.88), js::min(0.3, brakes.frontShare),
+                                    js::max(0.88, brakes.frontShare));
         setup.brakeShareSteps = (wanted - brakes.frontShare) / brakes.shareStep;
     }
-    if (const auto value = at(D::BrakeMigrationPct))
+    // Only brakes worked by wire can move their share as the pedal goes down
+    if (const auto value = at(D::BrakeMigrationPct); value && brakes.byWire)
         setup.brakeMigration = clamp(*value / 100.0, 0.0, 0.06);
     if (const auto value = at(D::EngineMap))
         setup.engineMap = level(*value, 1, 5);
@@ -269,7 +271,7 @@ GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetu
     using D = TunerDial;
     const BrakeData& brakes = car.brakes;
     const double share = clamp(brakes.frontShare + brakes.shareStep * setup.brakeShareSteps,
-                               js::min(0.3, brakes.frontShare), js::max(0.8, brakes.frontShare));
+                               js::min(0.3, brakes.frontShare), js::max(0.88, brakes.frontShare));
     GarageTuner out;
     const auto put = [&out](D dial, double value) { out[static_cast<std::size_t>(dial)] = value; };
     put(D::TractionLevel, aids.traction);
@@ -358,7 +360,7 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
         if (autopilotDrives) {
             // It holds nothing while the autopilot drives, so a hand-back starts from the centre
             assist_.reset();
-            now = autopilot_.drive(vehicle_, near_, electronics_, along_, sideways_);
+            now = autopilot_.drive(vehicle_, near_, electronics_, along_, sideways_, place_.offTrack);
         } else {
             now = playerInput(input, wheel ? std::optional(from + ((*to - from) * (k + 1)) / steps) : to);
             now.neutral = shifts.neutral;
@@ -395,6 +397,7 @@ DriverInput DrivenCar::playerInput(const PlayerInput& input, std::optional<doubl
     out.throttle = pedal(input.throttle);
     out.brake = pedal(input.brake);
     out.clutch = pedal(input.clutch);
+    out.handbrake = pedal(input.handbrake);
     const SteeringInput steering{direct, input.stick, input.keys, input.brake};
     const double wanted = clamp(
         assist_.steer(steering, stickAssist, [this](double brake) { return assisted(brake); }, kVehicleStep), -1.0,

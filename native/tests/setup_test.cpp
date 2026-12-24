@@ -2,6 +2,7 @@
 // setup sheet, and cars with setups on. Drives with setups are in driven_car_test.cpp.
 #include "content/car_file.hpp"
 #include "content/garage_file.hpp"
+#include "content/setup_share.hpp"
 #include "content/track_file.hpp"
 #include "sim/car_setup.hpp"
 #include "sim/driven_car.hpp"
@@ -264,14 +265,15 @@ TEST_CASE("saved setups are read, written and loaded as in the web version") {
     CHECK(loads > 800);
 }
 
-TEST_CASE("the player's own aid levels are kept per car and preset as in the web version") {
+namespace {
+
+void checkAids(const std::string& model, const lcd::GarageData& garage, const Json& all) {
     std::random_device random;
     const std::filesystem::path folder =
         std::filesystem::temp_directory_path() / ("lcd-aids-" + std::to_string(random()));
     std::filesystem::create_directories(folder);
     const std::filesystem::path path = folder / "garage.json";
-    const std::string key = lcd::GarageFile::aidsKey("vw-scirocco-gtx");
-    const lcd::GarageData& garage = scirocco().garage;
+    const std::string key = lcd::GarageFile::aidsKey(model);
     // The entry as the file holds it, null for none
     const auto entry = [&path, &key]() {
         const Json doc = Json::parse(std::ifstream(path), nullptr, false);
@@ -286,12 +288,12 @@ TEST_CASE("the player's own aid levels are kept per car and preset as in the web
     };
     lcd::GarageFile file(path);
     std::size_t cases = 0;
-    for (const Json& one : reference().at("aids")) {
+    for (const Json& one : all) {
         CAPTURE(cases);
         std::ofstream(path) << Json{{key, one.at("text")}}.dump();
         for (std::size_t p = 0; p < 3; p++) {
             const std::string preset = std::array{"pro", "semi_pro", "assisted"}[p];
-            const lcd::GarageTuner levels = file.aidLevels("vw-scirocco-gtx", preset, garage);
+            const lcd::GarageTuner levels = file.aidLevels(model, preset, garage);
             for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
                 const Json& web = one.at("read")[p][i];
                 CHECK(levels[i].has_value() == !web.is_null());
@@ -302,13 +304,13 @@ TEST_CASE("the player's own aid levels are kept per car and preset as in the web
         for (const Json& step : one.at("steps")) {
             const std::string preset = step.at("preset");
             if (step.contains("forget")) {
-                file.forgetAidLevels("vw-scirocco-gtx", preset, garage);
+                file.forgetAidLevels(model, preset, garage);
             } else {
                 lcd::GarageTuner levels{};
                 for (std::size_t i = 0; i < lcd::kTunerDials; i++)
                     if (const Json& v = step.at("levels")[i]; !v.is_null())
                         levels[i] = v.is_number() ? v.get<double>() : NAN;
-                file.keepAidLevels("vw-scirocco-gtx", preset, levels, garage);
+                file.keepAidLevels(model, preset, levels, garage);
             }
             // Its text the web's but for its numbers' writing: compared as JSON
             CHECK(parsedOrNull(entry()) == parsedOrNull(step.at("then")));
@@ -318,6 +320,35 @@ TEST_CASE("the player's own aid levels are kept per car and preset as in the web
     CHECK(cases == 400);
     std::error_code ignored;
     std::filesystem::remove_all(folder, ignored);
+}
+
+} // namespace
+
+TEST_CASE("the player's own aid levels are kept per car and preset as in the web version") {
+    checkAids("vw-scirocco-gtx", scirocco().garage, reference().at("aids"));
+    checkAids("nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc").garage, reference().at("r33Aids"));
+}
+
+TEST_CASE("each assist preset shows the aids that the car can have on it") {
+    std::size_t cases = 0;
+    for (const Json& one : reference().at("presetRows")) {
+        const std::string id = one.at("car");
+        const std::string preset = one.at("preset");
+        CAPTURE(id);
+        CAPTURE(preset);
+        const lcd::ShareCar* car = lcd::shareCar(id);
+        REQUIRE(car);
+        Json pages = Json::array();
+        for (const lcd::SetupGroup& group : lcd::sheetOnPreset(car->garage.sheet, car->garage, preset)) {
+            Json page = Json::array({group.id});
+            for (const lcd::SetupRow& row : group.rows)
+                page.push_back(row.id);
+            pages.push_back(page);
+        }
+        CHECK(pages == one.at("pages"));
+        cases++;
+    }
+    CHECK(cases == 15);
 }
 
 TEST_CASE("a bar that comes off is off at a click of 0 or less") {
@@ -445,6 +476,26 @@ const std::map<std::string, Reading>& readings() {
         }
         out["brakeTorque"] = [](Car c) { return c.vehicle().car().brakes.most; };
         out["diffPreload"] = [](Car c) { return c.vehicle().car().differential.preload; };
+        out["diffPower"] = [](Car c) { return c.vehicle().car().differential.power; };
+        out["diffCoast"] = [](Car c) { return c.vehicle().car().differential.coast; };
+        out["finalDrive"] = [](Car c) { return c.vehicle().car().gearbox.finalDrive; };
+        const auto coupling = [](double lcd::FourWheelDrive::* value) {
+            return [value](Car c) {
+                const std::optional<lcd::FourWheelDrive>& drive = c.vehicle().car().fourWheelDrive;
+                return drive ? (*drive).*value : NAN;
+            };
+        };
+        out["couplingMost"] = coupling(&lcd::FourWheelDrive::most);
+        out["couplingSlope"] = coupling(&lcd::FourWheelDrive::slope);
+        out["wastegate"] = [](Car c) {
+            return c.vehicle().car().engine.turbo ? c.vehicle().setup.wastegate : 1.0;
+        };
+        out["frontTrack"] = [](Car c) { return c.vehicle().car().front.track; };
+        out["rearTrack"] = [](Car c) { return c.vehicle().car().rear.track; };
+        out["upperBall"] = [](Car c) { return c.vehicle().car().front.links.upperBall.z; };
+        out["upperFront"] = [](Car c) { return c.vehicle().car().front.links.upperFront.z; };
+        out["upperRear"] = [](Car c) { return c.vehicle().car().front.links.upperRear.z; };
+        out["lowerBall"] = [](Car c) { return c.vehicle().car().front.links.lowerBall.z; };
         out["frontHeight"] = [](Car c) { return c.vehicle().car().aero.frontHeight; };
         out["rearHeight"] = [](Car c) { return c.vehicle().car().aero.rearHeight; };
         const auto wing = [](lcd::WingData::Place place) {
@@ -489,6 +540,7 @@ const std::map<std::string, Reading>& readings() {
             const auto of = [i](Car c) -> const lcd::VehicleWheel& { return c.vehicle().state().wheels[i]; };
             out[wheel + "staticHubDist"] = [of](Car c) { return of(c).restLength; };
             out[wheel + "springPreload"] = [of](Car c) { return of(c).preload; };
+            out[wheel + "mount"] = [of](Car c) { return of(c).mount.x; };
             out[wheel + "coldPressure"] = [of](Car c) { return of(c).coldPressure; };
             out[wheel + "pressure"] = [of](Car c) { return of(c).pressure; };
         }

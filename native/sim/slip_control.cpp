@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace lcd {
 
@@ -81,6 +82,12 @@ void stepAbs(AbsChannel& channel, const AbsInput& input, const AbsSettings& sett
     const double next = channel.pressure + (1.0 - channel.pressure) * (1.0 - js::exp(-rate * input.step));
     channel.pressure = next > 0.9995 ? 1.0 : std::clamp(next, 0.0, 1.0);
     channel.valve = AbsValve::Build;
+}
+
+double absVent(double phase, double duty, double depth) {
+    if (!(depth > 0.0) || !(duty > 0.0) || phase < 0.0 || phase >= duty)
+        return 1.0;
+    return std::clamp(1.0 - depth * js::sin(std::numbers::pi * (phase / duty)), 0.15, 1.0);
 }
 
 TractionAim tractionAim(double drySlip, const DrivenWheel& left, const DrivenWheel& right,

@@ -300,13 +300,11 @@ WheelStance Suspension::at(double travel, double steer, bool left, double radius
     pose.springLeverage = js::max(0.85, js::min(1.28, 1.0 + points_.leverageGrowth * z));
 
     const double outwards = left ? -1.0 : 1.0;
-    Vector3 patch;
     double turnPerRack = 0.0;
     if (steer == 0.0) {
         const StraightWheel& wheel = row.straight;
         pose.camber = wheel.camber;
         pose.steer = outwards * wheel.toeIn;
-        patch = wheel.hub + wheel.down * r;
         pose.hubInwards = wheel.hubInwards;
         pose.hubForwards = wheel.hubForwards;
         pose.patchInwards = wheel.hubInwards + r * wheel.patchInwards;
@@ -325,7 +323,6 @@ WheelStance Suspension::at(double travel, double steer, bool left, double radius
         const double down = groundwards(t.axle);
         const Vector3 toPatch{r * t.axle.y * t.axle.x * down, r * (t.axle.y * t.axle.y - 1.0) * down,
                               r * t.axle.y * t.axle.z * down};
-        patch = hub + toPatch;
         const Vector3 patchSpeed = speedAt(t.hubSpeed, t.spin, toPatch);
         pose.patchInwards = patchSpeed.x * t.perHubTravel;
         pose.patchForwards = patchSpeed.z * t.perHubTravel;
@@ -334,6 +331,8 @@ WheelStance Suspension::at(double travel, double steer, bool left, double radius
         turnPerRack = t.turnPerRack;
     }
 
+    // Of the wheel straight ahead: the steering's torque turns it about the kingpin itself
+    const Vector3 patch = row.straight.hub + row.straight.down * r;
     const double toGround = (patch.y - ball.y) * (1.0 / js::max(0.05, kingpin.y));
     pose.scrub = ball.x + toGround * kingpin.x - patch.x;
     pose.trail = ball.z + toGround * kingpin.z - patch.z;

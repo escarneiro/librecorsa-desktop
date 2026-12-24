@@ -17,6 +17,8 @@ constexpr double kTurn = 2.0 * std::numbers::pi;
 constexpr double kCliffLoss = 0.03;
 constexpr double kCliffRate = 3.0;
 constexpr double kWithoutCliff = 0.7;
+/// With this much of its best grip lost, a tyre is worn out with or without a cliff
+constexpr double kMostLoss = 0.2;
 
 /// Of a fully dirty tread, per metre
 double dirtPerMetre(Surface surface) {
@@ -30,6 +32,40 @@ double dirtPerMetre(Surface surface) {
     default:
         return 0.0;
     }
+}
+
+/// Where the grip starts to fall off a cliff
+double cliffOf(const CurvePoints& points) {
+    CurvePoint best;
+    for (std::size_t i = 0; i + 1 < points.size(); i++) {
+        const CurvePoint here = points[i];
+        const CurvePoint next = points[i + 1];
+        if (here.y >= best.y) {
+            best = here;
+            continue;
+        }
+        const double lost = 1.0 - here.y / best.y;
+        const double left = (here.y - points.back().y) / best.y;
+        const double rate = (here.y - next.y) / best.y / (next.x - here.x);
+        if (lost >= kCliffLoss && left >= kCliffLoss && rate >= (kCliffRate * lost) / (here.x - best.x))
+            return here.x;
+    }
+    return kWithoutCliff;
+}
+
+/// Where it has first fallen by `loss` from the best before; 1 if never
+double wornBy(const CurvePoints& points, double loss) {
+    double best = 0.0;
+    for (std::size_t i = 0; i < points.size(); i++) {
+        const CurvePoint here = points[i];
+        const double least = best * (1.0 - loss);
+        if (i > 0 && here.y < least) {
+            const CurvePoint before = points[i - 1];
+            return before.x + ((before.y - least) / js::max(1e-9, before.y - here.y)) * (here.x - before.x);
+        }
+        best = js::max(best, here.y);
+    }
+    return 1.0;
 }
 
 /// Metres of radius per wear beyond the least worn part's, and the most of it
@@ -65,22 +101,7 @@ double wearCliff(const CurvePoints* curve) {
         for (int i = 0; i <= 100; i++)
             points.push_back({i / 100.0, wornGrip(i / 100.0)});
     }
-
-    CurvePoint best;
-    for (std::size_t i = 0; i + 1 < points.size(); i++) {
-        const CurvePoint here = points[i];
-        const CurvePoint next = points[i + 1];
-        if (here.y >= best.y) {
-            best = here;
-            continue;
-        }
-        const double lost = 1.0 - here.y / best.y;
-        const double left = (here.y - points.back().y) / best.y;
-        const double rate = (here.y - next.y) / best.y / (next.x - here.x);
-        if (lost >= kCliffLoss && left >= kCliffLoss && rate >= (kCliffRate * lost) / (here.x - best.x))
-            return here.x;
-    }
-    return kWithoutCliff;
+    return js::min(cliffOf(points), wornBy(points, kMostLoss));
 }
 
 double treadDirt(double dirt, Surface surface, double speed, double step, double marbles) {

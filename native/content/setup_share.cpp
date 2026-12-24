@@ -867,9 +867,10 @@ SharedSetup buildSharedSetup(std::string_view vehicle, std::u16string_view name,
     return parsed(raw).value_or(onlyVehicle(vehicle));
 }
 
-ResolvedSetup resolveSetupForCar(const SharedSetup& shared, std::string_view vehicle, const GarageData& garage,
-                                 bool f1, const TyreSetup& tyres, const TyreSetupLimits& limits,
-                                 const GarageTuner& tuner, std::optional<double> fuelOffset) {
+ResolvedSetup resolveSetupForCar(const SharedSetup& shared, std::string_view vehicle,
+                                 const GarageData& garage, bool f1, const TyreSetup& tyres,
+                                 const TyreSetupLimits& limits, const GarageTuner& tuner,
+                                 std::optional<double> fuelOffset, std::string_view preset) {
     ResolvedSetup out;
     ChassisSetup chassis{};
     for (const auto& [field, value] : shared.chassis)
@@ -896,7 +897,7 @@ ResolvedSetup resolveSetupForCar(const SharedSetup& shared, std::string_view veh
             level = onScale(level, nullptr, from->garage.oldAbsLevels);
         merged[dial] = level;
     }
-    out.tuner = asTuner(tunerOnSheet(garage.sheet, f1, merged));
+    out.tuner = aidsOnPreset(asTuner(tunerOnSheet(garage.sheet, f1, merged)), garage, preset);
     out.differentCar = shared.vehicle != vehicle;
     return out;
 }

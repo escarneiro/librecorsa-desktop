@@ -2,6 +2,8 @@
 
 #include "sim/setup_data.hpp"
 
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace lcd {
@@ -15,6 +17,16 @@ struct SetupState {
 
 /// A car's sheet (`GarageData::sheet`) with its tyre rows based on the car's own tyre setup
 std::vector<SetupGroup> sheetFor(const std::vector<SetupGroup>& sheet, const TyreSetup& own);
+
+/// The assist preset that leaves a car only the aids it raced with
+inline constexpr std::string_view kOwnAidsPreset = "pro";
+/// The sheet as the Garage shows it on an assist preset: without the rows of aids that the car can't have on
+/// it, and without the electronics' page when none is left. A setup is still kept to the whole sheet
+std::vector<SetupGroup> sheetOnPreset(std::vector<SetupGroup> sheet, const GarageData& garage,
+                                      std::string_view preset);
+/// The TC and ABS levels as the preset allows them on the car, whole and on their scale; one not set stays so
+/// (the web's `clampAidsForPreset`)
+GarageTuner aidsOnPreset(GarageTuner levels, const GarageData& garage, std::string_view preset);
 
 /// The ranges of the sheet's tyre rows (a mod's are its base car's), which a saved tyre setup is read into
 TyreSetupLimits sheetTyreRanges(const std::vector<SetupGroup>& sheet);

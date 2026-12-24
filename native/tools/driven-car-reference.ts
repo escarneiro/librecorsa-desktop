@@ -15,9 +15,12 @@
  * With `CAR=` and the model of a mod's car (its `.glb`), only the drives of the car it is made on (the R32's or the R33's), by that car: `LCD_DRIVEN_CAR_REFERENCE=` and
  * the file made then has the test check them. For personal use: nothing made from such a car goes into the repository.
  *
+ * The drives are shared out among five processes of the tool (`PART=`).
+ *
  * When a drive differs, `--traces "its name"` writes it as a trace to `native/traces/reference/` too. With that there, the
  * test names the values that differ and the first frame.
  */
+import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as THREE from "three";
@@ -51,6 +54,8 @@ const ODD = structuredClone(VW_SCIROCCO_SIM_PROFILE) as CarSimProfile;
   Object.assign(ODD, { id: "odd", model: "vw-scirocco-gtx", braking: { lowG: 1.1, aeroG: 0.7, refMs: 45 } });
   delete (ODD as { understeerRadPerMs2?: number }).understeerRadPerMs2;
   Object.assign(ODD.electronics!, { tcStyle: "race" });
+  // And that it raced with, so that the player's isn't the kind for cars that raced without
+  ODD.assistDials.pro.tcLevel = 1;
   ODD.config.engine.powerCurve = ODD.config.engine.powerCurve.map(([rpm, power]) => [rpm, power * 3]) as typeof ODD.config.engine.powerCurve;
   ODD.config.clutch.lockRpm = 3950;
   // Starting temperatures that a cold start changes
@@ -78,6 +83,10 @@ interface Drive {
   autopilot?: Course;
   pace?: number;
   aids?: { traction: number; tractionCut: number; abs: number };
+  /** On the Pro preset, with its aids */
+  pro?: boolean;
+  /** The file has what the autopilot learnt of each corner */
+  learns?: boolean;
   manual?: boolean;
   /** With `manual`: the clutch by the pedal */
   clutchPedal?: boolean;
@@ -91,7 +100,7 @@ interface Drive {
   water?: number;
   wetness?: number;
   /** `keys` (−1, 0, 1) and `stick` steer through the steering assist; `steer` is then given only when it is here */
-  inputs?: Partial<Record<"throttle" | "brake" | "clutch" | "steer" | "keys" | "stick", Course>>;
+  inputs?: Partial<Record<"throttle" | "brake" | "clutch" | "steer" | "keys" | "stick" | "handbrake", Course>>;
   /** The stick through the assist (default), or straight to the rack */
   stickAssist?: boolean;
   /** The assist's sliders for the stick and the keys, where not the defaults */
@@ -426,6 +435,35 @@ for (let i = 0; i < 8; i++) {
     ],
   });
 }
+// Pulled by hand: a car without one (the R33) has no torque behind it. The Pro preset leaves a car the aids it raced with
+DRIVES.push(
+  { name: "the handbrake through a bend", car: "vw-scirocco-gtx", track: "pad", seconds: 14, frames: STEPS, wheel: true, inputs: { throttle: [[0, 1], [5, 1], [5.1, 0], [9, 0.7]], steer: [[0, 0], [4.6, 0], [5, 0.6], [7, -0.3], [8, 0], [10, -0.7], [12, 0]], handbrake: [[5.2, 0], [5.3, 1], [6.4, 1], [6.5, 0], [10, 0], [10.4, 0.45], [11.5, 0.45], [11.6, 0]] }, events: [{ at: 0.1, s: 300, speed: 22, lateral: 0, keepTyres: true }] },
+  { name: "the handbrake with ABS and on a hill", car: "vw-scirocco-gtx", track: "hilly", seconds: 14, frames: UNEVEN, aids: { traction: 5, tractionCut: 5, abs: 5 }, inputs: { throttle: [[0, 0.8], [4, 0.8], [4.1, 0]], brake: [[4.1, 0], [4.2, 0.7], [7, 0.7], [7.1, 0]], handbrake: [[4.5, 0], [4.6, 1.4], [12, 1.4], [12.1, -1]] } },
+  { name: "a handbrake that the R33 hasn't", car: R33, track: "pad", seconds: 6, frames: EVEN, inputs: { throttle: [[0, 1], [3, 1], [3.1, 0]], handbrake: [[2, 0], [2.1, 1]] } },
+  { name: "the autopilot leaves the handbrake", car: "vw-scirocco-gtx", track: "pad", seconds: 5, frames: EVEN, autopilot: steady(1), inputs: { handbrake: steady(1) } },
+  ...(["vw-scirocco-gtx", "bonneville", R33, R32] as const).map((car): Drive => ({
+    name: `the Pro preset on the ${car}`, car, track: "pad", seconds: 12, frames: UNEVEN, pro: true,
+    inputs: { throttle: [[0, 1], [4, 1], [4.1, 0], [6, 1]], brake: [[4, 0], [4.2, 1], [5.8, 1], [6, 0], [10, 0], [10.1, 1]], steer: [[1, 0], [2, 0.3], [3.5, 0]] },
+    events: [{ at: 0.1, s: 300, speed: 25, lateral: 0, keepTyres: true }, { at: 3, setup: { tuner: { tcLevel: 6, tc2Level: 4, absLevel: 7, brakeBiasPct: 95 } } }],
+  })),
+  // The factory's ABS on little grip, and the player's own in the wet
+  { name: "the R33 brakes onto the grass", car: R33, track: "pad", seconds: 9, frames: EVEN, aids: { traction: 0, tractionCut: 1, abs: 2 }, inputs: { brake: [[1, 0], [1.1, 1]], steer: [[0.5, 0.1], [2, 0.1], [3, -0.1]] }, events: [{ at: 0.1, s: 300, speed: 40, lateral: 5, keepTyres: true }] },
+  ...([["bonneville", 0.1], ["vw-scirocco-gtx", 0.8], [R33, 0.8], [R32, 2]] as const).map(([car, water]): Drive => ({
+    name: `the player's aids in ${water} mm on the ${car}`, car, track: "pad", seconds: 12, frames: EVEN, water, wetness: 1, aids: { traction: 4, tractionCut: 6, abs: 4 },
+    inputs: { throttle: [[0, 1], [5, 1], [5.1, 0], [8.5, 1]], brake: [[5.1, 0], [5.3, 1], [8, 1], [8.1, 0]], steer: [[1, 0], [2, 0.35], [4, -0.2], [6, 0.15], [7, 0]] }, events: [{ at: 0.1, s: 500, speed: 24, lateral: 0, keepTyres: true }],
+  })),
+  // Laps in which the autopilot learns its corners, and one it takes over from a setup
+  { name: "the R33 learns its corners", car: R33, track: "hilly", seconds: 250, frames: EVEN, autopilot: steady(1), pace: 1, learns: true },
+  { name: "the R33 learns nothing on a damp road", car: R33, track: "hilly", seconds: 60, frames: EVEN, autopilot: steady(1), pace: 1, wetness: 0.08, learns: true },
+  { name: "the Scirocco learns its corners", car: "vw-scirocco-gtx", track: "pad", seconds: 210, frames: EVEN, autopilot: steady(1), pace: 1, learns: true, events: [{ at: 150, s: 900, speed: 20, lateral: 1, keepTyres: true }] },
+);
+/** The garage's dials that turn one part each, far enough to feel: `key` is the car's name and what is set */
+for (const [car, chassis] of [
+  [R33, { casterFrontDeg: 4 }], [R33, { casterFrontDeg: -3 }], [R33, { diffPowerPct: 30, diffCoastPct: -25 }], [R33, { turboBoostPct: -30 }], [R33, { finalDrivePct: 10 }], [R33, { trackWidthFrontMm: 20, trackWidthRearMm: -30 }],
+  [R33, { cornerPackerFrontMm: -15, cornerPackerRearMm: 20 }], [R32, { awdCentreLockPct: -50 }], [R32, { awdCentreLockPct: 50, turboBoostPct: -15 }], [R32, { chassisTorsionPct: -35 }], ["vw-scirocco-gtx", { chassisTorsionPct: 35, finalDrivePct: -12 }],
+  ["bonneville", { casterFrontDeg: 6, diffPowerPct: 40 }], ["odd", { chassisTorsionPct: -35, trackWidthFrontMm: -20 }],
+] as [Drive["car"], Partial<ChassisSetup>][])
+  DRIVES.push({ name: `${Object.entries(chassis).map(([k, v]) => `${k} ${v}`).join(" and ")} on the ${car}`, car, track: "hilly", seconds: 14, frames: STEPS, wheel: true, aids: { traction: 0, tractionCut: 1, abs: 5 }, inputs: { throttle: [[0, 1], [7, 1], [7.1, 0], [9, 1]], brake: [[7, 0], [7.2, 0.9], [8.8, 0.9], [8.9, 0]], steer: [[0, 0], [2, 0.25], [4, -0.3], [6, 0], [9, 0.4], [12, -0.2]] }, events: [{ at: 0, setup: { chassis } }, { at: 0.1, s: 1500, speed: 30, lateral: 0, keepTyres: true }] });
 if (process.env.CAR) {
   const base = CARS.own.model === R32 ? R32 : R33;
   for (const d of DRIVES.splice(0).filter((d) => d.car === base)) DRIVES.push({ ...d, car: "own" });
@@ -485,6 +523,7 @@ function run(d: Drive, index: number) {
   }
   const t = sim.telemetry;
   if (d.aids) [sim.tcLevel, sim.tc2Level, sim.absLevel] = [d.aids.traction, d.aids.tractionCut, d.aids.abs];
+  if (d.pro) sim.assistPreset = "pro";
   sim.autoGearbox = !d.manual;
   sim.autoClutch = !d.clutchPedal;
   sim.restInNeutral = d.restsInNeutral ?? false;
@@ -516,6 +555,7 @@ function run(d: Drive, index: number) {
   for (const name of ["throttle", "brake", "steer"] as const) add(`input.${name}`, () => given[name]);
   add("input.ignitionCut", () => given.ignitionCut ?? 1);
   add("input.clutch", () => given.clutch ?? 0);
+  add("input.handbrake", () => given.handbrake ?? 0);
   for (let i = 0; i < 4; i++) add(`input.brakeWheelScale[${i}]`, () => given.brakeWheelScale?.[i] ?? 1);
   for (const of of ["position", "velocity", "angularVelocity"] as const) for (const axis of ["x", "y", "z"] as const) add(`vehicle.${of}.${axis}`, () => v[of][axis]);
   for (const axis of ["x", "y", "z", "w"] as const) add(`vehicle.quaternion.${axis}`, () => v.quaternion[axis]);
@@ -598,7 +638,7 @@ function run(d: Drive, index: number) {
       if (what === "first" || what === "reverse") shift.selectGear = what === "first" ? 1 : -1;
     }
     const dt = d.frames[frames % d.frames.length];
-    sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, ...steering, steerRim: d.wheel ?? false, ...shift });
+    sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, ...(has("handbrake") ? { handbrake: at("handbrake") } : {}), ...steering, steerRim: d.wheel ?? false, ...shift });
     if (feel && force) {
       const rimDeg = d.wheel && has("steer") ? at("steer") * RIM_PER_STEER : null;
       const out = feel.shape({ telemetry: { ...t, f12026: { ...t.f12026!, carId: d.car === R33 || d.car === R32 ? d.car : d.car === "own" ? CARS.own.model! : SHIFT_CAR } }, wheel: force.settings, dtS: dt, rimDeg, carLockDeg: RIM_LOCK, hwDamper: false });
@@ -623,7 +663,7 @@ function run(d: Drive, index: number) {
   if (walled) console.error(`${d.name}: against a wall ${walled} frames`);
   console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
   // The sliders as the assist got them; JSON has no NaN, so a broken one is written as null
-  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), names: reader.columns.map((c) => c.name) };
+  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(d.learns ? { corners: sim.ownCornerGains() } : {}), ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), names: reader.columns.map((c) => c.name) };
 }
 
 // ---- Laps timed on ways round that no car could drive
@@ -739,14 +779,82 @@ const edgesOn = (ground: TrackColliderQuery, what: string) => {
   console.error(`${what} edges: ${e.pos.filter((x) => x < 6.99).length} pieces narrowed on the right, ${e.neg.filter((x) => x < 6.99).length} on the left, kerbs past the width ${e.posOut.filter((x) => x > 0).length} + ${e.negOut.filter((x) => x > 0).length}`);
   return { left: list(e.neg), right: list(e.pos), leftKerb: list(e.negOut), rightKerb: list(e.posOut) };
 };
+/**
+ * What the own driver learns of its corners from made-up passes, mostly with the tyres near their limit, where a drive
+ * would nearly always take the largest step. Each stretch of the lap has its own use of the tyres, turn, slide and
+ * mishaps, drawn by chance as `tests/driven_car_test.cpp` draws them; what it has learnt is told after every lap
+ */
+const STRETCH = 60;
+const PLANNED = 40;
+function lessons(car: string, track: keyof typeof TRACKS, startSeed: number) {
+  const sim = new F12026CarSim(circuit(track), null, CARS[car]);
+  const learner = sim as unknown as { ownLearning(): { apply: Int16Array; gain: Float32Array }; ownLearnPlaced: boolean; ownCornerGains(): { gain: number[]; passes: number[] }; ownLearnObserve(...of: unknown[]): void };
+  const length = getActiveTrackData().totalLengthM;
+  const prof = new Float32Array(64).fill(PLANNED);
+  seed = startSeed;
+  const random = chance;
+  const of = (low: number, high: number) => low + random() * (high - low);
+  const laps = [];
+  const wheel = { circleFraction: 0, fz: 1 };
+  const seen = { yaw: 0, wetness: 0, off: false };
+  Object.defineProperty(sim, "vehicle", { value: { get wetness() { return seen.wetness; }, wheels: [wheel, wheel, wheel, wheel] } });
+  Object.defineProperty(sim, "telemetry", { value: { get offTrack() { return seen.off; } } });
+  Object.defineProperty(sim, "bodyYawRate", { value: () => seen.yaw });
+  const sample = getActiveTrackData().getSampleAtDistance(0);
+  for (let lap = 0; lap < 14; lap++) {
+    for (let from = 0; from < length; from += STRETCH) {
+      const use = random() < 0.04 ? of(0.2, 1.2) : of(0.94, 0.985);
+      const pace = random() < 0.1 ? of(0.75, 1.15) : of(0.97, 1.03);
+      const quick = random() < 0.06 ? of(0.95, 1.07) : of(0.98, 1.02);
+      const yaw = random() < 0.1 ? of(0, 0.2) : of(0.2, 0.3);
+      const slide = random() < 0.06 ? of(0, 0.2) : of(0.02, 0.08);
+      const away = random() < 0.1 ? of(1, 2.7) : of(0, 1.3);
+      const off = random() < 0.004;
+      const wet = random() < 0.02;
+      if (random() < 0.02) learner.ownLearnPlaced = true;
+      const step = random() < 0.2 ? 1 / 100 : 1 / 400;
+      wheel.circleFraction = use;
+      seen.off = off;
+      seen.wetness = wet ? 0.06 : 0.04;
+      for (let s = from; s < Math.min(length, from + STRETCH); s += 0.5) {
+        const share = (s - from) / STRETCH;
+        const limit = PLANNED * pace;
+        const speed = limit * quick;
+        seen.yaw = yaw * (1 - 0.25 * share);
+        learner.ownLearnObserve(s, speed, step, prof, limit, away * share, -slide * share, false, 0, sample);
+      }
+    }
+    const { apply, gain } = learner.ownLearning();
+    const shares = new Hash();
+    for (const c of apply) shares.add(c >= 0 ? gain[c] : 1);
+    laps.push({ ...learner.ownCornerGains(), shares: shares.text });
+  }
+  return { car, track, seed: startSeed, laps };
+}
+
+const PARTS = 5;
+// The short ones first: they show most mistakes
+DRIVES.sort((a, b) => a.seconds - b.seconds);
+type Driven = [number, ReturnType<typeof run>][];
+const part = (k: number): Driven => DRIVES.flatMap((d, i) => (i % PARTS === k ? [[i, run(d, i)] as [number, ReturnType<typeof run>]] : []));
+if (process.env.PART) {
+  process.stdout.write(JSON.stringify(part(Number(process.env.PART))));
+  return;
+}
+const shared = Array.from({ length: PARTS }, (_, k) => new Promise<Driven>((done, failed) => {
+  const child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { env: { ...process.env, PART: String(k) }, stdio: ["ignore", "pipe", "inherit"] });
+  const text: Buffer[] = [];
+  child.stdout.on("data", (some: Buffer) => text.push(some));
+  child.on("close", (code) => (code === 0 ? done(JSON.parse(Buffer.concat(text).toString())) : failed(new Error(`part ${k} ended with ${code}`))));
+}));
 const padEdges = edgesOn(padGround(), "pad model's");
 if (process.env.EDGES_ONLY) process.exit(0);
 
-// The short ones first: they show most mistakes
-const drives = DRIVES.sort((a, b) => a.seconds - b.seconds).map((d, i) => run(d, i));
+const drives = (await Promise.all(shared)).flat().sort((a, b) => a[0] - b[0]).map(([, drive]) => drive);
 const names = drives[0].names;
 console.log(JSON.stringify({
   ...(process.env.CAR ? { ownModel: path.resolve(process.env.CAR), ownBase: CARS.own.model } : {}), chunk: CHUNK, names, padEdges, padBarriers: PAD_BARRIERS, rimPerSteer: RIM_PER_STEER, rimLock: RIM_LOCK, cars: { odd: { ...ODD, tables: { startFuelKg: 22, revLightsRpm: revRangeFor(SHIFT_CAR), garage: garageTables(SHIFT_CAR) } } }, drives: drives.map(({ names: _, ...d }) => d), ways: WAYS.map(timed),
+  lessons: [lessons(R33, "hilly", 11), lessons(R33, "pad", 12), lessons(R32, "hilly", 13), lessons("vw-scirocco-gtx", "hilly", 14)],
   guides: (["pad", "hilly"] as const).flatMap((track) => [...Object.keys(CARS), null].flatMap((car) => (["f1", "gt3", "road"] as const).map((line) => guide(track, car, line)))).concat((["pad", "hilly"] as const).flatMap((track) => [100, 180, 250].flatMap((count) => [...Object.keys(CARS), null].map((car) => guide(track, car, "gt3", count))))),
 }));
 })();

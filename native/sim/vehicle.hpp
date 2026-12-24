@@ -129,8 +129,9 @@ struct VehicleWheel {
     /// About the road's normal, and the same as the steering feels it
     double aligning = 0.0;
     double aligningAtRack = 0.0;
-    /// From turning the wheel on the spot
+    /// From turning the wheel on the spot, and the same as the steering feels it
     double twisting = 0.0;
+    double twistingAtRack = 0.0;
     double twist = 0.0;
     /// What the wheel steers by itself, without the driver. NaN before the first step.
     double ownSteer = std::numeric_limits<double>::quiet_NaN();
@@ -207,8 +208,9 @@ struct Drivetrain {
     double engineSpeed = 0.0;
     /// The throttle plate as the engine's air follows it, from 0 to 1
     double plate = 0.0;
-    /// The turbo's, as in `TurboData`
+    /// The turbo's, as in `TurboData`, and those of `EngineData::moreTurbos`
     double boost = 0.0;
+    std::vector<double> moreBoosts;
     /// 1 when closed
     double clutch = 1.0;
     /// 1 when the engine turns faster than the gearbox by its idle speed or more
@@ -327,6 +329,8 @@ struct VehicleSetup {
     double frontDucts = 1.0;
     double rearDucts = 1.0;
     double engineBraking = 1.0;
+    /// The most boost that the wastegate lets the turbos make, as a share of theirs: 0.4 at the least
+    double wastegate = 1.0;
     /// From 1 to 5, where the throttle gets softer and the engine weaker
     int engineMap = 1;
     /// The differential's dials, from 1 to 12: without throttle, and with
@@ -418,9 +422,9 @@ public:
     void fitTyres(std::size_t compound);
     /// psi
     void setColdPressure(std::size_t wheel, double pressure);
-    /// For the garage's changes to the car's data. What the vehicle worked out from the car when it was made (its
-    /// tyres, curves, brake lags and rake at rest) stays. `refit` after it.
-    void changeCar(const CarData& car) { car_ = car; }
+    /// For the garage's changes to the car's data. What the vehicle worked out from the car when it was made
+    /// (its tyres, curves, brake lags, outline and rake at rest) stays. `refit` after it.
+    void changeCar(const CarData& car);
     /// The front wheels' angle at full lock (rad)
     double lock() const { return setup.lock.value_or(lock_); }
     void setGround(Ground& ground) { ground_ = &ground; }
@@ -516,6 +520,8 @@ private:
                       double rightLeverage, double pitching, double time, double heaveGap) const;
     void pushHub(VehicleWheel& wheel, const Footing& on, const Vector3& force, double time);
     void twistBody(double time);
+    /// From the car's data
+    void setTwist();
     void move(double time);
     void addForce(const Vector3& force, const Vector3& point);
     double rollMoment(const Vector3& force, const Vector3& point) const;
@@ -556,9 +562,12 @@ private:
     double closeClutch(const DriverInput& input, double rpm) const;
     double closeClutchByItself(const DriverInput& input, double rpm) const;
     double openThrottle(double time, const DriverInput& input, double rpm, double speed, bool shiftingDown);
-    /// The share of its torque that an engine has while its turbo is behind
+    /// `VehicleSetup::wastegate` within its limits
+    double wastegate() const;
+    /// The share of its torque that an engine has while its turbos are behind
     double torqueForBoost(double rpm, double plate) const;
     void spool(double time);
+    double limiterShare(double rpm) const;
     bool shiftingDown() const;
     Engine runEngine(double time, const DriverInput& input, double rpm, double speed, double& clutch);
     void brake(double time, const DriverInput& input, double engineBraking);

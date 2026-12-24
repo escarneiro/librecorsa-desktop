@@ -123,6 +123,7 @@ void setUp(Vehicle& v, const Json& drive) {
     setup.read("automaticClutch", v.setup.automaticClutch);
     setup.read("automaticGearbox", v.setup.automaticGearbox);
     setup.read("coldStart", v.setup.coldStart);
+    setup.read("wastegate", v.setup.wastegate);
     if (drive.contains("setup") && drive["setup"].contains("blankets"))
         v.setup.blankets = drive["setup"]["blankets"].get<bool>();
 

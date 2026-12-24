@@ -61,23 +61,80 @@ enum class ChassisField : std::size_t {
     GearRatioSet,
     /// 1 on, −1 off, 0 as the car's tyres have it
     TyreBlankets,
+    CasterFrontDeg,
+    // Percentage points on the differential's own shares, with throttle and without
+    DiffPowerPct,
+    DiffCoastPct,
+    /// + is shorter gearing
+    FinalDrivePct,
+    /// Of the turbos' most boost
+    TurboBoostPct,
+    /// Of what the coupling between the axles passes
+    AwdCentreLockPct,
+    /// Of the body's stiffness against twisting
+    ChassisTorsionPct,
+    // Between an axle's two wheels, on the whole axle
+    TrackWidthFrontMm,
+    TrackWidthRearMm,
 };
-inline constexpr std::size_t kChassisFields = 46;
+inline constexpr std::size_t kChassisFields = 55;
 
 /// As the web's files name them
-inline constexpr std::array<std::string_view, kChassisFields> kChassisFieldNames{
-    "frontWingClicks",       "rearWingClicks",        "rideHeightFrontMm",      "rideHeightRearMm",
-    "springFrontPct",        "springRearPct",         "arbFrontPct",            "arbRearPct",
-    "bumpFrontPct",          "bumpRearPct",           "fastBumpFrontPct",       "fastBumpRearPct",
-    "reboundFrontPct",       "reboundRearPct",        "fastReboundFrontPct",    "fastReboundRearPct",
-    "toeFrontDeg",           "toeRearDeg",            "brakePowerPct",          "engineBrakingPct",
-    "steerRatioDelta",       "bumpStopRateFrontPct",  "bumpStopRateRearPct",    "bumpStopRangeFrontMm",
-    "bumpStopRangeRearMm",   "diffPreloadNm",         "brakeDuctFront",         "brakeDuctRear",
-    "fuelDeltaKg",           "heaveSpringFrontPct",   "heaveSpringRearPct",     "heavePackerFrontMm",
-    "heavePackerRearMm",     "cornerPackerFrontMm",   "cornerPackerRearMm",     "heaveBumpFrontPct",
-    "heaveBumpRearPct",      "heaveFastBumpFrontPct", "heaveFastBumpRearPct",   "heaveReboundFrontPct",
-    "heaveReboundRearPct",   "heaveFastReboundFrontPct", "heaveFastReboundRearPct", "radiatorTapeSteps",
-    "gearRatioSet",          "tyreBlankets"};
+inline constexpr std::array<std::string_view, kChassisFields> kChassisFieldNames{"frontWingClicks",
+                                                                                 "rearWingClicks",
+                                                                                 "rideHeightFrontMm",
+                                                                                 "rideHeightRearMm",
+                                                                                 "springFrontPct",
+                                                                                 "springRearPct",
+                                                                                 "arbFrontPct",
+                                                                                 "arbRearPct",
+                                                                                 "bumpFrontPct",
+                                                                                 "bumpRearPct",
+                                                                                 "fastBumpFrontPct",
+                                                                                 "fastBumpRearPct",
+                                                                                 "reboundFrontPct",
+                                                                                 "reboundRearPct",
+                                                                                 "fastReboundFrontPct",
+                                                                                 "fastReboundRearPct",
+                                                                                 "toeFrontDeg",
+                                                                                 "toeRearDeg",
+                                                                                 "brakePowerPct",
+                                                                                 "engineBrakingPct",
+                                                                                 "steerRatioDelta",
+                                                                                 "bumpStopRateFrontPct",
+                                                                                 "bumpStopRateRearPct",
+                                                                                 "bumpStopRangeFrontMm",
+                                                                                 "bumpStopRangeRearMm",
+                                                                                 "diffPreloadNm",
+                                                                                 "brakeDuctFront",
+                                                                                 "brakeDuctRear",
+                                                                                 "fuelDeltaKg",
+                                                                                 "heaveSpringFrontPct",
+                                                                                 "heaveSpringRearPct",
+                                                                                 "heavePackerFrontMm",
+                                                                                 "heavePackerRearMm",
+                                                                                 "cornerPackerFrontMm",
+                                                                                 "cornerPackerRearMm",
+                                                                                 "heaveBumpFrontPct",
+                                                                                 "heaveBumpRearPct",
+                                                                                 "heaveFastBumpFrontPct",
+                                                                                 "heaveFastBumpRearPct",
+                                                                                 "heaveReboundFrontPct",
+                                                                                 "heaveReboundRearPct",
+                                                                                 "heaveFastReboundFrontPct",
+                                                                                 "heaveFastReboundRearPct",
+                                                                                 "radiatorTapeSteps",
+                                                                                 "gearRatioSet",
+                                                                                 "tyreBlankets",
+                                                                                 "casterFrontDeg",
+                                                                                 "diffPowerPct",
+                                                                                 "diffCoastPct",
+                                                                                 "finalDrivePct",
+                                                                                 "turboBoostPct",
+                                                                                 "awdCentreLockPct",
+                                                                                 "chassisTorsionPct",
+                                                                                 "trackWidthFrontMm",
+                                                                                 "trackWidthRearMm"};
 
 /// The wings' angles to choose from, beside the setup sheet's clicks (the web's `AeroSetupPreset`)
 enum class AeroPackage : std::size_t { LowDownforce, Balanced, HighDownforce };
@@ -188,6 +245,10 @@ struct GarageData {
     /// without `tcScale` or `absScale`). Missing: kept as it is
     std::optional<std::array<int, 13>> oldTractionLevels;
     std::optional<std::array<int, 13>> oldAbsLevels;
+    /// The car raced with traction control, and with ABS. One it didn't race with can't be turned on without
+    /// the driving aids
+    bool racedTraction = false;
+    bool racedAbs = false;
     /// The tyre a car on one compound has, by its name. Empty: it has a choice of compounds
     std::string onlyTyre;
     /// No choice of aero package

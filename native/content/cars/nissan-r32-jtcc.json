@@ -273,7 +273,8 @@
   "awd": {
    "centre": {
     "rampNmPerRadS": 100,
-    "maxTorqueNm": 1000
+    "maxTorqueNm": 1000,
+    "overrunTorqueNm": 400
    },
    "secondaryDiff": {
     "power": 0.03,
@@ -1820,7 +1821,7 @@
    "absLevel": 0
   },
   "semi_pro": {
-   "tcLevel": 0,
+   "tcLevel": 3,
    "tc2Level": 6,
    "absLevel": 3
   },
@@ -1854,6 +1855,8 @@
    "wingClickDeg": [ 0, 0 ],
    "oldTcLevels": [ 0, 2, 3, 3, 3, 3, 3, 3, 4, 5, 5, 6, 7 ],
    "oldAbsLevels": [ 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3 ],
+   "racedTc": false,
+   "racedAbs": false,
    "oneAeroPackage": true,
    "sheet": [
     {
@@ -1874,7 +1877,7 @@
        "toggle": true,
        "invert": false,
        "more": "Warm tyres from the first corner",
-       "less": "Cold out of the garage, warm them on the out-lap",
+       "less": "Cold out of the garage; warm them up on the out-lap",
        "texts": [ "Off", "On" ]
       },
       {
@@ -1934,6 +1937,34 @@
        "texts": [ "10.0 psi", "10.5 psi", "11.0 psi", "11.5 psi", "12.0 psi", "12.5 psi", "13.0 psi", "13.5 psi", "14.0 psi", "14.5 psi", "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi" ]
       },
       {
+       "id": "camberFront",
+       "label": "Front camber",
+       "kind": "tyre",
+       "field": 4,
+       "min": -4,
+       "max": 0,
+       "step": 0.1,
+       "toggle": false,
+       "invert": true,
+       "more": "More front grip mid-corner",
+       "less": "Better braking, even wear",
+       "texts": [ "-4.0°", "-3.9°", "-3.8°", "-3.7°", "-3.6°", "-3.5°", "-3.4°", "-3.3°", "-3.2°", "-3.1°", "-3.0°", "-2.9°", "-2.8°", "-2.7°", "-2.6°", "-2.5°", "-2.4°", "-2.3°", "-2.2°", "-2.1°", "-2.0°", "-1.9°", "-1.8°", "-1.7°", "-1.6°", "-1.5°", "-1.4°", "-1.3°", "-1.2°", "-1.1°", "-1.0°", "-0.9°", "-0.8°", "-0.7°", "-0.6°", "-0.5°", "-0.4°", "-0.3°", "-0.2°", "-0.1°", "0.0°" ]
+      },
+      {
+       "id": "camberRear",
+       "label": "Rear camber",
+       "kind": "tyre",
+       "field": 5,
+       "min": -4,
+       "max": 0,
+       "step": 0.1,
+       "toggle": false,
+       "invert": true,
+       "more": "More rear lateral grip",
+       "less": "Better traction out of slow corners",
+       "texts": [ "-4.0°", "-3.9°", "-3.8°", "-3.7°", "-3.6°", "-3.5°", "-3.4°", "-3.3°", "-3.2°", "-3.1°", "-3.0°", "-2.9°", "-2.8°", "-2.7°", "-2.6°", "-2.5°", "-2.4°", "-2.3°", "-2.2°", "-2.1°", "-2.0°", "-1.9°", "-1.8°", "-1.7°", "-1.6°", "-1.5°", "-1.4°", "-1.3°", "-1.2°", "-1.1°", "-1.0°", "-0.9°", "-0.8°", "-0.7°", "-0.6°", "-0.5°", "-0.4°", "-0.3°", "-0.2°", "-0.1°", "0.0°" ]
+      },
+      {
        "id": "toeFrontDeg",
        "label": "Front toe",
        "kind": "chassis",
@@ -1966,186 +1997,29 @@
        "texts": [ "0.40° out", "0.39° out", "0.38° out", "0.37° out", "0.36° out", "0.35° out", "0.34° out", "0.33° out", "0.32° out", "0.31° out", "0.30° out", "0.29° out", "0.28° out", "0.27° out", "0.26° out", "0.25° out", "0.24° out", "0.23° out", "0.22° out", "0.21° out", "0.20° out", "0.19° out", "0.18° out", "0.17° out", "0.16° out", "0.15° out", "0.14° out", "0.13° out", "0.12° out", "0.11° out", "0.10° out", "0.09° out", "0.08° out", "0.07° out", "0.06° out", "0.05° out", "0.04° out", "0.03° out", "0.02° out", "0.01° out", "0.00°", "0.01° in", "0.02° in", "0.03° in", "0.04° in", "0.05° in", "0.06° in", "0.07° in", "0.08° in", "0.09° in", "0.10° in", "0.11° in", "0.12° in", "0.13° in", "0.14° in", "0.15° in", "0.16° in", "0.17° in", "0.18° in", "0.19° in", "0.20° in", "0.21° in", "0.22° in", "0.23° in", "0.24° in", "0.25° in", "0.26° in", "0.27° in", "0.28° in", "0.29° in", "0.30° in", "0.31° in", "0.32° in", "0.33° in", "0.34° in", "0.35° in", "0.36° in", "0.37° in", "0.38° in", "0.39° in", "0.40° in" ]
       },
       {
-       "id": "camberFront",
-       "label": "Front camber",
-       "kind": "tyre",
-       "field": 4,
-       "min": -4,
-       "max": 0,
-       "step": 0.1,
+       "id": "casterFrontDeg",
+       "label": "Front caster",
+       "kind": "chassis",
+       "field": 46,
+       "min": 0.7,
+       "max": 7.7,
+       "step": 0.2,
+       "base": 3.7,
+       "perUnit": 1,
        "toggle": false,
-       "invert": true,
-       "more": "More front grip mid-corner",
-       "less": "Better braking, even wear",
-       "texts": [ "-4.0°", "-3.9°", "-3.8°", "-3.7°", "-3.6°", "-3.5°", "-3.4°", "-3.3°", "-3.2°", "-3.1°", "-3.0°", "-2.9°", "-2.8°", "-2.7°", "-2.6°", "-2.5°", "-2.4°", "-2.3°", "-2.2°", "-2.1°", "-2.0°", "-1.9°", "-1.8°", "-1.7°", "-1.6°", "-1.5°", "-1.4°", "-1.3°", "-1.2°", "-1.1°", "-1.0°", "-0.9°", "-0.8°", "-0.7°", "-0.6°", "-0.5°", "-0.4°", "-0.3°", "-0.2°", "-0.1°", "0.0°" ]
-      },
-      {
-       "id": "camberRear",
-       "label": "Rear camber",
-       "kind": "tyre",
-       "field": 5,
-       "min": -4,
-       "max": 0,
-       "step": 0.1,
-       "toggle": false,
-       "invert": true,
-       "more": "More rear lateral grip",
-       "less": "Better traction out of slow corners",
-       "texts": [ "-4.0°", "-3.9°", "-3.8°", "-3.7°", "-3.6°", "-3.5°", "-3.4°", "-3.3°", "-3.2°", "-3.1°", "-3.0°", "-2.9°", "-2.8°", "-2.7°", "-2.6°", "-2.5°", "-2.4°", "-2.3°", "-2.2°", "-2.1°", "-2.0°", "-1.9°", "-1.8°", "-1.7°", "-1.6°", "-1.5°", "-1.4°", "-1.3°", "-1.2°", "-1.1°", "-1.0°", "-0.9°", "-0.8°", "-0.7°", "-0.6°", "-0.5°", "-0.4°", "-0.3°", "-0.2°", "-0.1°", "0.0°" ]
+       "invert": false,
+       "more": "Heavier self-centring, more camber gain and jacking",
+       "less": "Lighter steering, calmer entry",
+       "texts": [ "0.7°", "0.9°", "1.1°", "1.3°", "1.5°", "1.7°", "1.9°", "2.1°", "2.3°", "2.5°", "2.7°", "2.9°", "3.1°", "3.3°", "3.5°", "3.7°", "3.9°", "4.1°", "4.3°", "4.5°", "4.7°", "4.9°", "5.1°", "5.3°", "5.5°", "5.7°", "5.9°", "6.1°", "6.3°", "6.5°", "6.7°", "6.9°", "7.1°", "7.3°", "7.5°", "7.7°" ]
       }
      ]
     },
     {
-     "id": "electronics",
-     "label": "Electronics",
-     "short": "Electr.",
-     "extras": [ "assists" ],
-     "params": [
-      {
-       "id": "tcLevel",
-       "label": "TC 1",
-       "kind": "tuner",
-       "field": 0,
-       "min": 0,
-       "max": 12,
-       "step": 1,
-       "base": 5,
-       "toggle": false,
-       "invert": false,
-       "more": "Less wheelspin, slower exits",
-       "less": "Faster exits, rear can step out",
-       "texts": [ "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
-      },
-      {
-       "id": "tc2Level",
-       "label": "TC 2",
-       "kind": "tuner",
-       "field": 1,
-       "min": 1,
-       "max": 12,
-       "step": 1,
-       "base": 6,
-       "toggle": false,
-       "invert": false,
-       "more": "Hard cut: catches slides firmly",
-       "less": "Soft cut: keeps more drive",
-       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
-      },
-      {
-       "id": "absLevel",
-       "label": "ABS",
-       "kind": "tuner",
-       "field": 3,
-       "min": 0,
-       "max": 12,
-       "step": 1,
-       "base": 5,
-       "toggle": false,
-       "invert": false,
-       "more": "No lock-ups, longer stops",
-       "less": "Shorter stops if you are precise",
-       "texts": [ "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
-      },
-      {
-       "id": "engineMap",
-       "label": "Engine map",
-       "kind": "tuner",
-       "field": 9,
-       "min": 1,
-       "max": 5,
-       "step": 1,
-       "base": 2,
-       "toggle": false,
-       "invert": false,
-       "more": "Softer throttle, less power",
-       "less": "Full power, sharper throttle",
-       "texts": [ "1 · Max", "2 · Race", "3 · Smooth", "4 · Lean", "5 · Save" ]
-      }
-     ]
-    },
-    {
-     "id": "mechanical",
-     "label": "Mechanical grip",
-     "short": "Mech.",
+     "id": "chassis",
+     "label": "Chassis",
+     "short": "Chassis",
      "extras": [],
      "params": [
-      {
-       "id": "arbFrontPct",
-       "label": "Front anti-roll bar",
-       "kind": "antiRollBar",
-       "field": 6,
-       "min": 1,
-       "max": 21,
-       "step": 1,
-       "base": 11,
-       "toggle": false,
-       "invert": false,
-       "more": "Quick direction changes, understeer",
-       "less": "More front grip mid-corner",
-       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21" ]
-      },
-      {
-       "id": "arbRearPct",
-       "label": "Rear anti-roll bar",
-       "kind": "antiRollBar",
-       "field": 7,
-       "min": 1,
-       "max": 21,
-       "step": 1,
-       "base": 11,
-       "toggle": false,
-       "invert": false,
-       "more": "More rotation, less exit traction",
-       "less": "More rear grip, more understeer",
-       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21" ]
-      },
-      {
-       "id": "brakePowerPct",
-       "label": "Brake power",
-       "kind": "chassis",
-       "field": 18,
-       "min": 80,
-       "max": 100,
-       "step": 1,
-       "base": 100,
-       "perUnit": 1,
-       "toggle": false,
-       "invert": false,
-       "more": "Shorter stops, locks sooner",
-       "less": "Easier to modulate, longer stops",
-       "texts": [ "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%", "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%" ]
-      },
-      {
-       "id": "brakeBiasPct",
-       "label": "Brake bias",
-       "kind": "tuner",
-       "field": 4,
-       "min": 52,
-       "max": 80,
-       "step": 0.5,
-       "base": 70,
-       "toggle": false,
-       "invert": false,
-       "more": "Stable braking, fronts lock first",
-       "less": "Rotates on entry, rears lock first",
-       "texts": [ "52.0%", "52.5%", "53.0%", "53.5%", "54.0%", "54.5%", "55.0%", "55.5%", "56.0%", "56.5%", "57.0%", "57.5%", "58.0%", "58.5%", "59.0%", "59.5%", "60.0%", "60.5%", "61.0%", "61.5%", "62.0%", "62.5%", "63.0%", "63.5%", "64.0%", "64.5%", "65.0%", "65.5%", "66.0%", "66.5%", "67.0%", "67.5%", "68.0%", "68.5%", "69.0%", "69.5%", "70.0%", "70.5%", "71.0%", "71.5%", "72.0%", "72.5%", "73.0%", "73.5%", "74.0%", "74.5%", "75.0%", "75.5%", "76.0%", "76.5%", "77.0%", "77.5%", "78.0%", "78.5%", "79.0%", "79.5%", "80.0%" ]
-      },
-      {
-       "id": "steerRatioDelta",
-       "label": "Steering ratio",
-       "kind": "chassis",
-       "field": 20,
-       "min": 10,
-       "max": 15.8,
-       "step": 0.2,
-       "base": 12.4,
-       "perUnit": 1,
-       "toggle": false,
-       "invert": false,
-       "more": "Slower steering, less lock",
-       "less": "Quicker steering, more lock",
-       "texts": [ "10.0", "10.2", "10.4", "10.6", "10.8", "11.0", "11.2", "11.4", "11.6", "11.8", "12.0", "12.2", "12.4", "12.6", "12.8", "13.0", "13.2", "13.4", "13.6", "13.8", "14.0", "14.2", "14.4", "14.6", "14.8", "15.0", "15.2", "15.4", "15.6", "15.8" ]
-      },
       {
        "id": "springFrontPct",
        "label": "Front wheel rate",
@@ -2177,6 +2051,68 @@
        "more": "Rotates more, less traction",
        "less": "More traction, lazier rotation",
        "texts": [ "55 N/mm", "56 N/mm", "57 N/mm", "58 N/mm", "59 N/mm", "60 N/mm", "62 N/mm", "63 N/mm", "64 N/mm", "65 N/mm", "66 N/mm", "67 N/mm", "69 N/mm", "70 N/mm", "71 N/mm", "72 N/mm", "73 N/mm", "74 N/mm", "76 N/mm", "77 N/mm", "78 N/mm", "79 N/mm", "80 N/mm", "81 N/mm", "83 N/mm", "84 N/mm", "85 N/mm", "86 N/mm", "87 N/mm", "88 N/mm", "90 N/mm", "91 N/mm", "92 N/mm", "93 N/mm", "94 N/mm", "95 N/mm", "97 N/mm", "98 N/mm", "99 N/mm", "100 N/mm", "101 N/mm" ]
+      },
+      {
+       "id": "arbFrontPct",
+       "label": "Front anti-roll bar",
+       "kind": "antiRollBar",
+       "field": 6,
+       "min": 1,
+       "max": 21,
+       "step": 1,
+       "base": 11,
+       "toggle": false,
+       "invert": false,
+       "more": "Quick direction changes, understeer",
+       "less": "More front grip mid-corner",
+       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21" ]
+      },
+      {
+       "id": "arbRearPct",
+       "label": "Rear anti-roll bar",
+       "kind": "antiRollBar",
+       "field": 7,
+       "min": 1,
+       "max": 21,
+       "step": 1,
+       "base": 11,
+       "toggle": false,
+       "invert": false,
+       "more": "More rotation, less exit traction",
+       "less": "More rear grip, more understeer",
+       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21" ]
+      },
+      {
+       "id": "rideHeightFrontMm",
+       "label": "Front ride height",
+       "kind": "chassis",
+       "field": 2,
+       "min": 81,
+       "max": 111,
+       "step": 1,
+       "base": 96,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "Safer over kerbs, less downforce",
+       "less": "More downforce, floor can stall",
+       "texts": [ "81 mm", "82 mm", "83 mm", "84 mm", "85 mm", "86 mm", "87 mm", "88 mm", "89 mm", "90 mm", "91 mm", "92 mm", "93 mm", "94 mm", "95 mm", "96 mm", "97 mm", "98 mm", "99 mm", "100 mm", "101 mm", "102 mm", "103 mm", "104 mm", "105 mm", "106 mm", "107 mm", "108 mm", "109 mm", "110 mm", "111 mm" ]
+      },
+      {
+       "id": "rideHeightRearMm",
+       "label": "Rear ride height",
+       "kind": "chassis",
+       "field": 3,
+       "min": 72,
+       "max": 102,
+       "step": 1,
+       "base": 87,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "More rake: sharper, looser rear",
+       "less": "Calmer rear, more understeer",
+       "texts": [ "72 mm", "73 mm", "74 mm", "75 mm", "76 mm", "77 mm", "78 mm", "79 mm", "80 mm", "81 mm", "82 mm", "83 mm", "84 mm", "85 mm", "86 mm", "87 mm", "88 mm", "89 mm", "90 mm", "91 mm", "92 mm", "93 mm", "94 mm", "95 mm", "96 mm", "97 mm", "98 mm", "99 mm", "100 mm", "101 mm", "102 mm" ]
       },
       {
        "id": "bumpStopRateFrontPct",
@@ -2241,54 +2177,6 @@
        "more": "More travel before the stops",
        "less": "Hits the stops sooner, flatter platform",
        "texts": [ "5 mm", "6 mm", "7 mm", "8 mm", "9 mm", "10 mm", "11 mm", "12 mm", "13 mm", "14 mm", "15 mm", "16 mm", "17 mm", "18 mm", "19 mm", "20 mm", "21 mm", "22 mm", "23 mm", "24 mm", "25 mm", "26 mm", "27 mm", "28 mm", "29 mm", "30 mm", "31 mm", "32 mm", "33 mm", "34 mm", "35 mm", "36 mm", "37 mm", "38 mm", "39 mm" ]
-      },
-      {
-       "id": "diffPreloadNm",
-       "label": "Diff preload",
-       "kind": "chassis",
-       "field": 25,
-       "min": 10,
-       "max": 210,
-       "step": 10,
-       "base": 10,
-       "perUnit": 1,
-       "toggle": false,
-       "invert": false,
-       "more": "Stable in fast corners, pushes slow",
-       "less": "Rotates on entry, looser exits",
-       "texts": [ "10 Nm", "20 Nm", "30 Nm", "40 Nm", "50 Nm", "60 Nm", "70 Nm", "80 Nm", "90 Nm", "100 Nm", "110 Nm", "120 Nm", "130 Nm", "140 Nm", "150 Nm", "160 Nm", "170 Nm", "180 Nm", "190 Nm", "200 Nm", "210 Nm" ]
-      },
-      {
-       "id": "cornerPackerFrontMm",
-       "label": "Front corner packers",
-       "kind": "chassis",
-       "field": 33,
-       "min": 0,
-       "max": 25,
-       "step": 1,
-       "base": 0,
-       "perUnit": 1,
-       "toggle": false,
-       "invert": false,
-       "more": "The stops come sooner, flatter in the corners",
-       "less": "More free travel, more roll",
-       "texts": [ "0 mm", "1 mm", "2 mm", "3 mm", "4 mm", "5 mm", "6 mm", "7 mm", "8 mm", "9 mm", "10 mm", "11 mm", "12 mm", "13 mm", "14 mm", "15 mm", "16 mm", "17 mm", "18 mm", "19 mm", "20 mm", "21 mm", "22 mm", "23 mm", "24 mm", "25 mm" ]
-      },
-      {
-       "id": "cornerPackerRearMm",
-       "label": "Rear corner packers",
-       "kind": "chassis",
-       "field": 34,
-       "min": 0,
-       "max": 25,
-       "step": 1,
-       "base": 0,
-       "perUnit": 1,
-       "toggle": false,
-       "invert": false,
-       "more": "The stops come sooner, flatter in the corners",
-       "less": "More free travel, more roll",
-       "texts": [ "0 mm", "1 mm", "2 mm", "3 mm", "4 mm", "5 mm", "6 mm", "7 mm", "8 mm", "9 mm", "10 mm", "11 mm", "12 mm", "13 mm", "14 mm", "15 mm", "16 mm", "17 mm", "18 mm", "19 mm", "20 mm", "21 mm", "22 mm", "23 mm", "24 mm", "25 mm" ]
       }
      ]
     },
@@ -2311,7 +2199,7 @@
        "toggle": false,
        "invert": false,
        "more": "Body moves less, harsher on bumps",
-       "less": "Rides bumps, platform moves more",
+       "less": "Soaks up bumps, more body movement",
        "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
@@ -2327,7 +2215,7 @@
        "toggle": false,
        "invert": false,
        "more": "Body moves less, harsher on bumps",
-       "less": "Rides bumps, platform moves more",
+       "less": "Soaks up bumps, more body movement",
        "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
       {
@@ -2406,7 +2294,7 @@
        "perUnit": 0.2,
        "toggle": false,
        "invert": false,
-       "more": "Wheel stays down slower after kerbs",
+       "more": "Wheel extends more slowly after kerbs",
        "less": "Wheel drops back quickly",
        "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       },
@@ -2422,49 +2310,152 @@
        "perUnit": 0.2,
        "toggle": false,
        "invert": false,
-       "more": "Wheel stays down slower after kerbs",
+       "more": "Wheel extends more slowly after kerbs",
        "less": "Wheel drops back quickly",
        "texts": [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16" ]
       }
      ]
     },
     {
-     "id": "aero",
-     "label": "Aero",
-     "short": "Aero",
+     "id": "drivetrain",
+     "label": "Drivetrain",
+     "short": "Drive",
+     "extras": [],
+     "params": [
+      {
+       "id": "diffPowerPct",
+       "label": "Diff power",
+       "kind": "chassis",
+       "field": 47,
+       "min": 20,
+       "max": 95,
+       "step": 5,
+       "base": 60,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "Stronger drive lock on power, can push or snap",
+       "less": "Smoother exits, inside wheel can spin",
+       "texts": [ "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%" ]
+      },
+      {
+       "id": "diffCoastPct",
+       "label": "Diff coast",
+       "kind": "chassis",
+       "field": 48,
+       "min": 10,
+       "max": 90,
+       "step": 5,
+       "base": 50,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "Stable under braking and lift, resists turn-in",
+       "less": "Turns in sharper on entry, looser rear",
+       "texts": [ "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%" ]
+      },
+      {
+       "id": "diffPreloadNm",
+       "label": "Diff preload",
+       "kind": "chassis",
+       "field": 25,
+       "min": 5,
+       "max": 210,
+       "step": 5,
+       "base": 10,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "Stable in fast corners, understeers in slow ones",
+       "less": "Rotates on entry, looser exits",
+       "texts": [ "5 Nm", "10 Nm", "15 Nm", "20 Nm", "25 Nm", "30 Nm", "35 Nm", "40 Nm", "45 Nm", "50 Nm", "55 Nm", "60 Nm", "65 Nm", "70 Nm", "75 Nm", "80 Nm", "85 Nm", "90 Nm", "95 Nm", "100 Nm", "105 Nm", "110 Nm", "115 Nm", "120 Nm", "125 Nm", "130 Nm", "135 Nm", "140 Nm", "145 Nm", "150 Nm", "155 Nm", "160 Nm", "165 Nm", "170 Nm", "175 Nm", "180 Nm", "185 Nm", "190 Nm", "195 Nm", "200 Nm", "205 Nm", "210 Nm" ]
+      },
+      {
+       "id": "awdCentreLockPct",
+       "label": "AWD torque split",
+       "kind": "chassis",
+       "field": 51,
+       "min": -50,
+       "max": 50,
+       "step": 5,
+       "base": 0,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "More torque to the front axle on power, pulls straight",
+       "less": "More rear-biased drive, rotates more freely on exit",
+       "texts": [ "-50%", "-45%", "-40%", "-35%", "-30%", "-25%", "-20%", "-15%", "-10%", "-5%", "0%", "+5%", "+10%", "+15%", "+20%", "+25%", "+30%", "+35%", "+40%", "+45%", "+50%" ]
+      },
+      {
+       "id": "turboBoostPct",
+       "label": "Turbo boost",
+       "kind": "chassis",
+       "field": 50,
+       "min": -35,
+       "max": 0,
+       "step": 5,
+       "base": 0,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "More boost and power, sharper turbo surge",
+       "less": "Less boost, calmer power delivery",
+       "texts": [ "0.62 bar", "0.67 bar", "0.72 bar", "0.77 bar", "0.82 bar", "0.86 bar", "0.91 bar", "0.96 bar" ]
+      },
+      {
+       "id": "finalDrivePct",
+       "label": "Final drive",
+       "kind": "chassis",
+       "field": 49,
+       "min": -12,
+       "max": 12,
+       "step": 1,
+       "base": 0,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "Shorter gears: quicker acceleration, lower top speed",
+       "less": "Longer gears: higher top speed, slower launch",
+       "texts": [ "3.62", "3.66", "3.70", "3.74", "3.78", "3.82", "3.86", "3.91", "3.95", "3.99", "4.03", "4.07", "4.11", "4.15", "4.19", "4.23", "4.28", "4.32", "4.36", "4.40", "4.44", "4.48", "4.52", "4.56", "4.60" ]
+      }
+     ]
+    },
+    {
+     "id": "brakesAero",
+     "label": "Brakes & Aero",
+     "short": "Brakes",
      "extras": [ "aeroPackage" ],
      "params": [
       {
-       "id": "rideHeightFrontMm",
-       "label": "Front ride height",
+       "id": "brakePowerPct",
+       "label": "Brake power",
        "kind": "chassis",
-       "field": 2,
-       "min": 81,
-       "max": 111,
+       "field": 18,
+       "min": 80,
+       "max": 100,
        "step": 1,
-       "base": 96,
+       "base": 100,
        "perUnit": 1,
        "toggle": false,
        "invert": false,
-       "more": "Safer over kerbs, less downforce",
-       "less": "More downforce, floor can stall",
-       "texts": [ "81 mm", "82 mm", "83 mm", "84 mm", "85 mm", "86 mm", "87 mm", "88 mm", "89 mm", "90 mm", "91 mm", "92 mm", "93 mm", "94 mm", "95 mm", "96 mm", "97 mm", "98 mm", "99 mm", "100 mm", "101 mm", "102 mm", "103 mm", "104 mm", "105 mm", "106 mm", "107 mm", "108 mm", "109 mm", "110 mm", "111 mm" ]
+       "more": "Shorter stops, locks sooner",
+       "less": "Easier to modulate, longer stops",
+       "texts": [ "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%", "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%" ]
       },
       {
-       "id": "rideHeightRearMm",
-       "label": "Rear ride height",
-       "kind": "chassis",
-       "field": 3,
-       "min": 72,
-       "max": 102,
-       "step": 1,
-       "base": 87,
-       "perUnit": 1,
+       "id": "brakeBiasPct",
+       "label": "Brake bias",
+       "kind": "tuner",
+       "field": 4,
+       "min": 52,
+       "max": 80,
+       "step": 0.5,
+       "base": 70,
        "toggle": false,
        "invert": false,
-       "more": "More rake: sharper, looser rear",
-       "less": "Calmer rear, more understeer",
-       "texts": [ "72 mm", "73 mm", "74 mm", "75 mm", "76 mm", "77 mm", "78 mm", "79 mm", "80 mm", "81 mm", "82 mm", "83 mm", "84 mm", "85 mm", "86 mm", "87 mm", "88 mm", "89 mm", "90 mm", "91 mm", "92 mm", "93 mm", "94 mm", "95 mm", "96 mm", "97 mm", "98 mm", "99 mm", "100 mm", "101 mm", "102 mm" ]
+       "more": "Stable braking, fronts lock first",
+       "less": "Rotates on entry, rears lock first",
+       "texts": [ "52.0%", "52.5%", "53.0%", "53.5%", "54.0%", "54.5%", "55.0%", "55.5%", "56.0%", "56.5%", "57.0%", "57.5%", "58.0%", "58.5%", "59.0%", "59.5%", "60.0%", "60.5%", "61.0%", "61.5%", "62.0%", "62.5%", "63.0%", "63.5%", "64.0%", "64.5%", "65.0%", "65.5%", "66.0%", "66.5%", "67.0%", "67.5%", "68.0%", "68.5%", "69.0%", "69.5%", "70.0%", "70.5%", "71.0%", "71.5%", "72.0%", "72.5%", "73.0%", "73.5%", "74.0%", "74.5%", "75.0%", "75.5%", "76.0%", "76.5%", "77.0%", "77.5%", "78.0%", "78.5%", "79.0%", "79.5%", "80.0%" ]
       },
       {
        "id": "brakeDuctFront",
@@ -2501,6 +2492,59 @@
      ]
     },
     {
+     "id": "electronics",
+     "label": "Electronics",
+     "short": "Electr.",
+     "extras": [ "assists" ],
+     "params": [
+      {
+       "id": "tcLevel",
+       "label": "TC 1",
+       "kind": "tuner",
+       "field": 0,
+       "min": 0,
+       "max": 12,
+       "step": 1,
+       "base": 5,
+       "toggle": false,
+       "invert": false,
+       "more": "Less wheelspin, slower exits",
+       "less": "Faster exits, rear can step out",
+       "texts": [ "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
+      },
+      {
+       "id": "tc2Level",
+       "label": "TC 2",
+       "kind": "tuner",
+       "field": 1,
+       "min": 1,
+       "max": 12,
+       "step": 1,
+       "base": 6,
+       "toggle": false,
+       "invert": false,
+       "more": "Hard cut: catches slides firmly",
+       "less": "Soft cut: keeps more drive",
+       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
+      },
+      {
+       "id": "absLevel",
+       "label": "ABS",
+       "kind": "tuner",
+       "field": 3,
+       "min": 0,
+       "max": 12,
+       "step": 1,
+       "base": 5,
+       "toggle": false,
+       "invert": false,
+       "more": "No lock-ups, longer stops",
+       "less": "Shorter stops with precise braking",
+       "texts": [ "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
+      }
+     ]
+    },
+    {
      "id": "fuel",
      "label": "Fuel",
      "short": "Fuel",
@@ -2520,7 +2564,7 @@
        "invert": false,
        "more": "Longer stint, heavier and slower",
        "less": "Lighter and quicker, shorter stint",
-       "texts": [ "5 L · 4 kg", "7 L · 5 kg", "8 L · 6 kg", "9 L · 7 kg", "11 L · 8 kg", "12 L · 9 kg", "14 L · 10 kg", "15 L · 11 kg", "16 L · 12 kg", "18 L · 13 kg", "19 L · 14 kg", "20 L · 15 kg", "22 L · 16 kg", "23 L · 17 kg", "24 L · 18 kg", "26 L · 19 kg", "27 L · 20 kg", "28 L · 21 kg", "30 L · 22 kg", "31 L · 23 kg", "32 L · 24 kg", "34 L · 25 kg", "35 L · 26 kg", "36 L · 27 kg", "38 L · 28 kg", "39 L · 29 kg", "41 L · 30 kg", "42 L · 31 kg", "43 L · 32 kg", "45 L · 33 kg", "46 L · 34 kg", "47 L · 35 kg", "49 L · 36 kg", "50 L · 37 kg", "51 L · 38 kg", "53 L · 39 kg", "54 L · 40 kg", "55 L · 41 kg", "57 L · 42 kg", "58 L · 43 kg", "59 L · 44 kg", "61 L · 45 kg", "62 L · 46 kg", "64 L · 47 kg", "65 L · 48 kg", "66 L · 49 kg", "68 L · 50 kg", "69 L · 51 kg", "70 L · 52 kg", "72 L · 53 kg", "73 L · 54 kg", "74 L · 55 kg", "76 L · 56 kg", "77 L · 57 kg", "78 L · 58 kg", "80 L · 59 kg", "81 L · 60 kg", "82 L · 61 kg", "84 L · 62 kg", "85 L · 63 kg", "86 L · 64 kg", "88 L · 65 kg", "89 L · 66 kg", "91 L · 67 kg", "92 L · 68 kg", "93 L · 69 kg", "95 L · 70 kg", "96 L · 71 kg", "97 L · 72 kg", "99 L · 73 kg", "100 L · 74 kg", "101 L · 75 kg", "103 L · 76 kg", "104 L · 77 kg", "105 L · 78 kg", "107 L · 79 kg", "108 L · 80 kg", "109 L · 81 kg", "111 L · 82 kg", "112 L · 83 kg", "114 L · 84 kg", "115 L · 85 kg", "116 L · 86 kg", "118 L · 87 kg", "119 L · 88 kg", "120 L · 89 kg" ]
+       "texts": [ "5 L · 4.0 kg", "7 L · 5.0 kg", "8 L · 6.0 kg", "9 L · 7.0 kg", "11 L · 8.0 kg", "12 L · 9.0 kg", "14 L · 10 kg", "15 L · 11 kg", "16 L · 12 kg", "18 L · 13 kg", "19 L · 14 kg", "20 L · 15 kg", "22 L · 16 kg", "23 L · 17 kg", "24 L · 18 kg", "26 L · 19 kg", "27 L · 20 kg", "28 L · 21 kg", "30 L · 22 kg", "31 L · 23 kg", "32 L · 24 kg", "34 L · 25 kg", "35 L · 26 kg", "36 L · 27 kg", "38 L · 28 kg", "39 L · 29 kg", "41 L · 30 kg", "42 L · 31 kg", "43 L · 32 kg", "45 L · 33 kg", "46 L · 34 kg", "47 L · 35 kg", "49 L · 36 kg", "50 L · 37 kg", "51 L · 38 kg", "53 L · 39 kg", "54 L · 40 kg", "55 L · 41 kg", "57 L · 42 kg", "58 L · 43 kg", "59 L · 44 kg", "61 L · 45 kg", "62 L · 46 kg", "64 L · 47 kg", "65 L · 48 kg", "66 L · 49 kg", "68 L · 50 kg", "69 L · 51 kg", "70 L · 52 kg", "72 L · 53 kg", "73 L · 54 kg", "74 L · 55 kg", "76 L · 56 kg", "77 L · 57 kg", "78 L · 58 kg", "80 L · 59 kg", "81 L · 60 kg", "82 L · 61 kg", "84 L · 62 kg", "85 L · 63 kg", "86 L · 64 kg", "88 L · 65 kg", "89 L · 66 kg", "91 L · 67 kg", "92 L · 68 kg", "93 L · 69 kg", "95 L · 70 kg", "96 L · 71 kg", "97 L · 72 kg", "99 L · 73 kg", "100 L · 74 kg", "101 L · 75 kg", "103 L · 76 kg", "104 L · 77 kg", "105 L · 78 kg", "107 L · 79 kg", "108 L · 80 kg", "109 L · 81 kg", "111 L · 82 kg", "112 L · 83 kg", "114 L · 84 kg", "115 L · 85 kg", "116 L · 86 kg", "118 L · 87 kg", "119 L · 88 kg", "120 L · 89 kg" ]
       }
      ]
     }

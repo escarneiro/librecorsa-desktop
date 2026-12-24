@@ -138,9 +138,9 @@ TEST_CASE("a shared setup goes on a car as in the web version") {
         const Json& l = one.at("limits");
         const lcd::TyreSetupLimits limits{
             .pressure = {l.at(0), l.at(1)}, .frontCamber = {l.at(2), l.at(3)}, .rearCamber = {l.at(4), l.at(5)}};
-        const lcd::ResolvedSetup r =
-            lcd::resolveSetupForCar(*setup, target, car->garage, car->f1, tyresOf(one.at("tyre")), limits,
-                                    tunerOf(one.at("tuner")), maybeNumber(one.at("fuel")));
+        const lcd::ResolvedSetup r = lcd::resolveSetupForCar(
+            *setup, target, car->garage, car->f1, tyresOf(one.at("tyre")), limits, tunerOf(one.at("tuner")),
+            maybeNumber(one.at("fuel")), one.at("preset").get<std::string>());
         for (std::size_t i = 0; i < lcd::kChassisFields; i++) {
             CAPTURE(lcd::kChassisFieldNames[i]);
             CHECK(r.chassis.values[i] == one.at("chassis").at(i).get<double>());

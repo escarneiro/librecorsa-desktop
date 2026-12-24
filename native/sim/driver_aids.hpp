@@ -19,6 +19,9 @@ struct AidDials {
 /// Traction control and ABS: electronics that work the pedals better than the driver (the web's
 /// `electronicAids` in `F12026CarSim.ts`). Once for each `Vehicle::step`, before it.
 ///
+/// The player's own aids on a car that raced without them (none on its `pro` dials) are milder and slower
+/// than a race car's, so that driving well by hand stays the quicker way. The autopilot's are the car's own.
+///
 /// For later, with the first car that has them: its own dial for slides, ABS maps of endurance cars, values
 /// of a car's own for the constants in the .cpp file, and cars that drive all four wheels.
 class DriverAids {
@@ -42,6 +45,8 @@ private:
     double traction_ = 1.0;
     double leastBraking_ = 1.0;
     std::array<AbsChannel, 4> channels_{};
+    /// Of the cycle in which the pump lets pressure out, from 0 to 1
+    double pumping_ = 0.0;
     /// Before the step (rad/s)
     std::array<double, 4> spins_{};
 };

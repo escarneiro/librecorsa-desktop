@@ -62,15 +62,17 @@ struct SavedAids {
     std::vector<std::pair<std::string, GarageTuner>> presets;
     bool operator==(const SavedAids&) const = default;
 };
-/// As the web's `parseSavedAids` reads `lc.garage.aids.<model>`: a level saved before today's scales goes onto them
-/// by the car's old tables in `garage`. Missing for text that isn't such an object.
+/// As the web's `parseSavedAids` reads `lc.garage.aids.<model>`: a level saved before today's scales goes
+/// onto them by the car's old tables in `garage`, and the preset's are kept to `aidsOnPreset`. Missing for
+/// text that isn't such an object.
 std::optional<SavedAids> readSavedAids(std::string_view text, const GarageData& garage);
 std::string savedAidsText(const SavedAids& aids);
 /// The levels kept for a preset: none missing
 GarageTuner aidLevelsOf(const SavedAids& aids, std::string_view preset);
 /// `levels` (the aid dials it sets, as the car then has them) on top of what was kept for the preset (the web's
 /// `saveAidLevels`)
-SavedAids withAidLevels(SavedAids aids, std::string_view preset, const GarageTuner& levels);
+SavedAids withAidLevels(SavedAids aids, std::string_view preset, const GarageTuner& levels,
+                        const GarageData& garage);
 /// Without what was kept for the preset (`forgetAidLevels`)
 SavedAids withoutAidLevels(SavedAids aids, std::string_view preset);
 

@@ -10,6 +10,7 @@ import type { VehicleModelId } from "../../src/types/f1";
 import { OLD_TC_LEVEL_ON_SCALE } from "../../src/lib/sim/tc-levels";
 import { OLD_ABS_LEVEL_ON_SCALE } from "../../src/lib/sim/abs-levels";
 import { vehicleModelSpec } from "../../src/lib/cars/vehicle-models";
+import { factoryProAids } from "../../src/lib/sim/effective-assists";
 import { hasOneAeroPackage } from "../../src/lib/sim/aero-package";
 
 /** The dials a setup sheet can show, in the order the native version numbers them (`TunerDial`) */
@@ -75,6 +76,9 @@ export function garageTables(car: VehicleModelId) {
     // A saved TC or ABS level from before the scales (a preset without `tcScale`, `absScale`) on this one
     oldTcLevels: OLD_TC_LEVEL_ON_SCALE[car],
     oldAbsLevels: OLD_ABS_LEVEL_ON_SCALE[car],
+    // The aids the car raced with: the only ones it can have on the Pro preset
+    racedTc: factoryProAids(car).tc,
+    racedAbs: factoryProAids(car).abs,
     // The garage's extras: a car on one tyre names it; one with a single aero package offers no choice
     ...(spec.onlyTyre ? { onlyTyre: spec.onlyTyre } : {}),
     oneAeroPackage: spec.simProfile ? hasOneAeroPackage(spec.simProfile.aeroPackagesDeg) : true,

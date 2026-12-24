@@ -19,6 +19,7 @@ struct PlayerInput {
     double throttle = 0.0;
     double brake = 0.0;
     double clutch = 0.0;
+    double handbrake = 0.0;
     /// A steering wheel, mouse or touch: from -1, full lock to the left, to 1. It turns the wheels itself.
     std::optional<double> steer;
     /// `steer` is the place of a real steering wheel. Otherwise the car's turns no faster than hands can.
@@ -65,8 +66,12 @@ struct CarPlace {
 TyreSetup ownTyreSetup(const CarData& car, CompoundSlot compound = CompoundSlot::Soft);
 /// The dials as they stand with these aids and this setup (`DrivenCar::tuner`); with a new `VehicleSetup`, the car's own
 GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetup& setup);
-/// The dials set on these aids and this setup (`DrivenCar::setTuner`): one missing or not a number stays as it is
-void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials);
+/// The dials set on these aids and this setup (`DrivenCar::setTuner`): one missing or not a number stays as
+/// it is
+/// @param onPro the player drives on the Pro preset: traction control and ABS stay off on a car that raced
+/// without
+void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials,
+          bool onPro = false);
 
 class DrivenCar {
 public:
@@ -136,6 +141,8 @@ public:
     // May change at any time
     /// Of the player's aids. At first the car's `semiPro`
     AidLevels aids;
+    /// The player is on the Pro preset (`tune`)
+    bool onPro = false;
     bool autopilotDrives = false;
     bool automaticGearbox = true;
     bool automaticClutch = true;

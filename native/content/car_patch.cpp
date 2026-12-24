@@ -22,6 +22,8 @@ using Checks = std::map<std::string, Check, std::less<>>;
 
 constexpr std::size_t kMostProblems = 50;
 constexpr std::size_t kLongestList = 4096;
+/// Besides the first
+constexpr std::size_t kMostTurbos = 8;
 
 template <typename List> bool oneOf(std::string_view name, const List& names) {
     return std::ranges::find(names, name) != std::end(names);
@@ -97,19 +99,28 @@ Optional object(const Checks& needed, const Checks& inside, std::string what) {
 /// By place, with `*` for an axle's or a compound's name
 const std::map<std::string, Optional, std::less<>>& optionals() {
     const Check growth = isPositiveOr0;
+    const Optional turbo = object(
+        {{"maxBoost", isPositiveOr0},
+         {"referenceRpm", isPositive},
+         {"gamma", isNumber},
+         {"spoolUpS", isPositive},
+         {"spoolRefRpm", isPositive},
+         {"spoolDownS", isPositive},
+         {"displayMaxBoostBar", isPositiveOr0}},
+        {{"throttleInBoostLaw", isBoolean}},
+        "a turbo: maxBoost, referenceRpm, gamma, spoolUpS, spoolRefRpm, spoolDownS, displayMaxBoostBar "
+        "(times and speeds above 0), and throttleInBoostLaw (true or false) if it has one");
+    const auto moreTurbos = [good = turbo.good](const Json& v) {
+        return v.is_array() && !v.empty() && v.size() <= kMostTurbos && std::ranges::all_of(v, good);
+    };
     static const std::map<std::string, Optional, std::less<>> all{
         {"profile.config.clutch.launchRpm", {isPositive, "an engine speed above 0 (rpm)"}},
-        {"profile.config.engine.turbo",
-         object({{"maxBoost", isPositiveOr0},
-                 {"referenceRpm", isPositive},
-                 {"gamma", isNumber},
-                 {"spoolUpS", isPositive},
-                 {"spoolRefRpm", isPositive},
-                 {"spoolDownS", isPositive},
-                 {"displayMaxBoostBar", isPositiveOr0}},
-                {{"throttleInBoostLaw", isBoolean}},
-                "a turbo: maxBoost, referenceRpm, gamma, spoolUpS, spoolRefRpm, spoolDownS, displayMaxBoostBar "
-                "(times and speeds above 0), and throttleInBoostLaw (true or false) if it has one")},
+        {"profile.config.engine.turbo", turbo},
+        {"profile.config.engine.extraTurbos",
+         {moreTurbos,
+          "1 to 8 extra turbos, each with maxBoost, referenceRpm, gamma, spoolUpS, spoolRefRpm, "
+          "spoolDownS, displayMaxBoostBar (times and speeds above 0), and throttleInBoostLaw if it "
+          "has one"}},
         {"profile.config.engine.torqueByGear",
          {curveUpTo(32), "[gear, torque share] points, gears rising, shares 0 or more"}},
         {"profile.config.awd.centre.maxTorqueByGear",
@@ -117,6 +128,7 @@ const std::map<std::string, Optional, std::less<>>& optionals() {
         {"profile.config.engine.airDensitySensitivity", {isPositiveOr0, "a share of 0 or more"}},
         {"profile.config.chassis.fuelTank",
          object({{"y", isNumber}, {"z", isNumber}}, {}, "{ y, z } (m from the CG)")},
+        {"profile.config.chassis.ffbReferenceNm", {isPositive, "a torque above 0 (Nm)"}},
         {"profile.config.suspensions.*.bumpStop.hardStop",
          object({{"range", isPositiveOr0}, {"rate", isPositiveOr0}}, {}, "{ range, rate }, 0 or more")},
         {"profile.config.suspensions.*.rockerProgressivityPerM",
@@ -210,7 +222,8 @@ constexpr std::array kPositive{"totalMassKg",
                                "referenceRpm",
                                "brakeThermalEfficiency",
                                "lowerHeatingValueMJPerKg",
-                               "ERS_MAX_CHARGE"};
+                               "ERS_MAX_CHARGE",
+                               "ffbReferenceNm"};
 
 constexpr std::array kRearParts{"modelData", "camberData", "pressureData", "thermalData"};
 

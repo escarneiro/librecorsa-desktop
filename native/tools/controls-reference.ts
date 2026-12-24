@@ -100,7 +100,7 @@ class MadeUpCar {
 function settings() {
   return steeringAssistSettings(
     { ...sliders(), steeringRate: around(0.2, 0.9) },
-    { ...sliders(), steerRiseS: around(-0.1, 0.7), steerReturnS: around(-0.1, 0.5) }
+    { ...sliders(), steerRiseS: around(-0.1, 0.7), steerReturnS: around(-0.1, 0.5), steerSensitivity: chance(0.3) ? undefined : around(0.3, 1.7) }
   );
 }
 
@@ -164,8 +164,8 @@ printFingerprints("controls-reference.ts", COUNT, {
   },
   keyboardSteerSpeedRate: () => keyboardSteerSpeedRate(profile(), around(-5, 80)),
   keyboardRampScales: () => {
-    const s = keyboardRampScales(around(-0.2, 1), around(-0.2, 1));
-    return [s.riseScale, s.returnScale];
+    const s = keyboardRampScales(around(-0.2, 1), around(-0.2, 1), around(0.3, 1.7));
+    return [s.riseScale, s.returnScale, s.sensitivity];
   },
   deviceAssistTuning: () => Object.values(deviceAssistTuning(sliders(), chance(0.5) ? "keyboard" : "controller")),
   steeringRateMult: () => steeringRateMult(around(-5, 100), around(3, 45), around(0.2, 1), around(-0.6, 0.4)),
