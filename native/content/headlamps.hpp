@@ -24,15 +24,6 @@ struct LampSpot {
     double whole = 0.0;
 };
 
-/// The glare around a lamp that shines at the onlooker, in the world
-struct LampFlare {
-    Vector3 position;
-    /// Across (m)
-    double size = 0.0;
-    /// Added to what is behind its middle
-    std::array<double, 3> light{};
-};
-
 /// A car's headlamps, and the glare of its lamps: the web's `car-headlights.ts`. Where they are is what the
 /// car's mod says (`extFx`), or else its class's usual places. Unlike the web's, a lamp among those the mod
 /// lists only counts as a headlamp if it is at the front of the car, and as a tail lamp if it is at its back

@@ -29,6 +29,11 @@ LampBox boxOf(const Model& model, const ThreeObject& mesh) {
     return out;
 }
 
+bool inCabin(const Vector3& at, const std::array<double, 3>& eye) {
+    return std::abs(at.x) <= 0.8 && at.y >= eye[1] - 0.9 && at.y <= eye[1] + 0.45 && at.z >= eye[2] - 0.7 &&
+           at.z <= eye[2] + 1.2;
+}
+
 bool inCabin(const Model& model, const ThreeTree& tree, std::size_t object,
              const std::array<double, 3>& eye) {
     // With all that hangs from it
@@ -42,9 +47,7 @@ bool inCabin(const Model& model, const ThreeTree& tree, std::size_t object,
             box.add(one.high);
         }
     });
-    const Vector3 at = box.empty() ? Vector3{} : box.middle();
-    return std::abs(at.x) <= 0.8 && at.y >= eye[1] - 0.9 && at.y <= eye[1] + 0.45 && at.z >= eye[2] - 0.7 &&
-           at.z <= eye[2] + 1.2;
+    return inCabin(box.empty() ? Vector3{} : box.middle(), eye);
 }
 
 Material materialOf(const Model& model, const ThreeObject& mesh) {

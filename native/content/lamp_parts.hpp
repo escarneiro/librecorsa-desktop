@@ -32,6 +32,7 @@ struct LampBox {
 LampBox boxOf(const Model& model, const ThreeObject& mesh);
 
 /// Whether it is around the driver's eye, as far as the dash, the seat, the switches and the roof
+bool inCabin(const Vector3& at, const std::array<double, 3>& eye);
 bool inCabin(const Model& model, const ThreeTree& tree, std::size_t object, const std::array<double, 3>& eye);
 
 /// A part of a mesh that could be a lamp

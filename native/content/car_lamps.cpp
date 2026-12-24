@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
 #include <regex>
 #include <string>
@@ -62,6 +63,11 @@ double smoothStep(double x, double from, double to) {
     return t * t * (3.0 - 2.0 * t);
 }
 
+/// As the web takes a frame's time: one without any counts as a 60th, a long one as a quarter of a second
+double frameTime(double seconds) {
+    return std::isfinite(seconds) && seconds > 0.0 ? std::min(seconds, 0.25) : 1.0 / 60.0;
+}
+
 /// 0 with the sun 6 degrees down, 1 from 15 up
 double daylightShare(double sunElevationDeg) {
     return smoothStep(sunElevationDeg, -6.0, 15.0);
@@ -74,6 +80,46 @@ double cabinBacklight(double sunElevationDeg) {
         return 1.0;
     constexpr double kNight = 0.4;
     return kNight + (1.0 - kNight) * daylightShare(sunElevationDeg);
+}
+
+std::optional<CarLamps::Glare> CarLamps::glareOf(const Json& entry,
+                                                 const std::optional<std::array<double, 3>>& eye) {
+    static const std::regex kInCabin("interior|cabin|cockpit", std::regex::icase | std::regex::optimize);
+    // As wide as the kind's (m)
+    static const std::map<std::string, double> kSizes{
+        {"cornering_left", 0.22}, {"cornering_right", 0.22}, {"brakedisc", 0.18},
+        {"extra", 0.18},          {"reverse", 0.16},         {"turn_left", 0.15},
+        {"turn_right", 0.15},     {"flame", 0.24},           {"license_plate", 0.1}};
+    const std::string kind = textIn(entry, "kind");
+    const auto usual = kSizes.find(kind);
+    const std::optional<std::array<double, 3>> position = threeIn(entry, "position");
+    const std::optional<std::array<double, 3>> colour = threeIn(entry, "color");
+    if (usual == kSizes.end() || !position || !colour || hasWord(textIn(entry, "id"), kInCabin))
+        return std::nullopt;
+    const Vector3 at{(*position)[0], (*position)[1], (*position)[2]};
+    // The converter puts a lamp whose part it doesn't find in the middle of the car
+    if ((std::abs(at.x) < 0.02 && std::abs(at.z) < 0.02) || (eye && inCabin(at, *eye)))
+        return std::nullopt;
+    Glare out;
+    // Some mods' are metres wide
+    out.size = std::clamp(numberIn(entry, "flareSizeM").value_or(usual->second), 0.0, 0.5);
+    if (out.size <= 1e-3)
+        return std::nullopt;
+    out.places.push_back(at);
+    if (jsTruthy(entry, "mirrorX") && std::abs(at.x) > 1e-3)
+        out.places.push_back({-at.x, at.y, at.z});
+    const double peak = std::max({(*colour)[0], (*colour)[1], (*colour)[2]});
+    for (std::size_t c = 0; c < 3; c++)
+        out.colour[c] = peak <= 1e-5 ? 1.0 : std::max(0.0, (*colour)[c]) * (peak > 2.5 ? 2.5 / peak : 1.0);
+    const bool corner = kind.starts_with("cornering");
+    if (corner)
+        out.corner = kind == "cornering_left" ? Glare::Side::Left : Glare::Side::Right;
+    out.signal = CarSignal::in(entry);
+    out.lagUpS = numberIn(entry, "lagUpS").value_or(corner ? 0.12 : 0.0);
+    out.lagDownS = numberIn(entry, "lagDownS").value_or(corner ? 0.25 : 0.0);
+    out.blinkHz = numberIn(entry, "blinkHz").value_or(kind.starts_with("turn") ? 1.5 : 0.0);
+    out.blinkOffsetS = numberIn(entry, "blinkOffsetS").value_or(0.0);
+    return out;
 }
 
 CarLamps::CarLamps(const Model& model, double middle) {
@@ -97,12 +143,32 @@ CarLamps::CarLamps(const Model& model, double middle) {
     }
     // What the headlights shine through and what they light are theirs: dark by day, whatever the material says
     std::size_t next = entries.size();
-    for (const Json& entry : entriesIn(effects, "refractingHeadlights")) {
-        for (const std::size_t s : slotsOf(slots, textsIn(entry, "surfaceNodes"), textsIn(entry, "surfaceMaterials"))) {
+    const std::vector<Json> panels = [&] {
+        std::vector<Json> out = entriesIn(effects, "ledPanels");
+        std::erase_if(out, [](const Json& panel) { return !threeIn(panel, "color"); });
+        return out;
+    }();
+    std::vector<std::vector<std::size_t>> panelLit;
+    for (const Json& panel : panels) {
+        panelLit.push_back(slotsOf(slots, textsIn(panel, "nodes"), textsIn(panel, "materials")));
+        for (const std::size_t s : panelLit.back())
+            channelsOf[s].push_back(next);
+        next++;
+    }
+    struct Behind {
+        std::vector<std::size_t> before;
+        std::vector<std::size_t> inside;
+    };
+    std::vector<Behind> behind;
+    const std::vector<Json> lenses = entriesIn(effects, "refractingHeadlights");
+    for (const Json& entry : lenses) {
+        behind.push_back({slotsOf(slots, textsIn(entry, "surfaceNodes"), textsIn(entry, "surfaceMaterials")),
+                          slotsOf(slots, textsIn(entry, "insideNodes"), textsIn(entry, "insideMaterials"))});
+        for (const std::size_t s : behind.back().before) {
             channelsOf[s].push_back(next);
             lens[s] = true;
         }
-        for (const std::size_t s : slotsOf(slots, textsIn(entry, "insideNodes"), textsIn(entry, "insideMaterials")))
+        for (const std::size_t s : behind.back().inside)
             channelsOf[s].push_back(next + 1);
         next += 2;
     }
@@ -139,13 +205,18 @@ CarLamps::CarLamps(const Model& model, double middle) {
         dimming_ = std::clamp(numberIn(*dimming, "intensity").value_or(1.0), 0.0, 1.0);
         headlightDimming_ = std::clamp(numberIn(*dimming, "headlightsDimming").value_or(0.35), 0.0, 0.8);
     }
+    const auto glassesOf = [&](const std::vector<std::size_t>& of) {
+        std::vector<std::size_t> out;
+        for (const std::size_t s : of)
+            if (glassOf[s] && std::ranges::find(out, *glassOf[s]) == out.end())
+                out.push_back(*glassOf[s]);
+        return out;
+    };
     for (std::size_t i = 0; i < entries.size(); i++) {
         const Json& entry = entries[i];
         const std::array<double, 3> colour = *threeIn(entry, "color");
         Channel channel;
-        for (const std::size_t s : lit[i])
-            if (glassOf[s] && std::ranges::find(channel.glasses, *glassOf[s]) == channel.glasses.end())
-                channel.glasses.push_back(*glassOf[s]);
+        channel.glasses = glassesOf(lit[i]);
         if (channel.glasses.empty())
             continue;
         channel.signal = CarSignal::in(entry);
@@ -169,6 +240,30 @@ CarLamps::CarLamps(const Model& model, double middle) {
             wanted && !std::ranges::all_of(channel.glasses, [&](std::size_t g) { return glasses_[g].cabin; });
         channels_.push_back(std::move(channel));
     }
+
+    for (std::size_t i = 0; i < panels.size(); i++) {
+        const std::string mode = textIn(panels[i], "mode");
+        const std::array<double, 3> colour = *threeIn(panels[i], "color");
+        const double strength = numberIn(panels[i], "intensity").value_or(2.2);
+        panels_.push_back({mode == "class"   ? Panel::Mode::Class
+                           : mode == "flag"  ? Panel::Mode::Flag
+                           : mode == "flash" ? Panel::Mode::Flash
+                                             : Panel::Mode::Number,
+                           {std::max(0.0, colour[0]), std::max(0.0, colour[1]), std::max(0.0, colour[2])},
+                           strength,
+                           glassesOf(panelLit[i])});
+    }
+    for (std::size_t i = 0; i < lenses.size(); i++) {
+        const std::array<double, 3> colour =
+            threeIn(lenses[i], "color").value_or(std::array{1.0, 0.97, 0.92});
+        lenses_.push_back({{std::max(0.0, colour[0]), std::max(0.0, colour[1]), std::max(0.0, colour[2])},
+                           numberIn(lenses[i], "intensity").value_or(4.5),
+                           glassesOf(behind[i].inside),
+                           glassesOf(behind[i].before)});
+    }
+    for (const Json& entry : entriesIn(effects, "lights"))
+        if (std::optional<Glare> glare = glareOf(entry, eye))
+            glares_.push_back(std::move(*glare));
 
     // Lamps by their names. Where the tail begins is measured from the centre of gravity.
     const auto axle = [&](const char* wheel) {
@@ -203,8 +298,7 @@ bool CarLamps::lights(std::size_t node, std::size_t part) const {
 
 std::vector<PartGlow> CarLamps::glow(Memory& memory, const CarReadings& car, const CarSurroundings& around,
                                      double seconds) const {
-    // As the web takes a frame's time: one without any counts as a 60th, a long one as a quarter of a second
-    const double step = std::isfinite(seconds) && seconds > 0.0 ? std::min(seconds, 0.25) : 1.0 / 60.0;
+    const double step = frameTime(seconds);
     memory.seconds += step;
     memory.levels.resize(channels_.size(), 0.0);
 
@@ -223,6 +317,48 @@ std::vector<PartGlow> CarLamps::glow(Memory& memory, const CarReadings& car, con
         for (const std::size_t g : channel.glasses)
             for (std::size_t c = 0; c < 3; c++)
                 light[g][c] += std::max(0.0, (channel.off[c] + (channel.on[c] - channel.off[c]) * level) * scale);
+    }
+
+    const auto shine = [&](const std::vector<std::size_t>& glasses, const std::array<double, 3>& colour,
+                           double strength) {
+        for (const std::size_t g : glasses)
+            for (std::size_t c = 0; c < 3; c++)
+                light[g][c] += colour[c] * strength;
+    };
+    const auto blink = [&](double hz) { return blinksOn(memory.seconds, hz, 0.5, 0.0) ? 1.0 : 0.0; };
+    for (const Panel& panel : panels_) {
+        std::array<double, 3> colour = panel.colour;
+        double strength = panel.strength * (0.55 + 0.45 * daylightShare(around.sunElevationDeg));
+        switch (panel.mode) {
+        case Panel::Mode::Class:
+            break;
+        case Panel::Mode::Number:
+            strength *= around.pitLimiter ? 0.35 + 0.65 * blink(2.0) : 1.0;
+            break;
+        case Panel::Mode::Flash:
+            strength *= blink(around.highBeam ? 6.0 : 2.5) * (around.highBeam ? 1.5 : 1.0);
+            break;
+        case Panel::Mode::Flag:
+            if (around.pitLimiter) {
+                colour = {1.0, 0.52, 0.05};
+                strength *= blink(2.0) * 1.1;
+            } else {
+                strength *= around.headlights ? 0.55 : 0.3;
+            }
+            break;
+        }
+        shine(panel.glasses, colour, strength);
+    }
+    memory.behindLenses.resize(2 * lenses_.size(), 0.0);
+    for (std::size_t i = 0; i < lenses_.size(); i++) {
+        const Lens& lens = lenses_[i];
+        double& low = memory.behindLenses[2 * i];
+        double& high = memory.behindLenses[2 * i + 1];
+        low = lagged(low, around.headlights ? 1.0 : 0.0, step, 0.04, 0.08);
+        high = lagged(high, around.highBeam ? 1.0 : 0.0, step, 0.03, 0.06);
+        const double level = std::max(low, high * 2.2);
+        shine(lens.inside, lens.colour, lens.strength * level);
+        shine(lens.before, lens.colour, 0.14 * level);
     }
 
     std::vector<PartGlow> out;
@@ -252,6 +388,35 @@ std::vector<PartGlow> CarLamps::glow(Memory& memory, const CarReadings& car, con
             out.push_back({lamp.place.node, lamp.place.part,
                            {colour[0] * strength, colour[1] * strength, colour[2] * strength}});
         }
+    return out;
+}
+
+std::vector<LampFlare> CarLamps::flares(Memory& memory, const CarReadings& car, const CarSurroundings& around,
+                                        const Matrix& body, double seconds) const {
+    // How far the wheel is turned before the lamp on that side comes on
+    constexpr double kCornering = 0.22;
+    constexpr double kStrength = 0.78;
+    std::vector<LampFlare> out;
+    memory.glares.resize(glares_.size(), 0.0);
+    for (std::size_t i = 0; i < glares_.size(); i++) {
+        const Glare& glare = glares_[i];
+        const bool left = car.steering < -kCornering || around.turnLeft;
+        const bool right = car.steering > kCornering || around.turnRight;
+        const double wanted = glare.corner == Glare::Side::Any ? glare.signal.level(car, around)
+                              : around.headlights && (glare.corner == Glare::Side::Left ? left : right) ? 1.0
+                                                                                                        : 0.0;
+        double& now = memory.glares[i];
+        now = lagged(now, wanted, frameTime(seconds), glare.lagUpS, glare.lagDownS);
+        const double level = blinksOn(memory.seconds, glare.blinkHz, 0.5, glare.blinkOffsetS) ? now : 0.0;
+        if (level <= 0.01)
+            continue;
+        const double strength = std::clamp(kStrength * level, 0.0, 1.0);
+        for (const Vector3& place : glare.places)
+            out.push_back(
+                {transformed(place, body),
+                 glare.size,
+                 {glare.colour[0] * strength, glare.colour[1] * strength, glare.colour[2] * strength}});
+    }
     return out;
 }
 

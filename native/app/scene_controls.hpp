@@ -463,7 +463,8 @@ private:
     void workLights(Clock::time_point now);
     /// The car's lamps, and its cockpit's as far as they light by themselves
     CarSurroundings lampsAround() const;
-    void lightLamps(const CarPose& car, const CarShape& shape, bool braking, SceneState& state);
+    void lightLamps(double seconds, const CarPose& car, const CarShape& shape, const CarReadings& readings,
+                    const CarSurroundings& around, SceneState& state);
 
     /// The car standing on the grid
     void park();

@@ -1,12 +1,11 @@
 /**
  * What the web version's own lamp code (src/lib/render/car-ext-lights.ts and car-headlights.ts, on Three.js) makes of the
  * lamps in converted cars, for `tests/car_lamps_test.cpp` to compare the native one with: the light each part of the
- * model gives off, frame by frame, as the car brakes, reverses, revs and blinks.
+ * model gives off, frame by frame, as the car brakes, reverses, revs and blinks, and the glare around its lamps.
  *
- * Until step 6.8 it is made with upstream's newer code, which lights a cockpit's lamps as a dash: copy this file into
- * `native/tools/` of a checkout of upstream's main (with its packages installed), and run it there:
+ * Run on upstream's code, from the root of a checkout of its main with this file in its `native/tools/`:
  *
- *   npx tsx native/tools/lamps-reference.ts > <this repository>/native/tests/car_lamps_reference.json
+ *   npx tsx native/tools/lamps-reference.ts > native/tests/car_lamps_reference.json
  *
  * The cars are made up, by chance from a fixed seed, and written into the reference. For cars of one's own (never to be
  * committed): `MODELS=/path/a.glb:/path/b.glb npx tsx … > /tmp/own.json`, read by the test with
@@ -52,6 +51,11 @@ const SOURCES = [
   "high_beam", "dash", "fog_rear", "abs", "tc", "brake", "brake", "brake", "reverse", "turn_left", "turn_right", "hazard", "extra_a", "extra_c", "extra_h", "open_door",
   "pit_limiter", "abs", "tc", "drs", "ers", "kers", "rpm", "rpm", "speed", "throttle", "steer", "turbo", "fuel_low", "water_temp",
   "oil_temp", "engine_stalled", "nonsense",
+];
+
+const KINDS = [
+  "headlight", "brake", "reverse", "turn_left", "turn_right", "cornering_left", "cornering_right", "cornering_left", "cornering_right",
+  "license_plate", "interior", "flame", "extra", "extra",
 ];
 
 /** A made-up car with lamps, as scripts/cars/ac_ext_config.py notes them */
@@ -143,6 +147,15 @@ function madeUpCar(variant: number): Buffer {
     ...(chance(0.25) ? { adaptive: chance(0.6) } : {}),
     ...(chance(0.5) ? { role: oneOf(["front", "rear", "brake", "interior", "other"]) } : {}),
   }));
+  // Before and behind the cabin
+  const madeUpLights = () => Array.from({ length: 7 }, (_, i) => ({
+    id: chance(0.1) ? oneOf(["light_extra_0_gt3_interior_37", "Cabin_2", "COCKPIT"]) : `light_${i}`, kind: oneOf(KINDS), source: oneOf(SOURCES),
+    position: [chance(0.15) ? 0.0005 : round(within(-0.8, 0.8)), round(within(0.1, 1.2)), round(chance(0.5) ? within(1.7, 2.4) : within(-2.4, -1.2))],
+    color: colour(oneOf([0, 0.5, 2, 40])), intensity: 1, rangeM: 4,
+    ...(chance(0.4) ? { mirrorX: true } : {}), ...(chance(0.4) ? { flareSizeM: round(oneOf([-0.1, 0, 0.12, 0.3, 2.2])) } : {}),
+    ...(chance(0.3) ? { blinkHz: round(within(0.5, 4)) } : {}), ...(chance(0.3) ? { blinkOffsetS: round(within(-1, 1)) } : {}),
+    ...(chance(0.3) ? { lagUpS: round(within(0, 0.5)) } : {}), ...(chance(0.3) ? { lagDownS: round(within(0, 0.5)) } : {}),
+  }));
   const car = add("CAR", {
     extras: {
       ...(variant % 8 === 5 ? {} : { wheelCentres: { WHEEL_LF: [0.8, 0.3, 1.32], WHEEL_LR: [0.8, 0.3, -1.41] } }),
@@ -153,8 +166,16 @@ function madeUpCar(variant: number): Buffer {
           ...(variant % 3 === 0 || variant % 4 === 3 ? {
             refractingHeadlights: [
               { surfaceNodes: some(NODES, 2), surfaceMaterials: [], insideNodes: some(NODES, 6), insideMaterials: some(MATERIALS, 3), color: [1, 1, 1], intensity: 20 },
+              ...(variant % 2 ? [{ surfaceNodes: some(NODES, 3), surfaceMaterials: some(MATERIALS, 1), insideNodes: some(NODES, 3), insideMaterials: [], ...(chance(0.5) ? { color: colour(2) } : {}) }] : []),
             ],
           } : {}),
+          ...(variant % 3 === 1 ? {
+            ledPanels: Array.from({ length: 4 }, (_, i) => ({
+              id: `panel_${i}`, nodes: some(NODES, 3), materials: some(MATERIALS, 1), color: colour(oneOf([0, 1, 3])),
+              ...(chance(0.85) ? { mode: oneOf(["position", "class", "flag", "flash"]) } : {}), ...(chance(0.5) ? { intensity: round(within(0.2, 30)) } : {}),
+            })),
+          } : {}),
+          ...(variant % 5 ? { lights: madeUpLights() } : {}),
           ...(variant % 2 === 0 ? { adaptiveEmissive: { intensity: oneOf([0.4, 1, 1.4]), headlightsDimming: oneOf([0, 0.3, 0.9]) } } : {}),
         },
       }),
@@ -236,20 +257,20 @@ async function referenceOf(file: Buffer, frames: number): Promise<Json> {
       fuelKg: chance(0.1) ? 5 : round(within(0, 20)), engineStalled: chance(0.2), slip: round(within(-0.5, 0.5)),
     };
     const around = {
-      // What the headlights shine through isn't lit by the port yet
-      headlights: !extFx?.refractingHeadlights && chance(0.35), highBeam: !extFx?.refractingHeadlights && chance(0.3), turnLeft: chance(0.2), turnRight: chance(0.2), hazard: chance(0.15),
+      headlights: chance(0.5), highBeam: chance(0.3), lit: chance(0.1), turnLeft: chance(0.2), turnRight: chance(0.2), hazard: chance(0.15),
       pitLimiter: chance(0.15), rain: chance(0.4) ? 0 : chance(0.4) ? 0.22 : round(random()), sun: round(within(-20, 40)),
       switches: Object.keys(switches).map(() => chance(0.3)),
     };
     const seconds = chance(0.1) ? oneOf([-1, 0, 0.7]) : round(within(0.004, 0.08));
     const telemetry = {
-      ...car, tireSlipRatio: [-0.4, car.slip, 0, -0.1], pit: { limiterOn: around.pitLimiter }, mgukPowerKw: 0,
+      ...car, tireSlipRatio: [-0.4, car.slip, 0, -0.1], pit: { limiterOn: around.pitLimiter }, mgukPowerKw: 0, brakeTempsC: [20, 20, 20, 20],
     } as unknown as CarTelemetry;
     // As CarExtFxController takes the time
     ctx.dtS = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 0.25) : 1 / 60;
     ctx.nowS += ctx.dtS;
     ctx.headlightsOn = around.headlights;
     ctx.highBeamOn = around.highBeam;
+    ctx.lensesLit = around.lit;
     ctx.turnLeft = around.turnLeft;
     ctx.turnRight = around.turnRight;
     ctx.hazard = around.hazard;
@@ -261,13 +282,19 @@ async function referenceOf(file: Buffer, frames: number): Promise<Json> {
     const parts: unknown[] = [];
     for (const [mesh, { node, part }] of places) {
       const m = mesh.material as THREE.MeshStandardMaterial;
-      // Headlights by name aren't ported yet
+      // Headlights by name are Headlamps' (headlamps-reference.ts)
       if (!m.isMeshStandardMaterial || (around.headlights && m.userData.__lampSide === "front")) continue;
       const light = m.emissive.toArray().map((c) => c * m.emissiveIntensity);
       if (light.every((c) => c === 0) && !m.userData.__extLightsClone) continue;
       parts.push([node, part, ...light, !m.emissiveMap ? 0 : m.emissiveMap === m.map ? 2 : 1]);
     }
-    out.push({ car, around, seconds, parts });
+    // As the model has the places
+    const flares: number[][] = [];
+    lights?.group.traverse((o) => {
+      const s = o as THREE.Sprite;
+      if (s.isSprite && s.visible) flares.push([...s.position.toArray(), s.scale.x, ...s.material.color.toArray().map((c) => c * s.material.opacity)]);
+    });
+    out.push({ car, around, seconds, parts, flares });
   }
   return { middle, frames: out };
 }

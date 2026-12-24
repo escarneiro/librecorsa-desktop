@@ -254,7 +254,7 @@ web's picture of the same place.
 | [x] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`). Two commits: the wheels, tyres and driver, then the cameras | L | A lap in each camera on the Scirocco and a converted car |
 | [x] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [x] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
-| [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
+| [x] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
 | [ ] | **7.12** Particles: tyre smoke, dust, grass and gravel, sparks (`visual-fx.ts`, `floor-sparks.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
 | [ ] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
 | [ ] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
@@ -374,6 +374,16 @@ web's picture of the same place.
   the light). Left out: what only LibreCorsa's own cars need (their own places for lamps, masks of the glass).
   Found on the way: a car whose axles aren't evenly round its model's origin stood that much too far ahead or behind (the
   Audi 10 cm, the others 1 to 7 cm).
+- **7.11**, part 2 (2026-12-24): the other lamps that mods list. Headlamps described by what is inside and before their glass
+  (`refractingHeadlights`), number, class and flash panels (`ledPanels`; no car here has one), and the glare of reversing,
+  turning, cornering, number plate and extra lamps. The light is the web's to the last bit on 24 made-up cars. Different
+  on purpose: no glare for a lamp in the cabin or left in the middle of the car (the web's Skyline has one burning inside
+  it). Flags on the panels wait for races (milestone 8). An importer's fault seen on the way, in the web too: it reads
+  lamps' places as from the model's origin where some mods mean the centre of gravity, so the fuel Bonneville's glare is
+  half a metre under its lamps.
+  **Not ported: the circuits' own lights** (`circuit-night-lights.ts`, `venue-night-lighting.ts`). They are lists for
+  circuits that only LibreCorsa hosts; every circuit that can be driven here is lit by the moon and the headlights in the
+  web too. They belong with that content, should its owner allow it (constraint 1).
 
 ### Later milestones
 

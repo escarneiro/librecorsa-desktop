@@ -1381,7 +1381,7 @@ SceneState SceneControls::drawn() {
     state.carGrime = grimeOn(under, grime_);
 
     aimCamera(seconds, car, shape, state);
-    lightLamps(car, shape, readings.car.brake > 0.05, state);
+    lightLamps(seconds, car, shape, readings.car, around, state);
     placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
                  state);
     return state;
@@ -1406,7 +1406,9 @@ CarSurroundings SceneControls::lampsAround() const {
     return out;
 }
 
-void SceneControls::lightLamps(const CarPose& car, const CarShape& shape, bool braking, SceneState& state) {
+void SceneControls::lightLamps(double seconds, const CarPose& car, const CarShape& shape,
+                               const CarReadings& readings, const CarSurroundings& around,
+                               SceneState& state) {
     if (headlamps_ == nullptr)
         return;
     const bool on = lights_.on(sky_.elevation, sky_.rain);
@@ -1416,8 +1418,13 @@ void SceneControls::lightLamps(const CarPose& car, const CarShape& shape, bool b
     const Matrix axes = CarRig::axes(car, shape);
     state.headlamps = headlamps_->spots(beam, axes, picture_.quality == GraphicsChoice::Quality::High);
     const Vec3& eye = state.camera.position;
-    state.flares = headlamps_->flares(beam, on, braking, axes, {eye[0], eye[1], eye[2]},
+    state.flares = headlamps_->flares(beam, on, readings.brake > 0.05, axes, {eye[0], eye[1], eye[2]},
                                       (driving_ || live_) && traitsOf(seat_).onCar);
+    if (!titled()) {
+        const std::vector<LampFlare> others =
+            rig_->lamps().flares(lamps_, readings, around, rig_->body(car, shape), seconds);
+        state.flares.insert(state.flares.end(), others.begin(), others.end());
+    }
 }
 
 void SceneControls::aimCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state) {
