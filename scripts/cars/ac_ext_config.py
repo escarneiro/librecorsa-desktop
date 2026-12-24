@@ -1573,6 +1573,9 @@ def map_signal_source(raw: str, default: str = 'headlights') -> str:
     s = re.sub(r'[^a-z0-9_]+', '_', raw.strip().lower()).strip('_')
     if s in VALID_SIGNALS:
         return s
+    # A condition of 1, not the number of a section (`EMISSIVE_LIGHT_1` is a headlight as `EMISSIVE_LIGHT_0` is)
+    if s == '1':
+        return 'always'
     # Strip common prefixes
     for pref in ('emissive_', 'light_', 'bind_to_', 'input_', 'condition_'):
         if s.startswith(pref):
@@ -1595,7 +1598,7 @@ def map_signal_source(raw: str, default: str = 'headlights') -> str:
         return 'headlights'
     if has('parking', 'parkinglight', 'parkinglights', 'sidelight', 'sidelights'):
         return 'parking'
-    if has('drl', 'daytime', 'always', 'running') or s == '1':
+    if has('drl', 'daytime', 'always', 'running'):
         return 'always'
     if has('handbrake'):
         return 'other' if default == '' else default
@@ -1875,12 +1878,21 @@ def _parse_stock_lights_ini(data_lower: dict[str, str], nodes: list[dict[str, An
             'color': color,
             'role': role,
         }
-        if off_color and any(c > 0 for c in off_color):
-            entry['offColor'] = off_color
         blink_t = _float(kv.get('FLASHING_BLINK_TIME'), 0.0)
         if blink_t > 0:
             entry['blinkHz'] = round(1.0 / (2.0 * blink_t), 3)
         out.append(entry)
+        # The lamp's colour with the pedal free is the tail lamp's: Assetto Corsa shows it with the headlights on. Nearly
+        # no car lists such a lamp among its LIGHT_* too
+        if is_brake and off_color and any(c > 0 for c in off_color):
+            out.append({
+                'id': f'stock_{up.lower()}_{idx}_tail',
+                'source': 'headlights',
+                'nodes': node_names,
+                'materials': [],
+                'color': off_color,
+                'role': 'rear',
+            })
     return out
 
 
@@ -2469,6 +2481,9 @@ def _collect_emissive_section(sec: ExtSection, sec_i: int, nodes: list[dict[str,
             return
         base_nodes, base_mats = raw_n, raw_m
 
+    # Without a colour it gives no light: its author has turned it off (`1COLOR = …`)
+    if not sec.get('COLOR'):
+        return
     explicit_inp = sec.get('INPUT') or sec.get('CONDITION') or ''
     src = map_signal_source(explicit_inp, default='') if explicit_inp else ''
     if not src:
