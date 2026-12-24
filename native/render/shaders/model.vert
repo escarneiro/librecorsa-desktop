@@ -14,12 +14,19 @@ layout(location = 4) out vec3 outAtPart;
 
 void main() {
     mat4 now = placeNow();
+    vec3 at = position;
+    vec3 facing = normal;
+    if (tyre != kNoTyre) {
+        ShapedTyre shaped = shapedTyre(tyres[tyre], position, normal);
+        at = shaped.place;
+        facing = shaped.normal;
+    }
     // Directions on a surface keep at right angles to it even where the world matrix stretches it
     mat3 w = mat3(now);
-    outNormal = mat3(cross(w[1], w[2]), cross(w[2], w[0]), cross(w[0], w[1])) * normal;
+    outNormal = mat3(cross(w[1], w[2]), cross(w[2], w[0]), cross(w[0], w[1])) * facing;
     outUv = uv;
     outAtPart = position * length(w[0]);
-    vec4 place = now * vec4(position, 1.0);
+    vec4 place = now * vec4(at, 1.0);
     outThere = 1.0;
     float cable = materials[material].ground.w;
     if (cable > 0.0) {

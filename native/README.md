@@ -312,6 +312,18 @@ has much to do. `render/reflection_pace` says when each is due, checked against 
 npx tsx native/tools/reflection-pace-reference.ts > native/tests/reflection_pace_reference.json
 ```
 
+A car's wheels turn about their tyres' own axles and blur at speed (`content/car_wheels`); a driven car's tyres are drawn flat on
+the road and pulled about by their grip (`content/tyre_seating`, `render/shaders/tyre_shape.glsl`), worn and dirty
+(`content/tyre_look`). A car whose model has no driver gets a stand-in (`content/stand_in_driver`), a model that the first of
+these makes from the web's code; the rest check all this against it:
+
+```sh
+npx tsx native/tools/stand-in-driver.ts > native/content/cars/stand-in-driver.glb
+npx tsx native/tools/stand-in-driver-reference.ts > native/tests/stand_in_driver_reference.json
+npx tsx native/tools/car-wheels-reference.ts > native/tests/car_wheels_reference.json
+npx tsx native/tools/tyre-seating-reference.ts > native/tests/tyre_seating_reference.json
+```
+
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
 self-test on each window system there is:

@@ -599,6 +599,17 @@ function run(d: Drive, index: number) {
   const force = feel ? { settings: FORCE_SETTINGS[index % FORCE_SETTINGS.length], hash: new Hash() } : null;
   /** Frames in which each part of the force did something */
   const felt = { kerb: 0, abs: 0, rough: 0, slide: 0, shift: 0, guard: 0, softLock: 0, most: 0 };
+  // How the tyres stand, for drawing them; without the size of one that was never loaded
+  const stands = new Hash();
+  const stand = () => {
+    for (let i = 0; i < 4; i++) {
+      const vis = sim.tyreVisuals[[1, 0, 3, 2][i]];
+      const w = v.wheels[i];
+      const hub = vis.hubInCar!;
+      const foot = vis.contactInCar!;
+      for (const y of [hub.x, hub.y, hub.z, vis.hubRateInCarMs!, foot.x, foot.y, foot.z, w.loadedRadius > 0 ? vis.loadedRadiusM + Math.max(0, w.deflection) : 0, vis.verticalDeflectionM, Number(vis.onRoad), vis.carcassDeflectionXM!, vis.carcassDeflectionYM!, vis.spinVelRadS!]) stands.add(y);
+    }
+  };
   let now = 0;
   const events = [...(d.events ?? [])];
   const shifts = [...(d.shifts ?? [])].sort((a, b) => a[0] - b[0]);
@@ -659,6 +670,7 @@ function run(d: Drive, index: number) {
     frames++;
     if ((v as unknown as { wallContactNow: boolean }).wallContactNow) walled++;
     look();
+    stand();
   }
   hashes.push(hash.text);
   if (keep) writeTrace(path.join(tracesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track, car: d.car, tickS: 0, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, []));
@@ -666,7 +678,7 @@ function run(d: Drive, index: number) {
   if (walled) console.error(`${d.name}: against a wall ${walled} frames`);
   console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
   // The sliders as the assist got them; JSON has no NaN, so a broken one is written as null
-  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(d.learns ? { corners: sim.ownCornerGains() } : {}), ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), names: reader.columns.map((c) => c.name) };
+  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(d.learns ? { corners: sim.ownCornerGains() } : {}), ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), stands: stands.text, names: reader.columns.map((c) => c.name) };
 }
 
 // ---- Laps timed on ways round that no car could drive

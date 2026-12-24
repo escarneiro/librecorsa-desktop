@@ -3,12 +3,24 @@
 #include "content/car_driver.hpp"
 #include "content/car_lamps.hpp"
 #include "content/model.hpp"
+#include "content/tyre_seating.hpp"
 #include "sim/car_pose.hpp"
 
 #include <optional>
 #include <span>
 
 namespace lcd {
+
+/// A place on a car's body to watch from, looking forwards
+struct CarEye {
+    /// In the model
+    Vector3 position;
+    /// + looks up
+    double pitch;
+    double fieldOfViewDeg;
+};
+/// The one that the converter noted by this name ("cockpit", "bumper"...), if it is as it should be
+std::optional<CarEye> eyeOf(const Model& model, const char* name);
 
 /// The moving parts of a car's model: wheels that steer, roll and follow the road, and the steering wheel; and its lamps.
 /// Found by the names that the car converter gives them (scripts/cars/port_ac_car.py). A model without some
@@ -33,17 +45,14 @@ public:
     /// The figure in the seat, if the model has one
     const std::optional<CarDriver>& driver() const { return driver_; }
     const CarLamps& lamps() const { return lamps_; }
+    /// Its wheels that have a tyre, for TyreSeating
+    /// @param tyres CarWheels::tyres
+    TyreSeating::Wheels seatedWheels(const std::array<std::optional<TyreSection>, kWheels>& tyres) const;
     /// On level ground at this place, with its wheels straight
     CarPose atRest(const Vector3& position, double yaw) const;
 
-    /// A place on the body to watch from, looking forwards
-    struct Eye {
-        /// In the model, with its body as low as it sits
-        Vector3 position;
-        /// + looks up
-        double pitch;
-        double fieldOfViewDeg;
-    };
+    /// With the body as low as it sits
+    using Eye = CarEye;
     const std::optional<Eye>& driversEye() const { return eye_; }
     /// Just over the front bumper, as the converter measured it (the web's nose view)
     const std::optional<Eye>& bumper() const { return bumper_; }

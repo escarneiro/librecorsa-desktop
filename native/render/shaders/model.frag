@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "model.glsl"
+#include "tyre_look.glsl"
 #include "sun_shadow.glsl"
 
 // glTF's materials, in the light of the sun and of everything around. The formulas are those of Three.js's
@@ -229,6 +230,11 @@ void main() {
     if (FINISHES) {
         vec3 wide = fwidth(atPart);
         float pixel = max(wide.x, max(wide.y, wide.z));
+        if (tyre != kNoTyre) {
+            TyreMarks marks = tyreMarks(tyreLooks[tyre], tyreFits[tyre].xyz, atPart, pixel);
+            roughness = mix(roughness, max(roughness, WORN_ROUGHNESS), marks.matte);
+            colour.rgb = mix(colour.rgb * (1.0 + WORN_DUST * marks.matte) * marks.light, PICKED_UP, marks.speck);
+        }
         float peel = finished ? m.finish.y * (1.0 - smoothstep(0.25, 0.6, pixel / PEEL_WIDTH)) : 0.0;
         float bumps = peel > 0.0 ? noise(atPart / PEEL_WIDTH) * PEEL_HEIGHT * peel : 0.0;
         vec2 slope = vec2(dFdx(bumps), -dFdy(bumps));
@@ -372,6 +378,6 @@ void main() {
 
     if (glows == 4)
         light = glow * colour.rgb;
-    float alpha = mix(veil, colour.a, m.blend);
+    float alpha = mix(veil, colour.a, m.blend) * share;
     outColour = vec4(light * alpha, alpha * covered);
 }

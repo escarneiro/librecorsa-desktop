@@ -341,7 +341,10 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     // The first are drawn whole, before the car
     if (plan_.reflections != ReflectionPace::Rate::Off)
         reflects = reflections_.reflected();
-    car_->prepare(frame_, {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow, reflects}, drawn);
+    car_->prepare(frame_,
+                  {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow, scene.carShares,
+                   scene.carTyres, reflects},
+                  drawn);
     car_->renewPictures(commands, frame_);
     track_->prepare(frame_, {}, drawn);
     shadow_.begin(commands);
@@ -394,7 +397,9 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     track_->drawSolid(commands, frame_);
     sky_.draw(commands, scene.camera, daylight_, aspect);
     if (scene.carFootprint)
-        contactShadow_.draw(commands, *scene.carFootprint, scene.camera, aspect);
+        contactShadow_.draw(commands, ContactShadow::Of::Car, *scene.carFootprint, scene.camera, aspect);
+    for (const Footprint& tyre : scene.tyreFootprints)
+        contactShadow_.draw(commands, ContactShadow::Of::Tyre, tyre, scene.camera, aspect);
     track_->drawSeeThrough(commands, frame_);
     car_->drawSeeThrough(commands, frame_);
     vkCmdEndRendering(commands);

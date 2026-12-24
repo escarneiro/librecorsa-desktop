@@ -10,5 +10,8 @@ layout(location = 0) out vec2 outUv;
 
 void main() {
     outUv = uv;
-    gl_Position = shadowDraw[cascade] * (placeNow() * vec4(position, 1.0));
+    vec3 at = position;
+    if (tyre != kNoTyre)
+        at = shapedTyre(tyres[tyre], position, vec3(0.0, 1.0, 0.0)).place;
+    gl_Position = shadowDraw[cascade] * (placeNow() * vec4(at, 1.0));
 }

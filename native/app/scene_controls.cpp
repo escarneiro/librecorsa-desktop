@@ -63,6 +63,7 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
                              std::optional<CarData> data)
     : track_(&track), rig_(&car), recordingFile_(std::move(recording)), data_(std::move(data)),
       hud_(track, data_ ? data_->revLights : std::array<double, 2>{}), view_{0.65, 0.2, 8.0} {
+    drawnGround_.emplace(track);
     park();
     const auto hooks = [this](bool cars) {
         return BrowserModel::Hooks{
@@ -186,6 +187,12 @@ void SceneControls::setContent(Content content) {
     lamps_ = {};
     dash_ = content.dash;
     dashMemory_ = {};
+    wheels_ = content.wheels != nullptr ? *content.wheels : CarWheels();
+    standIn_ = content.standIn;
+    standInDrives_ = {};
+    wheelSpin_ = {};
+    seating_ = TyreSeating(rig_->seatedWheels(wheels_.tyres()));
+    drawnGround_.emplace(*track_);
     screens_.clear();
     setCarSound(std::move(content.sound), content.soundSource);
     data_ = std::move(content.data);
@@ -358,6 +365,7 @@ void SceneControls::watch(bool driven) {
     if (driven) {
         before_ = view_;
         setSpinning(false);
+        wheelSpin_ = {};
         grime_ = {};
         chase_.reset();
         // Reading a recording, or setting up the car, took a moment
@@ -1164,7 +1172,59 @@ RoadMarks::Car rollingCar(const DriveState& state, const CarPose& drawn) {
 
 } // namespace
 
+void SceneControls::drawWheels(CarPose& car, const CarShape& shape, double seconds, SceneState& state) {
+    constexpr double kUsualRadius = 0.33;
+    const double forwards = dot(car.velocity, rotated({0.0, 0.0, 1.0}, car.orientation));
+    std::array<double, kWheels> rimSpeeds{};
+    for (std::size_t i = 0; i < kWheels; i++) {
+        WheelPose& wheel = car.wheels[i];
+        const double radius = wheels_.tyres()[i] ? wheels_.tyres()[i]->radius : kUsualRadius;
+        // A recorded car's wheels all go with it
+        rimSpeeds[i] = wheel.stand ? wheel.stand->spinSpeed * radius : forwards;
+        wheel.spin = wheelSpin_.next(i, wheel.spin, rimSpeeds[i], radius, seconds);
+    }
+    state.carShares = wheels_.shares(rimSpeeds);
+    TyreSeating::Seated seated =
+        seating_.seat(car, shape.middle, ground_ != nullptr ? *ground_ : *drawnGround_, seconds);
+    car = seated.car;
+    for (std::size_t i = 0; i < kWheels; i++) {
+        if (seated.shapes[i]) {
+            const TyreSection& tyre = *wheels_.tyres()[i];
+            state.carTyres.push_back({tyre.at, *seated.shapes[i],
+                                      live_ ? tyreLookOf(live_->state().tyres[i]) : TyreLook{}, tyre.radius,
+                                      tyre.halfWidth});
+        }
+        if (const std::optional<TyrePatch>& patch = seated.patches[i])
+            state.tyreFootprints.push_back(
+                {single(patch->place),
+                 {static_cast<float>(patch->across), static_cast<float>(patch->along)},
+                 static_cast<float>(patch->darkness)});
+    }
+}
+
 SceneState SceneControls::state() {
+    SceneState out = drawn();
+    if (standIn_ == nullptr || out.car.empty() || pictureHeight_ <= 0.0)
+        return out;
+    // A sleeve cut open by the edge of the picture would show its inside
+    const Camera::Axes& axes = out.camera.axes;
+    const auto wide = [](const Vec3& v) { return Vector3{v[0], v[1], v[2]}; };
+    const auto [right, up, back] = std::array{wide(axes.right), wide(axes.up), wide(axes.back)};
+    const Vector3 at = wide(out.camera.position);
+    const Matrix toCamera{right.x, up.x, back.x, 0.0, right.y,         up.y,         back.y,         0.0,
+                          right.z, up.z, back.z, 0.0, -dot(right, at), -dot(up, at), -dot(back, at), 1.0};
+    const double half = Camera::kNearest * std::tan(out.camera.fieldOfView / 2.0);
+    const Vector3 near{half * pictureWidth_ / pictureHeight_, half, Camera::kNearest};
+    for (const StandInDriver::Limb& limb : standIn_->limbs()) {
+        Matrix place;
+        std::ranges::copy(out.car[limb.node], place.begin());
+        if (cutByNearPlane(limb, multiply(toCamera, place), near))
+            out.carUnseen.push_back(limb.node);
+    }
+    return out;
+}
+
+SceneState SceneControls::drawn() {
     const auto now = Clock::now();
     const double seconds = std::chrono::duration<double>(now - since_).count();
     since_ = now;
@@ -1201,6 +1261,7 @@ SceneState SceneControls::state() {
     state.carPlace = {car.position.x, car.position.y, car.position.z};
     if (live_ && !livePaused_)
         state.rolling = rollingCar(live_->state(), car);
+    drawWheels(car, shape, state.frozen ? 0.0 : seconds, state);
     std::vector<CarDriver::Posed> figure;
     if (rig_->driver()) {
         CarDriver::Frame frame{.rimDeg = rig_->rimDegrees(car), .movement = {}, .seconds = livePaused_ ? 0.0 : seconds};
@@ -1213,6 +1274,15 @@ SceneState SceneControls::state() {
             if (!settings_.driverBody)
                 state.carHidden.insert(state.carHidden.end(), rig_->driver()->body().begin(),
                                        rig_->driver()->body().end());
+        }
+    } else if (standIn_ != nullptr) {
+        figure =
+            standIn_->pose(standInDrives_, rig_->rimDegrees(car) * kPerDegree, state.frozen ? 0.0 : seconds);
+        if (driven && seat_ == Seat::Cockpit) {
+            state.carUnseen = standIn_->head();
+            if (!settings_.driverBody)
+                state.carHidden.insert(state.carHidden.end(), standIn_->body().begin(),
+                                       standIn_->body().end());
         }
     }
     // Out of the drive nobody is at the pedals

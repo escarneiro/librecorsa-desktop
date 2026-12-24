@@ -445,6 +445,19 @@ void follow(const Json& drive) {
                           .slip = of.at("ffbSlip"),
                           .shift = of.at("ffbShift")};
     }
+    // How the tyres stand, for drawing them
+    Hash stands;
+    const auto stand = [&] {
+        const lcd::DriveState state = lcd::stateOf(car);
+        for (std::size_t i = 0; i < lcd::kWheels; i++) {
+            const lcd::TyreStand& s = *state.pose.wheels[i].stand;
+            const bool sized = car.vehicle().state().wheels[i].loadedRadius > 0.0;
+            for (const double y :
+                 {s.hub.x, s.hub.y, s.hub.z, s.hubSpeed, s.foot.x, s.foot.y, s.foot.z, sized ? s.radius : 0.0,
+                  s.pressed, s.onRoad ? 1.0 : 0.0, s.pulledAlong, s.pulledSideways, s.spinSpeed})
+                stands.add(y);
+        }
+    };
     const std::vector<double> frames = drive.at("frames");
     const double seconds = drive.at("seconds");
     for (double now = 0.0; now < seconds;) {
@@ -507,7 +520,9 @@ void follow(const Json& drive) {
         now += time;
         frame++;
         look();
+        stand();
     }
+    CHECK_MESSAGE(stands.text() == drive.at("stands").get<std::string>(), "how the tyres stand");
     CHECK(hash.text() == hashes.back().get<std::string>());
     CHECK(next + 1 == hashes.size());
     if (drive.contains("corners") && drive["corners"].is_null()) {

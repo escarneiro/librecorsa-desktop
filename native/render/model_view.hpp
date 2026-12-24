@@ -2,7 +2,9 @@
 
 #include "content/car_lamps.hpp"
 #include "content/car_livery.hpp"
+#include "content/car_wheels.hpp"
 #include "content/model.hpp"
+#include "content/tyre_seating.hpp"
 #include "render/buffer.hpp"
 #include "render/camera.hpp"
 #include "render/descriptors.hpp"
@@ -74,6 +76,10 @@ public:
         std::span<const std::size_t> unseen;
         /// The parts whose light in this frame isn't their material's own
         std::span<const PartGlow> glowing;
+        /// The parts that aren't there whole
+        std::span<const PartShare> shares{};
+        /// A car's tyres that stand on a road
+        std::span<const ShapedPart> tyres{};
         /// What it reflects in this frame (a samplerCube), if not Around::environment
         std::optional<VkDescriptorImageInfo> reflects{};
     };
@@ -173,6 +179,8 @@ private:
         bool turned = false;
     };
 
+    float shareOf(const Part& part) const;
+    std::uint32_t tyreOf(const Part& part) const;
     void createPipelines(Target& target) const;
     void createShadowPipelines();
     /// Shares the parts out to the solid and the others
@@ -223,7 +231,10 @@ private:
     std::vector<Mat4> nodes_;
     std::vector<bool> hidden_;
     std::vector<bool> unseen_;
-    /// By node and piece
+    // By node and piece
+    std::map<std::pair<std::size_t, std::size_t>, double> shares_;
+    std::map<std::pair<std::size_t, std::size_t>, std::uint32_t> tyres_;
+    std::vector<ShapedPart> shapes_;
     std::map<std::pair<std::size_t, std::size_t>, PartGlow> glow_;
     std::vector<Bones> skins_;
     std::vector<Mat4> boneMatrices_;

@@ -182,7 +182,12 @@ TEST_CASE("a pose carried on is close to the one that comes") {
 TEST_CASE("a car that rises takes its wheels along") {
     lcd::DriveState state;
     state.pose.velocity = {0.0, 2.0, 0.0};
+    // A hub on its own way up, seen from the car
+    lcd::TyreStand& stand = state.pose.wheels[lcd::kRightRear].stand.emplace();
+    stand.hub = {0.0, 0.3, 0.0};
+    stand.hubSpeed = -1.0;
     const lcd::CarPose later = lcd::carriedOn(state, 0.01);
+    CHECK(later.wheels[lcd::kRightRear].stand->hub.y == doctest::Approx(0.29));
     CHECK(later.position.y == doctest::Approx(0.02));
     for (const lcd::WheelPose& wheel : later.wheels)
         CHECK(wheel.hubHeight == doctest::Approx(0.02));

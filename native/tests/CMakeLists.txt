@@ -80,6 +80,7 @@ add_executable(lcd_content_tests
     car_finish_test.cpp
     car_lamps_test.cpp
     car_livery_test.cpp
+    car_wheels_test.cpp
     car_test.cpp
     circuit_ground_test.cpp
     visual_road_test.cpp
@@ -105,6 +106,9 @@ add_executable(lcd_content_tests
     share_test.cpp
     track_scenery_test.cpp
     track_test.cpp
+    stand_in_driver_test.cpp
+    tyre_seating_test.cpp
+    tyre_shape_test.cpp
     vehicle_fields.hpp
     vehicle_test.cpp
     vehicle_trace_test.cpp)

@@ -19,7 +19,11 @@ namespace {
 #include "shaders/shadow.frag.h"
 #include "shaders/shadow.vert.h"
 
-// These three are as in model.glsl
+// These four are as in model.glsl
+
+/// TyreShape there and in content/
+using TyreConstants = std::array<std::array<float, 4>, 10>;
+constexpr std::size_t kTyres = 4;
 
 struct FrameConstants {
     Mat4 viewProjection;
@@ -41,6 +45,9 @@ struct FrameConstants {
     /// How dirty the car is, and whether a car's surfaces have their detail (the last)
     std::array<float, 4> carGrime;
     std::array<float, 4> carGround;
+    std::array<TyreConstants, kTyres> tyres;
+    std::array<std::array<float, 4>, kTyres> tyreLooks;
+    std::array<std::array<float, 4>, kTyres> tyreFits;
 };
 /// The width of an edge that is the same everywhere (pixels of the map)
 constexpr float kEvenEdge = 2.5F;
@@ -105,9 +112,12 @@ struct PartConstants {
     std::uint32_t glows;
     std::array<float, 3> glow;
     std::uint32_t cascade;
+    float share;
+    std::uint32_t tyre;
 };
 static_assert(offsetof(PartConstants, glow) == 80 && sizeof(PartConstants) <= 128, "as model.glsl's, and what every card takes");
 constexpr std::uint32_t kNoBones = 0xFFFFFFFF;
+constexpr std::uint32_t kNoTyre = 0xFFFFFFFF;
 static_assert(sizeof(SkinnedVertex) == 32, "as model.vert's Skinned");
 
 constexpr std::array<VkVertexInputAttributeDescription, 3> kVertexAttributes{{
@@ -146,6 +156,16 @@ std::array<float, 4> four(const std::array<double, 3>& v, double last) {
 
 std::array<float, 4> four(const Vec3& v) {
     return {v[0], v[1], v[2], 0.0F};
+}
+
+TyreConstants constantsOf(const TyreShape& shape) {
+    const std::array all{shape.turn,        shape.section,     shape.lean,       shape.road,
+                         shape.acrossBelow, shape.acrossAbove, shape.acrossEnds, shape.alongBelow,
+                         shape.alongAbove,  shape.alongEnds};
+    TyreConstants out{};
+    for (std::size_t i = 0; i < all.size(); i++)
+        std::ranges::transform(all[i], out[i].begin(), [](double v) { return static_cast<float>(v); });
+    return out;
 }
 
 /// Which map its detail is from
@@ -645,6 +665,15 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
     glow_.clear();
     for (const PartGlow& part : shown.glowing)
         glow_[{part.node, part.part}] = part;
+    shares_.clear();
+    for (const PartShare& part : shown.shares)
+        shares_[{part.at.node, part.at.part}] = part.share;
+    tyres_.clear();
+    shapes_.clear();
+    for (const ShapedPart& tyre : shown.tyres.first(std::min(shown.tyres.size(), kTyres))) {
+        tyres_[{tyre.at.node, tyre.at.part}] = static_cast<std::uint32_t>(shapes_.size());
+        shapes_.push_back(tyre);
+    }
     if (!skins_.empty()) {
         for (const Bones& skin : skins_)
             for (std::size_t i = 0; i < skin.joints.size(); i++)
@@ -685,7 +714,20 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
          scene.groundBlur[1]},
         around_.road.constants(),
         {scene.carFinishes ? scene.grime.dirt : 0.0F, 0.0F, 0.0F, scene.carFinishes ? 1.0F : 0.0F},
-        scene.grime.ground};
+        scene.grime.ground,
+        {},
+        {},
+        {}};
+    for (std::size_t i = 0; i < shapes_.size(); i++) {
+        const auto [at, shape, look, radius, halfWidth] = shapes_[i];
+        const auto four = [](double x, double y, double z, double w) {
+            return std::array{static_cast<float>(x), static_cast<float>(y), static_cast<float>(z),
+                              static_cast<float>(w)};
+        };
+        constants.tyres[i] = constantsOf(shape);
+        constants.tyreLooks[i] = four(look.worn, look.hot, look.grained, look.blistered);
+        constants.tyreFits[i] = four(radius, halfWidth, look.pickedUp, 0.0);
+    }
     for (std::size_t i = 0; i < kSunCascades; i++) {
         const SunCascade& map = scene.cascades[i];
         constants.shadowDraw[i] = map.draw;
@@ -711,6 +753,16 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
             return orders_[a.material] < orders_[b.material];
         return depth(a) > depth(b);
     });
+}
+
+float ModelView::shareOf(const Part& part) const {
+    const auto found = shares_.find({part.node, part.piece});
+    return found == shares_.end() ? 1.0F : static_cast<float>(found->second);
+}
+
+std::uint32_t ModelView::tyreOf(const Part& part) const {
+    const auto found = tyres_.find({part.node, part.piece});
+    return found == tyres_.end() ? kNoTyre : found->second;
 }
 
 void ModelView::drawSolid(VkCommandBuffer commands, std::size_t frame) const {
@@ -743,7 +795,7 @@ void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const Su
     for (const Part& part : castingParts_) {
         const Mat4& world = nodes_[part.node];
         // What follows bones may be anywhere
-        if (hidden_[part.node] ||
+        if (hidden_[part.node] || shareOf(part) == 0.0F ||
             (!part.skin && !reaches(map.draw, transform(world, part.centre), part.reach * stretch(world))))
             continue;
         const Look& look = looks_[part.material];
@@ -769,7 +821,9 @@ void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const Su
                                       part.toSkinned,
                                       0,
                                       {},
-                                      static_cast<std::uint32_t>(cascade)};
+                                      static_cast<std::uint32_t>(cascade),
+                                      1.0F,
+                                      tyreOf(part)};
         vkCmdPushConstants(commands, pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                            &constants);
@@ -789,7 +843,8 @@ void ModelView::draw(VkCommandBuffer commands, const Target& target, std::size_t
     const Pipeline* bound = &pipeline;
     for (const Part& part : parts) {
         // A circuit's part left out (content/circuit_model)
-        if (part.indexCount == 0 || unseen_[part.node])
+        const float share = shareOf(part);
+        if (part.indexCount == 0 || unseen_[part.node] || share == 0.0F)
             continue;
         // What follows bones may be anywhere
         if (const Mat4& world = nodes_[part.node];
@@ -818,7 +873,9 @@ void ModelView::draw(VkCommandBuffer commands, const Target& target, std::size_t
                                 part.toSkinned,
                                 0,
                                 {},
-                                0};
+                                0,
+                                share,
+                                tyreOf(part)};
         if (const auto lit = glow_.find({part.node, part.piece}); lit != glow_.end()) {
             switch (lit->second.through) {
             case PartGlow::Through::Emissive:

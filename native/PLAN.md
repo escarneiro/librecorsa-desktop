@@ -251,7 +251,7 @@ web's picture of the same place.
 | [x] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping. Also cables kept a pixel wide (`wire-aa.ts`) | M | Pictures beside the web's agree; the cost of each is known |
 | [x] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), cloth, brushed metal, glass at grazing angles, dirt; what the web corrects in cars' materials and dark cabins (`ported-car-materials.ts`, `cabin-albedo-floor.ts`) | M | The cars beside the web's from four sides |
 | [x] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
-| [ ] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`) | L | A lap in each camera on the Scirocco and a converted car |
+| [ ] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`). The wheels, tyres and driver are done; the cameras are next | L | A lap in each camera on the Scirocco and a converted car |
 | [ ] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
 | [ ] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
 | [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
@@ -265,8 +265,8 @@ web's picture of the same place.
   code. On the RX 6600 at 1920 x 1080 the shadows with their soft edges cost 1.4 ms a frame at Spa's start and 2.0 ms
   at Laguna Seca's, so the web's kept maps of what stands still (`static-shadow-fit.ts`) aren't ported: nothing needs
   them yet. The patch under a car lies on the mean of the ground under its wheels; the web also asks for the ground
-  under its middle, which here belongs to the simulation's thread. Left out: `tyre-contact-shadow.ts` and Ultra's
-  finer maps. `--shadows none|even|soft` draws them so whatever the settings say.
+  under its middle, which here belongs to the simulation's thread. The tyres' own patches
+  (`tyre-contact-shadow.ts`) came with step 7.8. Left out: Ultra's finer maps. `--shadows none|even|soft` draws them so whatever the settings say.
 - **7.2** (done 2026-12-24): which materials are leaves, sparse (fences, nets, wire) or other cut-outs, compared with the
   web's code; the picture by eye beside the web's at Laguna Seca. No cost to measure on the RX 6600. Not here:
   `scenery-instances.ts` and `scenery-detail.ts`, which are only for RISE Motordrome's own files, sealed and not to be
@@ -315,6 +315,16 @@ web's picture of the same place.
   blurring, or the whole car would go black. Parts of the circuit outside a picture are no longer drawn at all. On the RX
   6600 at 1920 x 1080: 0.04 ms a frame on average, 0.5 ms in the dearest one (at 2500 MHz), nothing measurable on the
   processor, no late frames on a lap's start at Spa and Laguna Seca. The wet road will use the same cube in step 7.13.
+
+- **7.8**, wheels and driver (2026-12-24): each wheel turns about its tyre's own axle; at speed its rim blurs, or a disc of the
+  rim's colour comes in where the model has no blurred one; a driven car's tyres lie flat on the road that is drawn, over kerbs
+  too, are pulled about by their grip and darken the ground under them; the tread shows its wear, heat, graining, blisters and
+  dirt. Compared with the web's code: 24 made-up models' wheels, 50 made-up cars' tyres on made-up ground, the shader's vertices,
+  and how the tyres stand in all 268 test drives, to the last bit. One difference on purpose: a blurred rim made of several
+  parts on a wheel that had to be straightened is lost in the web, and shows at rest and goes at speed. A car whose model has no
+  driver gets the web's helmet and figure (the Skyline and the test Bonneville here), whose arms hold the wheel as the web's do
+  in 30 made-up cars; its shapes are the web's own, taken from its code into `cars/stand-in-driver.glb`. Left out: the visor's
+  coloured film. On the RX 6600 all this costs 0.05 ms a frame with the car 4 m away.
 
 ### Later milestones
 

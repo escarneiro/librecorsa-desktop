@@ -159,11 +159,14 @@ SceneControls::Content RenderWindow::content() const {
             .walls = track_->walls.get(),
             .car = rig_.get(),
             .dash = &car_->dash,
+            .wheels = &car_->wheels,
+            .standIn = car_->standIn ? &*car_->standIn : nullptr,
             .data = car_->data,
             .recording = recorded ? recording_.file : std::filesystem::path(),
             .carId = car_->id,
             .trackId = track_->id,
-            .shown = titleContent(track_->track, listed, car_->file, car_->mod, game_ ? game_->car(car_->id) : nullptr),
+            .shown = titleContent(track_->track, listed, car_->file, car_->mod,
+                                  game_ ? game_->car(car_->id) : nullptr),
             .sound = car_->data ? car_->sound : nullptr,
             .soundSource = car_->soundSource};
 }

@@ -6,10 +6,13 @@
 #include "audio/car_sound_player.hpp"
 #include "content/car_dash.hpp"
 #include "content/car_rig.hpp"
+#include "content/car_wheels.hpp"
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
 #include "content/player_settings.hpp"
 #include "content/recorded_drive.hpp"
+#include "content/stand_in_driver.hpp"
+#include "content/tyre_seating.hpp"
 #include "input/driving.hpp"
 #include "input/force_feedback.hpp"
 #include "render/renderer.hpp"
@@ -18,6 +21,7 @@
 #include "sim/drive_thread.hpp"
 #include "sim/title_camera.hpp"
 #include "sim/track.hpp"
+#include "sim/track_ground.hpp"
 
 #include <QObject>
 #include <QPointF>
@@ -115,6 +119,9 @@ public:
         const Walls* walls;
         const CarRig* car;
         const CarDash* dash;
+        const CarWheels* wheels;
+        /// Of a car whose model has no driver
+        const StandInDriver* standIn;
         std::optional<CarData> data;
         /// A recorded drive of this car on this circuit, if there is one
         std::filesystem::path recording;
@@ -396,6 +403,9 @@ private:
 
     /// The car standing on the grid
     void park();
+    /// Its wheels as they are drawn: how far round, how blurred, and on the road
+    SceneState drawn();
+    void drawWheels(CarPose& car, const CarShape& shape, double seconds, SceneState& state);
     /// The view the settings ask for, as far as this car has it
     void seatAsKept();
     /// The browsers' lists after a change of the content, the library, the loading or the units
@@ -413,6 +423,14 @@ private:
     CarLamps::Memory lamps_;
     const CarDash* dash_ = nullptr;
     CarDash::Memory dashMemory_;
+    const StandInDriver* standIn_ = nullptr;
+    StandInDriver::Memory standInDrives_;
+    CarWheels wheels_;
+    DrawnSpin wheelSpin_;
+    TyreSeating seating_;
+    /// Under the wheels that are drawn, where the circuit's model has no ground: the simulation's thread has
+    /// its own
+    std::optional<TrackGround> drawnGround_;
     std::vector<CarDash::Change> screens_;
     std::string carId_;
     std::string trackId_;

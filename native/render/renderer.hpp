@@ -38,8 +38,12 @@ struct SceneState {
     std::vector<std::size_t> carHidden;
     /// The car's lamps and instruments
     std::vector<PartGlow> carGlow;
-    /// Where the car stands
+    /// Its rims' parts that aren't there whole, and its tyres on the road
+    std::vector<PartShare> carShares;
+    std::vector<ShapedPart> carTyres;
+    /// Where the car stands, and each of its tyres
     std::optional<Footprint> carFootprint;
+    std::vector<Footprint> tyreFootprints;
     Grime carGrime;
     /// Its place, around which it reflects the circuit
     std::array<double, 3> carPlace{};

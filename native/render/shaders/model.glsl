@@ -1,5 +1,6 @@
 // What model.vert and model.frag share with model_view.cpp
 #include "daylight.glsl"
+#include "tyre_shape.glsl"
 
 layout(set = 0, binding = 0) uniform Frame {
     mat4 viewProjection;
@@ -33,6 +34,11 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 carGrime;
     // The ground under it: a place's height over it is dot(xyz, place) + w
     vec4 carGround;
+    // The car's
+    TyreShape tyres[4];
+    // tyre_look.glsl's `look` and `fit`
+    vec4 tyreLooks[4];
+    vec4 tyreFits[4];
 };
 
 struct Material {
@@ -78,6 +84,7 @@ layout(set = 0, binding = 1, std430) readonly buffer Materials {
 };
 
 const uint kNoBones = 0xFFFFFFFFu;
+const uint kNoTyre = 0xFFFFFFFFu;
 layout(push_constant) uniform Part {
     mat4 world;
     uint material;
@@ -91,4 +98,8 @@ layout(push_constant) uniform Part {
     vec3 glow;
     // Which of the sun's shadow maps is drawn
     uint cascade;
+    // How much of the part is there: 1 but for a rim that blurs
+    float share;
+    // Which of `tyres` it is, or kNoTyre
+    uint tyre;
 };

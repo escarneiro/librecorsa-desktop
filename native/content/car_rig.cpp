@@ -50,7 +50,7 @@ std::optional<std::size_t> find(const Model& model, const std::string& name) {
 constexpr double kHoodPitch = -3.0 * kPerDegree;
 constexpr double kHoodFieldOfView = 60.0;
 
-std::optional<CarRig::Eye> eyeIn(const std::string& extras, const char* name) {
+std::optional<CarEye> eyeIn(const std::string& extras, const char* name) {
     // Mods come from anywhere: what isn't as it should be isn't there
     const Json notes = Json::parse(extras, nullptr, false);
     const Json::json_pointer where(std::string("/cameras/") + name);
@@ -59,9 +59,9 @@ std::optional<CarRig::Eye> eyeIn(const std::string& extras, const char* name) {
     try {
         const Json& camera = notes.at(where);
         const auto at = camera.at("pos").get<std::array<double, 3>>();
-        return CarRig::Eye{{at[0], at[1], at[2]},
-                           camera.at("pitchDeg").get<double>() * kPerDegree,
-                           std::clamp(camera.at("fov").get<double>(), 10.0, 120.0)};
+        return CarEye{{at[0], at[1], at[2]},
+                      camera.at("pitchDeg").get<double>() * kPerDegree,
+                      std::clamp(camera.at("fov").get<double>(), 10.0, 120.0)};
     } catch (const Json::exception&) {
         return std::nullopt;
     }
@@ -69,16 +69,21 @@ std::optional<CarRig::Eye> eyeIn(const std::string& extras, const char* name) {
 
 } // namespace
 
+std::optional<CarEye> eyeOf(const Model& model, const char* name) {
+    for (const Node& node : model.nodes)
+        if (const std::optional<CarEye> eye = eyeIn(node.extras, name))
+            return eye;
+    return std::nullopt;
+}
+
 // The steering wheel on the screen turns like the player's own, as far as the car's turns
 CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double middle)
     : driver_(CarDriver::in(model)), lamps_(model, middle), bodyDrop_(bodyDrop), steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
-        if (!eye_)
-            eye_ = eyeIn(node.extras, "cockpit");
-        if (!bumper_)
-            bumper_ = eyeIn(node.extras, "bumper");
     }
+    eye_ = eyeOf(model, "cockpit");
+    bumper_ = eyeOf(model, "bumper");
     const std::vector<Matrix> world = model.worldMatrices();
     for (std::size_t i = 0; i < kWheels; i++) {
         Corner& corner = corners_[i];
@@ -103,6 +108,15 @@ CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double mid
             at = model.nodes[*at].parent;
         onWheel_.push_back(at.has_value());
     }
+}
+
+TyreSeating::Wheels CarRig::seatedWheels(const std::array<std::optional<TyreSection>, kWheels>& tyres) const {
+    TyreSeating::Wheels out;
+    for (std::size_t i = 0; i < kWheels; i++)
+        if (const Corner& corner = corners_[i]; corner.wheel && tyres[i])
+            out[i] = {corner.centre,
+                      multiply(moved(corner.centre * -1.0), skeleton_.nodes[*corner.wheel].local), *tyres[i]};
+    return out;
 }
 
 CarPose CarRig::atRest(const Vector3& position, double yaw) const {

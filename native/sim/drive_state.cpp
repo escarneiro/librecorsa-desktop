@@ -9,6 +9,30 @@ namespace {
 
 constexpr Vector3 kUp{0.0, 1.0, 0.0};
 
+/// As the web's F12026CarSim.syncPose has its tyres
+/// @param pose where the car is
+TyreStand standOf(const Vehicle& vehicle, const VehicleWheel& wheel, const CarPose& pose) {
+    const TyreData& tyre = vehicle.tyre(wheel.front).data;
+    const double radius = tyre.size.radius;
+    const double up = js::max(0.5, rotated(kUp, pose.orientation).y);
+    const double level = (rotated({wheel.mount.x, 0.0, wheel.mount.z}, pose.orientation) + pose.position).y;
+    const bool stands =
+        wheel.grounded && (wheel.hubHeight - wheel.ground.height) * wheel.ground.normal.y < radius;
+    const double bottom = stands ? wheel.ground.height : wheel.hubHeight - radius;
+    // A sliding tyre is pulled no farther
+    const double held = 1.0 / js::max(1.0, wheel.slip);
+    return {.hub = {wheel.mount.x, (wheel.hubHeight - level) / up, wheel.mount.z},
+            .hubSpeed = (wheel.hubSpeed - pose.velocity.y) / up,
+            .foot = {wheel.mount.x, (bottom - level) / up, wheel.mount.z},
+            .radius =
+                (wheel.loadedRadius > 0.0 ? wheel.loadedRadius : radius) + js::max(0.0, wheel.deflection),
+            .pressed = wheel.deflection,
+            .onRoad = wheel.deflection > 0.0,
+            .pulledAlong = wheel.slipRatio * tyre.force.relaxationX * held,
+            .pulledSideways = wheel.sideSlip * tyre.force.relaxationY * held,
+            .spinSpeed = wheel.spin};
+}
+
 } // namespace
 
 DriveState stateOf(const DrivenCar& car) {
@@ -25,7 +49,8 @@ DriveState stateOf(const DrivenCar& car) {
         out.pose.wheels[i] = {.hubHeight = wheel.hubHeight,
                               .steer = wheel.steer,
                               .spin = wheel.rotation,
-                              .road = wheel.ground.height};
+                              .road = wheel.ground.height,
+                              .stand = standOf(vehicle, wheel, out.pose)};
         out.wheelSpeeds[i] = wheel.spin;
         out.slips[i] = {.load = js::round(wheel.load),
                         .angle = (wheel.slipAngle * kDegrees) / kDegrees,
@@ -100,6 +125,8 @@ CarPose carriedOn(const DriveState& state, double seconds) {
         out.wheels[i].spin += state.wheelSpeeds[i] * seconds;
         if (out.wheels[i].road)
             *out.wheels[i].road += out.velocity.y * seconds;
+        if (std::optional<TyreStand>& stand = out.wheels[i].stand)
+            stand->hub.y += stand->hubSpeed * seconds;
     }
     return out;
 }
