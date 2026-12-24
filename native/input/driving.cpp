@@ -29,7 +29,7 @@ double given(double value, double otherwise) {
     return value != 0.0 && !std::isnan(value) ? value : otherwise;
 }
 
-/// One pedal from the right stick: up is -1
+/// One pedal from a stick: up is -1
 double stickPedal(double axis, double sign, double deadzone) {
     return js::max(0.0, sign * shapeStick(axis, deadzone, kStickPedalOuter, 1.0));
 }
@@ -99,7 +99,8 @@ void KeyPedalHelp::reset() {
 }
 
 SteeringAssistSettings assistSettings(const PadTuning& pad, const KeyTuning& keys) {
-    return steeringAssistSettings(pad.assist, pad.steeringRate, keys.assist, keys.steerRise, keys.steerReturn);
+    return steeringAssistSettings(pad.assist, pad.steeringRate, keys.assist, keys.steerRise, keys.steerReturn,
+                                  keys.steerSensitivity);
 }
 
 DrivingControls::Frame DrivingControls::frame(const HeldKeys& held, const KeyPresses& pressed,
@@ -123,13 +124,14 @@ DrivingControls::Frame DrivingControls::frame(const HeldKeys& held, const KeyPre
         devThrottle = rim->throttle;
         devBrake = rim->brake;
     } else if (gamepad) {
-        const bool onStick = pad.pedals == PadPedals::RightStick;
-        const double throttle =
-            onStick ? stickPedal(gamepad->rightY, -1.0, pad.pedalDeadzone) : gamepad->rightTrigger;
-        const double brake = onStick ? stickPedal(gamepad->rightY, 1.0, pad.pedalDeadzone) : gamepad->leftTrigger;
+        const bool onStick = pad.pedals == PadPedals::Stick;
+        const double pedals = pad.steersRight ? gamepad->leftY : gamepad->rightY;
+        const double throttle = onStick ? stickPedal(pedals, -1.0, pad.pedalDeadzone) : gamepad->rightTrigger;
+        const double brake = onStick ? stickPedal(pedals, 1.0, pad.pedalDeadzone) : gamepad->leftTrigger;
         devThrottle = js::pow(throttle, pad.throttleGamma);
         devBrake = js::pow(brake, pad.brakeGamma);
-        stick = shapeStick(gamepad->stickX, pad.deadzone, pad.outerDeadzone, pad.linearity);
+        stick = shapeStick(pad.steersRight ? gamepad->rightX : gamepad->leftX, pad.deadzone,
+                           pad.outerDeadzone, pad.linearity);
     }
 
     // The keys: ramped pedals, eased back past the tyres' grip when the car's own aid is off
@@ -146,6 +148,7 @@ DrivingControls::Frame DrivingControls::frame(const HeldKeys& held, const KeyPre
 
     input.throttle = js::max(keyThrottle_ * throttleShare, devThrottle);
     input.brake = js::max(keyBrake_ * brakeShare, devBrake);
+    input.handbrake = held.handbrake ? 1.0 : 0.0;
     input.keys = (held.right ? 1.0 : 0.0) - (held.left ? 1.0 : 0.0);
     input.stick = stick;
     if (rim) {

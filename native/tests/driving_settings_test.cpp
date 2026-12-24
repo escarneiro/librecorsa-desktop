@@ -44,14 +44,16 @@ TEST_CASE("the web's default settings are the drive's own defaults") {
     CHECK(pad.brakeGamma == usualPad.brakeGamma);
     CHECK(pad.pedalDeadzone == usualPad.pedalDeadzone);
     CHECK(pad.pedals == usualPad.pedals);
+    CHECK(pad.steersRight == usualPad.steersRight);
     checkSame(pad.assist, usualPad.assist);
 
-    const KeyTuning keys = keyTuning(KeyboardSettings{});
+    const KeyTuning keys = keyTuning(KeyboardSettings{}, "semi_pro");
     const KeyTuning usualKeys;
     CHECK(keys.throttleRise == usualKeys.throttleRise);
     CHECK(keys.brakeRise == usualKeys.brakeRise);
     CHECK(keys.steerRise == usualKeys.steerRise);
     CHECK(keys.steerReturn == usualKeys.steerReturn);
+    CHECK(keys.steerSensitivity == usualKeys.steerSensitivity);
     CHECK(keys.halfThrottle == usualKeys.halfThrottle);
     CHECK(keys.halfBrake == usualKeys.halfBrake);
     CHECK(keys.exitHelp == usualKeys.exitHelp);
@@ -78,6 +80,7 @@ TEST_CASE("each setting reaches its place") {
     p.throttleGamma = 0.7;
     p.brakeGamma = 2.6;
     p.stickPedalDeadzone = 0.17;
+    p.steerStick = "right";
     p.assist = {0.11, 0.22, 0.33, -0.2, 7.0};
     const PadTuning pad = padTuning(p);
     CHECK(pad.steeringRate == 1.1);
@@ -87,6 +90,7 @@ TEST_CASE("each setting reaches its place") {
     CHECK(pad.throttleGamma == 0.7);
     CHECK(pad.brakeGamma == 2.6);
     CHECK(pad.pedalDeadzone == 0.17);
+    CHECK(pad.steersRight);
     checkSame(pad.assist, {.selfSteer = 0.11, .damping = 0.22, .calm = 0.33, .gripMargin = -0.2, .mostSelfSteer = 7.0});
 
     KeyboardSettings k;
@@ -94,23 +98,35 @@ TEST_CASE("each setting reaches its place") {
     k.brakeRiseS = 0.62;
     k.steerRiseS = 0.63;
     k.steerReturnS = 0.64;
+    k.steerSensitivity = 0.65;
     k.halfThrottle = 0.31;
     k.halfBrake = 0.32;
     k.exitAssist = false;
     k.brakeAssist = false;
     k.pedalAssistStrength = 0.9;
     k.assist = {0.9, 0.8, 0.7, 0.2, 29.0};
-    const KeyTuning keys = keyTuning(k);
+    const KeyTuning keys = keyTuning(k, "semi_pro");
     CHECK(keys.throttleRise == 0.61);
     CHECK(keys.brakeRise == 0.62);
     CHECK(keys.steerRise == 0.63);
     CHECK(keys.steerReturn == 0.64);
+    CHECK(keys.steerSensitivity == 0.65);
     CHECK(keys.halfThrottle == 0.31);
     CHECK(keys.halfBrake == 0.32);
     CHECK_FALSE(keys.exitHelp);
     CHECK_FALSE(keys.brakeHelp);
     CHECK(keys.helpStrength == 0.9);
     checkSame(keys.assist, {.selfSteer = 0.9, .damping = 0.8, .calm = 0.7, .gripMargin = 0.2, .mostSelfSteer = 29.0});
+
+    // Nor on pro, whatever the switches say
+    k.exitAssist = true;
+    k.brakeAssist = true;
+    for (const char* preset : {"semi_pro", "assisted"}) {
+        CHECK(keyTuning(k, preset).exitHelp);
+        CHECK(keyTuning(k, preset).brakeHelp);
+    }
+    CHECK_FALSE(keyTuning(k, "pro").exitHelp);
+    CHECK_FALSE(keyTuning(k, "pro").brakeHelp);
 
     WheelSettings w;
     w.rotationDeg = 540.0;

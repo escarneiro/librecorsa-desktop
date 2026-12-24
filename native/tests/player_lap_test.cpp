@@ -111,7 +111,7 @@ TEST_CASE("the Bonneville laps the Test Pad on a gamepad") {
     const auto done = lap(
         [](lcd::DrivingControls& controls, const lcd::DriveState& car, const Seen& seen) {
             lcd::PadReading pad;
-            pad.stickX = std::clamp(seen.angle * 3.0, -1.0, 1.0);
+            pad.leftX = std::clamp(seen.angle * 3.0, -1.0, 1.0);
             // Up is the throttle
             pad.rightY = std::clamp((seen.speed - seen.safe) / 4.0, -1.0, 1.0);
             return controls.frame({}, {}, pad, car, kFrame);

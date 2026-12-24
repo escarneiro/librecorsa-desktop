@@ -825,7 +825,7 @@ void SceneControls::putSetupOn() {
 
 void SceneControls::applySettings() {
     controls_.pad = padTuning(settings_.pad);
-    controls_.keys = keyTuning(settings_.keyboard);
+    controls_.keys = keyTuning(settings_.keyboard, settings_.assistPreset);
     controls_.wheel.tuning = wheelTuning(playerWheel(), controls_.wheel.tuning);
     if (!live_)
         return;
@@ -1350,6 +1350,11 @@ bool SceneControls::driveKey(int key, bool down) {
         return true;
     case Qt::Key_G:
         held_.halfBrake = down;
+        return true;
+    // With Shift held Qt says Backtab
+    case Qt::Key_Tab:
+    case Qt::Key_Backtab:
+        held_.handbrake = down;
         return true;
     case Qt::Key_E:
         pressed_.shiftUp = pressed_.shiftUp || down;

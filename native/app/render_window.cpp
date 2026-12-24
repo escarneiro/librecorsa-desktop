@@ -317,6 +317,16 @@ bool RenderWindow::event(QEvent* event) {
             return true;
         }
     }
+    // Tab is the handbrake while the player drives: past the interface, which moves its focus with it
+    if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
+        const int key = static_cast<QKeyEvent*>(event)->key();
+        const bool released = event->type() == QEvent::KeyRelease;
+        if ((key == Qt::Key_Tab || key == Qt::Key_Backtab) && scene_.live() && !scene_.settingsOpen() &&
+            (released || !scene_.paused())) {
+            scene_.handle(event);
+            return true;
+        }
+    }
     switch (event->type()) {
     case QEvent::UpdateRequest:
         drawFrame();

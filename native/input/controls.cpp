@@ -111,7 +111,9 @@ std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
         const auto held = [&](std::size_t button) {
             return button < device.buttons.size() && device.buttons[button];
         };
-        return PadReading{.stickX = value(GamepadAxis::LeftX),
+        return PadReading{.leftX = value(GamepadAxis::LeftX),
+                          .leftY = value(GamepadAxis::LeftY),
+                          .rightX = value(GamepadAxis::RightX),
                           .rightY = value(GamepadAxis::RightY),
                           .leftTrigger = value(GamepadAxis::LeftTrigger),
                           .rightTrigger = value(GamepadAxis::RightTrigger),

@@ -97,7 +97,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
         visit.number({group, "selfSteerStrength"}, a.selfSteerStrength, 0.0, 1.0);
         visit.number({group, "dampingStrength"}, a.dampingStrength, 0.0, 1.0);
         visit.number({group, "speedSensitivity"}, a.speedSensitivity, 0.0, 1.0);
-        visit.number({group, "slipLimitMargin"}, a.slipLimitMargin, -0.25, 0.25);
+        visit.number({group, "slipLimitMargin"}, a.slipLimitMargin, -0.25, 0.03);
         visit.number({group, "maxSelfSteerAngleDeg"}, a.maxSelfSteerAngleDeg, 5.0, 30.0);
     };
     KeyboardSettings& k = s.keyboard;
@@ -105,6 +105,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"keyboardTuning", "brakeRiseS"}, k.brakeRiseS, 0.0, 1.0);
     visit.number({"keyboardTuning", "steerRiseS"}, k.steerRiseS, 0.05, 1.0);
     visit.number({"keyboardTuning", "steerReturnS"}, k.steerReturnS, 0.05, 1.0);
+    visit.number({"keyboardTuning", "steerSensitivity"}, k.steerSensitivity, 0.5, 1.5);
     visit.number({"keyboardTuning", "halfThrottle"}, k.halfThrottle, 0.2, 0.9);
     visit.number({"keyboardTuning", "halfBrake"}, k.halfBrake, 0.2, 0.9);
     visit.boolean({"keyboardTuning", "exitAssist"}, k.exitAssist);
@@ -120,6 +121,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"padTuning", "throttleGamma"}, p.throttleGamma, 0.5, 3.0);
     visit.number({"padTuning", "brakeGamma"}, p.brakeGamma, 0.5, 3.0);
     visit.number({"padTuning", "stickPedalDeadzone"}, p.stickPedalDeadzone, 0.0, 0.3);
+    visit.choice({"padTuning", "steerStick"}, p.steerStick, {"left", "right"});
     assist("padTuning", p.assist);
 
     WheelSettings& w = s.wheel;

@@ -38,6 +38,7 @@ import {
   pedalHelpStrength,
   pressureUnit,
   speedUnit,
+  steerStick,
   temperatureUnit,
   throttleHelp,
   wheelBrakeCurve,
@@ -63,6 +64,8 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
     details: { beginner: "Full TC & ABS", intermediate: "TC & ABS", sim: "TC and ABS where fitted" },
     why: "the port has no racing line",
   },
+  // The web says it only while the right stick steers, with its look round, which the port has not
+  steerStick: { hint: "The throttle and brake are on the other stick", why: "the port's pedals are always on a stick, and no stick looks around" },
   // No mute key in the port
   muted: { hint: null, why: "the port has no mute key" },
   driverBody: {
@@ -215,6 +218,7 @@ for (const row of [...assistSliders("keyboard"), ...assistSliders("controller")]
 // Controls
 for (const row of keyboardFeel) add(row);
 add(steeringFeel(setupText.steeringFeel.feel), "padSensitivity");
+add(steerStick);
 const PAD_ROWS = ["steeringRate", "deadzone", "outerDeadzone", "linearity", "throttleGamma", "brakeGamma", "stickPedalDeadzone"];
 for (const id of PAD_ROWS) add(controllerFineTuning.find((r) => r.id === id)!);
 // The wheel step's own rows (WheelStep.tsx: wheelTypeRow, invertRow), made as it makes them

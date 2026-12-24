@@ -95,10 +95,10 @@ FocusScope {
         ] },
         { id: "controls", label: texts.screen.categories.controls, icon: "controls", tabs: [
             { id: "keyboard", label: texts.screen.tabs.controls.keyboard, cards: [
-                { title: texts.keyboard.feel, rows: ["throttleRiseS", "brakeRiseS", "steerRiseS", "steerReturnS", "halfThrottle", "halfBrake"] }
+                { title: texts.keyboard.feel, rows: ["throttleRiseS", "brakeRiseS", "steerRiseS", "steerReturnS", "steerSensitivity", "halfThrottle", "halfBrake"] }
             ] },
             { id: "controller", label: texts.screen.tabs.controls.controller, cards: [
-                { title: texts.steeringFeel.title, rows: ["padSensitivity"] },
+                { title: texts.steeringFeel.title, rows: ["padSensitivity", "steerStick"] },
                 { title: texts.fineTuning.title, rows: ["steeringRate", "deadzone", "outerDeadzone", "linearity", "throttleGamma", "brakeGamma",
                     "stickPedalDeadzone"] }
             ] },

@@ -41,7 +41,7 @@ const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
   [[group, "speedSensitivity"], "number", 0, 1],
-  [[group, "slipLimitMargin"], "number", -0.25, 0.25],
+  [[group, "slipLimitMargin"], "number", -0.25, 0.03],
   [[group, "maxSelfSteerAngleDeg"], "number", 5, 30],
 ];
 const FIELDS: Field[] = [
@@ -54,6 +54,7 @@ const FIELDS: Field[] = [
   [["keyboardTuning", "brakeRiseS"], "number", 0, 1],
   [["keyboardTuning", "steerRiseS"], "number", 0.05, 1],
   [["keyboardTuning", "steerReturnS"], "number", 0.05, 1],
+  [["keyboardTuning", "steerSensitivity"], "number", 0.5, 1.5],
   [["keyboardTuning", "halfThrottle"], "number", 0.2, 0.9],
   [["keyboardTuning", "halfBrake"], "number", 0.2, 0.9],
   [["keyboardTuning", "exitAssist"], "boolean"],
@@ -67,6 +68,7 @@ const FIELDS: Field[] = [
   [["padTuning", "throttleGamma"], "number", 0.5, 3],
   [["padTuning", "brakeGamma"], "number", 0.5, 3],
   [["padTuning", "stickPedalDeadzone"], "number", 0, 0.3],
+  [["padTuning", "steerStick"], "choice", ["left", "right"]],
   ...assist("padTuning"),
   [["wheel", "type"], "choice", ["direct_drive", "belt_gear"]],
   [["wheel", "rotationDeg"], "number", 180, 2520],

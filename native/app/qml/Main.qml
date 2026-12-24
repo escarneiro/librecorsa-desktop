@@ -207,7 +207,7 @@ Item {
                 font.pixelSize: 13
                 textFormat: Text.PlainText
                 text: root.scene.live
-                      ? "Keys: W or ↑ throttle, S or ↓ brake, A D or ← → steer, F G half pedals, E Q gears, N neutral.\n"
+                      ? "Keys: W or ↑ throttle, S or ↓ brake, A D or ← → steer, F G half pedals, E Q gears, N neutral, Tab handbrake.\n"
                         + "Gamepad: left stick steers, right stick up throttle and down brake, ✕ and □ gears.\n"
                         + "Wheel: paddles change gear, both together neutral; the clutch counts once pressed.\n"
                         + "Force feedback pulls the wheel while you drive with it, not with the autopilot.\n"

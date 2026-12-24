@@ -13,7 +13,8 @@ namespace lcd {
 
 AssistTuning assistTuning(const AssistSliders& sliders);
 PadTuning padTuning(const PadSettings& pad);
-KeyTuning keyTuning(const KeyboardSettings& keys);
+/// @param preset the aids' ("pro", "semi_pro", "assisted"): on pro the keys' pedals get no help
+KeyTuning keyTuning(const KeyboardSettings& keys, const std::string& preset);
 /// The wheel's rotation, dead zone, filter and brake curve; its axes as they were
 WheelTuning wheelTuning(const WheelSettings& wheel, WheelTuning axes = {});
 FfbSettings ffbSettings(const WheelSettings& wheel);

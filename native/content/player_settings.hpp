@@ -31,6 +31,8 @@ struct KeyboardSettings {
     double brakeRiseS = 0.17;
     double steerRiseS = 0.22;
     double steerReturnS = 0.14;
+    /// How quickly a held key steers in, times the car's own curve
+    double steerSensitivity = 1.0;
     double halfThrottle = 0.5;
     double halfBrake = 0.5;
     bool exitAssist = true;
@@ -50,6 +52,8 @@ struct PadSettings {
     double throttleGamma = 1.0;
     double brakeGamma = 1.8;
     double stickPedalDeadzone = 0.1;
+    /// "left" or "right": the stick that steers; the stick pedals are on the other
+    std::string steerStick = "left";
     AssistSliders assist;
 
     bool operator==(const PadSettings&) const = default;

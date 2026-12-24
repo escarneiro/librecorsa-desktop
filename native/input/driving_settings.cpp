@@ -20,20 +20,23 @@ PadTuning padTuning(const PadSettings& p) {
     out.throttleGamma = p.throttleGamma;
     out.brakeGamma = p.brakeGamma;
     out.pedalDeadzone = p.stickPedalDeadzone;
+    out.steersRight = p.steerStick == "right";
     out.assist = assistTuning(p.assist);
     return out;
 }
 
-KeyTuning keyTuning(const KeyboardSettings& k) {
+KeyTuning keyTuning(const KeyboardSettings& k, const std::string& preset) {
     KeyTuning out;
     out.throttleRise = k.throttleRiseS;
     out.brakeRise = k.brakeRiseS;
     out.steerRise = k.steerRiseS;
     out.steerReturn = k.steerReturnS;
+    out.steerSensitivity = k.steerSensitivity;
     out.halfThrottle = k.halfThrottle;
     out.halfBrake = k.halfBrake;
-    out.exitHelp = k.exitAssist;
-    out.brakeHelp = k.brakeAssist;
+    const bool helped = preset != "pro";
+    out.exitHelp = helped && k.exitAssist;
+    out.brakeHelp = helped && k.brakeAssist;
     out.helpStrength = k.pedalAssistStrength;
     out.assist = assistTuning(k.assist);
     return out;

@@ -158,10 +158,64 @@ TEST_CASE("the right stick is the throttle up and the brake down, through its de
     CHECK(input.throttle == doctest::Approx(1.0));
 }
 
+TEST_CASE("the right stick steers where the player chose it, and the pedals are on the left one") {
+    lcd::DrivingControls controls;
+    controls.pad.steersRight = true;
+    lcd::PadReading pad;
+    pad.rightX = 0.515;
+    pad.leftY = -1.0;
+    lcd::PlayerInput input = after(controls, 1, {}, pad, car()).input;
+    REQUIRE(input.stick);
+    CHECK(*input.stick == doctest::Approx(0.5));
+    CHECK(input.throttle == 1.0);
+    CHECK(input.brake == 0.0);
+    pad.leftY = 1.0;
+    CHECK(after(controls, 1, {}, pad, car()).input.brake == 1.0);
+    // The other directions do nothing, either way round
+    pad = {.leftX = 1.0, .rightY = -1.0};
+    input = after(controls, 1, {}, pad, car()).input;
+    CHECK(*input.stick == 0.0);
+    CHECK(input.throttle == 0.0);
+    controls = {};
+    pad = {.leftY = -1.0, .rightX = 1.0};
+    input = after(controls, 1, {}, pad, car()).input;
+    CHECK(*input.stick == 0.0);
+    CHECK(input.throttle == 0.0);
+    // The triggers stay the triggers
+    controls.pad.steersRight = true;
+    controls.pad.pedals = lcd::PadPedals::Triggers;
+    pad = {.leftY = -1.0, .rightTrigger = 0.5};
+    CHECK(after(controls, 1, {}, pad, car()).input.throttle == 0.5);
+}
+
+TEST_CASE("the handbrake's key pulls it all the way at once, and doesn't take the car from the autopilot") {
+    lcd::DrivingControls controls;
+    lcd::HeldKeys keys;
+    CHECK(after(controls, 1, keys, std::nullopt, car()).input.handbrake == 0.0);
+    keys.handbrake = true;
+    lcd::DriveState automatic = car();
+    automatic.autopilot = true;
+    const auto pulled = after(controls, 1, keys, std::nullopt, automatic);
+    CHECK(pulled.input.handbrake == 1.0);
+    CHECK(pulled.input.brake == 0.0);
+    CHECK_FALSE(pulled.takesOver);
+    // With a gamepad or a wheel in hand too
+    CHECK(after(controls, 1, keys, lcd::PadReading{}, car()).input.handbrake == 1.0);
+    keys.handbrake = false;
+    CHECK(after(controls, 1, keys, std::nullopt, car()).input.handbrake == 0.0);
+}
+
+TEST_CASE("the keys' steering sensitivity reaches the steering assist") {
+    lcd::KeyTuning keys;
+    CHECK(lcd::assistSettings({}, keys).keySensitivity == 1.0);
+    keys.steerSensitivity = 0.6;
+    CHECK(lcd::assistSettings({}, keys).keySensitivity == 0.6);
+}
+
 TEST_CASE("the left stick and the keys go to the steering assist, and nothing has a clutch") {
     lcd::DrivingControls controls;
     lcd::PadReading pad;
-    pad.stickX = -0.515;
+    pad.leftX = -0.515;
     lcd::HeldKeys keys;
     keys.right = true;
     lcd::PlayerInput input = after(controls, 1, keys, pad, car()).input;
@@ -261,11 +315,11 @@ TEST_CASE("the player takes the car from the autopilot with a key going down, a 
     pad.rightY = 0.4;
     CHECK(controls.frame({}, {}, pad, autopilot, kFrame).takesOver);
     pad = {};
-    pad.stickX = 0.3;
+    pad.leftX = 0.3;
     CHECK(!controls.frame({}, {}, pad, autopilot, kFrame).takesOver);
-    pad.stickX = -0.4;
+    pad.leftX = -0.4;
     CHECK(controls.frame({}, {}, pad, autopilot, kFrame).takesOver);
-    pad.stickX = 0.4;
+    pad.leftX = 0.4;
     CHECK(controls.frame({}, {}, pad, autopilot, kFrame).takesOver);
 }
 
@@ -281,14 +335,16 @@ TEST_CASE("the gamepad to drive with is the first that isn't a known wheel") {
     joystick.buttons.resize(4, true);
     lcd::InputDevice pad;
     pad.gamepad = true;
-    pad.axes = {{-0.3, true}, {0.9, true}, {0.9, true}, {0.6, true}, {0.2, true}, {0.7, true}};
+    pad.axes = {{-0.3, true}, {0.8, true}, {0.9, true}, {0.6, true}, {0.2, true}, {0.7, true}};
     pad.buttons.resize(15, false);
     pad.buttons[2] = true;
     CHECK(!lcd::readPad({}));
     CHECK(!lcd::readPad({wheel, joystick}));
     const auto read = lcd::readPad({wheel, joystick, pad});
     REQUIRE(read);
-    CHECK(read->stickX == -0.3);
+    CHECK(read->leftX == -0.3);
+    CHECK(read->leftY == 0.8);
+    CHECK(read->rightX == 0.9);
     CHECK(read->rightY == 0.6);
     CHECK(read->leftTrigger == 0.2);
     CHECK(read->rightTrigger == 0.7);
@@ -300,7 +356,7 @@ TEST_CASE("the gamepad to drive with is the first that isn't a known wheel") {
     pad.buttons[0] = true;
     const auto unheard = lcd::readPad({pad});
     REQUIRE(unheard);
-    CHECK(unheard->stickX == 0.0);
+    CHECK(unheard->leftX == 0.0);
     CHECK(unheard->shiftUp);
     CHECK(!unheard->shiftDown);
 }
@@ -397,7 +453,7 @@ TEST_CASE("a wheel's pedals are calibrated, the brake has its curve, and the gam
     wheel.brake = -0.2;
     lcd::PadReading pad;
     pad.rightY = 1.0;
-    pad.stickX = 1.0;
+    pad.leftX = 1.0;
     const lcd::PlayerInput input = onWheel(controls, 1, wheel, car(), pad).input;
     CHECK(input.throttle == doctest::Approx(0.48 / 0.98));
     CHECK(input.brake == doctest::Approx(std::pow(0.58 / 0.98, 2.4)));
@@ -541,6 +597,6 @@ TEST_CASE("the wheel's pedals take the car from the autopilot, its rim doesn't")
     CHECK(onWheel(controls, 1, wheel, autopilot).takesOver);
     // The gamepad's stick is not read beside a wheel
     lcd::PadReading pad;
-    pad.stickX = 1.0;
+    pad.leftX = 1.0;
     CHECK(!onWheel(controls, 1, g29(), autopilot, pad).takesOver);
 }

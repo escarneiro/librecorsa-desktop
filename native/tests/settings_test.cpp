@@ -381,6 +381,12 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     CHECK(s.pad.deadzone == 0.3);
     CHECK(setSettingField(s, "keyboardTuning.slipLimitMargin", -1.0));
     CHECK(s.keyboard.assist.slipLimitMargin == -0.25);
+    CHECK(setSettingField(s, "padTuning.slipLimitMargin", 0.2));
+    CHECK(s.pad.assist.slipLimitMargin == 0.03);
+    CHECK(setSettingField(s, "keyboardTuning.steerSensitivity", 0.7));
+    CHECK(s.keyboard.steerSensitivity == 0.7);
+    CHECK(setSettingField(s, "padTuning.steerStick", std::string("right")));
+    CHECK(s.pad.steerStick == "right");
     CHECK(setSettingField(s, "audio.muted", true));
     CHECK(s.audio.muted);
     CHECK(setSettingField(s, "ui.detail", std::string("advanced")));

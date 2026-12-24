@@ -60,6 +60,8 @@ struct HeldKeys {
     /// A fixed part of the pedal
     bool halfThrottle = false;
     bool halfBrake = false;
+    /// Pulled all the way at once, like a lever
+    bool handbrake = false;
 };
 
 /// Keys pressed since the last frame
@@ -71,9 +73,10 @@ struct KeyPresses {
 
 /// A gamepad as it is now
 struct PadReading {
-    /// Left stick, -1 left to 1 right
-    double stickX = 0.0;
-    /// Right stick, -1 up to 1 down
+    // The sticks: -1 left to 1 right, -1 up to 1 down
+    double leftX = 0.0;
+    double leftY = 0.0;
+    double rightX = 0.0;
     double rightY = 0.0;
     // 0 to 1
     double leftTrigger = 0.0;
@@ -91,8 +94,8 @@ struct PadReading {
 
 /// Where a gamepad's pedals are
 enum class PadPedals {
-    /// Up is the throttle, down the brake, as in Gran Turismo
-    RightStick,
+    /// The stick that doesn't steer: up is the throttle, down the brake, as in Gran Turismo
+    Stick,
     Triggers,
 };
 
@@ -106,8 +109,10 @@ struct PadTuning {
     // Pedal curves: above 1 lighter at first
     double throttleGamma = 1.0;
     double brakeGamma = 1.8;
-    PadPedals pedals = PadPedals::RightStick;
-    /// Of the right stick, for its pedals
+    PadPedals pedals = PadPedals::Stick;
+    /// The right stick steers, not the left
+    bool steersRight = false;
+    /// Of the stick with the pedals
     double pedalDeadzone = 0.1;
     AssistTuning assist;
 };
@@ -119,6 +124,8 @@ struct KeyTuning {
     // Seconds of the steering ramp, out and back
     double steerRise = kKeySteerRise;
     double steerReturn = kKeySteerReturn;
+    /// How quickly a held key steers in, 0.5 to 1.5
+    double steerSensitivity = 1.0;
     double halfThrottle = 0.5;
     double halfBrake = 0.5;
     // The pedal help, for cars with their traction control or ABS off
