@@ -2,7 +2,7 @@
  * Made-up circuit models, made ready as the web's scene builder makes them, for tests/circuit_model_test.cpp. The
  * traverse of `loadTrack` (scene-builder.ts) is cut out of the file and run here as it is, with the real
  * cleanScanMaterial, cutSceneryBoxes, isCutMaterialMesh, DECAL_NODES and withRoughDiffuse; the calls that only change
- * how things are shaded (shadows, the asphalt's sheen, wetness, surface and leaf detail, wires, water) do nothing.
+ * how things are shaded (the asphalt's sheen, wetness, surface detail, wires, water) do nothing.
  *
  * The models are written here, byte by byte, with what the rules look at: names given twice, with spaces and dots,
  * extras of every kind on nodes, meshes and materials, meshes shared by nodes, parts without a material, turned and
@@ -18,8 +18,10 @@ import { transformSync } from "esbuild";
 import sharp from "sharp";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { cleanScanMaterial } from "../../src/lib/render/scan-materials";
+import { registerCutout, setAlphaToCoverage } from "../../src/lib/render/alpha-coverage";
+import { cleanScanMaterial, SPARSE_CUTOUT } from "../../src/lib/render/scan-materials";
 import { inheritedTag } from "../../src/lib/render/fit-visual-road";
+import { castShadowExtra, SHADOW_RECEIVE_ONLY, shouldMeshCastShadow } from "../../src/lib/scene-builder";
 import { cutSceneryBoxes, isCutMaterialMesh } from "../../src/lib/scenery-cuts";
 
 const CASES = 120;
@@ -29,6 +31,29 @@ let focused = false;
 /** Then circuits that say what was done to them when they were built, on nodes, on what is in them and on their meshes */
 const TAGGED = 60;
 let tagged = false;
+/**
+ * Then circuits for what throws a shadow: scenery of every name, low and tall, laid on the ground, shaped, decals, the
+ * `castShadow` extra, and the circuit's own lists of what throws none. Their chances are drawn apart, so that the
+ * cases before them stay as they were
+ */
+const SHADOWED = 80;
+let shadowed = false;
+/**
+ * Then circuits of cut-outs: leaves, fences, nets and wire by their materials' names and by their objects', from both
+ * sides and from one, some of them paint
+ */
+const CUT_OUT = 80;
+let cutOut = false;
+const CUT_OUT_NAMES = ["trees", "trees", "Leaves", "", "crowd", "wire", "FENCE_a", "net", "Net_2", "a.net", "nets", "planet", "Magnet", "2net3", "chian", "Chain", "mesh01", "Grate", "bird_cage", "catch", "concrete", "old concrete"];
+const CUT_OUT_NODES = ["", "a", "Safety_Fence", "wire.1", "nets", "net 2", "Kenneth", "mesh", "grate", "Cage", "catch", "NET", "chain"];
+const CUT_OUT_EXTRAS: unknown[] = [undefined, undefined, undefined, undefined, undefined, { depthOffset: -1 }, { depthOffset: "2" }, { depthOffset: "2" }, { depthOffset: null }, { decal: true }, { decal: 0 }, { alphaKind: "cutout" }, { alphaKind: "cutout" }, { alphaKind: "opaque" }];
+const SHADOW_TOPS = ["Track_Model", "Track_Model", "Track_Model", "Prop_Tree", "Env_Hill", "Track_Fence", "Track_Kerbs", "Terrain", "Lake", "Scenery", "prop_low", "Track_Pit_Markings", "Track_Runoff_Paint"];
+const SHADOW_NAMES = ["", "a", "wall", "wall", "post.1", "post.1", "Prop_x"];
+const SHADOW_EXTRAS: unknown[] = [
+  undefined, undefined, undefined, undefined, undefined, { castShadow: true }, { castShadow: false }, { castShadow: 1 }, { castShadow: null },
+  { onGround: true }, { onGround: 1 }, { keepShape: true }, { keepShape: 0 }, { keepShape: false }, { decal: true }, { decal: 0 },
+  { name: "wall" }, { name: "" }, { name: false }, { name: 7 }, { materialName: "grass" },
+];
 const CUT_TAGS: unknown[] = [true, true, false, null, 0, "", undefined, undefined].map((sceneryCut) => ({ sceneryCut }));
 const BAKED_TAGS: unknown[] = [{ roadFitted: true, seamsFilled: true }, { roadFitted: true, seamsFilled: true }, { roadFitted: true }, {}, { seamsFilled: 1 }];
 
@@ -66,6 +91,7 @@ const isTrackModelsBaked = new Function(`${ts(cutDeclaration(sceneBuilder, "func
   root: THREE.Object3D,
   flag: string
 ) => boolean;
+const THIN_NODE = new Function(`${ts(cutDeclaration(sceneBuilder, "const THIN_NODE"))}\nreturn THIN_NODE;`)() as RegExp;
 const helpers = [
   cutDeclaration(sceneBuilder, "const DECAL_NODES"),
   cutDeclaration(sceneBuilder, "const ROUGH_DIFFUSE"),
@@ -88,15 +114,21 @@ const prepare = new AsyncFunction(
 const stubs: Record<string, unknown> = {
   showColliders: false,
   colliderDebugMaterial: () => null,
-  SHADOW_RECEIVE_ONLY: new Set(),
-  castShadowExtra: () => undefined,
-  shouldMeshCastShadow: () => false,
+  SHADOW_RECEIVE_ONLY,
+  castShadowExtra,
+  shouldMeshCastShadow,
   sceneryKind: () => null,
   prepareTreeGeometry: () => false,
   singlePassTransparency: () => {},
-  registerCutout: () => {},
-  SPARSE_CUTOUT: /fence/i,
-  THIN_NODE: /wire/i,
+  registerCutout: (mat: THREE.Material, thin: boolean) => {
+    // With several samples to a pixel, as on High. That lowers the material's own cut at once: put back, or a copy made
+    // of it later would have it lowered twice
+    const own = mat.alphaTest;
+    registerCutout(mat, thin);
+    mat.alphaTest = own;
+  },
+  SPARSE_CUTOUT,
+  THIN_NODE,
   applySceneryDetail: () => {},
   applyAsphaltSheen: () => {},
   sheenMask: null,
@@ -107,8 +139,6 @@ const stubs: Record<string, unknown> = {
   applyWireAa: () => {},
   isCircuitWater: () => false,
   registerCircuitWater: () => {},
-  noShadowMeshNames: new Set(),
-  noShadowMaterialNames: new Set(),
   roadMaterialNames: new Set(),
   TRACK_SETUP_SLICE_MS: Infinity,
   yieldCpuSlice: () => Promise.resolve(),
@@ -128,7 +158,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const random = mulberry32(20261221);
+let random = mulberry32(20261221);
 const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
 const chance = (p: number) => random() < p;
 const between = (lo: number, hi: number) => lo + (hi - lo) * random();
@@ -174,6 +204,8 @@ interface Built {
   glb: Buffer;
   cutMaterials: string[];
   cutBoxes: number[][];
+  noShadowMeshes: string[];
+  noShadowMaterials: string[];
 }
 
 /** One made-up circuit model, written as a GLB */
@@ -231,13 +263,14 @@ function makeModel(png: Buffer): Built {
     const alpha = focused ? pick([1, 0.99]) : pick([1, 1, 0.995, 0.99, 0.99, 0.989, 0.5]);
     if (alpha !== 1 || chance(0.3)) pbr.baseColorFactor = [1, 0.8, 0.6, alpha];
     const material: Record<string, unknown> = { pbrMetallicRoughness: pbr };
-    const name = focused ? pick(["concrete", "Concrete_Wall", "trees", ""]) : pick(MATERIAL_NAMES);
+    const name = cutOut ? pick(CUT_OUT_NAMES) : focused ? pick(["concrete", "Concrete_Wall", "trees", ""]) : pick(MATERIAL_NAMES);
     if (name) material.name = name;
-    const mode = focused ? "BLEND" : pick([undefined, "OPAQUE", "MASK", "BLEND", "BLEND", "BLEND"]);
+    const mode = cutOut ? pick(["MASK", "MASK", "MASK", "BLEND"]) : focused ? "BLEND" : pick([undefined, "OPAQUE", "MASK", "BLEND", "BLEND", "BLEND"]);
     if (mode) material.alphaMode = mode;
     if (chance(focused ? 0.6 : 0.35)) material.alphaCutoff = pick([0.1, 0.5, 0.7]);
-    if (chance(0.3)) material.doubleSided = true;
-    const extras = focused
+    if (cutOut && chance(0.1)) material.alphaCutoff = 0;
+    if (chance(cutOut ? 0.75 : 0.3)) material.doubleSided = true;
+    const extras = cutOut ? pick(CUT_OUT_EXTRAS) : focused
       ? pick([{ alphaKind: "opaque" }, { alphaKind: "cutout" }, { alphaKind: "cutout", depthOffset: "2" }, { depthOffset: true }, { depthOffset: null }, { depthOffset: [1] }, { alphaKind: "opaque", depthOffset: -1 }])
       : pick(MATERIAL_EXTRAS);
     if (extras !== undefined) material.extras = extras;
@@ -257,7 +290,7 @@ function makeModel(png: Buffer): Built {
       const normal: number[] = [];
       const uv: number[] = [];
       for (let v = 0; v < vertices; v++) {
-        position.push(between(-20, 20), between(-20, 20), between(-20, 20));
+        position.push(between(-20, 20), shadowed ? between(-0.62, 0.62) : between(-20, 20), between(-20, 20));
         normal.push(0, 1, 0);
         uv.push(random(), random());
       }
@@ -271,9 +304,10 @@ function makeModel(png: Buffer): Built {
       primitives.push(primitive);
     }
     const mesh: Record<string, unknown> = { primitives };
-    const name = tagged ? "Track_Model" : pick(MESH_NAMES);
+    const name = tagged ? "Track_Model" : shadowed ? pick(SHADOW_NAMES) : cutOut ? pick(CUT_OUT_NODES) : pick(MESH_NAMES);
     if (name) mesh.name = name;
     if (tagged) mesh.extras = pick(CUT_TAGS);
+    else if (shadowed) mesh.extras = pick(SHADOW_EXTRAS);
     else if (chance(0.25)) mesh.extras = pick(NODE_EXTRAS.filter((e) => e !== undefined));
     meshes.push(mesh);
   }
@@ -288,17 +322,22 @@ function makeModel(png: Buffer): Built {
     if (chance(0.75)) node.mesh = Math.floor(random() * meshes.length);
     const extras = tagged ? { ...(pick(CUT_TAGS) as object), ...(pick(BAKED_TAGS) as object) } : focused ? pick([undefined, undefined, { decal: true }]) : pick(NODE_EXTRAS);
     if (extras !== undefined) node.extras = extras;
+    if (shadowed) {
+      delete node.extras;
+      const own = pick(SHADOW_EXTRAS);
+      if (own !== undefined) node.extras = own;
+    }
     // Often what a circuit prepared when it was built says
-    if (!tagged && name === "Track_Model" && chance(0.4)) node.extras = pick([{ roadFitted: true, seamsFilled: true, sceneryCut: true }, { roadFitted: true }, { seamsFilled: true, roadFitted: "yes" }, { sceneryCut: true }]);
+    if (!tagged && !shadowed && name === "Track_Model" && chance(0.4)) node.extras = pick([{ roadFitted: true, seamsFilled: true, sceneryCut: true }, { roadFitted: true }, { seamsFilled: true, roadFitted: "yes" }, { sceneryCut: true }]);
     if (chance(0.5)) node.translation = [between(-30, 30), between(-5, 5), between(-30, 30)];
-    if (chance(0.4)) {
+    if (chance(shadowed ? 0.15 : 0.4)) {
       const q = new THREE.Quaternion(between(-1, 1), between(-1, 1), between(-1, 1), between(-1, 1)).normalize();
       node.rotation = [q.x, q.y, q.z, q.w];
     }
     if (chance(0.25)) node.scale = [pick([1, 2, 0.5, -1]), pick([1, 1.5]), pick([1, -1, 3])];
     if (depth < 3 && chance(0.55)) {
       const children: number[] = [];
-      for (let c = count(1, 3); c > 0; c--) children.push(makeNode(tagged ? pick(["", "a"]) : pick(CHILD_NAMES), depth + 1));
+      for (let c = count(1, 3); c > 0; c--) children.push(makeNode(tagged ? pick(["", "a"]) : shadowed ? pick(SHADOW_NAMES) : cutOut ? pick(CUT_OUT_NODES) : pick(CHILD_NAMES), depth + 1));
       node.children = children;
     }
     return index;
@@ -306,7 +345,7 @@ function makeModel(png: Buffer): Built {
   const scenes: Record<string, unknown>[] = [];
   for (let s = chance(0.85) ? 1 : 2; s > 0; s--) {
     const roots: number[] = [];
-    for (let r = count(1, 5); r > 0; r--) roots.push(makeNode(tagged ? pick(["Track_Model", ""]) : focused && chance(0.7) ? "Track_Model" : pick(TOP_NAMES), 0));
+    for (let r = count(1, 5); r > 0; r--) roots.push(makeNode(shadowed ? pick(SHADOW_TOPS) : tagged ? pick(["Track_Model", ""]) : (focused || cutOut) && chance(0.7) ? "Track_Model" : pick(TOP_NAMES), 0));
     const scene: Record<string, unknown> = { nodes: roots };
     const name = pick(SCENE_NAMES);
     if (name) scene.name = name;
@@ -344,13 +383,16 @@ function makeModel(png: Buffer): Built {
         const h = [between(2, 25), between(2, 25), between(2, 25)];
         return [c[0] - h[0], c[1] - h[1], c[2] - h[2], c[0] + h[0], c[1] + h[1], c[2] + h[2]];
       });
-  return { glb, cutMaterials, cutBoxes };
+  const noShadowMeshes = shadowed && chance(0.4) ? Array.from({ length: count(1, 2) }, () => pick(["wall", "post.1", "post1", "wall_1", "a", "7"])) : [];
+  const noShadowMaterials = shadowed && chance(0.4) ? Array.from({ length: count(1, 2) }, () => pick([...names.filter((n) => n), "grass"])) : [];
+  return { glb, cutMaterials, cutBoxes, noShadowMeshes, noShadowMaterials };
 }
 
 interface PartOut {
   /** Its triangles' corners as drawn: none when it isn't */
   triangles: number[];
   material?: Record<string, number | boolean>;
+  casts?: boolean;
 }
 
 function materialOut(object: THREE.Mesh): Record<string, number | boolean> {
@@ -363,6 +405,9 @@ function materialOut(object: THREE.Mesh): Record<string, number | boolean> {
     depthWrite: m.depthWrite,
     depthBias: m.polygonOffset ? -m.polygonOffsetFactor : 0,
     order: object.renderOrder,
+    leaf: m.customProgramCacheKey().includes("scenery-leaf"),
+    coverage: m.alphaToCoverage,
+    sparse: m.customProgramCacheKey().includes("fence-far"),
   };
 }
 
@@ -380,7 +425,7 @@ async function run(built: Built): Promise<{ roadFitted: boolean; seamsFilled: bo
   const baked = { roadFitted: isTrackModelsBaked(root, "roadFitted"), seamsFilled: isTrackModelsBaked(root, "seamsFilled") };
   await prepare(
     THREE, root, new Set(built.cutMaterials), built.cutBoxes, cleanScanMaterial, cutSceneryBoxes, isCutMaterialMesh, inheritedTag,
-    ...STUBS.map((name) => stubs[name])
+    ...STUBS.map((name) => (name === "noShadowMeshNames" ? new Set(built.noShadowMeshes) : name === "noShadowMaterialNames" ? new Set(built.noShadowMaterials) : stubs[name]))
   );
 
   // The glTF nodes beside Three.js's objects: a node of several parts is a group of them, its own children after
@@ -397,7 +442,7 @@ async function run(built: Built): Promise<{ roadFitted: boolean; seamsFilled: bo
         const visible = shown && (p === object || p.visible);
         if (!visible) return { triangles: [] };
         const triangles = Array.from(mesh.geometry.index!.array);
-        return triangles.length ? { triangles, material: materialOut(mesh) } : { triangles };
+        return triangles.length ? { triangles, material: materialOut(mesh), casts: mesh.castShadow } : { triangles };
       });
     const children = def.children ?? [];
     const childObjects = object.children.slice(parts === 1 ? 0 : parts);
@@ -411,14 +456,19 @@ async function run(built: Built): Promise<{ roadFitted: boolean; seamsFilled: bo
 }
 
 async function main(): Promise<void> {
+  setAlphaToCoverage(true);
   const png = await softPng();
   const cases = [];
-  for (let c = 0; c < CASES + FOCUSED + TAGGED; c++) {
+  for (let c = 0; c < CASES + FOCUSED + TAGGED + SHADOWED + CUT_OUT; c++) {
     focused = c >= CASES && c < CASES + FOCUSED;
-    tagged = c >= CASES + FOCUSED;
+    tagged = c >= CASES + FOCUSED && c < CASES + FOCUSED + TAGGED;
+    shadowed = c >= CASES + FOCUSED + TAGGED && c < CASES + FOCUSED + TAGGED + SHADOWED;
+    cutOut = c >= CASES + FOCUSED + TAGGED + SHADOWED;
+    if (c === CASES + FOCUSED + TAGGED) random = mulberry32(20261224);
+    if (cutOut && c === CASES + FOCUSED + TAGGED + SHADOWED) random = mulberry32(20261225);
     const built = makeModel(png);
     const result = await run(built);
-    cases.push({ glb: built.glb.toString("base64"), cutMaterials: built.cutMaterials, cutBoxes: built.cutBoxes, ...result });
+    cases.push({ glb: built.glb.toString("base64"), cutMaterials: built.cutMaterials, cutBoxes: built.cutBoxes, ...(shadowed ? { noShadowMeshes: built.noShadowMeshes, noShadowMaterials: built.noShadowMaterials } : {}), ...result });
   }
   process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/circuit-model-reference.ts", cases })}\n`);
 }

@@ -78,7 +78,7 @@ public:
         out.orientation = {turn.x, turn.y, turn.z, row[orientationW_]};
         out.velocity = vector(velocity_);
         for (std::size_t i = 0; i < kWheels; i++)
-            out.wheels[i] = {row[wheels_[i][0]], row[wheels_[i][1]], row[wheels_[i][2]]};
+            out.wheels[i] = {row[wheels_[i][0]], row[wheels_[i][1]], row[wheels_[i][2]], {}};
         out.steering = row[steering_];
         out.longitudinalG = row[longitudinalG_];
         // The recorded one is + to the left
@@ -175,7 +175,8 @@ CarPose RecordedDrive::at(double seconds) const {
     for (std::size_t w = 0; w < kWheels; w++)
         out.wheels[w] = {mix(a.wheels[w].hubHeight, b.wheels[w].hubHeight),
                          mix(a.wheels[w].steer, b.wheels[w].steer),
-                         angleBetween(a.wheels[w].spin, b.wheels[w].spin, t)};
+                         angleBetween(a.wheels[w].spin, b.wheels[w].spin, t),
+                         {}};
     out.steering = mix(a.steering, b.steering);
     out.longitudinalG = mix(a.longitudinalG, b.longitudinalG);
     out.lateralG = mix(a.lateralG, b.lateralG);

@@ -8,6 +8,7 @@
 #include "render/descriptors.hpp"
 #include "render/environment.hpp"
 #include "render/pipeline.hpp"
+#include "render/sun_shadow.hpp"
 #include "render/texture_image.hpp"
 
 #include <map>
@@ -23,9 +24,10 @@ namespace lcd {
 class ModelView {
 public:
     /// @param environment what it reflects; has to last as long as this
+    /// @param shadow the sun's, on this and thrown by it; has to last as long as this
     /// @param framesInFlight how many frames may be drawing at once
-    ModelView(const Device& device, const Environment& environment, const Model& model,
-              std::size_t framesInFlight);
+    ModelView(const Device& device, const Environment& environment, const SunShadow& shadow,
+              const Model& model, std::size_t framesInFlight);
 
     /// Another paint on its materials, or its own again. Waits for the card to finish the frames it draws; unchanged if
     /// this throws.
@@ -39,13 +41,25 @@ public:
     /// @param frame which of the frames in flight this is; the card has finished its last one
     void renewPictures(VkCommandBuffer commands, std::size_t frame);
 
+    /// What a frame shows
+    struct Shown {
+        /// From each of the model's nodes to the world, or none to leave them as the model has them
+        std::span<const Mat4> nodes;
+        /// Of Model::nodes: their own meshes aren't drawn in this frame
+        std::span<const std::size_t> hidden;
+        /// Nor these, but they throw shadows
+        std::span<const std::size_t> unseen;
+        /// The parts whose light in this frame isn't their material's own
+        std::span<const PartGlow> glowing;
+    };
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
-    /// @param nodes from each of the model's nodes to the world, or none to leave them as the model has them
-    /// @param hidden of Model::nodes: their own meshes aren't drawn in this frame
-    /// @param glowing the parts whose light in this frame isn't their material's own
-    void prepare(std::size_t frame, std::span<const Mat4> nodes, std::span<const std::size_t> hidden,
-                 std::span<const PartGlow> glowing, const Camera& camera, const Daylight& daylight, float aspect);
+    /// @param cascades the sun's shadow maps in this frame
+    void prepare(std::size_t frame, const Shown& shown, const Camera& camera, const Daylight& daylight,
+                 float aspect, SunShadows shadows, std::span<const SunCascade, kSunCascades> cascades);
+    /// What throws shadows, to one of the sun's maps. Between SunShadow::begin and end, aimed at that map
+    void drawShadow(VkCommandBuffer commands, std::size_t frame, const SunCascade& map,
+                    std::size_t cascade) const;
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set
     void drawSolid(VkCommandBuffer commands, std::size_t frame) const;
     /// What can be seen through, once everything solid and the sky are there
@@ -62,19 +76,25 @@ private:
         std::size_t node;
         /// Of the node's mesh
         std::size_t piece;
-        /// In the node's space
+        /// In the node's space: the middle of the box around it, and how far its corners are from there
         Vec3 centre;
+        float reach;
         bool mirrored;
         /// In skins_, if it follows bones
         std::optional<std::size_t> skin;
         /// From a vertex's number to its place in skinned_
         std::int32_t toSkinned;
+        bool casts;
     };
     struct Look {
         VkDescriptorSet textures;
         bool doubleSided;
         float depthBias;
         bool depthWrite;
+        /// Has holes
+        bool cut;
+        /// Its edges cover some of a pixel's samples
+        bool coverage;
     };
 
     /// As Skin, with its bones' place in the buffer of all
@@ -86,9 +106,10 @@ private:
 
     void loadGeometry(Upload& upload, const Model& model);
     void loadMaterials(Upload& upload, const Model& model);
-    void createDescriptors(const Environment& environment, const Model& model, std::size_t framesInFlight);
+    void createDescriptors(const Environment& environment, const SunShadow& shadow, const Model& model,
+                           std::size_t framesInFlight);
     void createPipelines();
-    void draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline,
+    void draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline, const Pipeline* cutOut,
               const std::vector<Part>& parts, bool writesDepth) const;
 
     const Device& device_;
@@ -119,18 +140,26 @@ private:
     /// As Model::materials, and then one for parts without
     std::vector<Look> looks_;
     std::optional<Pipeline> solid_;
+    std::optional<Pipeline> cutOut_;
     std::optional<Pipeline> seeThrough_;
+    /// For what throws shadows, without holes and with
+    std::optional<Pipeline> shadow_;
+    std::optional<Pipeline> cutShadow_;
+    SunShadowShape shadowShape_;
 
     /// Where the model has its nodes, and where the frame being drawn has them
     std::vector<Mat4> rest_;
     std::vector<Mat4> nodes_;
     std::vector<bool> hidden_;
+    std::vector<bool> unseen_;
     /// By node and piece
     std::map<std::pair<std::size_t, std::size_t>, PartGlow> glow_;
     std::vector<Bones> skins_;
     std::vector<Mat4> boneMatrices_;
     std::vector<Part> solidParts_;
     std::vector<Part> seeThroughParts_;
+    /// Of both, those that throw shadows: first those without holes
+    std::vector<Part> castingParts_;
     /// As Model::materials: drawOrder
     std::vector<int> orders_;
 };

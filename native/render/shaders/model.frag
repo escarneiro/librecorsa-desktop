@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "model.glsl"
+#include "sun_shadow.glsl"
 
 // glTF's materials, in the light of the sun and of everything around. The formulas are those of Three.js's
 // MeshPhysicalMaterial (MIT, three.js authors), so that cars look as in the web version, along with its smoothing of
@@ -23,6 +24,10 @@ const float PI = 3.141592653589793;
 const float SMOOTHEST = 0.045;
 /// A non-metal's reflection seen squarely, as glass and lacquer have it
 const float PLAIN_REFLECTION = 0.04;
+/// Leaves' reflections against those of other things (src/lib/render/leaf-shading.ts), and how much each halving of
+/// their texture adds to its alpha: halving evens out the holes, and a far crown would fall under the cut and vanish
+const float LEAF_REFLECTION = 0.2;
+const float LEAF_ALPHA = 0.6;
 
 float square(float x) {
     return x * x;
@@ -89,7 +94,9 @@ void main() {
     if (glows < 3)
         glowing *= glows == 2 ? texture(baseColour, uv).rgb : texture(emissiveMap, uv).rgb;
     float face = gl_FrontFacing ? 1.0 : -1.0;
-    vec3 surface = normalize(normal) * face;
+    // A leaf's normal is its crown's: turned round for its back, the two sides would be light and dark
+    vec3 outwards = normalize(normal);
+    vec3 surface = m.leaf > 0.0 ? outwards : outwards * face;
 
     // The directions in which the texture runs, from how it changes over the picture. There y points down here and up
     // in Three.js.
@@ -113,8 +120,20 @@ void main() {
     vec3 bumpsX = dFdx(n - surface);
     vec3 bumpsY = dFdy(n - surface);
 
-    if (colour.a < m.alphaCutoff)
+    if (m.leaf > 0.0) {
+        vec2 texels = vec2(textureSize(baseColour, 0));
+        vec2 stepX = dFdx(uv) * texels;
+        vec2 stepY = dFdy(uv) * texels;
+        colour.a *= 1.0 + LEAF_ALPHA * max(0.0, 0.5 * log2(max(max(dot(stepX, stepX), dot(stepY, stepY)), 1e-8)));
+    }
+    float covered = 1.0;
+    if (m.coverage > 0.0) {
+        covered = smoothstep(0.0, 1.0, (colour.a - m.alphaCutoff) / max(fwidth(colour.a), 1e-6));
+        if (covered == 0.0)
+            discard;
+    } else if (colour.a < m.alphaCutoff) {
         discard;
+    }
 
     vec3 toEye = normalize(eye.xyz - place);
     vec3 toSun = daylight.toSun.xyz;
@@ -123,13 +142,22 @@ void main() {
     vec3 plain = min(PLAIN_REFLECTION * m.specular.rgb, vec3(1.0)) * m.specular.a;
     vec3 f0 = mix(plain, colour.rgb, metallic);
     float f90 = mix(m.specular.a, 1.0, metallic);
+    if (m.leaf > 0.0) {
+        plain *= LEAF_REFLECTION;
+        f0 *= LEAF_REFLECTION;
+        f90 *= LEAF_REFLECTION;
+    }
     vec3 matt = colour.rgb * (1.0 - metallic) / PI;
 
     float nv = clamp(dot(n, toEye), 0.0, 1.0);
     vec2 table = texture(reflectionTable, vec2(roughness, nv)).rg;
 
-    // The sun
-    vec3 sun = clamp(dot(n, toSun), 0.0, 1.0) * daylight.sun.rgb;
+    // The sun, where it lands and nothing stands before it
+    vec3 sunHere = daylight.sun.rgb;
+    float into = dot(back.xyz, eye.xyz - place);
+    if (dot(n, toSun) > 0.0 || (m.clearcoat > 0.0 && dot(surface, toSun) > 0.0))
+        sunHere *= sunLight(place, outwards, into);
+    vec3 sun = clamp(dot(n, toSun), 0.0, 1.0) * sunHere;
     float halfCosine = clamp(dot(toEye, normalize(toSun + toEye)), 0.0, 1.0);
     vec3 direct = sun * matt * (1.0 - fresnel(plain, f90, halfCosine));
     direct += sun * highlight(n, toEye, toSun, f0, f90, roughness) *
@@ -155,18 +183,18 @@ void main() {
         float roughnessC = smoothed(m.clearcoatRoughness, turn, vec3(0.0), vec3(0.0));
         float nvC = clamp(dot(surface, toEye), 0.0, 1.0);
         vec2 tableC = texture(reflectionTable, vec2(roughnessC, nvC)).rg;
-        vec3 coat = clamp(dot(surface, toSun), 0.0, 1.0) * daylight.sun.rgb *
+        vec3 coat = clamp(dot(surface, toSun), 0.0, 1.0) * sunHere *
                     highlight(surface, toEye, toSun, f0c, 1.0, roughnessC);
         coat += reflected(surface, toEye, roughnessC) * (f0c * tableC.x + tableC.y) * occlusion;
         light = light * (1.0 - m.clearcoat * fresnel(f0c, 1.0, nvC)) + coat * m.clearcoat;
     }
 
     // Through the air between, by how far into the picture it is
-    float hazy = dot(back.xyz, eye.xyz - place) * daylight.haze.a;
+    float hazy = into * daylight.haze.a;
     light = mix(daylight.haze.rgb, light, exp(-hazy * hazy));
 
     if (glows == 4)
         light = glow * colour.rgb;
     float alpha = mix(1.0, colour.a, m.blend);
-    outColour = vec4(light * alpha, alpha);
+    outColour = vec4(light * alpha, alpha * covered);
 }

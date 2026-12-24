@@ -22,7 +22,10 @@ DriveState stateOf(const DrivenCar& car) {
     out.pose.velocity = from.velocity;
     for (std::size_t i = 0; i < kWheels; i++) {
         const VehicleWheel& wheel = from.wheels[i];
-        out.pose.wheels[i] = {.hubHeight = wheel.hubHeight, .steer = wheel.steer, .spin = wheel.rotation};
+        out.pose.wheels[i] = {.hubHeight = wheel.hubHeight,
+                              .steer = wheel.steer,
+                              .spin = wheel.rotation,
+                              .road = wheel.ground.height};
         out.wheelSpeeds[i] = wheel.spin;
         out.slips[i] = {.load = js::round(wheel.load),
                         .angle = (wheel.slipAngle * kDegrees) / kDegrees,
@@ -90,6 +93,8 @@ CarPose carriedOn(const DriveState& state, double seconds) {
     for (std::size_t i = 0; i < kWheels; i++) {
         out.wheels[i].hubHeight += out.velocity.y * seconds;
         out.wheels[i].spin += state.wheelSpeeds[i] * seconds;
+        if (out.wheels[i].road)
+            *out.wheels[i].road += out.velocity.y * seconds;
     }
     return out;
 }

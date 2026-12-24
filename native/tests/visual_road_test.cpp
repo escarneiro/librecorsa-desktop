@@ -11,6 +11,7 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cstdlib>
@@ -20,6 +21,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -38,6 +40,34 @@ std::uint32_t hashOf(const lcd::MeshPart& part) {
                 h = (h ^ b) * 0x01000193u;
         }
     return h;
+}
+
+/// The made-up pieces, hung under the drawn model as the tool hangs them
+void addPieces(lcd::Model& model, const Json& pieces) {
+    const auto parent = std::ranges::find(model.nodes, "Track_Model", &lcd::Node::name) - model.nodes.begin();
+    for (const Json& piece : pieces) {
+        lcd::MeshPart part;
+        const auto& numbers = piece.at("positions");
+        for (std::size_t i = 0; i + 2 < numbers.size(); i += 3)
+            part.vertices.emplace_back().position = {numbers[i].get<float>(), numbers[i + 1].get<float>(),
+                                                     numbers[i + 2].get<float>()};
+        part.indices = piece.at("indices").get<std::vector<std::uint32_t>>();
+        part.geometry = piece.at("name").get<std::string>();
+        part.material = static_cast<std::size_t>(std::ranges::find(model.materials,
+                                                                   piece.at("material").get<std::string>(),
+                                                                   &lcd::Material::name) -
+                                                 model.materials.begin());
+        REQUIRE(*part.material < model.materials.size());
+        model.meshes.push_back({part.geometry, {}, {part}});
+        lcd::Node node{};
+        node.name = part.geometry;
+        for (const std::size_t i : {0u, 5u, 10u, 15u})
+            node.local[i] = 1.0;
+        node.parent = static_cast<std::size_t>(parent);
+        node.mesh = model.meshes.size() - 1;
+        model.nodes[static_cast<std::size_t>(parent)].children.push_back(model.nodes.size());
+        model.nodes.push_back(node);
+    }
 }
 
 } // namespace
@@ -60,6 +90,8 @@ TEST_CASE("a circuit's drawn road is laid on its ground as the web lays it") {
             for (lcd::Node& node : model.nodes)
                 if (node.name == expected["keepShape"].get<std::string>())
                     node.extras = R"({"keepShape":true})";
+        if (expected.value("pieces", false))
+            addPieces(model, reference.at("pieces"));
         const lcd::TrackData data = lcd::loadTrack(circuit);
         // With "colliders", the ground the game lays it on (the pit road's in it), else the model's own
         const lcd::CircuitColliders colliders =
@@ -87,14 +119,19 @@ TEST_CASE("a circuit's drawn road is laid on its ground as the web lays it") {
         // The drawn meshes, the first object of each geometry, as the tool lists them
         const lcd::ThreeTree tree = lcd::threeTree(model, "CircuitTrack");
         std::vector<std::pair<std::string, const lcd::MeshPart*>> drawn;
+        std::vector<bool> lying;
         std::set<std::string> seen;
         tree.traverse([&](std::size_t top) {
             if (tree.objects[top].name != "Track_Model")
                 return;
             tree.traverse(top, [&](std::size_t o) {
                 const lcd::ThreeObject& object = tree.objects[o];
-                if (object.mesh && seen.insert(model.meshes[*object.mesh].parts[object.part].geometry).second)
+                if (object.mesh &&
+                    seen.insert(model.meshes[*object.mesh].parts[object.part].geometry).second) {
                     drawn.emplace_back(object.name, &model.meshes[*object.mesh].parts[object.part]);
+                    const std::vector<bool>& found = model.nodes[*object.node].onGround;
+                    lying.push_back(object.part < found.size() && found[object.part]);
+                }
             });
         });
         // Parts Three.js gives one geometry are fitted once, and drawn so everywhere
@@ -115,7 +152,7 @@ TEST_CASE("a circuit's drawn road is laid on its ground as the web lays it") {
             CHECK(drawn[i].first == meshes[i].at("name").get<std::string>());
             CHECK(drawn[i].second->vertices.size() == meshes[i].at("count").get<std::size_t>());
             CHECK(hashOf(*drawn[i].second) == meshes[i].at("hash").get<std::uint32_t>());
-
+            CHECK(lying[i] == meshes[i].at("onGround").get<bool>());
         }
     }
 }

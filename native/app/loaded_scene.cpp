@@ -5,9 +5,10 @@
 #include "content/car_driver.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/circuit_model.hpp"
-#include "content/pit_road.hpp"
 #include "content/mod_manifest.hpp"
+#include "content/pit_road.hpp"
 #include "content/seam_fill.hpp"
+#include "content/shadow_casters.hpp"
 #include "content/track_file.hpp"
 #include "content/track_scenery.hpp"
 #include "content/visual_road.hpp"
@@ -43,6 +44,7 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
         out.bodyDrop = floorGap(out.model, *out.data).value_or(0.0);
     // Last, as it adds to the model
     out.dash = CarDash(out.model, out.data.value_or(CarData{}).revLights);
+    findCarCasters(out.model);
     if (!out.data)
         return out;
     // The car's own bank, as the web plays it; without one, or with one that can't be read here, the engine loops
@@ -93,6 +95,7 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
                 if (!isBaked(model, "seamsFilled"))
                     fillRoadSeams(model, mesh->roadMaterials, lap);
             }
+            findCircuitCasters(model, *mesh);
             prepareCircuitModel(model, *mesh);
             out.scenery = std::move(model);
             out.model = file;

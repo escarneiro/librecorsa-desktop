@@ -120,9 +120,15 @@ int main(int argc, char** argv) {
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
                                  "instead of the title screen.");
-    options.addOptions({validate, selfTest,   timings,   tone,  carFile,   trackFile, modFolder, view,
-                        at,       braking,    recording, drive, autopilot, player,    feedback,  settingsFile,
-                        kit,      fullscreen, windowed,  dev,   odometer,  usage,     fullGarage});
+    const QCommandLineOption shadows(
+        "shadows",
+        "The sun's shadows: none, even (the same edge everywhere) or soft (softer the "
+        "farther what throws them is).",
+        "kind", "soft");
+    options.addOptions({validate,   shadows,   selfTest, timings,  tone,         carFile,
+                        trackFile,  modFolder, view,     at,       braking,      recording,
+                        drive,      autopilot, player,   feedback, settingsFile, kit,
+                        fullscreen, windowed,  dev,      odometer, usage,        fullGarage});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -132,6 +138,10 @@ int main(int argc, char** argv) {
         return fail("--fullscreen and --windowed: one or the other");
     if (const char* problem = lcd::strictFpProblem())
         return fail(QString("This build's arithmetic is wrong for the physics: ") + problem);
+
+    const QStringList shadowKinds{"none", "even", "soft"}; // As lcd::SunShadows
+    if (!shadowKinds.contains(options.value(shadows)))
+        return fail("--shadows takes none, even or soft");
 
     std::vector<double> from;
     for (const QString& number : options.value(view).split(',', Qt::SkipEmptyParts)) {
@@ -314,6 +324,7 @@ int main(int argc, char** argv) {
             window.setPage(QUrl(QStringLiteral("qrc:/qml/Kit.qml")),
                            {{QStringLiteral("only"), group == "all" ? QString() : group}});
         }
+        window.setShadows(static_cast<lcd::SunShadows>(shadowKinds.indexOf(options.value(shadows))));
         window.resize(1280, 720);
         window.onError = [](const QString& why) {
             fail(why);

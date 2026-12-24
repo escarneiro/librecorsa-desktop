@@ -36,6 +36,16 @@ constexpr double kSurfaceEdge = 4.0;
 constexpr double kSurfaceGap = 0.1;
 /// Cell of `SurfaceMoves`' grid (m)
 constexpr double kSurfaceCell = 4.0;
+/// A mesh lies on the ground with this share of its vertices laid on it, or in a road material with ground
+/// under this share, and nowhere higher over it than the next (m)
+constexpr double kOnGroundShare = 0.9;
+constexpr double kRoadGroundShare = 0.5;
+constexpr double kOnGroundHeight = 0.08;
+/// A triangle whose normal points up less than this stands up: a wall, a post, a kerb's face
+constexpr double kStandingNormal = 0.5;
+/// A triangle this far over the ground at each of its corners is a deck (a bridge): there is room under it
+/// (m)
+constexpr double kDeckHeight = 2.0;
 
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
 
@@ -206,25 +216,105 @@ void fitVisualRoad(Model& model, MeshGround& ground, const std::vector<std::stri
         });
 
     GroundHit hit;
+    const auto groundUnder = [&](const Vector3& v, bool underBase) {
+        return underBase ? ground.withoutKerbs({v.x, v.z}, v.y + kFitWindow, hit)
+                         : ground.at({v.x, v.z}, v.y + kFitWindow, hit);
+    };
+    /// Each vertex's height over the ground below it, as fitted, of the layer fitted last, in the web's 32
+    /// bits (NaN: not asked yet; infinity: no ground under it)
+    std::vector<float> heights;
+    const auto heightAt = [&](std::size_t i, const Vector3& v, bool underBase) {
+        if (std::isnan(heights[i]))
+            heights[i] = groundUnder(v, underBase) ? static_cast<float>(v.y - hit.height)
+                                                   : std::numeric_limits<float>::infinity();
+        return double{heights[i]};
+    };
+    const auto placeOf = [&](const Layer& layer, std::size_t i) {
+        const MeshPart& part = *layer.part;
+        const Vertex& vertex = part.vertices[i];
+        return transformed({readStored(vertex.position[0], part), readStored(vertex.position[1], part),
+                            readStored(vertex.position[2], part)},
+                           tree.objects[layer.object].world);
+    };
+    /// Whether at least `kRoadGroundShare` of its vertices have ground under them
+    const auto groundUnderMost = [&](const Layer& layer, bool underBase) {
+        const std::size_t count = layer.part->vertices.size();
+        std::size_t found = 0;
+        for (std::size_t i = 0; i < count; i++)
+            if (heightAt(i, placeOf(layer, i), underBase) != kInfinity)
+                found++;
+        return static_cast<double>(found) >= kRoadGroundShare * static_cast<double>(count);
+    };
+    /// Whether anything on it, as fitted, stands up: a steep face taller than the lying height, with a corner
+    /// that far over the ground or without ground, or a deck
+    const auto standsUp = [&](const Layer& layer, bool underBase) {
+        const std::vector<std::uint32_t>& index = layer.part->indices;
+        for (std::size_t t = 0; t + 2 < index.size(); t += 3) {
+            const std::array<Vector3, 3> c{placeOf(layer, index[t]), placeOf(layer, index[t + 1]),
+                                           placeOf(layer, index[t + 2])};
+            const Vector3 a{c[1].x - c[0].x, c[1].y - c[0].y, c[1].z - c[0].z};
+            const Vector3 b{c[2].x - c[0].x, c[2].y - c[0].y, c[2].z - c[0].z};
+            const Vector3 n{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+            const double length = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+            if (!(length > 0.0))
+                continue;
+            if (std::abs(n.y) < kStandingNormal * length) {
+                const double tall =
+                    js::max(js::max(c[0].y, c[1].y), c[2].y) - js::min(js::min(c[0].y, c[1].y), c[2].y);
+                if (!(tall > kOnGroundHeight))
+                    continue;
+                for (std::size_t k = 0; k < 3; k++)
+                    if (heightAt(index[t + k], c[k], underBase) > kOnGroundHeight)
+                        return true;
+            } else {
+                std::size_t k = 0;
+                while (k < 3) {
+                    const double h = heightAt(index[t + k], c[k], underBase);
+                    if (!(h > kDeckHeight && h != kInfinity))
+                        break;
+                    k++;
+                }
+                if (k == 3)
+                    return true;
+            }
+        }
+        return false;
+    };
     /// Moves a layer's vertices that the fit reaches; `place` gives a vertex's new height from its own and its ground's
     const auto fit = [&](const Layer& layer, const std::function<double(double, double, double, double)>& place) {
         const Matrix& world = tree.objects[layer.object].world;
         const bool underBase = !layer.overlay && shaped;
         std::optional<Matrix> toLocal;
-        for (Vertex& vertex : layer.part->vertices) {
-            const MeshPart& part = *layer.part;
-            Vector3 v = transformed({readStored(vertex.position[0], part), readStored(vertex.position[1], part),
-                                     readStored(vertex.position[2], part)},
-                                    world);
-            const bool found = underBase ? ground.withoutKerbs({v.x, v.z}, v.y + kFitWindow, hit)
-                                         : ground.at({v.x, v.z}, v.y + kFitWindow, hit);
-            if (!found || hit.surface == Surface::Grass || !(std::abs(v.y - hit.height) < kFitWindow))
+        const MeshPart& part = *layer.part;
+        heights.assign(part.vertices.size(), std::numeric_limits<float>::quiet_NaN());
+        std::size_t laid = 0;
+        double highest = -kInfinity;
+        for (std::size_t i = 0; i < part.vertices.size(); i++) {
+            Vertex& vertex = layer.part->vertices[i];
+            Vector3 v = placeOf(layer, i);
+            if (!groundUnder(v, underBase) || hit.surface == Surface::Grass ||
+                !(std::abs(v.y - hit.height) < kFitWindow))
                 continue;
             v.y = place(v.x, v.y, v.z, hit.height);
+            heights[i] = static_cast<float>(v.y - hit.height);
+            highest = js::max(highest, double{heights[i]});
+            laid++;
             if (!toLocal)
                 toLocal = inverted(world);
             const Vector3 local = transformed(v, *toLocal);
             vertex.position = {writeStored(local.x, part), writeStored(local.y, part), writeStored(local.z, part)};
+        }
+        if (highest > kOnGroundHeight)
+            return;
+        const bool nearlyAll =
+            static_cast<double>(laid) >= kOnGroundShare * static_cast<double>(part.vertices.size());
+        if (!(nearlyAll || layer.road) || standsUp(layer, underBase))
+            return;
+        if (nearlyAll || groundUnderMost(layer, underBase)) {
+            const ThreeObject& object = tree.objects[layer.object];
+            std::vector<bool>& marks = model.nodes[*object.node].onGround;
+            marks.resize(model.meshes[*object.mesh].parts.size());
+            marks[object.part] = true;
         }
     };
 

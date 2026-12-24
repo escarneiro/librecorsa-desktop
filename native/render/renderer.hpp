@@ -1,12 +1,14 @@
 #pragma once
 
 #include "render/attachment.hpp"
+#include "render/contact_shadow.hpp"
 #include "render/environment.hpp"
 #include "render/glass.hpp"
 #include "render/gpu_timer.hpp"
 #include "render/model_view.hpp"
 #include "render/overlay.hpp"
 #include "render/sky.hpp"
+#include "render/sun_shadow.hpp"
 #include "render/swapchain.hpp"
 #include "render/tone_map.hpp"
 
@@ -22,10 +24,15 @@ struct SceneState {
     Camera camera;
     /// From each of the car model's nodes to the world
     std::vector<Mat4> car;
-    /// Of those nodes, the ones not drawn: the driver's head, from the driver's eye
+    /// Of those nodes, the ones not drawn, but in shadows: the driver's head, from the driver's eye
+    std::vector<std::size_t> carUnseen;
+    /// And those that aren't there at all, not even in shadows: another livery's parts
     std::vector<std::size_t> carHidden;
     /// The car's lamps and instruments
     std::vector<PartGlow> carGlow;
+    SunShadows shadows = SunShadows::Soft;
+    /// Where the car stands
+    std::optional<Footprint> carFootprint;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
@@ -104,7 +111,9 @@ private:
     Attachment scene_;
     Daylight daylight_;
     Environment environment_;
+    SunShadow shadow_;
     Sky sky_;
+    ContactShadow contactShadow_;
     std::unique_ptr<ModelView> car_;
     std::unique_ptr<ModelView> track_;
     Glass glass_;

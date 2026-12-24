@@ -12,6 +12,8 @@ add_library(lcd_render STATIC
     camera.cpp
     camera.hpp
     computed_image.cpp
+    contact_shadow.cpp
+    contact_shadow.hpp
     computed_image.hpp
     daylight.cpp
     daylight.hpp
@@ -39,6 +41,10 @@ add_library(lcd_render STATIC
     scene_format.hpp
     sky.cpp
     sky.hpp
+    sun_cascades.cpp
+    sun_cascades.hpp
+    sun_shadow.cpp
+    sun_shadow.hpp
     swapchain.cpp
     swapchain.hpp
     texture_image.cpp
@@ -52,6 +58,8 @@ add_library(lcd_render STATIC
 target_include_directories(lcd_render PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_render PUBLIC lcd_content lcd_options Vulkan::Vulkan)
 lcd_add_shaders(lcd_render
+    shaders/contact_shadow.frag
+    shaders/contact_shadow.vert
     shaders/filter_cube.comp
     shaders/glass_blur.frag
     shaders/glass_down.frag
@@ -59,6 +67,8 @@ lcd_add_shaders(lcd_render
     shaders/model.vert
     shaders/picture.vert
     shaders/reflection_table.comp
+    shaders/shadow.frag
+    shaders/shadow.vert
     shaders/sky.frag
     shaders/sky_cube.comp
     shaders/tone_map.frag)

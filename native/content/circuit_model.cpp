@@ -28,6 +28,10 @@ constexpr const char* kMetal[] = {"metal", "steel", "chrome", "armco", "rail", "
 constexpr const char* kGround[] = {"asph",    "apsh",   "road", "tarmac", "grass",    "gras",  "terrain", "ground",
                                    "curb",    "kerb",   "cord", "gravel", "sand",     "concrete", "runoff"};
 constexpr const char* kConcrete[] = {"concrete"};
+/// Strands a texel or two wide: in a material's name (`SPARSE_CUTOUT`), and in its object's
+/// (scene-builder.ts: `THIN_NODE`)
+constexpr const char* kSparse[] = {"fence", "chain", "chian", "wire", "grate", "cage", "catch", "mesh"};
+constexpr const char* kThin[] = {"fence", "wire", "chain", "cage", "catch"};
 constexpr double kSoftLow = 0.15;
 constexpr double kSoftHigh = 0.85;
 constexpr double kMostSoftShare = 0.45;
@@ -64,6 +68,24 @@ template <std::size_t N> bool says(const std::string& name, const char* const (&
     return std::ranges::any_of(words, [&](const char* word) { return lower.find(word) != std::string::npos; });
 }
 
+/// Whether "net" is there with no other letter beside it
+bool saysNet(const std::string& name) {
+    const auto letter = [&](std::size_t i) {
+        return i < name.size() && std::isalpha(static_cast<unsigned char>(name[i])) != 0;
+    };
+    for (std::size_t i = 0; i + 3 <= name.size(); i++) {
+        constexpr const char* net[] = {"net"};
+        if (says(name.substr(i, 3), net) && (i == 0 || !letter(i - 1)) && !letter(i + 3))
+            return true;
+    }
+    return false;
+}
+
+/// Whether some of it can be a hole, as Three.js's `alphaTest > 0`
+bool isCutOut(const Material& m) {
+    return m.alphaMode == AlphaMode::Mask && m.alphaCutoff > 0.0;
+}
+
 class Preparer {
 public:
     Preparer(Model& model, const TrackMesh& mesh) : model_(model), mesh_(mesh), world_(model.worldMatrices()) {
@@ -79,6 +101,9 @@ public:
         std::vector<std::string> tops;
         for (const std::size_t top : tree.objects.front().children)
             tops.push_back(tree.objects[top].name);
+        for (const ThreeObject& object : tree.objects)
+            if (object.node && object.mesh)
+                names_[{*object.node, object.part}] = object.name;
         // Three.js's loader gives the parts without a material all the same one: cleaned for one, it is for all
         for (Mesh& mesh : model_.meshes)
             for (MeshPart& part : mesh.parts)
@@ -189,19 +214,19 @@ private:
         const std::size_t loaded = *model_.meshes[*model_.nodes[n].mesh].parts[part].material;
         if (top == "Track_Model")
             clean(loaded);
-        const std::optional<std::size_t> material = roughDiffuse(loaded);
+        const std::size_t material = roughDiffuse(loaded);
         if (material != loaded)
-            setMaterial(n, part, *material);
+            setMaterial(n, part, material);
         std::optional<int> offset;
         if (const auto found = kDecalNodes.find(top); found != kDecalNodes.end())
             offset = found->second;
         else if (decal)
             offset = -2;
         if (offset) {
-            const auto key = std::make_tuple(*material, *offset, decal);
+            const auto key = std::make_tuple(material, *offset, decal);
             auto made = copies_.find(key);
             if (made == copies_.end()) {
-                Material copy = model_.materials[*material];
+                Material copy = copyOf(material);
                 // Three.js's MeshBasicMaterial is copied and put after, but left on the ground
                 if (!copy.unlit) {
                     copy.depthBias = -static_cast<double>(*offset);
@@ -213,14 +238,35 @@ private:
                 made = copies_.emplace(key, model_.materials.size() - 1).first;
             }
             setMaterial(n, part, made->second);
+            tellCutOut(made->second, n, part);
             return;
         }
+        tellCutOut(material, n, part);
         // A converted circuit's paint, a millimetre or two over the ground under it
-        if (model_.materials[*material].unlit)
+        if (model_.materials[material].unlit)
             return;
-        const Json extras = extrasObject(model_.materials[*material].extras);
+        const Json extras = extrasObject(model_.materials[material].extras);
         if (const auto depth = extras.find("depthOffset"); depth != extras.end() && depth->is_number())
-            model_.materials[*material].depthBias = -depth->get<double>();
+            model_.materials[material].depthBias = -depth->get<double>();
+    }
+
+    /// A cut-out's edges, and whether it is sparse: the first part drawn in it decides (`registerCutout`)
+    void tellCutOut(std::size_t material, std::size_t n, std::size_t part) {
+        Material& m = model_.materials[material];
+        if (!isCutOut(m) || m.coverage)
+            return;
+        const std::string& name = names_[{n, part}];
+        m.coverage = true;
+        m.sparse =
+            !m.unlit && (says(m.name, kSparse) || saysNet(m.name) || says(name, kThin) || saysNet(name));
+    }
+
+    /// Three.js copies a material without what was changed in its shader, and the web tells its cut-outs
+    /// apart by itself
+    Material copyOf(std::size_t index) const {
+        Material copy = model_.materials[index];
+        copy.leaf = copy.coverage = copy.sparse = false;
+        return copy;
     }
 
     /// The web gives concrete a rough diffuse lobe (`withRoughDiffuse`): on a physical material in place, else on a
@@ -233,7 +279,7 @@ private:
         const auto made = roughCopies_.find(index);
         if (made != roughCopies_.end())
             return made->second;
-        Material copy = m;
+        Material copy = copyOf(index);
         model_.materials.push_back(std::move(copy));
         return roughCopies_[index] = model_.materials.size() - 1;
     }
@@ -309,6 +355,12 @@ private:
                 m.depthWrite = true;
             }
         }
+        if (isCutOut(m) && m.baseColorTexture && m.doubleSided && !says(m.name, kSparse) &&
+            !saysNet(m.name)) {
+            const Json extras = extrasObject(m.extras);
+            const auto depth = extras.find("depthOffset");
+            m.leaf = (depth == extras.end() || !depth->is_number()) && !flag(extras, "decal");
+        }
     }
 
     AlphaKind kindOf(std::size_t image) {
@@ -372,6 +424,8 @@ private:
     /// How many nodes draw each mesh
     std::vector<std::size_t> users_;
     std::set<std::size_t> cleaned_;
+    /// What Three.js's loader names the object of a node's part
+    std::map<std::pair<std::size_t, std::size_t>, std::string> names_;
     std::map<std::size_t, AlphaKind> kinds_;
     std::map<std::tuple<std::size_t, int, bool>, std::size_t> copies_;
     std::map<std::size_t, std::size_t> roughCopies_;

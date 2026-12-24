@@ -432,6 +432,7 @@ bool RenderWindow::tryDrawFrame() {
     SceneState scene = scene_.state();
     // The parts that other liveries show
     scene.carHidden.insert(scene.carHidden.end(), car_->paint.hidden.begin(), car_->paint.hidden.end());
+    scene.shadows = shadows_;
     for (const CarDash::Change& screen : scene_.takeScreens())
         renderer_->setCarPicture(screen.texture, paintScreen(screen));
     return renderer_->drawFrame(scene);

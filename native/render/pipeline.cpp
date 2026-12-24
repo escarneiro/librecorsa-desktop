@@ -3,6 +3,8 @@
 #include "render/depth.hpp"
 
 #include <array>
+#include <optional>
+#include <vector>
 
 namespace lcd {
 
@@ -53,9 +55,10 @@ VkPipelineLayout createLayout(const Device& device, std::span<const VkDescriptor
 
 Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : device_(device) {
     const ShaderModule vertex(device, options.vertex);
-    const ShaderModule fragment(device, options.fragment);
-    const std::array stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT),
-                            fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
+    std::optional<ShaderModule> fragment;
+    std::vector<VkPipelineShaderStageCreateInfo> stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT)};
+    if (!options.fragment.empty())
+        stages.push_back(fragment.emplace(device, options.fragment).stage(VK_SHADER_STAGE_FRAGMENT_BIT));
 
     const bool hasVertices = options.vertexBytes > 0;
     const VkVertexInputBindingDescription binding{0, options.vertexBytes, VK_VERTEX_INPUT_RATE_VERTEX};
@@ -67,7 +70,8 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     vertices.pVertexAttributeDescriptions = options.vertexAttributes.data();
     VkPipelineInputAssemblyStateCreateInfo assembly{};
     assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    assembly.topology =
+        options.strip ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     // Set while drawing, so that a new window size needs no new pipeline
     std::vector<VkDynamicState> dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     if (hasVertices)
@@ -91,6 +95,7 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     VkPipelineMultisampleStateCreateInfo samples{};
     samples.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     samples.rasterizationSamples = options.samples;
+    samples.alphaToCoverageEnable = options.alphaToCoverage ? VK_TRUE : VK_FALSE;
     VkPipelineDepthStencilStateCreateInfo depthTest{};
     depthTest.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depthTest.depthTestEnable = options.depthTest ? VK_TRUE : VK_FALSE;
@@ -106,11 +111,12 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
                             VK_COLOR_COMPONENT_A_BIT;
     VkPipelineColorBlendStateCreateInfo blend{};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blend.attachmentCount = 1;
+    const bool hasColour = options.colourFormat != VK_FORMAT_UNDEFINED;
+    blend.attachmentCount = hasColour ? 1 : 0;
     blend.pAttachments = &target;
     VkPipelineRenderingCreateInfo targets{};
     targets.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    targets.colorAttachmentCount = 1;
+    targets.colorAttachmentCount = hasColour ? 1 : 0;
     targets.pColorAttachmentFormats = &options.colourFormat;
     targets.depthAttachmentFormat = options.hasDepth ? depth::kFormat : VK_FORMAT_UNDEFINED;
 

@@ -25,6 +25,9 @@ public:
     /// @param driver what of the driver moves (CarDriver::pose)
     std::vector<Matrix> pose(const CarPose& car, const CarShape& shape,
                              std::span<const CarDriver::Posed> driver = {}) const;
+    /// From the car's axes to the world on the road under its centre of gravity: where its contact shadow
+    /// lies. The body itself sinks under the road as the tyres and springs give way, and rises over kerbs
+    Matrix onRoad(const CarPose& car, const CarShape& shape) const;
     /// How far the steering wheel is turned, in degrees, + to the right
     double rimDegrees(const CarPose& car) const;
     /// The figure in the seat, if the model has one

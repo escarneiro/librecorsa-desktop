@@ -51,6 +51,8 @@ public:
         pageProperties_ = properties;
     }
 
+    void setShadows(SunShadows shadows) { shadows_ = shadows; }
+
     SceneControls& scene() { return scene_; }
     /// The circuit shown
     const LoadedTrack& loadedTrack() const { return *track_; }
@@ -128,6 +130,7 @@ private:
     /// After the input: it uses its devices
     ForceTest force_{input_};
     std::unique_ptr<Renderer> renderer_;
+    SunShadows shadows_ = SunShadows::Soft;
     std::unique_ptr<QmlOverlay> overlay_;
     FrameLimiter limiter_;
     /// The frame rate's cap: not every frame is drawn, but each reads the player's hands

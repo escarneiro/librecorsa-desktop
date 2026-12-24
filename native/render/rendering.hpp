@@ -9,5 +9,7 @@ namespace lcd {
 /// @param depth may be null
 void beginRendering(VkCommandBuffer commands, VkExtent2D size, const VkRenderingAttachmentInfo& colour,
                     const VkRenderingAttachmentInfo* depth);
+/// The same to an image of depths alone
+void beginRendering(VkCommandBuffer commands, VkExtent2D size, const VkRenderingAttachmentInfo& depth);
 
 } // namespace lcd

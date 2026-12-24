@@ -70,6 +70,7 @@ add_library(lcd_content STATIC
     three_tree.cpp
     visual_road.cpp
     seam_fill.cpp
+    shadow_casters.cpp
     circuit_walls.cpp
     pit_road.cpp
     three_tree.hpp

@@ -269,6 +269,9 @@ differential, ride height and more on the Scirocco and the cars made on it, and 
 (`content/full-garage.json`, taken from the web's sheets before that change). Without the option a car leaves the
 garage without what was set there, and the next change to its setup drops it; setups saved by name keep it.
 
+`--shadows none`, `even` or `soft` (the default) says how the sun's shadows are drawn: not at all, with edges of one
+width, or with edges softer the farther what throws them; `--timings` shows what each costs.
+
 `--validate` checks our use of Vulkan while it runs, and `--self-test` does so while it uses the panel and resizes, closes
 and reopens the window, then says PASS or FAIL. Both need the Khronos validation layer. After a change to `render/` or `app/`, run the
 self-test on each window system there is:
@@ -279,8 +282,10 @@ QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
 ```
 
 Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
-unloaded before the check. Look for `lcd::` in it: that would be ours. Under `tsan` it needs a build by GCC (Clang's
-runtime stops in Qt's thread pool), and more time than its two minutes: `LCD_SELF_TEST_SECONDS=540`.
+unloaded before the check. Look for `lcd::` in it: that would be ours. Under `tsan` it takes longer than its two minutes
+(`LCD_SELF_TEST_SECONDS=540`) and may not reach its end: the sanitizer's own runtime stops at some new thread
+(`sanitizer_thread_registry.cpp`), Clang's at once and GCC's later. With
+`TSAN_OPTIONS=ignore_noninstrumented_modules=1` it leaves out what Qt and the driver do among themselves.
 
 When its output goes to a pipe or a file, Qt writes its own messages, QML's errors among them, to the system journal
 (`journalctl --user`); `QT_FORCE_STDERR_LOGGING=1` keeps them in the output.

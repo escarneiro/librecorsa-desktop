@@ -171,6 +171,12 @@ TEST_CASE("a pose carried on is close to the one that comes") {
         CHECK(std::abs(std::remainder(carried.wheels[i].spin - later.wheels[i].spin,
                                       2.0 * std::numbers::pi)) < 0.01);
     CHECK(lcd::carriedOn(before, 0.0).position == before.pose.position);
+    // The road under it goes the way the car does
+    for (std::size_t i = 0; i < lcd::kWheels; i++) {
+        REQUIRE(before.pose.wheels[i].road);
+        CHECK(*carried.wheels[i].road - *before.pose.wheels[i].road ==
+              doctest::Approx(before.pose.velocity.y * 5 * lcd::kVehicleStep));
+    }
 }
 
 TEST_CASE("a car that rises takes its wheels along") {

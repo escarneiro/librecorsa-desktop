@@ -244,8 +244,8 @@ web's picture of the same place.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **7.1** The sun's shadows: two cascades to 250 m in one 4096 x 2048 map (`golden-hour-environment.ts`, `SunLightShadow`), which parts of a circuit and a car cast them (`scene-builder.ts`: `shouldMeshCastShadow`, the packages' `castShadow`, `noShadowMeshes` and `noShadowMaterials`), cut-out leaves and fences with their holes, edges softer the farther the caster (`soft-sun-shadow.ts`), the soft dark patch under a car (`contact-shadow.ts`) | L | The car, trees and stands throw shadows that hold still while driving; the casters and cascades are the web's |
-| [ ] | **7.2** Trees and leaves: alpha to coverage and the smaller pictures that keep a leaf's cover (`alpha-coverage.ts`), light through leaves (`leaf-shading.ts`), and which scenery is drawn how far away (`scenery-instances.ts`, `scenery-detail.ts`) | M | Trees at Spa and Monza no longer shimmer or thin out with distance |
+| [x] | **7.1** The sun's shadows: two cascades to 250 m in one 4096 x 2048 map (`golden-hour-environment.ts`, `SunLightShadow`), which parts of a circuit and a car cast them (`scene-builder.ts`: `shouldMeshCastShadow`, the packages' `castShadow`, `noShadowMeshes` and `noShadowMaterials`), cut-out leaves and fences with their holes, edges softer the farther the caster (`soft-sun-shadow.ts`), the soft dark patch under a car (`contact-shadow.ts`) | L | The car, trees and stands throw shadows that hold still while driving; the casters and cascades are the web's |
+| [x] | **7.2** Trees and leaves: alpha to coverage (`alpha-coverage.ts`), leaves matt, lit alike from both sides and kept whole far away (`leaf-shading.ts`) | M | Trees at Spa and Monza no longer shimmer or thin out with distance |
 | [ ] | **7.3** Graphics settings: Quality (Low, Medium, High), Render resolution, Sharpen, Driver body, each saved as the web's, and what each turns off (`adaptive-quality.ts`: `presetPlan`); the scene drawn at its own size and scaled up. Automatic quality only if a real card needs it | M | Each preset looks and costs what it should; changing one while driving is seamless |
 | [ ] | **7.4** The road and the ground: the asphalt's grain and rubbered line on the Test Pad, `surface-detail.ts`, `ground-detail.ts`, `asphalt-sheen.ts` and `track-state-map.ts`' dry half, grass at the edges (`grass-edge.ts`) | L | The road reads as a road from the cockpit at speed, on the Test Pad and on imported circuits |
 | [ ] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping | M | Pictures beside the web's agree; the cost of each is known |
@@ -258,7 +258,21 @@ web's picture of the same place.
 | [ ] | **7.12** Particles: tyre smoke, dust, grass and gravel, sparks (`visual-fx.ts`, `floor-sparks.ts`), skid marks | M | A spin leaves smoke and marks; the cost holds with the most particles |
 | [ ] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
 | [ ] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
+| [ ] | **7.16** The crowd in the stands, with its camera flashes (`crowds.ts`): found while comparing pictures, not in the first list | M | Laguna Seca's stands are full, as the web's |
 | [ ] | **7.15** Clouds (`webgpu/clouds/`, or the simpler sky's): last, and only if they keep the frame rate | L | Clouds that drift, at a known cost, and off without a trace |
+
+- **7.1** (done 2026-12-24): which parts cast and which lie on the ground, and the cascades, compared with the web's
+  code. On the RX 6600 at 1920 x 1080 the shadows with their soft edges cost 1.4 ms a frame at Spa's start and 2.0 ms
+  at Laguna Seca's, so the web's kept maps of what stands still (`static-shadow-fit.ts`) aren't ported: nothing needs
+  them yet. The patch under a car lies on the mean of the ground under its wheels; the web also asks for the ground
+  under its middle, which here belongs to the simulation's thread. Left out: `tyre-contact-shadow.ts` and Ultra's
+  finer maps. `--shadows none|even|soft` until step 7.3 gives them a setting.
+- **7.2** (done 2026-12-24): which materials are leaves, sparse (fences, nets, wire) or other cut-outs, compared with the
+  web's code; the picture by eye beside the web's at Laguna Seca. No cost to measure on the RX 6600. Not here:
+  `scenery-instances.ts` and `scenery-detail.ts`, which are only for RISE Motordrome's own files, sealed and not to be
+  ported; fences that fade to a veil far away (`fence-far`), only without several samples to a pixel, so step 7.3's.
+  As in the web, skid marks that a circuit's import didn't mark as paint (`depthOffset`) are taken for leaves and come
+  out thick and black from afar (Laguna Seca's `marks`): the importer's to mend.
 
 ### Later milestones
 

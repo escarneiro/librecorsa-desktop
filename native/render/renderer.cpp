@@ -48,11 +48,12 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
              kSceneSamples),
       scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
              VK_IMAGE_ASPECT_COLOR_BIT),
-      daylight_(goldenHour()), environment_(device_, daylight_), sky_(device_),
-      car_(std::make_unique<ModelView>(device_, environment_, car, kFramesInFlight)),
-      track_(std::make_unique<ModelView>(device_, environment_, track, kFramesInFlight)),
-      glass_(device_, kFramesInFlight),
-      overlay_(device_), toneMap_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
+      daylight_(goldenHour()), environment_(device_, daylight_), shadow_(device_), sky_(device_),
+      contactShadow_(device_),
+      car_(std::make_unique<ModelView>(device_, environment_, shadow_, car, kFramesInFlight)),
+      track_(std::make_unique<ModelView>(device_, environment_, shadow_, track, kFramesInFlight)),
+      glass_(device_, kFramesInFlight), overlay_(device_),
+      toneMap_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
     car_->setPaint(paint);
     try {
@@ -70,9 +71,9 @@ Renderer::~Renderer() {
 }
 
 void Renderer::setModels(const Model& car, const LiveryPaint& paint, const Model& track) {
-    auto nextCar = std::make_unique<ModelView>(device_, environment_, car, kFramesInFlight);
+    auto nextCar = std::make_unique<ModelView>(device_, environment_, shadow_, car, kFramesInFlight);
     nextCar->setPaint(paint);
-    auto nextTrack = std::make_unique<ModelView>(device_, environment_, track, kFramesInFlight);
+    auto nextTrack = std::make_unique<ModelView>(device_, environment_, shadow_, track, kFramesInFlight);
     // The frames in flight may still read the old ones
     device_.waitIdle();
     car_ = std::move(nextCar);
@@ -231,9 +232,19 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
 void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const VkExtent2D size = extent();
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
-    car_->prepare(frame_, scene.car, scene.carHidden, scene.carGlow, scene.camera, daylight_, aspect);
+    const Vec3 toSun{daylight_.toSun[0], daylight_.toSun[1], daylight_.toSun[2]};
+    const auto cascades = sunCascades(scene.camera, aspect, toSun, shadow_.shape());
+    car_->prepare(frame_, {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow}, scene.camera,
+                  daylight_, aspect, scene.shadows, cascades);
     car_->renewPictures(commands, frame_);
-    track_->prepare(frame_, {}, {}, {}, scene.camera, daylight_, aspect);
+    track_->prepare(frame_, {}, scene.camera, daylight_, aspect, scene.shadows, cascades);
+    shadow_.begin(commands);
+    for (std::size_t i = 0; i < kSunCascades && scene.shadows != SunShadows::None; i++) {
+        SunShadow::aim(commands, cascades[i]);
+        car_->drawShadow(commands, frame_, cascades[i], i);
+        track_->drawShadow(commands, frame_, cascades[i], i);
+    }
+    shadow_.end(commands);
 
     transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
@@ -260,6 +271,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     car_->drawSolid(commands, frame_);
     track_->drawSolid(commands, frame_);
     sky_.draw(commands, scene.camera, daylight_, aspect);
+    if (scene.carFootprint)
+        contactShadow_.draw(commands, *scene.carFootprint, scene.camera, aspect);
     track_->drawSeeThrough(commands, frame_);
     car_->drawSeeThrough(commands, frame_);
     vkCmdEndRendering(commands);

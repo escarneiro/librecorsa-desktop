@@ -113,6 +113,13 @@ struct Material {
     double depthBias = 0.0;
     /// Whether it hides what is drawn after it and behind (glTF's see-through materials never do)
     bool depthWrite = true;
+    /// A circuit's cut-out: its edges cover some of a pixel's samples (the web's `registerCutout`)
+    bool coverage = false;
+    /// ...with strands about as thin as a texel: a fence, a net, wire
+    bool sparse = false;
+    /// ...or leaves and the like on cards: lit alike from both sides, matte, and kept whole far away
+    /// (`leafShading`)
+    bool leaf = false;
     /// Drawn after those of a lower order (Three.js's renderOrder), the solid ones and the see-through ones apart
     int drawOrder = 0;
 };
@@ -132,6 +139,11 @@ struct Node {
     bool hidden = false;
     /// In Model::skins: its mesh follows those bones wherever they are, and not this node
     std::optional<std::size_t> skin;
+    /// By its mesh's parts, or empty where none does: which lie on a circuit's ground
+    /// (content/visual_road)...
+    std::vector<bool> onGround{};
+    /// ...and which throw a shadow (content/shadow_casters)
+    std::vector<bool> casts{};
 };
 
 /// Bones that a mesh bends with

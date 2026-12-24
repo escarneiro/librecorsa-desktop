@@ -1,6 +1,7 @@
 // A circuit's model made ready to draw, against the web's scene builder run on the same made-up models
 // (tools/circuit-model-reference.ts), and the reading of a picture's alpha
 #include "content/circuit_model.hpp"
+#include "content/shadow_casters.hpp"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -57,6 +58,8 @@ TrackMesh meshOf(const Json& c) {
             b[i] = box.at(i).get<double>();
         mesh.cutBoxes.push_back(b);
     }
+    mesh.noShadowMeshes = c.value("noShadowMeshes", std::vector<std::string>{});
+    mesh.noShadowMaterials = c.value("noShadowMaterials", std::vector<std::string>{});
     return mesh;
 }
 
@@ -86,6 +89,10 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
     const Json& cases = reference().at("cases");
     REQUIRE(cases.size() >= 100);
     std::size_t parts = 0;
+    std::size_t casting = 0;
+    std::size_t leaves = 0;
+    std::size_t sparse = 0;
+    std::size_t others = 0;
     for (std::size_t c = 0; c < cases.size(); c++) {
         CAPTURE(c);
         const Json& expected = cases[c];
@@ -93,6 +100,7 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
         const TrackMesh mesh = meshOf(expected);
         CHECK(isBaked(model, "roadFitted") == expected.at("roadFitted").get<bool>());
         CHECK(isBaked(model, "seamsFilled") == expected.at("seamsFilled").get<bool>());
+        findCircuitCasters(model, mesh);
         prepareCircuitModel(model, mesh);
         const Json& nodes = expected.at("nodes");
         REQUIRE(nodes.size() == model.nodes.size());
@@ -115,6 +123,9 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
                 if (!part.contains("material") || triangles.empty())
                     continue;
                 parts++;
+                const bool casts = p < model.nodes[n].casts.size() && model.nodes[n].casts[p];
+                CHECK(casts == part.at("casts").get<bool>());
+                casting += casts ? 1 : 0;
                 const Json& look = part.at("material");
                 REQUIRE(mine.material);
                 const Material& m = model.materials[*mine.material];
@@ -131,11 +142,22 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
                 CHECK((!blend && m.depthWrite) == look.at("depthWrite").get<bool>());
                 CHECK(m.depthBias == look.at("depthBias").get<double>());
                 CHECK(m.drawOrder == look.at("order").get<int>());
+                CHECK(m.leaf == look.at("leaf").get<bool>());
+                CHECK(m.coverage == look.at("coverage").get<bool>());
+                CHECK(m.sparse == look.at("sparse").get<bool>());
+                leaves += m.leaf ? 1 : 0;
+                sparse += m.sparse ? 1 : 0;
+                others += m.coverage && !m.sparse && !m.leaf ? 1 : 0;
             }
         }
     }
     // Enough of them drawn to have tried the rules
     CHECK(parts > 500);
+    CHECK(casting > 150);
+    CHECK(parts - casting > 150);
+    CHECK(leaves > 50);
+    CHECK(sparse > 50);
+    CHECK(others > 50);
 }
 
 TEST_CASE("a picture's alpha tells an opaque, a cut-out and a soft one apart") {

@@ -46,11 +46,14 @@ if(LCD_BUILD_APP)
     target_compile_definitions(lcd_input_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
     add_test(NAME input COMMAND lcd_input_tests)
 
+    find_package(nlohmann_json REQUIRED CONFIG)
     add_executable(lcd_render_tests
         camera_test.cpp
-        main.cpp)
+        main.cpp
+        sun_cascades_test.cpp)
     target_include_directories(lcd_render_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-    target_link_libraries(lcd_render_tests PRIVATE lcd_render)
+    target_compile_definitions(lcd_render_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+    target_link_libraries(lcd_render_tests PRIVATE lcd_render nlohmann_json::nlohmann_json)
     add_test(NAME render COMMAND lcd_render_tests)
 endif()
 

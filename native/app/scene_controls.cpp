@@ -1,8 +1,8 @@
 #include "app/scene_controls.hpp"
 
-#include "app/ui_cues.hpp"
-
 #include "app/title_content.hpp"
+#include "app/ui_cues.hpp"
+#include "content/shadow_casters.hpp"
 #include "input/driving_settings.hpp"
 #include "sim/setup_sheet.hpp"
 
@@ -1162,7 +1162,7 @@ SceneState SceneControls::state() {
         figure = rig_->driver()->pose(driver_, frame);
         // From the driver's own eye: never the head, and the body as the setting says
         if (driven && seat_ == Seat::Cockpit) {
-            state.carHidden = rig_->driver()->head();
+            state.carUnseen = rig_->driver()->head();
             if (!settings_.driverBody)
                 state.carHidden.insert(state.carHidden.end(), rig_->driver()->body().begin(),
                                        rig_->driver()->body().end());
@@ -1184,6 +1184,9 @@ SceneState SceneControls::state() {
     }
     for (const Matrix& node : rig_->pose(car, shape, figure))
         state.car.push_back(single(node));
+    const auto [across, along] = contactFootprint(data_ ? data_->model : std::string());
+    state.carFootprint =
+        Footprint{single(rig_->onRoad(car, shape)), {static_cast<float>(across), static_cast<float>(along)}};
 
     if (title_ && !driven && !forPictures_) {
         const double wheelbase = data_ ? data_->chassis.wheelbase : kUsualWheelbase;

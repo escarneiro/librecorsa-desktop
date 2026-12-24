@@ -118,6 +118,22 @@ double CarRig::rimDegrees(const CarPose& car) const {
     return car.steering * steeringLock_ / kPerDegree;
 }
 
+Matrix CarRig::onRoad(const CarPose& car, const CarShape& shape) const {
+    // Up along the car to the road under each wheel, from the plane the body has under it
+    const double up = std::max(0.5, rotated({0.0, 1.0, 0.0}, car.orientation).y);
+    double sum = 0.0;
+    double count = 0.0;
+    for (std::size_t i = 0; i < kWheels; i++) {
+        if (!car.wheels[i].road)
+            continue;
+        const Vector3 foot{corners_[i].centre.x, 0.0, corners_[i].centre.z + shape.middle};
+        sum += (*car.wheels[i].road - car.position.y - rotated(foot, car.orientation).y) / up;
+        count++;
+    }
+    return multiply(placement(car.position, car.orientation),
+                    moved({0.0, count > 0.0 ? sum / count : 0.0, 0.0}));
+}
+
 std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
                                  std::span<const CarDriver::Posed> driver) const {
     Model posed = skeleton_;

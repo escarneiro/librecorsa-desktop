@@ -9,6 +9,14 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 back;
     vec4 eye;
     Daylight daylight;
+    // The sun's shadow maps, the nearest first (sun_cascades.hpp): from the world to each map as it is drawn, and to its
+    // place in both maps' picture; then how far into the view it is used from and to, and from where it fades out
+    mat4 shadowDraw[2];
+    mat4 shadowLook[2];
+    vec4 shadowDepths[2];
+    // How wide a shadow's edge may be (pixels of the map), and 1 if that grows with the distance to what throws it. Width 0
+    // for no shadows.
+    vec4 shadowEdge;
 };
 
 struct Material {
@@ -23,6 +31,9 @@ struct Material {
     float occlusionStrength;
     float alphaCutoff; // Less alpha than this is a hole; negative for materials without any
     float blend;       // 1 if alpha shows what is behind, 0 if it means nothing
+    float coverage;    // 1 if alpha says how many of a pixel's samples are covered (a circuit's cut-outs)
+    float leaf;        // 1 for leaves and the like on cards
+    float shadowCutoff; // As alphaCutoff, for its shadow
 };
 layout(set = 0, binding = 1, std430) readonly buffer Materials {
     Material materials[];
@@ -40,4 +51,6 @@ layout(push_constant) uniform Part {
     // or through none (3); or the part is nothing but `glow` through the colour texture (4)
     uint glows;
     vec3 glow;
+    // Which of the sun's shadow maps is drawn
+    uint cascade;
 };
