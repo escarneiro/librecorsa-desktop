@@ -41,8 +41,24 @@ double startingFuel(const GarageData& garage, const ChassisSetup& setup);
 inline constexpr double kBrakeDuctStep = 0.18;
 
 /// The car's data with the setup's changes to its springs, bars, bump stops, packers, third elements, dampers, brakes,
-/// differential and ride heights (the data's part of the web's `applyChassisSetup`)
+/// differential, ride heights and wings (the data's part of the web's `applyChassisSetup`)
 /// @param base the car's own data
-CarData withChassis(const CarData& base, const ChassisSetup& setup);
+CarData withChassis(const CarData& base, const ChassisSetup& setup,
+                    AeroPackage package = AeroPackage::Balanced);
+/// The wings' angles alone: the package's and the setup's clicks on top of the car's own
+/// @param car made from `base`
+void turnWings(CarData& car, const CarData& base, const ChassisSetup& setup, AeroPackage package);
+
+/// Every package is the same wings (the web's `hasOneAeroPackage`)
+bool hasOneAeroPackage(const CarData& car);
+/// The speed the garage tells a package's effect at (km/h)
+inline constexpr double kPackageSpeed = 200.0;
+/// What a package changes against the balanced one at `kPackageSpeed`, on the car's own ride heights with the setup's
+/// wing clicks (N, + is more; the web's `aeroPackageEffect`)
+struct PackageEffect {
+    double downforce = 0.0;
+    double drag = 0.0;
+};
+PackageEffect packageEffect(const CarData& car, const ChassisSetup& setup, AeroPackage package);
 
 } // namespace lcd

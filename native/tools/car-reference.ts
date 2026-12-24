@@ -1,6 +1,6 @@
 /**
  * What the web version makes of car files, for `tests/car_test.cpp` to compare `content/car_file.cpp` with: the game's
- * own car, the Bonneville, one that changes nearly everything, and hundreds made up with mistakes in them. From the
+ * own cars, the Bonneville, two that change nearly everything, and hundreds made up with mistakes in them. From the
  * repository's root:
  *
  *   npx tsx native/tools/car-reference.ts > native/tests/car_reference.json
@@ -14,6 +14,7 @@ import type { AidDials, CarSimProfile } from "../../src/lib/sim/f12026-car/F1202
 import { resolveAxleCompliance } from "../../src/lib/sim/f12026-car/suspension-compliance";
 import { BUMP_RUBBER_DEFAULTS, createTyreRuntime } from "../../src/lib/sim/f12026-car/VehiclePhysics";
 import type { LutPoints } from "../../src/lib/sim/lut";
+import { NISSAN_R33_SIM_PROFILE as SKYLINE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE as SCIROCCO } from "../../src/lib/sim/road/VwSciroccoSim";
 import { buildDoubleWishboneHardpoints } from "../../src/lib/sim/suspension-kinematics";
 
@@ -170,6 +171,26 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
   const model = profile.speedProfile;
   add("planning", model?.massKg, model?.downforceCoef, model?.dragCoef, model?.rearDownforceShare, model?.rearWeightFraction, model?.muLat, model?.muLong,
     model?.maxBrakeForceN, model?.maxDrivePowerW, model?.vMaxMs, model && (model.muLoadExp ?? 0));
+
+  add("response", e.torqueResponseS?.rise, e.torqueResponseS?.fall);
+  const turbo = profile.turbo ? e.turbo : undefined;
+  add("turbo", turbo?.maxBoost, turbo?.referenceRpm, turbo?.gamma, turbo?.spoolUpS, turbo?.spoolRefRpm, turbo?.spoolDownS, turbo?.displayMaxBoostBar, turbo && (turbo.throttleInBoostLaw ?? false));
+  add("antiLag", turbo?.antiLag?.boost, turbo?.antiLag?.belowPlate, turbo?.antiLag?.minRpm);
+  a.wings.forEach((w, i) => {
+    curve(`wings[${i}].liftForYaw`, w.lutYaw_CL_mult);
+    curve(`wings[${i}].dragForYaw`, w.lutYaw_CD_mult);
+  });
+  add("plank", a.plank?.y, a.plank?.frontZ, a.plank?.rearZ);
+  const map = a.rhMap;
+  add("map", map?.clA, map?.cdA, map?.frontPickupY, map?.rearPickupY, map?.frontDelayS, map?.rearDelayS, map?.dragDelayS);
+  if (map) {
+    add("map.rearHeights", ...map.rearRh);
+    add("map.frontHeights", ...map.frontRh);
+    for (const [name, table] of [["lift", map.cl], ["drag", map.cd], ["balance", map.balance]] as const) table.forEach((row, i) => add(`map.${name}[${i}]`, ...row));
+    for (const lean of ["roll", "yaw"] as const) for (const [name, key] of [["lift", "Cl"], ["drag", "Cd"], ["balance", "Balance"]] as const) curve(`map.${lean}.${name}`, map[`${lean}${key}`]);
+  }
+  add("drySlide", x.tcDryRearSlide?.gain, x.tcDryRearSlide?.from);
+  for (const name of ["low_downforce", "balanced", "high_downforce"] as const) add(`package.${name}`, ...profile.aeroPackagesDeg[name]);
   return out;
 }
 
@@ -206,7 +227,7 @@ function addJson(hash: Hash, v: unknown): void {
   else if (typeof v === "boolean") hash.add(3), hash.add(Number(v));
   else if (Array.isArray(v)) hash.add(4), hash.add(v.length), v.forEach((x) => addJson(hash, x));
   else {
-    const entries = Object.entries(v as object);
+    const entries = Object.entries(v as object).filter(([, x]) => x !== undefined);
     hash.add(5), hash.add(entries.length);
     for (const [name, x] of entries) hash.text(name), addJson(hash, x);
   }
@@ -216,6 +237,8 @@ function addJson(hash: Hash, v: unknown): void {
 
 interface Case {
   name: string;
+  /** The car it changes, where not the Scirocco */
+  base?: string;
   file: unknown;
   plan?: Plan;
   /** `file` is a whole car of the game's own, not changes to one */
@@ -230,17 +253,18 @@ interface Case {
 }
 const cases: Case[] = [];
 
-function run(name: string, given: unknown, readable: boolean, inFull: boolean, plan?: Plan): void {
+function run(name: string, given: unknown, readable: boolean, inFull: boolean, plan?: Plan, base: CarSimProfile = SCIROCCO): void {
+  const from = base === SCIROCCO ? {} : { base: base.id };
   const file = JSON.parse(JSON.stringify(given)) as unknown;
-  const result = modSimProfile(SCIROCCO, file, "x", plan);
+  const result = modSimProfile(base, file, "x", plan);
   if (!result.ok) {
-    cases.push({ name, file, errors: result.errors });
+    cases.push({ name, ...from, file, errors: result.errors });
     return;
   }
   const { id: _id, model: _model, bodyPlan: _plan, ...profile } = result.profile;
   const whole = new Hash();
   addJson(whole, profile);
-  const made: Case = { name, file, plan, profile: whole.result() };
+  const made: Case = { name, ...from, file, plan, profile: whole.result() };
   if (readable) {
     const values = valuesOf(result.profile, plan);
     const hash = new Hash();
@@ -293,6 +317,8 @@ run("a car with other parts", {
 // The whole file wrong
 for (const file of [[], "x", {}, { format: 2, profile: {} }, { format: "1", profile: {} }, { format: 1 }, { format: 1, profile: [] }, { format: 1, profile: null }]) run("not a file", file, false, false);
 
+run("a Scirocco with a turbo", { format: 1, profile: { turbo: true, config: { engine: { turbo: { maxBoost: 0.6, referenceRpm: 4100, gamma: 1.8, spoolUpS: 0.5, spoolRefRpm: 4900, spoolDownS: 0.2, displayMaxBoostBar: 0.9 } } } } }, true, true);
+
 // Made up: a few places of the car, or ones it may add, get a value that is mostly right
 let state = 12345;
 const random = (): number => {
@@ -304,19 +330,25 @@ const random = (): number => {
 const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)];
 type Place = (string | number)[];
 
-const places: { at: Place; value: unknown }[] = [];
-function collect(value: unknown, at: Place): void {
-  if (at.length > 0) places.push({ at, value });
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) for (const [k, v] of Object.entries(value)) collect(v, [...at, k]);
-  else if (Array.isArray(value) && typeof value[0] === "object" && !Array.isArray(value[0])) value.forEach((v, i) => collect(v, [...at, i]));
+interface Found {
+  at: Place;
+  value: unknown;
 }
-collect(SCIROCCO, []);
+function collect(value: unknown, at: Place, places: Found[] = []): Found[] {
+  if (at.length > 0) places.push({ at, value });
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) for (const [k, v] of Object.entries(value)) collect(v, [...at, k], places);
+  else if (Array.isArray(value) && typeof value[0] === "object" && !Array.isArray(value[0])) value.forEach((v, i) => collect(v, [...at, i], places));
+  return places;
+}
+const places = collect(SCIROCCO, []);
 const TYRE: Place = ["config", "tyreCompounds", STREET];
-const ADDITIONS: [Place, unknown[]][] = [
+const TURBO = { maxBoost: 0.6, referenceRpm: 4100, gamma: 1.8, spoolUpS: 0.5, spoolRefRpm: 4900, spoolDownS: 0.2, displayMaxBoostBar: 0.9 };
+const additionsFor = (TYRE: Place): [Place, unknown[]][] => [
   [["fuelFlowKgS"], [0.02, 0, "x"]], [["setupPressureRefC"], [20, -1]], [["aiMaxKerbRiseM"], [0.1, true]], [["steerRatio"], [12, 0]],
   [["speedProfile", "muLoadExp"], [0.1, 0, -0.1]], [["speedProfile", "other"], [1]],
   [["config", "clutch", "launchRpm"], [3000, 0, -1, "3000"]],
   [["config", "engine", "torqueByGear"], [[[1, 0.5], [2, 1]], [[1, 1]], [[2, 1], [1, 1]], [[1, -1], [2, 1]], [[1, 1], [2]], Array.from({ length: 33 }, (_, i) => [i, 1]), Array.from({ length: 32 }, (_, i) => [i, 1])]],
+  [["config", "engine", "turbo"], [TURBO, { ...TURBO, throttleInBoostLaw: true }, { ...TURBO, throttleInBoostLaw: 1 }, { ...TURBO, gamma: -1, maxBoost: 0 }, { ...TURBO, spoolUpS: 0 }, { ...TURBO, spoolDownS: 0 }, { ...TURBO, antiLag: {} }, { maxBoost: 1 }, 1]],
   [["config", "chassis", "fuelTank"], [{ y: 1 }, { x: 1 }, 3]],
   [["config", "suspensions", "front", "rockerProgressivityPerM"], [0, 20, -20, 20.5, -21, "1"]],
   [["config", "suspensions", "rear", "rockerProgressivityPerM"], [3]],
@@ -364,13 +396,14 @@ function put(root: Record<string, unknown>, at: Place, value: unknown): void {
   here[last] = value;
 }
 
-for (let n = 0; n < 600; n++) {
+function makeUp(count: number, places: Found[], additions: [Place, unknown[]][], base?: CarSimProfile): void {
+for (let n = 0; n < count; n++) {
   const profile: Record<string, unknown> = {};
   let plain = true;
   const mistakes = n % 3 === 0 ? 0 : 0.35;
   for (let i = 0; i < 1 + Math.floor(random() * 8); i++) {
     if (random() < 0.25) {
-      const [at, values] = pick(ADDITIONS);
+      const [at, values] = pick(additions);
       put(profile, at, pick(values));
       continue;
     }
@@ -378,8 +411,10 @@ for (let n = 0; n < 600; n++) {
     plain &&= isPlain(place.at) && typeof place.value !== "object";
     put(profile, place.at, random() < mistakes ? pick(MISTAKES) : changed(place.value));
   }
-  run(`made up ${n}`, { format: 1, profile }, plain, false);
+  run(`made up ${n}`, { format: 1, profile }, plain, false, undefined, base);
 }
+}
+makeUp(600, places, additionsFor(TYRE));
 // Every number of the car below 0, some places at a time
 const negative = (v: unknown): unknown => (Array.isArray(v) ? v.map((x, i) => (Array.isArray(x) ? [x[0], -1] : i === 0 ? -1 : x)) : -1);
 const numbers = places.filter(({ value: v }) => typeof v === "number" || (Array.isArray(v) && typeof v[0] !== "object") || (Array.isArray(v) && Array.isArray(v[0]) && v[0].length === 2));
@@ -472,6 +507,60 @@ for (const name of ["everything", "no more than it must"]) {
     values.forEach(([, v]) => hash.add(v));
     cases.push({ name: `a car with ${name}, ${type}`, file: own, whole: true, car: hash.result(), values: values.map(([n, v]) => [n, Number.isNaN(v) ? null : v]) });
   }
+}
+// The Skyline R33: what the Scirocco has no place for (a turbo, a map of its downforce, a plank, packages for its wings)
+const at33 = collect(SKYLINE, []);
+const RACE: Place = ["config", "tyreCompounds", Object.keys(SKYLINE.config.tyreCompounds)[0]];
+const MAP: Place = ["config", "aero", "rhMap"];
+run("the R33", { format: 1, profile: {} }, true, true, undefined, SKYLINE);
+{
+  const map = SKYLINE.config.aero.rhMap!;
+  const other = (table: number[][], k: number) => table.map((row, i) => row.map((v, j) => Number((v * k + 0.01 * i - 0.003 * j).toPrecision(6))));
+  run("an R33 with other parts", { format: 1, profile: {
+    setupPressureRefC: 31, steerRatio: 13,
+    electronics: { tcDryRearSlide: { gain: 0.9 } },
+    aeroPackagesDeg: { low_downforce: [-1, -2.5], high_downforce: [3.5, 6] },
+    config: {
+      engine: { torqueResponseS: { rise: 0.11, fall: 0.06 }, turbo: { maxBoost: 0.8, referenceRpm: 4300, gamma: 2.1, spoolUpS: 0.6, spoolRefRpm: 5100, spoolDownS: 0.2, displayMaxBoostBar: 1.1 } },
+      aero: { plank: { y: -0.31, frontZ: 1.1, rearZ: -1.2 }, rhMap: { ...map, clA: 2.2, cdA: 1.05, frontPickupY: -0.4, rearPickupY: -0.38, rearRh: map.rearRh.map((h, i) => h + 0.001 * i), frontRh: map.frontRh.map((h, i) => h + 0.002 * i),
+        cl: other(map.cl, 1.1), cd: other(map.cd, 0.9), balance: other(map.balance, 1.05), rollCl: [[0, 1], [3, 0.8]], yawBalance: [[-5, 0.02], [0, 0], [5, -0.02]], frontDelayS: 0.02, rearDelayS: 0.05, dragDelayS: 0.03 } },
+    },
+  } }, true, true, undefined, SKYLINE);
+}
+run("an R33 without its turbo", { format: 1, profile: { turbo: false } }, true, false, undefined, SKYLINE);
+makeUp(240, at33, [
+  ...additionsFor(RACE),
+  [["config", "engine", "turbo", "antiLag"], [{ boost: 0.3, belowPlate: 0.2, minRpm: 3000 }, { boost: 1 }, true]],
+  [["config", "engine", "turbo", "throttleInBoostLaw"], [true, 1]],
+  [["config", "aero", "rhMap", "other"], [1]],
+], SKYLINE);
+for (const [at, value] of [
+  ...at33.filter(({ value: v }) => typeof v === "number").map(({ at }): [Place, unknown] => [at, 0]).filter(([at]) => ["turbo", "torqueResponseS", "rhMap", "plank", "tcDryRearSlide", "aeroPackagesDeg", "setupPressureRefC"].some((n) => at.includes(n))),
+  ...["rearRh", "frontRh", "cl", "cd", "balance", "rollCl", "yawCd"].flatMap((n) => [[], [0.1], [0.03, 0.03, 0.05], [[0.1]], [[0, 1], [1, 1]], "x", [[1, 2], [3]]].map((v): [Place, unknown] => [[...MAP, n], v])),
+  ...["low_downforce", "balanced", "high_downforce"].flatMap((n) => [[1], [1, 2], [1, 2, 3], ["1", 2], 5].map((v): [Place, unknown] => [["aeroPackagesDeg", n], v])),
+] as [Place, unknown][]) {
+  const profile = {};
+  put(profile, at, value);
+  run(`the R33's ${at.join(".")} = ${JSON.stringify(value)}`, { format: 1, profile }, false, false, undefined, SKYLINE);
+}
+{
+  // A car of the game's own with a turbo that keeps its boost up, and one with no more than its turbo and map
+  const whole = (name: string, change: (config: Record<string, any>, car: Record<string, any>) => void) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const own = JSON.parse(JSON.stringify(SKYLINE));
+    change(own.config, own);
+    const values = valuesOf(own, undefined);
+    const hash = new Hash();
+    values.forEach(([, v]) => hash.add(v));
+    cases.push({ name, file: own, whole: true, car: hash.result(), values: values.map(([n, v]) => [n, Number.isNaN(v) ? null : v]) });
+  };
+  whole("an R33 that keeps its boost up", (config) => Object.assign(config.engine.turbo, { throttleInBoostLaw: true, antiLag: { boost: 0.35, belowPlate: 0.25, minRpm: 3100 } }));
+  whole("an R33 with less", (config, car) => {
+    delete config.engine.torqueResponseS;
+    delete config.aero.plank;
+    delete car.electronics.tcDryRearSlide;
+    for (const wing of config.aero.wings) delete wing.lutYaw_CL_mult;
+    config.aero.wings[0].lutYaw_CD_mult = [[0, 1], [20, 0.7]];
+  });
 }
 // More mistakes than are told
 run("wrong everywhere", { format: 1, profile: { config: { engine: { powerCurve: Array.from({ length: 70 }, () => [1, "x"]) }, nothing: 1 } } }, false, false);

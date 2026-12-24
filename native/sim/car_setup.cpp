@@ -1,8 +1,10 @@
 #include "sim/car_setup.hpp"
 
+#include "core/curve.hpp"
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace lcd {
@@ -115,7 +117,55 @@ void setUpAxle(AxleData& axle, const AxleData& base, const ChassisSetup& s, bool
 
 } // namespace
 
-CarData withChassis(const CarData& base, const ChassisSetup& s) {
+void turnWings(CarData& car, const CarData& base, const ChassisSetup& s, AeroPackage package) {
+    const auto& [front, rear] = base.aeroPackages[static_cast<std::size_t>(package)];
+    const double frontMore = front + s[F::FrontWingClicks] * base.garage.frontWingClick;
+    const double rearMore = rear + s[F::RearWingClicks] * base.garage.rearWingClick;
+    for (std::size_t i = 0; i < car.aero.wings.size(); i++) {
+        const WingData& was = base.aero.wings[i];
+        car.aero.wings[i].angle = was.angle + (was.place == WingData::Place::Front  ? frontMore
+                                               : was.place == WingData::Place::Rear ? rearMore
+                                                                                    : 0.0);
+    }
+}
+
+bool hasOneAeroPackage(const CarData& car) {
+    return std::ranges::all_of(car.aeroPackages, [&](const auto& angles) {
+        return angles == car.aeroPackages[static_cast<std::size_t>(AeroPackage::Balanced)];
+    });
+}
+
+PackageEffect packageEffect(const CarData& car, const ChassisSetup& s, AeroPackage package) {
+    constexpr double kSeaLevelAir = 1.225;
+    const double speed = kPackageSpeed / 3.6;
+    const double pressure = 0.5 * kSeaLevelAir * (speed * speed);
+    const auto forces = [&](AeroPackage chosen) {
+        const auto& [front, rear] = car.aeroPackages[static_cast<std::size_t>(chosen)];
+        const double frontClicks = s[F::FrontWingClicks] * car.garage.frontWingClick;
+        const double rearClicks = s[F::RearWingClicks] * car.garage.rearWingClick;
+        PackageEffect out;
+        for (const WingData& wing : car.aero.wings) {
+            if (wing.place == WingData::Place::Floor)
+                continue;
+            const bool isFront = wing.place == WingData::Place::Front;
+            const double angle = wing.angle + (isFront ? front + frontClicks : rear + rearClicks);
+            const double height = wing.height == WingData::Height::Front  ? car.aero.frontHeight
+                                  : wing.height == WingData::Height::Rear ? car.aero.rearHeight
+                                                                          : 0.5 * (car.aero.frontHeight + car.aero.rearHeight);
+            // A map of ride heights has their effect in it already
+            const double lift = car.aero.map ? 1.0 : Curve(wing.liftForHeight).at(height);
+            const double drag = car.aero.map ? 1.0 : Curve(wing.dragForHeight).at(height);
+            out.downforce += pressure * Curve(wing.lift).at(angle) * lift * wing.area;
+            out.drag += pressure * Curve(wing.drag).at(angle) * drag * wing.area;
+        }
+        return out;
+    };
+    const PackageEffect with = forces(package);
+    const PackageEffect balanced = forces(AeroPackage::Balanced);
+    return {with.downforce - balanced.downforce, with.drag - balanced.drag};
+}
+
+CarData withChassis(const CarData& base, const ChassisSetup& s, AeroPackage package) {
     CarData car = base;
     setUpAxle(car.front, base.front, s, true);
     setUpAxle(car.rear, base.rear, s, false);
@@ -123,6 +173,7 @@ CarData withChassis(const CarData& base, const ChassisSetup& s) {
     car.differential.preload = js::max(0.0, base.differential.preload + s[F::DiffPreloadNm]);
     car.aero.frontHeight = base.aero.frontHeight + s[F::RideHeightFrontMm] / 1000.0;
     car.aero.rearHeight = base.aero.rearHeight + s[F::RideHeightRearMm] / 1000.0;
+    turnWings(car, base, s, package);
     return car;
 }
 

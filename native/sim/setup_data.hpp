@@ -79,6 +79,13 @@ inline constexpr std::array<std::string_view, kChassisFields> kChassisFieldNames
     "heaveReboundRearPct",   "heaveFastReboundFrontPct", "heaveFastReboundRearPct", "radiatorTapeSteps",
     "gearRatioSet",          "tyreBlankets"};
 
+/// The wings' angles to choose from, beside the setup sheet's clicks (the web's `AeroSetupPreset`)
+enum class AeroPackage : std::size_t { LowDownforce, Balanced, HighDownforce };
+inline constexpr std::size_t kAeroPackages = 3;
+/// As the web's files name them
+inline constexpr std::array<std::string_view, kAeroPackages> kAeroPackageNames{"low_downforce", "balanced",
+                                                                               "high_downforce"};
+
 struct ChassisSetup {
     std::array<double, kChassisFields> values{};
 

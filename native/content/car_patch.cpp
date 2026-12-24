@@ -99,6 +99,17 @@ const std::map<std::string, Optional, std::less<>>& optionals() {
     const Check growth = isPositiveOr0;
     static const std::map<std::string, Optional, std::less<>> all{
         {"profile.config.clutch.launchRpm", {isPositive, "an engine speed above 0 (rpm)"}},
+        {"profile.config.engine.turbo",
+         object({{"maxBoost", isPositiveOr0},
+                 {"referenceRpm", isPositive},
+                 {"gamma", isNumber},
+                 {"spoolUpS", isPositive},
+                 {"spoolRefRpm", isPositive},
+                 {"spoolDownS", isPositive},
+                 {"displayMaxBoostBar", isPositiveOr0}},
+                {{"throttleInBoostLaw", isBoolean}},
+                "a turbo: maxBoost, referenceRpm, gamma, spoolUpS, spoolRefRpm, spoolDownS, displayMaxBoostBar "
+                "(times and speeds above 0), and throttleInBoostLaw (true or false) if it has one")},
         {"profile.config.engine.torqueByGear",
          {curveUpTo(32), "[gear, torque share] points, gears rising, shares 0 or more"}},
         {"profile.config.engine.airDensitySensitivity", {isPositiveOr0, "a share of 0 or more"}},
@@ -161,8 +172,7 @@ constexpr std::array kOptionalNumbers{"understeerRadPerMs2", "fuelFlowKgS",     
                                       "steerRatio",          "setupPressureRefC", "aiMaxKerbRiseM"};
 
 /// The web version lets a file add these. Here they need physics that isn't ported.
-constexpr std::array kNotYet{"profile.config.engine.turbo", "profile.config.eAxle",
-                             "profile.config.electricDrive"};
+constexpr std::array kNotYet{"profile.config.eAxle", "profile.config.electricDrive"};
 
 // ---- Rules about places
 
@@ -410,6 +420,30 @@ void checkTogether(const Json& car, std::vector<std::string>& problems) {
     if (!(number("totalMassKg") - 2.0 * number("unsprungMassFront") - 2.0 * number("unsprungMassRear") > 0.0))
         problems.emplace_back("profile.config.chassis: totalMassKg must be more than the four wheels' "
                               "unsprung mass (2 × front + 2 × rear)");
+
+    // A map of the downforce: a row per rear height, a value per front height
+    const Json& aero = car.at("config").at("aero");
+    const auto map = aero.find("rhMap");
+    if (map == aero.end())
+        return;
+    const auto rises = [](const Json& heights) {
+        return std::ranges::adjacent_find(heights, [](const Json& a, const Json& b) {
+                   return a.get<double>() >= b.get<double>();
+               }) == heights.end();
+    };
+    const std::string at = "profile.config.aero.rhMap.";
+    for (const char* axis : {"frontRh", "rearRh"})
+        if (!rises(map->at(axis)))
+            problems.push_back(at + axis + ": the heights must rise");
+    const std::size_t rows = map->at("rearRh").size();
+    const std::size_t values = map->at("frontRh").size();
+    for (const char* name : {"cl", "cd", "balance"}) {
+        const Json& table = map->at(name);
+        if (table.size() != rows ||
+            !std::ranges::all_of(table, [&](const Json& row) { return row.is_array() && row.size() == values; }))
+            problems.push_back(at + name + ": must be " + std::to_string(rows) + " rows (rearRh) of " +
+                               std::to_string(values) + " values (frontRh)");
+    }
 }
 
 } // namespace

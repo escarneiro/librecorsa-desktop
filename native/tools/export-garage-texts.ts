@@ -58,6 +58,8 @@ const widget = messages("hud.json").tyreBrakeWidget;
 for (const [key, value] of Object.entries({ ...widget.corner, ...widget.tread, ...widget.condition }))
   if (!/[Tt]itle$/.test(key)) texts[`tyres.${key}`] = value as string;
 texts["tyres.window"] = widget.window;
+// The compounds by name (`COMPOUNDS`)
+for (const [key, value] of Object.entries(messages("common.json").compounds.name as Record<string, string>)) texts[`compound.${key}`] = value;
 // The pause menu's name for it
 texts.title = messages("hud.json").pauseMenu.tabs.garage;
 

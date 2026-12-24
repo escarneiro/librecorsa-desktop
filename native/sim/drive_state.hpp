@@ -60,6 +60,8 @@ struct DriveState {
     double throttle = 0.0;
     double brake = 0.0;
     bool stalled = false;
+    /// What a boost gauge shows: the air's pressure is 1 bar
+    double boostBar = 1.0;
     /// How fast each wheel's suspension is compressed (m/s)
     std::array<double, kWheels> travelSpeeds{};
     /// What each wheel is on, or was last on when in the air

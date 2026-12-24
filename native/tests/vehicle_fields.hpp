@@ -224,6 +224,11 @@ inline const Fields& fields() {
         add("vehicle.aeroDownN", [](S s) { return s.air.downforce; });
         add("vehicle.aeroDragN", [](S s) { return s.air.drag; });
         add("vehicle.aeroYawDeg", [](S s) { return s.air.yaw; });
+        add("vehicle.turboBoost", [](S s) { return s.drive.boost; });
+        // The web's gauge moves with the first step
+        out["vehicle.turboBoostBar"] = [](const Vehicle& v) {
+            return v.placedSinceStep() ? 1.0 : v.boostBar();
+        };
         add("vehicle.rideFront", [](S s) { return s.air.frontHeight; });
         add("vehicle.rideRear", [](S s) { return s.air.rearHeight; });
         add("vehicle.gear", [](S s) { return s.drive.gear; });

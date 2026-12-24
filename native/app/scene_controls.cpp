@@ -91,6 +91,25 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
                 live_->ask([tyres](DrivenCar& driven) { driven.setTyres(tyres); });
             keepSetup([&](GarageFile& file) { file.keep(data_->model, tyres); });
         },
+        .compound = [this](CompoundSlot compound) {
+            compound_ = compound;
+            // The pressures are the sheet's: the player's own as they set them, or else a new car's on the compound.
+            // (The web's car moves them with the compound, and its sheet doesn't tell.)
+            const TyreSetup own = ownTyreSetup(*data_, compound);
+            if (!tyresSet_)
+                setup_.tyres = own;
+            if (live_)
+                live_->ask([compound, tyres = setup_.tyres](DrivenCar& driven) {
+                    driven.fitCompound(compound);
+                    driven.setTyres(tyres);
+                });
+            garage_->setOwnTyres(own, !tyresSet_);
+        },
+        .aeroPackage = [this](AeroPackage package) {
+            aeroPackage_ = package;
+            if (live_)
+                live_->ask([package](DrivenCar& driven) { driven.setAeroPackage(package); });
+        },
         .dials = [this](const GarageTuner& dials) { setDials(dials); },
         .keepPresets = [this](const std::vector<GaragePreset>& presets) {
             return keepSetup([&](GarageFile& file) { file.keep(data_->model, presets); });
@@ -362,6 +381,7 @@ CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused, const Au
     // The web's tcCutFraction, to three places
     in.tcCut = js::round(js::max(0.0, 1.0 - car.traction) * 1000.0) / 1000.0;
     in.stalled = car.stalled;
+    in.boostBar = js::round(car.boostBar * 100.0) / 100.0;
     bool kerb = false;
     for (std::size_t i = 0; i < kWheels; i++) {
         in.slipRatios[i] = car.slips[i].ratio;
@@ -684,7 +704,7 @@ void SceneControls::loadSetup() {
         return;
     }
     const std::vector<SetupGroup>& sheet = data_->garage.sheet;
-    const TyreSetup own = ownTyreSetup(*data_);
+    const TyreSetup own = ownTyreSetup(*data_, compound_);
     setup_ = {.chassis = ChassisSetup{}, .tyres = own};
     tyresSet_ = false;
     dials_ = {};
@@ -707,9 +727,12 @@ void SceneControls::loadSetup() {
     garage_->setWorld({.car = &*data_,
                        .ownTyres = own,
                        .setup = setup_,
+                       .compound = compound_,
+                       .aeroPackage = aeroPackage_,
                        .presets = std::move(presets),
                        .pressureUnit = settings_.pressureUnit,
-                       .temperatureUnit = settings_.temperatureUnit});
+                       .temperatureUnit = settings_.temperatureUnit,
+                       .speedUnit = settings_.speedUnit});
 }
 
 bool SceneControls::keepSetup(const std::function<void(GarageFile&)>& keep) {
@@ -764,7 +787,10 @@ void SceneControls::putSetupOn() {
     if (!live_ || !data_)
         return;
     // The car's own pressures stay as they are unless a tyre setup was kept or changed (the sheet's are rounded)
-    live_->ask([setup = setup_, tyres = tyresSet_](DrivenCar& car) {
+    live_->ask([setup = setup_, tyres = tyresSet_, compound = compound_, package = aeroPackage_](DrivenCar& car) {
+        if (compound != car.compound())
+            car.fitCompound(compound);
+        car.setAeroPackage(package);
         if (tyres)
             car.setTyres(setup.tyres);
         car.setChassis(setup.chassis);
@@ -811,6 +837,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     if (settings_.pressureUnit != before.pressureUnit)
         garage_->setPressureUnit(settings_.pressureUnit);
     garage_->setTemperatureUnit(settings_.temperatureUnit);
+    garage_->setSpeedUnit(settings_.speedUnit);
     if (settings_.camera != before.camera && settings_.camera) {
         const bool inside = *settings_.camera == "cockpit";
         const Seat seat = inside && rig_->driversEye() ? Seat::Cockpit : Seat::Chase;

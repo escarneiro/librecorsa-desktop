@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -312,7 +313,53 @@ Values valuesOf(const lcd::CarData& car) {
              planned(&Plan::rearDownforce), planned(&Plan::rearWeight), planned(&Plan::frictionSideways),
              planned(&Plan::frictionAlong), planned(&Plan::mostBraking), planned(&Plan::power),
              planned(&Plan::fastest), planned(&Plan::loadLoss)});
+
+    using Response = lcd::EngineData::Response;
+    out.add("response", {of(e.response, &Response::rise), of(e.response, &Response::fall)});
+    using Turbo = lcd::TurboData;
+    out.add("turbo", {of(e.turbo, &Turbo::most), of(e.turbo, &Turbo::referenceRpm), of(e.turbo, &Turbo::gamma),
+                      of(e.turbo, &Turbo::spoolUp), of(e.turbo, &Turbo::spoolRpm), of(e.turbo, &Turbo::spoolDown),
+                      of(e.turbo, &Turbo::gaugeMost), of(e.turbo, &Turbo::throttleInLaw)});
+    const auto antiLag = e.turbo ? e.turbo->antiLag : std::nullopt;
+    out.add("antiLag", {of(antiLag, &Turbo::AntiLag::boost), of(antiLag, &Turbo::AntiLag::belowPlate),
+                        of(antiLag, &Turbo::AntiLag::leastRpm)});
+    for (std::size_t i = 0; i < a.wings.size(); i++) {
+        const std::string name = "wings[" + std::to_string(i) + "]";
+        out.curve(name + ".liftForYaw", a.wings[i].liftForYaw);
+        out.curve(name + ".dragForYaw", a.wings[i].dragForYaw);
+    }
+    using Plank = lcd::AeroData::Plank;
+    out.add("plank", {of(a.plank, &Plank::height), of(a.plank, &Plank::front), of(a.plank, &Plank::rear)});
+    using Map = lcd::AeroMap;
+    out.add("map", {of(a.map, &Map::lift), of(a.map, &Map::drag), of(a.map, &Map::frontPickup),
+                    of(a.map, &Map::rearPickup), of(a.map, &Map::frontDelay), of(a.map, &Map::rearDelay),
+                    of(a.map, &Map::dragDelay)});
+    if (a.map) {
+        const auto row = [&](const std::string& name, const std::vector<double>& numbers) {
+            for (std::size_t i = 0; i < numbers.size(); i++)
+                out.add(numbers.size() > 1 ? name + "." + std::to_string(i) : name, {numbers[i]});
+        };
+        row("map.rearHeights", a.map->rearHeights);
+        row("map.frontHeights", a.map->frontHeights);
+        for (const auto& [name, table] : {std::pair("lift", &a.map->liftFactor), std::pair("drag", &a.map->dragFactor),
+                                          std::pair("balance", &a.map->balance)})
+            for (std::size_t i = 0; i < table->size(); i++)
+                row("map." + std::string(name) + "[" + std::to_string(i) + "]", (*table)[i]);
+        for (const auto& [name, lean] : {std::pair("map.roll", &a.map->roll), std::pair("map.yaw", &a.map->yaw)}) {
+            out.curve(std::string(name) + ".lift", lean->lift);
+            out.curve(std::string(name) + ".drag", lean->drag);
+            out.curve(std::string(name) + ".balance", lean->balance);
+        }
+    }
+    using Slide = lcd::ElectronicsData::Slide;
+    out.add("drySlide", {of(x.drySlide, &Slide::gain), of(x.drySlide, &Slide::from)});
+    for (std::size_t i = 0; i < lcd::kAeroPackages; i++)
+        out.add("package." + std::string(lcd::kAeroPackageNames[i]), {car.aeroPackages[i][0], car.aeroPackages[i][1]});
     return out;
+}
+
+std::string baseOf(const Json& one) {
+    return one.value("base", "vw-scirocco-gtx");
 }
 
 /// A file that changes one place of the Scirocco
@@ -325,8 +372,11 @@ std::string changing(const char* place, const Json& value) {
 } // namespace
 
 TEST_CASE("a mod's file changes a car as in the web version, and is refused for the same reasons") {
-    Json own = Json::parse(contentsOf(kRepository / "native/content/cars/vw-scirocco-gtx.json"));
-    own.erase("tables");
+    std::map<std::string, Json> cars;
+    for (const std::string id : {"vw-scirocco-gtx", "nissan-r33-jgtc"}) {
+        cars[id] = Json::parse(contentsOf(kRepository / "native/content/cars" / (id + ".json")));
+        cars[id].erase("tables");
+    }
     int taken = 0;
     int refused = 0;
     for (const Json& one : cases()) {
@@ -334,7 +384,7 @@ TEST_CASE("a mod's file changes a car as in the web version, and is refused for 
         if (one.contains("whole"))
             continue;
         std::vector<std::string> problems;
-        Json made = lcd::patchedProfile(own, one["file"], problems);
+        Json made = lcd::patchedProfile(cars.at(baseOf(one)), one["file"], problems);
         if (one.contains("errors")) {
             REQUIRE(problems == one["errors"].get<std::vector<std::string>>());
             refused++;
@@ -347,8 +397,8 @@ TEST_CASE("a mod's file changes a car as in the web version, and is refused for 
         REQUIRE(hash.matches(referenceOf(one["profile"])));
         taken++;
     }
-    CHECK(taken > 150);
-    CHECK(refused > 300);
+    CHECK(taken > 250);
+    CHECK(refused > 450);
 }
 
 TEST_CASE("rules that the Scirocco has no use for hold for other cars") {
@@ -387,7 +437,7 @@ TEST_CASE("every value of a car is the web version's") {
         CAPTURE(one["name"].get<std::string>());
         const Values made = valuesOf(
             one.contains("whole") ? lcd::wholeCar(one["file"].dump())
-                                  : lcd::changedCar("vw-scirocco-gtx", one["file"].dump(), planOf(one)));
+                                  : lcd::changedCar(baseOf(one), one["file"].dump(), planOf(one)));
         // For a few they are all there, and then this says which is wrong
         if (one.contains("values")) {
             const Json& wanted = one["values"];
@@ -408,8 +458,8 @@ TEST_CASE("every value of a car is the web version's") {
         REQUIRE(hash.matches(referenceOf(one["car"])));
         read++;
     }
-    CHECK(read > 50);
-    CHECK(inFull == 7);
+    CHECK(read > 100);
+    CHECK(inFull == 12);
 }
 
 TEST_CASE("the Bonneville is found from its model, and the game's own car by its name") {
@@ -455,7 +505,6 @@ TEST_CASE("what the simulation can't follow is refused, and not passed over") {
              {"/profile/hasDrs", true},
              {"/profile/config/ers/ERS_MAX_DEPLOY", 1000},
              {"/profile/config/performanceModes/BAL/coastTorqueScale", 0.5},
-             {"/profile/config/engine/turbo", {{"maxBoost", 1}}},
              {"/profile/config/eAxle", {{"torqueLut", 1}}},
              {"/profile/config/electricDrive", Json::object()}}) {
         CAPTURE(place);
@@ -523,6 +572,36 @@ TEST_CASE("a car of the game's own with something new in it is refused") {
         CAPTURE(wrong.dump());
         lights["tables"]["revLightsRpm"] = wrong;
         CHECK_THROWS_WITH_AS(lcd::wholeCar(lights.dump()), doctest::Contains("revLightsRpm"), std::runtime_error);
+    }
+}
+
+TEST_CASE("a map of downforce has to have a number for every pair of heights") {
+    const Json own = Json::parse(contentsOf(kRepository / "native/content/cars/nissan-r33-jgtc.json"));
+    CHECK_NOTHROW(lcd::wholeCar(own.dump()));
+    const auto refusalOf = [&](const char* name, const auto& change) -> std::string {
+        Json car = own;
+        change(car["config"]["aero"]["rhMap"][name]);
+        try {
+            lcd::wholeCar(car.dump());
+            return "";
+        } catch (const std::runtime_error& error) {
+            return error.what();
+        }
+    };
+    for (const char* name : {"rearRh", "frontRh"}) {
+        CAPTURE(name);
+        // As high as the one before, or lower
+        CHECK(refusalOf(name, [](Json& h) { h[1] = h[0]; }).find("has to rise") != std::string::npos);
+        CHECK(refusalOf(name, [](Json& h) { h[1] = -1; }).find("has to rise") != std::string::npos);
+        CHECK(refusalOf(name, [](Json& h) { h.erase(0); }).find("a row for each") != std::string::npos);
+    }
+    for (const char* name : {"cl", "cd", "balance"}) {
+        CAPTURE(name);
+        for (const auto& found :
+             {refusalOf(name, [](Json& t) { t.erase(0); }), refusalOf(name, [](Json& t) { t[1].erase(0); }),
+              refusalOf(name, [](Json& t) { t[2].push_back(1); }), refusalOf(name, [](Json& t) { t[0][0] = "1"; }),
+              refusalOf(name, [](Json& t) { t[0] = 1; }), refusalOf(name, [](Json& t) { t = 1; })})
+            CHECK(found.find("a row for each") != std::string::npos);
     }
 }
 

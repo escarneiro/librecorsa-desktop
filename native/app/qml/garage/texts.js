@@ -128,5 +128,11 @@ var texts = {
   "tyres.flat": "Flat",
   "tyres.dirt": "Dirt",
   "tyres.window": "Window",
+  "compound.supersoft": "Super Soft",
+  "compound.soft": "Soft",
+  "compound.medium": "Medium",
+  "compound.hard": "Hard",
+  "compound.intermediate": "Intermediate",
+  "compound.wet": "Wet",
   "title": "Garage"
 };

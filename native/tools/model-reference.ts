@@ -122,7 +122,9 @@ async function main(): Promise<void> {
     }
     const mesh = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(places), 3)));
     const gap = bodyFloorClearance(mesh, toCar, 1, -1, { frontAxleZ: 1, rearAxleZ: -1, frontY: 0, rearY: 0 });
-    lines.push(`    {{${places.map((n) => `${num(n)}F`).join(", ")}}, ${gap === null ? "kNoGap" : num(gap)}},`);
+    // Over a floor that rises forwards, as between the pickups of a map of ride heights
+    const raked = bodyFloorClearance(mesh, toCar, 1, -1, { frontAxleZ: 1, rearAxleZ: -1, frontY: 0.11, rearY: 0.03 });
+    lines.push(`    {{${places.map((n) => `${num(n)}F`).join(", ")}}, ${[gap, raked].map((g) => (g === null ? "kNoGap" : num(g))).join(", ")}},`);
   }
   lines.push("};");
   console.log(lines.join("\n"));

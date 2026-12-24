@@ -3,6 +3,8 @@
  * value as the web version has it. From the repository's root, after a change to the car:
  *
  *   npx tsx native/tools/export-car.ts vw-scirocco-gtx
+ *
+ * A car's first time also needs its line in `content/CMakeLists.txt` and in `kOwnCars` of `content/car_file.cpp`.
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -11,9 +13,10 @@ import { carWheelLockDeg } from "../../src/lib/input/device-input";
 import { revRangeFor } from "../../src/lib/sim/rev-range";
 import { DEFAULT_CHASSIS_SETUP, startingFuelKg } from "../../src/lib/sim/car-setup";
 import { garageTables } from "./garage-tables";
+import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 
-const CARS = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE };
+const CARS = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE };
 
 /** JSON has no word for some values, and would drop or change them without saying so */
 function check(value: unknown, where: string): void {

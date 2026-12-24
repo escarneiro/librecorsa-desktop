@@ -2,6 +2,7 @@
 
 #include "content/car_patch.hpp"
 #include "embedded/kScirocco.hpp"
+#include "embedded/kSkylineR33.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -9,8 +10,10 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -475,6 +478,22 @@ AxleData axle(Fields& chassisFrom, Fields& suspensions, bool front) {
 
 // ---- The rest
 
+TurboData turbo(Fields& from) {
+    TurboData out;
+    out.most = from.number("maxBoost");
+    out.referenceRpm = from.number("referenceRpm");
+    out.gamma = from.number("gamma");
+    out.spoolUp = from.number("spoolUpS");
+    out.spoolRpm = from.number("spoolRefRpm");
+    out.spoolDown = from.number("spoolDownS");
+    out.gaugeMost = from.number("displayMaxBoostBar");
+    out.throttleInLaw = from.flag("throttleInBoostLaw", out.throttleInLaw);
+    out.antiLag = maybe(from, "antiLag", [](Fields& keep) {
+        return TurboData::AntiLag{keep.number("boost"), keep.number("belowPlate"), keep.number("minRpm")};
+    });
+    return out;
+}
+
 EngineData engine(Fields& from) {
     EngineData out;
     out.power = from.curve("powerCurve");
@@ -485,6 +504,10 @@ EngineData engine(Fields& from) {
     out.inertia = from.number("inertia");
     out.limiterCut = from.number("limiterCutS");
     out.airShare = from.number("airDensitySensitivity", out.airShare);
+    out.response = maybe(from, "torqueResponseS", [](Fields& response) {
+        return EngineData::Response{response.number("rise"), response.number("fall")};
+    });
+    out.turbo = maybe(from, "turbo", turbo);
     return out;
 }
 
@@ -596,6 +619,45 @@ WingData wing(Fields& from) {
     out.drag = from.curve("lutAOA_CD");
     out.liftForHeight = from.curve("lutGH_CL_mult");
     out.dragForHeight = from.curve("lutGH_CD_mult");
+    out.liftForYaw = from.maybeCurve("lutYaw_CL_mult");
+    out.dragForYaw = from.maybeCurve("lutYaw_CD_mult");
+    return out;
+}
+
+AeroMap aeroMap(Fields& from) {
+    AeroMap out;
+    out.lift = from.number("clA");
+    out.drag = from.number("cdA");
+    out.frontPickup = from.number("frontPickupY");
+    out.rearPickup = from.number("rearPickupY");
+    const auto heights = [&](const char* name) {
+        std::vector<double> list = from.numbers(name);
+        if (std::ranges::adjacent_find(list, std::ranges::greater_equal{}) != list.end())
+            throw std::runtime_error(from.where(name) + " has to rise");
+        return list;
+    };
+    out.rearHeights = heights("rearRh");
+    out.frontHeights = heights("frontRh");
+    const auto table = [&](const char* name) {
+        const Json& rows = from.at(name);
+        const auto isRow = [&](const Json& row) {
+            return row.is_array() && row.size() == out.frontHeights.size() &&
+                   std::ranges::all_of(row, [](const Json& v) { return v.is_number(); });
+        };
+        if (!rows.is_array() || rows.size() != out.rearHeights.size() || !std::ranges::all_of(rows, isRow))
+            throw std::runtime_error(from.where(name) +
+                                     " has to have a row for each of rearRh, with a number for each of frontRh");
+        return rows.get<AeroMap::Table>();
+    };
+    out.liftFactor = table("cl");
+    out.dragFactor = table("cd");
+    out.balance = table("balance");
+    out.roll = {from.curve("rollCl"), from.curve("rollCd"), from.curve("rollBalance")};
+    out.yaw = {from.curve("yawCl"), from.curve("yawCd"), from.curve("yawBalance")};
+    out.frontDelay = from.number("frontDelayS");
+    out.rearDelay = from.number("rearDelayS");
+    out.dragDelay = from.number("dragDelayS");
+    from.leaveOut({"activeAero"}); // `car` refuses cars with DRS
     return out;
 }
 
@@ -613,6 +675,10 @@ AeroData aero(Fields& from) {
     out.frontHeight = from.number("front_target_height");
     out.rearHeight = from.number("rear_target_height");
     out.floorHeight = from.number("floorOffsetY");
+    out.map = maybe(from, "rhMap", aeroMap);
+    out.plank = maybe(from, "plank", [](Fields& plank) {
+        return AeroData::Plank{plank.number("y"), plank.number("frontZ"), plank.number("rearZ")};
+    });
     out.tow = from.number("towDragMult", out.tow);
     out.airDensity = from.number("airDensity");
     out.sideArea = from.maybeNumber("sideForceSlopeArea");
@@ -633,6 +699,9 @@ ElectronicsData electronics(Fields& from) {
                          return ElectronicsData::Tightening{tight.number("gain"), tight.number("exponent"),
                                                             tight.number("floor")};
                      }).value_or(ElectronicsData::Tightening{});
+    out.drySlide = maybe(from, "tcDryRearSlide", [](Fields& slide) {
+        return ElectronicsData::Slide{slide.number("gain"), slide.number("from")};
+    });
     if (from.has("tcStyle"))
         out.roadTraction = from.word<bool>("tcStyle", {{"race", false}, {"road", true}});
     // What the car's maker wrote down, which no car uses; and what `autopilot` reads
@@ -845,11 +914,10 @@ void tyres(CarData& out, Fields& from) {
         names.push_back(name);
     }
     Fields slots = from.inside("compoundSlots");
-    constexpr std::array<const char*, kCompoundSlots> kSlots{"soft", "medium", "hard", "intermediate", "wet"};
-    for (std::size_t i = 0; i < kSlots.size(); i++) {
-        const auto found = std::ranges::find(names, slots.text(kSlots[i]));
+    for (std::size_t i = 0; i < kCompoundSlotNames.size(); i++) {
+        const auto found = std::ranges::find(names, slots.text(std::string(kCompoundSlotNames[i]).c_str()));
         if (found == names.end())
-            throw std::runtime_error(slots.where(kSlots[i]) + " is a tyre that the car doesn't have");
+            throw std::runtime_error(slots.where(std::string(kCompoundSlotNames[i]).c_str()) + " is a tyre that the car doesn't have");
         out.fitted[i] = static_cast<std::size_t>(found - names.begin());
     }
     slots.done();
@@ -887,6 +955,9 @@ CarData car(const Json& profile) {
     config.leaveOut({"ers", "performanceModes"});
     config.done();
 
+    // The web's switch for the turbo in the engine's data
+    if (!from.flag("turbo"))
+        out.engine.turbo.reset();
     out.chassis.steeringRatio = from.number("steerRatio", out.chassis.steeringRatio);
     out.fuelPerSpeed = from.maybeNumber("fuelLPerS1000Rpm");
     out.fuelFlow = from.number("fuelFlowKgS", out.fuelFlow);
@@ -912,9 +983,11 @@ CarData car(const Json& profile) {
     out.tyreLimits.rearCamber = from.numbers<2>("rearCamberRange");
     out.tyreLimits.pressureTemperature = from.maybeNumber("setupPressureRefC");
 
+    Fields packages = from.inside("aeroPackagesDeg");
+    out.aeroPackages = {packages.numbers<2>("low_downforce"), packages.numbers<2>("balanced"),
+                        packages.numbers<2>("high_downforce")};
+    packages.done();
     from.leaveOut({"tcMinSpeedMs",
-                   "turbo", // Of no use: the last is for a display
-                   "aeroPackagesDeg",
                    "aiMaxKerbRiseM", // The computer drivers (milestone 8), and kerbs of a model (6)
                    "aiOwnKerbShare", "aiPlanRimSpeedDegS"});
     from.done();
@@ -923,10 +996,18 @@ CarData car(const Json& profile) {
 
 // ---- Files
 
+/// Those the desktop version has
+struct OwnCar {
+    std::string_view id;
+    std::span<const unsigned char> file;
+};
+const std::array kOwnCars{OwnCar{"vw-scirocco-gtx", kScirocco}, OwnCar{"nissan-r33-jgtc", kSkylineR33}};
+
 Json ownProfile(std::string_view id) {
-    if (id != "vw-scirocco-gtx")
+    const auto found = std::ranges::find(kOwnCars, id, &OwnCar::id);
+    if (found == kOwnCars.end())
         throw std::runtime_error("No car \"" + std::string(id) + "\" in the desktop version yet");
-    return Json::parse(std::begin(kScirocco), std::end(kScirocco));
+    return Json::parse(found->file.begin(), found->file.end());
 }
 
 std::string contentsOf(const std::filesystem::path& file) {
@@ -945,6 +1026,10 @@ bool isInside(const std::string& file) {
 }
 
 } // namespace
+
+bool hasOwnCar(std::string_view id) {
+    return std::ranges::find(kOwnCars, id, &OwnCar::id) != kOwnCars.end();
+}
 
 CarData ownCar(std::string_view id) {
     return car(ownProfile(id));

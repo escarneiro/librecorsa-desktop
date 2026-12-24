@@ -7,7 +7,7 @@
  *
  * Each has an `expect`, so a scenario that no longer does what it is for (a car that never launched) fails to record.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { modCarProfile, modDefinitions } from "../../../src/lib/mods/mod-content";
 import { validateModManifest } from "../../../src/lib/mods/mod-manifest";
@@ -29,15 +29,25 @@ const AIR_DENSITY = 1.225;
 
 const readJson = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
 
-/** The 1958 Bonneville's physics, put together as the game does for a mod car */
-export function bonnevilleProfile(): CarSimProfile {
-  const valid = validateModManifest(readJson(path.join(CAR_DIR, "mod.json")), modDefinitions());
+/** A mod's car's physics, put together as the game does. @param pick its place in the mod, or its model's file there */
+function modProfile(folder: string, pick: number | string): CarSimProfile {
+  const valid = validateModManifest(readJson(path.join(folder, "mod.json")), modDefinitions());
   if (!valid.ok) throw new Error(`mod.json: ${valid.errors.join("; ")}`);
-  const car = valid.manifest.cars?.[0];
+  const car = typeof pick === "number" ? valid.manifest.cars?.[pick] : valid.manifest.cars?.find((c) => c.model === pick);
   if (!car || typeof car.physics === "string") throw new Error("mod.json has no car with its own physics");
-  const result = modCarProfile(valid.manifest, car, readJson(path.join(CAR_DIR, car.physics.file)), undefined);
+  const result = modCarProfile(valid.manifest, car, readJson(path.join(folder, car.physics.file)), undefined);
   if (!result.ok) throw new Error(result.errors.join("; "));
   return result.profile;
+}
+
+/** The 1958 Bonneville's */
+export const bonnevilleProfile = (): CarSimProfile => modProfile(CAR_DIR, 0);
+
+/** That of the mod car with this model */
+export function profileOf(model: string): CarSimProfile {
+  for (let folder = path.dirname(path.resolve(model)); folder !== path.dirname(folder); folder = path.dirname(folder))
+    if (existsSync(path.join(folder, "mod.json"))) return modProfile(folder, path.relative(folder, path.resolve(model)));
+  throw new Error(`${model} is in no mod`);
 }
 
 // ---- What is read from the vehicle

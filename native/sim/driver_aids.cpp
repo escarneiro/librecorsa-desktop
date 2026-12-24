@@ -119,8 +119,11 @@ void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const Aid
     // Less slip in a bend
     const double slide = js::max(std::abs(left.slipAngle), std::abs(right.slipAngle)) / aim.peakAngle;
     const double lightness = byDriver ? js::min(1.0, (level - 1) / (kFullSlideLevel - 1.0)) : 1.0;
-    const double slideGain = vehicle.surroundings.water > 0.0 ? kSlideGain * lightness : 0.0;
-    const double forSlide = slideGain > 0.0 ? slideGain * js::max(0.0, slide - kSlideFrom) : 0.0;
+    const ElectronicsData::Slide heeded = vehicle.surroundings.water > 0.0
+                                              ? ElectronicsData::Slide{.gain = kSlideGain, .from = kSlideFrom}
+                                              : data.drySlide.value_or(ElectronicsData::Slide{});
+    const double slideGain = heeded.gain * lightness;
+    const double forSlide = slideGain > 0.0 ? slideGain * js::max(0.0, slide - heeded.from) : 0.0;
     const ElectronicsData::Tightening& tight = data.tightening;
     const double cornering = js::max(
         tight.least, 1.0 - tight.gain * js::pow(std::abs(sideways) / kGravity, tight.exponent) - forSlide);

@@ -13,14 +13,15 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /// What a car's files say about it: the web's `CarPhysicsConfig` and the part of `CarSimProfile` that drives.
 /// `content/car_file.hpp` fills it. Metres, kg, N, Nm and seconds; y is up, and forwards is positive. Engine
 /// speeds are rpm, as in the files.
 ///
-/// For later, with the first car that has it: turbo, hybrid drive, electric and four-wheel drive, map of
-/// drag and downforce for ride heights, DRS, plank, cooling that costs drag, locking by the brakes.
+/// For later, with the first car that has it: hybrid drive, electric and four-wheel drive, DRS, a plank that
+/// wears, cooling that costs drag, locking by the brakes.
 namespace lcd {
 
 struct FuelTank {
@@ -159,6 +160,34 @@ struct AxleData {
     Damper pitchDamper;
 };
 
+struct TurboData {
+    // Boost with the throttle open: `most` from `referenceRpm` on, below it by their ratio to the power `gamma`.
+    // It counts as a share of the air's pressure that the engine's torque grows by.
+    double most = 0.0;
+    double referenceRpm = 0.0;
+    double gamma = 1.0;
+    /// Spooling up at `spoolRpm`; slower below it
+    double spoolUp = 0.0;
+    double spoolRpm = 0.0;
+    double spoolDown = 0.0;
+    /// At the most boost, over the air's pressure, on a gauge (bar)
+    double gaugeMost = 0.0;
+    /// The boost asked for goes by plate times speed, and the engine's data is its torque with all of it
+    bool throttleInLaw = false;
+    /// Keeps the boost up while the throttle is shut
+    struct AntiLag {
+        double boost = 0.0;
+        double belowPlate = 0.0;
+        double leastRpm = 0.0;
+    };
+    std::optional<AntiLag> antiLag = std::nullopt;
+
+    /// What it makes at this engine speed after a while with the throttle open
+    double steadyBoost(double rpm) const;
+    /// And what it asks for with the throttle plate at `plate`
+    double askedBoost(double rpm, double plate) const;
+};
+
 struct EngineData {
     /// rpm against kW
     CurvePoints power;
@@ -175,6 +204,13 @@ struct EngineData {
     double limiterCut = 0.0;
     /// The share of a change in the air's density that its torque follows
     double airShare = 0.0;
+    /// How long the air takes to follow the throttle. Missing: it does at once.
+    struct Response {
+        double rise = 0.0;
+        double fall = 0.0;
+    };
+    std::optional<Response> response = std::nullopt;
+    std::optional<TurboData> turbo = std::nullopt;
 };
 
 struct GearboxData {
@@ -295,6 +331,48 @@ struct WingData {
     // Ride height against their factors
     CurvePoints liftForHeight;
     CurvePoints dragForHeight;
+    // And degrees that the air comes from the side
+    std::optional<CurvePoints> liftForYaw = std::nullopt;
+    std::optional<CurvePoints> dragForYaw = std::nullopt;
+};
+
+/// Lift and drag of a whole car, measured at pairs of ride heights
+struct AeroMap {
+    // Coefficient times area (m²), which the tables multiply
+    double lift = 0.0;
+    double drag = 0.0;
+    // Where the heights are measured from, at the axles: from the centre of mass (m)
+    double frontPickup = 0.0;
+    double rearPickup = 0.0;
+    // The heights (m), rising
+    std::vector<double> rearHeights;
+    std::vector<double> frontHeights;
+    /// A row for each of `rearHeights`, with a number for each of `frontHeights`
+    using Table = std::vector<std::vector<double>>;
+    Table liftFactor;
+    Table dragFactor;
+    /// The front's share of the lift
+    Table balance;
+    /// For degrees of roll, or of air from the left: two factors, and what is added to the balance
+    struct Lean {
+        CurvePoints lift;
+        CurvePoints drag;
+        CurvePoints balance;
+    };
+    Lean roll;
+    Lean yaw;
+    // How long each force takes to follow
+    double frontDelay = 0.0;
+    double rearDelay = 0.0;
+    double dragDelay = 0.0;
+
+    struct Reading {
+        double lift = 0.0;
+        double drag = 0.0;
+        double balance = 0.0;
+    };
+    /// The tables between their heights, level beyond the ends
+    Reading at(double frontHeight, double rearHeight) const;
 };
 
 struct AeroData {
@@ -310,6 +388,15 @@ struct AeroData {
     double rearHeight = 0.0;
     /// From the centre of mass
     double floorHeight = 0.0;
+    /// In place of the body's lift and drag above and of the wings' own ways with height
+    std::optional<AeroMap> map = std::nullopt;
+    /// Of what touches the road first: its height, and its ends. Missing: the floor's, at the axles.
+    struct Plank {
+        double height = 0.0;
+        double front = 0.0;
+        double rear = 0.0;
+    };
+    std::optional<Plank> plank = std::nullopt;
     /// Times what another car's wake takes off the drag
     double tow = 1.0;
     /// The air's that the engine's data is for (kg/m³)
@@ -322,6 +409,9 @@ struct AeroData {
 /// Tyres to choose from
 enum class CompoundSlot { Soft, Medium, Hard, Intermediate, Wet };
 inline constexpr std::size_t kCompoundSlots = 5;
+/// As the web version's data, saved setups and share codes name them
+inline constexpr std::array<std::string_view, kCompoundSlots> kCompoundSlotNames{"soft", "medium", "hard",
+                                                                                 "intermediate", "wet"};
 
 struct Compound {
     std::string name;
@@ -347,6 +437,12 @@ struct ElectronicsData {
         double least = 0.42;
     };
     Tightening tightening;
+    /// And as the driven wheels slide on a dry road: this much for each peak slip angle past `from`
+    struct Slide {
+        double gain = 0.0;
+        double from = 0.0;
+    };
+    std::optional<Slide> drySlide = std::nullopt;
     /// It closes the throttle, as road cars do, and doesn't cut the ignition
     bool roadTraction = false;
 };
@@ -438,6 +534,8 @@ struct CarData {
     KeyboardSteer keyboardSteer;
     /// The engineer's garage
     GarageData garage;
+    /// What each `AeroPackage` adds to the angles of the front wing and the rear wing (degrees)
+    std::array<std::array<double, 2>, kAeroPackages> aeroPackages{};
     TyreSetupLimits tyreLimits;
 
     const Compound& compound(CompoundSlot slot) const {

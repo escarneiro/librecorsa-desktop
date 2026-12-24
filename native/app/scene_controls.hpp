@@ -410,6 +410,9 @@ private:
     SetupState setup_;
     /// A tyre setup was kept or changed: it goes on the car at its start
     bool tyresSet_ = false;
+    // Kept from car to car while the program runs, as in the web version
+    CompoundSlot compound_ = CompoundSlot::Soft;
+    AeroPackage aeroPackage_ = AeroPackage::Balanced;
     GarageTuner dials_{};
     PlayerSettings settings_;
     bool settingsOpen_ = false;

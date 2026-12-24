@@ -69,8 +69,8 @@ SharedSetup buildSharedSetup(std::string_view vehicle, std::u16string_view name,
                              const std::optional<TyreSetup>& tyres, std::optional<std::string> compound,
                              std::optional<std::string> aero, const GarageTuner& tuner);
 
-/// A shared setup on the player's car (`resolveSetupForCar`, the compound and aero package left out: the port's
-/// cars have one each). The fuel load stays the player's
+/// A shared setup on the player's car (`resolveSetupForCar`; its compound and aero package are read from the
+/// shared setup itself). The fuel load stays the player's
 struct ResolvedSetup {
     ChassisSetup chassis;
     TyreSetup tyres;

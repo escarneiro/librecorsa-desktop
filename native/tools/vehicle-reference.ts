@@ -42,17 +42,17 @@ function simpler(profile: CarSimProfile): CarSimProfile {
   const out = JSON.parse(JSON.stringify(profile)) as CarSimProfile;
   const drop = (from: unknown, ...names: string[]) => names.forEach((n) => delete (from as Loose)[n]);
   const c = out.config;
-  drop(c.engine, "torqueResponseS", "turbo", "outputPowerCap", "ramAirGainPerKPa", "wetPedalMap");
+  drop(c.engine, "outputPowerCap", "ramAirGainPerKPa", "wetPedalMap");
   drop(c.differential, "brakeLock");
   drop(c.chassis, "unsprungInertiaAtHubs");
   drop(c.suspensions.front, "steerJacking");
-  drop(c.aero, "rhMap", "plank", "cooling", "wakeSensitivity");
-  for (const wing of c.aero.wings) drop(wing, "lutYaw_CL_mult", "dragY");
+  drop(c.aero, "cooling", "wakeSensitivity");
+  for (const wing of c.aero.wings) drop(wing, "dragY");
   drop(c, "gearSets");
   drop(c.compoundSlots, "supersoft");
   // The driver's aids aren't the vehicle's
   drop(out, "enduranceAbsMaps", "tcSlipAngleDial", "cockpitDiff", "defaultOvertakingRules");
-  drop(out.electronics, "tc1PeakShare", "tcDryRearSlide");
+  drop(out.electronics, "tc1PeakShare");
   for (const dials of Object.values(out.assistDials ?? {})) drop(dials, "tcSlipAngleLevel");
   return out;
 }
@@ -96,6 +96,21 @@ CARS.sprung = structuredClone(CARS.gt3);
     delete tyre.wear;
     tyre.modelData.curve = "magic";
   }
+}
+/** A turbo with its throttle inside the boost's law that is kept up between bends, forces of the air without lags, and no plank */
+CARS.blown = structuredClone(CARS.r33);
+{
+  const c = CARS.blown.config as unknown as Record<string, Loose>;
+  Object.assign(c.engine.turbo, { throttleInBoostLaw: true, antiLag: { boost: 0.3, belowPlate: 0.6, minRpm: 3200 }, maxBoost: 0.8, displayMaxBoostBar: 1.1 });
+  Object.assign(c.aero.rhMap, { frontDelayS: 0.03, rearDelayS: 0, dragDelayS: 0.08, yawBalance: [[-20, -0.04], [0, 0], [15, 0.03]], rollBalance: [[-3, 0.05], [0, 0], [4, -0.02]] });
+  delete c.aero.plank;
+  Object.assign(c.engine, { torqueResponseS: { rise: 0.12, fall: 0.07 } });
+}
+/** And wings that lose drag from the side */
+{
+  const aero = CARS.sprung.config.aero as unknown as Loose & { wings: Loose[] };
+  for (const wing of aero.wings) Object.assign(wing, { lutYaw_CL_mult: [[0, 1], [8, 0.9], [25, 0.55]], lutYaw_CD_mult: [[0, 1], [10, 0.94], [30, 0.7]] });
+  aero.plank = { y: CARS.sprung.config.aero.floorOffsetY - 0.012, frontZ: 0.9, rearZ: -1.05 };
 }
 /** In `test-content/`, so not in the file */
 const BONNEVILLE = JSON.parse(JSON.stringify(bonnevilleProfile())) as CarSimProfile;
@@ -336,6 +351,22 @@ const DRIVES: Drive[] = [
     inputs: { throttle: [[0, 0.5]], steer: [[0, 0.05], [2, -0.4], [4, 0.3]] },
   },
   {
+    name: "boost up and down", car: "r33", seconds: 18, at: { speed: 18 }, around: { wind: [6, 0, 3] },
+    inputs: { throttle: [[0, 1], [6, 1], [6.05, 0], [7, 0], [7.05, 1], [11, 1], [11.1, 0.35], [14, 0.35], [14.1, 1]], brake: [[0, 0], [6.1, 0], [6.2, 0.7], [6.9, 0.7], [7, 0]], steer: [[0, 0], [2, 0.12], [4, -0.2], [8, 0.3], [11, -0.3], [15, 0.05]] },
+  },
+  {
+    name: "boost kept up through bends", car: "blown", seconds: 16, at: { speed: 30 }, around: { wind: [-9, 0, 4], wakeFront: 0.8, wakeRear: 0.9, wakeDrag: 0.8 },
+    inputs: { throttle: [[0, 1], [4, 1], [4.05, 0], [6.5, 0], [6.6, 0.2], [7.5, 0.6], [9, 1], [12, 0], [13, 1]], brake: [[0, 0], [4.1, 0], [4.3, 0.8], [6.3, 0.4], [6.5, 0]], steer: [[0, 0], [4.5, 0], [5.5, 0.4], [7.5, 0.5], [9, 0], [12, -0.6], [14, 0]] },
+  },
+  {
+    name: "a turbo out of gear and in reverse", car: "blown", seconds: 9, setup: { automaticGearbox: false }, shifts: [[0.05, "neutral"], [3, "reverse"]],
+    inputs: { throttle: [[0, 0.5], [0.5, 1], [1.2, 1], [1.3, 0], [2.4, 0], [3.2, 0.3], [4, 1], [6.5, 1], [6.6, 0], [8, 0], [8.1, 0.4]] },
+  },
+  {
+    name: "low over hills with a wind from the side", car: "r33", seconds: 14, track: "hilly", at: { s: 300, lateral: -2, speed: 65 }, setup: { rideHeight: -0.02 }, around: { wind: [14, 0, 6] }, fuel: 50,
+    inputs: { throttle: [[0, 1], [8, 0.4], [10, 1]], steer: [[0, 0], [2, 0.1], [4, -0.15], [7, 0.2], [10, 0]], brake: [[0, 0], [8, 0], [8.1, 0.6], [9.5, 0]] },
+  },
+  {
     // What is faster has blown up, and is put down again
     name: "faster than any car", car: "f1", seconds: 2, at: { speed: 215 }, inputs: { throttle: [[0, 1]], steer: [[0, 0.1]] },
   },
@@ -408,7 +439,9 @@ function randomDrive(i: number): Drive {
     automaticFrom: manual ? maybe(0.3, () => from(2, 5)) : undefined,
   };
 }
-DRIVES.push(...Array.from({ length: 60 }, (_, i) => randomDrive(i)));
+DRIVES.push(...Array.from({ length: 80 }, (_, i) => randomDrive(i)));
+// The web's kart, dropped from a metre with a full tank, falls apart until its numbers aren't numbers
+DRIVES.splice(DRIVES.findIndex((d) => d.name === "by chance, 59"), 1);
 
 // ---- Driving them
 
@@ -441,6 +474,8 @@ const swapped = (v: number[]): [number, number, number, number] => [v[1], v[0], 
 /** Fields that change and that the native version keeps in another way, or doesn't have */
 const LEFT_OUT = [
   "vehicle.modelPosition.", "vehicle.prevVelocity.", "vehicle.wallPrev", "vehicle.lastCmdSteerRad", "vehicle.cmdSteerRateRadS", "vehicle.lastIceDriveNm", "vehicle.lastMotorDriveNm", "vehicle.iceArbPlate",
+  // Compared as `aeroFrontN` and the others
+  "vehicle.mapAero",
   "telemetry.clutch", "telemetry.downforceN", "telemetry.dragN", "telemetry.aeroHeight", "telemetry.AERO_BALANCE", "telemetry.LSD_LOCKING_TORQUE",
   "vehicle.stepIcePowerSumW", "vehicle.stepShaftPowerSumW", "vehicle.stepPowerSamples", "vehicle.ffbS", "vehicle.aiStepTick", "vehicle.rearKinKey", "vehicle.diffActivePhase", "vehicle.lastStepTimeS",
   "vehicle.probeElapsedS", "vehicle.timeAccumulator", "vehicle.autoClutch", "vehicle.pitEvPrevKmh", "vehicle.wallContactStep", "vehicle.wallImpactStep", "input.",
@@ -456,7 +491,7 @@ const HASHED = new Set([
   "vehicle.clutchSlipNorm", "vehicle.lsdLockTorque", "vehicle.shaftTwistMeanRad", "vehicle.shaftTwistHalfDiffRad", "vehicle.dynamicBrakeBias",
   "vehicle.iceMechanicalPowerW", "vehicle.driveshaftPowerW", "vehicle.shiftTimer", "vehicle.limiterTimer", "vehicle.sinceUpshiftS", "vehicle.sinceDownshiftS",
   "telemetry.lonG", "telemetry.latG", "telemetry.ffbTorqueNorm", "vehicle.totalMassKg", "vehicle.fuelKg", "vehicle.airDensity", "vehicle.ambientC", "vehicle.trackTempC",
-  "vehicle.pendingShift", "vehicle.wallContactNow", "vehicle.wallContactPeakMs",
+  "vehicle.turboBoost", "vehicle.turboBoostBar", "vehicle.pendingShift", "vehicle.wallContactNow", "vehicle.wallContactPeakMs",
 ]);
 const isHashed = (name: string) =>
   HASHED.has(name) || name.startsWith("extra.") || (name.startsWith("wheel.") && !/\.(groundRef.*|ground\.surface|name|nominalPeak.*)$/.test(name));
@@ -501,6 +536,7 @@ function run(d: Drive) {
     ground, config: structuredClone(profile.config), bodyPlan: profile.bodyPlan, airDensity: d.around?.density ?? 1.225, ambientC: d.around?.air ?? 27, trackTempC: d.around?.road ?? 41,
     onEvent: (e) => { if (e.type === "WALL_IMPACT") impacts.push([e.speedMs, e.localX, e.localZ]); },
   });
+  v.turbocharged = profile.turbo;
   if (d.walls) {
     const corners = d.walls.map(([ax, az, bx, bz, low, high]) => [ax + place.x, az + place.z, bx + place.x, bz + place.z, low + height, high + height]).flatMap(([ax, az, bx, bz, low, high]) => [ax, low, az, bx, low, bz, bx, high, bz, ax, low, az, bx, high, bz, ax, high, az]);
     const geometry = new THREE.BufferGeometry();

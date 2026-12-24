@@ -1,6 +1,8 @@
 #include "app/garage_model.hpp"
 
 #include "core/js_text.hpp"
+#include "core/jsmath.hpp"
+#include "sim/car_setup.hpp"
 
 #include <QClipboard>
 #include <QColor>
@@ -72,9 +74,34 @@ void GarageModel::setWorld(World world) {
     model_ = car_ ? car_->model : std::string();
     ownTyres_ = world.ownTyres;
     state_ = world.setup;
+    compound_ = world.compound;
+    aeroPackage_ = world.aeroPackage;
+    speedUnit_ = world.speedUnit;
     presets_ = std::move(world.presets);
     pressureUnit_ = world.pressureUnit;
     temperatureUnit_ = world.temperatureUnit;
+    buildPages();
+    if (newCar) {
+        undo_ = {};
+        note_.clear();
+        noteTimer_.stop();
+        emit noteChanged();
+    }
+    emit carChanged();
+    emit valuesChanged();
+    emit presetsChanged();
+}
+
+void GarageModel::setOwnTyres(const TyreSetup& own, bool on) {
+    ownTyres_ = own;
+    if (on)
+        state_.tyres = own;
+    buildPages();
+    emit carChanged();
+    emit valuesChanged();
+}
+
+void GarageModel::buildPages() {
     sheet_ = car_ ? sheetFor(car_->garage.sheet, ownTyres_) : std::vector<SetupGroup>{};
     pages_.clear();
     for (const SetupGroup& group : sheet_) {
@@ -101,15 +128,6 @@ void GarageModel::setWorld(World world) {
                                   {"extras", extras},
                                   {"rows", rows}});
     }
-    if (newCar) {
-        undo_ = {};
-        note_.clear();
-        noteTimer_.stop();
-        emit noteChanged();
-    }
-    emit carChanged();
-    emit valuesChanged();
-    emit presetsChanged();
 }
 
 void GarageModel::setTuner(const GarageTuner& tuner) {
@@ -121,6 +139,13 @@ void GarageModel::setTuner(const GarageTuner& tuner) {
 
 void GarageModel::setTemperatureUnit(const std::string& unit) {
     temperatureUnit_ = unit;
+}
+
+void GarageModel::setSpeedUnit(const std::string& unit) {
+    if (unit == speedUnit_)
+        return;
+    speedUnit_ = unit;
+    emit valuesChanged();
 }
 
 namespace {
@@ -191,7 +216,7 @@ void GarageModel::setLive(const std::optional<DriveState>& car) {
                                    {"padGrip", qs(c.padGrip)},
                                    {"conditions", conditions}});
     }
-    liveTyres_ = QVariantMap{{"window", qs(card.window)}, {"compound", qs(compound())}, {"corners", corners}};
+    liveTyres_ = QVariantMap{{"window", qs(card.window)}, {"compound", compoundName()}, {"corners", corners}};
     emit liveTyresChanged();
 }
 
@@ -253,6 +278,69 @@ QString GarageModel::onlyTyre() const {
     return car_ ? qs(car_->garage.onlyTyre) : QString();
 }
 
+QVariantList GarageModel::compounds() const {
+    QVariantList out;
+    if (car_ && car_->garage.onlyTyre.empty())
+        for (const std::string_view name : kCompoundSlotNames)
+            out.append(qs(std::string(name)));
+    return out;
+}
+
+QString GarageModel::compoundName() const {
+    return qs(std::string(kCompoundSlotNames[static_cast<std::size_t>(compound_)]));
+}
+
+bool GarageModel::choosesAero() const {
+    return car_ && !hasOneAeroPackage(*car_);
+}
+
+QString GarageModel::aeroPackageName() const {
+    return qs(std::string(kAeroPackageNames[static_cast<std::size_t>(aeroPackage_)]));
+}
+
+QVariantMap GarageModel::aeroEffect() const {
+    if (!choosesAero())
+        return {};
+    const auto of = [this](AeroPackage package) { return packageEffect(*car_, state_.chassis, package); };
+    const auto kilograms = [](double newtons) {
+        const double kg = js::round(newtons / 9.81);
+        return QStringLiteral("%1%2 kg").arg(kg > 0.0 ? "+" : kg < 0.0 ? "\u2212" : "").arg(std::abs(kg), 0, 'f', 0);
+    };
+    const bool miles = speedUnit_ == "mph";
+    QVariantMap out{{"speed", QStringLiteral("%1 %2")
+                                  .arg(js::round(miles ? kPackageSpeed / 1.609344 : kPackageSpeed), 0, 'f', 0)
+                                  .arg(miles ? "mph" : "km/h")}};
+    if (aeroPackage_ == AeroPackage::Balanced) {
+        out["low"] = kilograms(of(AeroPackage::LowDownforce).downforce);
+        out["high"] = kilograms(of(AeroPackage::HighDownforce).downforce);
+    } else {
+        const PackageEffect effect = of(aeroPackage_);
+        out["downforce"] = kilograms(effect.downforce);
+        out["drag"] = kilograms(effect.drag);
+    }
+    return out;
+}
+
+void GarageModel::setCompound(const QString& id) {
+    const auto found = std::ranges::find(kCompoundSlotNames, id.toStdString());
+    if (!car_ || found == kCompoundSlotNames.end() || id == compoundName())
+        return;
+    compound_ = static_cast<CompoundSlot>(found - kCompoundSlotNames.begin());
+    if (hooks_.compound)
+        hooks_.compound(compound_);
+    emit valuesChanged();
+}
+
+void GarageModel::setAeroPackage(const QString& id) {
+    const auto found = std::ranges::find(kAeroPackageNames, id.toStdString());
+    if (!car_ || found == kAeroPackageNames.end() || id == aeroPackageName())
+        return;
+    aeroPackage_ = static_cast<AeroPackage>(found - kAeroPackageNames.begin());
+    if (hooks_.aeroPackage)
+        hooks_.aeroPackage(aeroPackage_);
+    emit valuesChanged();
+}
+
 QString GarageModel::textOf(const QString& rowId, double value) const {
     const SetupRow* row = rowOf(rowId);
     return row ? shown(*row, value) : QString();
@@ -269,8 +357,12 @@ void GarageModel::put(const SetupState& next, bool chassis, bool tyres, bool dia
     emit valuesChanged();
 }
 
-void GarageModel::restore(const SetupState& before) {
-    put(before, true, true, true);
+std::function<void()> GarageModel::whatIs() {
+    return [this, setup = state_, compound = compoundName(), aero = aeroPackageName()] {
+        setCompound(compound);
+        setAeroPackage(aero);
+        put(setup, true, true, true);
+    };
 }
 
 void GarageModel::setValue(const QString& rowId, double value) {
@@ -307,7 +399,7 @@ void GarageModel::resetPage(const QString& pageId) {
     const auto group = std::ranges::find_if(sheet_, [&wanted](const SetupGroup& g) { return g.id == wanted; });
     if (group == sheet_.end())
         return;
-    const SetupState before = state_;
+    const std::function<void()> before = whatIs();
     SetupState next = state_;
     bool chassis = false;
     bool tyres = false;
@@ -318,13 +410,14 @@ void GarageModel::resetPage(const QString& pageId) {
         (row.kind == SetupRow::Kind::Tyre ? tyres : chassis) = true;
     }
     put(next, chassis, tyres, false);
-    setNote({{"key", "pageReset"}, {"page", qs(group->label)}}, [this, before] { restore(before); });
+    setNote({{"key", "pageReset"}, {"page", qs(group->label)}}, before);
 }
 
 void GarageModel::resetAll() {
-    const SetupState before = state_;
+    const std::function<void()> before = whatIs();
     put({.chassis = ChassisSetup{}, .tyres = ownTyres_, .tuner = state_.tuner}, true, true, false);
-    setNote({{"key", "allReset"}}, [this, before] { restore(before); });
+    setAeroPackage(QStringLiteral("balanced"));
+    setNote({{"key", "allReset"}}, before);
 }
 
 void GarageModel::savePreset(const QString& name) {
@@ -355,8 +448,8 @@ void GarageModel::savePreset(const QString& name) {
                         .chassis = state_.chassis,
                         .tyres = state_.tyres,
                         .tuner = state_.tuner,
-                        .compound = compound(),
-                        .aero = "balanced",
+                        .compound = compoundName().toStdString(),
+                        .aero = aeroPackageName().toStdString(),
                         .kept = {}};
     std::vector<GaragePreset> next{preset};
     for (const GaragePreset& other : presets_)
@@ -379,10 +472,14 @@ void GarageModel::loadPreset(const QString& id) {
 }
 
 void GarageModel::loadSetup(const GaragePreset& preset) {
-    const SetupState before = state_;
+    const std::function<void()> before = whatIs();
+    // A word that names none leaves what is on the car. The compound first: the web puts it on after the pressures,
+    // which then aren't those saved.
+    setCompound(qs(preset.compound));
+    setAeroPackage(qs(preset.aero));
     // Every value back through the sheet's own ranges, as the sliders would give them
     put(withPreset(sheet_, state_, preset.chassis, preset.tyres, preset.tuner), true, true, true);
-    setNote({{"key", "loaded"}, {"name", qs(preset.name)}}, [this, before] { restore(before); });
+    setNote({{"key", "loaded"}, {"name", qs(preset.name)}}, before);
 }
 
 void GarageModel::keepPresets(std::vector<GaragePreset> presets) {
@@ -434,14 +531,9 @@ void GarageModel::dismissNote() {
     emit noteChanged();
 }
 
-std::string GarageModel::compound() const {
-    const ShareCar* car = shareCar(model_);
-    return car ? car->compound : "soft";
-}
-
 SharedSetup GarageModel::currentShared(const QString& name) const {
-    return buildSharedSetup(model_, name.trimmed().toStdU16String(), state_.chassis, state_.tyres, compound(),
-                            "balanced", state_.tuner);
+    return buildSharedSetup(model_, name.trimmed().toStdU16String(), state_.chassis, state_.tyres,
+                            compoundName().toStdString(), aeroPackageName().toStdString(), state_.tuner);
 }
 
 void GarageModel::copyCode(const QString& presetId, const QString& name) {
@@ -557,16 +649,16 @@ void GarageModel::applyCode(const QString& text, bool save) {
                               .chassis = resolved.chassis,
                               .tyres = resolved.tyres,
                               .tuner = resolved.tuner,
-                              .compound = shared->compound.value_or(compound()),
-                              .aero = shared->aero.value_or("balanced"),
+                              .compound = shared->compound.value_or(compoundName().toStdString()),
+                              .aero = shared->aero.value_or(aeroPackageName().toStdString()),
                               .kept = {}};
-    const SetupState before = state_;
+    const std::function<void()> before = whatIs();
     loadSetup(preset);
     if (!save)
         return;
     if (presets_.size() >= kGaragePresetsMost) {
         setNote({{"key", "appliedListFull"}, {"name", label}, {"max", static_cast<int>(kGaragePresetsMost)}},
-                [this, before] { restore(before); });
+                before);
         return;
     }
     std::vector<GaragePreset> next{preset};
@@ -574,7 +666,7 @@ void GarageModel::applyCode(const QString& text, bool save) {
     presets_ = std::move(next);
     emit presetsChanged();
     if (hooks_.keepPresets && !hooks_.keepPresets(presets_))
-        setNote({{"key", "appliedSaveBlocked"}, {"name", label}}, [this, before] { restore(before); });
+        setNote({{"key", "appliedSaveBlocked"}, {"name", label}}, before);
 }
 
 QVariantList GarageModel::importFiles() const {

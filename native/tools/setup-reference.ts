@@ -1,6 +1,6 @@
 /**
  * The engineer's garage as the web version has it, for `tests/setup_test.cpp`: saved setups as it reads them back
- * (`loadChassisSetup`, `loadTyreSetup`), the Scirocco's setup sheet (each row's value, what setting it writes, the whole
+ * (`loadChassisSetup`, `loadTyreSetup`), the Scirocco's and the R33's setup sheets (each row's value, what setting it writes, the whole
  * setup clamped to the sheet), and cars with made-up setups put on them (the car's data and the values the setup
  * sets, after each of three setups in a row). From the repository's root:
  *
@@ -11,8 +11,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F12026CarSim";
+import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
-import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP, type GaragePreset, type GarageTuner, loadChassisSetup, loadGaragePresets, saveGaragePresets } from "../../src/lib/sim/car-setup";
+import { aeroPackageEffect } from "../../src/lib/sim/aero-package";
+import { WING_CLICK_DEG, CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP, type GaragePreset, type GarageTuner, loadChassisSetup, loadGaragePresets, saveGaragePresets } from "../../src/lib/sim/car-setup";
 import { clampChassisToCarSheet, clampSetupToSheet, setupSheet, type SetupState } from "../../src/lib/sim/setup-sheet";
 import { loadTyreSetup, TYRE_SETUP_LIMITS } from "../../src/lib/sim/tyre-setup";
 import type { LiveTunerPatch, TyreSetup } from "../../src/types/f1";
@@ -113,13 +115,13 @@ function someTuner(): GarageTuner {
 }
 const tunerValues = (t: GarageTuner) => TUNER_DIALS.map((d) => (t as Record<string, number | undefined>)[d] ?? null);
 
-/** The Scirocco's sheet over made-up setups */
-function sheets() {
+/** A car's sheet over made-up setups */
+function sheets(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" = MODEL, count = 250) {
   const out = [];
-  for (let i = 0; i < 250; i++) {
+  for (let i = 0; i < count; i++) {
     const own = someTyreSetup();
-    const sheet = setupSheet(MODEL, TYRE_SETUP_LIMITS[MODEL], own);
-    const rows = garageTables(MODEL).sheet.flatMap((g) => g.params);
+    const sheet = setupSheet(model, TYRE_SETUP_LIMITS[model], own);
+    const rows = garageTables(model).sheet.flatMap((g) => g.params);
     const state: SetupState = { chassis: someChassis(0.5), tyre: someTyreSetup(), tuner: someTuner() };
     const params = sheet.flatMap((g) => g.params);
     // The value each row shows, and what setting it to a made-up value writes
@@ -131,7 +133,7 @@ function sheets() {
       const written = row.kind === "tuner" ? (after.tuner as Record<string, number>)[TUNER_DIALS[row.field]] : row.kind === "tyre" ? tyreValues(after.tyre)[row.field] : after.chassis[CHASSIS_FIELDS[row.field]];
       return [value, written];
     });
-    const clamped = clampSetupToSheet(MODEL, state, TYRE_SETUP_LIMITS[MODEL], own);
+    const clamped = clampSetupToSheet(model, state, TYRE_SETUP_LIMITS[model], own);
     // What each row shows of a setup in the sheet, as the garage only holds those
     const texts = params.map((p) => p.format(p.get(clamped)));
     out.push({
@@ -144,7 +146,7 @@ function sheets() {
       sets,
       clamped: { chassis: CHASSIS_FIELDS.map((k) => clamped.chassis[k]), tyres: tyreValues(clamped.tyre), tuner: tunerValues(clamped.tuner) },
       chassisClamped: (() => {
-        const c = clampChassisToCarSheet(MODEL, state.chassis);
+        const c = clampChassisToCarSheet(model, state.chassis);
         return CHASSIS_FIELDS.map((k) => c[k]);
       })(),
     });
@@ -219,6 +221,8 @@ function readings(sim: F12026CarSim): Record<string, number> {
     diffPreload: config.differential.settings.preload,
     frontHeight: config.aero.front_target_height,
     rearHeight: config.aero.rear_target_height,
+    frontWing: config.aero.wings.find((w) => w.name === "FRONT_WING")?.angleDeg ?? NaN,
+    rearWing: config.aero.wings.find((w) => w.name === "REAR_WING")?.angleDeg ?? NaN,
     lock: v.maxSteerRad,
     frontToe: v.staticToeRad.front,
     rearToe: v.staticToeRad.rear,
@@ -244,12 +248,14 @@ function readings(sim: F12026CarSim): Record<string, number> {
   return out;
 }
 
-function cars() {
+const AERO_PACKAGES = ["low_downforce", "balanced", "high_downforce"] as const;
+const COMPOUNDS = ["soft", "medium", "hard", "intermediate", "wet"] as const;
+function cars(from: Record<string, CarSimProfile>, withPackages = false) {
   const track = pad();
   const out = [];
-  for (const car of Object.keys(CARS))
+  for (const car of Object.keys(from))
     for (let i = 0; i < 50; i++) {
-      const sim = new F12026CarSim(track, null, CARS[car]);
+      const sim = new F12026CarSim(track, null, from[car]);
       sim.resetToStartGrid(false);
       const steps = Array.from({ length: 3 }, (_, k) => {
         // Now and then only one part, or none, to see what stays
@@ -266,12 +272,18 @@ function cars() {
         if (tyres) sim.setTyreSetup(tyres);
         if (chassis) sim.applyChassisSetup(chassis);
         if (dials) sim.setLiveTuner(dials as LiveTunerPatch);
+        const aero = withPackages && some(0.6) ? pick(AERO_PACKAGES) : undefined;
+        if (aero) sim.aeroPreset = aero;
+        const compound = withPackages && some(0.4) ? pick(COMPOUNDS) : undefined;
+        if (compound) sim.tireCompound = compound;
         const grid = some(0.3);
         if (grid) sim.resetToStartGrid(false);
         return {
           ...(tyres ? { tyres: tyreValues(tyres) } : {}),
           ...(chassis ? { chassis: CHASSIS_FIELDS.map((key) => chassis[key]) } : {}),
           ...(dials ? { tuner: tunerValues(dials) } : {}),
+          ...(aero ? { aero } : {}),
+          ...(compound ? { compound } : {}),
           grid,
           then: readings(sim),
         };
@@ -394,6 +406,30 @@ function aids() {
   return out;
 }
 
+/** The R33 with other packages, and wing clicks of its own size in the garage's table below */
+const WINGED = structuredClone(NISSAN_R33_SIM_PROFILE) as CarSimProfile;
+Object.assign(WINGED, { aeroPackagesDeg: { low_downforce: [-3.5, -1.25], balanced: [0.5, 0.25], high_downforce: [1.5, 6] } });
+
+/** Without a map of ride heights: its wings have their own ways with them */
+const FLAT = structuredClone(WINGED) as CarSimProfile;
+delete FLAT.config.aero.rhMap;
+// A floor among them, which no package turns
+FLAT.config.aero.wings = [...FLAT.config.aero.wings, { ...structuredClone(FLAT.config.aero.wings[0]), name: "VENTURI_FLOOR" }];
+/** What the garage says a package does, with wing clicks on top */
+function packageEffects() {
+  const out = [];
+  for (const [car, profile] of [["nissan-r33-jgtc", NISSAN_R33_SIM_PROFILE], ["winged", WINGED], ["flat", FLAT]] as const)
+    for (let i = 0; i < 20; i++) {
+      const chassis = someChassis(0.3);
+      const click = WING_CLICK_DEG["nissan-r33-jgtc"];
+      const trim = { front: chassis.frontWingClicks * click.front, rear: chassis.rearWingClicks * click.rear };
+      out.push({ car, chassis: CHASSIS_FIELDS.map((k) => chassis[k]), effects: AERO_PACKAGES.map((p) => aeroPackageEffect(profile.config.aero, profile.aeroPackagesDeg, p, trim)).map((e) => [e.downforceN, e.dragN]) });
+    }
+  return out;
+}
+
+/** What JSON has no NaN for is null */
+const listed = (of: ReturnType<typeof cars>) => of.map(({ car, steps }) => ({ car, steps: steps.map(({ then, ...s }) => ({ ...s, then: names.map((n) => then[n]) })) }));
 const names = Object.keys(readings(new F12026CarSim(pad(), null, VW_SCIROCCO_SIM_PROFILE)));
 console.log(JSON.stringify({
   chassisFields: CHASSIS_FIELDS,
@@ -403,5 +439,10 @@ console.log(JSON.stringify({
   presets: presets(),
   aids: aids(),
   sheets: sheets(),
-  cars: cars().map(({ car, steps }) => ({ car, steps: steps.map(({ then, ...s }) => ({ ...s, then: names.map((n) => then[n]) })) })),
+  cars: listed(cars(CARS)),
+  winged: { ...WINGED, tables: { startFuelKg: 30, garage: garageTables("nissan-r33-jgtc") } },
+  flat: { ...FLAT, tables: { startFuelKg: 30, garage: garageTables("nissan-r33-jgtc") } },
+  packageEffects: packageEffects(),
+  r33Sheets: sheets("nissan-r33-jgtc", 120),
+  r33Cars: listed(cars({ "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, winged: WINGED }, true)),
 }));

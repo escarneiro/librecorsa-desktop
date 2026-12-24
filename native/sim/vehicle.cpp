@@ -124,7 +124,8 @@ SideAir sideAirOf(const CarData& car) {
     };
     return sideAir({.wheelbase = car.chassis.wheelbase,
                     .rearWing = has(WingData::Place::Rear),
-                    .floor = has(WingData::Place::Floor),
+                    .floor = car.aero.map || has(WingData::Place::Floor),
+                    .mapDrag = car.aero.map ? std::optional(car.aero.map->drag) : std::nullopt,
                     .bodyDrag = car.aero.drag,
                     .area = car.aero.sideArea,
                     .forwards = car.aero.sideForwards,
@@ -153,9 +154,15 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
       inertia_{car_.chassis.pitchInertia, car_.chassis.yawInertia, car_.chassis.rollInertia} {
     if (car_.engine.torqueForGear)
         torqueForGear_.emplace(*car_.engine.torqueForGear);
+    const auto maybeCurve = [](const std::optional<CurvePoints>& points) {
+        return points ? std::optional<Curve>(*points) : std::nullopt;
+    };
     for (const WingData& wing : car_.aero.wings)
-        wings_.push_back(
-            {Curve(wing.lift), Curve(wing.drag), Curve(wing.liftForHeight), Curve(wing.dragForHeight)});
+        wings_.push_back({Curve(wing.lift), Curve(wing.drag), Curve(wing.liftForHeight),
+                          Curve(wing.dragForHeight), maybeCurve(wing.liftForYaw),
+                          maybeCurve(wing.dragForYaw)});
+    if (const std::optional<AeroMap>& map = car_.aero.map)
+        mapLeans_ = {MapLean(map->roll), MapLean(map->yaw)};
     if (const std::optional<BodyTwist>& twist = car_.chassis.twist) {
         twistStiffness_ = twist->stiffness * kDegrees;
         twistDamping_ = twist->damping * kDegrees;
@@ -203,7 +210,10 @@ double Vehicle::restingLoad(bool front) const {
 }
 
 double Vehicle::staticPitchSine() const {
-    return (car_.aero.rearHeight - car_.aero.frontHeight) / car_.chassis.wheelbase;
+    const AeroData& aero = car_.aero;
+    // The heights are its pickups', which are not at one height on the body
+    const double built = aero.map ? aero.map->rearPickup - aero.map->frontPickup : 0.0;
+    return (aero.rearHeight - aero.frontHeight - built) / car_.chassis.wheelbase;
 }
 
 void Vehicle::computeStatics() {
@@ -378,6 +388,9 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
             wheel.slipRatio = 0.0;
             wheel.sideSlip = 0.0;
         }
+        // It has been driving already
+        if (car_.engine.turbo)
+            state_.drive.boost = car_.engine.turbo->steadyBoost(engineRpm());
     }
     // Over all the parts that settled it, as the web version's force feedback takes it
     state_.steering.settled = steeringSum_ / ((kHeldSteps + (rolling ? 0 : kFreeSteps)) * kParts);
@@ -434,6 +447,7 @@ void Vehicle::step(const DriverInput& given) {
     state_.steering.mean = steeringSum_ / kParts;
     steeringSum_ = 0.0;
     placed_ = false;
+    spool(kVehicleStep);
     heat();
     finishStep(before);
 }
@@ -726,9 +740,11 @@ void Vehicle::twistBody(double time) {
 
 /// The car's floor scraping over the road
 void Vehicle::touchFloor() {
-    for (const double forwards : {toFront_, -toRear_}) {
+    const AeroData::Plank plank = car_.aero.plank.value_or(
+        AeroData::Plank{.height = car_.aero.floorHeight, .front = toFront_, .rear = -toRear_});
+    for (const double forwards : {plank.front, plank.rear}) {
         const Vector3 point =
-            rotated({0.0, car_.aero.floorHeight, forwards}, state_.orientation) + state_.position;
+            rotated({0.0, plank.height, forwards}, state_.orientation) + state_.position;
         GroundHit hit;
         if (!ground_->at({point.x, point.z}, point.y + kLookFromFloor, hit))
             continue;

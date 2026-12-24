@@ -61,8 +61,8 @@ struct CarPlace {
 ///
 /// For later: the pit lane (6.4), and races, with rolling starts, weather and other cars, and the lines out onto
 /// the kerbs that some cars take (8).
-/// The tyre setup a car comes with, as its setup sheet states it (a new `DrivenCar`'s `tyres()`)
-TyreSetup ownTyreSetup(const CarData& car);
+/// The tyre setup a car comes with, as its setup sheet states it (a new `DrivenCar`'s `tyres()`, on that compound)
+TyreSetup ownTyreSetup(const CarData& car, CompoundSlot compound = CompoundSlot::Soft);
 /// The dials as they stand with these aids and this setup (`DrivenCar::tuner`); with a new `VehicleSetup`, the car's own
 GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetup& setup);
 /// The dials set on these aids and this setup (`DrivenCar::setTuner`): one missing or not a number stays as it is
@@ -94,6 +94,13 @@ public:
     /// burnt so far. Blankets count from the next start.
     void setChassis(const ChassisSetup& setup);
     const ChassisSetup& chassis() const { return chassis_; }
+    /// The wings' package, on top of which the setup's clicks go
+    void setAeroPackage(AeroPackage package);
+    AeroPackage aeroPackage() const { return aeroPackage_; }
+    /// New tyres of that compound (the web's `tireCompound`). The pressures stay as far from the compound's own as
+    /// they were from the last one's.
+    void fitCompound(CompoundSlot compound);
+    CompoundSlot compound() const { return compound_; }
     /// Cold pressures and camber, kept in the car's ranges (the web's `setTyreSetup`); one that isn't a number stays
     /// as it was
     void setTyres(const TyreSetup& setup);
@@ -175,6 +182,8 @@ private:
     /// The car as its data has it, without the garage's changes
     const CarData base_;
     ChassisSetup chassis_;
+    AeroPackage aeroPackage_ = AeroPackage::Balanced;
+    CompoundSlot compound_ = CompoundSlot::Soft;
     /// psi, at the tyres' own temperature for cold pressures: front left, front right, rear left, rear right
     std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;

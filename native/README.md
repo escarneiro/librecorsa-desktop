@@ -199,7 +199,7 @@ them): the built-in content's (`test-content` in the repository: the test Bonnev
 Pad) and those in folders of one's own mods. `content/game_content` finds, reads and checks them as the web's loader
 does (its `mod.json` rules, the package's id, its cars' physics files) and lists their cars and circuits as the web's
 registries do; a folder with an `_index.json` (the web's `public/mods/`) has the packages it lists, any other the
-packages found in it. Cars on a vehicle model the port hasn't yet (all but the Scirocco's) are listed but can't be
+packages found in it. Cars on a vehicle model the port hasn't yet (all but the Scirocco's and the Skyline R33's) are listed but can't be
 driven. `content/content_browser` is the web's car and circuit browsers without the drawing: the search (accents
 folded), filters with their counts, sorts and their headings, favourites and recents (`library` in the settings; the
 port keeps a mod's ids, which the web's reader drops). After a change to the web's loader or browsers, from the
@@ -316,6 +316,7 @@ don't edit them; after a change there, from the repository's root:
 
 ```sh
 npx tsx native/tools/export-car.ts vw-scirocco-gtx
+npx tsx native/tools/export-car.ts nissan-r33-jgtc
 npx tsx native/tools/car-reference.ts > native/tests/car_reference.json
 npx tsx native/tools/vehicle-reference.ts > native/tests/vehicle_reference.json
 npx tsx native/tools/driven-car-reference.ts > native/tests/driven_car_reference.json

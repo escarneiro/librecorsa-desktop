@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -343,10 +344,12 @@ TEST_CASE("a bar that comes off is off at a click of 0 or less") {
     CHECK(written(0.0) == -50.0);
 }
 
-TEST_CASE("the setup sheet is the web version's") {
+namespace {
+
+void checkSheet(const lcd::CarData& car, const Json& all) {
     std::size_t states = 0;
-    for (const Json& one : reference().at("sheets")) {
-        const std::vector<lcd::SetupGroup> sheet = lcd::sheetFor(scirocco().garage.sheet, tyresOf(one.at("own")));
+    for (const Json& one : all) {
+        const std::vector<lcd::SetupGroup> sheet = lcd::sheetFor(car.garage.sheet, tyresOf(one.at("own")));
         const std::vector<lcd::SetupRow> rows = rowsOf(sheet);
         const lcd::SetupState state{
             .chassis = chassisOf(one.at("chassis")), .tyres = tyresOf(one.at("tyres")), .tuner = tunerOf(one.at("tuner"))};
@@ -383,7 +386,15 @@ TEST_CASE("the setup sheet is the web version's") {
         }
         states++;
     }
-    CHECK(states == 250);
+}
+
+} // namespace
+
+TEST_CASE("the setup sheet is the web version's") {
+    REQUIRE(reference().at("sheets").size() == 250);
+    checkSheet(scirocco(), reference().at("sheets"));
+    REQUIRE(reference().at("r33Sheets").size() == 120);
+    checkSheet(lcd::ownCar("nissan-r33-jgtc"), reference().at("r33Sheets"));
 }
 
 namespace {
@@ -434,6 +445,16 @@ const std::map<std::string, Reading>& readings() {
         out["diffPreload"] = [](Car c) { return c.vehicle().car().differential.preload; };
         out["frontHeight"] = [](Car c) { return c.vehicle().car().aero.frontHeight; };
         out["rearHeight"] = [](Car c) { return c.vehicle().car().aero.rearHeight; };
+        const auto wing = [](lcd::WingData::Place place) {
+            return [place](Car c) {
+                for (const lcd::WingData& one : c.vehicle().car().aero.wings)
+                    if (one.place == place)
+                        return one.angle;
+                return static_cast<double>(NAN);
+            };
+        };
+        out["frontWing"] = wing(lcd::WingData::Place::Front);
+        out["rearWing"] = wing(lcd::WingData::Place::Rear);
         out["lock"] = [](Car c) { return c.vehicle().lock(); };
         out["frontToe"] = [](Car c) { return c.vehicle().setup.frontToe; };
         out["rearToe"] = [](Car c) { return c.vehicle().setup.rearToe; };
@@ -477,6 +498,9 @@ const std::map<std::string, Reading>& readings() {
 const lcd::CarData& carOf(const std::string& name) {
     static const std::map<std::string, lcd::CarData> cars{
         {"vw-scirocco-gtx", scirocco()},
+        {"nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc")},
+        {"flat", lcd::wholeCar(reference().at("flat").dump())},
+        {"winged", lcd::wholeCar(reference().at("winged").dump())},
         {"odd", lcd::wholeCar(reference().at("odd").dump())},
         {"bonneville", lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
                                                      "/bonneville-58/bonneville-58.glb")
@@ -486,13 +510,16 @@ const lcd::CarData& carOf(const std::string& name) {
 
 } // namespace
 
-TEST_CASE("a setup changes the car as in the web version") {
+namespace {
+
+/// @return how many cars there were
+std::size_t checkSetups(const Json& cars) {
     const lcd::Track pad(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"), 1200);
     const Json& names = reference().at("names");
     for (const auto& name : names)
         REQUIRE_MESSAGE(readings().contains(name), name);
     std::size_t index = 0;
-    for (const Json& one : reference().at("cars")) {
+    for (const Json& one : cars) {
         const std::string carName = one.at("car");
         lcd::DrivenCar car(carOf(carName), pad);
         car.toGrid();
@@ -504,6 +531,18 @@ TEST_CASE("a setup changes the car as in the web version") {
                 car.setChassis(chassisOf(then["chassis"]));
             if (then.contains("tuner"))
                 car.setTuner(tunerOf(then["tuner"]));
+            if (then.contains("aero")) {
+                const auto& packages = lcd::kAeroPackageNames;
+                const auto found = std::ranges::find(packages, then["aero"].get<std::string>());
+                REQUIRE(found != packages.end());
+                car.setAeroPackage(static_cast<lcd::AeroPackage>(found - packages.begin()));
+            }
+            if (then.contains("compound")) {
+                const auto& slots = lcd::kCompoundSlotNames;
+                const auto found = std::ranges::find(slots, then["compound"].get<std::string>());
+                REQUIRE(found != slots.end());
+                car.fitCompound(static_cast<lcd::CompoundSlot>(found - slots.begin()));
+            }
             if (then.at("grid"))
                 car.toGrid();
             for (std::size_t k = 0; k < names.size(); k++) {
@@ -516,16 +555,71 @@ TEST_CASE("a setup changes the car as in the web version") {
         }
         index++;
     }
-    CHECK(index == 150);
+    return index;
+}
+
+} // namespace
+
+TEST_CASE("a setup changes the car as in the web version") {
+    CHECK(checkSetups(reference().at("cars")) == 150);
+}
+
+TEST_CASE("the garage tells what a wing package does as the web version does") {
+    std::size_t effects = 0;
+    for (const Json& one : reference().at("packageEffects")) {
+        const std::string name = one.at("car");
+        const lcd::CarData& car = carOf(name);
+        for (std::size_t i = 0; i < lcd::kAeroPackages; i++) {
+            const lcd::PackageEffect made =
+                lcd::packageEffect(car, chassisOf(one.at("chassis")), static_cast<lcd::AeroPackage>(i));
+            CHECK(same(made.downforce, one.at("effects")[i][0]));
+            CHECK(same(made.drag, one.at("effects")[i][1]));
+            effects += made.downforce != 0.0;
+        }
+    }
+    CHECK(effects > 80);
+    CHECK(lcd::hasOneAeroPackage(scirocco()));
+    CHECK_FALSE(lcd::hasOneAeroPackage(carOf("nissan-r33-jgtc")));
+    // One that differs in one wing is a choice
+    lcd::CarData car = scirocco();
+    car.aeroPackages[2][1] = 1.0;
+    CHECK_FALSE(lcd::hasOneAeroPackage(car));
+}
+
+TEST_CASE("wing clicks and aero packages turn the wings as in the web version") {
+    CHECK(checkSetups(reference().at("r33Cars")) == 100);
+    // The web's cars so far have one step for both wings
+    lcd::CarData car = carOf("nissan-r33-jgtc");
+    car.garage.frontWingClick = 0.5;
+    car.garage.rearWingClick = 2.0;
+    lcd::ChassisSetup setup{};
+    setup[lcd::ChassisField::FrontWingClicks] = 3.0;
+    setup[lcd::ChassisField::RearWingClicks] = -1.0;
+    const lcd::CarData turned = lcd::withChassis(car, setup, lcd::AeroPackage::Balanced);
+    for (std::size_t i = 0; i < car.aero.wings.size(); i++) {
+        const auto place = car.aero.wings[i].place;
+        CHECK(turned.aero.wings[i].angle - car.aero.wings[i].angle ==
+              doctest::Approx(place == lcd::WingData::Place::Front  ? 1.5
+                              : place == lcd::WingData::Place::Rear ? -2.0
+                                                                    : 0.0));
+    }
 }
 
 TEST_CASE("a car's own tyres and dials are a new car's") {
     const lcd::Track pad(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"), 1200);
-    for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville"}) {
+    for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville", "nissan-r33-jgtc"}) {
         CAPTURE(name);
         const lcd::CarData data = carOf(name);
         const lcd::DrivenCar car(data, pad);
         CHECK(valuesOf(lcd::ownTyreSetup(data)) == valuesOf(car.tyres()));
         CHECK(lcd::tunerOf(data, data.semiPro, lcd::VehicleSetup{}) == car.tuner());
+        // And on another compound, one that was never on the first's
+        lcd::DrivenCar other(data, pad);
+        other.fitCompound(lcd::CompoundSlot::Hard);
+        CHECK(other.compound() == lcd::CompoundSlot::Hard);
+        CHECK(valuesOf(lcd::ownTyreSetup(data, lcd::CompoundSlot::Hard)) == valuesOf(other.tyres()));
+        lcd::DrivenCar wet(data, pad);
+        wet.fitCompound(lcd::CompoundSlot::Wet);
+        CHECK(valuesOf(lcd::ownTyreSetup(data, lcd::CompoundSlot::Wet)) == valuesOf(wet.tyres()));
     }
 }

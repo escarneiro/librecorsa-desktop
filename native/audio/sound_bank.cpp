@@ -284,7 +284,8 @@ SoundBankManifest readBankManifest(std::string_view text) {
                 auto loop = loopOf(entries[i], where + "[" + std::to_string(i) + "]", "rpm", {"gain", "throttle", "rate"});
                 if (!loop)
                     continue;
-                if (entries[i].contains("rpm") && !(loop->key > 0.0))
+                // (0 is a loop that doesn't follow the revs: a table of its own tells its speed)
+                if (entries[i].contains("rpm") && !(loop->key > 0.0 || (loop->key == 0.0 && !loop->rate.empty())))
                     read.problem(where + "[" + std::to_string(i) + "].rpm", "not above 0");
                 out.engine[v].push_back(std::move(*loop));
             }

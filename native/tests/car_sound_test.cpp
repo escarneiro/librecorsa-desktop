@@ -359,6 +359,14 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     CHECK(refusal(R"({"engine": {"ext": {}, "int": [)" + loop + "]}}").ends_with("engine.ext: no loops"));
     CHECK(refusal(R"({"engine": {"ext": [{"file": "a.ogg", "layer": "on", "rpm": 0}], "int": [)" + loop + "]}}")
               .ends_with("engine.ext[0].rpm: not above 0"));
+    // A loop at 0 is one that a table of its own tells the speed of
+    const auto still = [&](const std::string& rpm, const std::string& rate) {
+        return refusal(R"({"engine": {"ext": [{"file": "a.ogg", "layer": "on", "rpm": )" + rpm + R"(, "rate": )" + rate +
+                       R"(}], "int": [)" + loop + "]}}");
+    };
+    CHECK(still("0", "[[0, 1], [4500, 1]]") == "read");
+    CHECK(still("0", "[]").ends_with("engine.ext[0].rpm: not above 0"));
+    CHECK(still("-1", "[[0, 1], [4500, 1]]").ends_with("engine.ext[0].rpm: not above 0"));
     CHECK(refusal("{" + engine + R"(, "flatEngine": false, "shift": {"throttleCut": false}})") == "read");
 }
 

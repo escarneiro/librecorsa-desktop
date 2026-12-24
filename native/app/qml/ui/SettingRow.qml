@@ -18,6 +18,8 @@ FocusScope {
     /// Shown in place of the hint while disabled
     property string reason
     property bool forceCursor: false
+    /// The control below the words, across the row
+    property bool stacked: false
     default property alias control: slot.data
 
     signal reset
@@ -47,7 +49,7 @@ FocusScope {
     Nav.row: true
     x: -8
     width: parent ? parent.width + 16 : implicitWidth
-    implicitHeight: Math.max(52, Math.max(words.height, controls.height) + 16)
+    implicitHeight: stacked ? words.height + 8 + controls.height + 16 : Math.max(52, Math.max(words.height, controls.height) + 16)
 
     Component.onCompleted: tell()
 
@@ -80,8 +82,8 @@ FocusScope {
         id: words
 
         x: 8
-        anchors.verticalCenter: parent.verticalCenter
-        width: parent.width - 16 - controls.width - 16
+        y: row.stacked ? 8 : (parent.height - height) / 2
+        width: parent.width - 16 - (row.stacked ? 0 : controls.width + 16)
         spacing: 2
 
         Row {
@@ -116,7 +118,7 @@ FocusScope {
 
         anchors.right: parent.right
         anchors.rightMargin: 8
-        anchors.verticalCenter: parent.verticalCenter
+        y: row.stacked ? words.y + words.height + 8 : (parent.height - height) / 2
         spacing: 8
 
         IconButton {

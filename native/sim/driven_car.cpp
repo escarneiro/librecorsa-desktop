@@ -119,7 +119,7 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     VehicleSetup& live = vehicle_.setup;
     live.blankets = s[F::TyreBlankets] == 0.0 ? std::nullopt : std::optional(s[F::TyreBlankets] > 0.0);
     // The tyre setup's camber stays
-    CarData car = withChassis(base_, s);
+    CarData car = withChassis(base_, s, aeroPackage_);
     car.front.camber = vehicle_.car().front.camber;
     car.rear.camber = vehicle_.car().rear.camber;
     vehicle_.changeCar(car);
@@ -139,6 +139,13 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     vehicle_.refit();
 }
 
+void DrivenCar::setAeroPackage(AeroPackage package) {
+    aeroPackage_ = package;
+    CarData car = vehicle_.car();
+    turnWings(car, base_, chassis_, package);
+    vehicle_.changeCar(car);
+}
+
 namespace {
 
 /// A cold pressure in the sheet's terms (stated at its own temperature, to a tenth) or from them
@@ -152,15 +159,29 @@ double pressureOnSheet(const CarData& car, double ownTemperature, double pressur
            10.0;
 }
 
+/// What the sheet says of a cold pressure once the car goes from one compound to another: as far from what is usual
+/// as it was, by the front tyres' usual pressure for all four, as in the web version
+double movedPressure(const CarData& car, CompoundSlot from, CompoundSlot to, double pressure) {
+    const double before = usualColdPressure(car.compound(from).front);
+    const Compound& fitted = car.compound(to);
+    const double moved = usualColdPressure(fitted.front) + (pressure - before);
+    const TyreSetupLimits& limits = car.tyreLimits;
+    const double sheet = clamp(pressureOnSheet(car, fitted.front.pressure.coldTemperature, moved, true),
+                               limits.pressure[0], limits.pressure[1]);
+    return limits.pressureTemperature ? sheet : js::round(sheet * 10.0) / 10.0;
+}
+
 } // namespace
 
-TyreSetup ownTyreSetup(const CarData& car) {
-    const Compound& fitted = car.compounds.at(car.fitted[0]);
-    const double temperature = fitted.front.pressure.coldTemperature;
+TyreSetup ownTyreSetup(const CarData& car, CompoundSlot compound) {
+    const Compound& first = car.compound(CompoundSlot::Soft);
     TyreSetup out;
-    for (std::size_t i = 0; i < 4; i++)
-        out.pressures[i] =
-            pressureOnSheet(car, temperature, usualColdPressure(i < 2 ? fitted.front : fitted.rear), true);
+    for (std::size_t i = 0; i < 4; i++) {
+        const double usual = usualColdPressure(i < 2 ? first.front : first.rear);
+        out.pressures[i] = compound == CompoundSlot::Soft
+                               ? pressureOnSheet(car, first.front.pressure.coldTemperature, usual, true)
+                               : movedPressure(car, CompoundSlot::Soft, compound, usual);
+    }
     out.frontCamber = car.front.camber;
     out.rearCamber = car.rear.camber;
     return out;
@@ -187,6 +208,15 @@ void DrivenCar::setTyres(const TyreSetup& setup) {
     vehicle_.changeCar(car);
     for (std::size_t i = 0; i < coldPressures_.size(); i++)
         vehicle_.setColdPressure(i, coldPressures_[i]);
+}
+
+void DrivenCar::fitCompound(CompoundSlot compound) {
+    vehicle_.fitTyres(base_.fitted[static_cast<std::size_t>(compound)]);
+    for (std::size_t i = 0; i < coldPressures_.size(); i++) {
+        coldPressures_[i] = sheetPressure(movedPressure(base_, compound_, compound, coldPressures_[i]), false);
+        vehicle_.setColdPressure(i, coldPressures_[i]);
+    }
+    compound_ = compound;
 }
 
 TyreSetup DrivenCar::tyres() const {

@@ -205,8 +205,10 @@ struct Drivetrain {
     int gear = 1;
     /// rad/s
     double engineSpeed = 0.0;
-    /// The throttle plate, from 0 to 1
+    /// The throttle plate as the engine's air follows it, from 0 to 1
     double plate = 0.0;
+    /// The turbo's, as in `TurboData`
+    double boost = 0.0;
     /// 1 when closed
     double clutch = 1.0;
     /// 1 when the engine turns faster than the gearbox by its idle speed or more
@@ -242,6 +244,8 @@ struct AirForces {
     double downforce = 0.0;
     /// The front axle's part
     double frontDownforce = 0.0;
+    /// And the rear's, on a car with a map
+    double rearDownforce = 0.0;
     double drag = 0.0;
     /// Degrees that the air comes from the side
     double yaw = 0.0;
@@ -380,7 +384,7 @@ struct Surroundings {
     double spray = 0.0;
 };
 
-/// Not ported yet: cars with a turbo, hybrid or electric drive, moving wings or four driven wheels
+/// Not ported yet: cars with a hybrid or electric drive, moving wings or four driven wheels
 /// (`car_file` refuses them), the simpler physics of the computer drivers' cars, and driving along a pit lane
 /// without physics.
 class Vehicle {
@@ -427,6 +431,8 @@ public:
     /// What the last step was given, as it took it (pedals clamped): the web's `lastInputs`
     const DriverInput& lastInput() const { return lastInput_; }
     double engineRpm() const;
+    /// The turbo's pressure on a gauge that shows 1 without boost (bar)
+    double boostBar() const;
     /// A wheel's load, at rest on level ground
     double restingLoad(bool front) const;
     /// No numbers that mean the physics has blown up
@@ -546,9 +552,12 @@ private:
     bool ownClutch() const { return !setup.automaticClutch && !setup.automaticGearbox; }
     double closeClutch(const DriverInput& input, double rpm) const;
     double closeClutchByItself(const DriverInput& input, double rpm) const;
-    double openThrottle(const DriverInput& input, double rpm, double speed, bool shiftingDown);
+    double openThrottle(double time, const DriverInput& input, double rpm, double speed, bool shiftingDown);
+    /// The share of its torque that an engine has while its turbo is behind
+    double torqueForBoost(double rpm, double plate) const;
+    void spool(double time);
     bool shiftingDown() const;
-    Engine runEngine(const DriverInput& input, double rpm, double speed, double& clutch);
+    Engine runEngine(double time, const DriverInput& input, double rpm, double speed, double& clutch);
     void brake(double time, const DriverInput& input, double engineBraking);
     void turnWheels(double time, const Engine& engine, double clutch, const PerWheel& roadTorque);
     /// Turns of the engine for one of the wheels: negative in reverse, 0 in neutral
@@ -561,6 +570,14 @@ private:
 
     // vehicle_air.cpp
     void pushAir(double time);
+    /// The car's place in the air
+    struct Air;
+    Air airNow(double frontPoint, double rearPoint);
+    void pushByWings(double time, const Air& air);
+    void pushByMap(double time, const Air& air, const AeroMap& map);
+    Vector3 onFloor(double forwards) const;
+    void dragAlong(const Vector3& air, double speed, double force);
+    void pushFromSide(const Vector3& air);
 
     // vehicle_walls.cpp
     void makeOutline(const Compound& compound);
@@ -600,8 +617,19 @@ private:
         Curve drag;
         Curve liftForHeight;
         Curve dragForHeight;
+        std::optional<Curve> liftForYaw;
+        std::optional<Curve> dragForYaw;
     };
     std::vector<Wing> wings_;
+    struct MapLean {
+        explicit MapLean(const AeroMap::Lean& lean)
+            : lift(lean.lift), drag(lean.drag), balance(lean.balance) {}
+        Curve lift;
+        Curve drag;
+        Curve balance;
+    };
+    /// With a map of lift and drag: for roll, and for air from the side
+    std::optional<std::array<MapLean, 2>> mapLeans_;
     /// Where barriers touch the car, from its centre, and which of them go round it in order
     std::vector<Vector3> outline_;
     std::vector<std::size_t> outlineOrder_;

@@ -39,6 +39,15 @@ class GarageModel : public QObject {
     Q_PROPERTY(bool listFull READ listFull NOTIFY presetsChanged)
     /// The tyre a car on one compound has ("" when it has a choice)
     Q_PROPERTY(QString onlyTyre READ onlyTyre NOTIFY carChanged)
+    /// The compounds the car can choose from, softest first, by id ("soft"…; none for a car on one tyre), and the one on it
+    Q_PROPERTY(QVariantList compounds READ compounds NOTIFY carChanged)
+    Q_PROPERTY(QString compound READ compoundName NOTIFY valuesChanged)
+    /// The car's wing packages differ; the one on it ("low_downforce", "balanced" or "high_downforce"), and what it does
+    /// to the car, as the texts under menu.garage's `aeroPackageRange` (balanced: what the others would) or
+    /// `aeroPackageVsBalanced` take it: {speed, low, high} or {speed, downforce, drag}
+    Q_PROPERTY(bool choosesAero READ choosesAero NOTIFY carChanged)
+    Q_PROPERTY(QString aeroPackage READ aeroPackageName NOTIFY valuesChanged)
+    Q_PROPERTY(QVariantMap aeroEffect READ aeroEffect NOTIFY valuesChanged)
     /// The last thing done, for the note under the saved setups: {key (a menu.garage text), name, page, max, undo,
     /// seq}; empty for none
     Q_PROPERTY(QVariantMap note READ note NOTIFY noteChanged)
@@ -58,6 +67,8 @@ public:
     struct Hooks {
         std::function<void(const ChassisSetup&)> chassis;
         std::function<void(const TyreSetup&)> tyres;
+        std::function<void(CompoundSlot)> compound;
+        std::function<void(AeroPackage)> aeroPackage;
         /// The dials set (the others missing); `setTuner` then tells what the car shows
         std::function<void(const GarageTuner&)> dials;
         /// Keeps the list: false when it couldn't be
@@ -71,11 +82,15 @@ public:
         /// What the car came with
         TyreSetup ownTyres;
         SetupState setup;
+        CompoundSlot compound = CompoundSlot::Soft;
+        AeroPackage aeroPackage = AeroPackage::Balanced;
         std::vector<GaragePreset> presets;
         /// "bar" or "psi"
         std::string pressureUnit = "bar";
         /// "c" or "f"
         std::string temperatureUnit = "c";
+        /// "kmh" or "mph"
+        std::string speedUnit = "kmh";
     };
 
     /// Where an exported setup goes, and where Load .json looks
@@ -88,10 +103,13 @@ public:
 
     /// Again on another car or another of its setups from outside: the note goes with another car
     void setWorld(World world);
+    /// What the car comes with on its compound; `on`: it is on them
+    void setOwnTyres(const TyreSetup& own, bool on);
     /// What the car's dials show now
     void setTuner(const GarageTuner& tuner);
     void setPressureUnit(const std::string& unit);
     void setTemperatureUnit(const std::string& unit);
+    void setSpeedUnit(const std::string& unit);
     /// The live car each frame, none without one
     void setLive(const std::optional<DriveState>& car);
     void setFolders(Folders folders) { folders_ = std::move(folders); }
@@ -103,6 +121,11 @@ public:
     QVariantList presets() const;
     bool listFull() const { return presets_.size() >= kGaragePresetsMost; }
     QString onlyTyre() const;
+    QVariantList compounds() const;
+    QString compoundName() const;
+    bool choosesAero() const;
+    QString aeroPackageName() const;
+    QVariantMap aeroEffect() const;
     QVariantMap note() const { return note_; }
     QString copied() const { return copied_; }
     QVariantMap liveTyres() const { return liveTyres_; }
@@ -110,10 +133,13 @@ public:
     /// What the row shows for a value (the slider's text while it moves)
     Q_INVOKABLE QString textOf(const QString& rowId, double value) const;
     Q_INVOKABLE void setValue(const QString& rowId, double value);
+    /// By its id; one the car hasn't is passed over
+    Q_INVOKABLE void setCompound(const QString& id);
+    Q_INVOKABLE void setAeroPackage(const QString& id);
     Q_INVOKABLE void resetRow(const QString& rowId);
     /// The page's rows back at the car's own (the dials stay)
     Q_INVOKABLE void resetPage(const QString& pageId);
-    /// The setup back at the car's own (the dials stay)
+    /// The setup and the wings' package back at the car's own (the dials and the compound stay)
     Q_INVOKABLE void resetAll();
     /// Saved under the name, or the first free "Setup N"; one of the same name is overwritten
     Q_INVOKABLE void savePreset(const QString& name);
@@ -153,9 +179,12 @@ private:
     std::vector<SetupGroup> sheet_;
     TyreSetup ownTyres_;
     SetupState state_;
+    CompoundSlot compound_ = CompoundSlot::Soft;
+    AeroPackage aeroPackage_ = AeroPackage::Balanced;
     std::vector<GaragePreset> presets_;
     std::string pressureUnit_ = "bar";
     std::string temperatureUnit_ = "c";
+    std::string speedUnit_ = "kmh";
     bool watching_ = false;
     QVariantMap liveTyres_;
     QVariantList pages_;
@@ -167,15 +196,15 @@ private:
     QString copied_;
     QTimer copiedTimer_;
 
+    void buildPages();
     const SetupRow* rowOf(const QString& id) const;
     QString shown(const SetupRow& row, double value) const;
     /// Sends the state's chassis, tyres or dials to the car
     void put(const SetupState& next, bool chassis, bool tyres, bool dials);
-    void restore(const SetupState& before);
+    /// The whole setup as it stands, put back by the function (for an undo)
+    std::function<void()> whatIs();
     void setNote(QVariantMap note, std::function<void()> undo = {});
     void keepPresets(std::vector<GaragePreset> presets);
-    /// The car's own compound, which a setup saved or shared names
-    std::string compound() const;
     SharedSetup currentShared(const QString& name) const;
     /// A saved setup put on the car as Load does
     void loadSetup(const GaragePreset& preset);

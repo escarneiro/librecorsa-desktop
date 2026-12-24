@@ -37,6 +37,14 @@ double Vehicle::engineRpm() const {
     return state_.drive.engineSpeed * kToRpm;
 }
 
+double Vehicle::boostBar() const {
+    const std::optional<TurboData>& turbo = car_.engine.turbo;
+    // A converted car's may never make any: its engine's data has the boost in it
+    if (!turbo || !(turbo->most > 0.0))
+        return 1.0;
+    return 1.0 + (turbo->gaugeMost * state_.drive.boost) / turbo->most;
+}
+
 double Vehicle::ratio() const {
     const GearboxData& gearbox = car_.gearbox;
     const int gear = state_.drive.gear;
@@ -96,7 +104,7 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
                                     out.engineSpeed);
     if (rpm >= car_.gearbox.limiter)
         out.limiting = car_.engine.limiterCut;
-    const Engine engine = runEngine(input, rpm, speed, clutch);
+    const Engine engine = runEngine(time, input, rpm, speed, clutch);
     out.clutch = clutch;
     out.clutchSlip =
         out.gear != 0 && clutch > 0.02 && clutch < 0.99
@@ -162,7 +170,8 @@ bool Vehicle::shiftingDown() const {
 }
 
 /// The throttle plate, from 0 to 1
-double Vehicle::openThrottle(const DriverInput& input, double rpm, double speed, bool shiftingDown) {
+double Vehicle::openThrottle(double time, const DriverInput& input, double rpm, double speed,
+                             bool shiftingDown) {
     const EngineData& data = car_.engine;
     Drivetrain& out = state_.drive;
     const int map = std::clamp(setup.engineMap, 1, 5);
@@ -171,11 +180,13 @@ double Vehicle::openThrottle(const DriverInput& input, double rpm, double speed,
     const double exponent = (map >= 3 ? 1.0 + (map - 2) * 0.12 : 1.0) + lowGear;
     double plate = throttle_.at(exponent > 1.0 ? js::pow(input.throttle, exponent) : input.throttle);
 
+    /// One of the engine
+    const double turn = 60.0 / js::max(rpm, data.idle);
     if (shiftingDown && car_.gearbox.down->blip && !out.stall.stalled &&
         out.sinceDown < js::max(car_.gearbox.down->neutralUntil, car_.gearbox.down->clutchFrom)) {
         // To the speed that the lower gear asks for, less what the plate open now still adds
         const double wanted = js::min(std::abs(drivenSpin() * ratio()) * kToRpm, car_.gearbox.limiter);
-        const double empties = 60.0 / js::max(rpm, data.idle);
+        const double empties = (data.response ? data.response->fall : 0.0) + turn;
         const double gains =
             ((out.plate * power_.at(rpm) * 1000.0) / speed / data.inertia) * empties * kToRpm;
         const GearboxData::DownShift::Blip& blip = *car_.gearbox.down->blip;
@@ -186,20 +197,55 @@ double Vehicle::openThrottle(const DriverInput& input, double rpm, double speed,
         out.plate = 0.0;
         return 0.0;
     }
-    out.plate = plate;
+    if (data.response) {
+        const double lag = (plate > out.plate ? data.response->rise : data.response->fall) + turn;
+        out.plate += (plate - out.plate) * js::min(1.0, time / lag);
+    } else {
+        out.plate = plate;
+    }
     const double running = ownClutch() ? smoothStep(rpm, stallRpm(data.idle), data.idle * 0.75) : 1.0;
-    return js::max(plate, std::clamp((data.idle + 200.0 - rpm) / 800.0, 0.0, 0.15) * running);
+    return js::max(out.plate, std::clamp((data.idle + 200.0 - rpm) / 800.0, 0.0, 0.15) * running);
+}
+
+double Vehicle::torqueForBoost(double rpm, double plate) const {
+    const std::optional<TurboData>& turbo = car_.engine.turbo;
+    if (!turbo)
+        return 1.0;
+    const double boost = state_.drive.boost;
+    if (turbo->throttleInLaw)
+        return (1.0 + js::min(boost, turbo->askedBoost(rpm, plate))) / (1.0 + turbo->steadyBoost(rpm));
+    // A turbo that still turns faster than the throttle asks for gives no more
+    return js::min(1.0, (1.0 + boost) / (1.0 + turbo->steadyBoost(rpm) * plate));
+}
+
+/// Moves the turbo's boost on towards what the engine's air asks for
+void Vehicle::spool(double time) {
+    if (!car_.engine.turbo)
+        return;
+    const TurboData& turbo = *car_.engine.turbo;
+    Drivetrain& out = state_.drive;
+    const double rpm = engineRpm();
+    double wanted = turbo.askedBoost(rpm, out.plate);
+    if (const std::optional<TurboData::AntiLag>& keep = turbo.antiLag;
+        keep && out.gear > 0 && rpm > keep->leastRpm && out.plate < keep->belowPlate)
+        wanted = js::max(wanted, keep->boost);
+    // The more exhaust there is, the faster it spools up
+    const double lag = wanted > out.boost
+                           ? (turbo.spoolUp * turbo.spoolRpm) / js::max(rpm, car_.engine.idle)
+                           : turbo.spoolDown;
+    out.boost += (wanted - out.boost) * js::min(1.0, time / lag);
 }
 
 /// @param clutch opened further while shifting down
-Vehicle::Engine Vehicle::runEngine(const DriverInput& input, double rpm, double speed, double& clutch) {
+Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double rpm, double speed,
+                                   double& clutch) {
     const EngineData& data = car_.engine;
     const GearboxData& gearbox = car_.gearbox;
     Drivetrain& out = state_.drive;
     const bool stalled = out.stall.stalled;
     const bool down = shiftingDown();
     const bool upCut = gearbox.upCut && out.sinceUp < *gearbox.upCut;
-    double plate = openThrottle(input, rpm, speed, down);
+    double plate = openThrottle(time, input, rpm, speed, down);
     if (out.limiting > 0.0 || (upCut && gearbox.upCutByPedal))
         plate = 0.0;
     const double cut = upCut ? 1.0 : std::clamp(1.0 - input.ignition, 0.0, 1.0);
@@ -216,7 +262,7 @@ Vehicle::Engine Vehicle::runEngine(const DriverInput& input, double rpm, double 
     const double most = (labouring * forGear * power_.at(rpm) * map * air * 1000.0) / speed;
     const double burning = plate * most * (1.0 - cut);
     const double stopping = stalled ? std::clamp(out.engineSpeed / 30.0, 0.0, 1.0) : 1.0;
-    double torque = burning - (1.0 - plate) * overrun_.at(rpm) * setup.engineBraking * stopping;
+    double torque = burning * torqueForBoost(rpm, plate) - (1.0 - plate) * overrun_.at(rpm) * setup.engineBraking * stopping;
     if (out.shifting > 0.0 && torque > 0.0 && !down)
         torque *= gearbox.shiftTorque;
     if (torque > 0.0)

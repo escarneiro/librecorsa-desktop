@@ -8,7 +8,7 @@ import LibreCorsa.Native
 FocusScope {
     id: group
 
-    /// [{ id, label, disabled }]
+    /// [{ id, label, disabled, icon }]; `icon` is for `iconPart`
     property var options: []
     property string value
     /// "md" 40 px or "sm" 36 px options
@@ -19,6 +19,10 @@ FocusScope {
     property string forceCursorOn
     /// The options share the width it is given (the web's `fill`)
     property bool fill: false
+    /// With `fill`: each option takes room by its label instead of an equal share
+    property bool byContent: false
+    /// Drawn before each label: an item with an `icon`
+    property Component iconPart: null
 
     signal chosen(string id)
 
@@ -82,7 +86,20 @@ FocusScope {
                 readonly property bool isChosen: modelData.id === group.value
                 readonly property bool off: group.disabled || modelData.disabled === true
 
-                width: group.fill && group.options.length > 0 ? (group.width - 8) / group.options.length : label.width + 28
+                readonly property real own: words.width + (group.byContent ? 24 : 28)
+
+                width: {
+                    const n = group.options.length;
+                    if (!group.fill || n === 0)
+                        return own;
+                    if (!group.byContent)
+                        return (group.width - 8) / n;
+                    // What is left over is shared out evenly
+                    let all = 0;
+                    for (const child of pills.children)
+                        all += child.own || 0;
+                    return own + Math.max(0, (group.width - 8 - all) / n);
+                }
                 height: group.size === "md" ? 40 : 36
                 opacity: off ? 0.4 : 1
                 scale: press.pressed && !off ? 0.985 : 1
@@ -95,16 +112,28 @@ FocusScope {
                     hovered: press.containsMouse && !pill.off
                     pressed: press.pressed && !pill.off
                 }
-                UiText {
-                    id: label
+                Row {
+                    id: words
 
                     anchors.centerIn: parent
-                    role: "body"
-                    size: group.size === "md" ? 14 : 13
-                    weight: 600
-                    lineHeightFactor: 1.25
-                    color: face.ink
-                    text: pill.modelData.label
+                    spacing: 6
+
+                    Loader {
+                        anchors.verticalCenter: parent.verticalCenter
+                        active: group.iconPart !== null
+                        visible: active
+                        sourceComponent: group.iconPart
+                        onLoaded: item.icon = pill.modelData.icon
+                    }
+                    UiText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "body"
+                        size: group.size === "md" ? 14 : 13
+                        weight: 600
+                        lineHeightFactor: 1.25
+                        color: face.ink
+                        text: pill.modelData.label
+                    }
                 }
                 MouseArea {
                     id: press

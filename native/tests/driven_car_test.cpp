@@ -19,6 +19,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -40,9 +41,11 @@ constexpr double kNothing = std::numeric_limits<double>::quiet_NaN();
 
 using Json = nlohmann::json;
 
+/// `LCD_DRIVEN_CAR_REFERENCE`: one's own car's drives instead (`CAR=` in the tool)
 const Json& reference() {
     static const Json all = [] {
-        std::ifstream in(kRepository / "native/tests/driven_car_reference.json");
+        const char* other = std::getenv("LCD_DRIVEN_CAR_REFERENCE");
+        std::ifstream in(other != nullptr ? std::filesystem::path(other) : kRepository / "native/tests/driven_car_reference.json");
         REQUIRE(in);
         return Json::parse(in);
     }();
@@ -50,8 +53,13 @@ const Json& reference() {
 }
 
 const lcd::CarData& carOf(const std::string& name) {
+    if (name == "own") {
+        static const lcd::CarData own = lcd::carOfModel(reference().at("ownModel").get<std::string>()).value();
+        return own;
+    }
     static const std::map<std::string, lcd::CarData> cars{
         {"vw-scirocco-gtx", lcd::ownCar("vw-scirocco-gtx")},
+        {"nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc")},
         {"odd", lcd::wholeCar(reference().at("cars").at("odd").dump())},
         {"bonneville", lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
                                                      "/bonneville-58/bonneville-58.glb")
@@ -217,6 +225,18 @@ void happen(lcd::DrivenCar& car, const Json& event) {
         const Json& setup = event["setup"];
         if (setup.contains("tyres"))
             car.setTyres(tyresOf(setup["tyres"]));
+        if (setup.contains("compound")) {
+            const auto& slots = lcd::kCompoundSlotNames;
+            const auto found = std::ranges::find(slots, setup["compound"].get<std::string>());
+            REQUIRE(found != slots.end());
+            car.fitCompound(static_cast<lcd::CompoundSlot>(found - slots.begin()));
+        }
+        if (setup.contains("aero")) {
+            const auto& names = lcd::kAeroPackageNames;
+            const auto found = std::ranges::find(names, setup["aero"].get<std::string>());
+            REQUIRE(found != names.end());
+            car.setAeroPackage(static_cast<lcd::AeroPackage>(found - names.begin()));
+        }
         if (setup.contains("chassis"))
             car.setChassis(chassisOf(setup["chassis"]));
         if (setup.contains("tuner")) {

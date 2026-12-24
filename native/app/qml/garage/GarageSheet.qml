@@ -602,6 +602,49 @@ Column {
             hint: sheet.tx("specCompound", { tyre: sheet.model.onlyTyre })
         }
         SettingRow {
+            objectName: "row-compound"
+            visible: sheet.page.extras.includes("compound") && sheet.model.compounds.length > 0
+            stacked: true
+            label: sheet.texts.tyreCompound
+
+            Segmented {
+                width: parent.parent.parent.width - 16
+                fill: true
+                byContent: true
+                value: sheet.model.compound
+                options: sheet.model.compounds.map(id => ({ id: id, label: sheet.texts["compound." + id], icon: id }))
+                iconPart: CompoundGlyph {
+                    property string icon
+                    compound: icon
+                }
+                onChosen: id => sheet.model.setCompound(id)
+            }
+        }
+        SettingRow {
+            objectName: "row-aeroPackage"
+            visible: sheet.page.extras.includes("aeroPackage") && sheet.model.choosesAero
+            stacked: true
+            label: sheet.texts.aeroPackage
+            hint: {
+                const hints = { low_downforce: "lowDownforceHint", balanced: "balancedHint", high_downforce: "highDownforceHint" };
+                const kind = sheet.model.aeroPackage;
+                return sheet.texts[hints[kind]] + " "
+                    + sheet.tx(kind === "balanced" ? "aeroPackageRange" : "aeroPackageVsBalanced", sheet.model.aeroEffect);
+            }
+
+            Segmented {
+                width: parent.parent.parent.width - 16
+                fill: true
+                value: sheet.model.aeroPackage
+                options: [
+                    { id: "low_downforce", label: sheet.texts.lowDownforce },
+                    { id: "balanced", label: sheet.texts.balanced },
+                    { id: "high_downforce", label: sheet.texts.highDownforce }
+                ]
+                onChosen: id => sheet.model.setAeroPackage(id)
+            }
+        }
+        SettingRow {
             objectName: "row-assists"
             visible: sheet.page.extras.includes("assists")
             label: sheet.texts.assists

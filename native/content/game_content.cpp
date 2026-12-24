@@ -19,8 +19,6 @@ namespace {
 using Json = nlohmann::json;
 namespace fs = std::filesystem;
 
-/// The one vehicle model this version drives
-constexpr const char* kDrivenModel = "vw-scirocco-gtx";
 constexpr const char* kLibreCorsa = "LibreCorsa";
 
 /// The text of a file, or why it can't be read
@@ -157,7 +155,7 @@ std::set<std::string> carProfiles(ContentPackage& pkg) {
             pkg.errors.push_back(file + ": " + problem);
             continue;
         }
-        if (c.physicsModel != kDrivenModel) {
+        if (!hasOwnCar(c.physicsModel)) {
             // The web checks it on that model's own physics, which this version hasn't: listed, not drivable
             taken.insert(c.id);
             continue;
@@ -178,7 +176,7 @@ std::set<std::string> carProfiles(ContentPackage& pkg) {
 /// Why this version can't drive a car yet
 std::optional<std::string> notDrivable(const ContentCar& car) {
     std::error_code error;
-    if (car.physics != kDrivenModel)
+    if (!hasOwnCar(car.physics))
         return car.physicsFile ? "It changes the " + car.physics + "'s physics, which this version doesn't have yet"
                                : "It drives as the " + car.physics + ", which this version doesn't have yet";
     if (!fs::is_regular_file(car.model, error))

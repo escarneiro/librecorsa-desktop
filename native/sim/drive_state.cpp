@@ -54,6 +54,7 @@ DriveState stateOf(const DrivenCar& car) {
     out.throttle = vehicle.lastInput().throttle;
     out.brake = vehicle.lastInput().brake;
     out.stalled = from.drive.stall.stalled;
+    out.boostBar = vehicle.boostBar();
     out.pose.steering = car.steering();
     out.pose.longitudinalG = from.longitudinalG;
     // The vehicle's is + to the left
