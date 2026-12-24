@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/air_haze.hpp"
+#include "render/atmosphere.hpp"
 #include "render/attachment.hpp"
 #include "render/bloom.hpp"
 #include "render/car_reflections.hpp"
@@ -106,7 +108,7 @@ public:
     void setCarPicture(std::size_t texture, Image picture) { car_->setPicture(texture, std::move(picture)); }
 
     /// How the next frames are drawn. A change in the scene's size or samples waits for the card.
-    void setGraphics(const GraphicsPlan& plan) { wanted_ = plan; }
+    void setGraphics(const GraphicsPlan& plan);
 
     /// The window has a new surface
     void attach(VkSurfaceKHR surface);
@@ -168,6 +170,10 @@ private:
     void drawMirrors(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn);
     void drawBehind(VkCommandBuffer commands, const RearView& view, const RearCamera& from,
                     std::uint32_t picture, const ModelView::Scene& drawn);
+    /// Whether something reads how far each pixel of the scene is
+    bool readsDepths() const { return plan_.occlusionSamples > 0 || plan_.airHaze; }
+    /// The scene's own, of one sample
+    const Attachment& depths() const { return plan_.multisampled ? depthOnce_ : depth_; }
     /// The exposure for an eye that looks where this camera does
     void adaptEye(const SceneState& scene);
     /// What tone_map.frag adds to the scene
@@ -194,9 +200,12 @@ private:
     SkyMoment moment_;
     SkyLight daylight_;
     SkyRenewal renewal_;
+    Atmosphere atmosphere_;
     Environment environment_;
     SunShadow shadow_;
     Sky sky_;
+    /// If the card can do it
+    std::optional<AirHaze> airHaze_;
     ContactShadow contactShadow_;
     CarReflections reflections_;
     ReflectionPace pace_;

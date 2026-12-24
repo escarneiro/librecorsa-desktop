@@ -158,8 +158,7 @@ SkyLook skyLook(const SkyMoment& m, double night) {
     out.turbidity = static_cast<float>(2.8 + 6.0 * m.cloud);
     out.rayleigh = static_cast<float>(1.8 * (1.0 - 0.5 * m.cloud));
     out.night = static_cast<float>(night * (1.0 - 0.4 * m.rain));
-    const double clear = 1.0 - clamp((m.cloud - 0.2) / 0.5, 0.0, 1.0);
-    out.stars = static_cast<float>(night * night * clear * (1.0 - js::min(1.0, m.rain * 2.0)));
+    out.stars = static_cast<float>(starShare(m));
     out.veil = static_cast<float>(js::min(0.95, 1.1 * m.rain));
     return out;
 }
@@ -170,7 +169,17 @@ double nightShare(double elevation) {
     return js::min(1.0, js::max(0.0, (-elevation - 3.0) / 10.0));
 }
 
-SkyLight skyLight(const SkyMoment& m) {
+double starShare(const SkyMoment& m) {
+    const double night = nightShare(m.elevation);
+    const double clear = 1.0 - clamp((m.cloud - 0.2) / 0.5, 0.0, 1.0);
+    return night * night * clear * (1.0 - js::min(1.0, m.rain * 2.0));
+}
+
+std::array<float, 4> sunPlace(const SkyMoment& m) {
+    return packed(towards(m.elevation, m.azimuth), 0.0);
+}
+
+SkyLight skyLight(const SkyMoment& m, bool throughAir) {
     const double e = m.elevation;
     const double night = nightShare(e);
     const double day = 1.0 - night;
@@ -203,7 +212,8 @@ SkyLight skyLight(const SkyMoment& m) {
     out.light.fromAbove = packed(above, fill);
     out.light.fromBelow = packed(below, fill);
     out.light.haze = packed(haze, hazeLight,
-                            kHazeStrength + kHazeStrength * 1.2 * m.cloud + 0.0022 * js::pow(m.rain, 1.2));
+                            kHazeStrength * (throughAir ? 0.28 : 1.0) + kHazeStrength * 1.2 * m.cloud +
+                                0.0022 * js::pow(m.rain, 1.2));
     out.light.exposure = static_cast<float>(at(kExposure, e) * (1.0 + 0.3 * m.cloud));
     out.light.surroundings = static_cast<float>(surroundings * (1.0 - 0.25 * m.rain));
     out.sky = skyLook(m, night);
@@ -219,7 +229,7 @@ SkyLight skyLight(const SkyMoment& m) {
     return out;
 }
 
-bool SkyRenewal::due(const SkyMoment& now, double seconds) {
+bool SkyRenewal::due(const SkyMoment& now, double seconds, bool physical) {
     if (seconds_)
         *seconds_ += seconds;
     const double risen = std::abs(now.elevation - made_.elevation);
@@ -228,9 +238,10 @@ bool SkyRenewal::due(const SkyMoment& now, double seconds) {
     const bool moved =
         risen > 1.0 || std::abs(now.azimuth - made_.azimuth) > 2.0 || clouded > 0.05 || rained > 0.05;
     const bool jumped = risen > 8.0 || clouded > 0.3 || rained > 0.3;
-    if (seconds_ && !(moved && (jumped || *seconds_ > 1.5)))
+    if (seconds_ && physical == physical_ && !(moved && (jumped || *seconds_ > 1.5)))
         return false;
     made_ = now;
+    physical_ = physical;
     seconds_ = 0.0;
     return true;
 }

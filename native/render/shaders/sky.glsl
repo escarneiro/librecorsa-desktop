@@ -1,6 +1,8 @@
 // A clear sky: Three.js's Sky (MIT, three.js authors; after Preetham, Shirley and Smits, "A Practical Analytic Model
 // for Daylight") with the settings and the limits of the web version's golden-hour-environment.ts
 
+#include "night_sky.glsl"
+
 const float PI = 3.141592653589793;
 
 const float MIE_COEFFICIENT = 0.005;
@@ -16,29 +18,6 @@ struct SkyLook {
     float stars;
     float veil;
 };
-
-// The web's night-sky.ts: a real night sky is never black
-const vec3 NIGHT_HORIZON = vec3(0.028, 0.038, 0.064);
-const vec3 NIGHT_ZENITH = vec3(0.007, 0.01, 0.024);
-
-/// One star in about one square in seventy, on a grid over all directions
-/// @param pixel the angle that a pixel spans
-vec3 starLight(vec3 direction, float pixel) {
-    if (direction.y <= 0.03)
-        return vec3(0.0);
-    vec3 square = floor(direction * 360.0);
-    vec3 chance = fract(sin(vec3(dot(square, vec3(127.1, 311.7, 74.7)), dot(square, vec3(269.5, 183.3, 246.1)),
-                                 dot(square, vec3(113.5, 271.9, 124.6)))) *
-                        43758.5453);
-    if (chance.x <= 0.989)
-        return vec3(0.0);
-    vec3 star = normalize((square + 0.15 + 0.7 * fract(chance * 7.31)) / 360.0);
-    float away = length(direction - star) / max(pixel, 1e-6);
-    // Most are faint and a few bright; some warmer, some cooler; fewer towards the horizon
-    float bright = 0.05 + 0.9 * pow(chance.y, 9.0);
-    vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.72), chance.z);
-    return tint * (bright * exp(-away * away * 1.4) * smoothstep(0.03, 0.25, direction.y));
-}
 
 /// Light that comes from a direction
 /// @param sunDisc 1 with the sun itself, 0 with only the glow around it
@@ -71,7 +50,7 @@ vec3 skyLight(vec3 direction, SkyLook look, float sunDisc, float pixel) {
     vec3 sky = ((light + 0.1 * left) * 0.04 + sun + vec3(0.0, 0.0003, 0.00075)) * look.toSun.w;
     // Rain clouds close the sky: its blue goes to a cool grey as bright
     sky = mix(sky, dot(sky, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.93, 0.96, 1.0), look.veil);
-    sky += mix(NIGHT_HORIZON, NIGHT_ZENITH, smoothstep(-0.04, 0.55, direction.y)) * look.night;
+    sky += nightGlow(direction) * look.night;
     if (look.stars > 0.002 && pixel > 0.0)
         sky += starLight(direction, pixel) * look.stars;
     return sky;

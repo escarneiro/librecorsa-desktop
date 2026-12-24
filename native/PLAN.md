@@ -253,7 +253,7 @@ web's picture of the same place.
 | [x] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
 | [x] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`). Two commits: the wheels, tyres and driver, then the cameras | L | A lap in each camera on the Scirocco and a converted car |
 | [x] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
-| [ ] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
+| [x] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
 | [ ] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
 | [ ] | **7.12** Particles: tyre smoke, dust, grass and gravel, sparks (`visual-fx.ts`, `floor-sparks.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
 | [ ] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
@@ -354,7 +354,13 @@ web's picture of the same place.
   colours of dusk and night are the web's in 700 made-up skies, clear, cloudy and in rain. The sky's picture that cars reflect
   is made again as the sun moves on. Beside the web at Spa from dawn to night the pictures are alike but for the headlights
   (7.11). Left out: the colours of three circuits that only LibreCorsa has (Monaco, VIR, Qiddiya). Clouds and rain are in the
-  curves but can't be chosen yet: 7.13, 7.15 and milestone 8. Part 2, the physical sky of Medium and High, is next.
+  curves but can't be chosen yet: 7.13, 7.15 and milestone 8.
+- **7.10**, part 2 (2026-12-24): the physical sky. Medium and High show the web's sky made from the air itself, also in the
+  cars' reflections and the mirrors; High adds the haze that the air puts before far things. Low keeps the plain sky. In
+  1,897 directions at many hours and weathers the sky is at most 1.7 % from the web's (0.14 % on average), the haze at 868
+  places at most 0.7 %. Different on purpose: the web works out the sky's tables at each start, here they come with the
+  program (1.7 MB), so starting takes no longer and weak cards need nothing special; and the web leaves the haze out under a
+  circuit's own start height, here it goes on. The clouds that the web draws in this sky are step 7.15.
 
 ### Later milestones
 

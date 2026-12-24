@@ -11,6 +11,7 @@ namespace lcd {
 
 namespace {
 
+#include "shaders/air_cube.comp.h"
 #include "shaders/reflection_table.comp.h"
 #include "shaders/sky_cube.comp.h"
 
@@ -24,10 +25,25 @@ struct Around {
     std::array<float, 4> ground;
 };
 
-// One set for each thing written: the sharp picture and the table
-constexpr std::array kPool{VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2}};
+/// As in air_cube.comp
+struct AirAround {
+    AirLook look;
+    std::array<float, 4> ground;
+};
+
+// One set for each thing written: the sharp picture, by either sky, and the table
+constexpr std::array kPool{
+    VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3},
+    VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, Atmosphere::kBindings}};
 constexpr std::array kBindings{VkDescriptorSetLayoutBinding{1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
                                                             VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+
+std::array<VkDescriptorSetLayoutBinding, Atmosphere::kBindings + 1> airBindings() {
+    const auto tables = Atmosphere::bindings(VK_SHADER_STAGE_COMPUTE_BIT);
+    return {tables[0], tables[1], tables[2],
+            VkDescriptorSetLayoutBinding{Atmosphere::kBindings, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
+                                         VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+}
 
 constexpr std::uint32_t groups(std::uint32_t size) {
     return (size + kGroup - 1) / kGroup;
@@ -39,12 +55,17 @@ constexpr ImageUse kComputed{VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUT
 
 } // namespace
 
-Environment::Environment(const Device& device)
-    : descriptors_(device, 2, kPool), layout_(descriptors_.layout(kBindings)),
+Environment::Environment(const Device& device, const Atmosphere& atmosphere)
+    : descriptors_(device, 3, kPool), layout_(descriptors_.layout(kBindings)),
+      airLayout_(descriptors_.layout(airBindings())),
       makeSky_(device, sky_cube_comp, layout_, sizeof(Around)),
+      makeAir_(device, air_cube_comp, airLayout_, sizeof(AirAround)),
       surroundings_(device, EnvironmentMap::MadeBy::Computing), sky_(descriptors_.allocate(layout_)),
-      table_(device, ComputedImage::Shape::Flat, kTableSize, 1) {
+      air_(descriptors_.allocate(airLayout_)), table_(device, ComputedImage::Shape::Flat, kTableSize, 1) {
     descriptors_.write(sky_, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, surroundings_.sharp().writing(0));
+    atmosphere.write(descriptors_, air_);
+    descriptors_.write(air_, Atmosphere::kBindings, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                       surroundings_.sharp().writing(0));
     const ComputePipeline makeTable(device, reflection_table_comp, layout_, 0);
     const VkDescriptorSet table = descriptors_.allocate(layout_);
     descriptors_.write(table, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, table_.writing(0));
@@ -55,11 +76,17 @@ Environment::Environment(const Device& device)
     work.finish();
 }
 
-void Environment::renew(VkCommandBuffer commands, const SkyLight& light) {
-    const Around constants{light.sky, light.ground};
+void Environment::renew(VkCommandBuffer commands, const SkyMoment& moment, const SkyLight& light,
+                        bool physical) {
+    const std::uint32_t size = groups(surroundings_.sharp().size());
     surroundings_.begin(commands);
-    makeSky_.run(commands, sky_, std::as_bytes(std::span(&constants, 1)),
-                 groups(surroundings_.sharp().size()));
+    if (physical) {
+        const AirAround constants{airAround(moment), light.ground};
+        makeAir_.run(commands, air_, std::as_bytes(std::span(&constants, 1)), size);
+    } else {
+        const Around constants{light.sky, light.ground};
+        makeSky_.run(commands, sky_, std::as_bytes(std::span(&constants, 1)), size);
+    }
     surroundings_.blur(commands);
 }
 

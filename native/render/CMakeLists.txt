@@ -4,6 +4,12 @@ include(${PROJECT_SOURCE_DIR}/cmake/Shaders.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/Embed.cmake)
 
 add_library(lcd_render STATIC
+    air_haze.cpp
+    air_haze.hpp
+    air_look.cpp
+    air_look.hpp
+    atmosphere.cpp
+    atmosphere.hpp
     attachment.cpp
     attachment.hpp
     barrier.cpp
@@ -95,6 +101,8 @@ add_library(lcd_render STATIC
 target_include_directories(lcd_render PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_render PUBLIC lcd_content lcd_options Vulkan::Vulkan)
 lcd_add_shaders(lcd_render
+    shaders/air.frag
+    shaders/air_cube.comp
     shaders/bloom_bright.frag
     shaders/bloom_down.frag
     shaders/bloom_up.frag
@@ -103,6 +111,7 @@ lcd_add_shaders(lcd_render
     shaders/filter_cube.comp
     shaders/glass_blur.frag
     shaders/glass_down.frag
+    shaders/haze.frag
     shaders/mend_cube.comp
     shaders/mirror_glass.frag
     shaders/mirror_glass.vert
@@ -122,6 +131,8 @@ lcd_add_shaders(lcd_render
     shaders/sky.frag
     shaders/sky_cube.comp
     shaders/tone_map.frag)
+# What air scatters, from tools/atmosphere-reference.ts
+lcd_embed(lcd_render atmosphere.bin kAtmosphere)
 # The ground seen from nearby, from the web version: scans from Poly Haven (CC0; CREDITS.md)
 lcd_embed(lcd_render ../../public/surface/asphalt-nr.jpg kAsphaltDetail)
 lcd_embed(lcd_render ../../public/surface/kerb-nr.jpg kKerbDetail)

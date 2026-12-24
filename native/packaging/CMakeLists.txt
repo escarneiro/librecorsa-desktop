@@ -21,5 +21,6 @@ install(FILES ${PROJECT_SOURCE_DIR}/third_party/v8-math/LICENSE DESTINATION ${LC
 install(FILES ${PROJECT_SOURCE_DIR}/third_party/lucide/LICENSE DESTINATION ${LCD_LICENCES} RENAME LICENSE.lucide)
 install(FILES ${PROJECT_SOURCE_DIR}/third_party/basisu/LICENSE DESTINATION ${LCD_LICENCES} RENAME LICENSE.basisu)
 install(FILES ${PROJECT_SOURCE_DIR}/third_party/v8-math/LICENSE.fdlibm ${PROJECT_SOURCE_DIR}/audio/LICENSE.chromium
+    ${PROJECT_SOURCE_DIR}/render/LICENSE.atmosphere
     ${LCD_REPOSITORY}/src/app/fonts/OFL-Geist.txt ${LCD_REPOSITORY}/src/app/fonts/OFL-ChakraPetch.txt
     DESTINATION ${LCD_LICENCES})

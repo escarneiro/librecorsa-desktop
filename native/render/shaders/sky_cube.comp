@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "cube.glsl"
+#include "ground_disc.glsl"
 #include "sky.glsl"
 
 // Everything around, as a car reflects it: the sky without the sun, which lights by itself, over a plain dark ground
@@ -13,15 +14,11 @@ layout(push_constant) uniform Light {
     vec4 ground;
 };
 
-// The web version's: a disc this wide and this far below
-const float GROUND_RADIUS = 900.0;
-const float GROUND_BELOW = 1.5;
-
 void main() {
     ivec3 pixel = ivec3(gl_GlobalInvocationID);
     vec3 direction = cubeDirection(pixel, imageSize(surroundings).x);
     vec3 light = skyLight(direction, look, 0.0, 0.0);
-    if (length(direction.xz) * GROUND_BELOW < -direction.y * GROUND_RADIUS)
+    if (onGroundDisc(direction))
         light = ground.rgb;
     imageStore(surroundings, pixel, vec4(light, 1.0));
 }

@@ -109,11 +109,13 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     VkPipelineColorBlendAttachmentState target{};
     target.blendEnable = options.blend != Blend::None ? VK_TRUE : VK_FALSE;
     target.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-    target.dstColorBlendFactor =
-        options.blend == Blend::Over ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+    target.dstColorBlendFactor = options.blend == Blend::Over      ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
+                                 : options.blend == Blend::Through ? VK_BLEND_FACTOR_SRC1_COLOR
+                                                                   : VK_BLEND_FACTOR_ONE;
     target.colorBlendOp = options.blend == Blend::Subtract ? VK_BLEND_OP_REVERSE_SUBTRACT : VK_BLEND_OP_ADD;
     target.srcAlphaBlendFactor = target.srcColorBlendFactor;
-    target.dstAlphaBlendFactor = target.dstColorBlendFactor;
+    target.dstAlphaBlendFactor =
+        options.blend == Blend::Through ? VK_BLEND_FACTOR_SRC1_ALPHA : target.dstColorBlendFactor;
     target.alphaBlendOp = target.colorBlendOp;
     target.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
                             VK_COLOR_COMPONENT_A_BIT;

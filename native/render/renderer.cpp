@@ -69,9 +69,10 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
              VK_IMAGE_ASPECT_COLOR_BIT),
       graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
               VK_IMAGE_ASPECT_COLOR_BIT),
-      daylight_(skyLight(moment_)), environment_(device_), shadow_(device_),
-      sky_(device_, samples_.samples()), contactShadow_(device_, samples_.samples()), reflections_(device_),
-      surfaces_(device_), road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
+      daylight_(skyLight(moment_)), atmosphere_(device_), environment_(device_, atmosphere_),
+      shadow_(device_), sky_(device_, atmosphere_, samples_.samples()),
+      contactShadow_(device_, samples_.samples()), reflections_(device_), surfaces_(device_),
+      road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
       car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled,
                                        false)),
       track_(std::make_unique<ModelView>(device_, around(*road_), track, kFramesInFlight, plan_.multisampled,
@@ -83,6 +84,9 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
     car_->setPaint(paint);
+    if (device_.blendsThrough())
+        airHaze_.emplace(device_, atmosphere_);
+    setGraphics(plan_);
     try {
         for (Frame& f : frames_)
             createFrame(f);
@@ -150,6 +154,11 @@ void Renderer::destroyFrames() {
     }
 }
 
+void Renderer::setGraphics(const GraphicsPlan& plan) {
+    wanted_ = plan;
+    wanted_.airHaze = plan.airHaze && airHaze_;
+}
+
 void Renderer::attach(VkSurfaceKHR surface) {
     swapchain_.emplace(device_, surface);
     stale_ = true;
@@ -172,7 +181,8 @@ bool Renderer::resize(VkExtent2D windowSize) {
         return false;
     if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height) {
         if (wanted_.multisampled != plan_.multisampled || wanted_.scale != plan_.scale ||
-            wanted_.glows != plan_.glows || wanted_.occlusionSamples != plan_.occlusionSamples) {
+            wanted_.glows != plan_.glows || wanted_.occlusionSamples != plan_.occlusionSamples ||
+            wanted_.airHaze != plan_.airHaze) {
             // The frames in flight still use the old images
             device_.waitIdle();
             remakeScene();
@@ -221,13 +231,14 @@ void Renderer::remakeScene() {
         bloom_.read(scene_);
         pictures.glow = bloom_.view();
     }
+    if (readsDepths() && plan_.multisampled)
+        depthOnce_.resize(size);
+    if (plan_.airHaze)
+        airHaze_->read(depths());
     if (plan_.occlusionSamples > 0) {
-        if (plan_.multisampled)
-            depthOnce_.resize(size);
-        const Attachment& depths = plan_.multisampled ? depthOnce_ : depth_;
-        occlusion_.read(depths);
+        occlusion_.read(depths());
         pictures.creases = occlusion_.view();
-        pictures.depths = depths.view();
+        pictures.depths = depths().view();
     }
     toneMap_.read(pictures);
 }
@@ -303,8 +314,9 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     constexpr ImageUse presenting{VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
 
-    if (scene.sky != moment_)
-        daylight_ = skyLight(moment_ = scene.sky);
+    moment_ = scene.sky;
+    daylight_ = skyLight(moment_, plan_.airHaze);
+    sky_.show(moment_, daylight_.sky, plan_.physicalSky);
     adaptEye(scene);
     drawScene(commands, scene);
     drawEffects(commands, scene);
@@ -335,8 +347,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
     const std::array<float, 4>& light = daylight_.light.toSun;
     const Vec3 toSun{light[0], light[1], light[2]};
-    if (renewal_.due(moment_, scene.seconds))
-        environment_.renew(commands, daylight_);
+    if (renewal_.due(moment_, scene.seconds, plan_.physicalSky))
+        environment_.renew(commands, moment_, daylight_, plan_.physicalSky);
     const auto cascades = sunCascades(scene.camera, aspect, toSun, shadow_.shape());
     road_->advance(commands, frame_, plan_.groundDetail, scene.seconds,
                    scene.rolling ? &*scene.rolling : nullptr);
@@ -397,14 +409,14 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     depthTarget.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depthTarget.clearValue.depthStencil.depth = depth::kFarthest;
-    const bool creases = plan_.occlusionSamples > 0;
-    if (creases && plan_.multisampled) {
+    const bool depthsRead = readsDepths();
+    if (depthsRead && plan_.multisampled) {
         transition(commands, depthOnce_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, kSceneBefore, kDepthResolving);
         // Every card can do this one
         depthTarget.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
         depthTarget.resolveImageView = depthOnce_.view();
         depthTarget.resolveImageLayout = kDepthResolving.layout;
-    } else if (creases) {
+    } else if (depthsRead) {
         depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     }
     beginRendering(commands, size, colour, &depthTarget);
@@ -413,7 +425,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (mirrorGlass_ && scene.mirrors.body)
         mirrorGlass_->draw(commands, scene.camera.viewProjection(aspect), *scene.mirrors.body);
     track_->drawSolid(commands, frame_);
-    sky_.draw(commands, scene.camera, daylight_.sky, aspect);
+    sky_.draw(commands, scene.camera, aspect);
     if (scene.carFootprint)
         contactShadow_.draw(commands, ContactShadow::Of::Car, *scene.carFootprint, scene.camera, aspect);
     for (const Footprint& tyre : scene.tyreFootprints)
@@ -422,9 +434,11 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     car_->drawSeeThrough(commands, frame_);
     vkCmdEndRendering(commands);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
-    if (creases)
-        transition(commands, (plan_.multisampled ? depthOnce_ : depth_).image(), VK_IMAGE_ASPECT_DEPTH_BIT,
+    if (depthsRead)
+        transition(commands, depths().image(), VK_IMAGE_ASPECT_DEPTH_BIT,
                    plan_.multisampled ? kDepthResolving : kDepthDrawing, kShaderRead);
+    if (plan_.airHaze)
+        airHaze_->draw(commands, scene_, scene.camera, hazeLook(moment_, scene.camera.position[1]));
 }
 
 void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene,
@@ -448,7 +462,7 @@ void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene
         track_->prepareAside(frame_, side, seen);
         reflections_.beginSide(commands, side);
         track_->drawAsideSolid(commands, frame_, side);
-        sky_.drawReflected(commands, camera, daylight_.sky);
+        sky_.drawReflected(commands, camera);
         track_->drawAsideSeeThrough(commands, frame_, side);
         reflections_.endSide(commands, side);
     }
@@ -479,7 +493,7 @@ void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const 
     track_->prepareAside(frame_, picture, seen);
     view.begin(commands);
     track_->drawAsideSolid(commands, frame_, picture);
-    sky_.drawBehind(commands, from.camera, daylight_.sky, from.aspect);
+    sky_.drawBehind(commands, from.camera, from.aspect);
     track_->drawAsideSeeThrough(commands, frame_, picture);
     view.end(commands);
 }

@@ -43,7 +43,10 @@ struct PipelineOptions {
         Over,
         /// Added to it, or taken away from it, alpha as well
         Add,
-        Subtract
+        Subtract,
+        /// Added to what is there, once that is multiplied by the shader's second colour
+        /// (Device::blendsThrough)
+        Through
     };
     Blend blend = Blend::None;
     std::uint32_t pushConstantBytes = 0;

@@ -57,20 +57,27 @@ struct SkyLight {
     /// The light that the ground gives back, for the picture that surfaces reflect
     std::array<float, 4> ground;
 };
-SkyLight skyLight(const SkyMoment& moment);
+/// @param throughAir the air between is drawn apart (air_haze.hpp), so that the plain haze is thinner
+SkyLight skyLight(const SkyMoment& moment, bool throughAir = false);
 
 /// 0 by day and until the sun is 3 degrees under the horizon, 1 from 13 degrees under
 double nightShare(double elevation);
+/// How many of the stars show: none under clouds or in rain
+double starShare(const SkyMoment& moment);
+/// Towards the sun, under the horizon too; the fourth number is 0
+std::array<float, 4> sunPlace(const SkyMoment& moment);
 
 /// When what surfaces reflect of the sky needs making again: as the sun has moved on, but not in every frame
 class SkyRenewal {
 public:
     /// To be asked in every frame; the picture is taken as made once this says so
     /// @param seconds since the last frame
-    bool due(const SkyMoment& now, double seconds);
+    /// @param physical which of the two skies it shows
+    bool due(const SkyMoment& now, double seconds, bool physical = false);
 
 private:
     SkyMoment made_;
+    bool physical_ = false;
     /// Since then
     std::optional<double> seconds_;
 };

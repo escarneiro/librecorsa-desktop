@@ -49,6 +49,7 @@ if(LCD_BUILD_APP)
     find_package(nlohmann_json REQUIRED CONFIG)
     add_executable(lcd_render_tests
         after_effects_test.cpp
+        atmosphere_test.cpp
         camera_test.cpp
         car_reflections_test.cpp
         colour_look_test.cpp

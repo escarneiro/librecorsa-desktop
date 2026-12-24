@@ -98,3 +98,25 @@ TEST_CASE("a camera may lean") {
     CHECK(camera.axes.right[1] == about(-1.0));
     CHECK(camera.axes.back[2] == about(1.0));
 }
+
+TEST_CASE("each place in the picture shows what its ray meets, also where the picture is moved across") {
+    lcd::Camera camera = lcd::cameraAt({1.0F, 2.0F, 3.0F}, {4.0F, 1.0F, -5.0F}, {0.0F, 1.0F, 0.0F}, 0.8F);
+    camera.shiftX = 0.15F;
+    camera.shiftY = -0.1F;
+    const lcd::PictureRays rays = lcd::pictureRays(camera, 1.6F);
+    const lcd::Mat4 m = camera.viewProjection(1.6F);
+    for (const float x : {-1.0F, 0.0F, 0.7F})
+        for (const float y : {-1.0F, 0.0F, 0.4F}) {
+            // y goes down in the picture
+            std::array<float, 4> clip{};
+            for (std::size_t row = 0; row < 4; row++) {
+                clip[row] = m[12 + row];
+                for (std::size_t i = 0; i < 3; i++)
+                    clip[row] +=
+                        m[4 * i + row] *
+                        (camera.position[i] + 30.0F * (x * rays.right[i] - y * rays.up[i] - rays.back[i]));
+            }
+            CHECK(clip[0] / clip[3] == about(x));
+            CHECK(clip[1] / clip[3] == about(y));
+        }
+}

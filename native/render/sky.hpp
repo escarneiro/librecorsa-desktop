@@ -1,37 +1,54 @@
 #pragma once
 
+#include "render/air_look.hpp"
+#include "render/atmosphere.hpp"
 #include "render/camera.hpp"
-#include "render/daylight.hpp"
 #include "render/pipeline.hpp"
 
 #include <optional>
 
 namespace lcd {
 
-/// The sky, wherever nothing else is
+/// The sky, wherever nothing else is: the plain one (sky.frag), or the one that the air's light makes
+/// (air.frag)
 class Sky {
 public:
-    Sky(const Device& device, VkSampleCountFlagBits samples);
+    Sky(const Device& device, const Atmosphere& atmosphere, VkSampleCountFlagBits samples);
     /// Of the scene it is drawn to. The card must not be drawing.
     void setSamples(VkSampleCountFlagBits samples);
 
+    /// What it shows from now on
+    /// @param look the plain one's
+    void show(const SkyMoment& moment, const SkyLook& look, bool physical);
+
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set: after what is
     /// solid, which it stays behind, and before what can be seen through
-    void draw(VkCommandBuffer commands, const Camera& camera, const SkyLook& look, float aspect) const;
+    void draw(VkCommandBuffer commands, const Camera& camera, float aspect) const;
     /// The same in what the car reflects, which has one sample and is as wide as it is tall: without the sun
     /// itself, whose light would make every car look like polished chrome
-    void drawReflected(VkCommandBuffer commands, const Camera& camera, const SkyLook& look) const;
+    void drawReflected(VkCommandBuffer commands, const Camera& camera) const;
     /// And in a mirror's picture, which has one sample too
-    void drawBehind(VkCommandBuffer commands, const Camera& camera, const SkyLook& look, float aspect) const;
+    void drawBehind(VkCommandBuffer commands, const Camera& camera, float aspect) const;
 
 private:
-    static void draw(VkCommandBuffer commands, const Pipeline& pipeline, const Camera& camera,
-                     const SkyLook& look, float aspect, float sunDisc);
+    struct Pipelines {
+        Pipelines(const Device& device, VkDescriptorSetLayout tables, VkSampleCountFlagBits samples);
+        Pipeline plain;
+        Pipeline air;
+    };
+    void draw(VkCommandBuffer commands, const Pipelines& pipelines, const Camera& camera, float aspect,
+              bool sunDisc) const;
 
     const Device& device_;
-    std::optional<Pipeline> pipeline_;
+    Descriptors descriptors_;
+    VkDescriptorSetLayout layout_;
+    VkDescriptorSet tables_;
+    std::optional<Pipelines> pipelines_;
     /// For one sample
-    Pipeline plain_;
+    Pipelines single_;
+    SkyMoment moment_;
+    SkyLook look_{};
+    bool physical_ = false;
 };
 
 } // namespace lcd

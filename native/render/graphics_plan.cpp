@@ -23,6 +23,8 @@ GraphicsPlan graphicsPlan(const GraphicsChoice& choice, double pixelRatio) {
     using Rate = ReflectionPace::Rate;
     plan.reflections = low ? Rate::Off : plan.multisampled ? Rate::High : Rate::Medium;
     plan.groundBlur = choice.groundBlur;
+    plan.physicalSky = !low;
+    plan.airHaze = plan.multisampled;
     plan.glows = plan.multisampled;
     plan.occlusionSamples = low ? 0 : plan.multisampled ? 12 : 8;
     plan.scale = effective / native;

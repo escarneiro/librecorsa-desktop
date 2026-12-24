@@ -132,6 +132,8 @@ Device::Device(VkInstance instance, VkSurfaceKHR surface) {
     }
     wanted.textureCompressionBC = has.textureCompressionBC;
     readsBlocks_ = has.textureCompressionBC == VK_TRUE;
+    wanted.dualSrcBlend = has.dualSrcBlend;
+    blendsThrough_ = has.dualSrcBlend == VK_TRUE;
 
     VkDeviceCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;

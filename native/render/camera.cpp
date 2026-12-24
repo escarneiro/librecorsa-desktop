@@ -36,6 +36,22 @@ Camera cameraThrough(const Vec3& position, const Camera::Axes& axes, float left,
     return out;
 }
 
+PictureRays pictureRays(const Camera& camera, float aspect) {
+    const Camera::Axes& axes = camera.axes;
+    const float edge = std::tan(camera.fieldOfView / 2.0F);
+    // The lens shift moves the picture across: a point's ray is the one 2 × shiftX to its left, and so
+    // upwards
+    const float shift = 2.0F * camera.shiftX * edge * aspect;
+    const float lift = 2.0F * camera.shiftY * edge;
+    PictureRays out{};
+    for (std::size_t i = 0; i < 3; i++) {
+        out.right[i] = axes.right[i] * edge * aspect;
+        out.up[i] = axes.up[i] * edge;
+        out.back[i] = axes.back[i] + shift * axes.right[i] + lift * axes.up[i];
+    }
+    return out;
+}
+
 Camera OrbitCamera::camera() const {
     const float level = distance * std::cos(pitch);
     const Vec3 position{target[0] + level * std::sin(yaw), target[1] + distance * std::sin(pitch),

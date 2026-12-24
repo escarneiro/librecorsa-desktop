@@ -1,6 +1,7 @@
 #pragma once
 
-#include "render/daylight.hpp"
+#include "render/air_look.hpp"
+#include "render/atmosphere.hpp"
 #include "render/environment_map.hpp"
 
 #include <optional>
@@ -10,10 +11,11 @@ namespace lcd {
 /// What surfaces reflect: the sky and the ground around, without the sun itself
 class Environment {
 public:
-    explicit Environment(const Device& device);
+    Environment(const Device& device, const Atmosphere& atmosphere);
 
     /// Makes the picture of the sky again. To be called before the first use, and outside rendering.
-    void renew(VkCommandBuffer commands, const SkyLight& light);
+    /// @param physical the sky that the air's light makes, not the plain one
+    void renew(VkCommandBuffer commands, const SkyMoment& moment, const SkyLight& light, bool physical);
 
     /// Everything around, blurrier with every level (a samplerCube): level 0 for a mirror, the last for a
     /// surface as rough as can be, which is also what light falls on a matt one
@@ -24,9 +26,12 @@ public:
 private:
     Descriptors descriptors_;
     VkDescriptorSetLayout layout_;
+    VkDescriptorSetLayout airLayout_;
     ComputePipeline makeSky_;
+    ComputePipeline makeAir_;
     EnvironmentMap surroundings_;
     VkDescriptorSet sky_;
+    VkDescriptorSet air_;
     ComputedImage table_;
 };
 

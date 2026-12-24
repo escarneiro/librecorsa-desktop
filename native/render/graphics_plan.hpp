@@ -36,6 +36,10 @@ struct GraphicsPlan {
     /// How often what the car reflects of the circuit is drawn (`plan.reflections`); without it, it reflects
     /// the sky alone
     ReflectionPace::Rate reflections = ReflectionPace::Rate::High;
+    /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
+    bool physicalSky = true;
+    /// And far things are seen through that air
+    bool airHaze = true;
     /// Bright things glow (`plan.bloom`)
     bool glows = true;
     /// Around each pixel, to find how dark creases are (`plan.ao`); 0 if they aren't darkened

@@ -98,6 +98,22 @@ TEST_CASE("the picture of the sky is made again as the sun moves on, but not at 
     night.rain -= 0.06;
     CHECK(!renewal.due(night, 1.0));
     CHECK(renewal.due(night, 0.6));
+
+    // The other of the two skies
+    CHECK(renewal.due(night, 0.0, true));
+    CHECK(!renewal.due(night, 0.0, true));
+    CHECK(renewal.due(night, 0.0, false));
+}
+
+TEST_CASE("the plain haze is thinner where the air is drawn apart") {
+    const SkyMoment clear;
+    const SkyMoment wet{14.0, 127.0, 1.0, 0.7};
+    const auto haze = [](const SkyMoment& m, bool throughAir) {
+        return double{lcd::skyLight(m, throughAir).light.haze[3]};
+    };
+    CHECK(haze(clear, true) == doctest::Approx(0.28 * haze(clear, false)));
+    // Clouds' and rain's own stays as it is
+    CHECK(haze(wet, false) - haze(wet, true) == doctest::Approx(0.72 * haze(clear, false)));
 }
 
 } // namespace

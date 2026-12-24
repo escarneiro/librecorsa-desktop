@@ -339,6 +339,19 @@ settings keep. All of it is compared with the web version's own:
 npx tsx native/tools/daylight-reference.ts > native/tests/daylight_reference.json
 ```
 
+On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works
+its tables out on the graphics card at each start; here the web's own generator made them once, and the part a circuit needs
+(up to 1,566 m) is `render/atmosphere.bin`. `render/air_look` says what the hour and the weather make of it, `render/sky` draws
+it, and `render/air_haze` the haze between the eye and far things (High only; it needs the card's `dualSrcBlend`). Low keeps the
+plain sky. This makes both the tables (in the folder it runs in, `native/render/atmosphere.bin`) and what the tests compare
+with; it needs Chromium and a graphics card:
+
+```sh
+npx tsx native/tools/atmosphere-reference.ts > native/tests/atmosphere_reference.json
+```
+
+The tables and lookups keep their authors' licences: `render/LICENSE.atmosphere` (BSD-3-Clause and MIT), installed with the rest.
+
 A converted car's mirrors (its `MIRROR` parts) show the road behind: `content/car_mirrors` aims them and finds what one picture
 must show, `render/mirror_glass` draws it. The strip at the top of the screen is `hud/hud_mirror` and `render/mirror_strip`:
 

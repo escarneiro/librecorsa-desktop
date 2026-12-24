@@ -34,6 +34,8 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         CHECK(plan.carFinishes == plan.groundDetail);
         CHECK(plan.reflections == rates.at(expected.at("reflections")));
         CHECK(plan.shadows == shadows.at(expected.at("shadows")));
+        CHECK(plan.physicalSky == plan.groundDetail);
+        CHECK(plan.airHaze == (expected.at("quality") == "high"));
         CHECK(plan.glows == expected.at("glows").get<bool>());
         CHECK(plan.occlusionSamples == expected.at("occlusionSamples").get<int>());
         CHECK(plan.scale == doctest::Approx(expected.at("scale").get<double>()).epsilon(1e-12));

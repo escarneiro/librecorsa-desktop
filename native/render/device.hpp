@@ -27,6 +27,9 @@ public:
     float anisotropy() const { return anisotropy_; }
     /// Whether it reads pictures packed in blocks (BC1 to BC7), as every desktop's card does
     bool readsBlocks() const { return readsBlocks_; }
+    /// Whether it can multiply a picture by one colour and add another to it at once, as every desktop's card
+    /// can
+    bool blendsThrough() const { return blendsThrough_; }
     /// The most pixels an image may have on a side
     std::uint32_t largestImage() const { return largestImage_; }
 
@@ -46,6 +49,7 @@ private:
     std::string pciAddress_;
     float anisotropy_ = 1.0F;
     bool readsBlocks_ = false;
+    bool blendsThrough_ = false;
     std::uint32_t largestImage_ = 0;
 };
 
