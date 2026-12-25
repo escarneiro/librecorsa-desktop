@@ -477,7 +477,7 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 
 | What | From | When |
 | :-- | :-- | :-- |
-| The driver's view: own field of view (`cockpitFovDeg`), the neck, looking around with the right stick (`head-motion.ts`; the right stick is throttle and brake by default here, so it needs a way round that), the helmet camera, moving the seat (`camera-nudges.ts`) | 7.8 | A small step early in milestone 8 |
+| The driver's view: own field of view (`cockpitFovDeg`), the neck, looking around with the right stick (`head-motion.ts`; the right stick is throttle and brake by default here, so it needs a way round that), the helmet camera, moving the seat (`camera-nudges.ts`) | 7.8 | Steps 8.1 and 8.2 |
 | The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
 | Flag panels at the marshal posts, flags on the cars' panels, Auto for the HUD's mirror, the pit guide and the road's edges off in the pit lane, other cars' spray, smoke of a damaged engine, own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 |
@@ -489,13 +489,42 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | The circuits' own lights, and rain in them; three circuits' colour looks | 7.10, 7.11, 7.13 | With LibreCorsa's own circuits, if their owner allows it |
 | Ultra: finer shadow maps, particles and drops moved by the graphics card, wakes and splashes in puddles, sheets of water, dirt and insects on the glass with tear-offs, shafts of light and swirls in the clouds | 7.1 to 7.15 | Only if wanted: the port follows High |
 
+### Milestone 8: racing
+
+The reference is still upstream at `0c8c1a1db`. The driver's own part comes first (8.1 to 8.3), as nothing in it needs other
+cars; then what a race needs of one car (8.4, 8.5), of many (8.6 to 8.9), and the race itself. A race runs on the
+simulation's thread and is compared with the web's field run in Node (`AiOpponentField`), as the drives are. The web's own
+field is made of its hosted cars; here it races with the test car and the player's converted ones.
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **8.1** The driver's view, left out of 7.8: the field of view, moving the seat in the cockpit and dash views for each car (`camera-nudges.ts`, `onboard-views.ts`), the neck (`camera-rig.ts`, head movement "natural") and the helmet camera (`head-motion.ts`), with their settings and the seat's panel | M | Every view is the web's camera in made-up drives, with each of them on |
+| [ ] | **8.2** One's own keys and buttons (`bindings.ts`, `key-layout.ts`): choosing them for keyboard, gamepad and wheel, clashes shown, pedals on the triggers or either stick, a handbrake on each device, and looking around with the right stick where no pedal is on it (`free-look.ts`) | L | Every action can be moved and is kept; the DualShock 4 and the G29 drive with chosen buttons |
+| [ ] | **8.3** The in-car menu (`mfd-tabs.ts`, `mfd-input.ts`): its tabs, the car's dials while driving (traction control, ABS, brake bias, maps, differential), the keys' layouts that go with it, and the car's extra switches (`extra-switches.ts`) | L | A dial turned while driving changes the car as in the web |
+| [ ] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
+| [ ] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
+| [ ] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
+| [ ] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver, `contact-guard.ts`' part for races here) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
+| [ ] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
+| [ ] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
+| [ ] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
+| [ ] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
+| [ ] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
+| [ ] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
+| [ ] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
+| [ ] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
+| [ ] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
+| [ ] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
+| [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
+
+Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **8. Racing** | First what 6.8 and 7.8 left out for the driver: the view (above), choosing one's own keys and buttons, a handbrake on a gamepad, a wheel or a USB lever, the in-car menu (MFD) with the keys' layouts, the car's extra switches; then AI drivers, start, flags, penalties, pit stops (with the pit lane's new way in and its limit lines, and the tow for a stuck car), weather, the "Low fuel" warning, race messages, how many cars are shown, qualifying, results | 4, 6 |
 | **9. Laps and replay** | Ghosts, telemetry analysis, replay, TV cameras, career, UDP telemetry | 8 |
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
 | **11. Online** | Protocol 5 wire format, rooms over WebRTC, boards, accounts | 8, constraint 4 |
