@@ -3,6 +3,7 @@
 #include "sim/autopilot.hpp"
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
+#include "sim/live_guide.hpp"
 #include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
 #include "sim/vehicle.hpp"
@@ -142,6 +143,9 @@ public:
     SteeringAssist& steeringAssist() { return assist_; }
     const SteeringAssist& steeringAssist() const { return assist_; }
     double fuel() const { return fuel_; }
+    /// What the braking guide shown to the player follows: the tyres' heat, pressure, wear and damage, the
+    /// rubber under them, and the water on the racing line
+    GuideReading guideReading() const;
     /// Barrier impacts since the car was made: one more with each
     std::uint64_t wallImpacts() const { return wallImpacts_; }
 
@@ -170,6 +174,7 @@ private:
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
     void settle();
     void feelWeather();
+    void followWetGuide(bool tyresChanged);
     /// A cold pressure at the tyres' temperature as the setup sheet states it, or back
     double sheetPressure(double pressure, bool toSheet) const;
     DriverInput playerInput(const PlayerInput& input, std::optional<double> direct);
@@ -203,6 +208,7 @@ private:
     std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;
     std::optional<Weather> weather_;
+    WetGuideShare guideShare_;
     std::uint64_t wallImpacts_ = 0;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;

@@ -43,6 +43,8 @@ import {
   pedalHelpStrength,
   pressureUnit,
   quality,
+  RACING_LINE_OPTION_ROWS,
+  racingLine,
   renderScale,
   roadDetailBlur,
   sharpen,
@@ -73,10 +75,13 @@ const OUT = path.join(__dirname, "../app/qml/settings/rows.js");
 
 /** Rows and texts the port says otherwise, and why */
 const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string, string>; off?: string; options?: string[]; added?: { id: string; label: string; detail: string; before: string }[]; labels?: Record<string, string>; def?: string; why: string }> = {
-  // No racing line yet (milestone 7): the levels say what they do here
   assistLevel: {
-    details: { beginner: "Full TC & ABS", intermediate: "TC & ABS", sim: "TC and ABS where fitted" },
-    why: "the port has no racing line",
+    details: { beginner: "Full TC & ABS, racing line" },
+    why: "the port leaves the controller's steering assist as it was set",
+  },
+  racingLineFollowsGrip: {
+    hint: "Adjusts the line to current grip: earlier braking in the wet, with more fuel, or on cold or worn tyres. Does not affect the car or AI.",
+    why: "the port's HUD has no target speed or braking cue",
   },
   // The web says it only while the right stick steers, with its look round, which the port has not
   steerStick: { hint: "The throttle and brake are on the other stick", why: "the port's pedals are always on a stick, and no stick looks around" },
@@ -243,7 +248,7 @@ add(assistLevel, "assistLevel");
 const levelWrites = Object.fromEntries(
   optionsOf(assistLevel).map((o) => [o.id, writes(assistLevel, o.id)]),
 );
-for (const row of [autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength]) add(row);
+for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength]) add(row);
 for (const row of [...assistSliders("keyboard"), ...assistSliders("controller")]) add(row);
 // Controls
 for (const row of keyboardFeel) add(row);
@@ -293,11 +298,11 @@ for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoun
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
 const special = {
-  // The port has no racing line, and no device setting for the controller's assist: those fields are left out
+  // The port has no device setting for the controller's assist: that field is left out
   assistLevels: Object.fromEntries(
     Object.entries(levelWrites).map(([id, w]) => [
       id,
-      Object.fromEntries(Object.entries(w).filter(([k]) => k === "assistPreset" || k === "autoClutch")),
+      Object.fromEntries(Object.entries(w).filter(([k]) => ["assistPreset", "autoClutch", "racingLine"].includes(k))),
     ]),
   ),
   assistSliders: ASSIST_SLIDERS.map((s) => ({ key: s.key, step: s.step })),

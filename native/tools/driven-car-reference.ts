@@ -596,6 +596,12 @@ function run(d: Drive, index: number) {
   add("sim.fuelKg", () => own.fuelKg);
   add("sim.tcCut", () => own.tcCut);
   add("sim.absCut", () => own.absCut);
+  // What the braking guide shown to the player follows
+  // (from the first frame on: the web's car hasn't felt the weather before)
+  let frames = 0;
+  add("guide.grip", () => (frames ? t.guideGrip! : 0));
+  add("guide.massKg", () => (frames ? t.guideMassKg! : 0));
+  add("guide.twentieths", () => (frames ? (sim as unknown as { brakingGuideGripBucket: number }).brakingGuideGripBucket : 0));
   // What the car's sound hears of the driveshafts
   add("sim.driveshaftRadS", () => t.driveshaftRadS!);
   add("sim.driveshaftTorqueNm", () => t.driveshaftTorqueNm!);
@@ -605,7 +611,6 @@ function run(d: Drive, index: number) {
   const hash = new Hash();
   const hashes: string[] = [];
   const seen = { off: 0, least: 1, leastAbs: 1, moves: 0 };
-  let frames = 0;
   let walled = 0;
   const look = () => {
     const row = new Float64Array(reader.columns.length);

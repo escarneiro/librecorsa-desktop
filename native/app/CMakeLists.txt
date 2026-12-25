@@ -17,6 +17,8 @@ add_executable(librecorsa-desktop
     frame_limiter.hpp
     hud_model.cpp
     hud_model.hpp
+    line_guide.cpp
+    line_guide.hpp
     frame_timings.hpp
     glass_area.cpp
     glass_area.hpp

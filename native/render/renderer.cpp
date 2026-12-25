@@ -75,7 +75,8 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& ca
       particles_(device_, kFramesInFlight, samples_.samples()),
       fumes_(device_, kFramesInFlight, samples_.samples()),
       rain_(device_, kFramesInFlight, samples_.samples()),
-      spray_(device_, kFramesInFlight, samples_.samples()), glassWater_(device_, kFramesInFlight),
+      spray_(device_, kFramesInFlight, samples_.samples()),
+      racingLine_(device_, kFramesInFlight, samples_.samples()), glassWater_(device_, kFramesInFlight),
       reflections_(device_), surfaces_(device_),
       road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
       car_(std::make_unique<ModelView>(device_, around(*road_), car.model, kFramesInFlight,
@@ -220,6 +221,7 @@ void Renderer::remakeScene() {
         fumes_.setSamples(samples);
         rain_.setSamples(samples);
         spray_.setSamples(samples);
+        racingLine_.setSamples(samples);
         car_->setMultisampled(plan_.multisampled);
         track_->setMultisampled(plan_.multisampled);
         if (mirrorGlass_)
@@ -410,6 +412,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     particles_.prepare(frame_, scene.particles, scene.fumes, scene.fumesBody);
     fumes_.prepare(frame_, scene.fumes, scene.fumesBody);
     prepareWater(scene, size);
+    racingLine_.prepare(frame_, scene.racingLine, scene.roadEdges);
     glassWater_.prepare(frame_, scene.glassWater, scene.glassBody, scene.camera, dayLevel(moment_));
     if (glassWater_.shown())
         glassWater_.drawMap(commands);
@@ -474,6 +477,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
         contactShadow_.draw(commands, ContactShadow::Of::Tyre, tyre, scene.camera, aspect);
     track_->drawSeeThrough(commands, frame_);
     car_->drawSeeThrough(commands, frame_);
+    racingLine_.draw(commands, scene.camera, aspect, scene.racingLineOpacity, daylight_.light.haze);
     spray_.draw(commands);
     rain_.drawBeams(commands, scene.camera, aspect, daylight_.light.haze[3]);
     fumes_.draw(commands, false, scene.camera, aspect);

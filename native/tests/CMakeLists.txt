@@ -60,6 +60,7 @@ if(LCD_BUILD_APP)
         graphics_plan_test.cpp
         headlamp_light_test.cpp
         mirrors_shown_test.cpp
+        racing_line_look_test.cpp
         rain_look_test.cpp
         reflection_pace_test.cpp
         road_marks_test.cpp
@@ -117,6 +118,7 @@ add_executable(lcd_content_tests
     drive_thread_test.cpp
     driven_car_test.cpp
     ground_test.cpp
+    live_guide_test.cpp
     ktx2_test.cpp
     main.cpp
     model_test.cpp

@@ -223,6 +223,7 @@ void DrivenCar::fitCompound(CompoundSlot compound) {
         vehicle_.setColdPressure(i, coldPressures_[i]);
     }
     compound_ = compound;
+    followWetGuide(true);
 }
 
 TyreSetup DrivenCar::tyres() const {
@@ -356,6 +357,38 @@ void DrivenCar::feelWeather() {
                                               here.slopeSin * 100.0, here.width * 0.5)
                         : 0.0;
     }
+    followWetGuide(false);
+}
+
+void DrivenCar::followWetGuide(bool tyresChanged) {
+    // At a speed of the web's
+    constexpr double kSpeed = 50.0;
+    const WetTraits traits = vehicle_.tyre(true).data.wet.value_or(WetTraits{});
+    const double water = weather_ ? js::max(0.0, weather_->lineWater()) : 0.0;
+    guideShare_.follow(water > 0.02
+                           ? traits.dryGrip * wetGrip(traits, water, kSpeed, vehicle_.realism.wet, 0.0)
+                           : traits.dryGrip,
+                       tyresChanged);
+}
+
+GuideReading DrivenCar::guideReading() const {
+    // How fast a tyre slides in a corner at the limit (m/s)
+    constexpr double kSliding = 2.0;
+    const Surroundings& around = vehicle_.surroundings;
+    const bool wet = around.water > 0.0 || around.wetness > 0.0;
+    const WetTraits traits = vehicle_.tyre(true).data.wet.value_or(WetTraits{});
+    double sum = 0.0;
+    for (std::size_t i = 0; i < 4; i++) {
+        const VehicleWheel& wheel = vehicle_.state().wheels[i];
+        double grip = wheel.conditionGrip * around.roadGrip[i] * vehicle_.damage.grip[i];
+        if (wet) {
+            const double water = around.waterUnder[i] > 0.0 ? around.waterUnder[i] : around.water;
+            grip *= wetRubberGrip(traits, wheel.heat.meanSurface, kSliding, wheel.load,
+                                  water > 0.0 ? wetness(water) : around.wetness);
+        }
+        sum += grip;
+    }
+    return {std::isfinite(sum) ? sum / 4.0 : 1.0, vehicle_.mass(), guideShare_.twentieths()};
 }
 
 void DrivenCar::drive(double seconds, const PlayerInput& input) {

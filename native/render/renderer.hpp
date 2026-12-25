@@ -22,6 +22,7 @@
 #include "render/overlay.hpp"
 #include "render/particles.hpp"
 #include "render/picture.hpp"
+#include "render/racing_line.hpp"
 #include "render/road_surface.hpp"
 #include "render/sky.hpp"
 #include "render/spray.hpp"
@@ -111,6 +112,10 @@ struct SceneState {
     const CarParticles* particles = nullptr;
     /// The water its tyres threw up, which must last as long
     std::span<const SeenSpray> spray;
+    /// The racing line, with its opacity, and the lines along the road's edges, which must last as long
+    std::span<const LinePiece> racingLine;
+    float racingLineOpacity = 1.0F;
+    std::span<const LinePiece> roadEdges;
     /// The rain on the glass before the driver, which must last as long, and that car's body's place in the
     /// world
     const WindscreenWater* glassWater = nullptr;
@@ -173,9 +178,11 @@ public:
     const Overlay& overlay() const { return overlay_; }
     /// The window's size in pixels
     VkExtent2D extent() const { return overlay_.picture().extent(); }
-    /// The scene's
     /// Rain on the glass before the driver was drawn in the last frame
     bool wetsGlass() const { return glassWater_.shown(); }
+    /// Pieces of the racing line and of the road's edges in the last frame
+    std::size_t linePieces() const { return racingLine_.shown(); }
+    /// The scene's
     VkExtent2D sceneExtent() const { return scene_.extent(); }
     /// How long the card took for the latest frame it has finished, if it can tell
     std::optional<double> gpuMilliseconds() const { return gpuMs_; }
@@ -254,6 +261,7 @@ private:
     Fumes fumes_;
     FallingRain rain_;
     Spray spray_;
+    RacingLineView racingLine_;
     GlassWater glassWater_;
     CarReflections reflections_;
     ReflectionPace pace_;

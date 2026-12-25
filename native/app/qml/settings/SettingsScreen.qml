@@ -83,7 +83,12 @@ FocusScope {
     readonly property var categories: [
         { id: "driving", label: texts.screen.categories.driving, icon: "assists", tabs: [
             { id: "assists", label: texts.screen.tabs.driving.assists, cards: [
-                { title: texts.driving.drivingAids, rows: ["assistLevel", "autoGearbox", "autoClutch", "gamepadAssist"] },
+                { title: texts.driving.drivingAids, rows: ["assistLevel", "racingLine"],
+                  // Opens under the racing line
+                  more: { label: texts.driving.lineOptions, less: texts.driving.lineOptionsHide,
+                          rows: ["racingLineShows", "racingLineFollowsGrip", "racingLineLength", "racingLineOpacity", "racingLineColour",
+                              "racingLineShape", "racingLineWarning", "trackEdges", "trackEdgeColour"] },
+                  after: ["autoGearbox", "autoClutch", "gamepadAssist"] },
                 { title: texts.driving.pedalHelp, rows: ["exitAssist", "brakeAssist"] }
             ] },
             { id: "steering", label: texts.screen.tabs.driving.steering, advancedOnly: texts.screen.steeringInAdvanced, cards: [
@@ -187,10 +192,14 @@ FocusScope {
             return true;
         for (const c of tab.cards)
             if (!c.shown || c.shown())
-                for (const id of c.rows)
+                for (const id of allRows(c))
                     if (rowOf(id).advanced)
                         return true;
         return false;
+    }
+
+    function allRows(card) {
+        return card.rows.concat(card.more ? card.more.rows : [], card.after || []);
     }
 
     // Each row's value, the web's way of reading it, and its writes
@@ -292,6 +301,10 @@ FocusScope {
             return !ffbOn ? "" : screen.force.available ? null : texts.forces.needsWheel;
         return null;
     }
+    /// A row that has nothing to say now
+    function isHidden(row) {
+        return row.id === "trackEdgeColour" && !values["racingLineStyle.edges"];
+    }
     function hintOf(row) {
         if (row.special === "preset") {
             const p = matchingPreset(row.group, values);
@@ -324,9 +337,9 @@ FocusScope {
         }
         }
     }
-    function shownRows(card) {
+    function shownRows(ids) {
         const out = [];
-        for (const id of card.rows) {
+        for (const id of ids) {
             const row = rowOf(id);
             if (!row || (row.advanced && detail === "simple"))
                 continue;
@@ -553,7 +566,7 @@ FocusScope {
                         Repeater {
                             // In Simple a card of Advanced rows alone is left out (the web's SettingsCard)
                             model: screen.advancedOnly ? [] : screen.tab.cards.filter(c => (!c.shown || c.shown())
-                                && (screen.detail === "advanced" || !c.rows.every(id => screen.rowOf(id).advanced)))
+                                && (screen.detail === "advanced" || !screen.allRows(c).every(id => screen.rowOf(id).advanced)))
 
                             Card {
                                 id: card
@@ -563,11 +576,11 @@ FocusScope {
                                     screen.values;
                                     screen.detail;
                                     screen.customRotation;
-                                    return screen.shownRows(modelData);
+                                    return screen.shownRows(modelData.rows);
                                 }
                                 readonly property var changedRows: {
                                     screen.values;
-                                    return modelData.rows.map(screen.rowOf).filter(r => r && screen.isChanged(r));
+                                    return screen.allRows(modelData).map(screen.rowOf).filter(r => r && screen.isChanged(r));
                                 }
 
                                 width: parent.width
@@ -589,6 +602,36 @@ FocusScope {
 
                                 Repeater {
                                     model: card.shown
+
+                                    AnyRow {
+                                        required property var modelData
+
+                                        row: modelData
+                                    }
+                                }
+                                Disclosure {
+                                    objectName: "moreRows"
+                                    width: parent.width
+                                    visible: !!card.modelData.more
+                                    moreLabel: card.modelData.more ? card.modelData.more.label : ""
+                                    lessLabel: card.modelData.more ? card.modelData.more.less : ""
+
+                                    Repeater {
+                                        model: card.modelData.more ? card.modelData.more.rows.map(screen.rowOf) : []
+
+                                        AnyRow {
+                                            required property var modelData
+
+                                            row: modelData
+                                            visible: {
+                                                screen.values;
+                                                return !screen.isHidden(modelData);
+                                            }
+                                        }
+                                    }
+                                }
+                                Repeater {
+                                    model: screen.shownRows(card.modelData.after || [])
 
                                     AnyRow {
                                         required property var modelData

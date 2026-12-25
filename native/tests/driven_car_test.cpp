@@ -185,6 +185,9 @@ const std::map<std::string, std::function<double(const lcd::DrivenCar&)>>& carFi
         {"sim.fuelKg", [](Car c) { return c.fuel(); }},
         {"sim.tcCut", [](Car c) { return c.electronics().traction(); }},
         {"sim.absCut", [](Car c) { return c.electronics().brakes(); }},
+        {"guide.grip", [](Car c) { return c.guideReading().grip; }},
+        {"guide.massKg", [](Car c) { return c.guideReading().mass; }},
+        {"guide.twentieths", [](Car c) { return c.guideReading().share; }},
         {"sim.driveshaftRadS", [](Car c) { return lcd::stateOf(c).shaftSpeed; }},
         {"sim.driveshaftTorqueNm", [](Car c) { return lcd::stateOf(c).shaftTorque; }},
     };
@@ -408,7 +411,9 @@ void follow(const Json& drive) {
             trace->next();
         int wrong = 0;
         for (std::size_t i = 0; i < reads.size(); i++) {
-            const double ours = reads[i]();
+            // The web's car hasn't felt the weather before the first frame
+            const bool known = frame > 0 || !names[i].get<std::string>().starts_with("guide.");
+            const double ours = known ? reads[i]() : 0.0;
             hash.add(ours);
             if (trace && !agree(ours, trace->row[columns[i]]) && ++wrong <= 25)
                 FAIL_CHECK("frame " << frame << ", " << names[i].get<std::string>() << ": "

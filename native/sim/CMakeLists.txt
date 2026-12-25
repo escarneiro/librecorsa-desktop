@@ -67,6 +67,8 @@ add_library(lcd_sim STATIC
     kerb_hits.cpp
     kerb_hits.hpp
     lap_ring.hpp
+    live_guide.cpp
+    live_guide.hpp
     lap_delta.cpp
     lap_delta.hpp
     lap_timer.cpp

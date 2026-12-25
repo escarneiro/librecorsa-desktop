@@ -227,6 +227,9 @@ void SceneControls::setContent(Content content) {
     data_ = std::move(content.data);
     recordingFile_ = std::move(content.recording);
     recording_.reset();
+    lineGuide_.clear();
+    if (data_)
+        lineGuide_.setContent(*data_, *track_, ground_);
     problem_.clear();
     emit problemChanged();
     hud_.setContent(*track_, data_ ? data_->revLights : std::array<double, 2>{});
@@ -1424,6 +1427,13 @@ SceneState SceneControls::drawn() {
     drawWheels(car, shape, state.frozen ? 0.0 : seconds, state);
     throwUp(state.frozen ? 0.0 : seconds, car, state);
     state.spray = spray_.seen();
+    if (live_)
+        lineGuide_.advance(state.frozen ? 0.0 : seconds, live_->state(), settings_);
+    else
+        lineGuide_.hide();
+    state.racingLine = lineGuide_.line();
+    state.racingLineOpacity = static_cast<float>(settings_.line.opacity);
+    state.roadEdges = lineGuide_.edges();
     const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;
     if (!state.frozen)
         wiperSwitch_.advance(seconds, weather_.rain, 0.0);
@@ -1752,8 +1762,9 @@ void SceneControls::handle(QEvent* event) {
         case Qt::Key_C:
             changeSeat();
             break;
-        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD; for testing O
-        // the odometer and U the computer's use, and so L for the headlights, which U is in the web
+        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD, R the racing
+        // line; for testing O the odometer and U the computer's use, and so L for the headlights, which U is
+        // in the web
         case Qt::Key_P:
             setAutopilot(!autopilot());
             break;
@@ -1769,6 +1780,9 @@ void SceneControls::handle(QEvent* event) {
             break;
         case Qt::Key_L:
             lights_.turn(sky_.elevation, sky_.rain);
+            break;
+        case Qt::Key_R:
+            setSettings({{"racingLine", !settings_.racingLine}});
             break;
         case Qt::Key_O:
             setOdometerShown(!odometerShown_);

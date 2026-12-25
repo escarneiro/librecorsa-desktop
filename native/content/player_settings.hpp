@@ -88,6 +88,28 @@ struct WheelSettings {
     bool operator==(const WheelSettings&) const = default;
 };
 
+/// `racingLineStyle`: how the racing line is drawn, and the lines along the road's edges
+struct RacingLineSettings {
+    /// "full" or "zones"
+    std::string shows = "full";
+    /// The braking points move with the car's grip and weight
+    bool followsGrip = true;
+    /// "short", "medium", "long" or "lap"
+    std::string length = "lap";
+    double opacity = 0.88;
+    /// "braking" or "single"
+    std::string colour = "braking";
+    /// "dashes", "chevrons" or "ribbon"
+    std::string shape = "dashes";
+    /// "early", "normal" or "late"
+    std::string warning = "normal";
+    bool edges = false;
+    /// "white" or "braking"
+    std::string edgeColour = "white";
+
+    bool operator==(const RacingLineSettings&) const = default;
+};
+
 /// `audio`: what this program plays so far
 struct AudioSettings {
     double volume = 1.0;
@@ -140,6 +162,9 @@ struct PlayerSettings {
     bool autoClutch = true;
     /// "smooth", "default" or "sharp": where the file has no `padTuning`, its stick rate and dead zone
     std::string padSensitivity = "default";
+    /// The racing line on the road (`racingLine`)
+    bool racingLine = true;
+    RacingLineSettings line;
     KeyboardSettings keyboard;
     PadSettings pad;
     WheelSettings wheel;

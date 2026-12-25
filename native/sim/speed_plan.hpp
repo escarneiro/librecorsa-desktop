@@ -38,6 +38,13 @@ struct SpeedModel {
     std::vector<double> downforceAt{};
 };
 
+/// The downforce at a speed, for each (m/s)²
+double downforceAt(const SpeedModel& car, double speed);
+/// `friction` at a speed, for the load that the downforce adds
+double frictionAt(const SpeedModel& car, double friction, double speed);
+/// The car on tyres that hold a share of its grip
+SpeedModel withGrip(SpeedModel car, double share);
+
 /// The web's 2026 Formula 1 car, the LC26. It gives each circuit's samples their planned speeds.
 const SpeedModel& formula1Model();
 
@@ -62,7 +69,15 @@ struct BrakingGuide {
     SpeedPlan plan;
     /// 0, 0.5 where a lift or a light brake will do, and 1 for hard braking
     std::vector<double> zones;
+    // What it was worked out for
+    SpeedModel car;
+    RacingLine line = RacingLine::F1;
+    /// The road's at each sample, as `TrackSample::slopeSin`
+    std::vector<double> slopes;
 };
 BrakingGuide brakingGuide(std::span<const TrackSample> samples, const SpeedModel& car, RacingLine line);
+/// The guide's zones again, from its speeds, for the car with other grip and mass than planned
+/// @param grip, massRatio of the planned car's
+void gradeZones(BrakingGuide& guide, double grip = 1.0, double massRatio = 1.0);
 
 } // namespace lcd

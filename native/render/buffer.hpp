@@ -26,7 +26,8 @@ public:
     VkBuffer handle() const { return buffer_; }
     VkDeviceSize size() const { return size_; }
     /// For Memory::Shared. The card must not be reading it. `data` has to fit.
-    void write(std::span<const std::byte> data);
+    /// @param at from the buffer's start on (bytes)
+    void write(std::span<const std::byte> data, VkDeviceSize at = 0);
 
 private:
     const Device& device_;

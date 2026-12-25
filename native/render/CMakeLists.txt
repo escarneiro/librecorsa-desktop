@@ -73,6 +73,10 @@ add_library(lcd_render STATIC
     pipeline.hpp
     rain_look.cpp
     rain_look.hpp
+    racing_line.cpp
+    racing_line.hpp
+    racing_line_look.cpp
+    racing_line_look.hpp
     rear_view.cpp
     rear_view.hpp
     reflection_pace.cpp
@@ -144,6 +148,8 @@ lcd_add_shaders(lcd_render
     shaders/fume.vert
     shaders/ground_mark.frag
     shaders/ground_mark.vert
+    shaders/racing_line.frag
+    shaders/racing_line.vert
     shaders/haze.frag
     shaders/lamp_flare.frag
     shaders/lamp_flare.vert

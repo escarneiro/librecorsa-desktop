@@ -342,7 +342,7 @@ const char* SelfTest::graphicsStep(int k) {
         graphicsSeat_ = window_.scene().seatName();
         window_.scene().setAutopilot(true);
         window_.scene().setSeatName("cockpit");
-        window_.scene().setSettings({{"hud.virtualMirror", "always"}});
+        window_.scene().setSettings({{"hud.virtualMirror", "always"}, {"racingLineStyle.edges", true}});
         window_.scene().chooseWeather("heavy_rain");
     }
     if (n < kChoices.size() && k % kFramesEach == 0) {
@@ -367,8 +367,11 @@ const char* SelfTest::graphicsStep(int k) {
             return "the HUD's mirror wasn't drawn";
         if (window_.scene().live() && !window_.renderer()->wetsGlass())
             return "no rain was drawn on the windscreen";
+        if (window_.scene().live() &&
+            window_.renderer()->linePieces() <= window_.scene().state().racingLine.size())
+            return "the racing line or the road's edges weren't drawn";
         window_.scene().chooseWeather("clear");
-        window_.scene().setSettings({{"hud.virtualMirror", "auto"}});
+        window_.scene().setSettings({{"hud.virtualMirror", "auto"}, {"racingLineStyle.edges", false}});
         window_.scene().setSeatName(graphicsSeat_);
         window_.scene().setLive(false);
         window_.resize(windowedSize_);
@@ -887,6 +890,33 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Return);
         if (scene.settings().assistPreset != "pro")
             return "Right and Enter on the assist level's tiles didn't choose Sim";
+        if (scene.settings().racingLine)
+            return "Sim left the racing line on";
+        // Under it the racing line, and its options, which open and take the focus. The rows are laid out
+        // first.
+        for (int i = 0; i < 3; i++) {
+            QCoreApplication::processEvents();
+            window_.overlay()->polish();
+        }
+        // In this narrow window the tile beside Sim is taller, and comes first on the way down
+        const auto onLine = [root] {
+            const QQuickItem* at = root->window()->activeFocusItem();
+            while (at != nullptr && at->objectName() != "row-racingLine")
+                at = at->parentItem();
+            return at != nullptr;
+        };
+        for (int i = 0; i < 2 && !onLine(); i++)
+            press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        if (!scene.settings().racingLine || scene.settings().assistPreset != "pro")
+            return "Enter on the racing line's row didn't show it";
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QCoreApplication::processEvents();
+        window_.overlay()->polish();
+        press(Qt::Key_Right);
+        if (scene.settings().line.shows != "zones")
+            return "the racing line's options didn't open with the focus on the first";
         press(Qt::Key_Y);
         if (scene.settings().detail != "advanced")
             return "Y didn't switch the Settings screen to Advanced";
@@ -1167,6 +1197,26 @@ const char* SelfTest::tryInput() {
                 return "U didn't hide the computer's use";
             // Left on, for the frames to come: finish() reads it
             press(Qt::Key_U);
+        }
+        // The racing line: R hides and shows it; the lines along the road's edges come by their setting
+        {
+            const PlayerSettings before = scene.settings();
+            const auto pieces = [&scene] {
+                const SceneState seen = scene.state();
+                return std::pair(seen.racingLine.size(), seen.roadEdges.size());
+            };
+            if (pieces().first == 0 || pieces().second != 0)
+                return "the racing line isn't shown while driving, or the road's edges are";
+            press(Qt::Key_R);
+            if (pieces().first != 0 || scene.settings().racingLine)
+                return "R didn't hide the racing line";
+            scene.setSettings({{"racingLineStyle.edges", true}});
+            if (pieces().first != 0 || pieces().second == 0)
+                return "the road's edges aren't drawn without the racing line";
+            press(Qt::Key_R);
+            if (pieces().first == 0)
+                return "R didn't bring the racing line back";
+            scene.changeSettings(before);
         }
         // The headlights: L switches them, Y flashes them while it is held
         {

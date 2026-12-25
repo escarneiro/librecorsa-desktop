@@ -34,10 +34,10 @@ Buffer::~Buffer() {
     vkFreeMemory(device_.handle(), memory_, nullptr);
 }
 
-void Buffer::write(std::span<const std::byte> data) {
-    if (mapped_ == nullptr || data.size() > size_)
+void Buffer::write(std::span<const std::byte> data, VkDeviceSize at) {
+    if (mapped_ == nullptr || at > size_ || data.size() > size_ - at)
         throw std::logic_error("Buffer::write outside the buffer");
-    std::memcpy(mapped_, data.data(), data.size());
+    std::memcpy(static_cast<std::byte*>(mapped_) + at, data.data(), data.size());
 }
 
 } // namespace lcd

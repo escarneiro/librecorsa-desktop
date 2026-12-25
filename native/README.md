@@ -150,7 +150,7 @@ back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
 on the grid for a new run, as the web version's does in practice: standing, the autopilot off, the lap times and best
 lap kept. The web version's Backspace gives a flying lap; that needs its AI's planner, so it waits for milestone 8. H
-hides the HUD for the run, C changes the view (behind the car, cockpit, hood, bumper, around the car), Ctrl+Q quits. F11 or Alt+Enter switch between a window and fullscreen
+hides the HUD for the run, R shows or hides the racing line on the road, C changes the view (behind the car, cockpit, hood, bumper, around the car), Ctrl+Q quits. F11 or Alt+Enter switch between a window and fullscreen
 (on the screen the window is on) anywhere, in the menus and while driving, as does Settings › Display › Interface and
 the desktop's own fullscreen control; the program starts as it was left (`desktop.windowMode` in the settings file, a
 key the web version never reads), and `--fullscreen` or `--windowed` start it so for one run without keeping it. The view (chase, cockpit, hood or bumper), force feedback and the
@@ -391,6 +391,14 @@ high the water stands and which way it leans, and then the glass over the finish
 
 ```sh
 npx tsx native/tools/windscreen-reference.ts > native/tests/windscreen_reference.json
+```
+
+The racing line on the road (R; its options are in Settings, Driving, Assists) is worked out in `sim/live_guide` (the
+speeds to brake from, for the grip and weight the car has) and `render/racing_line_look` (its marks and the lines along
+the road's edges), and `render/racing_line` draws it. All are compared with the web version's own:
+
+```sh
+npx tsx native/tools/racing-line-reference.ts > native/tests/racing_line_reference.json
 ```
 
 On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works

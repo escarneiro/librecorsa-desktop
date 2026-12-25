@@ -14,17 +14,222 @@ var rows = {
    {
     "id": "beginner",
     "label": "Beginner",
-    "detail": "Full TC & ABS"
+    "detail": "Full TC & ABS, racing line"
    },
    {
     "id": "intermediate",
     "label": "Intermediate",
-    "detail": "TC & ABS"
+    "detail": "TC & ABS, racing line"
    },
    {
     "id": "sim",
     "label": "Sim",
-    "detail": "TC and ABS where fitted"
+    "detail": "No racing line; TC and ABS where fitted"
+   }
+  ]
+ },
+ "racingLine": {
+  "id": "racingLine",
+  "kind": "toggle",
+  "label": "Racing line",
+  "hint": "Key R",
+  "advanced": false,
+  "key": "racingLine",
+  "def": true
+ },
+ "racingLineShows": {
+  "id": "racingLineShows",
+  "kind": "segmented",
+  "label": "Line shows",
+  "hint": "Braking zones only shows lift and braking points with a short lead-in",
+  "advanced": false,
+  "key": "racingLineStyle.shows",
+  "def": "full",
+  "options": [
+   {
+    "id": "full",
+    "label": "Whole line"
+   },
+   {
+    "id": "zones",
+    "label": "Braking zones"
+   }
+  ]
+ },
+ "racingLineFollowsGrip": {
+  "id": "racingLineFollowsGrip",
+  "kind": "toggle",
+  "label": "Braking points follow grip",
+  "hint": "Adjusts the line to current grip: earlier braking in the wet, with more fuel, or on cold or worn tyres. Does not affect the car or AI.",
+  "advanced": false,
+  "key": "racingLineStyle.followsGrip",
+  "def": true
+ },
+ "racingLineLength": {
+  "id": "racingLineLength",
+  "kind": "segmented",
+  "label": "Length ahead",
+  "hint": "Shorter lines are lighter to render",
+  "advanced": false,
+  "key": "racingLineStyle.length",
+  "def": "lap",
+  "options": [
+   {
+    "id": "short",
+    "label": "Short"
+   },
+   {
+    "id": "medium",
+    "label": "Medium"
+   },
+   {
+    "id": "long",
+    "label": "Long"
+   },
+   {
+    "id": "lap",
+    "label": "Whole lap"
+   }
+  ]
+ },
+ "racingLineOpacity": {
+  "id": "racingLineOpacity",
+  "kind": "slider",
+  "label": "Opacity",
+  "hint": null,
+  "advanced": false,
+  "key": "racingLineStyle.opacity",
+  "def": 0.88,
+  "min": 0.25,
+  "max": 1,
+  "step": 0.05,
+  "values": [
+   0.25,
+   0.3,
+   0.35,
+   0.4,
+   0.45,
+   0.5,
+   0.55,
+   0.6,
+   0.65,
+   0.7,
+   0.75,
+   0.8,
+   0.85,
+   0.9,
+   0.95,
+   1
+  ],
+  "labels": [
+   "25%",
+   "30%",
+   "35%",
+   "40%",
+   "45%",
+   "50%",
+   "55%",
+   "60%",
+   "65%",
+   "70%",
+   "75%",
+   "80%",
+   "85%",
+   "90%",
+   "95%",
+   "100%"
+  ]
+ },
+ "racingLineColour": {
+  "id": "racingLineColour",
+  "kind": "segmented",
+  "label": "Colour",
+  "hint": "One colour: brighter where you lift and brake",
+  "advanced": false,
+  "key": "racingLineStyle.colour",
+  "def": "braking",
+  "options": [
+   {
+    "id": "braking",
+    "label": "Green, amber, red"
+   },
+   {
+    "id": "single",
+    "label": "One colour"
+   }
+  ]
+ },
+ "racingLineShape": {
+  "id": "racingLineShape",
+  "kind": "segmented",
+  "label": "Shape",
+  "hint": null,
+  "advanced": false,
+  "key": "racingLineStyle.shape",
+  "def": "dashes",
+  "options": [
+   {
+    "id": "dashes",
+    "label": "Dashes"
+   },
+   {
+    "id": "chevrons",
+    "label": "Chevrons"
+   },
+   {
+    "id": "ribbon",
+    "label": "Ribbon"
+   }
+  ]
+ },
+ "racingLineWarning": {
+  "id": "racingLineWarning",
+  "kind": "segmented",
+  "label": "Braking warning",
+  "hint": "How early the line turns amber before a braking point; the braking point itself does not move",
+  "advanced": false,
+  "key": "racingLineStyle.warning",
+  "def": "normal",
+  "options": [
+   {
+    "id": "early",
+    "label": "Early"
+   },
+   {
+    "id": "normal",
+    "label": "Normal"
+   },
+   {
+    "id": "late",
+    "label": "Late"
+   }
+  ]
+ },
+ "trackEdges": {
+  "id": "trackEdges",
+  "kind": "toggle",
+  "label": "Track-edge lines",
+  "hint": "Thin lines marking both edges of the track ahead. Shown in the pit lane only when Pit guide is on.",
+  "advanced": false,
+  "key": "racingLineStyle.edges",
+  "def": false
+ },
+ "trackEdgeColour": {
+  "id": "trackEdgeColour",
+  "kind": "segmented",
+  "label": "Edge line colour",
+  "hint": null,
+  "advanced": false,
+  "key": "racingLineStyle.edgeColour",
+  "def": "white",
+  "options": [
+   {
+    "id": "white",
+    "label": "White"
+   },
+   {
+    "id": "braking",
+    "label": "Braking colour"
    }
   ]
  },
@@ -4619,14 +4824,17 @@ var special = {
  "assistLevels": {
   "beginner": {
    "assistPreset": "assisted",
+   "racingLine": true,
    "autoClutch": true
   },
   "intermediate": {
    "assistPreset": "semi_pro",
+   "racingLine": true,
    "autoClutch": true
   },
   "sim": {
-   "assistPreset": "pro"
+   "assistPreset": "pro",
+   "racingLine": false
   }
  },
  "assistSliders": [

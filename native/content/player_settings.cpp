@@ -95,6 +95,18 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"autoClutch"}, s.autoClutch);
     visit.choice({"padSensitivity"}, s.padSensitivity, {"smooth", "default", "sharp"});
 
+    visit.boolean({"racingLine"}, s.racingLine);
+    RacingLineSettings& line = s.line;
+    visit.choice({"racingLineStyle", "shows"}, line.shows, {"full", "zones"});
+    visit.boolean({"racingLineStyle", "followsGrip"}, line.followsGrip);
+    visit.choice({"racingLineStyle", "length"}, line.length, {"short", "medium", "long", "lap"});
+    visit.number({"racingLineStyle", "opacity"}, line.opacity, 0.25, 1.0);
+    visit.choice({"racingLineStyle", "colour"}, line.colour, {"braking", "single"});
+    visit.choice({"racingLineStyle", "shape"}, line.shape, {"dashes", "chevrons", "ribbon"});
+    visit.choice({"racingLineStyle", "warning"}, line.warning, {"early", "normal", "late"});
+    visit.boolean({"racingLineStyle", "edges"}, line.edges);
+    visit.choice({"racingLineStyle", "edgeColour"}, line.edgeColour, {"white", "braking"});
+
     const auto assist = [&visit](const char* group, AssistSliders& a) {
         visit.number({group, "selfSteerStrength"}, a.selfSteerStrength, 0.0, 1.0);
         visit.number({group, "dampingStrength"}, a.dampingStrength, 0.0, 1.0);

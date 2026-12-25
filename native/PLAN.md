@@ -257,7 +257,7 @@ web's picture of the same place.
 | [x] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
 | [x] | **7.12** Particles: tyre smoke, dust, grass and gravel, exhaust flames (`visual-fx.ts`, `car-ext-particles.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
 | [x] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
-| [ ] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
+| [x] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
 | [ ] | **7.16** The crowd in the stands, with its camera flashes (`crowds.ts`): found while comparing pictures, not in the first list | M | Laguna Seca's stands are full, as the web's |
 | [ ] | **7.15** Clouds (`webgpu/clouds/`, or the simpler sky's): last, and only if they keep the frame rate | L | Clouds that drift, at a known cost, and off without a trace |
 
@@ -439,6 +439,15 @@ web's picture of the same place.
   the graphics card move. No car that runs here is open, so the visor was only tried on a closed one.
   The self-test now draws every preset from the cockpit in heavy rain, which showed a mistake of parts 3 and 4 in how the
   rain and the spray were drawn (against Vulkan's rules, though drivers let it pass): mended.
+- **7.14** (2026-12-25): the racing line. Marks lie on the road along the car's own line: green on the throttle, amber to
+  lift, red to brake, live up to 350 m ahead for the speed the car has, and by the guide's zones for the rest of the lap.
+  They follow the tyres' grip, the fuel and the water on the road (`sim/live_guide`, the web's `live-braking-guide.ts`),
+  and nothing that drives a car reads them. Settings (Driving, Assists) has the web's options: the whole line or braking
+  zones only, its length, colour, shape, warning and opacity, and thin lines along the road's edges. R shows and hides it,
+  and the Sim level turns it off. What is drawn equals the web's to the last bit (`tools/racing-line-reference.ts`). It
+  isn't measurable at Spa: about 3.0 ms a frame with and without it. Otherwise than in the web, marks already passed go
+  back to their zones' colours at once. The road's edges also show in the pit lane, which the game knows of from milestone
+  8 on; so does the web's pit guide. The target speed and braking cue belong to HUD layouts not ported.
 
 ### Later milestones
 

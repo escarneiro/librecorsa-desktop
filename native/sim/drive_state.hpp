@@ -89,6 +89,9 @@ struct DriveState {
     double air = 0.0;
     double road = 0.0;
 
+    /// For the braking guide shown to the player (LiveGuide)
+    GuideReading guide;
+
     /// Steps of `kVehicleStep` since the drive began
     std::uint64_t steps = 0;
 };

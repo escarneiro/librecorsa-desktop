@@ -24,23 +24,6 @@ constexpr double kZoneReach = 13.5;
 constexpr double kHardBraking = 0.52;
 constexpr double kLightBraking = 0.2;
 
-double downforceAt(const SpeedModel& car, double speed) {
-    const std::vector<double>& table = car.downforceAt;
-    if (table.empty())
-        return car.downforce;
-    const double x = js::min(static_cast<double>(table.size()) - 1.001, js::max(0.0, speed / 5.0));
-    const auto i = static_cast<std::size_t>(x);
-    return table[i] + (table[i + 1] - table[i]) * (x - std::floor(x));
-}
-
-/// At a speed, for the load that the downforce adds
-double frictionAt(const SpeedModel& car, double friction, double speed) {
-    if (car.loadLoss == 0.0)
-        return friction;
-    const double load = 1.0 + (downforceAt(car, speed) * speed * speed) / (car.mass * kGravity);
-    return friction * js::pow(load, -car.loadLoss);
-}
-
 double catmullRom(double p0, double p1, double p2, double p3, double t) {
     const double t2 = t * t;
     const double t3 = t2 * t;
@@ -258,6 +241,28 @@ private:
 
 } // namespace
 
+double downforceAt(const SpeedModel& car, double speed) {
+    const std::vector<double>& table = car.downforceAt;
+    if (table.empty())
+        return car.downforce;
+    const double x = js::min(static_cast<double>(table.size()) - 1.001, js::max(0.0, speed / 5.0));
+    const auto i = static_cast<std::size_t>(x);
+    return table[i] + (table[i + 1] - table[i]) * (x - std::floor(x));
+}
+
+double frictionAt(const SpeedModel& car, double friction, double speed) {
+    if (car.loadLoss == 0.0)
+        return friction;
+    const double load = 1.0 + (downforceAt(car, speed) * speed * speed) / (car.mass * kGravity);
+    return friction * js::pow(load, -car.loadLoss);
+}
+
+SpeedModel withGrip(SpeedModel car, double share) {
+    car.frictionSideways *= share;
+    car.frictionAlong *= share;
+    return car;
+}
+
 double lineOffset(const TrackSample& sample, RacingLine line) {
     const double offset = line == RacingLine::F1    ? sample.racingLine
                           : line == RacingLine::Gt3 ? sample.racingLineGt3
@@ -337,28 +342,38 @@ double brakingZone(std::span<const double> speeds, std::size_t sample) {
 }
 
 BrakingGuide brakingGuide(std::span<const TrackSample> samples, const SpeedModel& car, RacingLine line) {
-    BrakingGuide out{.plan = planSpeeds(samples, car, line, true), .zones = {}};
-    const std::vector<double>& steps = out.plan.steps;
-    const std::size_t n = samples.size();
+    BrakingGuide out{
+        .plan = planSpeeds(samples, car, line, true), .zones = {}, .car = car, .line = line, .slopes = {}};
+    for (const TrackSample& sample : samples)
+        out.slopes.push_back(sample.slopeSin);
+    gradeZones(out);
+    return out;
+}
+
+void gradeZones(BrakingGuide& guide, double grip, double massRatio) {
+    const std::vector<double>& steps = guide.plan.steps;
+    const SpeedModel& car = guide.car;
+    const std::size_t n = steps.size();
     double length = 0.0;
     for (const double step : steps)
         length += step;
     const double step = length / static_cast<double>(n);
     const int reach = static_cast<int>(js::max(1.0, js::round(kZoneReach / js::max(0.5, step))));
+    const double mass = car.mass * massRatio;
+    guide.zones.resize(n);
     for (std::size_t i = 0; i < n; i++) {
-        const double v = out.plan.speed[i];
-        const double then = out.plan.speed[around(i, reach, n)];
+        const double v = guide.plan.speed[i];
+        const double then = guide.plan.speed[around(i, reach, n)];
         double distance = 0.0;
         for (int k = 0; k < reach; k++)
             distance += steps[around(i, k, n)];
         const double needed = (v * v - then * then) / (2.0 * js::max(0.1, distance));
         const double tyres =
-            frictionAt(car, car.frictionAlong, v) * (kGravity + (downforceAt(car, v) * v * v) / car.mass);
-        const double most = js::max(0.5, js::min(tyres, car.mostBraking / car.mass) +
-                                             (car.drag * v * v) / car.mass + kGravity * samples[i].slopeSin);
-        out.zones.push_back(needed > kHardBraking * most ? 1.0 : needed > kLightBraking * most ? 0.5 : 0.0);
+            grip * frictionAt(car, car.frictionAlong, v) * (kGravity + (downforceAt(car, v) * v * v) / mass);
+        const double most = js::max(0.5, js::min(tyres, car.mostBraking / mass) + (car.drag * v * v) / mass +
+                                             kGravity * guide.slopes[i]);
+        guide.zones[i] = needed > kHardBraking * most ? 1.0 : needed > kLightBraking * most ? 0.5 : 0.0;
     }
-    return out;
 }
 
 } // namespace lcd

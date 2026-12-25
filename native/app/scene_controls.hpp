@@ -3,6 +3,7 @@
 #include "app/browser_model.hpp"
 #include "app/garage_model.hpp"
 #include "app/hud_model.hpp"
+#include "app/line_guide.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
@@ -632,6 +633,7 @@ private:
     CarGrime grime_;
     CarParticles particles_{chance()};
     TyreSpray spray_{chance()};
+    LineGuide lineGuide_;
     /// The exhausts always spit
     bool flames_ = false;
     QString problem_;
