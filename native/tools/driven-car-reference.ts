@@ -42,6 +42,9 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { pitLaneWallExcluder, TrackColliderQuery, TrackWallQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
 import { roadFacing } from "../../src/lib/sim/track-colliders";
 import { bonnevilleProfile, profileOf } from "./trace-recorder/scenarios";
+import { TrackEnvironment } from "../../src/lib/sim/track-environment";
+import { DEFAULT_TRACK_EVOLUTION_SAMPLE } from "../../src/lib/sim/track-evolution";
+import type { TimeOfDayId, WeatherPresetId } from "../../src/lib/sim/weather";
 import { StateReader } from "./trace-recorder/state-reader";
 import { packTrace, writeTrace } from "./trace-recorder/trace-format";
 
@@ -97,6 +100,8 @@ interface Drive {
   engineMap?: number;
   warm?: boolean;
   blankets?: boolean;
+  /** The circuit's weather goes on around it (TrackEnvironment), but for the rubber on the road */
+  weather?: { weather: WeatherPresetId; timeOfDay: TimeOfDayId; timeScale: number; seed: number };
   water?: number;
   wetness?: number;
   /** `keys` (−1, 0, 1) and `stick` steer through the steering assist; `steer` is then given only when it is here */
@@ -464,6 +469,16 @@ for (const [car, chassis] of [
   ["bonneville", { casterFrontDeg: 6, diffPowerPct: 40 }], ["odd", { chassisTorsionPct: -35, trackWidthFrontMm: -20 }],
 ] as [Drive["car"], Partial<ChassisSetup>][])
   DRIVES.push({ name: `${Object.entries(chassis).map(([k, v]) => `${k} ${v}`).join(" and ")} on the ${car}`, car, track: "hilly", seconds: 14, frames: STEPS, wheel: true, aids: { traction: 0, tractionCut: 1, abs: 5 }, inputs: { throttle: [[0, 1], [7, 1], [7.1, 0], [9, 1]], brake: [[7, 0], [7.2, 0.9], [8.8, 0.9], [8.9, 0]], steer: [[0, 0], [2, 0.25], [4, -0.3], [6, 0], [9, 0.4], [12, -0.2]] }, events: [{ at: 0, setup: { chassis } }, { at: 0.1, s: 1500, speed: 30, lateral: 0, keepTyres: true }] });
+// In the circuit's own weather: rain, a road that dries under the car, wind on the straights
+for (const [car, track, weather, timeOfDay, timeScale, seed, seconds] of [
+  ["vw-scirocco-gtx", "pad", "heavy_rain", "midday", 0, 1, 30], ["bonneville", "hilly", "light_rain", "dawn", 15, 1, 30], [R33, "pad", "drying", "afternoon", 60, 1, 60],
+  [R32, "hilly", "dynamic", "golden_hour", 60, 4, 40], ["odd", "pad", "clear", "night", 1, 1, 20],
+] as const)
+  DRIVES.push({ name: `the ${car} in ${weather} weather`, car, track, seconds, frames: STEPS, wheel: true, weather: { weather, timeOfDay, timeScale, seed }, aids: { traction: 4, tractionCut: 6, abs: 4 },
+    inputs: { throttle: [[0, 1], [9, 1], [9.1, 0], [13, 0.6]], brake: [[9, 0], [9.2, 0.8], [12, 0.8], [12.1, 0]], steer: [[0, 0], [2, 0.1], [5, -0.12], [8, 0], [13, 0.3], [18, -0.2], [25, 0.05]] },
+    events: [{ at: 0.1, s: 700, speed: 30, lateral: 1.5, keepTyres: true }, { at: 15, s: 1200, speed: 25, lateral: -4, keepTyres: true }] });
+for (const [car, weather] of [["vw-scirocco-gtx", "heavy_rain"], [R33, "drying"]] as const)
+  DRIVES.push({ name: `the autopilot on the ${car} in ${weather} weather`, car, track: "pad", seconds: 45, frames: STEPS, autopilot: steady(1), pace: 1, weather: { weather, timeOfDay: "midday", timeScale: 5, seed: 1 } });
 if (process.env.CAR) {
   const base = CARS.own.model === R32 ? R32 : R33;
   for (const d of DRIVES.splice(0).filter((d) => d.car === base)) DRIVES.push({ ...d, car: "own" });
@@ -521,6 +536,15 @@ function run(d: Drive, index: number) {
     (sim as unknown as { walls: TrackWallQuery | null }).walls = padModelWalls!.segments.length > 0 ? padModelWalls : null;
     (sim as unknown as { collider: TrackColliderQuery }).collider = padGround();
   }
+  const realism = { tyreWearScale: 1, thermalGripScale: 1, wetSeverity: 1, fuelUse: d.burnsFuel ?? false, coldGarageStart: !d.warm };
+  const env = d.weather ? new TrackEnvironment(getActiveTrackData(), d.weather) : null;
+  if (env) {
+    env.setSimRealism(realism);
+    sim.aiAutoTyres = false;
+    // The rubber on the road isn't ported yet: it stays as new, at the road's own temperature
+    const feel = sim.setTrackEvolutionSample.bind(sim);
+    sim.setTrackEvolutionSample = () => feel({ ...DEFAULT_TRACK_EVOLUTION_SAMPLE, trackTempC: env.weather.trackTempC });
+  }
   const t = sim.telemetry;
   if (d.aids) [sim.tcLevel, sim.tc2Level, sim.absLevel] = [d.aids.traction, d.aids.tractionCut, d.aids.abs];
   if (d.pro) sim.assistPreset = "pro";
@@ -528,7 +552,7 @@ function run(d: Drive, index: number) {
   sim.autoClutch = !d.clutchPedal;
   sim.restInNeutral = d.restsInNeutral ?? false;
   sim.aiPaceScale = d.pace ?? 0.8;
-  sim.setSimRealism({ tyreWearScale: 1, thermalGripScale: 1, wetSeverity: 1, fuelUse: d.burnsFuel ?? false, coldGarageStart: !d.warm });
+  sim.setSimRealism(realism);
   v.engineMap = d.engineMap ?? 1;
   v.tyreBlankets = d.blankets ?? null;
   v.waterMm = d.water ?? 0;
@@ -652,6 +676,7 @@ function run(d: Drive, index: number) {
       if (what === "first" || what === "reverse") shift.selectGear = what === "first" ? 1 : -1;
     }
     const dt = d.frames[frames % d.frames.length];
+    env?.update(dt, [sim]);
     sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, ...(has("handbrake") ? { handbrake: at("handbrake") } : {}), ...steering, steerRim: d.wheel ?? false, ...shift });
     if (feel && force) {
       const rimDeg = d.wheel && has("steer") ? at("steer") * RIM_PER_STEER : null;

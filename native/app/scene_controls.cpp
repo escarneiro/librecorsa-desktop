@@ -7,8 +7,9 @@
 #include "sim/setup_sheet.hpp"
 
 #include <QKeyEvent>
-#include <QStandardPaths>
 #include <QMouseEvent>
+#include <QRandomGenerator>
+#include <QStandardPaths>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -917,7 +918,8 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
         }
     }
     if (settings_.timeOfDay != before.timeOfDay || settings_.timeScale != before.timeScale ||
-        settings_.timeOfDayChosen != before.timeOfDayChosen)
+        settings_.timeOfDayChosen != before.timeOfDayChosen || settings_.weather != before.weather ||
+        settings_.weatherSeed != before.weatherSeed)
         startDay();
     applySettings();
     saveSettings();
@@ -1053,10 +1055,44 @@ void SceneControls::chooseTimeOfDay(const QString& id) {
     changeSettings(next);
 }
 
+QString SceneControls::weather() const {
+    return givenWeather_ ? QString::fromUtf8(kWeatherNames[static_cast<std::size_t>(*givenWeather_)])
+                         : QString::fromStdString(settings_.weather);
+}
+
+void SceneControls::chooseWeather(const QString& name) {
+    if (!weatherOf(name.toStdString()))
+        return;
+    PlayerSettings next = settings_;
+    next.weather = name.toStdString();
+    // Other weather each time it is chosen
+    if (next.weather == "dynamic")
+        next.weatherSeed = 1 + QRandomGenerator::global()->bounded(9999);
+    const bool given = givenWeather_.has_value();
+    givenWeather_.reset();
+    lights_.leaveToGame();
+    if (next == settings_ && given)
+        startDay();
+    changeSettings(next);
+}
+
+void SceneControls::startIn(WeatherKind kind) {
+    givenWeather_ = kind;
+    startDay();
+}
+
+Weather SceneControls::startWeather() const {
+    return {track_->length(),
+            {.kind = givenWeather_.value_or(weatherOf(settings_.weather).value_or(WeatherKind::Clear)),
+             .hour = startHour(),
+             .pace = settings_.timeScale,
+             .seed = settings_.weatherSeed}};
+}
+
 void SceneControls::startDay() {
     skyAt_ = {};
     if (live_)
-        live_->ask([day = DayClock(startHour(), settings_.timeScale)](DrivenCar& car) { car.setDay(day); });
+        live_->ask([weather = startWeather()](DrivenCar& car) { car.setWeather(weather); });
     emit conditionsChanged();
 }
 
@@ -1065,19 +1101,30 @@ void SceneControls::followDay(Clock::time_point now) {
     if (now - skyAt_ < std::chrono::milliseconds(100))
         return;
     skyAt_ = now;
-    double hour = startHour();
-    double air = lcd::airTemperature(hour);
-    double road = lcd::roadTemperature(hour);
-    if (live_)
-        if (const DriveState& car = live_->state(); car.hour) {
-            hour = *car.hour;
-            air = car.air;
-            road = car.road;
-        }
-    const SunPlace sun = sunAt(hour);
-    sky_ = {.elevation = sun.elevation, .azimuth = sun.azimuth};
+    const DriveState* car = live_ ? &live_->state() : nullptr;
+    double air = 0.0;
+    double road = 0.0;
+    if (car != nullptr && car->weather) {
+        weather_ = *car->weather;
+        air = car->air;
+        road = car->road;
+    } else {
+        const Weather start = startWeather();
+        weather_ = weatherNow(start);
+        air = start.air();
+        road = start.road();
+    }
+    const SunPlace sun = sunAt(weather_.hour);
+    sky_ = {
+        .elevation = sun.elevation, .azimuth = sun.azimuth, .cloud = weather_.cloud, .rain = weather_.rain};
     // Each change draws the interface again: whole minutes and degrees
-    const ShownDay shown{std::round(hour * 60.0) / 60.0, std::round(air), std::round(road)};
+    const double water = weather_.lineWater;
+    const ShownDay shown{std::round(weather_.hour * 60.0) / 60.0, std::round(air), std::round(road),
+                         water < 0.03   ? "dry"
+                         : water < 0.14 ? "damp"
+                         : water < 1.1  ? "wet"
+                                        : "flooded",
+                         weather_.rain > 0.05};
     if (shown == shownDay_)
         return;
     shownDay_ = shown;
@@ -1214,6 +1261,8 @@ GrimeSource grimeSource(const DriveState& state) {
     for (std::size_t i = 0; i < kWheels; i++)
         out.tyres[i] = state.tyres[i].dirt;
     out.speed = state.place.forwards;
+    out.mud = state.wetness;
+    out.rain = state.weather ? state.weather->rain : 0.0;
     return out;
 }
 
@@ -1425,7 +1474,7 @@ void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& stat
     from.left = rotated({1.0, 0.0, 0.0}, car.orientation);
     from.ahead = rotated({0.0, 0.0, 1.0}, car.orientation);
     from.speed = now.place.forwards;
-    particles_.advance(seconds, &from);
+    particles_.advance(seconds, &from, now.wetness);
 }
 
 void SceneControls::giveOff(double seconds, const CarPose& car, const CarShape& shape,
@@ -1453,6 +1502,7 @@ CarSurroundings SceneControls::lampsAround() const {
     // On the title screen the car stands with its lamps lit
     out.headlights = titled() || lights_.on(sky_.elevation, sky_.rain);
     out.highBeam = flashing_;
+    out.rain = sky_.rain;
     return out;
 }
 

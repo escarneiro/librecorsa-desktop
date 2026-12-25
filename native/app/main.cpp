@@ -9,6 +9,7 @@
 #include "content/player_settings.hpp"
 #include "core/strict_fp.hpp"
 #include "sim/day_clock.hpp"
+#include "sim/weather.hpp"
 
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -139,15 +140,20 @@ int main(int argc, char** argv) {
                                   "The hour drives start at this time, whatever the settings keep: 19:30, or "
                                   "dawn, morning, noon, midday, afternoon, golden_hour, dusk or night.",
                                   "hour");
+    const QCommandLineOption weather(
+        "weather",
+        "Drives start in this weather, whatever the settings keep: clear, overcast, "
+        "light_rain, heavy_rain, drying or dynamic.",
+        "name");
     const QCommandLineOption effects(
         "effects",
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
-    options.addOptions({effects, time,       graphics,  validate,  shadows,  selfTest, timings,
-                        tone,    carFile,    trackFile, modFolder, view,     at,       braking,
-                        dirt,    recording,  drive,     autopilot, player,   feedback, settingsFile,
-                        kit,     fullscreen, windowed,  dev,       odometer, usage,    fullGarage});
+    options.addOptions(
+        {effects,   weather,      time, graphics,   validate, shadows, selfTest,  timings, tone,      carFile,
+         trackFile, modFolder,    view, at,         braking,  dirt,    recording, drive,   autopilot, player,
+         feedback,  settingsFile, kit,  fullscreen, windowed, dev,     odometer,  usage,   fullGarage});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -207,6 +213,10 @@ int main(int argc, char** argv) {
         if (!hour)
             return fail("--time takes an hour, such as 19:30, or the name of a time of day, such as dusk");
     }
+
+    const std::optional<lcd::WeatherKind> sky = lcd::weatherOf(options.value(weather).toStdString());
+    if (options.isSet(weather) && !sky)
+        return fail("--weather takes clear, overcast, light_rain, heavy_rain, drying or dynamic");
 
     std::vector<double> from;
     for (const QString& number : options.value(view).split(',', Qt::SkipEmptyParts)) {
@@ -428,6 +438,8 @@ int main(int argc, char** argv) {
         window.scene().forceEffects(forced, flames);
         if (hour)
             window.scene().startAt(*hour);
+        if (sky)
+            window.scene().startIn(*sky);
         // Quit on the title screen (or Ctrl+Q): as the window's own close button
         QObject::connect(&window.scene(), &lcd::SceneControls::quitAsked, &window, &QWindow::close,
                          Qt::QueuedConnection);

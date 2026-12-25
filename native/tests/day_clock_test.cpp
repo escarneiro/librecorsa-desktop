@@ -2,6 +2,7 @@
 
 #include "sim/drive_state.hpp"
 #include "sim/driven_car.hpp"
+#include "sim/weather.hpp"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -43,7 +44,8 @@ TEST_CASE("a clear day goes on as the web's") {
     CHECK(from["days"].size() == 7);
     for (const nlohmann::json& day : from["days"]) {
         CAPTURE(day["from"].get<std::string>());
-        lcd::DayClock clock(*lcd::hourOf(day["from"].get<std::string>()), day["pace"].get<double>());
+        lcd::Weather clock(4000.0, {.hour = *lcd::hourOf(day["from"].get<std::string>()),
+                                    .pace = day["pace"].get<double>()});
         for (const nlohmann::json& step : day["steps"]) {
             clock.advance(step[0].get<double>());
             REQUIRE(clock.hour() == step[1].get<double>());

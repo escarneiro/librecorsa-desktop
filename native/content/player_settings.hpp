@@ -179,6 +179,9 @@ struct PlayerSettings {
     bool timeOfDayChosen = false;
     /// Hours that pass on the circuit for each real one; 0 for a time that stays (`conditions.timeScale`)
     double timeScale = 0.0;
+    /// One of `kWeatherNames` (`conditions.weather`), and what dynamic weather follows (`conditions.seed`)
+    std::string weather = "clear";
+    double weatherSeed = 1.0;
     /// "c" or "f" (`ui.units.temperature`)
     std::string temperatureUnit = "c";
     /// "bar" or "psi" (`ui.units.pressure`): the garage's tyre pressures

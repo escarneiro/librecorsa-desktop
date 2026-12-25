@@ -81,8 +81,11 @@ struct DriveState {
     /// The front tyres' best temperatures, low and high
     std::array<double, 2> tyreWindow{};
 
-    /// The hour on the circuit, if it has one (DrivenCar::setDay), and how warm the air and the road are (°C)
-    std::optional<double> hour;
+    /// The hour and the weather on the circuit, if it has them (DrivenCar::setWeather)
+    std::optional<WeatherNow> weather;
+    /// How wet the road under it is, 0 to 1
+    double wetness = 0.0;
+    // How warm the air and the road are (°C)
     double air = 0.0;
     double road = 0.0;
 

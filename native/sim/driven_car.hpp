@@ -1,12 +1,12 @@
 #pragma once
 
 #include "sim/autopilot.hpp"
-#include "sim/day_clock.hpp"
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
 #include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
 #include "sim/vehicle.hpp"
+#include "sim/weather.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -119,10 +119,11 @@ public:
     /// Where they stand (the web's `getLiveTunerState`), those the car has
     GarageTuner tuner() const;
 
-    /// The hour, from now on: the air and the road are as warm as it makes them, and it goes on with the
-    /// drive. Tyres already on the car keep their heat. Without it both stay as at the golden hour.
-    void setDay(const DayClock& day);
-    const std::optional<DayClock>& day() const { return day_; }
+    /// The hour and the weather, from now on. They go on with the drive, and make the air, the wind and the
+    /// road under each wheel (the web's `TrackEnvironment`, but for the rubber on the road). Tyres already on
+    /// the car keep their heat. Without them it is dry and still, and as warm as at the golden hour.
+    void setWeather(const Weather& weather);
+    const std::optional<Weather>& weather() const { return weather_; }
 
     /// Drives on by some seconds, at most a quarter of one
     void drive(double seconds, const PlayerInput& input);
@@ -168,7 +169,7 @@ private:
     void putAt(double s, double lateral, double speed, bool keepTyres);
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
     void settle();
-    void feelDay();
+    void feelWeather();
     /// A cold pressure at the tyres' temperature as the setup sheet states it, or back
     double sheetPressure(double pressure, bool toSheet) const;
     DriverInput playerInput(const PlayerInput& input, std::optional<double> direct);
@@ -201,7 +202,7 @@ private:
     /// psi, at the tyres' own temperature for cold pressures: front left, front right, rear left, rear right
     std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;
-    std::optional<DayClock> day_;
+    std::optional<Weather> weather_;
     std::uint64_t wallImpacts_ = 0;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;

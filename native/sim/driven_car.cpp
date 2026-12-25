@@ -1,4 +1,6 @@
 #include "sim/driven_car.hpp"
+#include "sim/speed_plan.hpp"
+#include "sim/wet_tyre.hpp"
 
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
@@ -17,6 +19,9 @@ namespace lcd {
 
 namespace {
 
+/// Air of this warmth is as dense as the circuit's height makes it (°C), and 0 °C in kelvins
+constexpr double kUsualAir = 27.0;
+constexpr double kFreezing = 273.15;
 /// Of time that a slow frame makes up for (s)
 constexpr double kMostAtOnce = 0.25;
 /// The autopilot starts afresh after this long without driving (s)
@@ -319,14 +324,38 @@ void DrivenCar::settle() {
     timer_.look(place_.forwards, place_.offTrack);
 }
 
-void DrivenCar::setDay(const DayClock& day) {
-    day_ = day;
-    feelDay();
+void DrivenCar::setWeather(const Weather& weather) {
+    weather_ = weather;
+    feelWeather();
 }
 
-void DrivenCar::feelDay() {
-    vehicle_.surroundings.air = day_->air();
-    vehicle_.surroundings.road = day_->road();
+void DrivenCar::feelWeather() {
+    Surroundings& around = vehicle_.surroundings;
+    around.air = weather_->air();
+    around.road = weather_->road();
+    around.wind = weather_->wind();
+    // Warm air is thinner
+    around.airDensity =
+        airDensityAt(track_.data().baseAltitude) * ((kUsualAir + kFreezing) / (around.air + kFreezing));
+
+    const TrackSample here = track_.sampleAt(place_.s);
+    const double line = lineOffset(here, drivenLine(base_));
+    around.water = weather_->waterAt(place_.s, place_.lateral, line);
+    around.wetness = wetness(around.water);
+    for (std::size_t i = 0; i < 4; i++) {
+        const Vector3 from = vehicle_.state().wheels[i].mountPlace - place_.position;
+        double s = place_.s;
+        double lateral = place_.lateral;
+        if (std::isfinite(from.x + from.z)) {
+            s = wrap(s + (from.x * here.tangent.x + from.z * here.tangent.z), track_.length());
+            lateral += from.x * here.binormal.x + from.z * here.binormal.z;
+        }
+        const double water = weather_->waterAt(s, lateral, line);
+        around.waterUnder[i] =
+            water > 0.0 ? water * puddleShare(s, lateral, here.banking * (180.0 / std::numbers::pi),
+                                              here.slopeSin * 100.0, here.width * 0.5)
+                        : 0.0;
+    }
 }
 
 void DrivenCar::drive(double seconds, const PlayerInput& input) {
@@ -338,9 +367,12 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
         steps++;
     waiting_ -= steps * kVehicleStep;
     const double driven = steps * kVehicleStep;
-    if (day_) {
-        day_->advance(driven);
-        feelDay();
+    if (weather_) {
+        weather_->advance(driven);
+        const double speed = std::abs(place_.forwards);
+        weather_->sweep(place_.s, place_.lateral - lineOffset(track_.sampleAt(place_.s), drivenLine(base_)),
+                        speed, driven);
+        feelWeather();
     }
 
     if (autopilotDrives) {

@@ -358,6 +358,15 @@ npx tsx native/tools/car-particles-reference.ts > native/tests/car_particles_ref
 `content/car_fumes` is what a converted car's exhausts and brakes give off, compared in the same way with
 `native/tools/car-fumes-reference.ts`, and `render/fumes` draws its flames and sparks.
 
+`sim/weather` is the weather: clouds, rain, wind, how warm the air and the road are, the water on the road and the line that
+cars sweep dry in it. The car feels all of it. `--weather light_rain` (or `clear`, `overcast`, `heavy_rain`, `drying`,
+`dynamic`) starts drives and pictures in it. It is compared with the web version's own, and `driven-car-reference.ts` has
+drives in each:
+
+```sh
+npx tsx native/tools/weather-reference.ts > native/tests/weather_reference.json
+```
+
 On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works
 its tables out on the graphics card at each start; here the web's own generator made them once, and the part a circuit needs
 (up to 1,566 m) is `render/atmosphere.bin`. `render/air_look` says what the hour and the weather make of it, `render/sky` draws

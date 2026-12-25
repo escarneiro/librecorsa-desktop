@@ -5,6 +5,7 @@
 #include "content/track_file.hpp"
 #include "core/jsmath.hpp"
 #include "sim/corner_learning.hpp"
+#include "sim/day_clock.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/driven_car.hpp"
@@ -357,6 +358,14 @@ void follow(const Json& drive) {
             number(keys, "steerReturnS"));
     }
     car.toGrid();
+    if (drive.contains("weather")) {
+        const Json& on = drive["weather"];
+        car.setWeather({track.length(),
+                        {.kind = lcd::weatherOf(on["weather"].get<std::string>()).value(),
+                         .hour = lcd::hourOf(on["timeOfDay"].get<std::string>()).value(),
+                         .pace = on["timeScale"],
+                         .seed = on["seed"]}});
+    }
 
     lcd::DriverInput given;
     car.onStep = [&](const lcd::DriverInput& input) { given = input; };

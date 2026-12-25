@@ -4,8 +4,9 @@ import QtQuick
 import LibreCorsa.Native
 import "../ui"
 
-// The hour on the circuit (the web's ConditionsPanel, but for its weather, grip and realism, which come with milestone
-// 8): when a drive starts, and how fast time passes; over the paused car, also what it is like there now
+// The weather and the hour on the circuit (the web's ConditionsPanel, but for its forecast, grip and realism, which come
+// with milestone 8): what a drive starts in, and how fast time passes; over the paused car, also what it is like there
+// now
 Column {
     id: sheet
 
@@ -13,6 +14,14 @@ Column {
     /// A drive is under way: a change starts the time of day again there
     property bool session: false
 
+    readonly property var weathers: [
+        { id: "clear", label: "Clear", icon: "weatherClear", detail: "Dry, sunny" },
+        { id: "overcast", label: "Overcast", icon: "weatherCloud", detail: "Dry, grey sky, cooler track" },
+        { id: "light_rain", label: "Light rain", icon: "weatherDrizzle", detail: "Wet track, intermediates" },
+        { id: "heavy_rain", label: "Heavy rain", icon: "weatherRain", detail: "Standing water, full wets" },
+        { id: "drying", label: "Drying", icon: "weatherDrying", detail: "Rain has stopped, dry line forming" },
+        { id: "dynamic", label: "Dynamic", icon: "random", detail: "Changes during the session" }
+    ]
     readonly property var times: [
         { id: "dawn", label: "Dawn", icon: "dawn" },
         { id: "morning", label: "Morning", icon: "day" },
@@ -24,6 +33,7 @@ Column {
         { id: "night", label: "Night", icon: "night" }
     ]
     readonly property var paces: [0, 1, 5, 15, 60]
+    readonly property var surfaces: ({ dry: "Dry", damp: "Damp", wet: "Wet", flooded: "Flooded" })
 
     function clock(hour) {
         const minutes = Math.round(hour * 60) % (24 * 60);
@@ -35,11 +45,41 @@ Column {
     }
 
     spacing: 12
+    Nav.zone: "conditions"
+
+    Card {
+        width: sheet.width
+        title: "Weather"
+
+        Grid {
+            id: skies
+
+            width: parent.width
+            columns: width >= 640 ? 3 : 2
+            columnSpacing: 8
+            rowSpacing: 8
+
+            Repeater {
+                model: sheet.weathers
+
+                OptionTile {
+                    required property var modelData
+
+                    objectName: "weather-" + modelData.id
+                    width: (skies.width - (skies.columns - 1) * skies.columnSpacing) / skies.columns
+                    title: modelData.label
+                    icon: modelData.icon
+                    description: modelData.detail
+                    checked: sheet.scene.weather === modelData.id
+                    onSelected: sheet.scene.chooseWeather(modelData.id)
+                }
+            }
+        }
+    }
 
     Card {
         width: sheet.width
         title: "Time of day"
-        Nav.zone: "conditions"
 
         Grid {
             id: grid
@@ -95,7 +135,8 @@ Column {
 
             Repeater {
                 model: [["Clock", sheet.clock(sheet.scene.hour)], ["Air", sheet.warmth(sheet.scene.airTemperature)],
-                        ["Track", sheet.warmth(sheet.scene.roadTemperature)]]
+                        ["Track", sheet.warmth(sheet.scene.roadTemperature)],
+                        ["Surface", sheet.surfaces[sheet.scene.roadSurface] + (sheet.scene.raining ? ", raining" : "")]]
 
                 Column {
                     id: reading
@@ -123,6 +164,6 @@ Column {
         visible: sheet.session
         role: "hint"
         wrapMode: Text.Wrap
-        text: "Changes start the time of day again."
+        text: "Changes start the weather and the time of day again."
     }
 }

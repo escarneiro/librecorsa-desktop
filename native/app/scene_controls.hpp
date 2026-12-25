@@ -31,6 +31,7 @@
 #include "sim/title_camera.hpp"
 #include "sim/track.hpp"
 #include "sim/track_ground.hpp"
+#include "sim/weather.hpp"
 
 #include <QObject>
 #include <QPointF>
@@ -94,10 +95,15 @@ class SceneControls : public QObject {
     /// not)
     Q_PROPERTY(QString timeOfDay READ timeOfDay NOTIFY conditionsChanged)
     Q_PROPERTY(QString circuitTime READ circuitTime NOTIFY conditionsChanged)
+    /// The weather that drives start in, one of `kWeatherNames`
+    Q_PROPERTY(QString weather READ weather NOTIFY conditionsChanged)
     /// The hour now, and whole °C: of the driven car's surroundings, or of a drive's start
     Q_PROPERTY(double hour READ hour NOTIFY conditionsChanged)
     Q_PROPERTY(double airTemperature READ airTemperature NOTIFY conditionsChanged)
     Q_PROPERTY(double roadTemperature READ roadTemperature NOTIFY conditionsChanged)
+    /// How the racing line is, in a word: dry, damp, wet or flooded; and whether it rains
+    Q_PROPERTY(QString roadSurface READ roadSurface NOTIFY conditionsChanged)
+    Q_PROPERTY(bool raining READ raining NOTIFY conditionsChanged)
     /// What the title screen says of the circuit and the car (title_content.hpp)
     Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged)
     /// The ids of the car and circuit driven ("" for one given by its file alone)
@@ -306,12 +312,18 @@ public:
     double hour() const { return shownDay_.hour; }
     double airTemperature() const { return shownDay_.air; }
     double roadTemperature() const { return shownDay_.road; }
+    QString roadSurface() const { return QString::fromLatin1(shownDay_.surface); }
+    bool raining() const { return shownDay_.raining; }
+    QString weather() const;
     /// The hour of a time of day, by its name
     Q_INVOKABLE double hourOfTime(const QString& id) const;
     /// Picks when drives start, by its name, kept in the settings; one under way goes on from there at once
     Q_INVOKABLE void chooseTimeOfDay(const QString& id);
     /// For this run only, as from the command line, until another time is picked
     void startAt(double hour);
+    /// The same of the weather that drives start in, by its name
+    Q_INVOKABLE void chooseWeather(const QString& name);
+    void startIn(WeatherKind kind);
     /// What the live car sounds like: played while it is live. Without it the car is silent.
     void setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source);
     bool hasCarSound() const { return soundFiles_ != nullptr; }
@@ -452,6 +464,7 @@ private:
     bool hasView(Seat seat) const { return !traitsOf(seat).onCar || rig_->eye(seat) != nullptr; }
     /// The hour a drive starts at
     double startHour() const;
+    Weather startWeather() const;
     std::optional<std::string> circuitsOwnTime() const;
     /// The hour a drive starts at on the live car, if there is one: the day begins again
     void startDay();
@@ -617,11 +630,16 @@ private:
     QPointF dragFrom_;
     /// Given for this run
     std::optional<double> givenHour_;
+    std::optional<WeatherKind> givenWeather_;
+    /// On the circuit now, driven or not
+    WeatherNow weather_;
     /// As the menus show it
     struct ShownDay {
         double hour = 0.0;
         double air = 0.0;
         double road = 0.0;
+        const char* surface = "dry";
+        bool raining = false;
 
         bool operator==(const ShownDay&) const = default;
     };

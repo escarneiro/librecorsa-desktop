@@ -41,6 +41,7 @@ FocusScope {
     readonly property real railWidth: Math.min(width >= 1280 ? 500 : 460, width - 2 * padX)
     readonly property string speedUnit: scene ? scene.speedUnit : "kmh"
 
+    readonly property var weatherNames: ({ clear: "Clear", overcast: "Overcast", light_rain: "Light rain", heavy_rain: "Heavy rain", drying: "Drying", dynamic: "Dynamic" })
     readonly property var timeNames: ({ dawn: "Dawn", morning: "Morning", noon: "Noon", midday: "Midday", afternoon: "Afternoon", golden_hour: "Golden hour", dusk: "Dusk", night: "Night" })
     readonly property var classNames: ({ f1: "Open-wheel", gt3: "GT", hypercar: "Hypercar", proto: "Proto", stock: "Stock Car", classic: "Classic", road: "Road", fs: "Formula Student" })
     readonly property var classColours: ({ f1: "pink", gt3: "cyan", hypercar: "azure", proto: "purple", stock: "crimson", classic: "lemon", road: "amber", fs: "green" })
@@ -300,7 +301,7 @@ FocusScope {
                     alignTop: true
                     icon: "conditions"
                     label: "Conditions"
-                    detail: title.timeNames[title.scene.timeOfDay] || ""
+                    detail: [title.weatherNames[title.scene.weather], title.timeNames[title.scene.timeOfDay]].filter(Boolean).join(" · ")
                     onClicked: title.openPanel("conditions")
                 }
                 RailRow {

@@ -172,6 +172,9 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"conditions", "timeOfDay"}, s.timeOfDay,
                  {"dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"});
     visit.number({"conditions", "timeScale"}, s.timeScale, 0.0, 120.0);
+    visit.choice({"conditions", "weather"}, s.weather,
+                 {"clear", "overcast", "light_rain", "heavy_rain", "drying", "dynamic"});
+    visit.number({"conditions", "seed"}, s.weatherSeed, 0.0, 1e6);
     visit.boolean({"timeOfDayChosen"}, s.timeOfDayChosen);
     visit.choice({"ui", "units", "temperature"}, s.temperatureUnit, {"c", "f"});
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});

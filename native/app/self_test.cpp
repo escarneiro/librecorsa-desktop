@@ -681,8 +681,7 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Down);
         press(Qt::Key_Return);
         QCoreApplication::processEvents();
-        // Conditions: on the time that the drive began at; Right to the next one, chosen, and the drive's
-        // hour with it
+        // Conditions: on the weather that the drive began in; heavy rain, then noon, chosen with the keys
         {
             const QQuickItem* root = window_.overlay()->root();
             auto* conditions = root->findChild<QQuickItem*>("conditionsScreen");
@@ -690,15 +689,42 @@ const char* SelfTest::tryInput() {
                 return "the pause menu's Conditions didn't open";
             window_.overlay()->polish();
             const auto tile = [conditions](const char* name) { return shownItem(conditions, name); };
-            const QQuickItem* midday = tile("time-midday");
-            if (midday == nullptr || !midday->hasActiveFocus())
-                return "Conditions didn't start on the time chosen";
+            const auto on = [&tile](const char* name) {
+                const QQuickItem* item = tile(name);
+                return item != nullptr && item->hasActiveFocus();
+            };
+            if (!on("weather-clear"))
+                return "Conditions didn't start on the weather chosen";
             if (scene.hour() != 14.0)
                 return "the drive didn't begin at midday";
-            press(Qt::Key_Left);
-            const QQuickItem* before = tile("time-noon");
-            if (before == nullptr || !before->hasActiveFocus())
-                return "Left from midday didn't reach noon";
+            // Rain puts water on the road, and the car hears of it. It is below the first of three in a row,
+            // or beside the one below that
+            press(Qt::Key_Down);
+            if (!on("weather-heavy_rain"))
+                press(Qt::Key_Right);
+            if (!on("weather-heavy_rain"))
+                return "the pause menu's Conditions didn't reach heavy rain";
+            press(Qt::Key_Return);
+            for (int i = 0; i < 100 && !scene.raining(); i++) {
+                QThread::msleep(10);
+                scene.state();
+            }
+            if (!scene.raining() || scene.roadSurface() != "flooded" ||
+                scene.settings().weather != "heavy_rain")
+                return "heavy rain chosen in Conditions didn't come";
+            scene.chooseWeather("clear");
+            // Down to the times, four or two in a row
+            for (int i = 0; i < 4 && !on("time-dawn") && !on("time-morning"); i++)
+                press(Qt::Key_Down);
+            press(Qt::Key_Right);
+            if (!on("time-noon"))
+                press(Qt::Key_Right);
+            if (!on("time-noon")) {
+                press(Qt::Key_Down);
+                press(Qt::Key_Left);
+            }
+            if (!on("time-noon"))
+                return "the arrow keys didn't reach noon";
             press(Qt::Key_Return);
             for (int i = 0; i < 100 && scene.hour() != 12.0; i++) {
                 QThread::msleep(10);

@@ -397,6 +397,13 @@ web's picture of the same place.
   solid cones), and smoke and dust are soft puffs, not hard balls. Not ported: the smoke of a damaged engine (milestone
   8's damage), and **the sparks off a car's floor** (`floor-sparks.ts`): only the Formula cars give them off, and none of
   those runs here yet (hybrid drive; their content is LibreCorsa's). They come with the first one.
+- **7.13**, part 1 (2026-12-24): the weather itself. The plan left it to milestone 8, but a road that looks wet should also
+  grip as wet, and the wet tyres were ported long ago. Conditions now starts with Clear, Overcast, Light rain, Heavy rain,
+  Drying and Dynamic; water gathers on the road and in its hollows, runs off, dries, and is swept off the line by the car.
+  It is the web's to the last bit, alone (45 runs) and in seven drives. Clear weather is the web's now too, which changes a
+  dry drive a little: a light wind from the east (8 km/h) and air as thin as its warmth makes it. Left for milestone 8: the
+  player's own forecasts, the rubber laid on the road, and how strict tyres and rain are. To come: part 2 the wet road, its
+  surroundings and the cars; 3 falling rain; 4 the tyres' spray; 5 the windscreen.
 
 ### Later milestones
 

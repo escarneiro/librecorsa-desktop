@@ -134,6 +134,8 @@ add_library(lcd_sim STATIC
     wheel_debris.cpp
     wheel_debris.hpp
     walls.hpp
+    weather.cpp
+    weather.hpp
     wet_tyre.cpp
     wet_tyre.hpp)
 find_package(Threads REQUIRED)

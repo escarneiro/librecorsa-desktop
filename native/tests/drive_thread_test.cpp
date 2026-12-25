@@ -1,6 +1,7 @@
 #include "content/car_file.hpp"
 #include "content/recorded_drive.hpp"
 #include "content/track_file.hpp"
+#include "sim/day_clock.hpp"
 #include "sim/drive_thread.hpp"
 
 #include <doctest/doctest.h>
@@ -117,14 +118,14 @@ TEST_CASE("the hour goes on with the drive, and warms the car's surroundings") {
     for (auto& compound : data.compounds)
         compound.front.pressure.blanketTemperature = compound.rear.pressure.blanketTemperature = 70.0;
     lcd::DrivenCar car(data, testPad());
-    CHECK(!lcd::stateOf(car).hour);
+    CHECK(!lcd::stateOf(car).weather);
     CHECK(lcd::stateOf(car).air == 27.0);
     CHECK(lcd::stateOf(car).road == 41.0);
 
     // An hour each minute, from the dawn's cold
-    lcd::DayClock day(6.3, 60.0);
-    car.setDay(day);
-    CHECK(lcd::stateOf(car).hour == 6.3);
+    lcd::Weather day(testPad().length(), {.hour = 6.3, .pace = 60.0});
+    car.setWeather(day);
+    CHECK(lcd::stateOf(car).weather.value().hour == 6.3);
     CHECK(lcd::stateOf(car).air == day.air());
     CHECK(lcd::stateOf(car).road == day.road());
     car.toGrid();
@@ -136,7 +137,7 @@ TEST_CASE("the hour goes on with the drive, and warms the car's surroundings") {
         day.advance(0.1);
     }
     const lcd::DriveState now = lcd::stateOf(car);
-    CHECK(*now.hour == doctest::Approx(7.3).epsilon(1e-4));
+    CHECK(now.weather.value().hour == doctest::Approx(7.3).epsilon(1e-4));
     CHECK(now.air == doctest::Approx(day.air()).epsilon(1e-4));
     CHECK(now.road == doctest::Approx(day.road()).epsilon(1e-4));
     CHECK(now.air > lcd::airTemperature(6.3));

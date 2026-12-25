@@ -21,8 +21,6 @@ constexpr double kGoldenAzimuth = 127.0;
 constexpr double kGoldenAir = 27.0;
 constexpr double kGoldenRoad = 41.0;
 constexpr double kAirSwing = 5.0;
-/// In which the road goes most of the way to its temperature (s)
-constexpr double kRoadSeconds = 600.0;
 
 /// Degrees over the horizon, and from north towards east
 struct Compass {
@@ -105,17 +103,6 @@ double roadTemperature(double hour, double cloud, double rain, double wetness) {
     static const double sun = (kGoldenRoad - kGoldenAir) / roadThroughDay(goldenHour());
     return airTemperature(hour, cloud, rain) + 1.0 +
            (sun * roadThroughDay(hour) * (1.0 - 0.8 * cloud) - 1.0) * (1.0 - 0.85 * wetness);
-}
-
-DayClock::DayClock(double hour, double pace) : hour_(hour), pace_(pace), road_(roadTemperature(hour)) {}
-
-void DayClock::advance(double seconds) {
-    if (!(seconds > 0.0) || !std::isfinite(seconds))
-        return;
-    if (pace_ > 0.0)
-        hour_ = std::fmod(std::fmod(hour_ + (seconds * pace_) / 3600.0, 24.0) + 24.0, 24.0);
-    const double passed = seconds * js::max(1.0, pace_);
-    road_ += (roadTemperature(hour_) - road_) * (1.0 - js::exp(-passed / kRoadSeconds));
 }
 
 } // namespace lcd
