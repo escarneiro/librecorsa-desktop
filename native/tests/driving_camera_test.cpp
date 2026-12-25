@@ -1,4 +1,5 @@
 #include "content/car_rig.hpp"
+#include "sim/driver_seat.hpp"
 #include "sim/driving_camera.hpp"
 
 #include <doctest/doctest.h>
@@ -33,6 +34,14 @@ Quaternion turn(const Json& j, std::size_t from = 0) {
     return {j[from], j[from + 1], j[from + 2], j[from + 3]};
 }
 
+SeatShift shiftIn(const Json& j) {
+    return {.forwards = j.value("fwd", 0.0),
+            .up = j.value("up", 0.0),
+            .right = j.value("right", 0.0),
+            .tilt = j.value("tiltDeg", 0.0),
+            .wider = j.value("fovDeg", 0.0)};
+}
+
 DrivingView viewOf(const std::string& name) {
     const auto view = drivingViewNamed(name);
     REQUIRE(view);
@@ -61,13 +70,24 @@ TEST_CASE("the views on a car are where the web version has them") {
         const CarRig rig(carWith(car["cameras"], car["driver"]), car["drop"]);
         own += car["cameras"].contains("shoulder") && car["driver"];
         without += !car["driver"].get<bool>();
-        for (const auto& [name, theirs] : car["eyes"].items()) {
-            CAPTURE(name);
-            const CarEye* eye = rig.eye(viewOf(name));
-            REQUIRE(eye);
-            CHECK(distance(eye->position, vector(theirs)) < 1e-12);
-            CHECK(std::abs(eye->pitch - theirs[3].get<double>()) < 1e-12);
-            CHECK(std::abs(eye->fieldOfViewDeg - theirs[4].get<double>()) < 1e-9);
+        const CarSeat seat{shiftIn(car["seat"]["cockpit"]), shiftIn(car["seat"]["dash"])};
+        CHECK(seat.cockpit == keptShift(seat.cockpit));
+        CHECK_FALSE(seat.cockpit == SeatShift{});
+        for (const char* whose : {"eyes", "seated"}) {
+            const bool seated = whose[0] == 's';
+            REQUIRE(car[whose].size() == 5);
+            for (const auto& [name, theirs] : car[whose].items()) {
+                CAPTURE(name);
+                CAPTURE(seated);
+                const DrivingView view = viewOf(name);
+                const CarEye* cars = rig.eye(view);
+                REQUIRE(cars);
+                const CarEye eye = seatedEye(*cars, view, seated ? seat : CarSeat{},
+                                             seated ? car["wider"].get<double>() : 0.0);
+                CHECK(distance(eye.position, vector(theirs)) < 1e-12);
+                CHECK(std::abs(eye.pitch - theirs[3].get<double>()) < 1e-12);
+                CHECK(std::abs(eye.fieldOfViewDeg - theirs[4].get<double>()) < 1e-9);
+            }
         }
         // Outside the car, and no body to put it on
         for (const DrivingView view :
@@ -78,13 +98,35 @@ TEST_CASE("the views on a car are where the web version has them") {
     CHECK(without > 10);
 }
 
+TEST_CASE("a seat moves by the web version's steps, within its limits") {
+    int ends = 0;
+    REQUIRE(reference().at("moved").size() == 30);
+    for (const Json& steps : reference().at("moved")) {
+        CarSeat seat;
+        for (const Json& s : steps) {
+            SeatShift* shift = shiftOf(seat, viewOf(s[0]));
+            REQUIRE(shift);
+            *shift = s[1].is_null() ? SeatShift{} : shiftedBy(*shift, shiftIn(s[1]));
+            CHECK(*shift == shiftIn(s[2]));
+            ends +=
+                std::abs(shift->up) == 0.3 || std::abs(shift->tilt) == 20.0 || std::abs(shift->wider) == 30.0;
+        }
+    }
+    CHECK(ends > 20);
+    CarSeat seat;
+    CHECK(shiftOf(seat, DrivingView::Hood) == nullptr);
+    CHECK(shiftOf(seat, DrivingView::Shoulder) == nullptr);
+}
+
 TEST_CASE("every view's camera goes where the web version's does, shaken as it is") {
-    const auto modes = reference().at("modes").get<std::vector<std::string>>();
-    REQUIRE(modes.size() == 10);
+    REQUIRE(reference().at("drives").size() == 12);
     std::map<std::string, double> most;
+    double mostMoved = 0.0;
     double worst = 0.0;
     for (const Json& drive : reference().at("drives")) {
         const Json& car = reference().at("cars")[drive["car"].get<std::size_t>()];
+        const auto modes = drive["modes"].get<std::vector<std::string>>();
+        REQUIRE(modes.size() >= 3);
         std::map<DrivingView, CarEye> eyes;
         for (const auto& [name, e] : car["eyes"].items())
             eyes[viewOf(name)] = {vector(e), e[3], e[4]};
@@ -105,6 +147,17 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
             pose.verticalG = f["g"][2];
             const DrivingCamera::Road road{
                 f["travels"].get<std::array<double, 4>>(), {f["kerb"][0], f["kerb"][1]}, f["kmh"]};
+            const DrivingCamera::Head head{
+                .free = drive["head"]["natural"],
+                .driving = f["driving"],
+                .load = {.forwards = f["forwards"],
+                         .sideways = f["sideways"],
+                         .ahead = vector(f["ahead"]),
+                         .offMiddle = f["lateral"],
+                         .upG = f["upG"],
+                         .kmh = f["kmh"]},
+                .helmet = f["helmet"].is_null() ? std::nullopt : std::optional<double>(f["helmet"]),
+                .openCockpit = drive["head"]["open"]};
             for (std::size_t i = 0; i < cameras.size(); i++) {
                 const std::string name = i < modes.size() ? modes[i] : f["roaming"].get<std::string>();
                 CAPTURE(name);
@@ -117,7 +170,7 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
                     cameras[i].reset();
                 const auto eye = eyes.find(view);
                 const DrivingCamera::View got = cameras[i].update(
-                    f["dt"], view, eye == eyes.end() ? nullptr : &eye->second, pose, shape, road, feel);
+                    f["dt"], view, eye == eyes.end() ? nullptr : &eye->second, pose, shape, road, feel, head);
                 const Json& theirs = f["seen"][i];
                 const Quaternion q = turn(theirs, 3);
                 const double off = std::max({distance(got.place.position, vector(theirs)),
@@ -131,13 +184,15 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
                     const Vector3 still =
                         cameraOnCar(eye->second.position + Vector3{0.0, 0.0, shape.middle}, 0.0, pose, {})
                             .position;
-                    most[name] = std::max(most[name], distance(got.place.position, still));
+                    double& far = head.helmet ? mostMoved : most[name];
+                    far = std::max(far, distance(got.place.position, still));
                 }
             }
         }
     }
     MESSAGE("at most " << worst << " away");
     CHECK(most["cockpit"] > 0.001);
+    CHECK(mostMoved > 0.05);
     CHECK(most["dash"] > 0.004);
 }
 
@@ -168,7 +223,7 @@ TEST_CASE("a held camera stays still in a pause") {
     const DrivingCamera::Road road{{3.0, 1.0, -4.0, 2.0}, {true, false}, 200.0};
     const CameraFeelNow feel{.shake = 1.0};
     const auto at = [&](double seconds) {
-        return camera.update(seconds, DrivingView::Dash, &eye, car, {}, road, feel).place.position;
+        return camera.update(seconds, DrivingView::Dash, &eye, car, {}, road, feel, {}).place.position;
     };
     at(0.016);
     const Vector3 there = at(0.016);

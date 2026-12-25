@@ -137,6 +137,8 @@ public:
     const DriverAids& electronics() const { return electronics_; }
     Autopilot& autopilot() { return autopilot_; }
     const Autopilot& autopilot() const { return autopilot_; }
+    /// DriveState::chassisG
+    double chassisG() const { return chassisG_; }
     /// The driver's last, from -1 to 1
     double steering() const { return steering_; }
     /// Of keys and sticks
@@ -216,6 +218,7 @@ private:
     // Of the last step (m/s²)
     double along_ = 0.0;
     double sideways_ = 0.0;
+    double chassisG_ = 1.0;
     // Seconds
     double waiting_ = 0.0;
     double autopilotIdle_ = 0.0;

@@ -477,7 +477,7 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 
 | What | From | When |
 | :-- | :-- | :-- |
-| The driver's view: own field of view (`cockpitFovDeg`), the neck, looking around with the right stick (`head-motion.ts`; the right stick is throttle and brake by default here, so it needs a way round that), the helmet camera, moving the seat (`camera-nudges.ts`) | 7.8 | Steps 8.1 and 8.2 |
+| The driver's view: own field of view (`cockpitFovDeg`), the neck, looking around with the right stick (`head-motion.ts`; the right stick is throttle and brake by default here, so it needs a way round that), the helmet camera, moving the seat (`camera-nudges.ts`) | 7.8 | Done in 8.1, but for looking around (8.2) |
 | The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
 | Flag panels at the marshal posts, flags on the cars' panels, Auto for the HUD's mirror, the pit guide and the road's edges off in the pit lane, other cars' spray, smoke of a damaged engine, own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 |
@@ -498,7 +498,7 @@ field is made of its hosted cars; here it races with the test car and the player
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **8.1** The driver's view, left out of 7.8: the field of view, moving the seat in the cockpit and dash views for each car (`camera-nudges.ts`, `onboard-views.ts`), the neck (`camera-rig.ts`, head movement "natural") and the helmet camera (`head-motion.ts`), with their settings and the seat's panel | M | Every view is the web's camera in made-up drives, with each of them on |
+| [x] | **8.1** The driver's view, left out of 7.8: the field of view, moving the seat in the cockpit and dash views for each car (`camera-nudges.ts`, `onboard-views.ts`), the neck (`camera-rig.ts`, head movement "natural") and the helmet camera (`head-motion.ts`), with their settings and the seat's panel | M | Every view is the web's camera in made-up drives, with each of them on |
 | [ ] | **8.2** One's own keys and buttons (`bindings.ts`, `key-layout.ts`): choosing them for keyboard, gamepad and wheel, clashes shown, pedals on the triggers or either stick, a handbrake on each device, and looking around with the right stick where no pedal is on it (`free-look.ts`) | L | Every action can be moved and is kept; the DualShock 4 and the G29 drive with chosen buttons |
 | [ ] | **8.3** The in-car menu (`mfd-tabs.ts`, `mfd-input.ts`): its tabs, the car's dials while driving (traction control, ABS, brake bias, maps, differential), the keys' layouts that go with it, and the car's extra switches (`extra-switches.ts`) | L | A dial turned while driving changes the car as in the web |
 | [ ] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
@@ -516,6 +516,18 @@ field is made of its hosted cars; here it races with the test car and the player
 | [ ] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
 | [ ] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
 | [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
+
+8.1, the driver's view (`sim/driver_seat`, `sim/driver_head`, `app/qml/SeatPanel.qml`):
+
+- Settings › Display › Camera has the field of view, head movement ("Locked" by default, as in the web), the helmet camera
+  and its strength, and the seat's two buttons. The camera key or button held for 0.45 s opens the seat's panel, a tap
+  changes the view when it is let go; a gamepad's Y (△) now does both
+- The seat is kept in the web's `cameraNudges` by the car's id, so a file from the web version keeps its seats for the
+  cars that both have
+- `DriveState::chassisG`, what an accelerometer in the car reads, is new for the helmet camera and compared with the web in
+  every drive
+- Left out: the hint about the seat on a car's first drive (`SeatPrompt`), with the other hints of a first drive; the
+  car's own keys as printed on the keyboard, with 8.2
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

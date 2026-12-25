@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/camera_feel.hpp"
+#include "sim/driver_seat.hpp"
 
 #include <filesystem>
 #include <map>
@@ -154,6 +155,16 @@ struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
     /// reads as none), or none for the car's own
     std::optional<std::string> camera;
+    /// The vertical field of view from the driver's eye (degrees), which moves the other views on the car
+    /// along; none for each car's own (`cockpitFovDeg`)
+    std::optional<double> cockpitFieldOfView;
+    /// Where the player sits in each car, by its id (`cameraNudges`): none for a car's own seat
+    std::map<std::string, CarSeat> seats;
+    /// The driver's head: on its neck, "natural", or fixed to the car, "static" (`hud.headMovement`)
+    std::string headMovement = "static";
+    /// The forces move a head on its neck (`hud.helmetCam`, `hud.helmetCamStrength`)
+    bool helmetCamera = false;
+    double helmetStrength = 1.0;
     /// "pro", "semi_pro" or "assisted": the car's own TC and ABS levels for each
     std::string assistPreset = "semi_pro";
     /// The stick steers through the steering assist

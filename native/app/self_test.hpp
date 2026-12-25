@@ -52,6 +52,8 @@ private:
     /// The car's mirrors and the HUD's, in the views and with the settings that have them
     /// @returns what didn't work, or nullptr
     const char* tryMirrors();
+    /// The seat's panel, by the keys and by the mouse, over the car that waits
+    const char* trySeat();
     void finish(const char* problem);
     /// F11 and Alt+Enter, `k` frames after the resizing ended
     /// @returns what didn't work, or nullptr

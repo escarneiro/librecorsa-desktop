@@ -90,6 +90,10 @@ struct PadReading {
     bool east = false;
     bool up = false;
     bool down = false;
+    bool left = false;
+    bool right = false;
+    /// Y or △: the view, and held the seat
+    bool north = false;
     /// The left stick pressed in: the headlights
     bool leftStick = false;
 };

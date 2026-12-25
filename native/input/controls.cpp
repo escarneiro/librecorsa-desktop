@@ -98,11 +98,14 @@ std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
     constexpr std::size_t kSouth = 0;
     constexpr std::size_t kEast = 1;
     constexpr std::size_t kWest = 2;
+    constexpr std::size_t kNorth = 3;
     constexpr std::size_t kBack = 4;
     constexpr std::size_t kStart = 6;
     constexpr std::size_t kLeftStick = 7;
     constexpr std::size_t kDpadUp = 11;
     constexpr std::size_t kDpadDown = 12;
+    constexpr std::size_t kDpadLeft = 13;
+    constexpr std::size_t kDpadRight = 14;
     for (const InputDevice& device : devices) {
         if (!device.gamepad || layoutOf(device) != nullptr)
             continue;
@@ -125,6 +128,9 @@ std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
                           .east = held(kEast),
                           .up = held(kDpadUp),
                           .down = held(kDpadDown),
+                          .left = held(kDpadLeft),
+                          .right = held(kDpadRight),
+                          .north = held(kNorth),
                           .leftStick = held(kLeftStick)};
     }
     return std::nullopt;

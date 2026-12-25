@@ -2,6 +2,7 @@
 
 #include "content/json_numbers.hpp"
 #include "content/mod_manifest.hpp"
+#include "core/jsmath.hpp"
 #include "sim/day_clock.hpp"
 
 #include <nlohmann/json.hpp>
@@ -23,8 +24,9 @@ namespace {
 using Json = nlohmann::ordered_json;
 
 /// The web's `CameraMode`s (types/f1.ts) but "free", which is never saved
-constexpr std::array kDrivingViews{"chase_close", "chase",   "chase_far", "chase_low",  "tv_pod",  "cockpit_shoulder",
-                                   "cockpit",     "dash",    "nose",      "helicopter", "tv_side"};
+constexpr std::array kWebsViews{"chase_close",      "chase",   "chase_far", "chase_low", "tv_pod",
+                                "cockpit_shoulder", "cockpit", "dash",      "nose",      "helicopter",
+                                "tv_side"};
 
 /// The web's views and the port's own
 bool isCameraKept(const std::string& mode) {
@@ -89,6 +91,11 @@ bool isCarOrSkinId(const std::string& id) {
 /// `boolean` takes true or false, `choice` one of its words, `oneOf` one of its numbers; anything else, or
 /// nothing, leaves the default
 template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
+    visit.wholeOrNone({"cockpitFovDeg"}, s.cockpitFieldOfView, kNarrowestView, kWidestView);
+    visit.seats({"cameraNudges"}, s.seats);
+    visit.choice({"hud", "headMovement"}, s.headMovement, {"natural", "static"});
+    visit.boolean({"hud", "helmetCam"}, s.helmetCamera);
+    visit.number({"hud", "helmetCamStrength"}, s.helmetStrength, 0.1, 1.5);
     visit.choice({"assistPreset"}, s.assistPreset, {"pro", "semi_pro", "assisted"});
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
     visit.boolean({"autoGearbox"}, s.autoGearbox);
@@ -201,6 +208,30 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.idList({"library", "recent", "circuits"}, s.library.recentCircuits, kLibraryRecentMost);
 }
 
+/// A seat's part of the file (the web's `parseNudge`), or one that isn't moved
+SeatShift shiftIn(const Json* raw) {
+    if (raw == nullptr || !raw->is_object())
+        return {};
+    const auto part = [raw](const char* key) {
+        const Json* v = field(*raw, key);
+        const double x = v && v->is_number() ? v->get<double>() : 0.0;
+        return std::isfinite(x) ? x : 0.0;
+    };
+    return keptShift({.forwards = part("fwd"),
+                      .up = part("up"),
+                      .right = part("right"),
+                      .tilt = part("tiltDeg"),
+                      .wider = part("fovDeg")});
+}
+
+Json jsonOf(const SeatShift& shift) {
+    return {{"fwd", shift.forwards},
+            {"up", shift.up},
+            {"right", shift.right},
+            {"tiltDeg", shift.tilt},
+            {"fovDeg", shift.wider}};
+}
+
 /// Reads each field from a document, as `parsePlayerSettings` does
 struct Reader {
     const Json& doc;
@@ -211,6 +242,24 @@ struct Reader {
             const double x = v->get<double>();
             if (std::isfinite(x))
                 value = std::min(hi, std::max(lo, x));
+        }
+    }
+    void wholeOrNone(Path path, std::optional<double>& value, double lo, double hi) const {
+        const Json* v = at(doc, path);
+        const double x = v && v->is_number() ? v->get<double>() : NAN;
+        value = std::isfinite(x) ? std::optional(js::round(clamp(x, lo, hi))) : std::nullopt;
+    }
+    void seats(Path path, std::map<std::string, CarSeat>& seats) const {
+        seats.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_object())
+            return;
+        for (const auto& [car, views] : v->items()) {
+            if (!views.is_object())
+                continue;
+            const CarSeat seat{shiftIn(field(views, "cockpit")), shiftIn(field(views, "dash"))};
+            if (seat != CarSeat{})
+                seats[car] = seat;
         }
     }
     void boolean(Path path, bool& value) const {
@@ -276,6 +325,19 @@ struct Writer {
     Json& doc;
 
     void number(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
+    void wholeOrNone(Path path, const std::optional<double>& value, double, double) const {
+        placeOf(doc, path) = value ? Json(*value) : Json(nullptr);
+    }
+    void seats(Path path, const std::map<std::string, CarSeat>& seats) const {
+        Json out = Json::object();
+        for (const auto& [car, seat] : seats) {
+            if (seat.cockpit != SeatShift{})
+                out[car]["cockpit"] = jsonOf(seat.cockpit);
+            if (seat.dash != SeatShift{})
+                out[car]["dash"] = jsonOf(seat.dash);
+        }
+        placeOf(doc, path) = out;
+    }
     void boolean(Path path, const bool& value) const { placeOf(doc, path) = value; }
     void byPreset(Path path, const std::optional<bool>& value, bool) const {
         placeOf(doc, path) = value ? Json(*value) : Json(nullptr);
@@ -314,6 +376,11 @@ struct Lister {
     std::vector<std::pair<std::string, SettingValue>>& out;
 
     void number(Path path, const double& value, double, double) const { out.emplace_back(nameOf(path), value); }
+    /// 0 for none
+    void wholeOrNone(Path path, const std::optional<double>& value, double, double) const {
+        out.emplace_back(nameOf(path), value.value_or(0.0));
+    }
+    void seats(Path, const std::map<std::string, CarSeat>&) const {}
     void boolean(Path path, const bool& value) const { out.emplace_back(nameOf(path), value); }
     /// As it is now
     void byPreset(Path path, const std::optional<bool>& value, bool presets) const {
@@ -343,6 +410,13 @@ struct Setter {
             done = true;
         }
     }
+    void wholeOrNone(Path path, std::optional<double>& field, double lo, double hi) const {
+        if (const double* v = std::get_if<double>(&value); v && nameOf(path) == key && std::isfinite(*v)) {
+            field = *v == 0.0 ? std::nullopt : std::optional(js::round(clamp(*v, lo, hi)));
+            done = true;
+        }
+    }
+    void seats(Path, std::map<std::string, CarSeat>&) const {}
     void boolean(Path path, bool& field) const {
         if (const bool* v = std::get_if<bool>(&value); v && nameOf(path) == key) {
             field = *v;
@@ -438,7 +512,7 @@ Json read(const std::filesystem::path& path, std::string& problem) {
 } // namespace
 
 bool isDrivingCameraMode(const std::string& mode) {
-    for (const char* view : kDrivingViews)
+    for (const char* view : kWebsViews)
         if (mode == view)
             return true;
     return false;

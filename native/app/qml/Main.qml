@@ -36,7 +36,7 @@ Item {
         odometerShown: root.scene.odometerShown
         mirror: root.scene.mirrorPlace
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
-        visible: model.shown && root.scene.hudShown && !root.scene.forPictures
+        visible: model.shown && root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
         opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
@@ -330,6 +330,15 @@ Item {
         opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
     }
 
+    // Beside the view that it moves, while the car waits
+    SeatPanel {
+        objectName: "seatPanel"
+        anchors.fill: parent
+        scene: root.scene
+        visible: root.scene.seatPanel && !root.scene.forPictures
+        opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
+    }
+
     // Over the pause menu
     Garage.GarageScreen {
         id: garageScreen
@@ -358,6 +367,12 @@ Item {
         objectName: "settingsScreen"
         scene: root.scene
         force: root.force
+        onSeatPanelAsked: {
+            close();
+            if (garageScreen.visible)
+                garageScreen.close();
+            root.scene.openSeatPanel();
+        }
     }
     // Leaving for the title screen loses the drive: asked first, the safe choice under the cursor
     Ui.ConfirmDialog {

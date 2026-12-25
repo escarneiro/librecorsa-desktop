@@ -77,7 +77,8 @@ Item {
 
         readonly property string padName: button.padShown ? button.padPrompt : ""
 
-        x: button.promptShown ? button.metrics.promptPadding : button.metrics.padding
+        // In the middle where the button is wider than what it says
+        x: (button.promptShown ? button.metrics.promptPadding : button.metrics.padding) + Math.max(0, (button.width - button.implicitWidth) / 2)
         anchors.verticalCenter: parent.verticalCenter
         spacing: button.metrics.gap
 

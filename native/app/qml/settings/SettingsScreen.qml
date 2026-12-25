@@ -29,6 +29,11 @@ FocusScope {
     readonly property bool ffbOn: values["wheel.ffbEnabled"] === true
 
     /// Opens on a category (and tab), with the cursor on the categories
+    /// The seat's panel is wanted, over the scene: this screen closes for it
+    signal seatPanelAsked
+    /// The driven car's own, from the driver's eye
+    readonly property int carFieldOfView: Math.round(scene.carFieldOfView)
+
     function open(categoryId, tabId) {
         opener = Window.activeFocusItem;
         screen.categoryId = categoryId || "driving";
@@ -72,8 +77,23 @@ FocusScope {
         windowMode: { id: "windowMode", kind: "segmented", key: "desktop.windowMode", label: "Window mode",
                       hint: "F11 or Alt+Enter switches it anywhere, while driving too", def: "windowed",
                       options: [{ id: "windowed", label: "Windowed" }, { id: "fullscreen", label: "Fullscreen" }] },
+        adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust,
+                      hint: seatKeysIn(texts.display.camera.adjustSeatHint) },
+        resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
+                      action: texts.display.camera.resetSeatsButton },
         testDirection: { id: "testDirection", kind: "test", label: texts.forces.testDirection, hint: texts.forces.testDirectionHint }
     })
+    /// What holds the seat's panel open in a text of the web's
+    function seatKeysIn(text) {
+        return text.replace("{key}", "C").replace("{button}", Navigation.prompts === "playstation" ? "△" : "Y");
+    }
+    /// A row's button
+    function act(row) {
+        if (row.id === "adjustSeat")
+            seatPanelAsked();
+        else if (row.id === "resetSeats")
+            resetSeats.open();
+    }
     readonly property var emptyRow: ({ id: "", kind: "", label: "", options: [], min: 0, max: 1, step: 1, labels: [] })
     function rowOf(id) {
         return ownRows[id] || rows[id];
@@ -128,7 +148,7 @@ FocusScope {
             { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur"] }] },
             { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["virtualMirror", "noticeSize", "mapMode"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
-                { title: texts.display.camera.title, rows: ["camera"] },
+                { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
                   rows: ["speedFov", "speedVignette", "radialBlur", "cameraShake", "cameraFeelOutside"] }
             ] },
@@ -231,6 +251,8 @@ FocusScope {
             return (Math.round(from["graphics.renderScale"] * 20) / 20).toFixed(2);
         case "fpsCap":
             return String(from["graphics.fpsCap"]);
+        case "fieldOfView":
+            return from.cockpitFovDeg || carFieldOfView;
         case "camera":
             return row.options.some(o => o.id === from.camera) ? from.camera : "chase";
         }
@@ -266,6 +288,10 @@ FocusScope {
         case "fpsCap":
             out["graphics.fpsCap"] = Number(v);
             break;
+        case "fieldOfView":
+            // The car's own value is "the car's own" (0): each car then keeps its own on a car change
+            out.cockpitFovDeg = Math.round(v) === carFieldOfView ? 0 : Math.round(v);
+            break;
         default:
             out[row.special === "camera" ? "camera" : row.key] = v;
         }
@@ -277,10 +303,12 @@ FocusScope {
             const feel = special.padSensitivity[values.padSensitivity] || special.padSensitivity["default"];
             return row.key === "padTuning.steeringRate" ? feel.steeringRate : feel.deadzone;
         }
+        if (row.special === "fieldOfView")
+            return carFieldOfView;
         return row.key && !row.special ? defaults[row.key] : row.def;
     }
     function isChanged(row) {
-        return row.kind !== "test" && !same(valueOf(row), defaultOf(row));
+        return row.kind !== "test" && row.kind !== "action" && !same(valueOf(row), defaultOf(row));
     }
     function reset(row) {
         if (row.id === "rotation" || row.id === "customRotation")
@@ -297,6 +325,14 @@ FocusScope {
             return texts.audio.interfaceSoundOff;
         if (row.id === "sharpLow" && values["graphics.quality"] !== "low")
             return texts.sharpLowOff;
+        if ((row.id === "helmetCam" || row.id === "helmetCamStrength") && values["hud.headMovement"] !== "natural")
+            return texts.helmetCam.offLocked;
+        if (row.id === "helmetCamStrength" && !values["hud.helmetCam"])
+            return texts.helmetCam.off;
+        if (row.id === "adjustSeat" && !scene.live)
+            return seatKeysIn(texts.display.camera.adjustSeatOff);
+        if (row.id === "resetSeats" && !scene.seatsMoved)
+            return texts.display.camera.resetSeatsOff;
         if (row.kind === "test")
             return !ffbOn ? "" : screen.force.available ? null : texts.forces.needsWheel;
         return null;
@@ -310,9 +346,13 @@ FocusScope {
             const p = matchingPreset(row.group, values);
             return p ? p.detail : texts.steeringPreset.custom;
         }
+        if (row.special === "fieldOfView" && values.cockpitFovDeg)
+            return texts.cockpitFovDeg.hintCarDefault.replace("{degrees}", carFieldOfView);
         return row.hint || "";
     }
     function textOfValue(row, v) {
+        if (row.special === "fieldOfView")
+            return values.cockpitFovDeg ? `${v}°` : texts.cockpitFovDeg.valueCar.replace("{value}", v);
         if (row.formatText)
             return row.formatText(v);
         if (row.labels) {
@@ -696,7 +736,7 @@ FocusScope {
         x: -8
         width: parent ? parent.width + 16 : 0
         sourceComponent: ({ toggle: toggleKind, slider: sliderKind, segmented: segmentedKind, select: selectKind, tiles: tilesKind,
-                            rotation: rotationKind, test: testKind })[row.kind]
+                            rotation: rotationKind, test: testKind, action: actionKind })[row.kind]
         onLoaded: item.row = Qt.binding(() => any.row)
     }
 
@@ -724,7 +764,7 @@ FocusScope {
             screen.values;
             return screen.isChanged(row);
         }
-        resettable: row.kind !== "test"
+        resettable: row.kind !== "test" && row.kind !== "action"
         resetLabel: screen.texts.field.resetRow.replace("{setting}", row.label.toLowerCase())
         onReset: screen.reset(row)
     }
@@ -822,6 +862,21 @@ FocusScope {
                 text: screen.force.running ? screen.force.status || screen.texts.forces.test : screen.texts.forces.test
                 enabled: r.off === null && !screen.force.running
                 onClicked: screen.force.start(screen.values["wheel.ffbInvert"] === true)
+            }
+        }
+    }
+    Component {
+        id: actionKind
+
+        RowBase {
+            id: r
+
+            Button {
+                size: "sm"
+                variant: r.row.danger ? "danger" : "secondary"
+                text: r.row.action || ""
+                reason: r.off || ""
+                onClicked: screen.act(r.row)
             }
         }
     }
@@ -925,6 +980,15 @@ FocusScope {
             for (const r of rows)
                 screen.reset(r);
         }
+    }
+    ConfirmDialog {
+        id: resetSeats
+
+        title: screen.texts.display.camera.resetSeatsTitle
+        text: screen.texts.display.camera.resetSeatsBody
+        confirmLabel: screen.texts.display.camera.resetSeatsConfirm
+        icon: "reset"
+        onConfirmed: screen.scene.resetSeats()
     }
     ToastRegion {
         id: toasts

@@ -471,6 +471,7 @@ void follow(const Json& drive) {
                                    s.pulledSideways, s.spinSpeed, state.travels[i]})
                 stands.add(y);
         }
+        stands.add(state.chassisG);
     };
     const std::vector<double> frames = drive.at("frames");
     const double seconds = drive.at("seconds");

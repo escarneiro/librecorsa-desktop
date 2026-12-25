@@ -55,6 +55,10 @@ add_library(lcd_sim STATIC
     ffb_shaper.hpp
     ffb_toolbox.cpp
     ffb_toolbox.hpp
+    driver_head.cpp
+    driver_head.hpp
+    driver_seat.cpp
+    driver_seat.hpp
     driving_camera.cpp
     driving_camera.hpp
     driving_view.cpp

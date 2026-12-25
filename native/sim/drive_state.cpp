@@ -97,6 +97,7 @@ DriveState stateOf(const DrivenCar& car) {
     // The vehicle's is + to the left
     out.pose.lateralG = -from.lateralG;
     out.pose.verticalG = 1.0 + from.air.downforce / (vehicle.mass() * kGravity);
+    out.chassisG = car.chassisG();
     out.gear = from.drive.gear;
     out.engineRpm = vehicle.engineRpm();
     out.fuel = car.fuel();

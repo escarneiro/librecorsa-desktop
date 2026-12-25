@@ -150,7 +150,7 @@ back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
 on the grid for a new run, as the web version's does in practice: standing, the autopilot off, the lap times and best
 lap kept. The web version's Backspace gives a flying lap; that needs its AI's planner, so it waits for milestone 8. H
-hides the HUD for the run, R shows or hides the racing line on the road, C changes the view (behind the car, cockpit, hood, bumper, around the car), Ctrl+Q quits. F11 or Alt+Enter switch between a window and fullscreen
+hides the HUD for the run, R shows or hides the racing line on the road, C changes the view (behind the car, cockpit, hood, bumper, around the car; Y or △ on a gamepad), and held it opens the panel that moves the seat in the cockpit and dash views, kept for each car (`app/qml/SeatPanel.qml`; the car waits). While driving, Alt with the arrows, − and = or [ and ] moves the seat too, Alt+0 puts it back, and [ and ] alone narrow and widen the view. Ctrl+Q quits. F11 or Alt+Enter switch between a window and fullscreen
 (on the screen the window is on) anywhere, in the menus and while driving, as does Settings › Display › Interface and
 the desktop's own fullscreen control; the program starts as it was left (`desktop.windowMode` in the settings file, a
 key the web version never reads), and `--fullscreen` or `--windowed` start it so for one run without keeping it. The view (chase, cockpit, hood or bumper), force feedback and the
@@ -333,7 +333,8 @@ npx tsx native/tools/car-wheels-reference.ts > native/tests/car_wheels_reference
 npx tsx native/tools/tyre-seating-reference.ts > native/tests/tyre_seating_reference.json
 ```
 
-Where each driving view's camera is, and what shakes it, is in `sim/driving_camera`; its places on a car in `content/car_rig`:
+Where each driving view's camera is, and what shakes it, is in `sim/driving_camera`; its places on a car in `content/car_rig`,
+the player's own seat in `sim/driver_seat`, the driver's neck and the helmet camera in `sim/driver_head`:
 
 ```sh
 npx tsx native/tools/driving-camera-reference.ts > native/tests/driving_camera_reference.json

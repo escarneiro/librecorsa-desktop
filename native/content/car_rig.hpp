@@ -53,8 +53,8 @@ public:
     /// On level ground at this place, with its wheels straight
     CarPose atRest(const Vector3& position, double yaw) const;
 
-    /// The place on the car that a view is from, with the body as low as it sits; none for a view from
-    /// outside, or one this car's model doesn't have
+    /// The place on the car that a view is from, with the body as low as it sits, before the player's own
+    /// seat and field of view (seatedEye); none for a view from outside, or one this car's model doesn't have
     const CarEye* eye(DrivingView view) const {
         const std::optional<CarEye>& there = eyes_[static_cast<std::size_t>(view)];
         return there ? &*there : nullptr;

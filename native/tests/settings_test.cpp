@@ -106,6 +106,18 @@ TEST_CASE("settings are read as the web version reads them") {
     CHECK(cases >= 2500);
 }
 
+TEST_CASE("a car whose seat isn't moved isn't kept") {
+    const PlayerSettings s = parsePlayerSettings(
+        R"({"cameraNudges": {"a": {"cockpit": {"up": 0.0001}}, "b": {}, "c": {"dash": {"up": -0.02, "tiltDeg": 90}}}})");
+    REQUIRE(s.seats.size() == 1);
+    CHECK(s.seats.at("c") == CarSeat{.cockpit = {}, .dash = {.up = -0.02, .tilt = 20.0}});
+    PlayerSettings changed;
+    CHECK(setSettingField(changed, "cockpitFovDeg", 72.4));
+    CHECK(changed.cockpitFieldOfView == 72.0);
+    CHECK(setSettingField(changed, "cockpitFovDeg", 0.0));
+    CHECK_FALSE(changed.cockpitFieldOfView);
+}
+
 TEST_CASE("favourites and recents change as the web's toggleLibraryFavorite and pushLibraryRecent change them") {
     const Json ref = reference();
     const auto listOf = [](const ContentLibrary& lib, const char* group, const char* kind) {

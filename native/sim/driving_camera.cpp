@@ -21,14 +21,23 @@ const ChasePlace& chasePlace(DrivingView view) {
 
 DrivingCamera::View DrivingCamera::update(double seconds, DrivingView view, const CarEye* eye,
                                           const CarPose& car, const CarShape& shape, const Road& road,
-                                          const CameraFeelNow& feel) {
+                                          const CameraFeelNow& feel, const Head& head) {
     time_ += seconds;
     const Shake bumps = roadShake_.update(seconds, road.travels, road.kerbs, road.kmh);
     const Shake air = airShake(time_, road.kmh, road.kerbs.any(), feel.shake);
+    const bool atHead = traitsOf(view).atHead;
+    const bool freeHead = atHead && head.free && head.driving;
+    const HeadPose neck = neck_.update(seconds, car, freeHead ? &head.load : nullptr);
+    if (!freeHead || !head.helmet)
+        helmet_.reset();
     if (eye != nullptr) {
-        const Shake shake = onCarShake(bumps, air, traitsOf(view).atHead, feel.shake);
-        return {cameraOnCar(eye->position + Vector3{0.0, 0.0, shape.middle}, eye->pitch, car, shake),
-                eye->fieldOfViewDeg + feel.widerDeg};
+        const Shake shake = onCarShake(bumps, air, atHead && !head.free, feel.shake);
+        CameraPlace at = cameraOnCar(eye->position + Vector3{0.0, 0.0, shape.middle}, eye->pitch, car, shake);
+        if (atHead)
+            at = withHead(at, neck, car);
+        if (freeHead && head.helmet)
+            at = withHead(at, helmet_.update(seconds, car, head.load, *head.helmet, head.openCockpit), car);
+        return {at, eye->fieldOfViewDeg + feel.widerDeg};
     }
     const Vector3 carUp = rotated({0.0, 1.0, 0.0}, car.orientation);
     if (view == DrivingView::Helicopter) {
@@ -45,6 +54,7 @@ void DrivingCamera::reset() {
     chase_.reset();
     helicopter_.reset();
     roadShake_.reset();
+    helmet_.reset();
 }
 
 } // namespace lcd

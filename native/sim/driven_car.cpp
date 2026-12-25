@@ -317,6 +317,7 @@ void DrivenCar::settle() {
     autopilot_.reset();
     along_ = 0.0;
     sideways_ = 0.0;
+    chassisG_ = 1.0;
     stuck_ = 0.0;
     place_.offTrack = false;
     findPlace();
@@ -542,6 +543,12 @@ void DrivenCar::stepOnce(DriverInput input) {
     const Vector3 gained = now.velocity - before;
     along_ = dot(gained, rotated(kForward, now.orientation)) / kVehicleStep;
     sideways_ = dot(gained, rotated(kLeft, now.orientation)) / kVehicleStep;
+    // Without the tyres' and springs' chatter (the web's sim/chassis-g.ts)
+    constexpr double kChatterTime = 1.0 / (2.0 * std::numbers::pi * 20.0);
+    const Vector3 up = rotated({0.0, 1.0, 0.0}, now.orientation);
+    const double upG = (dot(gained, up) / kVehicleStep + kGravity * up.y) / kGravity;
+    if (std::isfinite(upG))
+        chassisG_ += (upG - chassisG_) * (1.0 - js::exp(-kVehicleStep / kChatterTime));
     if (burnsFuel)
         burnFuel(checked(input).throttle);
 }

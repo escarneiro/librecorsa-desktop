@@ -34,7 +34,11 @@ import {
   ffbFineTuning,
   ffbOn,
   ffbStrength,
+  fieldOfView,
   frameRate,
+  headMovement,
+  helmetCam,
+  helmetCamStrength,
   kerbVolume,
   keyboardFeel,
   masterVolume,
@@ -279,6 +283,9 @@ for (const row of ffbFineTuning) add(row, row.id === "ffbCurve" ? "ffbCurve" : u
 add(collisionGuard);
 // Display, audio
 add(defaultView, "camera");
+// 0 in the port's settings is the car's own
+add(fieldOfView, "fieldOfView");
+for (const row of [headMovement, helmetCam, helmetCamStrength]) add(row);
 add(driverBody);
 add(carMirrors);
 add(mirror);
@@ -321,6 +328,8 @@ const texts = {
   values: settingsText.values,
   driving: settingsText.driving,
   sharpLowOff: settingsText.rows.sharpLow.off,
+  cockpitFovDeg: settingsText.rows.cockpitFovDeg,
+  helmetCam: { offLocked: settingsText.rows.helmetCam.offLocked, off: settingsText.rows.helmetCamStrength.off },
   audio: {
     sound: settingsText.audio.sound,
     interfaceSound: settingsText.audio.interfaceSound,
@@ -339,7 +348,10 @@ const texts = {
   },
   display: {
     camera: {
-      title: settingsText.display.camera.title,
+      ...Object.fromEntries(
+        (["title", "adjustSeat", "adjustSeatHint", "adjustSeatOff", "adjust", "resetSeats", "resetSeatsOff", "resetSeatsButton",
+          "resetSeatsTitle", "resetSeatsConfirm", "resetSeatsBody"] as const).map((k) => [k, settingsText.display.camera[k]]),
+      ),
       speedTitle: settingsText.display.camera.speedTitle,
       // No headset or three screens in the port
       speedDescription: settingsText.display.camera.speedDescription.replace(", in VR, and on three screens", ""),

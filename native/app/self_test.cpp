@@ -803,6 +803,8 @@ const char* SelfTest::tryInput() {
         mouse(QEvent::MouseButtonRelease, onDrive);
         if (scene.title() || !scene.live())
             return "clicking Drive didn't start the car";
+        if (const char* problem = trySeat())
+            return problem;
         if (!quitToTitle())
             return "the pause menu's Main menu did nothing";
     }
@@ -1369,6 +1371,132 @@ const char* SelfTest::tryInput() {
             return "the car didn't stop being driven";
     }
     // Goes on while the window changes
+    return nullptr;
+}
+
+const char* SelfTest::trySeat() {
+    SceneControls& scene = window_.scene();
+    const auto key = [&](QEvent::Type type, int which, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        QKeyEvent event(type, which, with);
+        QCoreApplication::sendEvent(&window_, &event);
+        scene.state();
+    };
+    const auto press = [&](int which, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        key(QEvent::KeyPress, which, with);
+        key(QEvent::KeyRelease, which, with);
+    };
+    const auto shift = [&](const char* of) { return scene.seatShift().value(of).toDouble(); };
+    const PlayerSettings before = scene.settings();
+    const QString first = scene.seatName();
+    scene.setSeatName("chase");
+    press(Qt::Key_C);
+    if (scene.seatPanel() || scene.seatName() != "chase_far")
+        return "a tap on the camera key didn't change the view";
+    key(QEvent::KeyPress, Qt::Key_C);
+    if (scene.seatName() != "chase_far")
+        return "the camera key changed the view before it was let go";
+    QThread::msleep(500);
+    scene.state();
+    key(QEvent::KeyRelease, Qt::Key_C);
+    const auto* panel = window_.overlay()->root()->findChild<QQuickItem*>("seatPanel");
+    if (!scene.seatPanel() || scene.seatName() != "cockpit" || panel == nullptr || !panel->isVisible())
+        return "the camera key held didn't open the seat's panel in the cockpit";
+    if (scene.paused() || !scene.state().frozen)
+        return "the car doesn't wait for the seat's panel, or the pause menu is there too";
+    window_.overlay()->polish();
+    const Vec3 own = scene.state().camera.position;
+    press(Qt::Key_Down);
+    for (int i = 0; i < 5; i++)
+        press(Qt::Key_Right);
+    const Vec3 higher = scene.state().camera.position;
+    if (std::abs(shift("up") - 0.05) > 1e-9 || std::abs(double{higher[1] - own[1]} - 0.05) > 0.005)
+        return "the arrow keys didn't lift the seat by 5 cm";
+    press(Qt::Key_Return);
+    if (scene.seatsMoved())
+        return "Enter didn't put the row back";
+    // The mouse, on the forward row's +
+    QQuickItem* row = shownItem(window_.overlay()->root(), "seatRow-forwards");
+    if (row == nullptr)
+        return "the seat's panel has no row for forward";
+    const QPointF plus = row->mapToScene(QPointF(row->width() - 26, row->height() / 2));
+    for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        const bool down = type == QEvent::MouseButtonPress;
+        QMouseEvent event(type, plus, window_.mapToGlobal(plus), Qt::LeftButton,
+                          down ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &event);
+    }
+    if (scene.seatRow() != 2 || std::abs(shift("forwards") - 0.01) > 1e-9)
+        return "the mouse on + didn't move the seat forward";
+    press(Qt::Key_R);
+    if (scene.seatsMoved())
+        return "R didn't put the view back";
+    scene.setSeatRow(0);
+    press(Qt::Key_Right);
+    if (scene.seatName() != "dash")
+        return "the panel didn't change to the dash view";
+    press(Qt::Key_Escape);
+    if (scene.seatPanel() || panel->isVisible() || scene.paused() || scene.state().frozen)
+        return "Esc didn't close the seat's panel onto the road";
+    // The gamepad: its button tapped, then held; the D-pad picks a row and, held, goes on changing it
+    const auto pad = [&](const PadReading& reading, unsigned long ms = 0) {
+        scene.setGamepad(reading);
+        scene.state();
+        QThread::msleep(ms);
+        scene.state();
+    };
+    scene.setSeatName("chase");
+    pad({.north = true});
+    pad({});
+    if (scene.seatPanel() || scene.seatName() != "chase_far")
+        return "a tap on the camera button didn't change the view";
+    pad({.north = true}, 500);
+    if (!scene.seatPanel() || scene.seatName() != "cockpit")
+        return "the camera button held didn't open the seat's panel";
+    pad({});
+    pad({.down = true});
+    pad({});
+    pad({.right = true}, 350);
+    pad({.right = true}, 70);
+    const double lifted = shift("up");
+    if (std::abs(lifted - 0.03) > 1e-9)
+        return "the D-pad held didn't go on lifting the seat";
+    pad({});
+    pad({.shiftDown = true});
+    if (scene.seatsMoved())
+        return "X didn't put the view back";
+    pad({.east = true});
+    if (scene.seatPanel() || scene.paused())
+        return "B didn't close the seat's panel";
+    pad({});
+    scene.setGamepad(std::nullopt);
+    scene.setSeatName("dash");
+    // Without the panel: the seat with Alt, how much is seen with [ and ]
+    press(Qt::Key_Up, Qt::AltModifier);
+    press(Qt::Key_BracketRight);
+    if (std::abs(shift("forwards") - 0.01) > 1e-9 || shift("wider") != 1.0 ||
+        scene.settings().cockpitFieldOfView)
+        return "Alt and the arrows, or ], didn't move the dash view";
+    press(Qt::Key_0, Qt::AltModifier);
+    if (scene.seatsMoved())
+        return "Alt+0 didn't put the view back";
+    scene.setSeatName("hood");
+    const float usual = scene.state().camera.fieldOfView;
+    press(Qt::Key_BracketLeft);
+    if (!scene.settings().cockpitFieldOfView)
+        return "[ outside the driver's seat didn't set every car's field of view";
+    if (scene.state().camera.fieldOfView > usual)
+        return "[ made the view wider";
+    // The head on its neck and the helmet camera, for a moment of the drive
+    scene.setSettings({{"cockpitFovDeg", 0.0}, {"hud.headMovement", "natural"}, {"hud.helmetCam", true}});
+    scene.setSeatName("cockpit");
+    for (int i = 0; i < 5; i++) {
+        QThread::msleep(10);
+        const Vec3 at = scene.state().camera.position;
+        if (!std::isfinite(at[0] + at[1] + at[2]))
+            return "the helmet camera has no place";
+    }
+    scene.setSeatName(first);
+    scene.changeSettings(before);
     return nullptr;
 }
 

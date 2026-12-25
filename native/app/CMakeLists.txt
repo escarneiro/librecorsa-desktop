@@ -63,6 +63,7 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml qml/Title.qml
     qml/Kit.qml
+    qml/SeatPanel.qml
     qml/settings/SettingsScreen.qml
     qml/settings/rows.js
     qml/title/ContentBrowser.qml

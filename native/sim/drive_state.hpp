@@ -42,6 +42,9 @@ struct DriveState {
     /// Where and how it moves along the circuit
     CarPlace place;
     LapTimes times;
+    /// What an accelerometer fixed to the body reads along the body's own up: 1 at rest on level ground, more
+    /// over a bump, 0 in the air. Downforce doesn't show in it.
+    double chassisG = 1.0;
     /// rad/s, + forward
     std::array<double, kWheels> wheelSpeeds{};
 

@@ -30,6 +30,7 @@
 #include "sim/car_particles.hpp"
 #include "sim/day_clock.hpp"
 #include "sim/drive_thread.hpp"
+#include "sim/driver_seat.hpp"
 #include "sim/driving_camera.hpp"
 #include "sim/driving_view.hpp"
 #include "sim/title_camera.hpp"
@@ -52,6 +53,7 @@
 #include <optional>
 
 class QEvent;
+class QKeyEvent;
 
 namespace lcd {
 
@@ -89,6 +91,16 @@ class SceneControls : public QObject {
     /// "kmh" or "mph"
     Q_PROPERTY(QString speedUnit READ speedUnit WRITE setSpeedUnit NOTIFY speedUnitChanged)
     /// The pause menu's highlighted item (`kMenu`)
+    Q_PROPERTY(bool seatPanel READ seatPanel NOTIFY seatPanelChanged)
+    /// The row under the cursor, of the panel's six
+    Q_PROPERTY(int seatRow READ seatRow WRITE setSeatRow NOTIFY seatPanelChanged)
+    /// How the view is moved, by the rows' names (up, forwards, right in metres, tilt and wider in degrees),
+    /// and `fieldOfView` as it is seen (degrees)
+    Q_PROPERTY(QVariantMap seatShift READ seatShift NOTIFY seatPanelChanged)
+    /// Some car's seat isn't as the car has it
+    Q_PROPERTY(bool seatsMoved READ seatsMoved NOTIFY settingsChanged)
+    /// The car's own, from the cockpit (degrees)
+    Q_PROPERTY(double carFieldOfView READ carFieldOfView NOTIFY contentChanged)
     Q_PROPERTY(int menuChoice READ menuChoice WRITE setMenuChoice NOTIFY menuChoiceChanged)
     /// The title screen is up: the standing car turns slowly behind it
     Q_PROPERTY(bool title READ title NOTIFY titleChanged)
@@ -251,6 +263,23 @@ public:
     Q_INVOKABLE void restart();
     /// The program closes (`quitAsked`)
     Q_INVOKABLE void quit() { emit quitAsked(); }
+    /// The car waits while the player moves the seat in the cockpit or dash view (the web's SeatPanel.tsx):
+    /// the camera key or button held opens it
+    bool seatPanel() const { return seatPanel_; }
+    Q_INVOKABLE void openSeatPanel();
+    Q_INVOKABLE void closeSeatPanel();
+    int seatRow() const { return seatRow_; }
+    void setSeatRow(int row);
+    QVariantMap seatShift() const;
+    /// A row a step down (-1) or up (1)
+    Q_INVOKABLE void stepSeat(int row, int by);
+    /// A row back to the car's own
+    Q_INVOKABLE void resetSeatRow(int row);
+    Q_INVOKABLE void resetSeat() { moveSeat(std::nullopt); }
+    /// Every car's
+    Q_INVOKABLE void resetSeats();
+    bool seatsMoved() const { return !settings_.seats.empty(); }
+    double carFieldOfView() const;
     int menuChoice() const { return menuChoice_; }
     void setMenuChoice(int choice);
     /// Does what the pause menu's item says
@@ -403,6 +432,7 @@ signals:
     void forPicturesChanged();
     void forceFeedbackChanged();
     void pausedChanged();
+    void seatPanelChanged();
     void hudShownChanged();
     void odometerShownChanged();
     void usageShownChanged();
@@ -455,6 +485,18 @@ private:
     /// The pause menu's keys and pad: along its items, and back to the drive
     void stepMenu(int by);
     void resumeByKey();
+    /// The car stands still for the pause menu or the seat's panel
+    bool waiting() const { return livePaused_ || seatPanel_; }
+    /// Where the player watches from in a view on the car, with their own seat and field of view
+    std::optional<CarEye> eyeOf(Seat seat) const;
+    /// The shown view of this car a step on, or back to the car's own
+    void moveSeat(const std::optional<SeatShift>& step);
+    /// @returns whether the panel is open: every key is its own then
+    bool seatPanelKey(const QKeyEvent& press);
+    /// The seat's keys while driving: with Alt, and [ and ]
+    bool seatKeys(const QKeyEvent& press);
+    /// The camera key's and button's two uses: a tap changes the view, held they open the seat's panel
+    void cameraHeld(bool buttonPressed, bool buttonDown);
     void padButtons();
     /// Writes the settings, if there is a file; a failure is shown as a problem
     void saveSettings();
@@ -624,6 +666,13 @@ private:
     bool forceFeedback_ = false;
     bool wheelBusy_ = false;
     bool livePaused_ = false;
+    bool seatPanel_ = false;
+    int seatRow_ = 0;
+    /// Since when the camera key and the pad's button are down, until they have done their work
+    std::optional<Clock::time_point> cameraKeyDown_;
+    std::optional<Clock::time_point> cameraButtonDown_;
+    /// When the pad's held left or right moves the seat again
+    Clock::time_point seatRepeats_;
     std::uint32_t feelDevice_ = 0;
     bool autopilot_ = false;
     DrivingControls controls_;

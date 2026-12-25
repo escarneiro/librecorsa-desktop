@@ -103,13 +103,9 @@ void CarRig::placeEyes(const Model& model) {
                               eye->fieldOfViewDeg + 3.0};
         }
     }
-    for (std::size_t i = 0; i < eyes_.size(); i++) {
-        if (!eyes_[i])
-            continue;
-        eyes_[i]->position.y -= bodyDrop_;
-        if (traitsOf(static_cast<DrivingView>(i)).usualFieldOfView)
-            eyes_[i]->fieldOfViewDeg = std::clamp(eyes_[i]->fieldOfViewDeg, 25.0, 90.0);
-    }
+    for (std::optional<CarEye>& eye : eyes_)
+        if (eye)
+            eye->position.y -= bodyDrop_;
 }
 
 // The steering wheel on the screen turns like the player's own, as far as the car's turns

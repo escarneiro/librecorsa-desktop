@@ -37,7 +37,7 @@ const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", keys: { shiftUp: ["KeyE"] }, hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "seats"];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -46,6 +46,11 @@ const assist = (group: string): Field[] => [
   [[group, "maxSelfSteerAngleDeg"], "number", 5, 30],
 ];
 const FIELDS: Field[] = [
+  [["cockpitFovDeg"], "whole", 25, 90],
+  [["cameraNudges"], "seats"],
+  [["hud", "headMovement"], "choice", ["natural", "static"]],
+  [["hud", "helmetCam"], "boolean"],
+  [["hud", "helmetCamStrength"], "number", 0.1, 1.5],
   [["assistPreset"], "choice", ["pro", "semi_pro", "assisted"]],
   [["gamepadAssist"], "boolean"],
   [["autoGearbox"], "boolean"],
@@ -136,8 +141,21 @@ const FIELDS: Field[] = [
 /** Written as 1e999, which JSON.parse makes Infinity (JSON.stringify can't write it) */
 const TOO_BIG = 7.77e307;
 
+/** The seats of a few cars: whole, not moved, past their limits, or no seats at all */
+function seatsOf(): unknown {
+  if (chance(0.1)) return value([[], { "amg-gt3": null }]);
+  const part = (most: number) => (chance(0.3) ? 0 : chance(0.1) ? value([TOO_BIG, "0.1", null]) : within(-most * 1.3, most * 1.3));
+  const seat = () => (chance(0.1) ? value([[]]) : { fwd: part(0.3), up: part(0.3), right: part(0.3), tiltDeg: part(20), ...(chance(0.8) ? { fovDeg: part(30) } : {}) });
+  const out: Record<string, unknown> = {};
+  for (const car of ["lc26", "mod:test.pontiac-1958/bonneville-58", "a car", ""])
+    if (chance(0.4)) out[car] = chance(0.1) ? value([[]]) : { ...(chance(0.7) ? { cockpit: seat() } : {}), ...(chance(0.5) ? { dash: seat() } : {}), ...(chance(0.1) ? { nose: seat() } : {}) };
+  return out;
+}
+
 /** A value for a field: often of its kind, in its range, at its ends or past them */
 function fieldValue(f: Field): unknown {
+  if (f[1] === "seats") return seatsOf();
+  if (f[1] === "whole") return value([null, 60, 60.5, within(f[2], f[3]), f[2] - 1, f[3] + 1, -0, TOO_BIG, "60"]);
   if (f[1] === "boolean") return value([true, false]);
   if (f[1] === "choice") return value([...f[2], f[2][0].toUpperCase(), ` ${f[2][0]}`]);
   if (f[1] === "oneOf") return value([...f[2], ...f[2], 45, 60.5, -30, 240, "60", TOO_BIG]);
