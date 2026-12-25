@@ -22,14 +22,15 @@ std::array<float, 4> toSun(const SkyMoment& m, double brightness) {
 
 } // namespace
 
-AirLook airLook(const SkyMoment& m, double height) {
+AirLook airLook(const SkyMoment& m, double height, bool withClouds) {
     const double dark = gloom(m);
     const double night = nightShare(m.elevation);
     AirLook out{};
     out.toSun = toSun(m, kBrightness * (1.0 - 0.35 * dark));
     // The tables end at the ground, and some circuits go lower than their start
     out.height = static_cast<float>(js::max(height, 0.0) / 1000.0);
-    out.veil = static_cast<float>(m.cloud * (0.75 + 0.25 * m.rain));
+    out.veil = static_cast<float>(withClouds ? 0.3 * smoothStep(m.cloud, 0.85, 1.0) + 0.4 * m.rain
+                                             : m.cloud * (0.75 + 0.25 * m.rain));
     out.deck = static_cast<float>(smoothStep(dark, 0.0, 0.35));
     out.deckLight = static_cast<float>(kBrightness * (1.0 - 0.45 * dark));
     out.night = static_cast<float>(night * (1.0 - 0.5 * dark));

@@ -7,8 +7,8 @@
  * its sky material draws small pictures, and the haze is its patched `applyTransmittanceInscatter`, one point a pixel.
  *
  * The web makes the tables at every start. Here they are made once, and of the scattering only the lowest LAYERS of
- * its 32 heights are kept: they reach 1,566 m over the ground, and no circuit and nothing seen from one is higher
- * than that over its start.
+ * its 32 heights are kept: they reach 9,020 m over the ground, and nothing seen from a circuit is higher than that over
+ * its start, with the highest clouds at 8,600 m.
  *
  * Needs /usr/bin/chromium (or CHROMIUM) and a graphics card. From the repository's root:
  *   npx tsx native/tools/atmosphere-reference.ts > native/tests/atmosphere_reference.json
@@ -21,7 +21,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 
-const LAYERS = 6;
+const LAYERS = 13;
 const root = process.cwd();
 
 /** In the page */

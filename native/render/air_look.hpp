@@ -5,7 +5,7 @@
 #include <array>
 
 /// How the weather and the hour change the physical sky and the haze of its air: the web's `skyLookFor`
-/// (physical-sky-look.ts), without its clouds
+/// (physical-sky-look.ts). What it says of the clouds is in cloud_recipe.hpp
 
 namespace lcd {
 
@@ -25,7 +25,8 @@ struct AirLook {
     float unused;
 };
 /// @param height of the eye (m)
-AirLook airLook(const SkyMoment& moment, double height);
+/// @param withClouds they are drawn over it, so that it needs less of a veil
+AirLook airLook(const SkyMoment& moment, double height, bool withClouds = false);
 /// For the picture that surfaces reflect: without the sun, which lights by itself, and the stars
 AirLook airAround(const SkyMoment& moment);
 

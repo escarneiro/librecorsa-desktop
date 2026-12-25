@@ -412,7 +412,7 @@ npx tsx native/tools/crowd-reference.ts > native/tests/crowd_reference.json
 
 On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works
 its tables out on the graphics card at each start; here the web's own generator made them once, and the part a circuit needs
-(up to 1,566 m) is `render/atmosphere.bin`. `render/air_look` says what the hour and the weather make of it, `render/sky` draws
+(up to 9,020 m) is `render/atmosphere.bin`. `render/air_look` says what the hour and the weather make of it, `render/sky` draws
 it, and `render/air_haze` the haze between the eye and far things (High only; it needs the card's `dualSrcBlend`). Low keeps the
 plain sky. This makes both the tables (in the folder it runs in, `native/render/atmosphere.bin`) and what the tests compare
 with; it needs Chromium and a graphics card:

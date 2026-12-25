@@ -54,6 +54,8 @@ if(LCD_BUILD_APP)
         camera_test.cpp
         car_particles_test.cpp
         car_reflections_test.cpp
+        cloud_march_test.cpp
+        clouds_test.cpp
         colour_look_test.cpp
         crowd_look_test.cpp
         daylight_test.cpp

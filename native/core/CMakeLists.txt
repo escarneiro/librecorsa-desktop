@@ -10,6 +10,7 @@ add_library(lcd_core STATIC
     matrix.cpp
     matrix.hpp
     quaternion.hpp
+    seeded_chance.hpp
     strict_fp.cpp
     strict_fp.hpp
     system_load.cpp

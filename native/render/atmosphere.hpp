@@ -15,8 +15,8 @@ namespace lcd {
 struct AtmosphereTables {
     static constexpr VkExtent3D kTransmittance{256, 64, 1};
     static constexpr VkExtent3D kIrradiance{64, 16, 1};
-    /// Of 32 heights the lowest, up to 1.5 km
-    static constexpr VkExtent3D kScattering{256, 128, 6};
+    /// Of 32 heights the lowest, up to 9 km, over the highest clouds
+    static constexpr VkExtent3D kScattering{256, 128, 13};
 
     std::span<const std::byte> transmittance;
     std::span<const std::byte> irradiance;

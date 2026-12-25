@@ -2,6 +2,7 @@
 
 #include "content/three_tree.hpp"
 #include "core/jsmath.hpp"
+#include "core/seeded_chance.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -86,28 +87,11 @@ Named named(const std::string& name) {
     return out;
 }
 
-/// The web's `mulberry32`
-class Chance {
-public:
-    explicit Chance(std::uint32_t seed) : state_(seed) {}
-
-    double operator()() {
-        state_ += 0x6d2b79f5U;
-        std::uint32_t t = state_;
-        t = (t ^ (t >> 15U)) * (t | 1U);
-        t ^= t + (t ^ (t >> 7U)) * (t | 61U);
-        return static_cast<double>(t ^ (t >> 14U)) / 4294967296.0;
-    }
-
-    /// A number of things on average: its fraction is the chance of one more
-    double about(double count) {
-        const double whole = std::floor(count);
-        return whole + ((*this)() < count - whole ? 1.0 : 0.0);
-    }
-
-private:
-    std::uint32_t state_;
-};
+/// A number of things on average: its fraction is the chance of one more
+double about(SeededChance& chance, double count) {
+    const double whole = std::floor(count);
+    return whole + (chance() < count - whole ? 1.0 : 0.0);
+}
 
 /// One material's triangles of a node, in the world
 struct Piece {
@@ -143,7 +127,7 @@ double areaOf(const std::vector<Piece>& pieces) {
 }
 
 /// Somewhere on a triangle
-Vector3 anywhereOn(const Vector3& a, const Vector3& ab, const Vector3& ac, Chance& chance) {
+Vector3 anywhereOn(const Vector3& a, const Vector3& ab, const Vector3& ac, SeededChance& chance) {
     double u = chance();
     double v = chance();
     if (u + v > 1.0) {
@@ -174,7 +158,7 @@ private:
     std::vector<Seat> found_;
 };
 
-void findSeats(const Piece& piece, Chance& chance, Seats& seats) {
+void findSeats(const Piece& piece, SeededChance& chance, Seats& seats) {
     const bool turned = piece.turned();
     piece.each([&](const Vector3& a, const Vector3& b, const Vector3& c) {
         const Vector3 ab = b - a;
@@ -188,7 +172,7 @@ void findSeats(const Piece& piece, Chance& chance, Seats& seats) {
         if (piece.backs && std::abs(ny) < 0.25) {
             // Only its back was modelled: someone sits before it, at its foot
             const double foot = js::min(js::min(a.y, b.y), c.y);
-            const double count = chance.about(size / 2.0 * 1.2);
+            const double count = about(chance, size / 2.0 * 1.2);
             for (double i = 0.0; i < count; i++) {
                 Vector3 place = anywhereOn(a, ab, ac, chance);
                 place.y = foot;
@@ -211,7 +195,7 @@ void findSeats(const Piece& piece, Chance& chance, Seats& seats) {
         const double level = js::hypot(nx, nz);
         const double dx = level > 1e-4 ? nx / level : 0.0;
         const double dz = level > 1e-4 ? nz / level : 0.0;
-        const double count = chance.about(area * 1.6);
+        const double count = about(chance, area * 1.6);
         for (double i = 0.0; i < count; i++) {
             Vector3 place = anywhereOn(a, ab, ac, chance);
             if (raked && level > 1e-4) {
@@ -316,7 +300,7 @@ std::vector<Station> stationsAlong(const Track& track, Ground& ground) {
 /// The people, each with their chances drawn in the web's order
 class Placer {
 public:
-    Placer(const Track& track, Chance& chance, Crowd& to) : track_(track), chance_(chance), to_(to) {}
+    Placer(const Track& track, SeededChance& chance, Crowd& to) : track_(track), chance_(chance), to_(to) {}
 
     void add(Spectator person) {
         person.seed = chance_() * 100.0;
@@ -392,13 +376,13 @@ private:
     }
 
     const Track& track_;
-    Chance& chance_;
+    SeededChance& chance_;
     Crowd& to_;
     std::size_t flashes_ = 0;
     std::size_t marshals_ = 0;
 };
 
-void flashFrom(const std::vector<Piece>& crowd, Chance& chance, Placer& placer) {
+void flashFrom(const std::vector<Piece>& crowd, SeededChance& chance, Placer& placer) {
     const double each = js::min(1.0 / 3.0, static_cast<double>(kMostFlashes) / js::max(areaOf(crowd), 1.0));
     for (const Piece& piece : crowd)
         piece.each([&](const Vector3& a, const Vector3& b, const Vector3& c) {
@@ -406,7 +390,7 @@ void flashFrom(const std::vector<Piece>& crowd, Chance& chance, Placer& placer) 
                 return;
             const Vector3 ab = b - a;
             const Vector3 ac = c - a;
-            const double count = chance.about(length(cross(ab, ac)) / 2.0 * each);
+            const double count = about(chance, length(cross(ab, ac)) / 2.0 * each);
             for (double i = 0.0; i < count && placer.flashes() < kMostFlashes; i++)
                 placer.flash(anywhereOn(a, ab, ac, chance));
         });
@@ -455,7 +439,7 @@ Crowd placeCrowd(const Model& model, const Track& track, Ground* ground, std::ui
     out.ownCrowd = people >= kCrowdTriangles || areaOf(crowd) >= kCrowdArea;
     out.ownMarshals = marshals >= kMarshalTriangles;
 
-    Chance chance(seed);
+    SeededChance chance(seed);
     Placer placer(track, chance, out);
     Seats seats;
     for (const Piece& piece : seated)

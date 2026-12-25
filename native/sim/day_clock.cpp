@@ -10,8 +10,7 @@ namespace lcd {
 namespace {
 
 constexpr double kRadians = std::numbers::pi / 180.0;
-/// Of the place, and of the sun (degrees)
-constexpr double kLatitude = -2.0;
+/// Of the sun (degrees)
 constexpr double kDeclination = 12.0;
 /// Where the sun stands at the golden hour (degrees)
 constexpr double kGoldenElevation = 14.0;
@@ -69,10 +68,14 @@ double roadThroughDay(double hour) {
 
 } // namespace
 
-SunPlace sunAt(double hour) {
+double northAzimuth() {
     static const double north = kGoldenAzimuth + compassAt(goldenHour()).bearing;
+    return north;
+}
+
+SunPlace sunAt(double hour) {
     const Compass at = compassAt(hour);
-    return {at.elevation, std::fmod(std::fmod(north - at.bearing, 360.0) + 360.0, 360.0)};
+    return {at.elevation, std::fmod(std::fmod(northAzimuth() - at.bearing, 360.0) + 360.0, 360.0)};
 }
 
 const std::array<TimeOfDay, 8>& timesOfDay() {

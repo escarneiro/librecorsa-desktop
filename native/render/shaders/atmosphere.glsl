@@ -50,7 +50,7 @@ const float ONE_OVER_PI = 0.3183098861837907;
 // The scattering's table: by the angle to the sun (x, in steps), the sun's height (x, within them), how steeply the
 // ray goes (y, half of it for those that meet the ground) and the height (z, of which atmosphere.bin has the lowest)
 const float HEIGHTS = 32.0;
-const float HEIGHTS_KEPT = 6.0;
+const float HEIGHTS_KEPT = 13.0;
 const float SLOPES = 64.0;
 const float SUN_HEIGHTS = 32.0;
 const float SUN_ANGLES = 8.0;

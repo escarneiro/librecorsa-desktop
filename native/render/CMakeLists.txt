@@ -22,6 +22,12 @@ add_library(lcd_render STATIC
     camera.hpp
     car_reflections.cpp
     car_reflections.hpp
+    cloud_cascades.cpp
+    cloud_cascades.hpp
+    cloud_field.cpp
+    cloud_field.hpp
+    cloud_recipe.cpp
+    cloud_recipe.hpp
     computed_image.cpp
     contact_shadow.cpp
     contact_shadow.hpp
@@ -189,6 +195,8 @@ lcd_add_shaders(lcd_render
     shaders/windscreen_water.frag)
 # What air scatters, from tools/atmosphere-reference.ts
 lcd_embed(lcd_render atmosphere.bin kAtmosphere)
+# What clouds are made of, from tools/cloud-march-reference.ts
+lcd_embed(lcd_render clouds.bin kClouds)
 # The ground seen from nearby, from the web version: scans from Poly Haven (CC0; CREDITS.md)
 lcd_embed(lcd_render ../../public/surface/asphalt-nr.jpg kAsphaltDetail)
 lcd_embed(lcd_render ../../public/surface/kerb-nr.jpg kKerbDetail)

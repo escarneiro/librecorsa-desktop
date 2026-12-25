@@ -19,6 +19,10 @@ struct SunPlace {
 /// Every circuit has the same sky, a little south of the equator
 SunPlace sunAt(double hour);
 
+/// Degrees: where that is on the globe, and where north lies there, from the world's +z towards +x
+inline constexpr double kLatitude = -2.0;
+double northAzimuth();
+
 /// The times of day to choose from, by the web's names
 struct TimeOfDay {
     std::string_view id;
