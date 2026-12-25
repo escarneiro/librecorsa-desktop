@@ -73,7 +73,8 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       shadow_(device_), sky_(device_, atmosphere_, samples_.samples()),
       contactShadow_(device_, samples_.samples()), flares_(device_, samples_.samples()),
       particles_(device_, kFramesInFlight, samples_.samples()),
-      fumes_(device_, kFramesInFlight, samples_.samples()), reflections_(device_), surfaces_(device_),
+      fumes_(device_, kFramesInFlight, samples_.samples()),
+      rain_(device_, kFramesInFlight, samples_.samples()), reflections_(device_), surfaces_(device_),
       road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
       car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled,
                                        false)),
@@ -213,6 +214,7 @@ void Renderer::remakeScene() {
         flares_.setSamples(samples);
         particles_.setSamples(samples);
         fumes_.setSamples(samples);
+        rain_.setSamples(samples);
         car_->setMultisampled(plan_.multisampled);
         track_->setMultisampled(plan_.multisampled);
         if (mirrorGlass_)
@@ -399,6 +401,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     track_->prepare(frame_, circuit, drawn);
     particles_.prepare(frame_, scene.particles, scene.fumes, scene.fumesBody);
     fumes_.prepare(frame_, scene.fumes, scene.fumesBody);
+    prepareRain(scene, size);
     shadow_.begin(commands);
     for (std::size_t i = 0; i < kSunCascades && plan_.shadows != SunShadows::None; i++) {
         SunShadow::aim(commands, cascades[i]);
@@ -460,9 +463,11 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
         contactShadow_.draw(commands, ContactShadow::Of::Tyre, tyre, scene.camera, aspect);
     track_->drawSeeThrough(commands, frame_);
     car_->drawSeeThrough(commands, frame_);
+    rain_.drawBeams(commands, scene.camera, aspect, daylight_.light.haze[3]);
     fumes_.draw(commands, false, scene.camera, aspect);
     particles_.drawPuffs(commands, Particles::Into::Scene, particlesSeen);
     flares_.draw(commands, scene.flares, scene.camera, aspect);
+    rain_.drawStreaks(commands);
     vkCmdEndRendering(commands);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
     if (depthsRead)
@@ -470,6 +475,21 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                    plan_.multisampled ? kDepthResolving : kDepthDrawing, kShaderRead);
     if (plan_.airHaze)
         airHaze_->draw(commands, scene_, scene.camera, hazeLook(moment_, scene.camera.position[1]));
+}
+
+void Renderer::prepareRain(const SceneState& scene, VkExtent2D size) {
+    FallingRain::Shown shown{.scene = {}, .most = plan_.streaks, .beamCars = plan_.beamCars};
+    RainScene& rain = shown.scene;
+    rain.rain = moment_.rain;
+    rain.windX = scene.wind[0];
+    rain.windZ = scene.wind[1];
+    rain.day = dayLevel(moment_);
+    rain.toSun = sunPlace(moment_);
+    rain.sun = sunOnRain(moment_);
+    rain.beams = scene.roadBeams;
+    if (scene.cabin)
+        rain.dry = {*scene.cabin, scene.toCabin};
+    rain_.prepare(frame_, scene.frozen ? 0.0 : scene.seconds, shown, scene.camera, size);
 }
 
 void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene,

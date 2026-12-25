@@ -413,6 +413,12 @@ web's picture of the same place.
   by day, golden hour and night, in light rain, heavy rain and drying, are alike. A dry road costs what it did (4.5 ms at
   Spa on High on the RX 6600; a dry and a wet version of each program are made at loading); heavy rain adds 1.2 ms. In mirrors the road
   reflects the sky alone. Not ported: the wakes in puddles (Ultra only).
+- **7.13**, part 3 (2026-12-24): falling rain. Up to 4,800 streaks fall round the camera (1,200 on Low, 2,800 on Medium), slant
+  with the wind and rush towards a moving car, never inside a closed one; the day, the sun through the clouds and the
+  headlamps light them, and by night the beams themselves show in the rain. All that the shaders are given, where a car
+  keeps rain out and what is cut off a streak there are the web's, checked against its code, and the pictures are alike. It costs
+  0.1 ms or less. As in the web, mirrors and reflections have no rain. Not ported: rain lit by a circuit's street lamps
+  (milestone 8's circuits' lights) and the splashes on the ground of Ultra.
 
 ### Later milestones
 

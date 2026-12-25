@@ -47,6 +47,8 @@ add_library(lcd_render STATIC
     graphics_plan.hpp
     mirror_clock.cpp
     mirror_clock.hpp
+    falling_rain.cpp
+    falling_rain.hpp
     fumes.cpp
     fumes.hpp
     lamp_flares.cpp
@@ -67,6 +69,8 @@ add_library(lcd_render STATIC
     picture.hpp
     pipeline.cpp
     pipeline.hpp
+    rain_look.cpp
+    rain_look.hpp
     rear_view.cpp
     rear_view.hpp
     reflection_pace.cpp
@@ -111,6 +115,8 @@ target_link_libraries(lcd_render PUBLIC lcd_content lcd_options Vulkan::Vulkan)
 lcd_add_shaders(lcd_render
     shaders/air.frag
     shaders/air_cube.comp
+    shaders/beam_cone.frag
+    shaders/beam_cone.vert
     shaders/bloom_bright.frag
     shaders/bloom_down.frag
     shaders/bloom_up.frag
@@ -138,6 +144,8 @@ lcd_add_shaders(lcd_render
     shaders/picture.vert
     shaders/puff.frag
     shaders/puff.vert
+    shaders/rain.frag
+    shaders/rain.vert
     shaders/reflection_table.comp
     shaders/occlusion.frag
     shaders/occlusion_blur.frag

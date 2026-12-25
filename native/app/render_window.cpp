@@ -163,7 +163,7 @@ SceneControls::Content RenderWindow::content() const {
             .standIn = car_->standIn ? &*car_->standIn : nullptr,
             .mirrors = &car_->mirrors,
             .headlamps = &car_->headlamps,
-            .closedCabin = !car_->mod || (car_->mod->classId != "f1" && car_->mod->classId != "fs"),
+            .carClass = car_->mod ? car_->mod->classId : "road",
             .data = car_->data,
             .recording = recorded ? recording_.file : std::filesystem::path(),
             .carId = car_->id,

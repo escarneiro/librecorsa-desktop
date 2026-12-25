@@ -23,6 +23,11 @@ GraphicsPlan graphicsPlan(const GraphicsChoice& choice, double pixelRatio) {
     using Rate = ReflectionPace::Rate;
     plan.reflections = low ? Rate::Off : plan.multisampled ? Rate::High : Rate::Medium;
     plan.water = low ? WaterDetail::Plain : plan.multisampled ? WaterDetail::Full : WaterDetail::Puddles;
+    plan.streaks = (low                 ? 1200.0
+                    : plan.multisampled ? 4800.0
+                                        : 2800.0) *
+                   std::clamp(choice.renderScale, 0.5, 1.0);
+    plan.beamCars = low ? 1 : plan.multisampled ? 4 : 2;
     plan.groundBlur = choice.groundBlur;
     plan.physicalSky = !low;
     plan.airHaze = plan.multisampled;

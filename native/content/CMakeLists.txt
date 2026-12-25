@@ -30,6 +30,8 @@ add_library(lcd_content STATIC
     car_fumes.hpp
     car_lamps.cpp
     car_lamps.hpp
+    cabin.cpp
+    cabin.hpp
     car_mirrors.cpp
     car_mirrors.hpp
     car_livery.cpp

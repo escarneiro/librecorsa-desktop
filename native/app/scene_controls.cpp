@@ -199,7 +199,8 @@ void SceneControls::setContent(Content content) {
     particles_.clear();
     fumes_ = rig_->fumes();
     fumes_.force(flames_);
-    closedCabin_ = content.closedCabin;
+    const CarEye* eye = rig_->eye(Seat::Cockpit);
+    cabin_ = cabinRoom(content.carClass, eye != nullptr ? std::optional(eye->position) : std::nullopt);
     standInDrives_ = {};
     wheelSpin_ = {};
     seating_ = TyreSeating(rig_->seatedWheels(wheels_.tyres()));
@@ -1225,7 +1226,7 @@ void SceneControls::placeCamera(double seconds, const CarPose& car, const CarSha
     }
     state.speedBlur = static_cast<float>(feel.blur);
     state.darkening = static_cast<float>(feel.darkening);
-    state.exposure = static_cast<float>(cabinExposure(seat_, closedCabin_));
+    state.exposure = static_cast<float>(cabinExposure(seat_, cabin_.has_value()));
     const DrivingCamera::View from =
         camera_.update(state.frozen ? 0.0 : seconds, seat_, rig_->eye(seat_), car, shape, road, feel);
     state.camera = cameraAt(single(from.place.position), single(from.place.position + from.place.looking),
@@ -1389,6 +1390,9 @@ SceneState SceneControls::drawn() {
     SceneState state;
     state.sky = sky_;
     state.water = {weather_.water, weather_.lineWater, weather_.rain};
+    state.wind = {weather_.wind.x, weather_.wind.z};
+    state.cabin = cabin_;
+    state.toCabin = single(inverted(CarRig::axes(car, shape)));
     state.seconds = seconds;
     state.frozen = live_ ? livePaused_ : driving_ && paused_;
     state.carPlace = {car.position.x, car.position.y, car.position.z};
@@ -1529,9 +1533,10 @@ void SceneControls::lightLamps(double seconds, const CarPose& car, const CarShap
     state.headlamps = headlamps_->spots(beam, axes, picture_.quality == GraphicsChoice::Quality::High);
     if (WetRoad(state.water).mirrorsLamps()) {
         state.roadLamps = headlamps_->roadLamps(on, readings.brake > 0.05, axes);
-        if (const auto lit = headlamps_->roadBeam(beam, axes))
-            state.roadBeams.push_back(*lit);
     }
+    // It lights the wet road, and the falling rain
+    if (const auto lit = headlamps_->roadBeam(beam, axes))
+        state.roadBeams.push_back(*lit);
     const Vec3& eye = state.camera.position;
     state.flares = headlamps_->flares(beam, on, readings.brake > 0.05, axes, {eye[0], eye[1], eye[2]},
                                       (driving_ || live_) && traitsOf(seat_).onCar);

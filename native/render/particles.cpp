@@ -96,15 +96,6 @@ template <typename Item> std::uint32_t fill(Buffer& buffer, std::span<const Item
 
 } // namespace
 
-namespace {
-
-/// The web's light level: 0 by night, 1 with the sun 14 degrees up
-double dayLevel(const SkyMoment& moment) {
-    return clamp((moment.elevation + 3.0) / 17.0, 0.0, 1.0) * (1.0 - 0.4 * moment.cloud);
-}
-
-} // namespace
-
 float smokeLight(const SkyMoment& moment) {
     return static_cast<float>(clamp(0.3 + 0.7 * dayLevel(moment), 0.25, 1.0));
 }

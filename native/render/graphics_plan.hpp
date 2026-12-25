@@ -4,6 +4,8 @@
 #include "render/sun_shadow.hpp"
 #include "render/wet_road.hpp"
 
+#include <cstddef>
+
 namespace lcd {
 
 /// What the player chose in Settings > Display > Graphics
@@ -39,6 +41,9 @@ struct GraphicsPlan {
     ReflectionPace::Rate reflections = ReflectionPace::Rate::High;
     /// `setAsphaltQuality`, WET_LAMPS_BY_QUALITY, WET_BEAMS_BY_QUALITY
     WaterDetail water = WaterDetail::Full;
+    /// Streaks in the heaviest rain, and the cars whose beams show in it (rain-fx.ts, headlight-cones.ts)
+    double streaks = 4800.0;
+    std::size_t beamCars = 4;
     /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
     bool physicalSky = true;
     /// And far things are seen through that air

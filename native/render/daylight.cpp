@@ -165,6 +165,10 @@ SkyLook skyLook(const SkyMoment& m, double night) {
 
 } // namespace
 
+double dayLevel(const SkyMoment& moment) {
+    return clamp((moment.elevation + 3.0) / 17.0, 0.0, 1.0) * (1.0 - 0.4 * moment.cloud);
+}
+
 double nightShare(double elevation) {
     return js::min(1.0, js::max(0.0, (-elevation - 3.0) / 10.0));
 }

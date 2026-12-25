@@ -60,6 +60,8 @@ struct SkyLight {
 /// @param throughAir the air between is drawn apart (air_haze.hpp), so that the plain haze is thinner
 SkyLight skyLight(const SkyMoment& moment, bool throughAir = false);
 
+/// How light the day is on what the air carries: 0 by night, 1 with the sun 14 degrees up and no clouds
+double dayLevel(const SkyMoment& moment);
 /// 0 by day and until the sun is 3 degrees under the horizon, 1 from 13 degrees under
 double nightShare(double elevation);
 /// How many of the stars show: none under clouds or in rain

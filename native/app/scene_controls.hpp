@@ -4,6 +4,7 @@
 #include "app/garage_model.hpp"
 #include "app/hud_model.hpp"
 #include "audio/car_sound_player.hpp"
+#include "content/cabin.hpp"
 #include "content/car_dash.hpp"
 #include "content/car_mirrors.hpp"
 #include "content/car_rig.hpp"
@@ -149,8 +150,8 @@ public:
         const StandInDriver* standIn;
         const CarMirrors* mirrors;
         const Headlamps* headlamps;
-        /// It has a roof
-        bool closedCabin = true;
+        /// "gt3", "road" and so on
+        std::string carClass;
         std::optional<CarData> data;
         /// A recorded drive of this car on this circuit, if there is one
         std::filesystem::path recording;
@@ -526,7 +527,8 @@ private:
     bool flashing_ = false;
     hud::SeenMirrors seenMirrors_;
     QRectF mirrorPlace_;
-    bool closedCabin_ = true;
+    /// Of a car with a roof
+    std::optional<CabinRoom> cabin_;
     StandInDriver::Memory standInDrives_;
     CarWheels wheels_;
     DrawnSpin wheelSpin_;

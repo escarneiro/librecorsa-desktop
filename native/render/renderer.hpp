@@ -7,6 +7,7 @@
 #include "render/car_reflections.hpp"
 #include "render/contact_shadow.hpp"
 #include "render/environment.hpp"
+#include "render/falling_rain.hpp"
 #include "render/fumes.hpp"
 #include "render/glass.hpp"
 #include "render/gpu_timer.hpp"
@@ -70,6 +71,11 @@ struct SceneState {
     std::vector<RoadLamp> roadLamps;
     std::vector<RoadBeam> roadBeams;
     RoadWater water;
+    /// Where the falling rain blows to (m/s), and where a closed car keeps it out, with the way from the
+    /// world to the car's axes
+    std::array<double, 2> wind{};
+    std::optional<CabinRoom> cabin;
+    Mat4 toCabin{};
     /// Its rims' parts that aren't there whole, and its tyres on the road
     std::vector<PartShare> carShares;
     std::vector<ShapedPart> carTyres;
@@ -181,6 +187,7 @@ private:
     std::array<float, 2> groundBlur(const Camera& camera);
     void drawScene(VkCommandBuffer commands, const SceneState& scene);
     /// The part of what the car reflects that is due in this frame, after the shadows
+    void prepareRain(const SceneState& scene, VkExtent2D size);
     void drawReflections(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn);
     /// What the mirrors show, if it is due in this frame, after the shadows
     void drawMirrors(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn);
@@ -226,6 +233,7 @@ private:
     LampFlares flares_;
     Particles particles_;
     Fumes fumes_;
+    FallingRain rain_;
     CarReflections reflections_;
     ReflectionPace pace_;
     /// Of the frames, added up
