@@ -5,6 +5,7 @@
 #include "render/attachment.hpp"
 #include "render/bloom.hpp"
 #include "render/car_reflections.hpp"
+#include "render/cloud_view.hpp"
 #include "render/contact_shadow.hpp"
 #include "render/crowd_view.hpp"
 #include "render/environment.hpp"
@@ -79,6 +80,7 @@ struct ShownCircuit {
 struct SceneState {
     Camera camera;
     SkyMoment sky;
+    ShownClouds clouds;
     /// From each of the car model's nodes to the world
     std::vector<Mat4> car;
     /// Of those nodes, the ones not drawn, but in shadows: the driver's head, from the driver's eye
@@ -188,6 +190,8 @@ public:
     VkExtent2D extent() const { return overlay_.picture().extent(); }
     /// Rain on the glass before the driver was drawn in the last frame
     bool wetsGlass() const { return glassWater_.shown(); }
+    /// Clouds were drawn in the last frame
+    bool cloudsShown() const { return clouds_.shown(); }
     /// Pieces of the racing line and of the road's edges in the last frame
     std::size_t linePieces() const { return racingLine_.shown(); }
     /// People in the stands in the last frame
@@ -230,7 +234,9 @@ private:
     void drawBehind(VkCommandBuffer commands, const RearView& view, const RearCamera& from,
                     std::uint32_t picture, const ModelView::Scene& drawn);
     /// Whether something reads how far each pixel of the scene is
-    bool readsDepths() const { return plan_.occlusionSamples > 0 || plan_.airHaze || glassWater_.shown(); }
+    bool readsDepths() const {
+        return plan_.occlusionSamples > 0 || plan_.airHaze || clouds_.shown() || glassWater_.shown();
+    }
     /// The scene's own, of one sample
     const Attachment& depths() const { return plan_.multisampled ? depthOnce_ : depth_; }
     /// The exposure for an eye that looks where this camera does
@@ -265,6 +271,7 @@ private:
     Sky sky_;
     /// If the card can do it
     std::optional<AirHaze> airHaze_;
+    CloudView clouds_;
     ContactShadow contactShadow_;
     LampFlares flares_;
     Particles particles_;

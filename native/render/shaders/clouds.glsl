@@ -211,6 +211,12 @@ int sunMapFor(float depth, float jitter) {
     return jitter <= sure ? next : before;
 }
 
+/// How much of the farthest map counts at a place on it (0 to 1): the web version's ends at once, a line across the sky
+float sunMapShare(vec2 on) {
+    float off = max(abs(on.x - 0.5), abs(on.y - 0.5)) * 2.0;
+    return clamp((1.0 - off) / 0.4, 0.0, 1.0);
+}
+
 /// How much cloud there is between a place and the sun, by those maps
 /// @param skip not counting what is nearer than this (m)
 /// @param radius of the soft edges, in the maps' pixels
@@ -237,7 +243,8 @@ float cloudToSun(vec3 at, float height, float skip, float radius, int samples, f
         vec4 map = sunMapAt(vec2(on.x + cos(angle) * off, on.y + sin(angle) * off), which);
         sum += min(map.b + map.a, map.g * max(top - skip - map.r, 0.0));
     }
-    return sum / float(count);
+    float share = which == int(sunMaps.right.w) - 1 ? sunMapShare(on) : 1.0;
+    return sum / float(count) * share;
 }
 
 /// What lights the clouds: the sun and the whole sky at the lowest and the highest cloud, and at the ground; and how much

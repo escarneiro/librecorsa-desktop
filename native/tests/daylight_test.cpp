@@ -41,7 +41,8 @@ TEST_CASE("the light at every height of the sun is the web's, clear, cloudy and 
         CHECK(lcd::nightShare(elevation) == from["night"].get<double>());
         const lcd::SkyLook& sky = out.sky;
         same(sky.toSun, from["sky"]["toSun"]);
-        same(std::array{sky.turbidity, sky.rayleigh, sky.night, sky.stars, sky.veil}, from["sky"]["look"]);
+        same(std::array{sky.turbidity, sky.rayleigh, sky.night, sky.stars, sky.veil, sky.cover, sky.density},
+             from["sky"]["look"]);
         same(out.ground, from["ground"]);
     }
 }

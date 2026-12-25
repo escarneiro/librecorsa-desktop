@@ -259,7 +259,7 @@ web's picture of the same place.
 | [x] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
 | [x] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
 | [x] | **7.16** The crowd in the stands, with its camera flashes (`crowds.ts`): found while comparing pictures, not in the first list | M | Laguna Seca's stands are full, as the web's |
-| [ ] | **7.15** Clouds (`webgpu/clouds/`, or the simpler sky's): last, and only if they keep the frame rate | L | Clouds that drift, at a known cost, and off without a trace |
+| [x] | **7.15** Clouds (`webgpu/clouds/`, or the simpler sky's): last, and only if they keep the frame rate | L | Clouds that drift, at a known cost, and off without a trace |
 
 - **7.1** (done 2026-12-24): which parts cast and which lie on the ground, and the cascades, compared with the web's
   code. On the RX 6600 at 1920 x 1080 the shadows with their soft edges cost 1.4 ms a frame at Spa's start and 2.0 ms
@@ -354,7 +354,7 @@ web's picture of the same place.
   colours of dusk and night are the web's in 700 made-up skies, clear, cloudy and in rain. The sky's picture that cars reflect
   is made again as the sun moves on. Beside the web at Spa from dawn to night the pictures are alike but for the headlights
   (7.11). Left out: the colours of three circuits that only LibreCorsa has (Monaco, VIR, Qiddiya). Clouds and rain are in the
-  curves but can't be chosen yet: 7.13, 7.15 and milestone 8.
+  curves but could not be chosen yet: see 7.13 and 7.15.
 - **7.10**, part 2 (2026-12-24): the physical sky. Medium and High show the web's sky made from the air itself, also in the
   cars' reflections and the mirrors; High adds the haze that the air puts before far things. Low keeps the plain sky. In
   1,897 directions at many hours and weathers the sky is at most 1.7 % from the web's (0.14 % on average), the haze at 868
@@ -457,6 +457,18 @@ web's picture of the same place.
   (`tools/crowd-reference.ts`). At Laguna Seca's full stands it costs up to 0.3 ms a frame on High. Otherwise than in the
   web, nobody flashes by day (there a chance of exactly nought does), and the crowd keeps moving in a pause. Not ported:
   the flag panels at the posts (race control, milestone 8).
+- **7.15** (2026-12-25): the clouds. On Medium and High they have depth: which kinds there are, how high and where is picked
+  anew each time the weather starts (`--cloud-seed N` for the same ones again), and they drift with the wind, the higher
+  the faster. Compute shaders find one pixel of each 4 x 4 in a frame and keep the others from the frames before; on High
+  they also shade the ground softly, in maps seen from the sun. The recipes, the noise and the light in them were
+  checked against the web's own code (`tools/clouds-reference.ts`, `tools/cloud-march-reference.ts`), the passes that put
+  the frames together only by pictures beside the web's, cloud for cloud. Low has the flat clouds of the plain sky, which its wet road
+  mirrors. At Laguna Seca, 1080p, they cost 0.6 to 0.9 ms a frame on High, 0.3 on Medium and nothing measurable on Low
+  or where there are none. Otherwise than in the web: the web's shadows from the sun go wrong in its WebGL version, so that
+  its closed skies are paler underneath and the ground has no cloud shadows; here they follow its WebGPU version, and the
+  farthest map ends softly instead of in a line across the sky. The haze among the clouds goes on under a circuit's start
+  height, and mirrors and reflections, which have no clouds, get a grey sky under a closed one. Moving clouds
+  show a faint pattern up close, as the web's do. Not ported: shafts of light and the swirl at their edges (Ultra's).
 
 ### Later milestones
 

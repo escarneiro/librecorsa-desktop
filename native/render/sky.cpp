@@ -70,26 +70,28 @@ void Sky::setSamples(VkSampleCountFlagBits samples) {
     pipelines_.emplace(device_, layout_, samples);
 }
 
-void Sky::show(const SkyMoment& moment, const SkyLook& look, bool physical) {
+void Sky::show(const SkyMoment& moment, const SkyLook& look, double clock, bool physical, bool clouds) {
     moment_ = moment;
     look_ = look;
+    look_.clock = static_cast<float>(clock);
     physical_ = physical;
+    clouds_ = clouds;
 }
 
 void Sky::draw(VkCommandBuffer commands, const Camera& camera, float aspect) const {
-    draw(commands, *pipelines_, camera, aspect, true);
+    draw(commands, *pipelines_, camera, aspect, true, clouds_);
 }
 
 void Sky::drawReflected(VkCommandBuffer commands, const Camera& camera) const {
-    draw(commands, single_, camera, 1.0F, false);
+    draw(commands, single_, camera, 1.0F, false, false);
 }
 
 void Sky::drawBehind(VkCommandBuffer commands, const Camera& camera, float aspect) const {
-    draw(commands, single_, camera, aspect, true);
+    draw(commands, single_, camera, aspect, true, false);
 }
 
 void Sky::draw(VkCommandBuffer commands, const Pipelines& pipelines, const Camera& camera, float aspect,
-               bool sunDisc) const {
+               bool sunDisc, bool clouds) const {
     const auto drawWith = [&](const Pipeline& pipeline, const auto& view) {
         pipeline.bind(commands);
         if (physical_)
@@ -100,7 +102,7 @@ void Sky::draw(VkCommandBuffer commands, const Pipelines& pipelines, const Camer
     };
     const PictureRays rays = pictureRays(camera, aspect);
     if (physical_) {
-        AirView view{rays, airLook(moment_, camera.position[1])};
+        AirView view{rays, airLook(moment_, camera.position[1], clouds)};
         if (!sunDisc)
             view.look.sunDisc = 0.0F;
         drawWith(pipelines.air, view);

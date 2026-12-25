@@ -2,10 +2,11 @@
 
 #include "render/descriptors.hpp"
 #include "render/sampler.hpp"
-#include "render/upload.hpp"
+#include "render/table_image.hpp"
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <span>
 
 namespace lcd {
@@ -28,9 +29,6 @@ AtmosphereTables atmosphereTables();
 class Atmosphere {
 public:
     explicit Atmosphere(const Device& device);
-    ~Atmosphere();
-    Atmosphere(const Atmosphere&) = delete;
-    Atmosphere& operator=(const Atmosphere&) = delete;
 
     /// Bindings 0 to 2, of one texture each
     static constexpr std::uint32_t kBindings = 3;
@@ -38,17 +36,8 @@ public:
     void write(const Descriptors& descriptors, VkDescriptorSet set) const;
 
 private:
-    struct Table {
-        VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;
-    };
-    void make(Table& table, Upload& upload, VkExtent3D size, std::span<const std::byte> texels) const;
-    void destroy();
-
-    const Device& device_;
     SmoothSampler sampler_;
-    std::array<Table, kBindings> tables_;
+    std::array<std::unique_ptr<TableImage>, kBindings> tables_;
 };
 
 } // namespace lcd

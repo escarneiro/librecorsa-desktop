@@ -125,6 +125,11 @@ int main(int argc, char** argv) {
     const QCommandLineOption crowdFlashes(
         "crowd-flashes", "Cameras flash in the stands at night. Off, as in the web version, whose "
                          "players found them distracting.");
+    const QCommandLineOption cloudSeed(
+        "cloud-seed",
+        "Which clouds there are, by a number, instead of others each time the weather "
+        "starts. Pictures have those of 1.",
+        "number");
     const QCommandLineOption windowed("windowed", "Start in a window this time, whatever the settings keep.");
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
@@ -153,11 +158,11 @@ int main(int argc, char** argv) {
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
-    options.addOptions({effects,   weather, time,     graphics,     validate,   shadows,
-                        selfTest,  timings, tone,     carFile,      trackFile,  modFolder,
-                        view,      at,      braking,  dirt,         recording,  drive,
-                        autopilot, player,  feedback, settingsFile, kit,        fullscreen,
-                        windowed,  dev,     odometer, usage,        fullGarage, crowdFlashes});
+    options.addOptions({effects,      weather,      time,       graphics,  validate,  shadows,  selfTest,
+                        timings,      tone,         carFile,    trackFile, modFolder, view,     at,
+                        braking,      dirt,         recording,  drive,     autopilot, player,   feedback,
+                        settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
+                        fullGarage,   crowdFlashes, cloudSeed});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -452,6 +457,8 @@ int main(int argc, char** argv) {
         if (options.isSet(odometer))
             window.scene().setOdometerShown(true);
         window.scene().setCrowdFlashes(options.isSet(crowdFlashes));
+        if (options.isSet(cloudSeed) || options.isSet(view) || options.isSet(drive))
+            window.scene().setCloudSeed(options.isSet(cloudSeed) ? options.value(cloudSeed).toUInt() : 1U);
         if (options.isSet(usage))
             window.scene().setUsageShown(true);
         if (options.isSet(autopilot) || options.isSet(player)) {

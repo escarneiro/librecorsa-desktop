@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/cloud_field.hpp"
 #include "render/crowd_look.hpp"
 #include "render/reflection_pace.hpp"
 #include "render/sun_shadow.hpp"
@@ -52,6 +53,8 @@ struct GraphicsPlan {
     CrowdDetail crowd = CrowdDetail::High;
     /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
     bool physicalSky = true;
+    /// With clouds that have depth (`cloudsQualityFor`)
+    CloudDetail clouds = CloudDetail::High;
     /// And far things are seen through that air
     bool airHaze = true;
     /// Bright things glow (`plan.bloom`)

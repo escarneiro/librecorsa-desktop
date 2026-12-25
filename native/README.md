@@ -423,6 +423,17 @@ npx tsx native/tools/atmosphere-reference.ts > native/tests/atmosphere_reference
 
 The tables and lookups keep their authors' licences: `render/LICENSE.atmosphere` (BSD-3-Clause and MIT), installed with the rest.
 
+The clouds in that sky are `render/cloud_recipe` (which ones there are), `render/cloud_field` with `shaders/clouds.glsl` (what
+they are made of and how light goes through them) and `render/cloud_view` (the passes that draw them). `--cloud-seed N` gives the
+same clouds each time. The first tool makes what the recipes are compared with; the second the noise they are
+made of too (in the folder it runs in, `native/render/clouds.bin`), and it needs Chromium. Their licences are in
+`render/LICENSE.clouds`, installed with the rest:
+
+```sh
+npx tsx native/tools/clouds-reference.ts > native/tests/clouds_reference.json
+npx tsx native/tools/cloud-march-reference.ts > native/tests/cloud_march_reference.json
+```
+
 A converted car's mirrors (its `MIRROR` parts) show the road behind: `content/car_mirrors` aims them and finds what one picture
 must show, `render/mirror_glass` draws it. The strip at the top of the screen is `hud/hud_mirror` and `render/mirror_strip`:
 

@@ -19,7 +19,10 @@ public:
 
     /// What it shows from now on
     /// @param look the plain one's
-    void show(const SkyMoment& moment, const SkyLook& look, bool physical);
+    /// @param clock of the plain one's clouds (s)
+    /// @param clouds are drawn over the other in the player's view; reflections and mirrors have a grey sky
+    /// instead
+    void show(const SkyMoment& moment, const SkyLook& look, double clock, bool physical, bool clouds);
 
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set: after what is
     /// solid, which it stays behind, and before what can be seen through
@@ -37,7 +40,7 @@ private:
         Pipeline air;
     };
     void draw(VkCommandBuffer commands, const Pipelines& pipelines, const Camera& camera, float aspect,
-              bool sunDisc) const;
+              bool sunDisc, bool clouds) const;
 
     const Device& device_;
     Descriptors descriptors_;
@@ -49,6 +52,7 @@ private:
     SkyMoment moment_;
     SkyLook look_{};
     bool physical_ = false;
+    bool clouds_ = false;
 };
 
 } // namespace lcd

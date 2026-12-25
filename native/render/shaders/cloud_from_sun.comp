@@ -1,0 +1,25 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// How much cloud the sun shines through: maps of a few parts of the view, each wider than the one before
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "cloud_passes.glsl"
+layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D found;
+
+#define care sunCare
+vec4 sunMapAt(vec2 at, int which) {
+    return vec4(0.0);
+}
+#include "clouds.glsl"
+#include "clouds_from_sun.glsl"
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    int which = pixel.y / MAP;
+    vec2 on = (vec2(pixel.x, pixel.y % MAP) + 0.5) / float(MAP) * 2.0 - 1.0;
+    vec3 place = sunMaps.maps[which].place.xyz;
+    vec3 through = sunMaps.right.xyz * (place.x + on.x * place.z) + sunMaps.up.xyz * (place.y + on.y * place.z);
+    vec4 seen = cloudsFromSun(sunbeamAt(through), chanceAt(ivec2(pixel.x, pixel.y % MAP)), float(which) * 0.5);
+    imageStore(found, pixel, min(seen, vec4(FARTHEST)));
+}

@@ -1,0 +1,32 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// The clouds and the haze among them before one pixel out of 4 x 4, another one in each of 16 frames
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "cloud_passes.glsl"
+layout(set = 0, binding = 8) uniform sampler2D depths; // Nearest / distance; 0 for the sky
+layout(set = 0, binding = 12) uniform sampler2D settledMaps;
+layout(set = 0, binding = 13, rgba16f) uniform writeonly image2D found;
+layout(set = 0, binding = 14, r32f) uniform writeonly image2D foundFar;
+
+#define care eyeCare
+vec4 sunMapAt(vec2 at, int which) {
+    return textureLod(settledMaps, inMaps(at, which), 0.0);
+}
+#include "clouds.glsl"
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, size.zw)))
+        return;
+    vec2 at = (vec2(min(pixel * 4 + turn.xy, size.xy - 1)) + 0.5) / vec2(size.xy);
+    vec3 way = (at.x * 2.0 - 1.0) * eye.right.xyz - (at.y * 2.0 - 1.0) * eye.up.xyz - eye.back.xyz;
+    float depth = texelFetch(depths, ivec2(at * vec2(textureSize(depths, 0))), 0).r;
+    float wall = depth > 0.0 ? length(way) * eye.right.w / depth : 0.0;
+    vec2 noisy = vec2(pixel) + 0.5 + (vec2(turn.xy) + 0.5) * 4.0;
+    float around = fract(52.9829189 * fract(dot(noisy, vec2(0.06711056, 0.00583715)))) * TWO_PI;
+    CloudsSeen seen = cloudsBefore(eye.at.xyz, normalize(way), wall, chanceAt(pixel), around);
+    imageStore(found, pixel, vec4(seen.light, seen.cover));
+    imageStore(foundFar, pixel, vec4(seen.front >= 0.0 ? seen.front : wall > 0.0 ? wall : eye.up.w));
+}

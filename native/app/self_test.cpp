@@ -370,6 +370,10 @@ const char* SelfTest::graphicsStep(int k) {
         const double wanted = std::round(window.width * kChoices[n].renderScale);
         if (scene.width != static_cast<std::uint32_t>(wanted))
             return "the scene wasn't drawn at the resolution chosen";
+        // Rain clouds, but for Low, whose sky has flat ones
+        if (window_.scene().live() &&
+            window_.renderer()->cloudsShown() != (std::string_view(kChoices[n].quality) != "low"))
+            return "clouds were drawn on Low, or not on Medium or High";
     }
     if (n >= kChoices.size()) {
         if (window_.scene().live() && window_.scene().mirrorPlace().isEmpty())

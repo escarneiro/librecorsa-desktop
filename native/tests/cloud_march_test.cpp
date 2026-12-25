@@ -394,7 +394,15 @@ TEST_CASE("clouds between a place and the sun, from a map that is the same every
     const auto beside = [&](const vec3& at) {
         return cloud_glsl::cloudToSun(at, 0.0, 0.0, 0.0, 8, 0.5, 0.3);
     };
-    CHECK(beside({1900.0, 0.0, -500.0}) > 6.9);
+    CHECK(beside({1190.0, 0.0, -500.0}) > 6.99);
+    // The farthest one ends little by little
+    CHECK(beside({1600.0, 0.0, -500.0}) == doctest::Approx(3.5));
+    CHECK(beside({0.0, 0.0, -1600.0}) == doctest::Approx(3.5));
+    CHECK(beside({1999.0, 0.0, -500.0}) < 0.02);
+    cloud_glsl::sunMaps.maps[1] = {{0.0, 0.0, 4000.0, 0.0}, {1.0, 2.0, 0.0, 0.0}};
+    cloud_glsl::sunMaps.right.w = 2.0;
+    CHECK(beside({1900.0, 0.0, -500.0}) > 6.99);
+    cloud_glsl::sunMaps.right.w = 1.0;
     CHECK(beside({2100.0, 0.0, -500.0}) == 0.0);
     CHECK(beside({0.0, 0.0, 500.0}) == 0.0);
     cloud_glsl::sunMaps.right.w = 0.0;

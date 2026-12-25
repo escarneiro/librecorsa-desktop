@@ -27,8 +27,13 @@ constexpr VkPipelineStageFlags2 kDepthStages =
     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
 constexpr ImageUse kDepthBefore{VK_IMAGE_LAYOUT_UNDEFINED,
                                 kDepthStages | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
-                                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+/// The one of a single sample
+constexpr ImageUse kDepthOnceBefore{
+    VK_IMAGE_LAYOUT_UNDEFINED,
+    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_NONE};
 constexpr ImageUse kDepthDrawing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, kDepthStages,
                                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
@@ -37,6 +42,10 @@ constexpr ImageUse kDepthDrawing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, kDept
 constexpr ImageUse kDepthResolving{
     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
     VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+
+/// Read by the clouds, too, in compute shaders
+constexpr ImageUse kDepthReading{
+    kShaderRead.layout, kShaderRead.stage | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, kShaderRead.access};
 
 /// A camera that went farther than this between two frames was put elsewhere (m)
 constexpr float kCameraCut = 12.0F;
@@ -71,8 +80,8 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& ca
               VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(skyLight(moment_)), atmosphere_(device_), environment_(device_, atmosphere_),
       shadow_(device_), sky_(device_, atmosphere_, samples_.samples()),
-      contactShadow_(device_, samples_.samples()), flares_(device_, samples_.samples()),
-      particles_(device_, kFramesInFlight, samples_.samples()),
+      clouds_(device_, atmosphere_, kFramesInFlight), contactShadow_(device_, samples_.samples()),
+      flares_(device_, samples_.samples()), particles_(device_, kFramesInFlight, samples_.samples()),
       fumes_(device_, kFramesInFlight, samples_.samples()),
       rain_(device_, kFramesInFlight, samples_.samples()),
       spray_(device_, kFramesInFlight, samples_.samples()),
@@ -197,7 +206,8 @@ bool Renderer::resize(VkExtent2D windowSize) {
     if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height) {
         if (wanted_.multisampled != plan_.multisampled || wanted_.scale != plan_.scale ||
             wanted_.glows != plan_.glows || wanted_.occlusionSamples != plan_.occlusionSamples ||
-            wanted_.airHaze != plan_.airHaze || wanted_.glassWater != plan_.glassWater) {
+            wanted_.airHaze != plan_.airHaze || wanted_.clouds != plan_.clouds ||
+            wanted_.glassWater != plan_.glassWater) {
             // The frames in flight still use the old images
             device_.waitIdle();
             remakeScene();
@@ -258,6 +268,7 @@ void Renderer::remakeScene() {
         depthOnce_.resize(size);
     if (plan_.airHaze)
         airHaze_->read(depths());
+    clouds_.read(depths(), plan_.clouds);
     if (plan_.occlusionSamples > 0) {
         occlusion_.read(depths());
         pictures.creases = occlusion_.view();
@@ -341,7 +352,8 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
 
     moment_ = scene.sky;
     daylight_ = skyLight(moment_, plan_.airHaze);
-    sky_.show(moment_, daylight_.sky, plan_.physicalSky);
+    clouds_.prepare(frame_, scene.clouds, moment_, scene.camera);
+    sky_.show(moment_, daylight_.sky, scene.clouds.clock, plan_.physicalSky, clouds_.shown());
     adaptEye(scene);
     drawScene(commands, scene);
     drawEffects(commands, scene);
@@ -442,6 +454,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     shadow_.end(commands);
     drawReflections(commands, scene, drawn);
     drawMirrors(commands, scene, drawn);
+    clouds_.drawFromSun(commands);
 
     if (plan_.multisampled)
         transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
@@ -470,7 +483,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     depthTarget.clearValue.depthStencil.depth = depth::kFarthest;
     const bool depthsRead = readsDepths();
     if (depthsRead && plan_.multisampled) {
-        transition(commands, depthOnce_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, kSceneBefore, kDepthResolving);
+        transition(commands, depthOnce_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, kDepthOnceBefore,
+                   kDepthResolving);
         // Every card can do this one
         depthTarget.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
         depthTarget.resolveImageView = depthOnce_.view();
@@ -506,9 +520,11 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
     if (depthsRead)
         transition(commands, depths().image(), VK_IMAGE_ASPECT_DEPTH_BIT,
-                   plan_.multisampled ? kDepthResolving : kDepthDrawing, kShaderRead);
+                   plan_.multisampled ? kDepthResolving : kDepthDrawing, kDepthReading);
+    clouds_.drawShade(commands, scene_);
     if (plan_.airHaze)
         airHaze_->draw(commands, scene_, scene.camera, hazeLook(moment_, scene.camera.position[1]));
+    clouds_.draw(commands, scene_);
     // Over everything else that is outside
     if (glassWater_.shown())
         glassWater_.draw(commands, scene_, depths());

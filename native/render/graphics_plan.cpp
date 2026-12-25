@@ -34,6 +34,7 @@ GraphicsPlan graphicsPlan(const GraphicsChoice& choice, double pixelRatio) {
     plan.beamCars = low ? 1 : plan.multisampled ? 4 : 2;
     plan.groundBlur = choice.groundBlur;
     plan.physicalSky = !low;
+    plan.clouds = low ? CloudDetail::None : plan.multisampled ? CloudDetail::High : CloudDetail::Medium;
     plan.airHaze = plan.multisampled;
     plan.glows = plan.multisampled;
     plan.occlusionSamples = low ? 0 : plan.multisampled ? 12 : 8;

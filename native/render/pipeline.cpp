@@ -188,14 +188,14 @@ ComputePipeline::~ComputePipeline() {
 }
 
 void ComputePipeline::run(VkCommandBuffer commands, VkDescriptorSet descriptors,
-                          std::span<const std::byte> constants, std::uint32_t groups) const {
+                          std::span<const std::byte> constants, VkExtent2D groups) const {
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &descriptors, 0,
                             nullptr);
     if (!constants.empty())
         vkCmdPushConstants(commands, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                            static_cast<std::uint32_t>(constants.size()), constants.data());
-    vkCmdDispatch(commands, groups, groups, 1);
+    vkCmdDispatch(commands, groups.width, groups.height, 1);
 }
 
 } // namespace lcd

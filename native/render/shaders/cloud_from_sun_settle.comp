@@ -1,0 +1,57 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// The maps from the sun, evened out over the frames
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "cloud_passes.glsl"
+layout(set = 0, binding = 9, rgba16f) uniform readonly image2D found;
+layout(set = 0, binding = 10) uniform sampler2D before;
+layout(set = 0, binding = 11, rgba16f) uniform writeonly image2D settled;
+
+#define care sunCare
+vec4 sunMapAt(vec2 at, int which) {
+    return vec4(0.0);
+}
+#include "clouds.glsl"
+#include "clouds_from_sun.glsl"
+#include "history.glsl"
+
+/// Of the frame that is drawn
+const float NEW = 0.01;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    int which = pixel.y / MAP;
+    ivec2 inMap = ivec2(pixel.x, pixel.y % MAP);
+    vec4 now = imageLoad(found, pixel);
+    vec4 sum = vec4(0.0);
+    vec4 squares = vec4(0.0);
+    float front = FARTHEST;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+            ivec2 beside = clamp(inMap + ivec2(x, y), ivec2(0), ivec2(MAP - 1));
+            vec4 one = imageLoad(found, ivec2(beside.x, beside.y + which * MAP));
+            sum += one;
+            squares += one * one;
+            front = min(front, one.r);
+        }
+    // Where the nearest clouds were in the last frame's map
+    vec2 on = (vec2(inMap) + 0.5) / float(MAP) * 2.0 - 1.0;
+    vec3 place = sunMaps.maps[which].place.xyz;
+    vec3 through = sunMaps.right.xyz * (place.x + on.x * place.z) + sunMaps.up.xyz * (place.y + on.y * place.z);
+    vec3 at = sunbeamAt(through).from - field.toSun.xyz * front;
+    vec3 last = sunMapsBefore.maps[which].place.xyz;
+    vec2 was = vec2(dot(at, sunMapsBefore.right.xyz) - last.x, dot(at, sunMapsBefore.up.xyz) - last.y) /
+               max(last.z, 1e-3) * 0.5 + 0.5;
+    vec4 outMap = now;
+    if (sunMapsBefore.right.w > float(which) && all(greaterThanEqual(was, vec2(0.0))) &&
+        all(lessThanEqual(was, vec2(1.0)))) {
+        vec4 old = textureLod(before, inMaps(was, which), 0.0);
+        outMap = mix(clipHistory(old, now, sum, squares, 9.0, 1.0), now, NEW);
+    }
+    // What isn't a number would stay for good, as most of each frame is what was there before
+    if (any(isnan(outMap)) || any(isinf(outMap)))
+        outMap = any(isnan(now)) || any(isinf(now)) ? vec4(FARTHEST, 0.0, 0.0, 0.0) : now;
+    imageStore(settled, pixel, outMap);
+}

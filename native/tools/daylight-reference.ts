@@ -89,7 +89,7 @@ const lights = Array.from({ length: 700 }, (_, i) => {
     night: nightShareOf(elevation),
     sky: {
       toSun: [...sky.toArray(), u.skyRadianceScale.value],
-      look: [u.turbidity.value, u.rayleigh.value, u.nightSky.value, u.nightStars.value, u.rainVeil.value],
+      look: [u.turbidity.value, u.rayleigh.value, u.nightSky.value, u.nightStars.value, u.rainVeil.value, u.cloudCoverage.value, u.cloudDensity.value],
     },
     ground,
   };

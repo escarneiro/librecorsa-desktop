@@ -19,6 +19,9 @@ TEST_CASE("each graphics preset draws what the web version's does") {
     const std::map<std::string, lcd::WaterDetail> waters{{"low", lcd::WaterDetail::Plain},
                                                          {"medium", lcd::WaterDetail::Puddles},
                                                          {"high", lcd::WaterDetail::Full}};
+    const std::map<std::string, lcd::CloudDetail> clouds{{"low", lcd::CloudDetail::None},
+                                                         {"medium", lcd::CloudDetail::Medium},
+                                                         {"high", lcd::CloudDetail::High}};
     using Rate = lcd::ReflectionPace::Rate;
     const std::map<std::string, Rate> rates{
         {"off", Rate::Off}, {"medium", Rate::Medium}, {"high", Rate::High}};
@@ -42,6 +45,7 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         CHECK(plan.shadows == shadows.at(expected.at("shadows")));
         CHECK(plan.physicalSky == plan.groundDetail);
         CHECK(plan.airHaze == (expected.at("quality") == "high"));
+        CHECK(plan.clouds == clouds.at(expected.at("quality")));
         CHECK(plan.glows == expected.at("glows").get<bool>());
         CHECK(plan.occlusionSamples == expected.at("occlusionSamples").get<int>());
         CHECK(plan.scale == doctest::Approx(expected.at("scale").get<double>()).epsilon(1e-12));

@@ -28,6 +28,8 @@ add_library(lcd_render STATIC
     cloud_field.hpp
     cloud_recipe.cpp
     cloud_recipe.hpp
+    cloud_view.cpp
+    cloud_view.hpp
     computed_image.cpp
     contact_shadow.cpp
     contact_shadow.hpp
@@ -122,6 +124,8 @@ add_library(lcd_render STATIC
     surface_maps.hpp
     swapchain.cpp
     swapchain.hpp
+    table_image.cpp
+    table_image.hpp
     texture_image.cpp
     texture_image.hpp
     tone_map.cpp
@@ -142,6 +146,12 @@ lcd_add_shaders(lcd_render
     shaders/bloom_bright.frag
     shaders/bloom_down.frag
     shaders/bloom_up.frag
+    shaders/cloud_from_sun.comp
+    shaders/cloud_from_sun_settle.comp
+    shaders/cloud_march.comp
+    shaders/cloud_over.frag
+    shaders/cloud_settle.comp
+    shaders/cloud_shade.frag
     shaders/contact_shadow.frag
     shaders/chunk.frag
     shaders/chunk.vert
@@ -197,6 +207,8 @@ lcd_add_shaders(lcd_render
 lcd_embed(lcd_render atmosphere.bin kAtmosphere)
 # What clouds are made of, from tools/cloud-march-reference.ts
 lcd_embed(lcd_render clouds.bin kClouds)
+# Evenly spread chance, the web version's own
+lcd_embed(lcd_render ../../public/sky/blue-noise-128.bin kChances)
 # The ground seen from nearby, from the web version: scans from Poly Haven (CC0; CREDITS.md)
 lcd_embed(lcd_render ../../public/surface/asphalt-nr.jpg kAsphaltDetail)
 lcd_embed(lcd_render ../../public/surface/kerb-nr.jpg kKerbDetail)

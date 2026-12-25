@@ -4,10 +4,16 @@
 
 namespace lcd {
 
-/// Reads an image between its texels too, and past its edges what is at them
+/// Reads an image between its texels too
 class SmoothSampler {
 public:
-    explicit SmoothSampler(const Device& device);
+    enum class Past {
+        /// Past its edges is what is at them; and only its first level is read
+        Edges,
+        /// Past them it starts again, on every level, and between them
+        Again
+    };
+    explicit SmoothSampler(const Device& device, Past past = Past::Edges);
     ~SmoothSampler() { vkDestroySampler(device_.handle(), sampler_, nullptr); }
     SmoothSampler(const SmoothSampler&) = delete;
     SmoothSampler& operator=(const SmoothSampler&) = delete;

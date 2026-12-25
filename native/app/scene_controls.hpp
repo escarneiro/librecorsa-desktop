@@ -291,6 +291,8 @@ public:
     void setOdometerShown(bool shown);
     /// Cameras flash in the stands at night
     void setCrowdFlashes(bool flash) { crowdFlashes_ = flash; }
+    /// Which clouds there are from now on, whatever the weather starts; otherwise it is left to chance
+    void setCloudSeed(std::uint32_t seed);
     bool usageShown() const { return usageShown_; }
     void setUsageShown(bool shown);
     QString usage() const { return usage_; }
@@ -488,6 +490,8 @@ private:
     void startDay();
     /// The hour, the temperatures and the sun as they are now
     void followDay(Clock::time_point now);
+    /// The clouds go with the wind
+    void driftClouds(double seconds);
     /// The camera of the view it is driven in
     void placeCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
     /// Where the scene is seen from: a view of the driven car, the title screen's, or the one the player
@@ -581,6 +585,9 @@ private:
     bool hudShown_ = true;
     bool odometerShown_ = false;
     bool crowdFlashes_ = false;
+    std::optional<std::uint32_t> cloudSeed_;
+    /// Picked when the weather starts
+    std::optional<ShownClouds> clouds_;
     bool usageShown_ = false;
     QString usage_;
     /// Bumped by each restart, as the web's `runId`: the delta's trace starts over

@@ -96,7 +96,11 @@ public:
     /// @param constants as many bytes as it was made for
     /// @param groups how many groups of pixels to make, across and down
     void run(VkCommandBuffer commands, VkDescriptorSet descriptors, std::span<const std::byte> constants,
-             std::uint32_t groups) const;
+             std::uint32_t groups) const {
+        run(commands, descriptors, constants, {groups, groups});
+    }
+    void run(VkCommandBuffer commands, VkDescriptorSet descriptors, std::span<const std::byte> constants,
+             VkExtent2D groups) const;
 
 private:
     const Device& device_;

@@ -160,6 +160,8 @@ SkyLook skyLook(const SkyMoment& m, double night) {
     out.night = static_cast<float>(night * (1.0 - 0.4 * m.rain));
     out.stars = static_cast<float>(starShare(m));
     out.veil = static_cast<float>(js::min(0.95, 1.1 * m.rain));
+    out.cover = m.cloud < 0.02 ? 0.0F : static_cast<float>(m.cloud);
+    out.density = static_cast<float>(0.4 + 0.45 * m.cloud + 0.15 * m.rain);
     return out;
 }
 

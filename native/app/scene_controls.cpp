@@ -1115,6 +1115,7 @@ void SceneControls::startDay() {
     // No rain is left from the weather before
     glassWater_.clear();
     wiperSwitch_ = {};
+    clouds_.reset();
     if (live_)
         live_->ask([weather = startWeather()](DrivenCar& car) { car.setWeather(weather); });
     emit conditionsChanged();
@@ -1156,6 +1157,26 @@ void SceneControls::followDay(Clock::time_point now) {
         return;
     shownDay_ = shown;
     emit conditionsChanged();
+}
+
+void SceneControls::setCloudSeed(std::uint32_t seed) {
+    cloudSeed_ = seed;
+    clouds_.reset();
+}
+
+void SceneControls::driftClouds(double seconds) {
+    if (!clouds_) {
+        constexpr std::uint32_t kSeeds = 1U << 31U;
+        const std::uint32_t seed = cloudSeed_.value_or(QRandomGenerator::global()->bounded(kSeeds));
+        const WeatherNow start = weatherNow(startWeather());
+        clouds_ = ShownClouds{.recipe = pickClouds(seed, start.cloud, start.rain),
+                              .drifted = {},
+                              .clock = (seed % 10007) * 0.9};
+    }
+    const std::array<double, 2> speed = cloudDrift(clouds_->recipe, {weather_.wind.x, weather_.wind.z});
+    for (std::size_t i = 0; i < speed.size(); i++)
+        clouds_->drifted[i] += speed[i] * seconds;
+    clouds_->clock += seconds;
 }
 
 QString SceneControls::seatName() const {
@@ -1421,6 +1442,8 @@ SceneState SceneControls::drawn() {
     state.toCabin = single(inverted(CarRig::axes(car, shape)));
     state.seconds = seconds;
     state.frozen = live_ ? livePaused_ : driving_ && paused_;
+    driftClouds(state.frozen ? 0.0 : seconds);
+    state.clouds = *clouds_;
     state.carPlace = {car.position.x, car.position.y, car.position.z};
     if (live_ && !livePaused_)
         state.rolling = rollingCar(live_->state(), car);

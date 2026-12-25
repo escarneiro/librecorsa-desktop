@@ -13,7 +13,7 @@ struct SkyMoment {
     // The sun's place, in degrees: over the horizon, and from the world's +z towards +x
     double elevation = 14.0;
     double azimuth = 127.0;
-    // From 0 to 1. Clouds only dim the light so far, and aren't drawn
+    // From 0 to 1
     double cloud = 0.0;
     double rain = 0.0;
 
@@ -48,7 +48,10 @@ struct SkyLook {
     float night;
     float stars;
     float veil;
-    std::array<float, 3> unused;
+    // Its clouds: how much they cover (0: none), how dense they are, and the seconds they have drifted
+    float cover;
+    float density;
+    float clock;
 };
 
 struct SkyLight {
