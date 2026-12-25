@@ -66,6 +66,7 @@ if(LCD_BUILD_APP)
         spray_look_test.cpp
         tyre_spray_test.cpp
         wet_road_test.cpp
+        windscreen_look_test.cpp
         sun_cascades_test.cpp)
     target_include_directories(lcd_render_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
     target_compile_definitions(lcd_render_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
@@ -130,7 +131,10 @@ add_executable(lcd_content_tests
     tyre_shape_test.cpp
     vehicle_fields.hpp
     vehicle_test.cpp
-    vehicle_trace_test.cpp)
+    vehicle_trace_test.cpp
+    windscreen_test.cpp
+    car_wipers_test.cpp
+    windscreen_water_test.cpp)
 target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
 target_link_libraries(lcd_content_tests PRIVATE lcd_content nlohmann_json::nlohmann_json)

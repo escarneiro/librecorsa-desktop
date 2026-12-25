@@ -37,6 +37,10 @@ GraphicsChoice graphicsChoiceOf(const PlayerSettings& settings) {
             settings.renderScale, settings.sharpLow, settings.sharpen, settings.roadBlur};
 }
 
+ShownCar shownCar(const LoadedCar& car) {
+    return {car.model, car.paint, car.mirrors, car.glass, !car.wipers.blades().empty()};
+}
+
 } // namespace
 
 namespace {
@@ -162,6 +166,8 @@ SceneControls::Content RenderWindow::content() const {
             .wheels = &car_->wheels,
             .standIn = car_->standIn ? &*car_->standIn : nullptr,
             .mirrors = &car_->mirrors,
+            .glass = &car_->glass,
+            .wipers = &car_->wipers,
             .headlamps = &car_->headlamps,
             .carClass = car_->mod ? car_->mod->classId : "road",
             .data = car_->data,
@@ -237,8 +243,7 @@ void RenderWindow::finishLoading() {
     try {
         // Onto the card first: if that fails, what is shown stays
         if (renderer_)
-            renderer_->setModels(car ? car->model : car_->model, car ? car->paint : car_->paint,
-                                 car ? car->mirrors : car_->mirrors, track ? track->scenery : track_->scenery,
+            renderer_->setModels(shownCar(car ? *car : *car_), track ? track->scenery : track_->scenery,
                                  track ? track->road : track_->road);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
@@ -415,8 +420,8 @@ bool RenderWindow::tryDrawFrame() {
         if (renderer_)
             renderer_->attach(surface);
         else
-            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, car_->model,
-                                                   car_->paint, car_->mirrors, track_->scenery, track_->road);
+            renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, shownCar(*car_),
+                                                   track_->scenery, track_->road);
     }
     finishLoading();
     finishLivery();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/clip.hpp"
 #include "content/model.hpp"
 
 #include <optional>
@@ -76,15 +77,6 @@ private:
         std::optional<std::size_t> lever;
         std::optional<std::size_t> carsLever;
     };
-    struct Clip {
-        /// One for each moved node
-        struct Track {
-            std::size_t node;
-            std::vector<AnimationChannel> channels;
-        };
-        std::vector<Track> tracks;
-        double duration = 0.0;
-    };
     struct HeadTurn {
         /// In joints_
         std::size_t joint;
@@ -104,8 +96,6 @@ private:
         double backMs;
     };
 
-    /// @param moved the nodes it may move
-    static Clip clipOf(const Model& model, const std::string& name, const std::vector<bool>& moved);
     void moveHand(Memory& memory, double seconds) const;
     std::size_t jointOf(const Model& model, std::size_t node);
 

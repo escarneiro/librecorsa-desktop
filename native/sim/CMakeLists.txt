@@ -59,6 +59,8 @@ add_library(lcd_sim STATIC
     driving_camera.hpp
     driving_view.cpp
     driving_view.hpp
+    glass_drops.cpp
+    glass_drops.hpp
     ground.hpp
     helicopter_camera.cpp
     helicopter_camera.hpp
@@ -141,6 +143,10 @@ add_library(lcd_sim STATIC
     weather.cpp
     weather.hpp
     wet_tyre.cpp
-    wet_tyre.hpp)
+    wet_tyre.hpp
+    windscreen_water.cpp
+    windscreen_water.hpp
+    wipers.cpp
+    wipers.hpp)
 find_package(Threads REQUIRED)
 target_link_libraries(lcd_sim PUBLIC lcd_core lcd_options Threads::Threads)

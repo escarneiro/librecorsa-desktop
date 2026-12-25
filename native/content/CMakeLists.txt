@@ -59,6 +59,10 @@ add_library(lcd_content STATIC
     garage_file.cpp
     garage_file.hpp
     json_numbers.cpp
+    car_wipers.cpp
+    car_wipers.hpp
+    clip.cpp
+    clip.hpp
     ktx2.cpp
     ktx2.hpp
     json_numbers.hpp
@@ -98,6 +102,8 @@ add_library(lcd_content STATIC
     tyre_look.hpp
     tyre_seating.cpp
     tyre_seating.hpp
+    windscreen.cpp
+    windscreen.hpp
     track_scenery.hpp)
 # As the transcoder itself, whose inline functions it shares (third_party/CMakeLists.txt)
 set_source_files_properties(ktx2.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)

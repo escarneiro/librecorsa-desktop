@@ -383,6 +383,16 @@ npx tsx native/tools/tyre-spray-reference.ts > native/tests/tyre_spray_reference
 beams in it, and `content/cabin` where a closed car keeps it out (`shaders/rain_clip.glsl` cuts the streaks there). `sim/tyre_spray` is the water that
 tyres throw up, `render/spray_look` its light and `render/spray` draws it.
 
+Water on the glass: `content/windscreen` finds a car's windscreen and side windows, `sim/windscreen_water` moves the drops
+(`sim/glass_drops`) on it or on the driver's visor, `sim/wipers` is the wipers' switch and what their blades cross, and
+`content/car_wipers` finds and turns the car's own wipers. `render/glass_water` draws the drops into a map of the glass, how
+high the water stands and which way it leans, and then the glass over the finished picture, which the drops bend.
+`tools/windscreen-reference.ts` runs the web's:
+
+```sh
+npx tsx native/tools/windscreen-reference.ts > native/tests/windscreen_reference.json
+```
+
 On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works
 its tables out on the graphics card at each start; here the web's own generator made them once, and the part a circuit needs
 (up to 1,566 m) is `render/atmosphere.bin`. `render/air_look` says what the hour and the weather make of it, `render/sky` draws

@@ -28,6 +28,27 @@ Matrix placement(const Vector3& position, const Quaternion& turn, const Vector3&
             1.0};
 }
 
+Quaternion rotationOf(const Matrix& m) {
+    const double m11 = m[0], m21 = m[1], m31 = m[2];
+    const double m12 = m[4], m22 = m[5], m32 = m[6];
+    const double m13 = m[8], m23 = m[9], m33 = m[10];
+    const double trace = m11 + m22 + m33;
+    if (trace > 0.0) {
+        const double s = 0.5 / std::sqrt(trace + 1.0);
+        return {(m32 - m23) * s, (m13 - m31) * s, (m21 - m12) * s, 0.25 / s};
+    }
+    if (m11 > m22 && m11 > m33) {
+        const double s = 2.0 * std::sqrt(1.0 + m11 - m22 - m33);
+        return {0.25 * s, (m12 + m21) / s, (m13 + m31) / s, (m32 - m23) / s};
+    }
+    if (m22 > m33) {
+        const double s = 2.0 * std::sqrt(1.0 + m22 - m11 - m33);
+        return {(m12 + m21) / s, 0.25 * s, (m23 + m32) / s, (m13 - m31) / s};
+    }
+    const double s = 2.0 * std::sqrt(1.0 + m33 - m11 - m22);
+    return {(m13 + m31) / s, (m23 + m32) / s, 0.25 * s, (m21 - m12) / s};
+}
+
 Placement takenApart(const Matrix& m) {
     const Vector3 position{m[12], m[13], m[14]};
     const double det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) +
@@ -42,27 +63,13 @@ Placement takenApart(const Matrix& m) {
     const double sz = length(8);
     if (det < 0.0)
         sx = -sx;
-    const double ix = 1.0 / sx, iy = 1.0 / sy, iz = 1.0 / sz;
-    const double m11 = m[0] * ix, m21 = m[1] * ix, m31 = m[2] * ix;
-    const double m12 = m[4] * iy, m22 = m[5] * iy, m32 = m[6] * iy;
-    const double m13 = m[8] * iz, m23 = m[9] * iz, m33 = m[10] * iz;
-    // Quaternion.setFromRotationMatrix
-    const double trace = m11 + m22 + m33;
-    Quaternion q;
-    if (trace > 0.0) {
-        const double s = 0.5 / std::sqrt(trace + 1.0);
-        q = {(m32 - m23) * s, (m13 - m31) * s, (m21 - m12) * s, 0.25 / s};
-    } else if (m11 > m22 && m11 > m33) {
-        const double s = 2.0 * std::sqrt(1.0 + m11 - m22 - m33);
-        q = {0.25 * s, (m12 + m21) / s, (m13 + m31) / s, (m32 - m23) / s};
-    } else if (m22 > m33) {
-        const double s = 2.0 * std::sqrt(1.0 + m22 - m11 - m33);
-        q = {(m12 + m21) / s, 0.25 * s, (m23 + m32) / s, (m13 - m31) / s};
-    } else {
-        const double s = 2.0 * std::sqrt(1.0 + m33 - m11 - m22);
-        q = {(m13 + m31) / s, (m23 + m32) / s, 0.25 * s, (m21 - m12) / s};
+    Matrix unscaled = m;
+    for (std::size_t row = 0; row < 3; row++) {
+        unscaled[row] *= 1.0 / sx;
+        unscaled[4 + row] *= 1.0 / sy;
+        unscaled[8 + row] *= 1.0 / sz;
     }
-    return {position, q, {sx, sy, sz}};
+    return {position, rotationOf(unscaled), {sx, sy, sz}};
 }
 
 Matrix recomposed(const Matrix& m) {

@@ -10,6 +10,7 @@
 #include "render/falling_rain.hpp"
 #include "render/fumes.hpp"
 #include "render/glass.hpp"
+#include "render/glass_water.hpp"
 #include "render/gpu_timer.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/lamp_flares.hpp"
@@ -53,6 +54,16 @@ struct SceneMirrors {
     };
     /// The HUD's
     std::optional<Strip> strip;
+};
+
+/// A car to draw, in its livery. Nothing of it is needed once it is on the graphics card.
+struct ShownCar {
+    const Model& model;
+    const LiveryPaint& paint;
+    const CarMirrors& mirrors;
+    const CarGlass& glass;
+    /// Its model has windscreen wipers
+    bool wipers;
 };
 
 /// What the picture shows
@@ -100,6 +111,10 @@ struct SceneState {
     const CarParticles* particles = nullptr;
     /// The water its tyres threw up, which must last as long
     std::span<const SeenSpray> spray;
+    /// The rain on the glass before the driver, which must last as long, and that car's body's place in the
+    /// world
+    const WindscreenWater* glassWater = nullptr;
+    Mat4 glassBody{};
     /// What its exhausts and brakes give off, which must last as long, and its body's place in the world
     const CarFumes* fumes = nullptr;
     Mat4 fumesBody{};
@@ -113,21 +128,18 @@ struct SceneState {
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
 class Renderer {
 public:
-    /// @param car, track what to show, the car in its livery; not needed afterwards. The track is in the
-    /// world's coordinates.
-    /// @param mirrors the car's; not needed afterwards
+    /// @param track what to show around the car, in the world's coordinates; not needed afterwards
     /// @param road the track's; not needed afterwards
-    Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const LiveryPaint& paint,
-             const CarMirrors& mirrors, const Model& track, const RoadPlan& road);
+    Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car, const Model& track,
+             const RoadPlan& road);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
     /// Shows another car and circuit from the next frame. The new ones are loaded onto the card first; the
     /// old ones go once the card has finished with them. Unchanged if this throws.
-    /// @param car, mirrors, track, road as in the constructor
-    void setModels(const Model& car, const LiveryPaint& paint, const CarMirrors& mirrors, const Model& track,
-                   const RoadPlan& road);
+    /// @param car, track, road as in the constructor
+    void setModels(const ShownCar& car, const Model& track, const RoadPlan& road);
     /// Another livery on the car from the next frame. Unchanged if this throws.
     void setPaint(const LiveryPaint& paint) { car_->setPaint(paint); }
     /// Another picture on the car from the next frame, of the same size
@@ -162,6 +174,8 @@ public:
     /// The window's size in pixels
     VkExtent2D extent() const { return overlay_.picture().extent(); }
     /// The scene's
+    /// Rain on the glass before the driver was drawn in the last frame
+    bool wetsGlass() const { return glassWater_.shown(); }
     VkExtent2D sceneExtent() const { return scene_.extent(); }
     /// How long the card took for the latest frame it has finished, if it can tell
     std::optional<double> gpuMilliseconds() const { return gpuMs_; }
@@ -199,7 +213,7 @@ private:
     void drawBehind(VkCommandBuffer commands, const RearView& view, const RearCamera& from,
                     std::uint32_t picture, const ModelView::Scene& drawn);
     /// Whether something reads how far each pixel of the scene is
-    bool readsDepths() const { return plan_.occlusionSamples > 0 || plan_.airHaze; }
+    bool readsDepths() const { return plan_.occlusionSamples > 0 || plan_.airHaze || glassWater_.shown(); }
     /// The scene's own, of one sample
     const Attachment& depths() const { return plan_.multisampled ? depthOnce_ : depth_; }
     /// The exposure for an eye that looks where this camera does
@@ -240,6 +254,7 @@ private:
     Fumes fumes_;
     FallingRain rain_;
     Spray spray_;
+    GlassWater glassWater_;
     CarReflections reflections_;
     ReflectionPace pace_;
     /// Of the frames, added up

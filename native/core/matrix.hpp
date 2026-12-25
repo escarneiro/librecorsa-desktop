@@ -47,6 +47,9 @@ inline Vector3 transformed(const Vector3& p, const Matrix& m) {
             (m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]) * w};
 }
 
+/// Of one that scales nothing, as Three.js's `Quaternion.setFromRotationMatrix`
+Quaternion rotationOf(const Matrix& m);
+
 /// Where the x (0), y (1) or z (2) axis goes, or the position (3)
 inline Vector3 column(const Matrix& m, std::size_t index) {
     return {m[4 * index], m[4 * index + 1], m[4 * index + 2]};

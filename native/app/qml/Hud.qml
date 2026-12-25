@@ -11,6 +11,8 @@ Item {
     id: hud
 
     required property QtObject model
+    /// The hour and the weather are SceneControls'
+    required property QtObject day
     /// The odometer, for testing (SceneControls::odometerShown)
     property bool odometerShown: false
     /// Where the top centre is free from (px): under what else is drawn there
@@ -51,6 +53,14 @@ Item {
     FontLoader {
         id: display
         source: "qrc:/fonts/chakra-petch-700-italic.woff2"
+    }
+
+    function clock(hour) {
+        const minutes = Math.round(hour * 60) % (24 * 60);
+        return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+    }
+    function warmth(degrees) {
+        return Math.round(day.fahrenheit ? degrees * 9 / 5 + 32 : degrees) + "°";
     }
 
     // Text in the HUD's mono face (lc-mono, tabular figures) at a weight of its variable font
@@ -256,8 +266,7 @@ Item {
     }
 
     // ---- Top left: the order window's header, and the circuit under it ----
-    // (the order window's rows come with racing; its footer, the weather and track limits, with the weather and the
-    // circuits' limits: its room is kept, so the map is where the web's is)
+    // (the order window's rows come with racing, and its footer's track limits with the circuits')
     Column {
         id: topLeft
         x: hud.edge
@@ -339,10 +348,94 @@ Item {
             }
         }
 
-        // OrderFooter's room (26 px: the weather and the track limits, not ported yet), then the map's 24 px margin
+        // OrderFooter: the weather. What doesn't fit goes, the last first.
+        Rectangle {
+            objectName: "hudWeather"
+            width: parent.width
+            height: 26
+            color: hud.deep
+
+            Rectangle {
+                width: parent.width
+                height: 1
+                color: "#1fffffff"
+            }
+            Flow {
+                x: 12
+                y: 1
+                width: parent.width - 24
+                height: 25
+                spacing: 12
+                clip: true
+
+                component Cell: Item {
+                    default property alias parts: cells.data
+                    width: cells.implicitWidth
+                    height: 25
+                    Row {
+                        id: cells
+                        height: parent.height
+                        spacing: 6
+                    }
+                }
+                component Reading: Cell {
+                    property alias name: word.text
+                    property alias value: figure.text
+                    Label {
+                        id: word
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Mono {
+                        id: figure
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 12
+                        weight: 700
+                        tracking: 0.04
+                    }
+                }
+
+                Cell {
+                    visible: hud.day.timePasses
+                    Mono {
+                        objectName: "hudClock"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: hud.clock(hud.day.hour)
+                        size: 12
+                        weight: 700
+                        tracking: 0.04
+                    }
+                }
+                Cell {
+                    Ui.Icon {
+                        visible: hud.day.raining
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: hud.day.rainingHard ? "weatherStorm" : "weatherRain"
+                        size: 12
+                        colour: hud.cyan
+                    }
+                    Label {
+                        objectName: "hudSurface"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: hud.day.roadSurface
+                        color: hud.day.raining ? hud.cyan : hud.slate
+                    }
+                }
+                Reading {
+                    objectName: "hudAir"
+                    name: "Air"
+                    value: hud.warmth(hud.day.airTemperature)
+                }
+                Reading {
+                    objectName: "hudTrack"
+                    name: "Track"
+                    value: hud.warmth(hud.day.roadTemperature)
+                }
+            }
+        }
+        // The map's margin
         Item {
             width: 1
-            height: 26 + 24
+            height: 24
         }
 
         // BladeMap: the circuit in map units, shown through its viewBox; zoomed, turned about the car and cut to

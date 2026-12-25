@@ -42,6 +42,8 @@ add_library(lcd_render STATIC
     gpu_timer.cpp
     glass.cpp
     glass.hpp
+    glass_water.cpp
+    glass_water.hpp
     gpu_timer.hpp
     graphics_plan.cpp
     graphics_plan.hpp
@@ -94,6 +96,8 @@ add_library(lcd_render STATIC
     spray.hpp
     spray_look.cpp
     spray_look.hpp
+    windscreen_look.cpp
+    windscreen_look.hpp
     sun_cascades.cpp
     sun_cascades.hpp
     sun_glare.cpp
@@ -128,9 +132,14 @@ lcd_add_shaders(lcd_render
     shaders/chunk.frag
     shaders/chunk.vert
     shaders/contact_shadow.vert
+    shaders/copy.frag
     shaders/filter_cube.comp
+    shaders/glass_beads.frag
     shaders/glass_blur.frag
     shaders/glass_down.frag
+    shaders/glass_drop.frag
+    shaders/glass_drop.vert
+    shaders/glass_water.vert
     shaders/fume.frag
     shaders/fume.vert
     shaders/ground_mark.frag
@@ -158,11 +167,14 @@ lcd_add_shaders(lcd_render
     shaders/road_marks.vert
     shaders/shadow.frag
     shaders/shadow.vert
+    shaders/side_window_water.frag
     shaders/sky.frag
     shaders/sky_cube.comp
     shaders/spray.frag
     shaders/spray.vert
-    shaders/tone_map.frag)
+    shaders/tone_map.frag
+    shaders/visor_water.frag
+    shaders/windscreen_water.frag)
 # What air scatters, from tools/atmosphere-reference.ts
 lcd_embed(lcd_render atmosphere.bin kAtmosphere)
 # The ground seen from nearby, from the web version: scans from Poly Haven (CC0; CREDITS.md)

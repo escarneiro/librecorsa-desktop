@@ -2,6 +2,7 @@
 
 #include "app/track_painter.hpp"
 #include "content/body_floor.hpp"
+#include "content/cabin.hpp"
 #include "content/car_driver.hpp"
 #include "content/car_finish.hpp"
 #include "content/car_rig.hpp"
@@ -54,8 +55,13 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.wheels = CarWheels(out.model);
     out.dash = CarDash(out.model, out.data.value_or(CarData{}).revLights);
     out.standIn = StandInDriver::in(out.model);
-    if (const std::optional<CarEye> eye = eyeOf(out.model, "cockpit"))
+    if (const std::optional<CarEye> eye = eyeOf(out.model, "cockpit")) {
         out.mirrors = CarMirrors(out.model, eye->position);
+        if (cabinRoom(out.mod ? out.mod->classId : "road", eye->position))
+            out.glass = carGlass(out.model, eye->position);
+        if (out.glass.windscreen)
+            out.wipers = CarWipers(out.model, *out.glass.windscreen);
+    }
     findCarCasters(out.model);
     if (!out.data)
         return out;

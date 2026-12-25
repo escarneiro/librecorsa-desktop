@@ -337,12 +337,13 @@ const char* SelfTest::graphicsStep(int k) {
                                   Choice{"high", 1.0, false, false}};
     constexpr int kFramesEach = 4;
     const auto n = static_cast<std::size_t>(k / kFramesEach);
-    // With both mirrors, but for the car's own on Low
+    // With both mirrors, but for the car's own on Low, and in the rain, which falls on the glass
     if (k == 0) {
         graphicsSeat_ = window_.scene().seatName();
         window_.scene().setAutopilot(true);
         window_.scene().setSeatName("cockpit");
         window_.scene().setSettings({{"hud.virtualMirror", "always"}});
+        window_.scene().chooseWeather("heavy_rain");
     }
     if (n < kChoices.size() && k % kFramesEach == 0) {
         const Choice& c = kChoices[n];
@@ -364,6 +365,9 @@ const char* SelfTest::graphicsStep(int k) {
     if (n >= kChoices.size()) {
         if (window_.scene().live() && window_.scene().mirrorPlace().isEmpty())
             return "the HUD's mirror wasn't drawn";
+        if (window_.scene().live() && !window_.renderer()->wetsGlass())
+            return "no rain was drawn on the windscreen";
+        window_.scene().chooseWeather("clear");
         window_.scene().setSettings({{"hud.virtualMirror", "auto"}});
         window_.scene().setSeatName(graphicsSeat_);
         window_.scene().setLive(false);
@@ -712,6 +716,12 @@ const char* SelfTest::tryInput() {
             if (!scene.raining() || scene.roadSurface() != "flooded" ||
                 scene.settings().weather != "heavy_rain")
                 return "heavy rain chosen in Conditions didn't come";
+            const auto word = [root](const char* name) {
+                const auto* item = root->findChild<QQuickItem*>(name);
+                return item != nullptr ? item->property("text").toString() : QString();
+            };
+            if (word("hudSurface") != "flooded" || word("hudClock") != "14:00")
+                return "the HUD doesn't show the weather";
             scene.chooseWeather("clear");
             // Down to the times, four or two in a row
             for (int i = 0; i < 4 && !on("time-dawn") && !on("time-morning"); i++)

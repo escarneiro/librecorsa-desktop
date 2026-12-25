@@ -198,6 +198,8 @@ void SceneControls::setContent(Content content) {
     wheels_ = content.wheels != nullptr ? *content.wheels : CarWheels();
     standIn_ = content.standIn;
     mirrors_ = content.mirrors;
+    glass_ = content.glass;
+    wipers_ = content.wipers;
     headlamps_ = content.headlamps;
     seenMirrors_ = {};
     particles_.clear();
@@ -206,6 +208,16 @@ void SceneControls::setContent(Content content) {
     fumes_.force(flames_);
     const CarEye* eye = rig_->eye(Seat::Cockpit);
     cabin_ = cabinRoom(content.carClass, eye != nullptr ? std::optional(eye->position) : std::nullopt);
+    std::optional<WindscreenWater::Glass> glass;
+    if (content.glass != nullptr && content.glass->windscreen) {
+        const Windscreen& w = *content.glass->windscreen;
+        const bool own = wipers_ != nullptr && !wipers_->blades().empty();
+        // The car's left is +x
+        glass = {w.width(), w.height(), w.across, w.up,
+                 own ? wipers_->blades()
+                     : usualWipers(content.carClass, eye != nullptr && eye->position.x > 0.05)};
+    }
+    glassWater_.setGlass(std::move(glass));
     standInDrives_ = {};
     wheelSpin_ = {};
     seating_ = TyreSeating(rig_->seatedWheels(wheels_.tyres()));
@@ -1097,6 +1109,9 @@ Weather SceneControls::startWeather() const {
 
 void SceneControls::startDay() {
     skyAt_ = {};
+    // No rain is left from the weather before
+    glassWater_.clear();
+    wiperSwitch_ = {};
     if (live_)
         live_->ask([weather = startWeather()](DrivenCar& car) { car.setWeather(weather); });
     emit conditionsChanged();
@@ -1125,12 +1140,15 @@ void SceneControls::followDay(Clock::time_point now) {
         .elevation = sun.elevation, .azimuth = sun.azimuth, .cloud = weather_.cloud, .rain = weather_.rain};
     // Each change draws the interface again: whole minutes and degrees
     const double water = weather_.lineWater;
-    const ShownDay shown{std::round(weather_.hour * 60.0) / 60.0, std::round(air), std::round(road),
+    const ShownDay shown{std::round(weather_.hour * 60.0) / 60.0,
+                         std::round(air),
+                         std::round(road),
                          water < 0.03   ? "dry"
                          : water < 0.14 ? "damp"
                          : water < 1.1  ? "wet"
                                         : "flooded",
-                         weather_.rain > 0.05};
+                         weather_.rain > 0.05,
+                         weather_.rain > 0.5};
     if (shown == shownDay_)
         return;
     shownDay_ = shown;
@@ -1407,12 +1425,19 @@ SceneState SceneControls::drawn() {
     throwUp(state.frozen ? 0.0 : seconds, car, state);
     state.spray = spray_.seen();
     const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;
+    if (!state.frozen)
+        wiperSwitch_.advance(seconds, weather_.rain, 0.0);
     std::vector<CarDriver::Posed> figure;
+    if (wipers_ != nullptr)
+        figure = wipers_->pose(wiperSwitch_.phase());
+    const auto joins = [&](const std::vector<CarDriver::Posed>& more) {
+        figure.insert(figure.end(), more.begin(), more.end());
+    };
     if (rig_->driver()) {
         CarDriver::Frame frame{.rimDeg = rig_->rimDegrees(car), .movement = {}, .seconds = livePaused_ ? 0.0 : seconds};
         if (live_)
             frame.movement = {live_->state().gear, car.lateralG, car.longitudinalG};
-        figure = rig_->driver()->pose(driver_, frame);
+        joins(rig_->driver()->pose(driver_, frame));
         // From the driver's own eye: never the head, and in the views on the car the body as the setting says
         if (driven && seat_ == Seat::Cockpit)
             state.carUnseen = rig_->driver()->head();
@@ -1420,8 +1445,8 @@ SceneState SceneControls::drawn() {
             state.carHidden.insert(state.carHidden.end(), rig_->driver()->body().begin(),
                                    rig_->driver()->body().end());
     } else if (standIn_ != nullptr) {
-        figure =
-            standIn_->pose(standInDrives_, rig_->rimDegrees(car) * kPerDegree, state.frozen ? 0.0 : seconds);
+        joins(
+            standIn_->pose(standInDrives_, rig_->rimDegrees(car) * kPerDegree, state.frozen ? 0.0 : seconds));
         if (driven && seat_ == Seat::Cockpit)
             state.carUnseen = standIn_->head();
         if (bodyGone)
@@ -1438,7 +1463,7 @@ SceneState SceneControls::drawn() {
     if (dash_ != nullptr) {
         CarDash::Frame shown = dash_->update(dashMemory_, readings, around, livePaused_ ? 0.0 : seconds);
         state.carGlow.insert(state.carGlow.end(), shown.glow.begin(), shown.glow.end());
-        figure.insert(figure.end(), shown.needles.begin(), shown.needles.end());
+        joins(shown.needles);
         std::ranges::move(shown.screens, std::back_inserter(screens_));
     }
     for (const Matrix& node : rig_->pose(car, shape, figure))
@@ -1454,6 +1479,7 @@ SceneState SceneControls::drawn() {
     state.carGrime = grimeOn(under, grime_, live_ ? live_->state().place.forwards : 0.0);
 
     aimCamera(seconds, car, shape, state);
+    wetGlass(state.frozen ? 0.0 : seconds, car, shape, state);
     lightLamps(seconds, car, shape, readings.car, around, state);
     giveOff(state.frozen ? 0.0 : seconds, car, shape, readings.car, state);
     placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
@@ -1472,6 +1498,9 @@ void SceneControls::setPicture(const Picture& picture) {
         spray_.set(low      ? TyreSpray::Amount::low()
                    : medium ? TyreSpray::Amount::medium()
                             : TyreSpray::Amount::high());
+        glassWater_.set(low      ? WindscreenWater::Amount::low()
+                        : medium ? WindscreenWater::Amount::medium()
+                                 : WindscreenWater::Amount::high());
     }
     picture_ = picture;
 }
@@ -1601,6 +1630,23 @@ void SceneControls::aimCamera(double seconds, const CarPose& car, const CarShape
     camera.pitch = static_cast<float>(view_.pitch);
     camera.distance = static_cast<float>(view_.distance);
     state.camera = camera.camera();
+}
+
+void SceneControls::wetGlass(double seconds, const CarPose& car, const CarShape& shape, SceneState& state) {
+    using On = WindscreenWater::On;
+    WindscreenWater::Frame frame;
+    if ((driving_ || live_) && !titled() && seat_ == Seat::Cockpit)
+        frame.on = cabin_ ? On::Windscreen : On::Visor;
+    frame.seconds = seconds;
+    frame.rain = weather_.rain;
+    frame.wiperPhase = wiperSwitch_.phase();
+    frame.body = rig_->body(car, shape);
+    frame.aspect = picture_.width / std::max(picture_.height, 1.0);
+    glassWater_.advance(frame);
+    if (frame.on == On::Windscreen && glass_ != nullptr && glass_->windscreen)
+        state.carGrime.dry = dryCabin(*glass_->windscreen, frame.body);
+    state.glassWater = &glassWater_;
+    state.glassBody = single(frame.body);
 }
 
 void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state) {

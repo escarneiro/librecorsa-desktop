@@ -48,6 +48,10 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 carGrime;
     // The ground under it: a place's height over it is dot(xyz, place) + w
     vec4 carGround;
+    // Where no rain gets in (DryCabin): under the windscreen dot(xyz, place) + w is negative, and between the doors it is
+    // from -1 to 1
+    vec4 dryGlass;
+    vec4 dryDoors;
     // The car's
     TyreShape tyres[4];
     // tyre_look.glsl's `look` and `fit`

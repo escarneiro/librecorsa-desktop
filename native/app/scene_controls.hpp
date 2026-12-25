@@ -9,6 +9,7 @@
 #include "content/car_mirrors.hpp"
 #include "content/car_rig.hpp"
 #include "content/car_wheels.hpp"
+#include "content/car_wipers.hpp"
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
 #include "content/headlamps.hpp"
@@ -16,6 +17,7 @@
 #include "content/recorded_drive.hpp"
 #include "content/stand_in_driver.hpp"
 #include "content/tyre_seating.hpp"
+#include "content/windscreen.hpp"
 #include "core/chance.hpp"
 #include "hud/hud_mirror.hpp"
 #include "input/driving.hpp"
@@ -34,6 +36,8 @@
 #include "sim/track_ground.hpp"
 #include "sim/tyre_spray.hpp"
 #include "sim/weather.hpp"
+#include "sim/windscreen_water.hpp"
+#include "sim/wipers.hpp"
 
 #include <QObject>
 #include <QPointF>
@@ -106,6 +110,10 @@ class SceneControls : public QObject {
     /// How the racing line is, in a word: dry, damp, wet or flooded; and whether it rains
     Q_PROPERTY(QString roadSurface READ roadSurface NOTIFY conditionsChanged)
     Q_PROPERTY(bool raining READ raining NOTIFY conditionsChanged)
+    Q_PROPERTY(bool rainingHard READ rainingHard NOTIFY conditionsChanged)
+    Q_PROPERTY(bool timePasses READ timePasses NOTIFY conditionsChanged)
+    /// How temperatures are shown
+    Q_PROPERTY(bool fahrenheit READ fahrenheit NOTIFY settingsChanged)
     /// What the title screen says of the circuit and the car (title_content.hpp)
     Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged)
     /// The ids of the car and circuit driven ("" for one given by its file alone)
@@ -150,6 +158,8 @@ public:
         /// Of a car whose model has no driver
         const StandInDriver* standIn;
         const CarMirrors* mirrors;
+        const CarGlass* glass;
+        const CarWipers* wipers;
         const Headlamps* headlamps;
         /// "gt3", "road" and so on
         std::string carClass;
@@ -316,6 +326,9 @@ public:
     double roadTemperature() const { return shownDay_.road; }
     QString roadSurface() const { return QString::fromLatin1(shownDay_.surface); }
     bool raining() const { return shownDay_.raining; }
+    bool rainingHard() const { return shownDay_.rainingHard; }
+    bool timePasses() const { return settings_.timeScale > 0.0; }
+    bool fahrenheit() const { return settings_.temperatureUnit == "f"; }
     QString weather() const;
     /// The hour of a time of day, by its name
     Q_INVOKABLE double hourOfTime(const QString& id) const;
@@ -477,6 +490,8 @@ private:
     /// Where the scene is seen from: a view of the driven car, the title screen's, or the one the player
     /// turns
     void aimCamera(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
+    /// The rain on the glass before the driver
+    void wetGlass(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
     /// Which mirrors show the road behind, once the camera is there
     void placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state);
     /// Whether the title screen's own camera looks at the standing car
@@ -519,6 +534,10 @@ private:
     CarDash::Memory dashMemory_;
     const StandInDriver* standIn_ = nullptr;
     const CarMirrors* mirrors_ = nullptr;
+    const CarGlass* glass_ = nullptr;
+    const CarWipers* wipers_ = nullptr;
+    WiperSwitch wiperSwitch_;
+    WindscreenWater glassWater_;
     const Headlamps* headlamps_ = nullptr;
     HeadlightSwitch lights_;
     HeadlightButton lightsButton_;
@@ -644,6 +663,7 @@ private:
         double road = 0.0;
         const char* surface = "dry";
         bool raining = false;
+        bool rainingHard = false;
 
         bool operator==(const ShownDay&) const = default;
     };

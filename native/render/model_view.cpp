@@ -70,6 +70,9 @@ struct FrameConstants {
     /// How dirty the car is, how wet and how fast, and whether a car's surfaces have their detail
     std::array<float, 4> carGrime;
     std::array<float, 4> carGround;
+    /// DryCabin
+    std::array<float, 4> dryGlass;
+    std::array<float, 4> dryDoors;
     std::array<TyreConstants, kTyres> tyres;
     std::array<std::array<float, 4>, kTyres> tyreLooks;
     std::array<std::array<float, 4>, kTyres> tyreFits;
@@ -808,6 +811,8 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
         {scene.carFinishes ? scene.grime.dirt : 0.0F, carWet > kDryCar ? carWet : 0.0F, scene.grime.fast,
          scene.carFinishes ? 1.0F : 0.0F},
         scene.grime.ground,
+        scene.grime.dry.glass,
+        scene.grime.dry.doors,
         {},
         {},
         {},

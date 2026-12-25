@@ -3,6 +3,7 @@
 #include "render/reflection_pace.hpp"
 #include "render/sun_shadow.hpp"
 #include "render/wet_road.hpp"
+#include "render/windscreen_look.hpp"
 
 #include <cstddef>
 
@@ -44,6 +45,8 @@ struct GraphicsPlan {
     /// Streaks in the heaviest rain, and the cars whose beams show in it (rain-fx.ts, headlight-cones.ts)
     double streaks = 4800.0;
     std::size_t beamCars = 4;
+    /// The rain on the glass before the driver
+    GlassWaterDetail glassWater = GlassWaterDetail::High;
     /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
     bool physicalSky = true;
     /// And far things are seen through that air

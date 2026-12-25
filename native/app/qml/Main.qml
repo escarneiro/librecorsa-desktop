@@ -32,6 +32,7 @@ Item {
 
         anchors.fill: parent
         model: root.scene.hud
+        day: root.scene
         odometerShown: root.scene.odometerShown
         mirror: root.scene.mirrorPlace
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0

@@ -134,8 +134,6 @@ void FallingRain::drawBeams(VkCommandBuffer commands, const Camera& camera, floa
     const VkBuffer cones = frames_[frame_].cones->handle();
     constexpr VkDeviceSize start = 0;
     vkCmdBindVertexBuffers(commands, Pipeline::kInstances, 1, &cones, &start);
-    vkCmdSetCullMode(commands, VK_CULL_MODE_NONE);
-    vkCmdSetFrontFace(commands, VK_FRONT_FACE_COUNTER_CLOCKWISE);
     vkCmdDraw(commands, kConeCorners, cones_, 0, 0);
 }
 
@@ -148,9 +146,6 @@ void FallingRain::drawStreaks(VkCommandBuffer commands) const {
     const VkBuffer seeds = seeds_.handle();
     constexpr VkDeviceSize start = 0;
     vkCmdBindVertexBuffers(commands, Pipeline::kInstances, 1, &seeds, &start);
-    // It faces the camera whichever way round its corners go
-    vkCmdSetCullMode(commands, VK_CULL_MODE_NONE);
-    vkCmdSetFrontFace(commands, VK_FRONT_FACE_COUNTER_CLOCKWISE);
     vkCmdDraw(commands, 4, streaks_, 0, 0);
 }
 

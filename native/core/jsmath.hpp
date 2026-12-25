@@ -52,6 +52,7 @@ double exp(double x);
 double log(double x);
 double log2(double x);
 double log10(double x);
+double cbrt(double x);
 
 /// Math.pow and `**`. V8 itself calls the system's pow, so the last bits depend on the system there as well
 /// as here.

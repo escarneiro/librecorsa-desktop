@@ -7,9 +7,11 @@
 #include "content/car_livery.hpp"
 #include "content/car_mirrors.hpp"
 #include "content/car_wheels.hpp"
+#include "content/car_wipers.hpp"
 #include "content/headlamps.hpp"
 #include "content/model.hpp"
 #include "content/stand_in_driver.hpp"
+#include "content/windscreen.hpp"
 #include "render/road_surface.hpp"
 #include "sim/car_data.hpp"
 #include "sim/mesh_ground.hpp"
@@ -49,6 +51,9 @@ struct LoadedCar {
     CarWheels wheels;
     std::optional<StandInDriver> standIn;
     CarMirrors mirrors;
+    /// The glass that the driver sees rain on, and what wipes it
+    CarGlass glass;
+    CarWipers wipers;
     Headlamps headlamps;
     /// As CarRig takes it
     double bodyDrop = 0.0;

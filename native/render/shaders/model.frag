@@ -265,7 +265,8 @@ void main() {
             coatNormal = withHeight(surface, placeX, placeY, slope, face);
         if (finished && m.finish.x > 0.0 && distant < FLAKES_GONE)
             flakes = flakesAt(atPart, n, pixel, distant, m.finish.x * (1.0 - dirt), metallic, colour.rgb);
-        if (WET && finished && carGrime.y > 0.0 && (m.finish.w == 1.0 || m.finish.w == 2.0)) {
+        if (WET && finished && carGrime.y > 0.0 && (m.finish.w == 1.0 || m.finish.w == 2.0) &&
+            (dot(dryGlass.xyz, place) + dryGlass.w >= 0.0 || abs(dot(dryDoors.xyz, place) + dryDoors.w) >= 1.0)) {
             float level = dot(n, carGround.xyz);
             float rain = rainOnCar(atPart, place, level, pixel);
             vec2 change = vec2(dFdx(rain), -dFdy(rain));

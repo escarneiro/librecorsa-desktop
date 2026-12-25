@@ -99,9 +99,6 @@ void Spray::draw(VkCommandBuffer commands) const {
     const VkBuffer puffs = frame.puffs->handle();
     constexpr VkDeviceSize start = 0;
     vkCmdBindVertexBuffers(commands, Pipeline::kInstances, 1, &puffs, &start);
-    // It faces the camera whichever way round its corners go
-    vkCmdSetCullMode(commands, VK_CULL_MODE_NONE);
-    vkCmdSetFrontFace(commands, VK_FRONT_FACE_COUNTER_CLOCKWISE);
     vkCmdDraw(commands, 4, puffs_, 0, 0);
 }
 

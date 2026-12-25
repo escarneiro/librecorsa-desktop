@@ -27,6 +27,9 @@ GraphicsPlan graphicsPlan(const GraphicsChoice& choice, double pixelRatio) {
                     : plan.multisampled ? 4800.0
                                         : 2800.0) *
                    std::clamp(choice.renderScale, 0.5, 1.0);
+    plan.glassWater = low                 ? GlassWaterDetail::Low
+                      : plan.multisampled ? GlassWaterDetail::High
+                                          : GlassWaterDetail::Medium;
     plan.beamCars = low ? 1 : plan.multisampled ? 4 : 2;
     plan.groundBlur = choice.groundBlur;
     plan.physicalSky = !low;

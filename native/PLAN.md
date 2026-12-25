@@ -256,7 +256,7 @@ web's picture of the same place.
 | [x] | **7.10** Time of day: the sun's place, colour, fill, haze and exposure through the day (`setConditions`), the physical sky (`physical-sky.ts`) and the reflections made from it, a choice of hour before driving | L | Every curve is the web's; dawn to dusk at Spa without a jump |
 | [x] | **7.11** Night: moon and stars (`night-sky.ts`), headlights and their beams, tail lights and lamp glare (`car-headlights.ts`, `headlight-cones.ts`), dark lamp covers cleared and lit number panels (`car-ext-lights.ts`), both from step 7.6, the circuits' own lights (`circuit-night-lights.ts`, `venue-night-lighting.ts`) | L | A lap at Spa at midnight can be driven by the headlights |
 | [x] | **7.12** Particles: tyre smoke, dust, grass and gravel, exhaust flames (`visual-fx.ts`, `car-ext-particles.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
-| [ ] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
+| [x] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
 | [ ] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
 | [ ] | **7.16** The crowd in the stands, with its camera flashes (`crowds.ts`): found while comparing pictures, not in the first list | M | Laguna Seca's stands are full, as the web's |
 | [ ] | **7.15** Clouds (`webgpu/clouds/`, or the simpler sky's): last, and only if they keep the frame rate | L | Clouds that drift, at a known cost, and off without a trace |
@@ -425,6 +425,20 @@ web's picture of the same place.
   drives, as are its wisps and what its shader is told of the light. The pictures were compared with the spray of 200 km/h
   forced on a standing car in both. It costs about 0.1 ms. Other cars' spray comes with other cars (milestone 8); the
   sheets of water from deep puddles are Ultra's, not ported.
+- **7.13**, part 5 (2026-12-24): water on the windscreen, and the wipers. Drops land on the glass before the driver, grow,
+  run down it or up it with speed, leave beads behind, and bend what is seen through them; between them lies a film of
+  fine ones. The rain turns the wipers on, slow, fast or now and then; they push the water aside. The side windows have
+  their own drops, and in an open car it is the visor that gets wet. The glass that is found in a car, every drop, the
+  film, the wipers' switch and what the shaders are told are the web's to the last bit, in 50 made-up cars, eight drives
+  and 24 pictures' worth of numbers; the shaders were compared by pictures. On purpose otherwise than in the web: the
+  blades wipe where the car's own wipers really go (the web wipes one arc in the middle whatever the model does, and
+  turned the Audi's wiper through its dashboard); "windscreen" in a part's name no longer makes it a screen (the Lotus);
+  and nothing inside a closed car looks wet from the driver's seat. Dry it costs nothing, in heavy rain at Spa nothing
+  to speak of on High and 0.1 ms on Low. The HUD's foot now shows the weather as the web's does: the hour if it moves,
+  how wet the road is, air and track. Not ported: dirt and insects on the glass, tear-offs and the drops that Ultra has
+  the graphics card move. No car that runs here is open, so the visor was only tried on a closed one.
+  The self-test now draws every preset from the cockpit in heavy rain, which showed a mistake of parts 3 and 4 in how the
+  rain and the spray were drawn (against Vulkan's rules, though drivers let it pass): mended.
 
 ### Later milestones
 

@@ -41,6 +41,8 @@ double resultAt(std::string_view name, Inputs& in, std::uint32_t i) {
         return js::tanh(x);
     if (name == "atanh")
         return js::atanh(x);
+    if (name == "cbrt")
+        return js::cbrt(x);
     if (name == "exp")
         return js::exp(x);
     if (name == "log")

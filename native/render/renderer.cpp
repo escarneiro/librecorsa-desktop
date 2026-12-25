@@ -53,8 +53,8 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 
 } // namespace
 
-Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const LiveryPaint& paint,
-                   const CarMirrors& mirrors, const Model& track, const RoadPlan& road)
+Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car, const Model& track,
+                   const RoadPlan& road)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -75,19 +75,22 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
       particles_(device_, kFramesInFlight, samples_.samples()),
       fumes_(device_, kFramesInFlight, samples_.samples()),
       rain_(device_, kFramesInFlight, samples_.samples()),
-      spray_(device_, kFramesInFlight, samples_.samples()), reflections_(device_), surfaces_(device_),
+      spray_(device_, kFramesInFlight, samples_.samples()), glassWater_(device_, kFramesInFlight),
+      reflections_(device_), surfaces_(device_),
       road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
-      car_(std::make_unique<ModelView>(device_, around(*road_), car, kFramesInFlight, plan_.multisampled,
-                                       false)),
+      car_(std::make_unique<ModelView>(device_, around(*road_), car.model, kFramesInFlight,
+                                       plan_.multisampled, false)),
       track_(std::make_unique<ModelView>(device_, around(*road_), track, kFramesInFlight, plan_.multisampled,
                                          true)),
-      mirrorGlass_(mirrors.live() ? std::make_unique<MirrorGlass>(device_, mirrors, samples_.samples())
-                                  : nullptr),
+      mirrorGlass_(car.mirrors.live()
+                       ? std::make_unique<MirrorGlass>(device_, car.mirrors, samples_.samples())
+                       : nullptr),
       mirrorStrip_(device_), glass_(device_, kFramesInFlight), overlay_(device_), bloom_(device_),
       occlusion_(device_), toneMap_(device_),
       picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
       timers_{GpuTimer(device_), GpuTimer(device_)} {
-    car_->setPaint(paint);
+    car_->setPaint(car.paint);
+    glassWater_.setGlass(car.glass, car.wipers);
     if (device_.blendsThrough())
         airHaze_.emplace(device_, atmosphere_);
     setGraphics(plan_);
@@ -105,21 +108,21 @@ Renderer::~Renderer() {
     destroyFrames();
 }
 
-void Renderer::setModels(const Model& car, const LiveryPaint& paint, const CarMirrors& mirrors,
-                         const Model& track, const RoadPlan& road) {
+void Renderer::setModels(const ShownCar& car, const Model& track, const RoadPlan& road) {
     auto nextRoad = std::make_unique<RoadSurface>(device_, road, kFramesInFlight);
     const auto view = [&](const Model& model, bool aside) {
         return std::make_unique<ModelView>(device_, around(*nextRoad), model, kFramesInFlight,
                                            plan_.multisampled, aside);
     };
-    auto nextCar = view(car, false);
-    nextCar->setPaint(paint);
+    auto nextCar = view(car.model, false);
+    nextCar->setPaint(car.paint);
     auto nextTrack = view(track, true);
-    auto nextGlass = mirrors.live()
-                         ? std::make_unique<MirrorGlass>(device_, mirrors, sceneSamples(plan_.multisampled))
-                         : nullptr;
+    auto nextGlass = car.mirrors.live() ? std::make_unique<MirrorGlass>(device_, car.mirrors,
+                                                                        sceneSamples(plan_.multisampled))
+                                        : nullptr;
     // The frames in flight may still read the old ones
     device_.waitIdle();
+    glassWater_.setGlass(car.glass, car.wipers);
     car_ = std::move(nextCar);
     track_ = std::move(nextTrack);
     mirrorGlass_ = std::move(nextGlass);
@@ -186,7 +189,7 @@ bool Renderer::resize(VkExtent2D windowSize) {
     if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height) {
         if (wanted_.multisampled != plan_.multisampled || wanted_.scale != plan_.scale ||
             wanted_.glows != plan_.glows || wanted_.occlusionSamples != plan_.occlusionSamples ||
-            wanted_.airHaze != plan_.airHaze) {
+            wanted_.airHaze != plan_.airHaze || wanted_.glassWater != plan_.glassWater) {
             // The frames in flight still use the old images
             device_.waitIdle();
             remakeScene();
@@ -240,7 +243,8 @@ void Renderer::remakeScene() {
         bloom_.read(scene_);
         pictures.glow = bloom_.view();
     }
-    if (readsDepths() && plan_.multisampled)
+    // Also read by the water on the glass, whenever it rains
+    if (plan_.multisampled)
         depthOnce_.resize(size);
     if (plan_.airHaze)
         airHaze_->read(depths());
@@ -250,6 +254,8 @@ void Renderer::remakeScene() {
         pictures.depths = depths().view();
     }
     toneMap_.read(pictures);
+    glassWater_.setDetail(plan_.glassWater);
+    glassWater_.read(scene_);
 }
 
 bool Renderer::drawFrame(const SceneState& scene) {
@@ -404,6 +410,9 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     particles_.prepare(frame_, scene.particles, scene.fumes, scene.fumesBody);
     fumes_.prepare(frame_, scene.fumes, scene.fumesBody);
     prepareWater(scene, size);
+    glassWater_.prepare(frame_, scene.glassWater, scene.glassBody, scene.camera, dayLevel(moment_));
+    if (glassWater_.shown())
+        glassWater_.drawMap(commands);
     shadow_.begin(commands);
     for (std::size_t i = 0; i < kSunCascades && plan_.shadows != SunShadows::None; i++) {
         SunShadow::aim(commands, cascades[i]);
@@ -478,6 +487,9 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                    plan_.multisampled ? kDepthResolving : kDepthDrawing, kShaderRead);
     if (plan_.airHaze)
         airHaze_->draw(commands, scene_, scene.camera, hazeLook(moment_, scene.camera.position[1]));
+    // Over everything else that is outside
+    if (glassWater_.shown())
+        glassWater_.draw(commands, scene_, depths());
 }
 
 void Renderer::prepareWater(const SceneState& scene, VkExtent2D size) {

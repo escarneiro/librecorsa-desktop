@@ -17,6 +17,7 @@
 #include "render/surface_maps.hpp"
 #include "render/texture_image.hpp"
 #include "render/wet_road.hpp"
+#include "render/windscreen_look.hpp"
 
 #include <map>
 #include <memory>
@@ -36,6 +37,7 @@ struct Grime {
     /// 0 to 1, and how fast it drives, 1 where the air leaves no drops
     float wet = 0.0F;
     float fast = 0.0F;
+    DryCabin dry{};
 };
 
 /// What a wet road shows in a frame

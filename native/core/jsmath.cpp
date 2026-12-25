@@ -57,6 +57,9 @@ double log2(double x) {
 double log10(double x) {
     return v8math::log10(x);
 }
+double cbrt(double x) {
+    return v8math::cbrt(x);
+}
 
 // The special cases of V8's src/numbers/ieee754.cc, where JavaScript or V8's compilers part from std::pow
 double pow(double x, double y) {

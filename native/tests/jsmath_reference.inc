@@ -13,6 +13,7 @@ constexpr Reference kReferences[] = {
     {"log", 0xffa19fcau, 0xd584dde9u},
     {"log2", 0x5f22cd57u, 0x1ba98283u},
     {"log10", 0xff707173u, 0xb17a310bu},
+    {"cbrt", 0x120d60d0u, 0x4fcf99c1u},
     {"round", 0xf4beae2cu, 0x68ca7dc4u},
     {"sign", 0xf7c92939u, 0xb784b3d1u},
     {"atan2", 0xb99c4bafu, 0x09450be5u},
