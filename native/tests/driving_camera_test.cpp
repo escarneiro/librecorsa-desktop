@@ -157,7 +157,8 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
                          .upG = f["upG"],
                          .kmh = f["kmh"]},
                 .helmet = f["helmet"].is_null() ? std::nullopt : std::optional<double>(f["helmet"]),
-                .openCockpit = drive["head"]["open"]};
+                .openCockpit = drive["head"]["open"],
+                .look = f["look"].is_null() ? LookAngles{} : LookAngles{f["look"][0], f["look"][1]}};
             for (std::size_t i = 0; i < cameras.size(); i++) {
                 const std::string name = i < modes.size() ? modes[i] : f["roaming"].get<std::string>();
                 CAPTURE(name);

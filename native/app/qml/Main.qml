@@ -23,6 +23,16 @@ Item {
     readonly property var content: root.scene.content
     /// The test panel in place of the title screen
     property bool dev: false
+    /// What an action's key is, for a button's name: " (C)"
+    function keyFor(action) {
+        const keys = scene.bindings.keys[action];
+        return keys.length > 0 ? ` (${keys[0]})` : "";
+    }
+    readonly property var actionWords: ({
+        throttle: "throttle", brake: "brake", steerLeft: "left", steerRight: "right", shiftUp: "gear up", shiftDown: "gear down",
+        neutral: "neutral", handbrake: "handbrake", camera: "view", restart: "grid start", autopilot: "autopilot", hud: "HUD",
+        racingLine: "racing line", headlights: "headlights"
+    })
     /// No settings were kept yet
     property bool firstRun: false
 
@@ -146,7 +156,7 @@ Item {
                 }
                 Button {
                     visible: root.scene.driving || root.scene.live
-                    text: "View: " + root.scene.seat + " (C)"
+                    text: "View: " + root.scene.seat + root.keyFor("camera")
                     onClicked: root.scene.changeSeat()
                 }
                 Button {
@@ -158,7 +168,7 @@ Item {
                 Button {
                     objectName: "gridStartButton"
                     visible: root.scene.live
-                    text: "Grid start (Backspace)"
+                    text: "Grid start" + root.keyFor("restart")
                     onClicked: root.scene.restart()
                 }
                 Button {
@@ -213,12 +223,13 @@ Item {
                 font.pixelSize: 13
                 textFormat: Text.PlainText
                 text: root.scene.live
-                      ? "Keys: W or ↑ throttle, S or ↓ brake, A D or ← → steer, F G half pedals, E Q gears, N neutral, Tab handbrake.\n"
-                        + "Gamepad: left stick steers, right stick up throttle and down brake, ✕ and □ gears.\n"
-                        + "Wheel: paddles change gear, both together neutral; the clutch counts once pressed.\n"
+                      ? "Keys: " + ["throttle", "brake", "steerLeft", "steerRight", "shiftUp", "shiftDown", "neutral", "handbrake", "camera", "restart",
+                                   "autopilot", "hud", "racingLine", "headlights"].filter(a => root.scene.bindings.keys[a].length > 0)
+                                  .map(a => `${root.scene.bindings.keys[a][0]} ${root.actionWords[a]}`).join(", ") + ".\n"
+                        + "Settings › Controls changes them, and the gamepad's and the wheel's buttons.\n"
+                        + "Wheel: both gear paddles together neutral; the clutch counts once pressed.\n"
                         + "Force feedback pulls the wheel while you drive with it, not with the autopilot.\n"
-                        + "Esc or the gamepad's Menu (Options) pauses; Backspace or View (Share) starts again from the grid.\n"
-                        + "P the autopilot, H the HUD, C the view, Ctrl+Q quits. Drag to look around; the mouse wheel zooms."
+                        + "Esc pauses, Ctrl+Q quits. Drag to look around; the mouse wheel zooms."
                       : "Drag to look around, or use the arrow keys. The mouse wheel zooms."
             }
             Row {

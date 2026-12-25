@@ -100,10 +100,70 @@ TEST_CASE("a gamepad steers with the left stick and has its pedals on the right 
     CHECK(c.brake == 1.0);
 }
 
-TEST_CASE("a G29 is read for driving with its paddles, pedals at rest until heard, and its driver's rotation") {
-    lcd::InputDevice wheel = g29(-0.5, 0.25, -1.0, 0.0);
+TEST_CASE("the buttons bound on a wheel and on what is beside it are read, and a lever for the handbrake") {
+    lcd::InputDevice wheel = g29(0.0, 1.0, 1.0, 1.0);
     wheel.buttons.resize(25);
+    wheel.hats = {0};
+    CHECK(lcd::deviceKey(wheel) == "046d:c24f");
+    const lcd::WheelButtons& usual = lcd::defaultWheelButtons();
+    CHECK(lcd::readButtons({wheel}, usual, std::nullopt).held.none());
+    const auto only = [&](lcd::PadAction action) {
+        lcd::ActionSet out;
+        lcd::add(out, action);
+        return lcd::readButtons({wheel}, usual, std::nullopt).held == out;
+    };
     wheel.buttons[4] = true;
+    CHECK(only(lcd::PadAction::ShiftUp));
+    wheel.buttons[4] = false;
+    wheel.buttons[5] = true;
+    CHECK(only(lcd::PadAction::ShiftDown));
+    wheel.buttons[5] = false;
+    wheel.buttons[9] = true;
+    CHECK(only(lcd::PadAction::Pause));
+    wheel.buttons[9] = false;
+    wheel.hats = {lcd::kHatLeft};
+    CHECK(only(lcd::PadAction::MfdPrev));
+    CHECK(
+        lcd::readButtons({wheel}, usual, std::nullopt).menu[static_cast<std::size_t>(lcd::MenuButton::Left)]);
+    wheel.hats = {lcd::kHatUp | lcd::kHatRight};
+    const lcd::ActionSet both = lcd::readButtons({wheel}, usual, std::nullopt).held;
+    CHECK(both.count() == 2);
+    CHECK(has(both, lcd::PadAction::MfdUp));
+    CHECK(has(both, lcd::PadAction::MfdNext));
+
+    // A handbrake of another make, with a button on it
+    lcd::InputDevice lever;
+    lever.vendor = 0x0eb7;
+    lever.product = 0x1;
+    lever.axes = {{0.2, true}, {-1.0, false}};
+    // Its fifth isn't the wheel's paddle
+    lever.buttons = {false, true, false, false, true};
+    CHECK(lcd::readButtons({wheel, lever}, usual, std::nullopt).held == both);
+    lcd::WheelButtons bound = usual;
+    bound[static_cast<std::size_t>(lcd::PadAction::Restart)] = lcd::WheelButton{"0eb7:0001", 1, -1, 0};
+    bound[static_cast<std::size_t>(lcd::PadAction::Hud)] = lcd::WheelButton{"0eb7:0001", 7, -1, 0};
+    bound[static_cast<std::size_t>(lcd::PadAction::Camera)] = lcd::WheelButton{"0eb7:0001", -1, 2, 1};
+    lcd::DeviceButtons now =
+        lcd::readButtons({wheel, lever}, bound, lcd::WheelAxis{"0eb7:0001", 0, -0.8, 1.0});
+    CHECK(has(now.held, lcd::PadAction::Restart));
+    CHECK_FALSE(has(now.held, lcd::PadAction::Hud));
+    CHECK_FALSE(has(now.held, lcd::PadAction::Camera));
+    CHECK(now.lever == lcd::pedalValue(0.2, {-0.8, 1.0}));
+    CHECK(now.lever > 0.5);
+    // Not heard, not there, or on another device
+    for (const lcd::WheelAxis& other :
+         {lcd::WheelAxis{"0eb7:0001", 1, 1.0, -1.0}, lcd::WheelAxis{"0eb7:0001", 5, 0.0, 1.0},
+          lcd::WheelAxis{"0eb7:0002", 0, -0.8, 1.0}})
+        CHECK(lcd::readButtons({wheel, lever}, bound, other).lever == 0.0);
+    // A gamepad's buttons aren't read here
+    lever.gamepad = true;
+    now = lcd::readButtons({lever}, bound, lcd::WheelAxis{"0eb7:0001", 0, -0.8, 1.0});
+    CHECK(now.held.none());
+    CHECK(now.lever == 0.0);
+}
+
+TEST_CASE("a G29 is read for driving with its pedals at rest until heard, and its driver's rotation") {
+    lcd::InputDevice wheel = g29(-0.5, 0.25, -1.0, 0.0);
     wheel.rotation = 540.0;
     lcd::InputDevice pad;
     pad.gamepad = true;
@@ -115,17 +175,11 @@ TEST_CASE("a G29 is read for driving with its paddles, pedals at rest until hear
     CHECK(read.throttle == -1.0);
     CHECK(read.brake == 0.0);
     CHECK(read.clutch == 0.25);
-    CHECK(read.shiftUp);
-    CHECK_FALSE(read.shiftDown);
     CHECK(read.rotation == 540.0);
-    wheel.buttons[4] = false;
-    wheel.buttons[5] = true;
     wheel.rotation.reset();
     for (lcd::InputAxis& a : wheel.axes)
         a.heard = false;
     const lcd::WheelReading rest = lcd::readWheel({wheel}).value();
-    CHECK_FALSE(rest.shiftUp);
-    CHECK(rest.shiftDown);
     CHECK_FALSE(rest.rotation);
     CHECK(rest.steer == 0.0);
     CHECK(rest.throttle == 1.0);
@@ -135,7 +189,6 @@ TEST_CASE("a G29 is read for driving with its paddles, pedals at rest until hear
     wheel.buttons.clear();
     wheel.axes.clear();
     const lcd::WheelReading bare = lcd::readWheel({wheel}).value();
-    CHECK_FALSE(bare.shiftUp);
     CHECK(bare.throttle == 1.0);
     // Nor is a G29 a gamepad to drive with
     CHECK_FALSE(lcd::readPad({wheel}));

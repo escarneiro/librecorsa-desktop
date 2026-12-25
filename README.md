@@ -89,18 +89,23 @@ and install it as a Flatpak, on any distribution.
 
 | | Keys | Gamepad | Wheel (Logitech G29) |
 | :-- | :-- | :-- | :-- |
-| Throttle, brake | W or ↑, S or ↓ (F and G half way) | Right stick up, down | Pedals |
-| Steer | A or ←, D or → | Left stick | Rim |
+| Throttle, brake | W, S (F and G half way) | Right stick up, down | Pedals |
+| Steer | A, D | Left stick | Rim |
 | Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X) | Right, left paddle |
 | Menus: move, choose, back | Arrows, Enter, Esc | D-pad or left stick, ✕ (A), ○ (B) | |
 | Browsers: favourite, search | F, / | □ (X), △ (Y) | |
 | Drive (title screen) | Enter on Drive | Options (Menu) | |
-| Pause menu | Esc | Options (Menu) | |
-| Grid start | Backspace | Share (View) | |
-| Autopilot, view, HUD | P, C, H | | |
-| For testing: odometer, CPU and GPU use | O, U | | |
+| Pause menu | Esc | Options (Menu) | Options |
+| Grid start | Backspace | Share (View) | Share |
+| Autopilot, view, HUD | P, C, H | △ (Y) for the view, L1 (LB) for the HUD | △ for the view |
+| Racing line, headlights (flash), mute | R, U (Y), M | L3 (LS) for the headlights | |
+| For testing: CPU and GPU use, odometer | F9, F10 | | |
 | Windowed or fullscreen | F11 or Alt+Enter (kept for next time) | | |
 | Quit | Ctrl+Q, or Quit on the title screen | | |
+
+These are the ones it starts with: Settings › Controls gives every action another key or button (the arrows can drive
+instead), puts the gamepad's pedals on the triggers or either stick, and takes the buttons of a button box, a shifter
+or a handbrake lever. With no pedal on the right stick, it looks around from the driver's seat.
 
 ## What's in the repository
 

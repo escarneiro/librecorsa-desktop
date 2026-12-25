@@ -34,6 +34,8 @@ if(LCD_BUILD_APP)
 
     add_executable(lcd_input_tests
         controls_test.cpp
+        button_actions_test.cpp
+        input_capture_test.cpp
         driving_controls_test.cpp
         driving_settings_test.cpp
         force_test.cpp
@@ -92,6 +94,7 @@ target_compile_definitions(lcd_hud_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURC
 add_test(NAME hud COMMAND lcd_hud_tests)
 
 add_executable(lcd_content_tests
+    bindings_test.cpp
     car_driver_test.cpp
     car_dash_test.cpp
     car_finish_test.cpp

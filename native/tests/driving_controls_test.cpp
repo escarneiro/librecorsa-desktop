@@ -137,7 +137,7 @@ TEST_CASE("the right stick is the throttle up and the brake down, through its de
     CHECK(after(controls, 1, {}, pad, car()).input.throttle == doctest::Approx(std::pow(0.45 / 0.85, 2.0)));
 
     // Or the triggers
-    controls.pad.pedals = lcd::PadPedals::Triggers;
+    controls.pad.pedals = lcd::pedalSet(lcd::PedalSet::Triggers);
     pad = {};
     pad.rightY = -1.0;
     pad.rightTrigger = 0.5;
@@ -161,6 +161,7 @@ TEST_CASE("the right stick is the throttle up and the brake down, through its de
 TEST_CASE("the right stick steers where the player chose it, and the pedals are on the left one") {
     lcd::DrivingControls controls;
     controls.pad.steersRight = true;
+    controls.pad.pedals = lcd::pedalSet(lcd::PedalSet::Stick, true);
     lcd::PadReading pad;
     pad.rightX = 0.515;
     pad.leftY = -1.0;
@@ -172,19 +173,19 @@ TEST_CASE("the right stick steers where the player chose it, and the pedals are 
     pad.leftY = 1.0;
     CHECK(after(controls, 1, {}, pad, car()).input.brake == 1.0);
     // The other directions do nothing, either way round
-    pad = {.leftX = 1.0, .rightY = -1.0};
+    pad = {.leftX = 1.0, .rightY = -1.0, .buttons = {}};
     input = after(controls, 1, {}, pad, car()).input;
     CHECK(*input.stick == 0.0);
     CHECK(input.throttle == 0.0);
     controls = {};
-    pad = {.leftY = -1.0, .rightX = 1.0};
+    pad = {.leftY = -1.0, .rightX = 1.0, .buttons = {}};
     input = after(controls, 1, {}, pad, car()).input;
     CHECK(*input.stick == 0.0);
     CHECK(input.throttle == 0.0);
     // The triggers stay the triggers
     controls.pad.steersRight = true;
-    controls.pad.pedals = lcd::PadPedals::Triggers;
-    pad = {.leftY = -1.0, .rightTrigger = 0.5};
+    controls.pad.pedals = lcd::pedalSet(lcd::PedalSet::Triggers);
+    pad = {.leftY = -1.0, .rightTrigger = 0.5, .buttons = {}};
     CHECK(after(controls, 1, {}, pad, car()).input.throttle == 0.5);
 }
 
@@ -240,7 +241,7 @@ TEST_CASE("the left stick and the keys go to the steering assist, and nothing ha
     CHECK(settings.keyRise == doctest::Approx(1.0));
 }
 
-TEST_CASE("gears change once a press, and both gamepad buttons together are neutral") {
+TEST_CASE("gears change as their keys and buttons are pressed") {
     lcd::DrivingControls controls;
     lcd::KeyPresses pressed;
     pressed.shiftUp = true;
@@ -256,34 +257,20 @@ TEST_CASE("gears change once a press, and both gamepad buttons together are neut
     CHECK(input.shiftDown);
     CHECK(input.neutral);
 
-    lcd::PadReading pad;
-    pad.shiftUp = true;
-    input = controls.frame({}, {}, pad, car(), kFrame).input;
+    // Buttons: when pressed, not while held
+    lcd::ButtonInput buttons;
+    lcd::add(buttons.actions.held, lcd::PadAction::ShiftUp);
+    CHECK(!controls.frame({}, {}, buttons, std::nullopt, std::nullopt, car(), kFrame).input.shiftUp);
+    lcd::add(buttons.actions.pressed, lcd::PadAction::ShiftUp);
+    input = controls.frame({}, {}, buttons, std::nullopt, std::nullopt, car(), kFrame).input;
     CHECK(input.shiftUp);
-    CHECK(!input.neutral);
-    // Held: no more
-    input = controls.frame({}, {}, pad, car(), kFrame).input;
-    CHECK(!input.shiftUp);
-    pad.shiftDown = true;
-    input = controls.frame({}, {}, pad, car(), kFrame).input;
-    CHECK(input.shiftDown);
-    CHECK(input.neutral);
-    input = controls.frame({}, {}, pad, car(), kFrame).input;
     CHECK(!input.shiftDown);
     CHECK(!input.neutral);
-    pad = {};
-    controls.frame({}, {}, pad, car(), kFrame);
-    pad.shiftDown = true;
-    input = controls.frame({}, {}, pad, car(), kFrame).input;
-    CHECK(input.shiftDown);
+    buttons = {};
+    lcd::add(buttons.actions.pressed, lcd::PadAction::ShiftDown);
+    lcd::add(buttons.actions.pressed, lcd::PadAction::Neutral);
+    input = controls.frame({}, {}, buttons, std::nullopt, std::nullopt, car(), kFrame).input;
     CHECK(!input.shiftUp);
-    CHECK(!input.neutral);
-    // Both going down at once
-    pad = {};
-    controls.frame({}, {}, pad, car(), kFrame);
-    pad.shiftUp = pad.shiftDown = true;
-    input = controls.frame({}, {}, pad, car(), kFrame).input;
-    CHECK(input.shiftUp);
     CHECK(input.shiftDown);
     CHECK(input.neutral);
 }
@@ -348,8 +335,7 @@ TEST_CASE("the gamepad to drive with is the first that isn't a known wheel") {
     CHECK(read->rightY == 0.6);
     CHECK(read->leftTrigger == 0.2);
     CHECK(read->rightTrigger == 0.7);
-    CHECK(!read->shiftUp);
-    CHECK(read->shiftDown);
+    CHECK(read->buttons.to_ulong() == ((1UL << 2) | (1UL << 6) | (1UL << 7)));
     // Axes not heard yet are at rest, and buttons it doesn't have are up
     pad.axes[0].heard = false;
     pad.buttons.resize(1);
@@ -357,8 +343,28 @@ TEST_CASE("the gamepad to drive with is the first that isn't a known wheel") {
     const auto unheard = lcd::readPad({pad});
     REQUIRE(unheard);
     CHECK(unheard->leftX == 0.0);
-    CHECK(unheard->shiftUp);
-    CHECK(!unheard->shiftDown);
+    CHECK(unheard->held(0));
+    CHECK(!unheard->held(2));
+    // Each by the browser's number: SDL has the triggers as axes
+    pad.axes.clear();
+    for (const auto& [sdl, theirs] : {std::pair{1, 1},
+                                      {3, 3},
+                                      {4, 8},
+                                      {5, 16},
+                                      {6, 9},
+                                      {7, 10},
+                                      {8, 11},
+                                      {9, 4},
+                                      {10, 5},
+                                      {11, 12},
+                                      {12, 13},
+                                      {13, 14},
+                                      {14, 15}}) {
+        CAPTURE(sdl);
+        pad.buttons.assign(16, false);
+        pad.buttons[static_cast<std::size_t>(sdl)] = true;
+        CHECK(lcd::readPad({pad})->buttons.to_ulong() == 1UL << theirs);
+    }
 }
 
 namespace {
@@ -382,31 +388,32 @@ lcd::DrivingControls::Frame onWheel(lcd::DrivingControls& controls, int frames, 
 
 } // namespace
 
-TEST_CASE("a gear button already down when the car starts or leaves the pause menu changes no gear") {
-    // The pad's A chose Drive or Resume, and is still down
-    lcd::DrivingControls controls;
+TEST_CASE("a button already down when the car starts or leaves the pause menu is no press") {
+    // Read each frame, in the menus too: the pad's A chose Drive or Resume, and is still down
+    lcd::ButtonActions buttons;
+    const lcd::PadButtons& layout = lcd::defaultPadButtons();
     lcd::PadReading pad;
-    pad.shiftUp = true;
-    controls.holdAsBefore(pad, std::nullopt);
-    lcd::PlayerInput input = controls.frame({}, {}, pad, car(), kFrame).input;
-    CHECK(!input.shiftUp);
-    CHECK(!input.neutral);
-    // Let go and pressed again: a press
-    controls.frame({}, {}, lcd::PadReading{}, car(), kFrame);
-    input = controls.frame({}, {}, pad, car(), kFrame).input;
-    CHECK(input.shiftUp);
-    // Nothing held: the next press counts
-    lcd::DrivingControls fresh;
-    fresh.holdAsBefore(lcd::PadReading{}, std::nullopt);
-    CHECK(fresh.frame({}, {}, pad, car(), kFrame).input.shiftUp);
-    // A wheel's paddle the same; with a wheel, the pad beside it is not read
-    lcd::DrivingControls wheel;
-    lcd::WheelReading paddle = g29();
-    paddle.shiftDown = true;
-    wheel.holdAsBefore(pad, paddle);
-    input = wheel.frame({}, {}, pad, paddle, car(), kFrame).input;
-    CHECK(!input.shiftDown);
-    CHECK(!input.shiftUp);
+    pad.buttons.set(0);
+    CHECK(has(buttons.update(layout, pad, false, {}).pressed, lcd::PadAction::ShiftUp));
+    lcd::ButtonActions::Frame now = buttons.update(layout, pad, false, {});
+    CHECK(now.pressed.none());
+    CHECK(has(now.held, lcd::PadAction::ShiftUp));
+    buttons.update(layout, lcd::PadReading{}, false, {});
+    CHECK(has(buttons.update(layout, pad, false, {}).pressed, lcd::PadAction::ShiftUp));
+    // Beside a wheel the pad drives nothing, but still pauses and changes the view
+    pad.buttons.set(9);
+    lcd::ActionSet paddle;
+    lcd::add(paddle, lcd::PadAction::ShiftDown);
+    lcd::ButtonActions wheel;
+    now = wheel.update(layout, pad, true, paddle);
+    CHECK(!has(now.held, lcd::PadAction::ShiftUp));
+    CHECK(!has(now.held, lcd::PadAction::Neutral));
+    CHECK(has(now.pressed, lcd::PadAction::ShiftDown));
+    CHECK(has(now.pressed, lcd::PadAction::Pause));
+    // A shifter with neither
+    lcd::ButtonActions alone;
+    alone.update(layout, std::nullopt, false, {});
+    CHECK(has(alone.update(layout, std::nullopt, false, paddle).pressed, lcd::PadAction::ShiftDown));
 }
 
 TEST_CASE("the wheel's rim turns the rack as far as the car's steering wheel, through its dead zone and filter") {
@@ -542,45 +549,98 @@ TEST_CASE("the wheel's clutch is the player's once pressed, and the car works it
     CHECK(!onWheel(broken, 1, wheel).input.hasClutch);
 }
 
-TEST_CASE("the paddles change gear, both together are neutral, and buttons held on another device don't count") {
+TEST_CASE("the clutch is the key's, the gamepad's or the wheel's, of what the player drives with") {
     lcd::DrivingControls controls;
-    lcd::WheelReading wheel = g29();
-    onWheel(controls, 1, wheel);
-    wheel.shiftUp = true;
-    lcd::PlayerInput input = onWheel(controls, 1, wheel).input;
-    CHECK(input.shiftUp);
-    CHECK(!input.shiftDown);
-    CHECK(!onWheel(controls, 1, wheel).input.shiftUp);
-    wheel.shiftDown = true;
-    input = onWheel(controls, 1, wheel).input;
-    CHECK(input.shiftDown);
-    CHECK(input.neutral);
-    CHECK(!input.shiftUp);
-    wheel = g29();
-    onWheel(controls, 1, wheel);
-    wheel.shiftDown = true;
-    input = onWheel(controls, 1, wheel).input;
-    CHECK(input.shiftDown);
-    CHECK(!input.neutral);
+    lcd::HeldKeys keys;
+    keys.clutch = true;
+    // The car's own until a key is for it
+    CHECK_FALSE(after(controls, 1, keys, std::nullopt, car()).input.hasClutch);
+    controls = {};
+    controls.keys.hasClutch = true;
+    // In within 0.08 s, out over 0.4 s
+    lcd::PlayerInput input = after(controls, 3, keys, std::nullopt, car()).input;
+    CHECK(input.hasClutch);
+    CHECK(input.clutch == doctest::Approx(3.0 / 60.0 / 0.08));
+    CHECK(after(controls, 3, keys, std::nullopt, car()).input.clutch == 1.0);
+    CHECK(after(controls, 12, {}, std::nullopt, car()).input.clutch == doctest::Approx(0.5));
+    controls.reset();
+    CHECK(after(controls, 1, {}, std::nullopt, car()).input.clutch == 0.0);
 
-    // From the gamepad to the wheel with a paddle held: no shift. Then a press is one again.
-    lcd::DrivingControls switching;
+    // A gamepad plugged in counts until the keys drive, and again once it does
     lcd::PadReading pad;
-    switching.frame({}, {}, pad, car(), kFrame);
-    wheel = g29();
-    wheel.shiftUp = true;
-    CHECK(!onWheel(switching, 1, wheel).input.shiftUp);
-    wheel.shiftUp = false;
-    onWheel(switching, 1, wheel);
-    wheel.shiftUp = true;
-    CHECK(onWheel(switching, 1, wheel).input.shiftUp);
-    // And back, with the pad's button held
-    pad.shiftDown = true;
-    CHECK(!switching.frame({}, {}, pad, car(), kFrame).input.shiftDown);
-    // From no device at all it counts
-    lcd::DrivingControls fresh;
-    fresh.frame({}, {}, std::nullopt, car(), kFrame);
-    CHECK(onWheel(fresh, 1, wheel).input.shiftUp);
+    controls = {};
+    controls.keys.hasClutch = true;
+    CHECK_FALSE(after(controls, 1, {}, pad, car()).input.hasClutch);
+    keys = {};
+    keys.left = true;
+    CHECK(after(controls, 1, keys, pad, car()).input.hasClutch);
+    CHECK(after(controls, 1, {}, pad, car()).input.hasClutch);
+    pad.leftX = 0.09;
+    CHECK(after(controls, 1, {}, pad, car()).input.hasClutch);
+    pad.leftX = -0.15;
+    CHECK_FALSE(after(controls, 1, {}, pad, car()).input.hasClutch);
+    pad = {};
+    keys = {};
+    keys.gearUp = true;
+    CHECK(after(controls, 1, keys, pad, car()).input.hasClutch);
+    lcd::ButtonInput held;
+    lcd::add(held.actions.held, lcd::PadAction::Camera);
+    CHECK_FALSE(controls.frame({}, {}, held, pad, std::nullopt, car(), kFrame).input.hasClutch);
+    keys = {};
+    keys.clutch = true;
+    CHECK(after(controls, 1, keys, pad, car()).input.hasClutch);
+    pad.rightY = -0.5;
+    CHECK_FALSE(after(controls, 1, {}, pad, car()).input.hasClutch);
+    // Unplugged: the keys
+    CHECK(after(controls, 1, {}, std::nullopt, car()).input.hasClutch);
+
+    // The gamepad's clutch alone takes the car back from the keys, once it is more than a finger resting on
+    // it
+    controls = {};
+    controls.keys.hasClutch = false;
+    controls.pad.pedals.clutch = lcd::PedalSource{false, lcd::kLeftTriggerButton, 0};
+    pad = {};
+    keys = {};
+    keys.left = true;
+    CHECK_FALSE(after(controls, 1, keys, pad, car()).input.hasClutch);
+    pad.leftTrigger = 0.04;
+    CHECK_FALSE(after(controls, 1, {}, pad, car()).input.hasClutch);
+    pad.leftTrigger = 0.06;
+    CHECK(after(controls, 1, {}, pad, car()).input.hasClutch);
+    keys = {};
+    keys.clutch = true;
+
+    // On a trigger as far as it is pulled, on a button like a key's
+    controls = {};
+    controls.pad.pedals.clutch = lcd::PedalSource{false, lcd::kLeftTriggerButton, 0};
+    pad = {};
+    pad.leftTrigger = 0.3;
+    input = after(controls, 1, {}, pad, car()).input;
+    CHECK(input.hasClutch);
+    CHECK(input.clutch == 0.3);
+    controls.pad.pedals.clutch = lcd::PedalSource{false, 4, 0};
+    pad = {};
+    pad.buttons.set(4);
+    input = after(controls, 3, {}, pad, car()).input;
+    CHECK(input.clutch == doctest::Approx(3.0 / 60.0 / 0.08));
+    CHECK(after(controls, 3, {}, pad, car()).input.clutch == 1.0);
+    CHECK(after(controls, 12, {}, lcd::PadReading{}, car()).input.clutch == doctest::Approx(0.5));
+
+    // With a wheel, its own pedal's rule stands whatever the keys do
+    controls = {};
+    controls.keys.hasClutch = true;
+    CHECK_FALSE(controls.frame(keys, {}, pad, g29(), car(), kFrame).input.hasClutch);
+}
+
+TEST_CASE("the handbrake is a button's or a lever's too, on any device") {
+    lcd::DrivingControls controls;
+    lcd::ButtonInput buttons;
+    buttons.lever = 0.4;
+    CHECK(controls.frame({}, {}, buttons, std::nullopt, std::nullopt, car(), kFrame).input.handbrake == 0.4);
+    lcd::add(buttons.actions.held, lcd::PadAction::Handbrake);
+    CHECK(controls.frame({}, {}, buttons, lcd::PadReading{}, std::nullopt, car(), kFrame).input.handbrake ==
+          1.0);
+    CHECK(controls.frame({}, {}, buttons, std::nullopt, g29(), car(), kFrame).input.handbrake == 1.0);
 }
 
 TEST_CASE("the wheel's pedals take the car from the autopilot, its rim doesn't") {

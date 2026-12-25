@@ -339,7 +339,7 @@ Item {
                     { action: "adjust", label: "Change" },
                     { action: "select", label: "Reset row" },
                     { action: "start", label: "Reset view", key: "R", pad: "x" },
-                    { action: "back", label: "Done", key: "Esc / C" }
+                    { action: "back", label: "Done", key: ["Esc"].concat(panel.scene.bindings.keys.camera.slice(0, 1)).join(" / ") }
                 ]
             }
             UiText {

@@ -1,5 +1,7 @@
 #include "content/car_file.hpp"
 #include "content/track_file.hpp"
+#include "input/button_actions.hpp"
+#include "input/controls.hpp"
 #include "input/driving.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/driven_car.hpp"
@@ -7,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -59,12 +62,14 @@ struct Lap {
 
 /// Drives the Bonneville round the Test Pad with what a player has, through `DrivingControls`, until it has
 /// a timed lap or `most` seconds have gone by
-template <typename Player> std::optional<Lap> lap(Player&& player, double most) {
+template <typename Player> std::optional<Lap> lap(Player&& player, double most, bool ownGears = false) {
     static const lcd::CarData bonneville =
         lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/bonneville-58.glb")
             .value();
     const lcd::Track track(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"));
     lcd::DrivenCar car(bonneville, track);
+    if (ownGears)
+        car.automaticGearbox = false;
     car.toGrid();
     lcd::DrivingControls controls;
     controls.wheelLock = bonneville.wheelLock;
@@ -141,4 +146,99 @@ TEST_CASE("the Bonneville laps the Test Pad on a G29") {
     std::printf("on a G29: a lap of %.1f s, %d frames off the track\n", done->time, done->offTrack);
     // A scripted driver: it could have been tuned otherwise, but not so far as to leave the road much
     CHECK(done->offTrack <= 60);
+}
+
+namespace {
+
+/// The gear buttons as a player presses them, a frame at a time: up as the revs near their end, down as they
+/// fall
+struct Gears {
+    bool up = false;
+    bool down = false;
+    int most = 0;
+    /// Until the next press (s)
+    double wait = 0.0;
+
+    void look(const lcd::DriveState& car) {
+        wait -= kFrame;
+        const double speed = car.place.forwards;
+        // Where this car's gears end and begin again (m/s)
+        constexpr std::array kUp{11.0, 20.0, 31.0};
+        const int gear = car.gear;
+        const auto at = static_cast<std::size_t>(std::max(0, gear - 1));
+        up = wait <= 0.0 && (gear < 1 || (at < kUp.size() && speed > kUp[at]));
+        down = wait <= 0.0 && gear > 1 && speed < kUp[at - 1] * 0.7;
+        if (up || down)
+            wait = 0.6;
+        most = std::max(most, gear);
+    }
+};
+
+} // namespace
+
+TEST_CASE("the Bonneville laps the Test Pad on a gamepad with buttons and pedals of the player's own") {
+    // The triggers are the pedals, the stick's click and the D-pad's left shift
+    lcd::PadButtons mine = lcd::defaultPadButtons();
+    mine = lcd::rebindPadButton(mine, lcd::PadAction::ShiftUp, lcd::kRightStickButton);
+    mine = lcd::rebindPadButton(mine, lcd::PadAction::ShiftDown, 14);
+    lcd::ButtonActions actions;
+    Gears gears;
+    const auto done = lap(
+        [&](lcd::DrivingControls& controls, const lcd::DriveState& car, const Seen& seen) {
+            gears.look(car);
+            lcd::InputDevice pad;
+            pad.gamepad = true;
+            pad.axes.assign(6, {0.0, true});
+            // SDL's: the right stick's click is 8, the D-pad's left 13
+            pad.buttons.assign(15, false);
+            pad.axes[0].value = std::clamp(seen.angle * 3.0, -1.0, 1.0);
+            pad.axes[4].value = std::clamp((seen.speed - seen.safe) / 4.0, 0.0, 1.0);
+            pad.axes[5].value = std::clamp((seen.safe - seen.speed) / 4.0, 0.0, 1.0);
+            pad.buttons[8] = gears.up;
+            pad.buttons[13] = gears.down;
+            controls.pad.pedals = lcd::pedalSet(lcd::PedalSet::Triggers);
+            const auto reading = lcd::readPad({pad});
+            return controls.frame({}, {}, {actions.update(mine, reading, false, {}), 0.0}, reading,
+                                  std::nullopt, car, kFrame);
+        },
+        400.0, true);
+    REQUIRE(done);
+    std::printf("on a gamepad, my way: a lap of %.1f s, %d frames off the track, up to gear %d\n", done->time,
+                done->offTrack, gears.most);
+    CHECK(done->offTrack <= 60);
+    CHECK(gears.most >= 3);
+}
+
+TEST_CASE("the Bonneville laps the Test Pad on a G29 with buttons of the player's own") {
+    // Gears on two of the rim's buttons
+    lcd::WheelButtons mine = lcd::defaultWheelButtons();
+    mine = lcd::rebindWheelButton(mine, lcd::PadAction::ShiftUp, {"046d:c24f", 19, -1, 0}).buttons;
+    mine = lcd::rebindWheelButton(mine, lcd::PadAction::ShiftDown, {"046d:c24f", 20, -1, 0}).buttons;
+    lcd::ButtonActions actions;
+    Gears gears;
+    const auto done = lap(
+        [&](lcd::DrivingControls& controls, const lcd::DriveState& car, const Seen& seen) {
+            gears.look(car);
+            const double gap = (seen.safe - seen.speed) / 4.0;
+            lcd::InputDevice g29;
+            g29.vendor = 0x046d;
+            g29.product = 0xc24f;
+            g29.axes = {
+                {std::clamp(seen.angle * kRimGain - kRimDamping * car.place.turning, -1.0, 1.0), true},
+                {1.0, true},
+                {1.0 - 2.0 * std::clamp(gap, 0.0, 1.0), true},
+                {1.0 - 2.0 * std::clamp(-gap, 0.0, 1.0), true}};
+            g29.buttons.assign(25, false);
+            g29.buttons[19] = gears.up;
+            g29.buttons[20] = gears.down;
+            const lcd::DeviceButtons held = lcd::readButtons({g29}, mine, std::nullopt);
+            return controls.frame({}, {}, {actions.update({}, std::nullopt, true, held.held), held.lever},
+                                  std::nullopt, lcd::readWheel({g29}), car, kFrame);
+        },
+        400.0, true);
+    REQUIRE(done);
+    std::printf("on a G29, my way: a lap of %.1f s, %d frames off the track, up to gear %d\n", done->time,
+                done->offTrack, gears.most);
+    CHECK(done->offTrack <= 60);
+    CHECK(gears.most >= 3);
 }

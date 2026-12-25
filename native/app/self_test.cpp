@@ -945,6 +945,84 @@ const char* SelfTest::tryInput() {
         if (screen->isVisible() || scene.property("settingsOpen").toBool() || !entry->hasActiveFocus())
             return "Esc didn't close the Settings screen onto its rail entry";
         scene.changeSettings(before);
+
+        // Choosing keys and buttons: the screen asks for one, and the next is it
+        ControlBindings& bindings = scene.bindings();
+        const auto open = [&](const char* tab) {
+            QMetaObject::invokeMethod(screen, "open", Q_ARG(QVariant, "controls"), Q_ARG(QVariant, tab));
+            for (int i = 0; i < 3; i++) {
+                QCoreApplication::processEvents();
+                window_.overlay()->polish();
+            }
+        };
+        const auto slotOf = [&](const char* row) { return shownItem(shownItem(screen, row), "slot"); };
+        open("keyboard");
+        QQuickItem* slot = slotOf("key-headlights");
+        if (slot == nullptr)
+            return "the Settings screen has no key for the headlights";
+        slot->forceActiveFocus();
+        press(Qt::Key_Return);
+        const std::vector<std::string>& lights = keysOf(scene.settings().keys, KeyAction::Headlights);
+        if (bindings.waiting().value("action") != "headlights" || slot->property("text") != "Press a key")
+            return "Enter on a key's place didn't wait for another";
+        press(Qt::Key_F11);
+        if (window_.fullscreenWanted() || bindings.notice().value("why") != "reserved" || !bindings.waits())
+            return "F11 was given to an action";
+        // Tab and the arrows would move the focus
+        press(Qt::Key_Tab);
+        if (bindings.waits() || lights != std::vector<std::string>{"Tab"} ||
+            slot->property("text") != "Tab" || bindings.notice().value("action") != "handbrake" ||
+            !slot->hasActiveFocus())
+            return "the next key pressed wasn't given to the headlights";
+        press(Qt::Key_Return);
+        press(Qt::Key_Escape);
+        if (bindings.waits() || !screen->isVisible() || lights != std::vector<std::string>{"Tab"})
+            return "Esc didn't stop the wait for a key";
+        // The cross beside it takes the key away, and the focus stays
+        QMetaObject::invokeMethod(shownItem(slot->parentItem(), "clear"), "clicked");
+        if (!lights.empty() || !slot->hasActiveFocus())
+            return "a key couldn't be taken from its action";
+
+        InputDevice pad;
+        pad.id = 9001;
+        pad.gamepad = true;
+        pad.axes.assign(6, {0.0, true});
+        pad.buttons.assign(15, false);
+        InputDevice box = pad;
+        box.id = 9002;
+        box.gamepad = false;
+        box.name = "Button box";
+        box.vendor = 0x1234;
+        box.product = 0x5678;
+        const auto pressedOn = [&](const char* tab, const char* row, InputDevice& on, std::size_t button) {
+            open(tab);
+            QQuickItem* place = slotOf(row);
+            if (place == nullptr)
+                return false;
+            place->forceActiveFocus();
+            press(Qt::Key_Return);
+            bindings.update({pad, box}, 0.0);
+            on.buttons[button] = true;
+            bindings.update({pad, box}, 10.0);
+            // The menus wait until it is let go
+            const bool held = bindings.holdsMenus() && !bindings.waits();
+            on.buttons[button] = false;
+            bindings.update({pad, box}, 20.0);
+            return held && !bindings.holdsMenus();
+        };
+        // SDL's 10 is the right shoulder, 5 in a browser
+        if (!pressedOn("controller", "pad-restart", pad, 10) ||
+            buttonOf(scene.settings().padButtons, PadAction::Restart) != 5)
+            return "a gamepad's button couldn't be chosen";
+        if (!pressedOn("wheel", "wheel-hud", box, 3) ||
+            scene.settings().wheel.buttons[static_cast<std::size_t>(PadAction::Hud)] !=
+                WheelButton{"1234:5678", 3, -1, 0})
+            return "a button box's button couldn't be chosen";
+        if (const QQuickItem* row = shownItem(screen, "wheel-hud"); row->property("hint") != "Button box")
+            return "the Settings screen doesn't say which device a button is on";
+        bindings.update({}, 30.0);
+        QMetaObject::invokeMethod(screen, "close");
+        scene.changeSettings(before);
     }
 
     // Drive with a panel open (by a click on the slim rail's Drive where it shows), then Esc: the title screen must let
@@ -1203,17 +1281,17 @@ const char* SelfTest::tryInput() {
             if (!corners().isEmpty())
                 return "the Garage's live tyres card is worked out while nobody watches it";
         }
-        // The computer's use: U shows it, measured once a second, and hides it
+        // The computer's use: F9 shows it, measured once a second, and hides it
         {
             const auto* plate = window_.overlay()->root()->findChild<QQuickItem*>("usagePlate");
-            press(Qt::Key_U);
+            press(Qt::Key_F9);
             if (!plate || !plate->isVisible() || !scene.usageShown())
-                return "U didn't show the computer's use";
-            press(Qt::Key_U);
+                return "F9 didn't show the computer's use";
+            press(Qt::Key_F9);
             if (plate->isVisible() || scene.usageShown())
-                return "U didn't hide the computer's use";
+                return "F9 didn't hide the computer's use";
             // Left on, for the frames to come: finish() reads it
-            press(Qt::Key_U);
+            press(Qt::Key_F9);
         }
         // The racing line: R hides and shows it; the lines along the road's edges come by their setting
         {
@@ -1235,7 +1313,7 @@ const char* SelfTest::tryInput() {
                 return "R didn't bring the racing line back";
             scene.changeSettings(before);
         }
-        // The headlights: L switches them, Y flashes them while it is held
+        // The headlights: U switches them, Y flashes them while it is held; then another key switches them
         {
             const auto reach = [&scene] {
                 const std::vector<LampSpot> beams = scene.state().headlamps;
@@ -1246,14 +1324,27 @@ const char* SelfTest::tryInput() {
             hold(Qt::Key_Y, QEvent::KeyPress);
             const double flash = reach();
             hold(Qt::Key_Y, QEvent::KeyRelease);
-            press(Qt::Key_L);
+            press(Qt::Key_U);
             QThread::msleep(200);
             const double low = reach();
             if (low <= 0.0 || flash <= low)
-                return "L didn't switch the headlights on, or Y didn't flash them";
-            press(Qt::Key_L);
+                return "U didn't switch the headlights on, or Y didn't flash them";
+            press(Qt::Key_U);
             if (reach() != 0.0)
-                return "L didn't switch the headlights off";
+                return "U didn't switch the headlights off";
+            const PlayerSettings before = scene.settings();
+            PlayerSettings mine = before;
+            mine.keys = rebindKey(mine.keys, KeyAction::Headlights, 0, "KeyJ");
+            scene.changeSettings(mine);
+            press(Qt::Key_U);
+            const double old = reach();
+            press(Qt::Key_J);
+            QThread::msleep(200);
+            const double own = reach();
+            press(Qt::Key_J);
+            scene.changeSettings(before);
+            if (old != 0.0 || own <= 0.0)
+                return "the headlights' key couldn't be changed";
         }
         // What the tyres throw up, with the rear ones made to smoke on gravel
         {
@@ -1438,6 +1529,12 @@ const char* SelfTest::trySeat() {
     if (scene.seatPanel() || panel->isVisible() || scene.paused() || scene.state().frozen)
         return "Esc didn't close the seat's panel onto the road";
     // The gamepad: its button tapped, then held; the D-pad picks a row and, held, goes on changing it
+    // In the browser's numbers: ✕ 0, ○ 1, □ 2, △ 3, the D-pad's down 13 and right 15
+    const auto holding = [](std::size_t button) {
+        PadReading out;
+        out.buttons.set(button);
+        return out;
+    };
     const auto pad = [&](const PadReading& reading, unsigned long ms = 0) {
         scene.setGamepad(reading);
         scene.state();
@@ -1445,26 +1542,26 @@ const char* SelfTest::trySeat() {
         scene.state();
     };
     scene.setSeatName("chase");
-    pad({.north = true});
+    pad(holding(3));
     pad({});
     if (scene.seatPanel() || scene.seatName() != "chase_far")
         return "a tap on the camera button didn't change the view";
-    pad({.north = true}, 500);
+    pad(holding(3), 500);
     if (!scene.seatPanel() || scene.seatName() != "cockpit")
         return "the camera button held didn't open the seat's panel";
     pad({});
-    pad({.down = true});
+    pad(holding(13));
     pad({});
-    pad({.right = true}, 350);
-    pad({.right = true}, 70);
+    pad(holding(15), 350);
+    pad(holding(15), 70);
     const double lifted = shift("up");
     if (std::abs(lifted - 0.03) > 1e-9)
         return "the D-pad held didn't go on lifting the seat";
     pad({});
-    pad({.shiftDown = true});
+    pad(holding(2));
     if (scene.seatsMoved())
         return "X didn't put the view back";
-    pad({.east = true});
+    pad(holding(1));
     if (scene.seatPanel() || scene.paused())
         return "B didn't close the seat's panel";
     pad({});

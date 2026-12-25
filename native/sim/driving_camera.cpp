@@ -30,6 +30,11 @@ DrivingCamera::View DrivingCamera::update(double seconds, DrivingView view, cons
     const HeadPose neck = neck_.update(seconds, car, freeHead ? &head.load : nullptr);
     if (!freeHead || !head.helmet)
         helmet_.reset();
+    LookAngles look;
+    if (traitsOf(view).inCabin)
+        look = looking_.update(seconds, head.look);
+    else
+        looking_.reset();
     if (eye != nullptr) {
         const Shake shake = onCarShake(bumps, air, atHead && !head.free, feel.shake);
         CameraPlace at = cameraOnCar(eye->position + Vector3{0.0, 0.0, shape.middle}, eye->pitch, car, shake);
@@ -37,6 +42,8 @@ DrivingCamera::View DrivingCamera::update(double seconds, DrivingView view, cons
             at = withHead(at, neck, car);
         if (freeHead && head.helmet)
             at = withHead(at, helmet_.update(seconds, car, head.load, *head.helmet, head.openCockpit), car);
+        // Last, so it takes the neck and the helmet with it
+        at = lookingAround(at, look, car);
         return {at, eye->fieldOfViewDeg + feel.widerDeg};
     }
     const Vector3 carUp = rotated({0.0, 1.0, 0.0}, car.orientation);
@@ -55,6 +62,7 @@ void DrivingCamera::reset() {
     helicopter_.reset();
     roadShake_.reset();
     helmet_.reset();
+    looking_.reset();
 }
 
 } // namespace lcd

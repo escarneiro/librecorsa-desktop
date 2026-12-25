@@ -86,6 +86,57 @@ CameraPlace withHead(const CameraPlace& from, const HeadPose& head, const CarPos
     return out;
 }
 
+void LookingHead::Axis::follow(double target, double seconds) {
+    constexpr double kRate = 12.0;
+    constexpr double kThere = 1e-5;
+    constexpr double kFastest = 400.0 * (std::numbers::pi / 180.0);
+    const double off = at - target;
+    if (std::abs(off) < kThere && std::abs(speed) < kThere) {
+        at = target;
+        speed = 0.0;
+        return;
+    }
+    // A critically damped spring
+    const double b = speed + kRate * off;
+    const double decay = js::exp(-kRate * seconds);
+    double next = target + (off + b * seconds) * decay;
+    double nextSpeed = (b - kRate * (off + b * seconds)) * decay;
+    const double most = kFastest * seconds;
+    if (next - at > most) {
+        next = at + most;
+        nextSpeed = js::min(nextSpeed, kFastest);
+    } else if (at - next > most) {
+        next = at - most;
+        nextSpeed = js::max(nextSpeed, -kFastest);
+    }
+    at = next;
+    speed = nextSpeed;
+}
+
+LookAngles LookingHead::update(double seconds, const LookAngles& target) {
+    const double step = seconds > 0.0 ? js::min(seconds, 0.1) : 0.0;
+    if (step > 0.0) {
+        yaw_.follow(finiteOr(target.yaw, 0.0), step);
+        pitch_.follow(finiteOr(target.pitch, 0.0), step);
+    }
+    return {yaw_.at, pitch_.at};
+}
+
+void LookingHead::reset() {
+    yaw_ = {};
+    pitch_ = {};
+}
+
+CameraPlace lookingAround(const CameraPlace& from, const LookAngles& look, const CarPose& car) {
+    CameraPlace out = withHead(from, {.yaw = look.yaw}, car);
+    if (look.pitch != 0.0) {
+        const Quaternion by = aroundAxis(normalized(cross(out.looking, out.up)), look.pitch);
+        out.looking = rotated(out.looking, by);
+        out.up = rotated(out.up, by);
+    }
+    return out;
+}
+
 HeadPose Neck::update(double seconds, const CarPose& car, const HeadLoad* load) {
     const CarAxes axes(car);
     double yaw = 0.0;

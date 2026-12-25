@@ -1,5 +1,7 @@
 #include "app/render_window.hpp"
 
+#include "app/focus_nav.hpp"
+
 #include "app/screen_painter.hpp"
 #include "app/title_content.hpp"
 #include "app/ui_cues.hpp"
@@ -340,6 +342,15 @@ bool RenderWindow::event(QEvent* event) {
             break;
         }
     }
+    // A key being chosen in the settings goes to its action, and does nothing else
+    if (event->type() == QEvent::KeyPress) {
+        const auto& press = *static_cast<QKeyEvent*>(event);
+        if (scene_.bindings().waits()) {
+            scene_.noteKey(press);
+            scene_.bindings().takeKey(press);
+            return true;
+        }
+    }
     // F11 or Alt+Enter, anywhere: before the interface or the scene has a say
     if (event->type() == QEvent::KeyPress) {
         const auto* key = static_cast<QKeyEvent*>(event);
@@ -351,12 +362,18 @@ bool RenderWindow::event(QEvent* event) {
             return true;
         }
     }
-    // Tab is the handbrake while the player drives: past the interface, which moves its focus with it
     if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
-        const int key = static_cast<QKeyEvent*>(event)->key();
-        const bool released = event->type() == QEvent::KeyRelease;
-        if ((key == Qt::Key_Tab || key == Qt::Key_Backtab) && scene_.live() && !scene_.settingsOpen() &&
-            (released || !scene_.paused())) {
+        scene_.noteKey(*static_cast<QKeyEvent*>(event));
+        // While the player drives every key is the car's: the interface would move its focus with Tab and the
+        // arrows
+        if (event->type() == QEvent::KeyPress && scene_.takesKeys()) {
+            scene_.handle(event);
+            return true;
+        }
+        // A key may be let go where it wasn't pressed
+        if (event->type() == QEvent::KeyRelease && scene_.live()) {
+            if (overlay_)
+                overlay_->deliver(event);
             scene_.handle(event);
             return true;
         }
@@ -454,10 +471,15 @@ bool RenderWindow::tryDrawFrame() {
     // and the game must see that press as held already, not as a new one that pauses it
     scene_.setGamepad(readPad(input_.all()));
     scene_.setWheel(readWheel(input_.all()));
+    const WheelSettings& bound = scene_.settings().wheel;
+    scene_.setDeviceButtons(readButtons(input_.all(), bound.buttons, bound.handbrake));
+    const double nowMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    scene_.bindings().update(input_.all(), nowMs);
+    Navigation::instance().hold(scene_.bindings().holdsMenus());
     if (overlay_)
-        overlay_->menuPads(input_.all(), std::chrono::duration<double, std::milli>(
-                                             std::chrono::steady_clock::now().time_since_epoch())
-                                             .count());
+        overlay_->menuPads(input_.all(), nowMs);
     force_.update();
     scene_.setWheelBusy(force_.running());
     sound_.update();

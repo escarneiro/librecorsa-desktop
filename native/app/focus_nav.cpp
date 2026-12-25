@@ -802,7 +802,7 @@ bool Navigation::after(QEvent& event, bool taken) {
 
 void Navigation::pads(const std::vector<InputDevice>& devices, double nowMs,
                       const std::function<bool(QKeyEvent&)>& send) {
-    const auto presses = reader_.poll(devices, nowMs, FocusNav::top() != nullptr);
+    const auto presses = reader_.poll(devices, nowMs, FocusNav::top() != nullptr && !held_);
     if (const auto woke = reader_.woke()) {
         const auto device = std::ranges::find(devices, *woke, &InputDevice::id);
         if (device != devices.end())

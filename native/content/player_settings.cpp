@@ -121,6 +121,9 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
         visit.number({group, "slipLimitMargin"}, a.slipLimitMargin, -0.25, 0.03);
         visit.number({group, "maxSelfSteerAngleDeg"}, a.maxSelfSteerAngleDeg, 5.0, 30.0);
     };
+    visit.keys(s.keys);
+    visit.keyNames({"desktop", "keyNames"}, s.keyNames);
+    visit.padButtons({"padButtons"}, s.padButtons);
     KeyboardSettings& k = s.keyboard;
     visit.number({"keyboardTuning", "throttleRiseS"}, k.throttleRiseS, 0.0, 1.0);
     visit.number({"keyboardTuning", "brakeRiseS"}, k.brakeRiseS, 0.0, 1.0);
@@ -142,7 +145,10 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"padTuning", "throttleGamma"}, p.throttleGamma, 0.5, 3.0);
     visit.number({"padTuning", "brakeGamma"}, p.brakeGamma, 0.5, 3.0);
     visit.number({"padTuning", "stickPedalDeadzone"}, p.stickPedalDeadzone, 0.0, 0.3);
-    visit.choice({"padTuning", "steerStick"}, p.steerStick, {"left", "right"});
+    visit.steerStick(p);
+    visit.boolean({"padTuning", "freeLook"}, p.freeLook);
+    visit.number({"padTuning", "freeLookRange"}, p.freeLookRange, 0.5, 1.5);
+    visit.boolean({"padTuning", "freeLookInvertY"}, p.freeLookInvertY);
     assist("padTuning", p.assist);
 
     WheelSettings& w = s.wheel;
@@ -164,6 +170,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"wheel", "ffbFilterS"}, w.ffbFilterS, 0.0, 0.05);
     visit.number({"wheel", "ffbDownforceComp"}, w.ffbDownforceComp, 0.0, 1.0);
     visit.boolean({"wheel", "ffbCollisionGuard"}, w.ffbCollisionGuard);
+    visit.wheelButtons({"desktop", "wheelButtons"}, w.buttons);
+    visit.wheelAxis({"desktop", "wheelHandbrake"}, w.handbrake);
 
     visit.number({"audio", "volume"}, s.audio.volume, 0.0, 1.0);
     visit.number({"audio", "kerbs"}, s.audio.kerbs, 0.0, 1.5);
@@ -230,6 +238,84 @@ Json jsonOf(const SeatShift& shift) {
             {"right", shift.right},
             {"tiltDeg", shift.tilt},
             {"fovDeg", shift.wider}};
+}
+
+/// A whole number from 0 up to but not including `end` (the web's `index`)
+std::optional<int> indexIn(const Json* v, int end) {
+    if (v == nullptr || !v->is_number())
+        return std::nullopt;
+    const double x = v->get<double>();
+    return x >= 0.0 && x < end && x == std::floor(x) ? std::optional(static_cast<int>(x)) : std::nullopt;
+}
+
+constexpr int kMostButtons = 128;
+constexpr int kMostAxes = 64;
+constexpr std::size_t kMostKeys = 4;
+
+/// A pedal's place (the web's `parsePedalSource`): nothing for one that is none, and of that nothing for null
+std::optional<std::optional<PedalSource>> pedalSourceIn(const Json* v) {
+    if (v == nullptr)
+        return std::nullopt;
+    if (v->is_null())
+        return std::optional<PedalSource>();
+    const Json* kind = field(*v, "kind");
+    if (kind == nullptr)
+        return std::nullopt;
+    if (*kind == "button") {
+        if (const auto button = indexIn(field(*v, "button"), kMostAxes))
+            return PedalSource{false, *button, 0};
+    } else if (*kind == "axis") {
+        const Json* sign = field(*v, "sign");
+        const auto axis = indexIn(field(*v, "axis"), kMostAxes);
+        if (axis && sign != nullptr && sign->is_number() && std::abs(sign->get<double>()) == 1.0)
+            return PedalSource{true, *axis, sign->get<double>() < 0.0 ? -1 : 1};
+    }
+    return std::nullopt;
+}
+
+Json jsonOf(const std::optional<PedalSource>& source) {
+    if (!source)
+        return nullptr;
+    if (source->axis)
+        return {{"kind", "axis"}, {"axis", source->number}, {"sign", source->sign}};
+    return {{"kind", "button"}, {"button", source->number}};
+}
+
+constexpr std::array<std::pair<const char*, PadPedal>, 3> kPedals{
+    {{"throttle", PadPedal::Throttle}, {"brake", PadPedal::Brake}, {"clutch", PadPedal::Clutch}}};
+
+/// The web's `parsePedalSources`
+PedalSources pedalSourcesIn(const Json* v, bool steersRight) {
+    PedalSources out = defaultPedals();
+    if (v != nullptr && v->is_object())
+        for (const auto& [name, pedal] : kPedals)
+            // A throttle or a brake can't be nowhere
+            if (const auto source = pedalSourceIn(field(*v, name));
+                source && (*source || pedal == PadPedal::Clutch))
+                out.of(pedal) = *source;
+    // Steering on the left they stay as they were saved, even on that stick
+    if (steersRight)
+        out = pedalsOffSteeringStick(out, true);
+    if (out.clutch && (out.clutch == out.throttle || out.clutch == out.brake))
+        out.clutch.reset();
+    return out;
+}
+
+std::string deviceIn(const Json& v) {
+    const Json* device = field(v, "device");
+    return device != nullptr && device->is_string() ? device->get<std::string>() : "";
+}
+
+std::optional<WheelButton> wheelButtonIn(const Json* v) {
+    if (v == nullptr || deviceIn(*v).empty())
+        return std::nullopt;
+    if (const auto button = indexIn(field(*v, "button"), kMostButtons))
+        return WheelButton{deviceIn(*v), *button, -1, 0};
+    const auto hat = indexIn(field(*v, "hat"), kMostAxes);
+    const auto direction = indexIn(field(*v, "direction"), 9);
+    if (hat && direction && (*direction == 1 || *direction == 2 || *direction == 4 || *direction == 8))
+        return WheelButton{deviceIn(*v), -1, *hat, *direction};
+    return std::nullopt;
 }
 
 /// Reads each field from a document, as `parsePlayerSettings` does
@@ -310,6 +396,96 @@ struct Reader {
             if (skin.is_string() && isCarOrSkinId(car) && isCarOrSkinId(skin.get<std::string>()))
                 skins[car] = skin.get<std::string>();
     }
+    /// The web's `parseKeys`: the player's own first; an action the file doesn't have gets its usual keys,
+    /// but for those the player uses for something else
+    void keys(KeyBindings& keys) const {
+        std::array<bool, kKeyActions> saved{};
+        std::vector<std::string> claimed;
+        const Json* web = at(doc, {"keys"});
+        const Json* own = at(doc, {"desktop", "keys"});
+        for (std::size_t i = 0; i < kKeyActions; i++) {
+            const Json* from = i < kWebKeyActions ? web : own;
+            const Json* codes = from ? field(*from, idOf(static_cast<KeyAction>(i))) : nullptr;
+            if (codes == nullptr || !codes->is_array())
+                continue;
+            keys[i].clear();
+            for (const Json& code : *codes)
+                if (keys[i].size() < kMostKeys && code.is_string() && !isReservedKey(code.get<std::string>()))
+                    keys[i].push_back(code.get<std::string>());
+            claimed.insert(claimed.end(), keys[i].begin(), keys[i].end());
+            saved[i] = true;
+        }
+        const bool before = web != nullptr && web->is_object();
+        for (std::size_t i = 0; i < kKeyActions; i++) {
+            if (saved[i])
+                continue;
+            // Before they were bindings the MFD's dials had these keys, shared or not
+            const char* dial = originalDialKey(static_cast<KeyAction>(i));
+            if (dial != nullptr && before)
+                keys[i] = {dial};
+            else
+                std::erase_if(keys[i], [&](const std::string& code) {
+                    return std::ranges::find(claimed, code) != claimed.end();
+                });
+        }
+    }
+    void keyNames(Path path, std::map<std::string, std::string>& names) const {
+        names.clear();
+        if (const Json* v = at(doc, path); v && v->is_object())
+            for (const auto& [code, name] : v->items())
+                if (name.is_string() && !name.get<std::string>().empty() &&
+                    name.get<std::string>().size() <= 8)
+                    names[code] = name.get<std::string>();
+    }
+    /// The web's `parsePadButtons`: a file's map was made from its "bumper" layout, so what it lacks is that
+    /// one's
+    void padButtons(Path path, PadButtons& buttons) const {
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_object())
+            return;
+        buttons = bumperButtons();
+        std::array<bool, kPadActions> saved{};
+        std::array<bool, kMostAxes> claimed{};
+        for (std::size_t i = 0; i < kPadActions; i++) {
+            const Json* button = field(*v, idOf(static_cast<PadAction>(i)));
+            const std::optional<int> number = indexIn(button, kMostAxes);
+            if (button == nullptr || (!button->is_null() && !number))
+                continue;
+            buttons[i] = number;
+            saved[i] = true;
+            if (number)
+                claimed[static_cast<std::size_t>(*number)] = true;
+        }
+        for (std::size_t i = 0; i < kPadActions; i++)
+            if (!saved[i] && buttons[i] && claimed[static_cast<std::size_t>(*buttons[i])])
+                buttons[i].reset();
+        buttons = withoutRetired(buttons);
+    }
+    void steerStick(PadSettings& pad) const {
+        choice({"padTuning", "steerStick"}, pad.steerStick, {"left", "right"});
+        pad.pedals = pedalSourcesIn(at(doc, {"padTuning", "pedalSources"}), pad.steerStick == "right");
+    }
+    void wheelButtons(Path path, WheelButtons& buttons) const {
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_object())
+            return;
+        for (std::size_t i = 0; i < kPadActions; i++)
+            buttons[i] = wheelButtonIn(field(*v, idOf(static_cast<PadAction>(i))));
+    }
+    void wheelAxis(Path path, std::optional<WheelAxis>& axis) const {
+        axis.reset();
+        const Json* v = at(doc, path);
+        if (v == nullptr || deviceIn(*v).empty())
+            return;
+        const auto end = [v](const char* key) {
+            const Json* x = field(*v, key);
+            return x && x->is_number() ? x->get<double>() : NAN;
+        };
+        const auto number = indexIn(field(*v, "axis"), kMostAxes);
+        if (number && std::isfinite(end("idle")) && std::isfinite(end("full")))
+            axis = WheelAxis{deviceIn(*v), *number, clamp(end("idle"), -1.0, 1.0),
+                             clamp(end("full"), -1.0, 1.0)};
+    }
     void wheelType(WheelSettings& wheel) const {
         std::string type;
         choice({"wheel", "type"}, type, {"direct_drive", "belt_gear"});
@@ -357,6 +533,47 @@ struct Writer {
         if (!skins.empty() || at(doc, path) != nullptr)
             placeOf(doc, path) = skins;
     }
+    void keys(const KeyBindings& keys) const {
+        for (std::size_t i = 0; i < kKeyActions; i++) {
+            const char* id = idOf(static_cast<KeyAction>(i));
+            (i < kWebKeyActions ? placeOf(doc, {"keys", id}) : placeOf(doc, {"desktop", "keys", id})) =
+                keys[i];
+        }
+    }
+    void keyNames(Path path, const std::map<std::string, std::string>& names) const {
+        if (!names.empty() || at(doc, path) != nullptr)
+            placeOf(doc, path) = names;
+    }
+    void padButtons(Path path, const PadButtons& buttons) const {
+        Json& out = placeOf(doc, path);
+        if (!out.is_object())
+            out = Json::object();
+        for (std::size_t i = 0; i < kPadActions; i++)
+            out[idOf(static_cast<PadAction>(i))] = buttons[i] ? Json(*buttons[i]) : Json(nullptr);
+    }
+    void steerStick(const PadSettings& pad) const {
+        placeOf(doc, {"padTuning", "steerStick"}) = pad.steerStick;
+        for (const auto& [name, pedal] : kPedals)
+            placeOf(doc, {"padTuning", "pedalSources", name}) = jsonOf(pad.pedals.of(pedal));
+    }
+    void wheelButtons(Path path, const WheelButtons& buttons) const {
+        Json out = Json::object();
+        for (std::size_t i = 0; i < kPadActions; i++) {
+            Json& place = out[idOf(static_cast<PadAction>(i))];
+            if (const auto& b = buttons[i])
+                place = b->button >= 0
+                            ? Json{{"device", b->device}, {"button", b->button}}
+                            : Json{{"device", b->device}, {"hat", b->hat}, {"direction", b->direction}};
+        }
+        placeOf(doc, path) = out;
+    }
+    void wheelAxis(Path path, const std::optional<WheelAxis>& axis) const {
+        placeOf(doc, path) = axis ? Json{{"device", axis->device},
+                                         {"axis", axis->axis},
+                                         {"idle", axis->idle},
+                                         {"full", axis->full}}
+                                  : Json(nullptr);
+    }
     void wheelType(const WheelSettings& wheel) const {
         // A type the player never chose stays unsaved, as the web's first-run setup would still ask for it
         if (wheel.typeChosen)
@@ -395,6 +612,15 @@ struct Lister {
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void id(Path, const std::optional<std::string>&) const {}
     void carSkins(Path, const std::map<std::string, std::string>&) const {}
+    // The bindings have a model of their own (app/control_bindings.hpp)
+    void keys(const KeyBindings&) const {}
+    void keyNames(Path, const std::map<std::string, std::string>&) const {}
+    void padButtons(Path, const PadButtons&) const {}
+    void steerStick(const PadSettings& pad) const {
+        out.emplace_back("padTuning.steerStick", pad.steerStick);
+    }
+    void wheelButtons(Path, const WheelButtons&) const {}
+    void wheelAxis(Path, const std::optional<WheelAxis>&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
 };
 
@@ -449,6 +675,18 @@ struct Setter {
     void idList(Path, std::vector<std::string>&, std::size_t) const {}
     void id(Path, std::optional<std::string>&) const {}
     void carSkins(Path, std::map<std::string, std::string>&) const {}
+    void keys(KeyBindings&) const {}
+    void keyNames(Path, std::map<std::string, std::string>&) const {}
+    void padButtons(Path, PadButtons&) const {}
+    void steerStick(PadSettings& pad) const {
+        const std::string before = pad.steerStick;
+        choice({"padTuning", "steerStick"}, pad.steerStick, {"left", "right"});
+        // The pedals make way for it
+        if (pad.steerStick != before)
+            pad.pedals = pedalsOffSteeringStick(pad.pedals, pad.steerStick == "right");
+    }
+    void wheelButtons(Path, WheelButtons&) const {}
+    void wheelAxis(Path, std::optional<WheelAxis>&) const {}
     void wheelType(WheelSettings& wheel) const {
         const std::string* v = std::get_if<std::string>(&value);
         if (key == "wheel.type" && v && (*v == "direct_drive" || *v == "belt_gear")) {

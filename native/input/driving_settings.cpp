@@ -21,6 +21,7 @@ PadTuning padTuning(const PadSettings& p) {
     out.brakeGamma = p.brakeGamma;
     out.pedalDeadzone = p.stickPedalDeadzone;
     out.steersRight = p.steerStick == "right";
+    out.pedals = p.pedals;
     out.assist = assistTuning(p.assist);
     return out;
 }

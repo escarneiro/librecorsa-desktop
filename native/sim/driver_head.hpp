@@ -40,6 +40,33 @@ struct HeadPose {
 /// A camera at the head moved so
 CameraPlace withHead(const CameraPlace& from, const HeadPose& head, const CarPose& car);
 
+/// Where the player turns the driver's head (radians), in the car: yaw + to the left, pitch + up
+struct LookAngles {
+    double yaw = 0.0;
+    double pitch = 0.0;
+};
+
+/// The head as the player looks around (the web's `FreeLookHead`): it follows softly, and no faster than a
+/// head turns
+class LookingHead {
+public:
+    LookAngles update(double seconds, const LookAngles& target);
+    void reset();
+
+private:
+    struct Axis {
+        double at = 0.0;
+        double speed = 0.0;
+        void follow(double target, double seconds);
+    };
+    Axis yaw_;
+    Axis pitch_;
+};
+
+/// A camera at the head turned so: about the car's up, then about its own sideways, which keeps the picture
+/// level
+CameraPlace lookingAround(const CameraPlace& from, const LookAngles& look, const CarPose& car);
+
 /// The driver's neck (the web's render/camera-rig.ts, head movement "natural"): it holds the eyes steady
 /// against the body's quick pitch and roll, and turns them a little to where the car slides and to the corner
 /// ahead

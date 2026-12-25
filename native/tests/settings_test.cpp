@@ -99,11 +99,61 @@ TEST_CASE("settings are read as the web version reads them") {
         Json expected = defaults;
         expected.merge_patch(c["fields"]);
         expected["camera"] = c["camera"];
+        // Null is a value there, which a merge takes for "leave it out"
+        for (const char* at : {"/padButtons", "/padTuning/pedalSources"})
+            if (const Json::json_pointer place(at); c["fields"].contains(place))
+                expected[place] = c["fields"][place];
         const std::string difference = firstDifference(written(s, folder.path), expected);
         CHECK_MESSAGE(difference.empty(), difference);
         cases++;
     }
     CHECK(cases >= 2500);
+}
+
+TEST_CASE("the port's own bindings are kept in its own part of the file") {
+    const Folder folder;
+    PlayerSettings mine;
+    mine.keys = rebindKey(mine.keys, KeyAction::Usage, 0, "KeyU");
+    mine.keyNames = {{"Semicolon", "\u00c7"}};
+    mine.padButtons = rebindPadButton(mine.padButtons, PadAction::Handbrake, 5);
+    mine.pad.pedals.clutch = PedalSource{false, 4, 0};
+    mine.wheel.buttons =
+        rebindWheelButton(mine.wheel.buttons, PadAction::Camera, {"1234:abcd", -1, 1, 8}).buttons;
+    mine.wheel.buttons[static_cast<std::size_t>(PadAction::Boost)].reset();
+    mine.wheel.handbrake = WheelAxis{"1234:abcd", 2, -1.0, 0.75};
+    const Json doc = written(mine, folder.path);
+    CHECK(doc["desktop"]["keys"]["usage"] == Json::array({"KeyU"}));
+    CHECK(doc["keys"]["headlights"] == Json::array({"F9"}));
+    CHECK_FALSE(doc["keys"].contains("usage"));
+    CHECK(doc["desktop"]["wheelButtons"]["camera"] ==
+          Json{{"device", "1234:abcd"}, {"hat", 1}, {"direction", 8}});
+    CHECK(doc["desktop"]["wheelButtons"]["boost"].is_null());
+    CHECK_FALSE(doc["wheel"].contains("buttons"));
+    CHECK(parsePlayerSettings(doc.dump()) == mine);
+    // Its defaults, beside keys of the web's: the player's own go first
+    const PlayerSettings web = parsePlayerSettings(
+        R"({"keys": {"tvCamera": ["F9", "F11", "KeyB"]}, "desktop": {"keys": {"odometer": ["KeyC"]}}})");
+    CHECK(keysOf(web.keys, KeyAction::TvCamera) == std::vector<std::string>{"F9", "KeyB"});
+    CHECK(keysOf(web.keys, KeyAction::Usage).empty());
+    CHECK(keysOf(web.keys, KeyAction::Odometer) == std::vector<std::string>{"KeyC"});
+    CHECK(keysOf(web.keys, KeyAction::Camera).empty());
+    CHECK(keysOf(web.keys, KeyAction::BoostLatch).empty());
+    CHECK(keysOf(web.keys, KeyAction::MfdUp) == std::vector<std::string>{"Equal"});
+    CHECK(keysOf(web.keys, KeyAction::Throttle) == std::vector<std::string>{"KeyW"});
+    // What isn't a button or a lever is none
+    const auto wheelOf = [](const char* text) {
+        return parsePlayerSettings(std::string(R"({"desktop": )") + text + "}").wheel;
+    };
+    CHECK(wheelOf(R"({"wheelButtons": []})").buttons == defaultWheelButtons());
+    for (const char* button :
+         {R"({"button": 3})", R"({"device": "a", "button": 128})", R"({"device": "a", "button": -1})",
+          R"({"device": "a", "hat": 0, "direction": 3})", R"({"device": "a", "hat": 0})", "3"})
+        CHECK(wheelOf((std::string(R"({"wheelButtons": {"camera": )") + button + "}}").c_str()).buttons ==
+              WheelButtons{});
+    CHECK(wheelOf(R"({"wheelHandbrake": {"device": "a", "axis": 5, "idle": -3, "full": 1}})").handbrake ==
+          WheelAxis{"a", 5, -1.0, 1.0});
+    CHECK_FALSE(wheelOf(R"({"wheelHandbrake": {"device": "a", "axis": 5, "full": 1}})").handbrake);
+    CHECK_FALSE(wheelOf(R"({"wheelHandbrake": {"axis": 5, "idle": -1, "full": 1}})").handbrake);
 }
 
 TEST_CASE("a car whose seat isn't moved isn't kept") {
@@ -387,6 +437,12 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     };
     Json settingsOnly = doc;
     settingsOnly.erase("library");
+    // What the keys and buttons do is no setting of one value either
+    for (const char* bindings : {"keys", "padButtons"})
+        CHECK(settingsOnly.erase(bindings) == 1);
+    for (const char* bindings : {"keys", "wheelButtons", "wheelHandbrake"})
+        CHECK(settingsOnly["desktop"].erase(bindings) == 1);
+    CHECK(settingsOnly["padTuning"].erase("pedalSources") == 1);
     count(settingsOnly);
     // The wheel's type is listed but not written while unchosen; the favourites and recents are lists, not settings
     CHECK(fields.size() == leaves + 1);
@@ -416,6 +472,11 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     CHECK(s.keyboard.steerSensitivity == 0.7);
     CHECK(setSettingField(s, "padTuning.steerStick", std::string("right")));
     CHECK(s.pad.steerStick == "right");
+    // The pedals make way for it, and come back
+    CHECK(s.pad.pedals == pedalSet(PedalSet::Stick, true));
+    CHECK(setSettingField(s, "padTuning.steerStick", std::string("left")));
+    CHECK(s.pad.pedals == defaultPedals());
+    CHECK(setSettingField(s, "padTuning.steerStick", std::string("right")));
     CHECK(setSettingField(s, "graphics.fpsCap", 90.0));
     CHECK(s.fpsCap == 90.0);
     CHECK(setSettingField(s, "audio.muted", true));

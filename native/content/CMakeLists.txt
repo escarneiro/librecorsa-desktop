@@ -12,6 +12,8 @@ add_library(lcd_stb_image STATIC stb_image.cpp)
 target_include_directories(lcd_stb_image SYSTEM PUBLIC ${LCD_STB_DIR})
 
 add_library(lcd_content STATIC
+    bindings.cpp
+    bindings.hpp
     body_floor.cpp
     hood_view.cpp
     circuit_ground.cpp

@@ -499,7 +499,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **8.1** The driver's view, left out of 7.8: the field of view, moving the seat in the cockpit and dash views for each car (`camera-nudges.ts`, `onboard-views.ts`), the neck (`camera-rig.ts`, head movement "natural") and the helmet camera (`head-motion.ts`), with their settings and the seat's panel | M | Every view is the web's camera in made-up drives, with each of them on |
-| [ ] | **8.2** One's own keys and buttons (`bindings.ts`, `key-layout.ts`): choosing them for keyboard, gamepad and wheel, clashes shown, pedals on the triggers or either stick, a handbrake on each device, and looking around with the right stick where no pedal is on it (`free-look.ts`) | L | Every action can be moved and is kept; the DualShock 4 and the G29 drive with chosen buttons |
+| [x] | **8.2** One's own keys and buttons (`bindings.ts`, `key-layout.ts`): choosing them for keyboard, gamepad and wheel, clashes shown, pedals on the triggers or either stick, a handbrake on each device, and looking around with the right stick where no pedal is on it (`free-look.ts`) | L | Every action can be moved and is kept; the DualShock 4 and the G29 drive with chosen buttons |
 | [ ] | **8.3** The in-car menu (`mfd-tabs.ts`, `mfd-input.ts`): its tabs, the car's dials while driving (traction control, ABS, brake bias, maps, differential), the keys' layouts that go with it, and the car's extra switches (`extra-switches.ts`) | L | A dial turned while driving changes the car as in the web |
 | [ ] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
 | [ ] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
@@ -526,8 +526,25 @@ field is made of its hosted cars; here it races with the test car and the player
   cars that both have
 - `DriveState::chassisG`, what an accelerometer in the car reads, is new for the helmet camera and compared with the web in
   every drive
-- Left out: the hint about the seat on a car's first drive (`SeatPrompt`), with the other hints of a first drive; the
-  car's own keys as printed on the keyboard, with 8.2
+- Left out: the hint about the seat on a car's first drive (`SeatPrompt`), with the other hints of a first drive
+
+8.2, one's own keys and buttons (`content/bindings`, `input/button_actions`, `input/keys_down`, `input/input_capture`,
+`input/free_look`, `app/control_bindings`, `app/key_codes`, `app/qml/settings/*Bindings.qml`):
+
+- Keys go by their place on the keyboard (`KeyboardEvent.code`, from the scan code) and are called what this keyboard
+  prints there, learnt as they are pressed (`desktop.keyNames`). `keys` and `padButtons` are the web's own fields, and
+  the actions the port hasn't got yet keep theirs untouched, unseen in the settings
+- The keys start as the web's: W, A, S and D drive, and the arrows are kept for the in-car menu (8.3), with a layout to
+  drive on them instead. So the headlights are on U (they were on L, which will be the web's flying lap), M mutes, and
+  the port's two overlays, the computer's use and the odometer, moved to F9 and F10 (`desktop.keys`)
+- A gamepad starts with a layout of the port's own (the pedals on the right stick), beside the web's five
+- A wheel's buttons and a handbrake lever are in `desktop.wheelButtons` and `desktop.wheelHandbrake`: SDL numbers them
+  otherwise than a browser does, so the web's are left alone. Whatever is plugged in beside the wheel or without one
+  (button boxes, shifters, handbrakes) counts too
+- Beside a wheel a gamepad's buttons that don't drive the car (pause, view, HUD) still work; in the web none does
+- A gamepad's button taken from another action says so, as keys do; in the web only the wheel's and the keys' say it
+- Left out: the drawing of a gamepad with its actions on it (`PadMap`), and calibrating a wheel's rim and pedals, whose
+  axes the port knows for the G29 only
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

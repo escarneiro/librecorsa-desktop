@@ -90,6 +90,8 @@ FocusScope {
             spacing: 8
 
             UiText {
+                width: Math.min(implicitWidth, words.width - (row.changed ? 14 : 0))
+                wrapMode: Text.Wrap
                 role: "rowLabel"
                 color: row.disabled ? Theme.fog : Theme.chalk
                 text: row.label

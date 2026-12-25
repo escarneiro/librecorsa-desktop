@@ -1,6 +1,6 @@
 /**
  * What the web version reads of a settings text, for `tests/settings_test.cpp` to compare `content/player_settings`
- * with: the fields this program has (the driving view, the aids, the keys', pad's and wheel's tuning, force feedback,
+ * with: the fields this program has (the driving view, the aids, the keys and buttons, their tuning, force feedback,
  * the volume, the speed's unit), read by the web's own `parsePlayerSettings` from made-up settings (whole and broken,
  * fields of every kind and out of their ranges, duplicate keys, other fields around them) as JSON.parse reads them.
  * Each case's answer has the fields that differ from the web's defaults at their places in the file, as the program
@@ -12,6 +12,11 @@
 import { parsePlayerSettings, pushLibraryRecent, toggleLibraryFavorite, type ContentLibrary, type LibraryKind } from "../../src/lib/settings/player-settings";
 import { TIME_OF_DAY_PRESETS, applyConditionsChoice, resolveTimeOfDay, DEFAULT_SESSION_CONDITIONS } from "../../src/lib/sim/weather";
 import { DRIVING_CAMERA_MODES } from "../../src/lib/render/camera-modes";
+
+import { DEFAULT_KEY_BINDINGS, DEFAULT_PAD_PEDAL_SOURCES, KEY_ACTIONS, KEY_LAYOUTS, PAD_ACTIONS, PAD_LAYOUTS, PAD_PEDAL_SETS, RETIRED_FORMULA_STYLE_BUTTONS, RETIRED_GT_STYLE_BUTTONS } from "../../src/lib/input/bindings";
+
+// The port's pedals start on the right stick, the web's on the triggers: read with the port's, wherever a file has none
+Object.assign(DEFAULT_PAD_PEDAL_SOURCES, PAD_PEDAL_SETS.stick);
 
 /** mulberry32 from a fixed seed: the texts are written out with their answers, so any repeatable chance will do */
 let seed = 0x5e771295;
@@ -34,10 +39,10 @@ function value(likely: readonly unknown[]): unknown {
 }
 
 const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
-const OTHER = { device: "wheel", keys: { shiftUp: ["KeyE"] }, hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
+const OTHER = { device: "wheel", hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "seats"];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "seats"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -66,6 +71,12 @@ const FIELDS: Field[] = [
   [["racingLineStyle", "warning"], "choice", ["early", "normal", "late"]],
   [["racingLineStyle", "edges"], "boolean"],
   [["racingLineStyle", "edgeColour"], "choice", ["white", "braking"]],
+  [["keys"], "keys"],
+  [["padButtons"], "padButtons"],
+  [["padTuning", "pedalSources"], "pedals"],
+  [["padTuning", "freeLook"], "boolean"],
+  [["padTuning", "freeLookRange"], "number", 0.5, 1.5],
+  [["padTuning", "freeLookInvertY"], "boolean"],
   [["keyboardTuning", "throttleRiseS"], "number", 0, 1],
   [["keyboardTuning", "brakeRiseS"], "number", 0, 1],
   [["keyboardTuning", "steerRiseS"], "number", 0.05, 1],
@@ -152,9 +163,53 @@ function seatsOf(): unknown {
   return out;
 }
 
+// Without F11, which the port keeps for its full screen, and F9 and F10, its own actions
+const CODES = [...Object.values(DEFAULT_KEY_BINDINGS).flat(), "Escape", "Slash", "F1", "Digit5", "ControlLeft"];
+
+/** Keys of some actions or all: a layout's, changed here and there, now and then not keys at all */
+function keysIn(): unknown {
+  if (chance(0.1)) return value([[], null, "KeyW"]);
+  const out: Record<string, unknown> = {};
+  const share = pick([0.1, 0.5, 1]);
+  const layout = pick(Object.values(KEY_LAYOUTS));
+  for (const { id } of KEY_ACTIONS) {
+    if (!chance(share)) continue;
+    out[id] = chance(0.75) ? layout[id] : chance(0.2) ? value([["KeyW", 3, null], "KeyW"]) : Array.from({ length: Math.floor(within(0, 7)) }, () => pick(CODES));
+  }
+  if (chance(0.1)) out.other = ["KeyW"];
+  return out;
+}
+
+/** Never too big a number, which the program reads as null: here that unbinds a button */
+function padButtonsIn(): unknown {
+  if (chance(0.1)) return value([[], null, 3]);
+  const out: Record<string, unknown> = {};
+  const share = pick([0.1, 0.5, 1, 1]);
+  const layout = pick([...Object.values(PAD_LAYOUTS).map((l) => l.buttons), RETIRED_GT_STYLE_BUTTONS, RETIRED_FORMULA_STYLE_BUTTONS]);
+  const changed = chance(0.5) ? 0 : 0.2;
+  for (const { id } of PAD_ACTIONS)
+    if (chance(share)) out[id] = chance(changed) ? value([null, 0, 7, 11, 16, 63, 64, -1, 2.5]) : layout[id];
+  return out;
+}
+
+function pedalsIn(): unknown {
+  if (chance(0.1)) return value([[], null]);
+  const one = () => value([
+    null, { kind: "button", button: Math.floor(within(0, 17)) }, { kind: "button", button: 7 }, { kind: "axis", axis: Math.floor(within(0, 4)), sign: pick([1, -1]) },
+    { kind: "axis", axis: 3, sign: 1 }, { kind: "axis", axis: 3, sign: -1 }, { kind: "axis", axis: 1, sign: -1 }, { kind: "axis", axis: 3, sign: 0.5 }, { kind: "axis", axis: 64, sign: 1 },
+    { kind: "axis", axis: 2 }, { kind: "lever", axis: 1, sign: 1 }, { kind: "button", button: 1.5 }, { button: 3 },
+  ]);
+  const out: Record<string, unknown> = {};
+  for (const p of ["throttle", "brake", "clutch"]) if (chance(0.7)) out[p] = one();
+  return out;
+}
+
 /** A value for a field: often of its kind, in its range, at its ends or past them */
 function fieldValue(f: Field): unknown {
   if (f[1] === "seats") return seatsOf();
+  if (f[1] === "keys") return keysIn();
+  if (f[1] === "padButtons") return padButtonsIn();
+  if (f[1] === "pedals") return pedalsIn();
   if (f[1] === "whole") return value([null, 60, 60.5, within(f[2], f[3]), f[2] - 1, f[3] + 1, -0, TOO_BIG, "60"]);
   if (f[1] === "boolean") return value([true, false]);
   if (f[1] === "choice") return value([...f[2], f[2][0].toUpperCase(), ` ${f[2][0]}`]);
@@ -280,6 +335,16 @@ function typeChosen(raw: unknown): boolean {
   return type === "direct_drive" || type === "belt_gear";
 }
 
+/**
+ * With the port's pedals, on a stick, a file that steers with the right one and says nothing of the pedals has them on
+ * the left: the web needs no such rule
+ */
+function withPedals(raw: unknown): unknown {
+  const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (!obj(raw) || !obj(raw.padTuning) || obj(raw.padTuning.pedalSources)) return raw;
+  return { ...raw, padTuning: { ...raw.padTuning, pedalSources: {} } };
+}
+
 const cases: { text: string; camera: string | null; fields: Record<string, unknown> }[] = [];
 for (let i = 0; i < COUNT; i++) {
   const text = textOf(documentOf());
@@ -289,7 +354,7 @@ for (let i = 0; i < COUNT; i++) {
   } catch {
     // As loadPlayerSettings: the defaults
   }
-  const s = parsePlayerSettings(raw) as unknown as Record<string, unknown>;
+  const s = parsePlayerSettings(withPedals(raw)) as unknown as Record<string, unknown>;
   if (neverAsked(raw)) s.timeOfDayChosen = false;
   // As the program writes them, where they differ from the defaults: each field at its place, the wheel's type
   // wherever the file chose one
@@ -297,6 +362,12 @@ for (let i = 0; i < COUNT; i++) {
   for (const f of FIELDS) {
     const chosenType = f[0][0] === "wheel" && f[0][1] === "type";
     const v = readOf(s, f[0]);
+    if (f[1] === "keys" || f[1] === "pedals" || f[1] === "padButtons") {
+      // A file without buttons gets the port's own
+      const theirs = f[1] === "padButtons" ? typeof (raw as Record<string, unknown> | null)?.padButtons === "object" && (raw as Record<string, unknown>).padButtons !== null && !Array.isArray((raw as Record<string, unknown>).padButtons) : JSON.stringify(v) !== JSON.stringify(readOf(DEFAULTS, f[0]));
+      if (theirs) place(fields, f[0], v);
+      continue;
+    }
     if (chosenType ? typeChosen(raw) : !Object.is(v, readOf(DEFAULTS, f[0]))) place(fields, f[0], v);
   }
   if (JSON.stringify(s.library) !== JSON.stringify(DEFAULTS.library)) fields.library = s.library;

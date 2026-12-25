@@ -29,6 +29,8 @@ public:
         /// The helmet camera's strength, if the player wants it; only on a free head
         std::optional<double> helmet = std::nullopt;
         bool openCockpit = false;
+        /// Where the player looks, in the views from inside
+        LookAngles look{};
     };
     struct View {
         CameraPlace place;
@@ -50,6 +52,7 @@ private:
     RoadShake roadShake_;
     Neck neck_;
     HelmetCamera helmet_;
+    LookingHead looking_;
     /// Driven so far (s)
     double time_ = 0.0;
 };

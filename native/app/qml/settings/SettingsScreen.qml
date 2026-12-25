@@ -26,6 +26,8 @@ FocusScope {
     readonly property var values: scene.settingValues
     readonly property var defaults: scene.settingDefaults
     readonly property string detail: values["ui.detail"] === "advanced" ? "advanced" : "simple"
+    /// What each key and button does (ControlBindings)
+    readonly property QtObject bindings: scene.bindings
     readonly property bool ffbOn: values["wheel.ffbEnabled"] === true
 
     /// Opens on a category (and tab), with the cursor on the categories
@@ -46,6 +48,7 @@ FocusScope {
             Qt.callLater(() => nav.focusZone("settings-nav"));
     }
     function close() {
+        bindings.cancel();
         visible = false;
         if (opener)
             opener.forceActiveFocus();
@@ -77,15 +80,15 @@ FocusScope {
         windowMode: { id: "windowMode", kind: "segmented", key: "desktop.windowMode", label: "Window mode",
                       hint: "F11 or Alt+Enter switches it anywhere, while driving too", def: "windowed",
                       options: [{ id: "windowed", label: "Windowed" }, { id: "fullscreen", label: "Fullscreen" }] },
-        adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust,
-                      hint: seatKeysIn(texts.display.camera.adjustSeatHint) },
+        adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust },
         resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
                       action: texts.display.camera.resetSeatsButton },
         testDirection: { id: "testDirection", kind: "test", label: texts.forces.testDirection, hint: texts.forces.testDirectionHint }
     })
     /// What holds the seat's panel open in a text of the web's
     function seatKeysIn(text) {
-        return text.replace("{key}", "C").replace("{button}", Navigation.prompts === "playstation" ? "△" : "Y");
+        const button = texts.padButtonNames[Navigation.family][bindings.padButtons.camera] || texts.padButtonLabels[bindings.padButtons.camera];
+        return text.replace("{key}", bindings.keys.camera[0] || "the camera key").replace("{button}", button || "the camera button");
     }
     /// A row's button
     function act(row) {
@@ -120,16 +123,21 @@ FocusScope {
         ] },
         { id: "controls", label: texts.screen.categories.controls, icon: "controls", tabs: [
             { id: "keyboard", label: texts.screen.tabs.controls.keyboard, cards: [
-                { title: texts.keyboard.feel, rows: ["throttleRiseS", "brakeRiseS", "steerRiseS", "steerReturnS", "steerSensitivity", "halfThrottle", "halfBrake"] }
+                { title: texts.keyBindings.title, description: () => texts.keyBindings.description, bindings: "keys", rows: [] },
+                { title: texts.keyboard.feel, rows: ["throttleRiseS", "brakeRiseS", "steerRiseS", "steerReturnS", "steerSensitivity", "halfThrottle", "halfBrake"] },
+                { title: texts.fixedKeys.title, bindings: "fixed", advanced: true, rows: [] }
             ] },
             { id: "controller", label: texts.screen.tabs.controls.controller, cards: [
                 { title: texts.steeringFeel.title, rows: ["padSensitivity", "steerStick"] },
+                { title: texts.padButtons.title, description: padDescription, bindings: "pad", rows: [] },
+                { title: texts.freeLook.title, rows: ["freeLook", "freeLookRange", "freeLookInvertY"] },
                 { title: texts.fineTuning.title, rows: ["steeringRate", "deadzone", "outerDeadzone", "linearity", "throttleGamma", "brakeGamma",
                     "stickPedalDeadzone"] }
             ] },
             { id: "wheel", label: texts.screen.tabs.controls.wheel, cards: [
                 { title: texts.wheel.title, description: () => screen.force.available ? "" : texts.wheel.noWheel,
                   rows: ["wheelType", "rotation", "customRotation"] },
+                { title: texts.wheelButtons.title, description: () => texts.wheelButtons.description, bindings: "wheel", rows: [] },
                 { title: texts.pedals.title, rows: ["wheelBrakeGamma"] },
                 { title: texts.wheel.steeringFilters, rows: ["steerDeadzone", "steerSmoothingS"] }
             ] }
@@ -211,11 +219,33 @@ FocusScope {
         if (tab.advancedOnly !== undefined)
             return true;
         for (const c of tab.cards)
-            if (!c.shown || c.shown())
+            if (c.advanced)
+                return true;
+            else if (!c.shown || c.shown())
                 for (const id of allRows(c))
                     if (rowOf(id).advanced)
                         return true;
         return false;
+    }
+
+    // The cards of keys and buttons, which aren't made of rows
+    function padDescription() {
+        const right = values["padTuning.steerStick"] === "right";
+        const t = texts.padButtons;
+        return bindings.pedalSet === "stick" ? (right ? t.descriptionStickRight : t.descriptionStick)
+             : bindings.pedalSet === "triggers" ? (right ? t.descriptionTriggersRight : t.descriptionTriggers)
+             : right ? t.descriptionCustomRight : t.descriptionCustom;
+    }
+    function ownBindings(which) {
+        return which === "keys" ? bindings.keysChanged : which === "pad" ? bindings.padChanged : which === "wheel" && bindings.wheelChanged;
+    }
+    function resetBindings(which) {
+        if (which === "keys")
+            bindings.resetKeys();
+        else if (which === "pad")
+            bindings.resetPad();
+        else if (which === "wheel")
+            bindings.resetWheel();
     }
 
     function allRows(card) {
@@ -333,6 +363,12 @@ FocusScope {
             return seatKeysIn(texts.display.camera.adjustSeatOff);
         if (row.id === "resetSeats" && !scene.seatsMoved)
             return texts.display.camera.resetSeatsOff;
+        if (row.id === "freeLook" || row.id === "freeLookRange" || row.id === "freeLookInvertY") {
+            const taken = bindings.rightStickTaken;
+            if (taken !== "")
+                return taken === "steering" ? texts.freeLook.offSteerStick : texts.freeLook.offStickPedals;
+            return row.id !== "freeLook" && !values["padTuning.freeLook"] ? texts.freeLook.off : null;
+        }
         if (row.kind === "test")
             return !ffbOn ? "" : screen.force.available ? null : texts.forces.needsWheel;
         return null;
@@ -348,6 +384,11 @@ FocusScope {
         }
         if (row.special === "fieldOfView" && values.cockpitFovDeg)
             return texts.cockpitFovDeg.hintCarDefault.replace("{degrees}", carFieldOfView);
+        // Not in the row itself: another key would make every row anew, and the cursor would lose its place
+        if (row.id === "adjustSeat")
+            return seatKeysIn(texts.display.camera.adjustSeatHint);
+        if (row.id === "muted")
+            return bindings.keys.mute[0] ? "Key " + bindings.keys.mute[0] : "";
         return row.hint || "";
     }
     function textOfValue(row, v) {
@@ -606,7 +647,7 @@ FocusScope {
                         Repeater {
                             // In Simple a card of Advanced rows alone is left out (the web's SettingsCard)
                             model: screen.advancedOnly ? [] : screen.tab.cards.filter(c => (!c.shown || c.shown())
-                                && (screen.detail === "advanced" || !screen.allRows(c).every(id => screen.rowOf(id).advanced)))
+                                && (screen.detail === "advanced" || (c.bindings && !c.advanced) || !screen.allRows(c).every(id => screen.rowOf(id).advanced)))
 
                             Card {
                                 id: card
@@ -631,15 +672,22 @@ FocusScope {
                                     size: "sm"
                                     icon: "reset"
                                     text: screen.texts.field.reset
-                                    visible: card.changedRows.length > 0
+                                    visible: card.changedRows.length > 0 || screen.ownBindings(card.modelData.bindings)
                                     Nav.skip: true
                                     onClicked: {
                                         resetCard.rows = card.changedRows;
+                                        resetCard.bindings = card.modelData.bindings || "";
                                         resetCard.title = screen.texts.field.resetTitle.replace("{card}", card.modelData.title);
                                         resetCard.open();
                                     }
                                 }
 
+                                Loader {
+                                    width: parent.width
+                                    active: !!card.modelData.bindings
+                                    visible: active
+                                    sourceComponent: ({ keys: keysKind, pad: padKind, wheel: wheelKind, fixed: fixedKind })[card.modelData.bindings]
+                                }
                                 Repeater {
                                     model: card.shown
 
@@ -724,6 +772,40 @@ FocusScope {
             text: screen.texts.field.showAdvanced
             onClicked: screen.setDetail("advanced")
         }
+    }
+
+    Component {
+        id: keysKind
+
+        KeyBindings {
+            onSaid: text => toasts.show(text, "info")
+            objectName: "keyBindings"
+            bindings: screen.bindings
+        }
+    }
+    Component {
+        id: padKind
+
+        PadBindings {
+            onSaid: text => toasts.show(text, "info")
+            objectName: "padBindings"
+            bindings: screen.bindings
+            steersRight: screen.values["padTuning.steerStick"] === "right"
+        }
+    }
+    Component {
+        id: wheelKind
+
+        WheelBindings {
+            onSaid: text => toasts.show(text, "info")
+            objectName: "wheelBindings"
+            bindings: screen.bindings
+        }
+    }
+    Component {
+        id: fixedKind
+
+        FixedKeys {}
     }
 
     // One row of the data, as its kind's row
@@ -972,6 +1054,7 @@ FocusScope {
         id: resetCard
 
         property var rows: []
+        property string bindings
 
         text: screen.texts.field.resetBodyDefault
         confirmLabel: screen.texts.field.resetConfirm
@@ -979,6 +1062,7 @@ FocusScope {
         onConfirmed: {
             for (const r of rows)
                 screen.reset(r);
+            screen.resetBindings(bindings);
         }
     }
     ConfirmDialog {

@@ -227,6 +227,8 @@ public:
     /// The same event after the interface had it. `taken` whether a part took it.
     /// @returns whether the navigation took it
     bool after(QEvent& event, bool taken);
+    /// The buttons are for something else for now: a control being chosen in the settings
+    void hold(bool held) { held_ = held; }
     /// The pads, each frame. `send` gives the interface a key and says whether a part took it.
     void pads(const std::vector<InputDevice>& devices, double nowMs, const std::function<bool(QKeyEvent&)>& send);
 
@@ -242,6 +244,7 @@ private:
     void focusMoved();
     /// The part under the pointer is one that can't be used now
     bool onDisabledPart(QPointF scenePoint) const;
+    bool held_ = false;
     bool sendingPad_ = false;
 
     Mode mode_ = Mode::Pointer;

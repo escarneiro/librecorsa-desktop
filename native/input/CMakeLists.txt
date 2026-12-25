@@ -1,6 +1,8 @@
 # input: wheels, pedals and gamepads, on SDL3, and what the player does with them as the car's input. No Qt
 # here, and SDL never opens a window or takes its events.
 add_library(lcd_input STATIC
+    button_actions.cpp
+    button_actions.hpp
     controls.cpp
     controls.hpp
     devices.cpp
@@ -15,8 +17,14 @@ add_library(lcd_input STATIC
     force_feedback.cpp
     force_feedback.hpp
     force_limiter.hpp
+    free_look.cpp
+    free_look.hpp
     headlight_switch.cpp
     headlight_switch.hpp
+    input_capture.cpp
+    input_capture.hpp
+    keys_down.cpp
+    keys_down.hpp
     menu_pad.cpp
     menu_pad.hpp
     wheel.cpp

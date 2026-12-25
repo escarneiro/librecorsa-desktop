@@ -2,7 +2,7 @@
  * Where the web version's driving cameras are and what shakes them, for tests/driving_camera_test.cpp: the places on
  * made-up cars (src/lib/ported-car-model.ts, read from its source as it isn't exported, and render/onboard-views.ts)
  * and the camera of each view (render/camera-rig.ts, with the player's shake from render/camera-feel.ts) on made-up
- * drives over bumps and kerbs, with the head fixed to the car, on its neck and with the helmet camera
+ * drives over bumps and kerbs, with the head fixed to the car, on its neck, with the helmet camera and looking around
  * (render/head-motion.ts); and the player's own seat (settings/camera-nudges.ts).
  *
  * From the repository's root:
@@ -164,6 +164,8 @@ const drives = Array.from({ length: 12 }, (_, d) => {
     if (d >= 4 && chance(0.02)) still = 4;
     const driving = still-- <= 0;
     const helmet = head.helmet !== null && (i < 40 || i > 46) ? { strength: head.helmet, openCockpit: head.open } : null;
+    // The player looks here and there, and ahead again
+    const look = d >= 3 && i % 40 > 12 ? { yawRad: 1.9 * Math.sin(Math.floor(i / 14) * 2.3 + d), pitchRad: 0.7 * Math.cos(Math.floor(i / 9) * 1.7 + d) } : null;
     const physics = { telemetry, worldQuaternion: turn, worldPosition: position.clone(), ...shape, rideHeightOffsetM: 0, pitchRad: 0, rollRad: 0, vxMs: speed, vyMs, yawRateRadS: 0, sMeters: 0, lateralOffsetM: lateral };
     chassis.position.copy(position);
     chassis.quaternion.copy(turn);
@@ -172,14 +174,14 @@ const drives = Array.from({ length: 12 }, (_, d) => {
       const feel = cameraFeelFrame(wanted, { mode: shown, speedKmh: telemetry.speedKmh, inVr: false, triple: false, menu: false }, { ...NO_CAMERA_FEEL });
       rig.update({
         dt, nowMs, mode: shown, car: physics, carPos: position.clone(), carVelocity: velocity, anchor: eyes[shown] ?? null, chassis,
-        onboardFovShift: 0, headMovement: head.natural ? "natural" : "static", driving, inVr: false, menu: null, feel, helmetCam: helmet,
+        onboardFovShift: 0, headMovement: head.natural ? "natural" : "static", driving, inVr: false, menu: null, feel, helmetCam: helmet, freeLook: look,
       } as unknown as CameraRigFrame);
       return [...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov];
     });
     return {
       dt, roaming, reset: i === 90, position: position.toArray(), turn: turn.toArray(), velocity: velocity.toArray(),
       g: [telemetry.longitudinalG, telemetry.lateralG, telemetry.verticalG], travels: telemetry.suspensionTravelMm, kerb: [...kerb],
-      kmh: telemetry.speedKmh, sideways: vyMs, forwards: speed, ahead: ahead.toArray(), lateral, upG: telemetry.chassisVerticalG, driving, helmet: helmet?.strength ?? null, seen,
+      kmh: telemetry.speedKmh, sideways: vyMs, forwards: speed, ahead: ahead.toArray(), lateral, upG: telemetry.chassisVerticalG, driving, helmet: helmet?.strength ?? null, look: look && [look.yawRad, look.pitchRad], seen,
     };
   });
   return { car: d, modes, wanted, head, wheelbase: shape.wheelbaseM, gravityHeight: shape.cgHeightM, frames };

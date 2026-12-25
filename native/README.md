@@ -107,17 +107,25 @@ from a model of its own, the car's), and swaps back.
 
 | | Keys | Gamepad | Wheel (Logitech G29) |
 | :-- | :-- | :-- | :-- |
-| Throttle, brake | W or ↑, S or ↓ (F and G half way) | Right stick up, down | Pedals |
-| Steer | A or ←, D or → | Left stick | Rim |
+| Throttle, brake | W, S (F and G half way) | Right stick up, down | Pedals |
+| Steer | A, D | Left stick | Rim |
 | Handbrake, on a car that has one | Tab, held | | |
 | Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral | Right, left paddle; both together neutral |
-| Pause menu | Esc | Options (Menu, Start) | |
-| Grid start | Backspace | Share (View, Back) | |
+| Pause menu | Esc | Options (Menu, Start) | Options |
+| Grid start | Backspace | Share (View, Back) | Share |
 
+These are the ones it starts with. Settings › Controls gives each action other keys (two each) and buttons: choose a
+place, then press the key or button; one that did something else is swapped with it or taken from it, and the line under
+the table says so. Keys can drive on the arrows instead of W, A, S and D; a gamepad has six layouts, its pedals go on the
+triggers, on a stick or anywhere else, one by one, with a clutch if wanted; and the wheel's page takes the buttons of whatever
+else is plugged in (a button box, a shifter) and a handbrake's lever, pulled once to show how far it goes. The keys are
+kept by their place on the keyboard and shown as it prints them. Esc, F11 and / stay as they are. `content/bindings` has the
+rules, the web version's (`lib/input/bindings.ts`), and `app/control_bindings` what the screens ask of them. With no pedal
+on the right stick (and the left one steering) it turns the driver's head in the views from inside the car.
 Settings › Controls › Controller can swap the sticks: the right one steers, and the throttle and brake go to the left.
 The keys work with either, as in the web version: their pedals ramp and ease off past the tyres' grip when the car's ABS
 or traction control is off (not on the Sim level, which has no such help), and keys and stick steer through the web
-version's steering assist, with its stick curve and dead zones. A wheel, when there is one, is the device and the gamepad is left alone. Its rim turns the car's steering
+version's steering assist, with its stick curve and dead zones. A wheel, when there is one, is the device, and of a gamepad beside it only the buttons that don't drive the car count (pause, view, HUD). Its rim turns the car's steering
 wheel 1:1, up to the car's own lock (900 degrees on the Scirocco and the Bonneville), at the rotation its driver is set
 to: on Linux read from the driver's `range` file, so a change in Oversteer or the like counts, else 900. The brake has
 the web version's curve, and the clutch pedal counts once it is pressed past half way, the car working its own until
@@ -256,14 +264,14 @@ brake (down), and the plain axes of anything else. "Play tone" plays a quiet tes
 `--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then left, after three seconds; any
 key or click stops it. `--timings` prints the frame rate and how long the graphics card takes for a frame, every second.
 
-U shows the computer's use while driving (`--usage`: from the start), renewed every second: the whole computer's CPU,
+F9 shows the computer's use while driving (`--usage`: from the start), renewed every second: the whole computer's CPU,
 the game's share of it and the busiest core; the graphics card's use by every program, the game's share, its time for a
 frame, and the card's memory. The game's own figures are measured everywhere (its CPU not on Windows); the whole CPU's
 come from Linux's `/proc/stat`, and the whole card's and its memory from what its Linux driver tells in `/sys`, which
 amdgpu does. What isn't known is left out. A card that has little to do slows its clock, so a high share at a low load
 is no sign of trouble: the time for a frame says more.
 
-The headlights come on by themselves in the dark. L switches them on or off while driving, Y flashes the high beam as long
+The headlights come on by themselves in the dark. U switches them on or off while driving, Y flashes the high beam as long
 as it is held; on a gamepad pressing the left stick flashes, and switches when held for half a second. `content/headlamps`
 finds a car's lamps, `shaders/headlamp.glsl` has the beam's shape. The check:
 

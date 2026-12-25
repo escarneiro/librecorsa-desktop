@@ -1,9 +1,11 @@
 #include "app/scene_controls.hpp"
 
+#include "app/key_codes.hpp"
 #include "app/title_content.hpp"
 #include "app/ui_cues.hpp"
 #include "content/shadow_casters.hpp"
 #include "input/driving_settings.hpp"
+#include "input/free_look.hpp"
 #include "sim/setup_sheet.hpp"
 
 #include <QKeyEvent>
@@ -91,6 +93,10 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     // The panel shows both
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::seatPanelChanged);
     connect(this, &SceneControls::seatChanged, this, &SceneControls::seatPanelChanged);
+    bindings_ = std::make_unique<ControlBindings>(
+        ControlBindings::Hooks{.settings = [this]() -> const PlayerSettings& { return settings_; },
+                               .change = [this](const PlayerSettings& next) { changeSettings(next); }});
+    connect(this, &SceneControls::settingsChanged, bindings_.get(), &ControlBindings::follow);
     garage_ = std::make_unique<GarageModel>(GarageModel::Hooks{
         .chassis = [this](const ChassisSetup& chassis) {
             setup_.chassis = chassis;
@@ -468,8 +474,6 @@ void SceneControls::setLive(bool live) {
         setFlying(false);
         setDriving(false);
         setTitle(false);
-        // A button held as the car starts (Start on the title screen) is no press for the game
-        padBefore_ = pad_.value_or(PadReading{});
         live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_, walls_);
         // Cold tyres are as warm as the air
         startDay();
@@ -478,7 +482,8 @@ void SceneControls::setLive(bool live) {
         hud_.forgetBest();
         live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
         controls_.reset();
-        controls_.holdAsBefore(pad_, wheel_);
+        // Start on the title screen, say
+        holdButtons();
         // The player's rim turns as far as the car's steering wheel
         controls_.wheelLock = data_->wheelLock;
         applySettings();
@@ -538,7 +543,7 @@ void SceneControls::setPaused(bool paused) {
     live_->setPaused(paused);
     // The button that chose Resume or Grid start is still down
     if (!paused)
-        controls_.holdAsBefore(pad_, wheel_);
+        holdButtons();
     // The menu opens on Resume
     if (paused)
         setMenuChoice(0);
@@ -654,8 +659,6 @@ void SceneControls::openSeatPanel() {
     seatRow_ = 0;
     // A button held as it opens counts once let go and pressed again
     seatRepeats_ = Clock::time_point::max();
-    held_ = {};
-    flashHeld_ = false;
     cameraKeyDown_.reset();
     cameraButtonDown_.reset();
     live_->setPaused(true);
@@ -670,7 +673,7 @@ void SceneControls::closeSeatPanel() {
     seatPanel_ = false;
     live_->setPaused(false);
     // The button that closed it is still down
-    controls_.holdAsBefore(pad_, wheel_);
+    holdButtons();
     emit seatPanelChanged();
 }
 
@@ -773,11 +776,13 @@ bool SceneControls::seatPanelKey(const QKeyEvent& press) {
             resetSeat();
         break;
     case Qt::Key_Escape:
-    case Qt::Key_C:
         if (!press.isAutoRepeat())
             closeSeatPanel();
         break;
     default:
+        if (const auto found = keyActions_.find(keyCodeOf(press));
+            found != keyActions_.end() && found->second == KeyAction::Camera && !press.isAutoRepeat())
+            closeSeatPanel();
         break;
     }
     return true;
@@ -787,13 +792,13 @@ bool SceneControls::seatKeys(const QKeyEvent& press) {
     if (!live_ || waiting())
         return false;
     const int key = press.key();
-    if (press.modifiers().testFlag(Qt::AltModifier)) {
+    if (press.modifiers().testFlag(Qt::AltModifier) && !keys_.altDrives(keyActions_)) {
         // Nothing else sees a key pressed with Alt
         if (const SeatKey does = seatKey(key); does.known)
             moveSeat(does.step);
         return true;
     }
-    if (key != Qt::Key_BracketLeft && key != Qt::Key_BracketRight)
+    if ((key != Qt::Key_BracketLeft && key != Qt::Key_BracketRight) || keyActions_.contains(keyCodeOf(press)))
         return false;
     const double step = key == Qt::Key_BracketLeft ? -1.0 : 1.0;
     CarSeat any;
@@ -1161,6 +1166,8 @@ void SceneControls::putSetupOn() {
 void SceneControls::applySettings() {
     controls_.pad = padTuning(settings_.pad);
     controls_.keys = keyTuning(settings_.keyboard, settings_.assistPreset);
+    controls_.keys.hasClutch = !keysOf(settings_.keys, KeyAction::Clutch).empty();
+    keyActions_ = keyLookup(settings_.keys);
     controls_.wheel.tuning = wheelTuning(playerWheel(), controls_.wheel.tuning);
     if (!live_)
         return;
@@ -1553,7 +1560,8 @@ void SceneControls::placeCamera(double seconds, const CarPose& car, const CarSha
                          .upG = now.chassisG,
                          .kmh = road.kmh},
                 .helmet = settings_.helmetCamera ? std::optional(settings_.helmetStrength) : std::nullopt,
-                .openCockpit = !cabin_};
+                .openCockpit = !cabin_,
+                .look = looking()};
     }
     const std::optional<CarEye> eye = eyeOf(seat_);
     state.speedBlur = static_cast<float>(feel.blur);
@@ -1569,14 +1577,20 @@ void SceneControls::steer() {
     const auto now = Clock::now();
     const double seconds = std::chrono::duration<double>(now - steered_).count();
     steered_ = now;
+    // In the menus as well, so a button that closes one isn't pressed for the car
+    ButtonActions::Frame actions = readActions();
+    const bool waited = waiting();
     if (live_)
-        padButtons();
+        workButtons(actions);
     if (!live_)
         return;
     // Each frame, as the car waits without; not while the pause menu has the keys and buttons
     if (!waiting()) {
+        if (waited)
+            actions.pressed.reset();
         const DrivingControls::Frame frame =
-            controls_.frame(held_, pressed_, pad_, wheel_, live_->state(), std::min(seconds, kLongestFrame));
+            controls_.frame(keys_.held(keyActions_), pressed_, {actions, deviceButtons_.lever}, pad_, wheel_,
+                            live_->state(), std::min(seconds, kLongestFrame));
         live_->set(frame.input, frame.rim);
         if (frame.takesOver)
             setAutopilot(false);
@@ -1881,11 +1895,13 @@ void SceneControls::giveOff(double seconds, const CarPose& car, const CarShape& 
 void SceneControls::workLights(Clock::time_point now) {
     const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
     const bool driven = live_ && !waiting() && !settingsOpen_;
-    const HeadlightButton::Step button = lightsButton_.update(pad_ && pad_->leftStick, nowMs, driven);
+    const HeadlightButton::Step button =
+        lightsButton_.update(has(actionsHeld_, PadAction::Headlights), nowMs, driven);
     if (button.switches)
         lights_.turn(sky_.elevation, sky_.rain);
-    flashing_ = flash_.update(flashHeld_ || button.flash, nowMs,
-                              driven && headlamps_ != nullptr && headlamps_->any());
+    const bool held = keys_.flash(keyActions_) || has(actionsHeld_, PadAction::HeadlightFlash);
+    flashing_ =
+        flash_.update(held || button.flash, nowMs, driven && headlamps_ != nullptr && headlamps_->any());
 }
 
 CarSurroundings SceneControls::lampsAround() const {
@@ -2046,17 +2062,16 @@ void SceneControls::handle(QEvent* event) {
         const auto* key = static_cast<QKeyEvent*>(event);
         if (key->isAutoRepeat())
             break;
-        if (key->key() == Qt::Key_C && cameraKeyDown_) {
+        const auto found = keyActions_.find(keyCodeOf(*key));
+        if (cameraKeyDown_ && found != keyActions_.end() && found->second == KeyAction::Camera) {
             cameraKeyDown_.reset();
             changeSeat();
         }
-        driveKey(key->key(), false);
         break;
     }
     case QEvent::FocusOut:
         // Their release goes to another window
-        held_ = {};
-        flashHeld_ = false;
+        keys_.clear();
         cameraKeyDown_.reset();
         break;
     case QEvent::KeyPress: {
@@ -2070,63 +2085,35 @@ void SceneControls::handle(QEvent* event) {
             break;
         if (seatPanelKey(*press) || seatKeys(*press))
             break;
-        if (live_ && menuKey(press->key()))
+        if (live_ && menuKey(*press))
             break;
         if (press->isAutoRepeat() && live_)
             break;
-        if (live_ && driveKey(press->key(), true))
-            break;
-        switch (press->key()) {
-        case Qt::Key_C:
-            // While driving on its release, if that comes soon enough: held, it is for the seat
-            if (live_ && !waiting())
-                cameraKeyDown_ = Clock::now();
-            else
-                changeSeat();
-            break;
-        // The web's keys: P the autopilot, Esc the pause menu, Backspace a new run, H the HUD, R the racing
-        // line; for testing O the odometer and U the computer's use, and so L for the headlights, which U is
-        // in the web
-        case Qt::Key_P:
-            setAutopilot(!autopilot());
-            break;
-        case Qt::Key_Escape:
+        if (press->key() == Qt::Key_Escape) {
             setPaused(true);
             break;
-        case Qt::Key_Backspace:
-            restart();
-            break;
-        case Qt::Key_H:
-            hudShown_ = !hudShown_;
-            emit hudShownChanged();
-            break;
-        case Qt::Key_L:
-            lights_.turn(sky_.elevation, sky_.rain);
-            break;
-        case Qt::Key_R:
-            setSettings({{"racingLine", !settings_.racingLine}});
-            break;
-        case Qt::Key_O:
-            setOdometerShown(!odometerShown_);
-            break;
-        case Qt::Key_U:
-            setUsageShown(!usageShown_);
-            break;
-        case Qt::Key_Left:
-            turn(-kPerKey, 0.0);
-            break;
-        case Qt::Key_Right:
-            turn(kPerKey, 0.0);
-            break;
-        case Qt::Key_Up:
-            turn(0.0, kPerKey);
-            break;
-        case Qt::Key_Down:
-            turn(0.0, -kPerKey);
-            break;
-        default:
-            break;
         }
+        // With nobody at the wheel the arrows turn the camera
+        if (!live_) {
+            switch (press->key()) {
+            case Qt::Key_Left:
+                turn(-kPerKey, 0.0);
+                return;
+            case Qt::Key_Right:
+                turn(kPerKey, 0.0);
+                return;
+            case Qt::Key_Up:
+                turn(0.0, kPerKey);
+                return;
+            case Qt::Key_Down:
+                turn(0.0, -kPerKey);
+                return;
+            default:
+                break;
+            }
+        }
+        if (const auto found = keyActions_.find(keyCodeOf(*press)); found != keyActions_.end())
+            act(found->second);
         break;
     }
     default:
@@ -2134,10 +2121,100 @@ void SceneControls::handle(QEvent* event) {
     }
 }
 
-bool SceneControls::menuKey(int key) {
+void SceneControls::act(KeyAction action) {
+    switch (action) {
+    case KeyAction::ShiftUp:
+        pressed_.shiftUp = live();
+        break;
+    case KeyAction::ShiftDown:
+        pressed_.shiftDown = live();
+        break;
+    case KeyAction::Neutral:
+        pressed_.neutral = live();
+        break;
+    case KeyAction::Camera:
+        // While driving on its release, if that comes soon enough: held, it is for the seat
+        if (live_ && !waiting())
+            cameraKeyDown_ = Clock::now();
+        else
+            changeSeat();
+        break;
+    case KeyAction::Autopilot:
+        setAutopilot(!autopilot());
+        break;
+    case KeyAction::Restart:
+        restart();
+        break;
+    case KeyAction::Hud:
+        hudShown_ = !hudShown_;
+        emit hudShownChanged();
+        break;
+    case KeyAction::Headlights:
+        lights_.turn(sky_.elevation, sky_.rain);
+        break;
+    case KeyAction::RacingLine:
+        setSettings({{"racingLine", !settings_.racingLine}});
+        break;
+    case KeyAction::Mute:
+        setSettings({{"audio.muted", !settings_.audio.muted}});
+        break;
+    case KeyAction::Odometer:
+        setOdometerShown(!odometerShown_);
+        break;
+    case KeyAction::Usage:
+        setUsageShown(!usageShown_);
+        break;
+    default:
+        // Held ones are read each frame, and the rest isn't in the port yet
+        break;
+    }
+}
+
+void SceneControls::noteKey(const QKeyEvent& event) {
+    const std::string code = keyCodeOf(event);
+    if (code.empty())
+        return;
+    if (event.type() == QEvent::KeyRelease) {
+        if (!event.isAutoRepeat())
+            keys_.release(code);
+        return;
+    }
+    keys_.press(code,
+                seatPanel_    ? KeysDown::Owner::SeatPanel
+                : takesKeys() ? KeysDown::Owner::Drive
+                              : KeysDown::Owner::Menu,
+                event.isAutoRepeat(), event.modifiers().testFlag(Qt::AltModifier));
+    // What this keyboard prints there, for the settings to call it so
+    const QString printed = printedOn(event);
+    if (printed.isEmpty() || event.nativeScanCode() == 0)
+        return;
+    const std::string name = printed.toStdString();
+    const auto known = settings_.keyNames.find(code);
+    const bool usual = keyLabel(code, name) == keyLabel(code);
+    if (usual ? known == settings_.keyNames.end()
+              : known != settings_.keyNames.end() && known->second == name)
+        return;
+    PlayerSettings next = settings_;
+    if (usual)
+        next.keyNames.erase(code);
+    else
+        next.keyNames[code] = name;
+    changeSettings(next);
+}
+
+LookAngles SceneControls::looking() const {
+    const PadSettings& pad = settings_.pad;
+    if (!pad_ || wheel_ || waiting() || !pad.freeLook || pad.steerStick == "right" ||
+        pedalOnRightStick(pad.pedals))
+        return {};
+    return stickToLook(pad_->rightX, pad_->rightY,
+                       {.range = pad.freeLookRange, .invertY = pad.freeLookInvertY});
+}
+
+bool SceneControls::menuKey(const QKeyEvent& press) {
     if (!livePaused_)
         return false;
-    switch (key) {
+    switch (press.key()) {
     case Qt::Key_Escape:
         resumeByKey();
         return true;
@@ -2154,9 +2231,11 @@ bool SceneControls::menuKey(int key) {
     case Qt::Key_Space:
         choose(menuChoice_);
         return true;
-    default:
+    default: {
         // The view still changes; the car's keys do nothing
-        return key != Qt::Key_C;
+        const auto found = keyActions_.find(keyCodeOf(press));
+        return found == keyActions_.end() || found->second != KeyAction::Camera;
+    }
     }
 }
 
@@ -2165,97 +2244,93 @@ void SceneControls::setSettingsOpen(bool open) {
         return;
     settingsOpen_ = open;
     if (!open)
-        padBefore_ = pad_.value_or(PadReading{});
+        holdButtons();
     emit settingsOpenChanged();
 }
 
-void SceneControls::padButtons() {
-    const PadReading now = pad_.value_or(PadReading{});
+MenuButtons SceneControls::menuButtonsNow() const {
+    MenuButtons out = deviceButtons_.menu;
+    if (!pad_)
+        return out;
+    // The D-pad, ✕, ○, Options, □ and △
+    for (const auto& [button, number] : {std::pair{MenuButton::Up, 12},
+                                         {MenuButton::Down, 13},
+                                         {MenuButton::Left, 14},
+                                         {MenuButton::Right, 15},
+                                         {MenuButton::Accept, 0},
+                                         {MenuButton::Back, 1},
+                                         {MenuButton::Start, 9},
+                                         {MenuButton::Reset, 2},
+                                         {MenuButton::Alt, 3}}) {
+        bool& down = out[static_cast<std::size_t>(button)];
+        down = down || pad_->held(number);
+    }
+    return out;
+}
+
+ButtonActions::Frame SceneControls::readActions() {
+    const ButtonActions::Frame now =
+        buttons_.update(settings_.padButtons, pad_, wheel_.has_value(), deviceButtons_.held);
+    actionsHeld_ = now.held;
+    return now;
+}
+
+void SceneControls::holdButtons() {
+    readActions();
+    menuBefore_ = menuButtonsNow();
+}
+
+void SceneControls::workButtons(const ButtonActions::Frame& actions) {
+    const MenuButtons now = menuButtonsNow();
     const bool panelWas = seatPanel_;
-    const auto pressed = [&](bool PadReading::*button) { return now.*button && !(padBefore_.*button); };
+    const auto down = [&](MenuButton button) { return now[static_cast<std::size_t>(button)]; };
+    const auto pressed = [&](MenuButton button) {
+        return down(button) && !menuBefore_[static_cast<std::size_t>(button)];
+    };
+    // Each menu closes with the button that opened it too, wherever that is
+    const bool pause = has(actions.pressed, PadAction::Pause);
+    const bool camera = has(actions.pressed, PadAction::Camera);
     if (settingsOpen_) {
         // Its own, through the menus' pad reading
     } else if (seatPanel_) {
         const Clock::time_point at = Clock::now();
-        for (const auto& [button, by] :
-             {std::pair{&PadReading::left, -1}, std::pair{&PadReading::right, 1}}) {
-            if (!(now.*button) || (!pressed(button) && at < seatRepeats_))
+        for (const auto& [button, by] : {std::pair{MenuButton::Left, -1}, std::pair{MenuButton::Right, 1}}) {
+            if (!down(button) || (!pressed(button) && at < seatRepeats_))
                 continue;
             seatRepeats_ = at + std::chrono::milliseconds(pressed(button) ? 300 : 60);
             stepSeat(seatRow_, by);
         }
-        if (pressed(&PadReading::up))
+        if (pressed(MenuButton::Up))
             setSeatRow(seatRow_ - 1);
-        if (pressed(&PadReading::down))
+        if (pressed(MenuButton::Down))
             setSeatRow(seatRow_ + 1);
-        if (pressed(&PadReading::shiftUp))
+        if (pressed(MenuButton::Accept))
             resetSeatRow(seatRow_);
-        if (pressed(&PadReading::shiftDown))
+        if (pressed(MenuButton::Reset))
             resetSeat();
-        if (pressed(&PadReading::east) || pressed(&PadReading::north) || pressed(&PadReading::start))
+        if (pressed(MenuButton::Back) || pressed(MenuButton::Alt) || pressed(MenuButton::Start) || pause ||
+            camera)
             closeSeatPanel();
     } else if (livePaused_) {
-        if (pressed(&PadReading::start) || pressed(&PadReading::east))
+        if (pressed(MenuButton::Start) || pressed(MenuButton::Back) || pause)
             resumeByKey();
-        else if (pressed(&PadReading::up))
+        else if (pressed(MenuButton::Up))
             stepMenu(-1);
-        else if (pressed(&PadReading::down))
+        else if (pressed(MenuButton::Down))
             stepMenu(1);
-        else if (pressed(&PadReading::shiftUp))
+        else if (pressed(MenuButton::Accept))
             choose(menuChoice_);
-    } else if (pressed(&PadReading::start)) {
+    } else if (pause) {
         setPaused(true);
-    } else if (pressed(&PadReading::back)) {
-        restart();
+    } else {
+        for (const auto& [button, action] : {std::pair{PadAction::Restart, KeyAction::Restart},
+                                             {PadAction::RacingLine, KeyAction::RacingLine},
+                                             {PadAction::Hud, KeyAction::Hud}})
+            if (has(actions.pressed, button))
+                act(action);
     }
-    cameraHeld(pressed(&PadReading::north) && !panelWas, now.north);
-    padBefore_ = now;
-}
-
-bool SceneControls::driveKey(int key, bool down) {
-    switch (key) {
-    case Qt::Key_W:
-    case Qt::Key_Up:
-        held_.throttle = down;
-        return true;
-    case Qt::Key_S:
-    case Qt::Key_Down:
-        held_.brake = down;
-        return true;
-    case Qt::Key_A:
-    case Qt::Key_Left:
-        held_.left = down;
-        return true;
-    case Qt::Key_D:
-    case Qt::Key_Right:
-        held_.right = down;
-        return true;
-    case Qt::Key_F:
-        held_.halfThrottle = down;
-        return true;
-    case Qt::Key_G:
-        held_.halfBrake = down;
-        return true;
-    // With Shift held Qt says Backtab
-    case Qt::Key_Tab:
-    case Qt::Key_Backtab:
-        held_.handbrake = down;
-        return true;
-    case Qt::Key_E:
-        pressed_.shiftUp = pressed_.shiftUp || down;
-        return true;
-    case Qt::Key_Q:
-        pressed_.shiftDown = pressed_.shiftDown || down;
-        return true;
-    case Qt::Key_Y:
-        flashHeld_ = down;
-        return true;
-    case Qt::Key_N:
-        pressed_.neutral = pressed_.neutral || down;
-        return true;
-    default:
-        return false;
-    }
+    cameraHeld(camera && !panelWas, has(actions.held, PadAction::Camera));
+    menuBefore_ = now;
 }
 
 } // namespace lcd

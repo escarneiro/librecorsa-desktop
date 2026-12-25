@@ -26,8 +26,9 @@ Item {
     readonly property string pillText: {
         if (shoulder)
             return family === "playstation" ? ({ lb: "L1", rb: "R1", lt: "L2", rt: "R2" })[button] : button.toUpperCase();
+        // A prompt bar going back to the keyboard says "keyboard" for a moment before its glyphs go
         if (system)
-            return ({ menu: { xbox: "Menu", playstation: "Options", generic: "Start" }, view: { xbox: "View", playstation: "Create", generic: "Select" } })[button][family];
+            return ({ menu: { xbox: "Menu", playstation: "Options", generic: "Start" }, view: { xbox: "View", playstation: "Create", generic: "Select" } })[button][family] ?? "";
         if (press)
             return family === "xbox" ? side + "S" : side + "3";
         return "";

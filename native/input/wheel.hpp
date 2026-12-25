@@ -66,9 +66,6 @@ struct WheelReading {
     double brake = 1.0;
     /// Nothing where the pedals have none
     std::optional<double> clutch;
-    // Held
-    bool shiftUp = false;
-    bool shiftDown = false;
     /// What the base's driver says it is set to (degrees), where it says
     std::optional<double> rotation;
 };

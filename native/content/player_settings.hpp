@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/bindings.hpp"
 #include "sim/camera_feel.hpp"
 #include "sim/driver_seat.hpp"
 
@@ -46,7 +47,7 @@ struct KeyboardSettings {
     bool operator==(const KeyboardSettings&) const = default;
 };
 
-/// `padTuning`: the stick, its pedals and the steering assist (pedal sources, rumble and free look are left alone)
+/// `padTuning`: the stick, its pedals, looking around and the steering assist (rumble is left alone)
 struct PadSettings {
     double steeringRate = 0.5;
     double deadzone = 0.05;
@@ -57,12 +58,20 @@ struct PadSettings {
     double stickPedalDeadzone = 0.1;
     /// "left" or "right": the stick that steers; the stick pedals are on the other
     std::string steerStick = "left";
+    /// Where each pedal is (`pedalSources`): the web's start on the triggers, the port's on the right stick
+    PedalSources pedals = defaultPedals();
+    /// The right stick turns the driver's head, where it has no other job (`freeLook`)
+    bool freeLook = true;
+    /// How far, times the usual
+    double freeLookRange = 1.0;
+    bool freeLookInvertY = false;
     AssistSliders assist;
 
     bool operator==(const PadSettings&) const = default;
 };
 
-/// `wheel`: the base, its pedals and its force (bindings, per-car strengths and telemetry are left alone)
+/// `wheel`: the base, its pedals and its force (per-car strengths and telemetry are left alone, and the
+/// bindings, which go by the browser's numbers)
 struct WheelSettings {
     /// "direct_drive" or "belt_gear"
     std::string type = "direct_drive";
@@ -85,6 +94,10 @@ struct WheelSettings {
     double ffbFilterS = 0.0;
     double ffbDownforceComp = 0.0;
     bool ffbCollisionGuard = true;
+    /// What its buttons do, and those of other devices beside it (`desktop.wheelButtons`)
+    WheelButtons buttons = defaultWheelButtons();
+    /// A handbrake lever on an axis (`desktop.wheelHandbrake`)
+    std::optional<WheelAxis> handbrake;
 
     bool operator==(const WheelSettings&) const = default;
 };
@@ -176,6 +189,13 @@ struct PlayerSettings {
     /// The racing line on the road (`racingLine`)
     bool racingLine = true;
     RacingLineSettings line;
+    /// What each key does (`keys`; the port's own actions in `desktop.keys`), and each of a gamepad's buttons
+    /// (`padButtons`)
+    KeyBindings keys = keyLayout(KeyLayout::Wasd);
+    PadButtons padButtons = defaultPadButtons();
+    /// What the player's keyboard prints on keys that an American one prints otherwise, as they are pressed
+    /// (`desktop.keyNames`): the settings call them so
+    std::map<std::string, std::string> keyNames;
     KeyboardSettings keyboard;
     PadSettings pad;
     WheelSettings wheel;

@@ -36,6 +36,7 @@ import {
   ffbStrength,
   fieldOfView,
   frameRate,
+  freeLookRows,
   headMovement,
   helmetCam,
   helmetCamStrength,
@@ -74,6 +75,9 @@ import { DRIVING_CAMERA_MODES } from "../../src/lib/render/camera-modes";
 import { PAD_SENSITIVITY } from "../../src/lib/input/device-input";
 import settingsText from "../../src/i18n/messages/en/settings.json";
 import setupText from "../../src/i18n/messages/en/setup.json";
+import gameText from "../../src/i18n/messages/en/game.json";
+import { padButtonLabel } from "../../src/lib/input/bindings";
+import { PAD_BUTTON_NAMES } from "../../src/components/menu/input-mode";
 
 const OUT = path.join(__dirname, "../app/qml/settings/rows.js");
 
@@ -87,10 +91,9 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
     hint: "Adjusts the line to current grip: earlier braking in the wet, with more fuel, or on cold or worn tyres. Does not affect the car or AI.",
     why: "the port's HUD has no target speed or braking cue",
   },
-  // The web says it only while the right stick steers, with its look round, which the port has not
-  steerStick: { hint: "The throttle and brake are on the other stick", why: "the port's pedals are always on a stick, and no stick looks around" },
-  // No mute key in the port
-  muted: { hint: null, why: "the port has no mute key" },
+  steerStick: { hint: "Stick pedals move to the other stick, and looking around is off while the right one steers", why: "the port's row says it once, whichever stick steers" },
+  // SettingsScreen says the key the player chose
+  muted: { hint: null, why: "the key may be another" },
   driverBody: {
     hint: "In the view from inside the car. From outside the driver always shows.",
     why: "the port has no replays or Trackside TV yet",
@@ -258,6 +261,7 @@ for (const row of [...assistSliders("keyboard"), ...assistSliders("controller")]
 for (const row of keyboardFeel) add(row);
 add(steeringFeel(setupText.steeringFeel.feel), "padSensitivity");
 add(steerStick);
+for (const row of freeLookRows) add(row);
 const PAD_ROWS = ["steeringRate", "deadzone", "outerDeadzone", "linearity", "throttleGamma", "brakeGamma", "stickPedalDeadzone"];
 for (const id of PAD_ROWS) add(controllerFineTuning.find((r) => r.id === id)!);
 // The wheel step's own rows (WheelStep.tsx: wheelTypeRow, invertRow), made as it makes them
@@ -362,6 +366,24 @@ const texts = {
   },
   pedals: { title: setupText.pedals.title },
   forces: setupText.forces,
+  freeLook: { title: setupText.freeLook.title, offStickPedals: settingsText.rows.freeLook.offStickPedals, offSteerStick: settingsText.rows.freeLook.offSteerStick, off: settingsText.rows.freeLookRange.off },
+  // The bindings' cards
+  keyBindings: setupText.keyBindings,
+  fixedKeys: setupText.fixedKeys,
+  padButtons: setupText.padButtons,
+  wheelButtons: setupText.wheelButtons,
+  keyActions: {
+    ...gameText.keyActions,
+    // The port's own two
+    usage: "Computer use",
+    odometer: "Odometer",
+  },
+  padActions: gameText.padActions,
+  padLayouts: gameText.padLayouts,
+  padPedals: gameText.pedals,
+  padButtonNames: PAD_BUTTON_NAMES,
+  // Those that every family calls the same: the D-pad's
+  padButtonLabels: Array.from({ length: 17 }, (_, b) => padButtonLabel(b)),
 };
 
 const header = `// Written by native/tools/export-settings-rows.ts from the web version's settings rows: don't edit by hand

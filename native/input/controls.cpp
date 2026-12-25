@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <format>
 
 namespace lcd {
 
@@ -18,17 +19,22 @@ struct WheelLayout {
     std::size_t clutch;
     /// An axis' value with the pedal released; the other end is fully down
     double pedalRest;
-    // The shift paddles' buttons
-    std::size_t shiftUp;
-    std::size_t shiftDown;
 };
 
-/// Tried with the wheel itself, on Linux. Its driver there orders the axes and buttons; other systems may do
-/// so differently.
+/// Tried with the wheel itself, on Linux. Its driver there orders the axes; other systems may do so
+/// differently.
 constexpr std::array kWheels{
-    // Logitech G29: the right paddle is button 4, the left 5, after ✕, □, ○ and △ (as the web version's table)
-    WheelLayout{0x046d, 0xc24f, 0, 2, 3, 1, 1.0, 4, 5},
+    // Logitech G29
+    WheelLayout{0x046d, 0xc24f, 0, 2, 3, 1, 1.0},
 };
+
+/// SDL's gamepad buttons by the browser's numbers. The triggers, 6 and 7, are axes in SDL.
+constexpr std::array<std::optional<PadButton>, kPadButtons> kStandard{
+    PadButton::South,        PadButton::East,          PadButton::West,      PadButton::North,
+    PadButton::LeftShoulder, PadButton::RightShoulder, std::nullopt,         std::nullopt,
+    PadButton::Back,         PadButton::Start,         PadButton::LeftStick, PadButton::RightStick,
+    PadButton::DpadUp,       PadButton::DpadDown,      PadButton::DpadLeft,  PadButton::DpadRight,
+    PadButton::Guide};
 
 double heardValue(const InputDevice& device, std::size_t axis, double otherwise) {
     return axis < device.axes.size() && device.axes[axis].heard ? device.axes[axis].value : otherwise;
@@ -78,62 +84,83 @@ std::optional<WheelReading> readWheel(const std::vector<InputDevice>& devices) {
         const auto pedal = [&](std::size_t axis) {
             return heardValue(device, axis, layout->pedalRest) * layout->pedalRest;
         };
-        const auto held = [&](std::size_t button) {
-            return button < device.buttons.size() && device.buttons[button];
-        };
         return WheelReading{.device = device.id,
                             .steer = heardValue(device, layout->steer, 0.0),
                             .throttle = pedal(layout->throttle),
                             .brake = pedal(layout->brake),
                             .clutch = pedal(layout->clutch),
-                            .shiftUp = held(layout->shiftUp),
-                            .shiftDown = held(layout->shiftDown),
                             .rotation = device.rotation};
     }
     return std::nullopt;
 }
 
 std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
-    // As SDL numbers a gamepad's buttons: the bottom one and the left one of the four
-    constexpr std::size_t kSouth = 0;
-    constexpr std::size_t kEast = 1;
-    constexpr std::size_t kWest = 2;
-    constexpr std::size_t kNorth = 3;
-    constexpr std::size_t kBack = 4;
-    constexpr std::size_t kStart = 6;
-    constexpr std::size_t kLeftStick = 7;
-    constexpr std::size_t kDpadUp = 11;
-    constexpr std::size_t kDpadDown = 12;
-    constexpr std::size_t kDpadLeft = 13;
-    constexpr std::size_t kDpadRight = 14;
     for (const InputDevice& device : devices) {
-        if (!device.gamepad || layoutOf(device) != nullptr)
+        if (!isPad(device))
             continue;
         const auto value = [&](GamepadAxis axis) {
             return heardValue(device, static_cast<std::size_t>(axis), 0.0);
         };
-        const auto held = [&](std::size_t button) {
-            return button < device.buttons.size() && device.buttons[button];
-        };
-        return PadReading{.leftX = value(GamepadAxis::LeftX),
-                          .leftY = value(GamepadAxis::LeftY),
-                          .rightX = value(GamepadAxis::RightX),
-                          .rightY = value(GamepadAxis::RightY),
-                          .leftTrigger = value(GamepadAxis::LeftTrigger),
-                          .rightTrigger = value(GamepadAxis::RightTrigger),
-                          .shiftUp = held(kSouth),
-                          .shiftDown = held(kWest),
-                          .start = held(kStart),
-                          .back = held(kBack),
-                          .east = held(kEast),
-                          .up = held(kDpadUp),
-                          .down = held(kDpadDown),
-                          .left = held(kDpadLeft),
-                          .right = held(kDpadRight),
-                          .north = held(kNorth),
-                          .leftStick = held(kLeftStick)};
+        PadReading out{.leftX = value(GamepadAxis::LeftX),
+                       .leftY = value(GamepadAxis::LeftY),
+                       .rightX = value(GamepadAxis::RightX),
+                       .rightY = value(GamepadAxis::RightY),
+                       .leftTrigger = value(GamepadAxis::LeftTrigger),
+                       .rightTrigger = value(GamepadAxis::RightTrigger),
+                       .buttons = {}};
+        for (std::size_t i = 0; i < kPadButtons; i++)
+            if (kStandard[i]) {
+                const auto button = static_cast<std::size_t>(*kStandard[i]);
+                out.buttons[i] = button < device.buttons.size() && device.buttons[button];
+            }
+        out.buttons[kLeftTriggerButton] = out.leftTrigger > kTriggerPressed;
+        out.buttons[kRightTriggerButton] = out.rightTrigger > kTriggerPressed;
+        return out;
     }
     return std::nullopt;
+}
+
+bool isPad(const InputDevice& device) {
+    return device.gamepad && layoutOf(device) == nullptr;
+}
+
+bool drivesWheel(const InputDevice& device, std::size_t axis) {
+    const WheelLayout* layout = layoutOf(device);
+    return layout != nullptr && (axis == layout->steer || axis == layout->throttle || axis == layout->brake ||
+                                 axis == layout->clutch);
+}
+
+std::string deviceKey(const InputDevice& device) {
+    return std::format("{:04x}:{:04x}", device.vendor, device.product);
+}
+
+DeviceButtons readButtons(const std::vector<InputDevice>& devices, const WheelButtons& buttons,
+                          const std::optional<WheelAxis>& lever) {
+    DeviceButtons out;
+    for (const InputDevice& device : devices) {
+        if (isPad(device))
+            continue;
+        const std::string key = deviceKey(device);
+        for (std::size_t i = 0; i < kPadActions; i++) {
+            const auto& bound = buttons[i];
+            if (!bound || bound->device != key)
+                continue;
+            const auto number =
+                static_cast<std::size_t>(std::max(0, bound->button >= 0 ? bound->button : bound->hat));
+            if (bound->button >= 0
+                    ? number < device.buttons.size() && device.buttons[number]
+                    : number < device.hats.size() && (device.hats[number] & bound->direction) != 0)
+                out.held.set(i);
+        }
+        if (lever && lever->device == key)
+            out.lever = std::max(
+                out.lever, pedalValue(heardValue(device, static_cast<std::size_t>(lever->axis), lever->idle),
+                                      {lever->idle, lever->full}));
+        if (const auto menu = menuButtonsOf(device))
+            for (std::size_t i = 0; i < kMenuButtons; i++)
+                out.menu[i] = out.menu[i] || (*menu)[i];
+    }
+    return out;
 }
 
 bool steeringHeard(const InputDevice& device) {

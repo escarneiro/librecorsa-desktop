@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/browser_model.hpp"
+#include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
@@ -21,9 +22,11 @@
 #include "content/windscreen.hpp"
 #include "core/chance.hpp"
 #include "hud/hud_mirror.hpp"
+#include "input/controls.hpp"
 #include "input/driving.hpp"
 #include "input/force_feedback.hpp"
 #include "input/headlight_switch.hpp"
+#include "input/keys_down.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
 #include "sim/car_grime.hpp"
@@ -143,6 +146,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadingChanged)
     /// The Garage (GarageModel): the car's setup
     Q_PROPERTY(QObject* garage READ garage CONSTANT)
+    /// What each key and button does (ControlBindings)
+    Q_PROPERTY(QObject* bindings READ bindingsObject CONSTANT)
     /// A screen (Settings, Garage) is open over the scene: its keys and pad are its own
     Q_PROPERTY(bool settingsOpen READ settingsOpen WRITE setSettingsOpen NOTIFY settingsOpenChanged)
 
@@ -248,6 +253,12 @@ public:
     /// The gamepad and the wheel to drive with now, if any: a wheel leaves the gamepad alone
     void setGamepad(const std::optional<PadReading>& pad) { pad_ = pad; }
     void setWheel(const std::optional<WheelReading>& wheel) { wheel_ = wheel; }
+    /// The buttons of wheels and of what is plugged in beside them
+    void setDeviceButtons(const DeviceButtons& buttons) { deviceButtons_ = buttons; }
+    /// Every key, as it goes down and up, whoever gets it then: what is held as a menu closes drives at once
+    void noteKey(const QKeyEvent& event);
+    /// The player drives, so the keys go straight to the car, past the interface
+    bool takesKeys() const { return live() && !waiting() && !settingsOpen_; }
     /// The wheel pulls as the car does while the player drives the live car with it. Kept in the settings.
     bool forceFeedback() const { return forceFeedback_; }
     void setForceFeedback(bool on);
@@ -334,6 +345,8 @@ public:
     /// The engineer's garage setups kept there go on the car at each start. Without a call: the car's own.
     void useGarage(GarageFile file);
     QObject* garage() { return garage_.get(); }
+    QObject* bindingsObject() { return bindings_.get(); }
+    ControlBindings& bindings() { return *bindings_; }
     /// The car's data as loaded, before any setup (none while nothing drives)
     const CarData* carData() const { return data_ ? &*data_ : nullptr; }
     const PlayerSettings& settings() const { return settings_; }
@@ -478,9 +491,8 @@ private:
     /// Starts watching a car that drives, or goes back to the standing one
     void watch(bool driven);
     /// @returns whether it is one of the keys to drive with
-    bool driveKey(int key, bool down);
     /// @returns whether the pause menu took it
-    bool menuKey(int key);
+    bool menuKey(const QKeyEvent& press);
     /// The gamepad's buttons for the game, not the car: pause, restart, and the menu's
     /// The pause menu's keys and pad: along its items, and back to the drive
     void stepMenu(int by);
@@ -497,7 +509,17 @@ private:
     bool seatKeys(const QKeyEvent& press);
     /// The camera key's and button's two uses: a tap changes the view, held they open the seat's panel
     void cameraHeld(bool buttonPressed, bool buttonDown);
-    void padButtons();
+    /// What a gamepad's or a wheel's buttons do besides driving
+    void workButtons(const ButtonActions::Frame& actions);
+    /// The menus' buttons held now, whatever they are bound to
+    MenuButtons menuButtonsNow() const;
+    ButtonActions::Frame readActions();
+    /// Buttons held now are no presses: those that started the car or closed a menu
+    void holdButtons();
+    /// What an action does as its key or button is pressed
+    void act(KeyAction action);
+    /// Where the player looks with the right stick, while it has nothing else to do
+    LookAngles looking() const;
     /// Writes the settings, if there is a file; a failure is shown as a problem
     void saveSettings();
     void readInstruments(const DriveState& car);
@@ -592,7 +614,6 @@ private:
     HeadlightButton lightsButton_;
     FlashTimer flash_;
     /// The flash's key
-    bool flashHeld_ = false;
     bool flashing_ = false;
     hud::SeenMirrors seenMirrors_;
     QRectF mirrorPlace_;
@@ -637,6 +658,7 @@ private:
     std::optional<SettingsFile> settingsFile_;
     std::optional<GarageFile> garageFile_;
     std::unique_ptr<GarageModel> garage_;
+    std::unique_ptr<ControlBindings> bindings_;
     /// The car's setup as the Garage has it, and the dials the player set (the others the assist preset's)
     SetupState setup_;
     /// A tyre setup was kept or changed: it goes on the car at its start
@@ -652,8 +674,8 @@ private:
     bool title_ = true;
     TitleCamera titleCamera_;
     Picture picture_;
-    /// Last frame's buttons, for their presses
-    PadReading padBefore_;
+    /// Last frame's, for their presses
+    MenuButtons menuBefore_{};
     std::shared_ptr<const CarSoundFiles> soundFiles_;
     CarSoundSource soundSource_;
     std::unique_ptr<CarSoundPlayer> sound_;
@@ -676,7 +698,13 @@ private:
     std::uint32_t feelDevice_ = 0;
     bool autopilot_ = false;
     DrivingControls controls_;
-    HeldKeys held_;
+    KeysDown keys_;
+    /// What each key does
+    std::map<std::string, KeyAction> keyActions_ = keyLookup(keyLayout(KeyLayout::Wasd));
+    ButtonActions buttons_;
+    /// Held now
+    ActionSet actionsHeld_;
+    DeviceButtons deviceButtons_;
     KeyPresses pressed_;
     std::optional<PadReading> pad_;
     std::optional<WheelReading> wheel_;

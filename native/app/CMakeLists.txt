@@ -7,6 +7,8 @@ add_executable(librecorsa-desktop
     browser_model.cpp
     browser_model.hpp
     content_paths.cpp
+    control_bindings.cpp
+    control_bindings.hpp
     content_paths.hpp
     focus_nav.cpp
     garage_model.cpp
@@ -17,6 +19,8 @@ add_executable(librecorsa-desktop
     frame_limiter.hpp
     hud_model.cpp
     hud_model.hpp
+    key_codes.cpp
+    key_codes.hpp
     line_guide.cpp
     line_guide.hpp
     frame_timings.hpp
@@ -64,7 +68,15 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml qml/Title.qml
     qml/Kit.qml
     qml/SeatPanel.qml
+    qml/settings/BindingRow.qml
+    qml/settings/BindingSlot.qml
+    qml/settings/BindingStatus.qml
+    qml/settings/BindingTable.qml
+    qml/settings/FixedKeys.qml
+    qml/settings/KeyBindings.qml
+    qml/settings/PadBindings.qml
     qml/settings/SettingsScreen.qml
+    qml/settings/WheelBindings.qml
     qml/settings/rows.js
     qml/title/ContentBrowser.qml
     qml/title/CreditsPanel.qml
