@@ -419,6 +419,12 @@ web's picture of the same place.
   keeps rain out and what is cut off a streak there are the web's, checked against its code, and the pictures are alike. It costs
   0.1 ms or less. As in the web, mirrors and reflections have no rain. Not ported: rain lit by a circuit's street lamps
   (milestone 8's circuits' lights) and the splashes on the ground of Ultra.
+- **7.13**, part 4 (2026-12-24): the tyres' spray. On a wet road the rear tyres throw up jets, the front ones a low wash, and
+  a plume of mist hangs behind the car, thicker with speed (from 32 km/h, whole at 160) and water; it drifts with the wind,
+  glows red in the tail lamps by night and white in headlamps. Puff by puff it is the web's to the last bit in four made-up
+  drives, as are its wisps and what its shader is told of the light. The pictures were compared with the spray of 200 km/h
+  forced on a standing car in both. It costs about 0.1 ms. Other cars' spray comes with other cars (milestone 8); the
+  sheets of water from deep puddles are Ultra's, not ported.
 
 ### Later milestones
 

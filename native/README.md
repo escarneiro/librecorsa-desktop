@@ -376,10 +376,12 @@ so that a dry road costs nothing more. The references are the web's own code, ru
 npx tsx native/tools/puddles-reference.ts > native/tests/puddles_reference.json
 npx tsx native/tools/wet-road-reference.ts > native/tests/wet_road_reference.json
 npx tsx native/tools/rain-reference.ts > native/tests/rain_reference.json
+npx tsx native/tools/tyre-spray-reference.ts > native/tests/tyre_spray_reference.json
 ```
 
 `render/rain_look` says how the falling rain is lit and moves, `render/falling_rain` draws its streaks and the headlamps'
-beams in it, and `content/cabin` where a closed car keeps it out (`shaders/rain_clip.glsl` cuts the streaks there).
+beams in it, and `content/cabin` where a closed car keeps it out (`shaders/rain_clip.glsl` cuts the streaks there). `sim/tyre_spray` is the water that
+tyres throw up, `render/spray_look` its light and `render/spray` draws it.
 
 On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works
 its tables out on the graphics card at each start; here the web's own generator made them once, and the part a circuit needs

@@ -23,16 +23,19 @@
 #include "render/picture.hpp"
 #include "render/road_surface.hpp"
 #include "render/sky.hpp"
+#include "render/spray.hpp"
 #include "render/sun_glare.hpp"
 #include "render/sun_shadow.hpp"
 #include "render/surface_maps.hpp"
 #include "render/swapchain.hpp"
 #include "render/tone_map.hpp"
 #include "render/wet_road.hpp"
+#include "sim/tyre_spray.hpp"
 
 #include <array>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace lcd {
@@ -95,6 +98,8 @@ struct SceneState {
     std::optional<RoadMarks::Car> rolling;
     /// What its tyres threw up and left beside the road; has to last until the frame is drawn
     const CarParticles* particles = nullptr;
+    /// The water its tyres threw up, which must last as long
+    std::span<const SeenSpray> spray;
     /// What its exhausts and brakes give off, which must last as long, and its body's place in the world
     const CarFumes* fumes = nullptr;
     Mat4 fumesBody{};
@@ -187,7 +192,7 @@ private:
     std::array<float, 2> groundBlur(const Camera& camera);
     void drawScene(VkCommandBuffer commands, const SceneState& scene);
     /// The part of what the car reflects that is due in this frame, after the shadows
-    void prepareRain(const SceneState& scene, VkExtent2D size);
+    void prepareWater(const SceneState& scene, VkExtent2D size);
     void drawReflections(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn);
     /// What the mirrors show, if it is due in this frame, after the shadows
     void drawMirrors(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn);
@@ -234,6 +239,7 @@ private:
     Particles particles_;
     Fumes fumes_;
     FallingRain rain_;
+    Spray spray_;
     CarReflections reflections_;
     ReflectionPace pace_;
     /// Of the frames, added up

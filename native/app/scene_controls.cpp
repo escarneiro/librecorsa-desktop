@@ -48,6 +48,10 @@ constexpr double kPerDegree = std::numbers::pi / 180.0;
 constexpr double kLongestFrame = 0.25;
 /// For framing a car without physics on the title screen (m)
 constexpr double kUsualWheelbase = 2.6;
+/// The brake lamps light from here, 0 to 1 of the pedal
+constexpr double kBraking = 0.05;
+/// A wheel with less on it doesn't press water out of the road (N)
+constexpr double kPresses = 100.0;
 /// As the web version's bridge to a wheel: all of its force, from nothing to all in 12 ms at the most
 constexpr ForceLimits kDrivingForce{1.0, 85.0};
 
@@ -197,6 +201,7 @@ void SceneControls::setContent(Content content) {
     headlamps_ = content.headlamps;
     seenMirrors_ = {};
     particles_.clear();
+    spray_.clear();
     fumes_ = rig_->fumes();
     fumes_.force(flames_);
     const CarEye* eye = rig_->eye(Seat::Cockpit);
@@ -1400,6 +1405,7 @@ SceneState SceneControls::drawn() {
         state.rolling = rollingCar(live_->state(), car);
     drawWheels(car, shape, state.frozen ? 0.0 : seconds, state);
     throwUp(state.frozen ? 0.0 : seconds, car, state);
+    state.spray = spray_.seen();
     const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;
     std::vector<CarDriver::Posed> figure;
     if (rig_->driver()) {
@@ -1457,10 +1463,16 @@ SceneState SceneControls::drawn() {
 
 void SceneControls::setPicture(const Picture& picture) {
     using Quality = GraphicsChoice::Quality;
-    if (picture.quality != picture_.quality)
-        particles_.set(picture.quality == Quality::Low      ? CarParticles::Amount::low()
-                       : picture.quality == Quality::Medium ? CarParticles::Amount::medium()
-                                                            : CarParticles::Amount::high());
+    if (picture.quality != picture_.quality) {
+        const bool low = picture.quality == Quality::Low;
+        const bool medium = picture.quality == Quality::Medium;
+        particles_.set(low      ? CarParticles::Amount::low()
+                       : medium ? CarParticles::Amount::medium()
+                                : CarParticles::Amount::high());
+        spray_.set(low      ? TyreSpray::Amount::low()
+                   : medium ? TyreSpray::Amount::medium()
+                            : TyreSpray::Amount::high());
+    }
     picture_ = picture;
 }
 
@@ -1469,8 +1481,10 @@ void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& stat
     // In a pause it all hangs in the air
     if (state.frozen)
         return;
+    const TyreSpray::Air air{weather_.water, weather_.wind.x, weather_.wind.z};
     if (!live_) {
         particles_.advance(seconds, nullptr);
+        spray_.advance(seconds, nullptr, air);
         return;
     }
     const DriveState& now = live_->state();
@@ -1489,6 +1503,21 @@ void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& stat
     from.ahead = rotated({0.0, 0.0, 1.0}, car.orientation);
     from.speed = now.place.forwards;
     particles_.advance(seconds, &from, now.wetness);
+
+    TyreSpray::Car wet;
+    int onRoad = 0;
+    for (std::size_t i = 0; i < kWheels; i++) {
+        const CarParticles::Wheel& wheel = from.wheels[i];
+        wet.tyres[i] = {wheel.at.x, wheel.ground, wheel.at.z};
+        onRoad += wheel.slide.load > kPresses && wheel.surface != Surface::Grass &&
+                  wheel.surface != Surface::Gravel;
+    }
+    wet.ahead = from.ahead;
+    wet.speed = from.speed;
+    wet.wetness = now.wetness;
+    wet.lamps = (lights_.on(sky_.elevation, sky_.rain) ? 1.0 : 0.3) + (now.brake > kBraking ? 0.7 : 0.0);
+    wet.onRoad = onRoad / 4.0;
+    spray_.advance(seconds, onRoad > 0 ? &wet : nullptr, air);
 }
 
 void SceneControls::giveOff(double seconds, const CarPose& car, const CarShape& shape,
@@ -1532,13 +1561,13 @@ void SceneControls::lightLamps(double seconds, const CarPose& car, const CarShap
     const Matrix axes = CarRig::axes(car, shape);
     state.headlamps = headlamps_->spots(beam, axes, picture_.quality == GraphicsChoice::Quality::High);
     if (WetRoad(state.water).mirrorsLamps()) {
-        state.roadLamps = headlamps_->roadLamps(on, readings.brake > 0.05, axes);
+        state.roadLamps = headlamps_->roadLamps(on, readings.brake > kBraking, axes);
     }
     // It lights the wet road, and the falling rain
     if (const auto lit = headlamps_->roadBeam(beam, axes))
         state.roadBeams.push_back(*lit);
     const Vec3& eye = state.camera.position;
-    state.flares = headlamps_->flares(beam, on, readings.brake > 0.05, axes, {eye[0], eye[1], eye[2]},
+    state.flares = headlamps_->flares(beam, on, readings.brake > kBraking, axes, {eye[0], eye[1], eye[2]},
                                       (driving_ || live_) && traitsOf(seat_).onCar);
     if (!titled()) {
         const std::vector<LampFlare> others =

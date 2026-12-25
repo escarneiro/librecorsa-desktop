@@ -118,6 +118,8 @@ add_library(lcd_sim STATIC
     tyre_pressure.hpp
     tyre_slip.cpp
     tyre_slip.hpp
+    tyre_spray.cpp
+    tyre_spray.hpp
     tyre_wear.cpp
     tyre_wear.hpp
     vehicle.cpp

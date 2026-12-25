@@ -32,6 +32,7 @@
 #include "sim/title_camera.hpp"
 #include "sim/track.hpp"
 #include "sim/track_ground.hpp"
+#include "sim/tyre_spray.hpp"
 #include "sim/weather.hpp"
 
 #include <QObject>
@@ -611,6 +612,7 @@ private:
     /// What the car has gathered since it left the grid
     CarGrime grime_;
     CarParticles particles_{chance()};
+    TyreSpray spray_{chance()};
     /// The exhausts always spit
     bool flames_ = false;
     QString problem_;

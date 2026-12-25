@@ -63,6 +63,8 @@ if(LCD_BUILD_APP)
         rain_look_test.cpp
         reflection_pace_test.cpp
         road_marks_test.cpp
+        spray_look_test.cpp
+        tyre_spray_test.cpp
         wet_road_test.cpp
         sun_cascades_test.cpp)
     target_include_directories(lcd_render_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

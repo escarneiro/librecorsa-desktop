@@ -90,6 +90,10 @@ add_library(lcd_render STATIC
     screen_pass.hpp
     sky.cpp
     sky.hpp
+    spray.cpp
+    spray.hpp
+    spray_look.cpp
+    spray_look.hpp
     sun_cascades.cpp
     sun_cascades.hpp
     sun_glare.cpp
@@ -156,6 +160,8 @@ lcd_add_shaders(lcd_render
     shaders/shadow.vert
     shaders/sky.frag
     shaders/sky_cube.comp
+    shaders/spray.frag
+    shaders/spray.vert
     shaders/tone_map.frag)
 # What air scatters, from tools/atmosphere-reference.ts
 lcd_embed(lcd_render atmosphere.bin kAtmosphere)
