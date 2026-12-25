@@ -31,6 +31,8 @@ add_executable(librecorsa-desktop
     loaded_scene.cpp
     loaded_scene.hpp
     main.cpp
+    mfd_model.cpp
+    mfd_model.hpp
     qml_overlay.cpp
     qml_overlay.hpp
     render_window.cpp
@@ -65,7 +67,7 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
     LCD_SOURCE_MODS="${PROJECT_SOURCE_DIR}/../public/mods"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
-qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml qml/Title.qml
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PauseMenu.qml qml/Title.qml
     qml/Kit.qml
     qml/SeatPanel.qml
     qml/settings/BindingRow.qml

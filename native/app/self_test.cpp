@@ -2,6 +2,7 @@
 
 #include "app/browser_model.hpp"
 #include "app/garage_model.hpp"
+#include "app/mfd_model.hpp"
 #include "app/ui_cues.hpp"
 #include "content/setup_share.hpp"
 #include "sim/setup_sheet.hpp"
@@ -805,6 +806,8 @@ const char* SelfTest::tryInput() {
             return "clicking Drive didn't start the car";
         if (const char* problem = trySeat())
             return problem;
+        if (const char* problem = tryMfd())
+            return problem;
         if (!quitToTitle())
             return "the pause menu's Main menu did nothing";
     }
@@ -1594,6 +1597,147 @@ const char* SelfTest::trySeat() {
     }
     scene.setSeatName(first);
     scene.changeSettings(before);
+    return nullptr;
+}
+
+const char* SelfTest::tryMfd() {
+    SceneControls& scene = window_.scene();
+    auto* mfd = qobject_cast<MfdModel*>(scene.mfd());
+    if (mfd == nullptr)
+        return "there is no in-car menu";
+    const PlayerSettings before = scene.settings();
+    // The test panel lies over the menu in a small window
+    window_.overlay()->root()->setProperty("dev", false);
+    const auto press = [&](int which, const QString& typed = {}, bool again = false) {
+        QKeyEvent down(QEvent::KeyPress, which, Qt::NoModifier, typed, again);
+        QCoreApplication::sendEvent(&window_, &down);
+        scene.state();
+        if (again)
+            return;
+        QKeyEvent up(QEvent::KeyRelease, which, Qt::NoModifier, typed);
+        QCoreApplication::sendEvent(&window_, &up);
+        scene.state();
+    };
+    const auto settled = [&] {
+        for (int i = 0; i < 4; i++)
+            window_.overlay()->polish();
+    };
+    // Once the car has said how its dials are
+    const auto value = [&](int row) { return mfd->values().value(row).toMap().value("text").toString(); };
+    const auto* panel = window_.overlay()->root()->findChild<QQuickItem*>("mfd");
+    if (panel == nullptr || !panel->isVisible() || !mfd->folded())
+        return "the in-car menu isn't there, closed, at the start";
+    press(Qt::Key_Down);
+    if (mfd->folded())
+        return "a dial key didn't open the in-car menu";
+    if (mfd->tab() != "info" || mfd->sheet() != "rel")
+        return "the press that opens the in-car menu did more";
+    press(Qt::Key_Right);
+    settled();
+    if (mfd->sheet() != "stnd" || scene.settings().mfdSheet != "stnd")
+        return "the right arrow didn't show the next sheet, or it isn't kept";
+    press(Qt::Key_Right);
+    scene.state();
+    settled();
+    if (mfd->tyres().value("corners").toList().size() != 4 ||
+        shownItem(window_.overlay()->root(), "mfdHeat") == nullptr)
+        return "the tyres' sheet shows no tyres";
+    press(Qt::Key_Return);
+    settled();
+    if (mfd->tab() != "car" || mfd->row() != 0 || mfd->dials().size() < 3)
+        return "Enter didn't show the car's dials";
+    const QString bias = value(0);
+    press(Qt::Key_Right);
+    const QString turned = value(0);
+    press(Qt::Key_Left);
+    if (turned == bias && value(0) == bias)
+        return "the arrows didn't turn the brake bias";
+    // Held, a dial key goes on: the traction control's to the end, then off again
+    press(Qt::Key_Down);
+    if (mfd->row() != 1)
+        return "the down arrow didn't go to the next dial";
+    for (int i = 0; i < 15; i++)
+        press(Qt::Key_Left, {}, true);
+    const bool off = mfd->values().value(1).toMap().value("off").toBool();
+    press(Qt::Key_Right, {}, true);
+    press(Qt::Key_Right, {}, true);
+    if (!off || value(1) != "2" || scene.settings().keys.empty())
+        return "the arrows held didn't turn the traction control";
+    settled();
+    // The mouse, on a row and on a tab
+    const auto click = [&](QQuickItem* item, double across) {
+        const QPointF at = item->mapToScene(QPointF(item->width() * across, item->height() / 2));
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, at, window_.mapToGlobal(at), Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                              Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        }
+    };
+    QQuickItem* row = shownItem(window_.overlay()->root(), "mfdDial-2");
+    if (row == nullptr)
+        return "the in-car menu draws no third dial";
+    click(row, 0.3);
+    if (mfd->row() != 2)
+        return "a click on a dial didn't go to it";
+    // A preset puts its dials on, and says so
+    mfd->choosePreset(1);
+    if (mfd->notice().value("name").toString().isEmpty() ||
+        value(static_cast<int>(mfd->dials().size()) - 1) != mfd->notice().value("name").toString())
+        return "a preset of the dials wasn't put on";
+    QQuickItem* tab = shownItem(window_.overlay()->root(), "mfdTab-info");
+    if (tab == nullptr)
+        return "the in-car menu draws no Info tab";
+    click(tab, 0.5);
+    if (mfd->tab() != "info")
+        return "a click on a tab didn't show it";
+    press(Qt::Key_O);
+    if (!mfd->folded())
+        return "O didn't close the in-car menu";
+    // The gamepad: ○ (1) tapped goes on by a tab, held it closes; the D-pad's right is 15
+    const auto pad = [&](std::optional<std::size_t> button, unsigned long ms = 0) {
+        PadReading reading;
+        if (button)
+            reading.buttons.set(*button);
+        scene.setGamepad(reading);
+        scene.state();
+        QThread::msleep(ms);
+        scene.state();
+    };
+    pad({});
+    pad(15);
+    pad({});
+    if (mfd->folded() || mfd->sheet() != "tyre")
+        return "the D-pad didn't open the in-car menu";
+    pad(1);
+    pad({});
+    if (mfd->tab() != "car")
+        return "the menu's button didn't go to the next tab";
+    pad(1, 500);
+    if (!mfd->folded())
+        return "the menu's button held didn't close it";
+    pad({});
+    if (!mfd->folded() || scene.paused())
+        return "letting go of the menu's button did something";
+    // With the HUD off there is no menu to work
+    press(Qt::Key_H);
+    press(Qt::Key_Down);
+    const bool deaf = mfd->folded() && !scene.hudShown();
+    press(Qt::Key_H);
+    if (!deaf)
+        return "the in-car menu took a key with the HUD off";
+    // It closes by itself, when that is asked for
+    scene.setSettings({{"hud.mfdAutoCollapse", true}});
+    press(Qt::Key_Down);
+    if (mfd->folded())
+        return "the in-car menu didn't open again";
+    if (const auto car = scene.liveState())
+        mfd->update(*car, 0, 1e15);
+    if (!mfd->folded())
+        return "the in-car menu didn't close by itself";
+    scene.setGamepad(std::nullopt);
+    scene.changeSettings(before);
+    window_.overlay()->root()->setProperty("dev", true);
     return nullptr;
 }
 

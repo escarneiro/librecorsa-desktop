@@ -97,6 +97,11 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
         ControlBindings::Hooks{.settings = [this]() -> const PlayerSettings& { return settings_; },
                                .change = [this](const PlayerSettings& next) { changeSettings(next); }});
     connect(this, &SceneControls::settingsChanged, bindings_.get(), &ControlBindings::follow);
+    mfd_ = std::make_unique<MfdModel>(
+        MfdModel::Hooks{.turn = [this](const GarageTuner& dials) { setDials(dials); },
+                        .settings = [this]() -> const PlayerSettings& { return settings_; },
+                        .change = [this](const PlayerSettings& next) { changeSettings(next); }});
+    connect(this, &SceneControls::settingsChanged, mfd_.get(), &MfdModel::follow);
     garage_ = std::make_unique<GarageModel>(GarageModel::Hooks{
         .chassis = [this](const ChassisSetup& chassis) {
             setup_.chassis = chassis;
@@ -209,6 +214,11 @@ void SceneControls::setContent(Content content) {
     mirrors_ = content.mirrors;
     glass_ = content.glass;
     wipers_ = content.wipers;
+    extras_ = content.extras;
+    extrasMoved_ = {};
+    extraSwitches_ = {};
+    if (extras_ != nullptr)
+        extraSwitches_ = {extras_->switches().there, extras_->switches().opens, extras_->switches().on};
     headlamps_ = content.headlamps;
     seenMirrors_ = {};
     particles_.clear();
@@ -482,6 +492,7 @@ void SceneControls::setLive(bool live) {
         hud_.forgetBest();
         live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
         controls_.reset();
+        extraSwitches_.shut();
         // Start on the title screen, say
         holdButtons();
         // The player's rim turns as far as the car's steering wheel
@@ -562,6 +573,7 @@ void SceneControls::restart() {
         car.toGrid();
     });
     controls_.reset();
+    extraSwitches_.shut();
     grime_ = {};
     camera_.reset();
     emit autopilotChanged();
@@ -990,6 +1002,7 @@ void SceneControls::useSettings(SettingsFile file) {
     loadSetup();
     startDay();
     applySettings();
+    mfd_->start();
     emit settingsChanged();
 }
 
@@ -1089,6 +1102,7 @@ void SceneControls::loadSetup() {
         }
     }
     setup_.tuner = shownTuner();
+    mfd_->setTuner(setup_.tuner);
     garage_->setWorld({.car = &*data_,
                        .ownTyres = own,
                        .setup = setup_,
@@ -1132,6 +1146,7 @@ void SceneControls::setDials(const GarageTuner& dials) {
     if (live_)
         live_->ask([dials](DrivenCar& car) { car.setTuner(dials); });
     setup_.tuner = shownTuner();
+    mfd_->setTuner(setup_.tuner);
     // The aid levels it touched, as the car then has them (the web's `onPlayer`)
     GarageTuner touched{};
     bool any = false;
@@ -1224,6 +1239,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     applySettings();
     saveSettings();
     setup_.tuner = shownTuner();
+    mfd_->setTuner(setup_.tuner);
     garage_->setTuner(setup_.tuner);
 }
 
@@ -1721,6 +1737,9 @@ SceneState SceneControls::drawn() {
         readInstruments(live_->state());
         hud_.update(live_->state(), runId_,
                     std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
+        mfd_->update(live_->state(), runId_,
+                     std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
+        extraSwitches_.move(live_->state().place.forwards * 3.6);
         garage_->setLive(live_->state());
     } else if (driving_) {
         car = drivenPose();
@@ -1730,6 +1749,7 @@ SceneState SceneControls::drawn() {
     shape.middle -= rig_->axlesAhead();
     if (!live_) {
         hud_.hide();
+        mfd_->hide();
         garage_->setLive(std::nullopt);
     }
     followDay(now);
@@ -1793,6 +1813,8 @@ SceneState SceneControls::drawn() {
         readings = dashReadingsOf(live_->state(), hud_.deltaS());
     workLights(now);
     const CarSurroundings around = lampsAround();
+    if (extras_ != nullptr)
+        joins(extras_->pose(extrasMoved_, readings.car, around, state.frozen ? 0.0 : seconds));
     state.carGlow = rig_->lamps().glow(lamps_, readings.car, around, seconds);
     if (dash_ != nullptr) {
         CarDash::Frame shown = dash_->update(dashMemory_, readings, around, waiting() ? 0.0 : seconds);
@@ -1911,6 +1933,7 @@ CarSurroundings SceneControls::lampsAround() const {
     out.headlights = titled() || lights_.on(sky_.elevation, sky_.rain);
     out.highBeam = flashing_;
     out.rain = sky_.rain;
+    out.switches = extraSwitches_.on();
     return out;
 }
 
@@ -2087,6 +2110,8 @@ void SceneControls::handle(QEvent* event) {
             break;
         if (live_ && menuKey(*press))
             break;
+        if (mfdKey(*press))
+            break;
         if (press->isAutoRepeat() && live_)
             break;
         if (press->key() == Qt::Key_Escape) {
@@ -2164,10 +2189,53 @@ void SceneControls::act(KeyAction action) {
     case KeyAction::Usage:
         setUsageShown(!usageShown_);
         break;
+    case KeyAction::MfdPage:
+    case KeyAction::Mfd:
+        if (mfdListens())
+            mfd_->press(action == KeyAction::Mfd ? MfdPress::Toggle : MfdPress::NextTab);
+        break;
+    case KeyAction::MpsPresetCycle:
+        if (live_ && !waiting())
+            mfd_->nextPreset();
+        break;
+    case KeyAction::MpsPreset1:
+    case KeyAction::MpsPreset2:
+    case KeyAction::MpsPreset3:
+    case KeyAction::MpsPreset4:
+        if (live_ && !waiting())
+            mfd_->choosePreset(static_cast<std::size_t>(action) -
+                               static_cast<std::size_t>(KeyAction::MpsPreset1));
+        break;
+    case KeyAction::ExtraA:
+    case KeyAction::ExtraB:
+        if (live_ && !waiting())
+            extraSwitches_.press(action == KeyAction::ExtraA ? 0 : 1, live_->state().place.forwards * 3.6);
+        break;
     default:
         // Held ones are read each frame, and the rest isn't in the port yet
         break;
     }
+}
+
+bool SceneControls::mfdKey(const QKeyEvent& press) {
+    // With Alt they move the seat
+    if (!mfdListens() || press.modifiers().testFlag(Qt::AltModifier))
+        return false;
+    const std::string code = keyCodeOf(press);
+    std::optional<MfdPress> does = pressTyped(settings_.keys, press.text().toStdString(), code);
+    // One left on its original key goes by what that key types, above
+    if (const auto found = keyActions_.find(code);
+        !does && found != keyActions_.end() && originalDialLabel(found->second, code).empty())
+        for (const auto& [action, way] : {std::pair{KeyAction::MfdUp, MfdPress::Up},
+                                          {KeyAction::MfdDown, MfdPress::Down},
+                                          {KeyAction::MfdPrev, MfdPress::Left},
+                                          {KeyAction::MfdNext, MfdPress::Right}})
+            if (found->second == action)
+                does = way;
+    if (!does)
+        return false;
+    mfd_->press(*does);
+    return true;
 }
 
 void SceneControls::noteKey(const QKeyEvent& event) {
@@ -2283,6 +2351,7 @@ void SceneControls::holdButtons() {
 void SceneControls::workButtons(const ButtonActions::Frame& actions) {
     const MenuButtons now = menuButtonsNow();
     const bool panelWas = seatPanel_;
+    const bool mfdWas = mfdListens();
     const auto down = [&](MenuButton button) { return now[static_cast<std::size_t>(button)]; };
     const auto pressed = [&](MenuButton button) {
         return down(button) && !menuBefore_[static_cast<std::size_t>(button)];
@@ -2325,10 +2394,25 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
     } else {
         for (const auto& [button, action] : {std::pair{PadAction::Restart, KeyAction::Restart},
                                              {PadAction::RacingLine, KeyAction::RacingLine},
-                                             {PadAction::Hud, KeyAction::Hud}})
+                                             {PadAction::Hud, KeyAction::Hud},
+                                             {PadAction::Mfd, KeyAction::Mfd},
+                                             {PadAction::ExtraA, KeyAction::ExtraA},
+                                             {PadAction::ExtraB, KeyAction::ExtraB},
+                                             {PadAction::MpsPresetCycle, KeyAction::MpsPresetCycle},
+                                             {PadAction::MpsPreset1, KeyAction::MpsPreset1},
+                                             {PadAction::MpsPreset2, KeyAction::MpsPreset2},
+                                             {PadAction::MpsPreset3, KeyAction::MpsPreset3},
+                                             {PadAction::MpsPreset4, KeyAction::MpsPreset4}})
             if (has(actions.pressed, button))
                 act(action);
     }
+    // Not a press that closes a menu
+    const bool mfd = mfdWas && mfdListens();
+    const double nowMs = std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
+    for (const MfdPress way : mfdWays_.update(actions, nowMs, mfd))
+        mfd_->press(way);
+    if (const auto press = mfdButton_.update(actions, nowMs, mfd))
+        mfd_->press(*press);
     cameraHeld(camera && !panelWas, has(actions.held, PadAction::Camera));
     menuBefore_ = now;
 }

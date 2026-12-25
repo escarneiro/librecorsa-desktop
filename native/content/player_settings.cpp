@@ -1,6 +1,7 @@
 #include "content/player_settings.hpp"
 
 #include "content/json_numbers.hpp"
+#include "content/locale_text.hpp"
 #include "content/mod_manifest.hpp"
 #include "core/jsmath.hpp"
 #include "sim/day_clock.hpp"
@@ -183,6 +184,10 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
     visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
+    visit.boolean({"hud", "mfdAutoCollapse"}, s.mfdFolds);
+    visit.choice({"desktop", "mfdTab"}, s.mfdTab, {"car", "info"});
+    visit.choice({"desktop", "mfdSheet"}, s.mfdSheet, {"rel", "stnd", "tyre"});
+    visit.presets({"tunerPresets"}, s.tunerPresets);
     visit.choice({"graphics", "quality"}, s.quality, {"low", "medium", "high"});
     visit.number({"graphics", "renderScale"}, s.renderScale, 0.5, 1.5);
     visit.boolean({"graphics", "sharpLow"}, s.sharpLow);
@@ -316,6 +321,63 @@ std::optional<WheelButton> wheelButtonIn(const Json* v) {
     if (hat && direction && (*direction == 1 || *direction == 2 || *direction == 4 || *direction == 8))
         return WheelButton{deviceIn(*v), -1, *hat, *direction};
     return std::nullopt;
+}
+
+// The scales that a preset's TC and ABS levels are on now (`TC_SCALE`, `ABS_SCALE`)
+constexpr double kTractionScale = 2.0;
+constexpr double kAbsScale = 2.0;
+
+/// One preset (the web's `sanitizeLiveTunerPresets`)
+TunerPreset presetIn(const Json& raw, const TunerPreset& usual) {
+    if (!raw.is_object())
+        return usual;
+    const auto text = [&raw](const char* key, const std::string& other, int most, bool capitals) {
+        const Json* v = field(raw, key);
+        return v && v->is_string() && !isBlank(v->get<std::string>())
+                   ? shortened(v->get<std::string>(), most, capitals)
+                   : other;
+    };
+    const auto number = [](const Json* v) { return v && v->is_number() ? v->get<double>() : NAN; };
+    TunerPreset out;
+    out.id = usual.id;
+    out.name = text("name", usual.name, 20, false);
+    out.shortLabel = text("shortLabel", usual.shortLabel, 4, true);
+    const Json* patch = field(raw, "patch");
+    if (patch != nullptr && patch->is_object()) {
+        for (std::size_t i = 0; i < kTunerDials; i++)
+            out.dials[i] = keptDial(static_cast<TunerDial>(i),
+                                    number(field(*patch, std::string(kTunerDialNames[i]).c_str())));
+        if (const Json* mode = field(*patch, "ersMode"); mode && mode->is_string())
+            for (const char* known : {"CHR", "LIC", "BAL", "RAC", "PSH"})
+                if (shortened(mode->get<std::string>(), 8, true) == known)
+                    out.ersMode = known;
+        if (const double mode = number(field(*patch, "driveMode")); std::isfinite(mode))
+            out.driveMode = js::round(clamp(mode, 0.0, 7.0));
+    }
+    // From before every car's levels were on one scale
+    if (number(field(raw, "tcScale")) != kTractionScale)
+        out.dials[static_cast<std::size_t>(TunerDial::TractionLevel)].reset();
+    if (number(field(raw, "absScale")) != kAbsScale)
+        out.dials[static_cast<std::size_t>(TunerDial::AbsLevel)].reset();
+    if (out.dials == GarageTuner{} && out.ersMode.empty() && !out.driveMode) {
+        out.dials = usual.dials;
+        out.ersMode = usual.ersMode;
+        out.driveMode = usual.driveMode;
+    }
+    return out;
+}
+
+Json jsonOf(const TunerPreset& preset) {
+    Json patch = Json::object();
+    for (std::size_t i = 0; i < kTunerDials; i++)
+        if (preset.dials[i])
+            patch[std::string(kTunerDialNames[i])] = *preset.dials[i];
+    if (!preset.ersMode.empty())
+        patch["ersMode"] = preset.ersMode;
+    if (preset.driveMode)
+        patch["driveMode"] = *preset.driveMode;
+    return {{"id", preset.id}, {"name", preset.name},       {"shortLabel", preset.shortLabel},
+            {"patch", patch},  {"tcScale", kTractionScale}, {"absScale", kAbsScale}};
 }
 
 /// Reads each field from a document, as `parsePlayerSettings` does
@@ -486,6 +548,12 @@ struct Reader {
             axis = WheelAxis{deviceIn(*v), *number, clamp(end("idle"), -1.0, 1.0),
                              clamp(end("full"), -1.0, 1.0)};
     }
+    void presets(Path path, TunerPresets& presets) const {
+        const Json* v = at(doc, path);
+        for (std::size_t i = 0; i < kTunerPresets; i++)
+            presets[i] = v && v->is_array() && i < v->size() ? presetIn((*v)[i], usualTunerPresets()[i])
+                                                             : usualTunerPresets()[i];
+    }
     void wheelType(WheelSettings& wheel) const {
         std::string type;
         choice({"wheel", "type"}, type, {"direct_drive", "belt_gear"});
@@ -574,6 +642,12 @@ struct Writer {
                                          {"full", axis->full}}
                                   : Json(nullptr);
     }
+    void presets(Path path, const TunerPresets& presets) const {
+        Json out = Json::array();
+        for (const TunerPreset& preset : presets)
+            out.push_back(jsonOf(preset));
+        placeOf(doc, path) = out;
+    }
     void wheelType(const WheelSettings& wheel) const {
         // A type the player never chose stays unsaved, as the web's first-run setup would still ask for it
         if (wheel.typeChosen)
@@ -621,6 +695,7 @@ struct Lister {
     }
     void wheelButtons(Path, const WheelButtons&) const {}
     void wheelAxis(Path, const std::optional<WheelAxis>&) const {}
+    void presets(Path, const TunerPresets&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
 };
 
@@ -687,6 +762,7 @@ struct Setter {
     }
     void wheelButtons(Path, WheelButtons&) const {}
     void wheelAxis(Path, std::optional<WheelAxis>&) const {}
+    void presets(Path, TunerPresets&) const {}
     void wheelType(WheelSettings& wheel) const {
         const std::string* v = std::get_if<std::string>(&value);
         if (key == "wheel.type" && v && (*v == "direct_drive" || *v == "belt_gear")) {

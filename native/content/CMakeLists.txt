@@ -38,6 +38,8 @@ add_library(lcd_content STATIC
     car_mirrors.hpp
     car_livery.cpp
     car_livery.hpp
+    car_extras.cpp
+    car_extras.hpp
     car_file.cpp
     car_file.hpp
     car_patch.cpp
@@ -87,6 +89,8 @@ add_library(lcd_content STATIC
     player_settings.cpp
     player_settings.hpp
     recorded_drive.cpp
+    tuner_presets.cpp
+    tuner_presets.hpp
     setup_share.cpp
     setup_share.hpp
     three_tree.cpp

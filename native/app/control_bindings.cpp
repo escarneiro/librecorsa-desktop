@@ -3,6 +3,7 @@
 #include "app/key_codes.hpp"
 #include "input/controls.hpp"
 #include "input/menu_pad.hpp"
+#include "input/mfd.hpp"
 
 #include <QKeyEvent>
 
@@ -16,17 +17,23 @@ namespace {
 
 /// The actions that something here answers to. The others keep their keys and buttons for the version that
 /// has them.
-constexpr std::array kKeys{KeyAction::Throttle,       KeyAction::Brake,     KeyAction::SteerLeft,
-                           KeyAction::SteerRight,     KeyAction::ShiftUp,   KeyAction::ShiftDown,
-                           KeyAction::Neutral,        KeyAction::Camera,    KeyAction::RacingLine,
-                           KeyAction::Mute,           KeyAction::Autopilot, KeyAction::Restart,
-                           KeyAction::ThrottleHalf,   KeyAction::BrakeHalf, KeyAction::Clutch,
-                           KeyAction::Handbrake,      KeyAction::Hud,       KeyAction::Headlights,
-                           KeyAction::HeadlightFlash, KeyAction::Usage,     KeyAction::Odometer};
-constexpr std::array kButtons{PadAction::ShiftUp,    PadAction::ShiftDown,     PadAction::Neutral,
-                              PadAction::Handbrake,  PadAction::Camera,        PadAction::RacingLine,
-                              PadAction::Restart,    PadAction::Pause,         PadAction::Hud,
-                              PadAction::Headlights, PadAction::HeadlightFlash};
+constexpr std::array kKeys{
+    KeyAction::Throttle,     KeyAction::Brake,      KeyAction::SteerLeft,      KeyAction::SteerRight,
+    KeyAction::ShiftUp,      KeyAction::ShiftDown,  KeyAction::Neutral,        KeyAction::Camera,
+    KeyAction::RacingLine,   KeyAction::Mute,       KeyAction::Autopilot,      KeyAction::Restart,
+    KeyAction::ThrottleHalf, KeyAction::BrakeHalf,  KeyAction::Clutch,         KeyAction::Handbrake,
+    KeyAction::Hud,          KeyAction::Headlights, KeyAction::HeadlightFlash, KeyAction::MfdPage,
+    KeyAction::Mfd,          KeyAction::MfdUp,      KeyAction::MfdDown,        KeyAction::MfdPrev,
+    KeyAction::MfdNext,      KeyAction::ExtraA,     KeyAction::ExtraB,         KeyAction::MpsPresetCycle,
+    KeyAction::MpsPreset1,   KeyAction::MpsPreset2, KeyAction::MpsPreset3,     KeyAction::MpsPreset4,
+    KeyAction::Usage,        KeyAction::Odometer};
+constexpr std::array kButtons{
+    PadAction::ShiftUp,    PadAction::ShiftDown,  PadAction::Neutral,        PadAction::Handbrake,
+    PadAction::Camera,     PadAction::RacingLine, PadAction::Restart,        PadAction::Pause,
+    PadAction::Hud,        PadAction::Headlights, PadAction::HeadlightFlash, PadAction::Mfd,
+    PadAction::MfdPage,    PadAction::MfdUp,      PadAction::MfdDown,        PadAction::MfdPrev,
+    PadAction::MfdNext,    PadAction::ExtraA,     PadAction::ExtraB,         PadAction::MpsPresetCycle,
+    PadAction::MpsPreset1, PadAction::MpsPreset2, PadAction::MpsPreset3,     PadAction::MpsPreset4};
 constexpr std::array kPedalIds{"throttle", "brake", "clutch"};
 
 bool shown(KeyAction action) {
@@ -99,6 +106,28 @@ QVariantMap ControlBindings::keys() const {
         for (const std::string& code : keysOf(now().keys, action))
             names.append(nameOf(code));
         out.insert(QString::fromLatin1(idOf(action)), names);
+    }
+    return out;
+}
+
+QVariantMap ControlBindings::mfdKeys() const {
+    // Not on every keyboard: another of the action's keys is shown before these
+    static constexpr std::array<std::string_view, 6> kAside{"Insert", "Delete", "Home",
+                                                            "End",    "PageUp", "PageDown"};
+    QVariantMap out;
+    for (const KeyAction action : {KeyAction::MfdUp, KeyAction::MfdDown, KeyAction::MfdPrev,
+                                   KeyAction::MfdNext, KeyAction::MfdPage, KeyAction::Mfd}) {
+        const std::vector<std::string>& codes = keysOf(now().keys, action);
+        if (codes.empty())
+            continue;
+        const auto near = std::ranges::find_if(
+            codes, [](const std::string& code) { return std::ranges::find(kAside, code) == kAside.end(); });
+        const std::string& code = near != codes.end() ? *near : codes.front();
+        const std::string typed = originalDialLabel(action, code);
+        const bool arrow = code.starts_with("Arrow");
+        out.insert(QString::fromLatin1(idOf(action)),
+                   QVariantMap{{"text", typed.empty() ? nameOf(code) : QString::fromStdString(typed)},
+                               {"arrow", arrow ? nameOf(code).toLower() : QString()}});
     }
     return out;
 }

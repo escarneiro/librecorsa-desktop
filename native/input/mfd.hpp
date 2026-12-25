@@ -1,0 +1,115 @@
+#pragma once
+
+#include "input/button_actions.hpp"
+#include "sim/setup_data.hpp"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+/// The in-car menu (the web's MFD: `mfd-tabs.ts`, `mfd-input.ts`): its tabs, what each press does, and the
+/// car's dials. The Car tab has the car's own dials, Info its read-only sheets. The Pit tab comes with the
+/// pit lane.
+namespace lcd {
+
+enum class MfdTab { Car, Info };
+enum class MfdSheet { Relative, Standings, Tyres };
+/// NextTab walks the tabs, Toggle opens or closes. The four ways mean the same on every tab: up and down pick
+/// a row, left and right change it
+enum class MfdPress { Up, Down, Left, Right, NextTab, Toggle };
+
+/// A dial of the Car tab. The web's others need a battery or an electric motor, which no car here has
+enum class CarDial {
+    BrakeBias,
+    Traction,
+    Abs,
+    EngineMap,
+    TractionCut,
+    TractionSlip,
+    DiffEntry,
+    DiffMid,
+    DiffExit,
+    /// No dial: the presets of several
+    Preset
+};
+/// Turned less often than every few laps: under a heading of their own
+bool isRare(CarDial dial);
+/// The web's name for it, by which its words are found
+const char* idOf(CarDial dial);
+
+/// Those that a car has, the everyday ones first
+/// @param tuner DrivenCar::tuner: a car without a dial has no value for it
+std::vector<CarDial> carDials(const GarageTuner& tuner, bool presets);
+
+/// One step left (-1) or right (+1): what to set, or nothing at the end of its range, and for the presets
+std::optional<GarageTuner> dialStep(const GarageTuner& tuner, CarDial dial, int way);
+
+/// How much of its bar is filled, 0 to 1, and in how many pieces it is drawn
+struct DialFill {
+    double share = 0.0;
+    int pieces = 0;
+};
+DialFill dialFill(const GarageTuner& tuner, CarDial dial);
+/// The dial's value as it is written: "56.5", "4", "OFF", "M2 · RACE"; empty for the presets
+std::string dialText(const GarageTuner& tuner, CarDial dial);
+/// What it is called, its short name, and what turning it left and right does
+struct DialWords {
+    const char* title;
+    const char* brief;
+    const char* low;
+    const char* high;
+};
+const DialWords& wordsOf(CarDial dial);
+/// The closed menu's line: "TC1 4 · TC2 6", "ABS 3", "BB 56.5"
+std::vector<std::string> dialsSummary(const GarageTuner& tuner);
+/// It is at "OFF"
+bool isOff(const GarageTuner& tuner, CarDial dial);
+
+struct MfdNav {
+    bool folded = false;
+    MfdTab tab = MfdTab::Info;
+    /// The cursor on the Car tab
+    int row = 0;
+    MfdSheet sheet = MfdSheet::Relative;
+
+    bool operator==(const MfdNav&) const = default;
+};
+
+struct MfdMove {
+    MfdNav nav;
+    /// The dial at the cursor is to be turned this way, or 0
+    int turns = 0;
+};
+/// What a press does. One on a closed menu only opens it: it never changes the car
+/// @param rows how many dials the car has
+MfdMove mfdPress(MfdNav nav, MfdPress press, int rows);
+
+/// The four ways' buttons, which repeat while they are held
+class MfdRepeat {
+public:
+    /// @param active whether the car is driven, not in a menu. What is held through a menu never fires
+    std::vector<MfdPress> update(const ButtonActions::Frame& buttons, double nowMs, bool active);
+
+private:
+    std::array<std::optional<double>, 4> next_{};
+};
+
+/// The menu's own button: let go, it walks the tabs; held for 450 ms, it opens or closes the menu
+class MfdButton {
+public:
+    std::optional<MfdPress> update(const ButtonActions::Frame& buttons, double nowMs, bool active);
+
+private:
+    std::optional<double> since_;
+};
+
+/// The way that a typed character works: that of a dial's original key (= − , .), wherever this keyboard
+/// prints it, while the player leaves the dial on that key. None for a key that works a dial by its place
+/// already.
+/// @param character what the key types, UTF-8
+std::optional<MfdPress> pressTyped(const KeyBindings& keys, const std::string& character,
+                                   const std::string& code);
+/// What a dial's own original key is shown as, or empty for any other
+std::string originalDialLabel(KeyAction action, const std::string& code);
+
+} // namespace lcd

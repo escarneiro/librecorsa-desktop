@@ -500,7 +500,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | :-- | :-- | :-: | :-- |
 | [x] | **8.1** The driver's view, left out of 7.8: the field of view, moving the seat in the cockpit and dash views for each car (`camera-nudges.ts`, `onboard-views.ts`), the neck (`camera-rig.ts`, head movement "natural") and the helmet camera (`head-motion.ts`), with their settings and the seat's panel | M | Every view is the web's camera in made-up drives, with each of them on |
 | [x] | **8.2** One's own keys and buttons (`bindings.ts`, `key-layout.ts`): choosing them for keyboard, gamepad and wheel, clashes shown, pedals on the triggers or either stick, a handbrake on each device, and looking around with the right stick where no pedal is on it (`free-look.ts`) | L | Every action can be moved and is kept; the DualShock 4 and the G29 drive with chosen buttons |
-| [ ] | **8.3** The in-car menu (`mfd-tabs.ts`, `mfd-input.ts`): its tabs, the car's dials while driving (traction control, ABS, brake bias, maps, differential), the keys' layouts that go with it, and the car's extra switches (`extra-switches.ts`) | L | A dial turned while driving changes the car as in the web |
+| [x] | **8.3** The in-car menu (`mfd-tabs.ts`, `mfd-input.ts`): its tabs, the car's dials while driving (traction control, ABS, brake bias, maps, differential), the keys' layouts that go with it, and the car's extra switches (`extra-switches.ts`) | L | A dial turned while driving changes the car as in the web |
 | [ ] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
 | [ ] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
 | [ ] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
@@ -545,6 +545,22 @@ field is made of its hosted cars; here it races with the test car and the player
 - A gamepad's button taken from another action says so, as keys do; in the web only the wheel's and the keys' say it
 - Left out: the drawing of a gamepad with its actions on it (`PadMap`), and calibrating a wheel's rim and pedals, whose
   axes the port knows for the G29 only
+
+8.3, the in-car menu and the car's extra switches (`input/mfd`, `input/extra_switches`, `content/tuner_presets`,
+`content/car_extras`, `hud/mfd_sheets`, `app/mfd_model`, `app/qml/Mfd.qml`):
+
+- Its rules, words, laps and tyres are compared with the web's (`mfd-reference.ts`, `mfd-sheets-reference.ts`, which runs
+  the web's own components and reads their texts back), and its look with the web's pictures. A dial turned between two
+  stops of a drive was compared already (the drive "the electronics dialled between stops")
+- The tab and sheet last open are in the settings file (`desktop.mfdTab`, `desktop.mfdSheet`), and the four presets are
+  the web's own field (`tunerPresets`)
+- A car's doors, bonnet, boot and wings move by its mod's notes (`car-ext-animations.ts`; `car-extras-reference.ts`).
+  Other than in the web, a wing that would move what a switch opens stays still: the Scirocco's mod has its bonnet, boot
+  and sunroof as wings too, which in the web gape open as it drives
+- Left out: the Pit tab, for 8.4; other cars in Relative and Standings and the hint to scroll them, for 8.12; Energy and
+  Radar, which no car here or no style of the HUD here has; the drive modes; the wet road's own traction control in a
+  preset (`presetWetTc`); the preset's name on a car's own dash (`presetNotice`)
+- With the HUD off a preset's key still puts it on, but nothing says so: the notice is the HUD's here
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

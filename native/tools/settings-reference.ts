@@ -126,6 +126,7 @@ const FIELDS: Field[] = [
   [["hud", "mapMode"], "choice", ["full", "local"]],
   [["hud", "virtualMirror"], "choice", ["auto", "always", "off"]],
   [["hud", "noticeSize"], "choice", ["full", "compact"]],
+  [["hud", "mfdAutoCollapse"], "boolean"],
   // Its fourth, "ultra", the port has not: never in the made-up texts
   [["graphics", "quality"], "choice", ["low", "medium", "high"]],
   [["graphics", "renderScale"], "number", 0.5, 1.5],

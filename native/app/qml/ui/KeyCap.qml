@@ -22,6 +22,8 @@ Rectangle {
     radius: height / 2
     color: Theme.void_
     border.width: 1
+    // Squared, in a scaled HUD: an edge between two pixels would be lost
+    antialiasing: true
     border.color: tone === "ink" ? Theme.void_ : Theme.keyline
 
     UiText {

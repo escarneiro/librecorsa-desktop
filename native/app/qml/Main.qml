@@ -42,6 +42,8 @@ Item {
 
         anchors.fill: parent
         model: root.scene.hud
+        mfd: root.scene.mfd
+        bindings: root.scene.bindings
         day: root.scene
         odometerShown: root.scene.odometerShown
         mirror: root.scene.mirrorPlace

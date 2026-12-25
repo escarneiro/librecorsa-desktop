@@ -299,6 +299,7 @@ add(pressureUnit);
 // The HUD's: only the map's mode so far (the circuit map, step 5.7)
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
+add(hudAdvanced.find((row) => row.id === "mfdAutoCollapse")!);
 for (const row of [quality, sharpLow, sharpen]) add(row);
 // Their options are words, the settings numbers
 add(renderScale, "renderScale");

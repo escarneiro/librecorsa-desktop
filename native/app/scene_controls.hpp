@@ -5,9 +5,11 @@
 #include "app/garage_model.hpp"
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
+#include "app/mfd_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
+#include "content/car_extras.hpp"
 #include "content/car_mirrors.hpp"
 #include "content/car_rig.hpp"
 #include "content/car_wheels.hpp"
@@ -24,9 +26,11 @@
 #include "hud/hud_mirror.hpp"
 #include "input/controls.hpp"
 #include "input/driving.hpp"
+#include "input/extra_switches.hpp"
 #include "input/force_feedback.hpp"
 #include "input/headlight_switch.hpp"
 #include "input/keys_down.hpp"
+#include "input/mfd.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
 #include "sim/car_grime.hpp"
@@ -83,6 +87,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     /// The HUD while a car is driven live (HudModel)
     Q_PROPERTY(QObject* hud READ hud CONSTANT)
+    /// The in-car menu (MfdModel)
+    Q_PROPERTY(QObject* mfd READ mfd CONSTANT)
     Q_PROPERTY(bool hudShown READ hudShown NOTIFY hudShownChanged)
     /// The HUD's odometer, for testing: O shows and hides it
     Q_PROPERTY(bool odometerShown READ odometerShown WRITE setOdometerShown NOTIFY odometerShownChanged)
@@ -178,6 +184,7 @@ public:
         const CarMirrors* mirrors;
         const CarGlass* glass;
         const CarWipers* wipers;
+        const CarExtras* extras;
         const Headlamps* headlamps;
         /// "gt3", "road" and so on
         std::string carClass;
@@ -228,6 +235,7 @@ public:
     const View& view() const { return view_; }
     const Track& track() const { return *track_; }
     QObject* hud() { return &hud_; }
+    QObject* mfd() { return mfd_.get(); }
 
     bool spinning() const { return spinning_; }
     void setSpinning(bool spinning);
@@ -493,6 +501,10 @@ private:
     /// @returns whether it is one of the keys to drive with
     /// @returns whether the pause menu took it
     bool menuKey(const QKeyEvent& press);
+    /// The in-car menu takes presses: a car is driven, with the HUD on
+    bool mfdListens() const { return live_ && !waiting() && !settingsOpen_ && hudShown_; }
+    /// Its dials' keys, which go on while they are held
+    bool mfdKey(const QKeyEvent& press);
     /// The gamepad's buttons for the game, not the car: pause, restart, and the menu's
     /// The pause menu's keys and pad: along its items, and back to the drive
     void stepMenu(int by);
@@ -607,6 +619,10 @@ private:
     const CarMirrors* mirrors_ = nullptr;
     const CarGlass* glass_ = nullptr;
     const CarWipers* wipers_ = nullptr;
+    /// The doors, bonnet and wings that a mod moves, and its switches
+    const CarExtras* extras_ = nullptr;
+    CarExtras::Memory extrasMoved_;
+    ExtraSwitches extraSwitches_;
     WiperSwitch wiperSwitch_;
     WindscreenWater glassWater_;
     const Headlamps* headlamps_ = nullptr;
@@ -645,6 +661,9 @@ private:
     bool driving_ = false;
     std::optional<CarData> data_;
     HudModel hud_;
+    std::unique_ptr<MfdModel> mfd_;
+    MfdRepeat mfdWays_;
+    MfdButton mfdButton_;
     bool hudShown_ = true;
     bool odometerShown_ = false;
     bool crowdFlashes_ = false;

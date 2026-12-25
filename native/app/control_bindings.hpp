@@ -28,6 +28,9 @@ class ControlBindings : public QObject {
     Q_PROPERTY(QStringList padActions READ padActions CONSTANT)
     /// Each action's keys by its id: [name], as this keyboard prints them
     Q_PROPERTY(QVariantMap keys READ keys NOTIFY changed)
+    /// The key that stands for each of the in-car menu's actions in its prompts: {text, arrow}, `arrow` "up"
+    /// and so on for one that is drawn
+    Q_PROPERTY(QVariantMap mfdKeys READ mfdKeys NOTIFY changed)
     /// "wasd", "arrows" or "" for the player's own
     Q_PROPERTY(QString keyLayout READ keyLayout NOTIFY changed)
     /// What this keyboard prints on W, A, S and D
@@ -88,6 +91,7 @@ public:
     QStringList keyActions() const;
     QStringList padActions() const;
     QVariantMap keys() const;
+    QVariantMap mfdKeys() const;
     QString keyLayout() const;
     QString driveLetters() const;
     bool keysChanged() const;

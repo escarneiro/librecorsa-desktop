@@ -437,8 +437,8 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     };
     Json settingsOnly = doc;
     settingsOnly.erase("library");
-    // What the keys and buttons do is no setting of one value either
-    for (const char* bindings : {"keys", "padButtons"})
+    // What the keys and buttons do is no setting of one value either, nor the presets of the car's dials
+    for (const char* bindings : {"keys", "padButtons", "tunerPresets"})
         CHECK(settingsOnly.erase(bindings) == 1);
     for (const char* bindings : {"keys", "wheelButtons", "wheelHandbrake"})
         CHECK(settingsOnly["desktop"].erase(bindings) == 1);

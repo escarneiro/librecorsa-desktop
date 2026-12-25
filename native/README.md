@@ -113,6 +113,9 @@ from a model of its own, the car's), and swaps back.
 | Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral | Right, left paddle; both together neutral |
 | Pause menu | Esc | Options (Menu, Start) | Options |
 | Grid start | Backspace | Share (View, Back) | Share |
+| In-car menu: next tab, close | Enter or I, O | ○ (B): tapped, held | ○: tapped, held |
+| In it: choose, change | Arrows (or - = and , .) | D-pad | D-pad |
+| The car's extra switches A, B | 1, 2 | | |
 
 These are the ones it starts with. Settings › Controls gives each action other keys (two each) and buttons: choose a
 place, then press the key or button; one that did something else is swapped with it or taken from it, and the line under
@@ -210,6 +213,14 @@ needles, shift lights, digital dashes, odometers, the wheel's screen) are checke
 cars. That code is upstream's newer one until step 6.8, so `tools/lamps-reference.ts` and
 `tools/instruments-reference.ts` run inside a checkout of upstream's `main`; their own notes say how, and how to compare
 cars of one's own.
+
+The in-car menu (`app/mfd_model`, `app/qml/Mfd.qml`, rules in `input/mfd`) is a line at the bottom right until a press
+opens it. Car has the dials that the car has (brake bias, traction control, ABS, engine map, differential, and four
+presets of them, which can have keys of their own); a dial turned works at once, at any speed. Info has a list of the
+laps driven and the tyres' temperatures, pressures and wear. The mouse works it too; Shift and a click on a preset's
+name keep the car's dials as that preset. Settings › Display › HUD can have it close by itself (MFD auto-fold). The
+extra switches open what a car's mod has on them, such as its bonnet or boot, only while the car stands, and they shut as
+it drives off.
 
 The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each

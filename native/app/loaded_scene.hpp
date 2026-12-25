@@ -3,6 +3,7 @@
 #include "audio/car_sound_files.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/car_dash.hpp"
+#include "content/car_extras.hpp"
 #include "content/car_file.hpp"
 #include "content/car_livery.hpp"
 #include "content/car_mirrors.hpp"
@@ -55,6 +56,7 @@ struct LoadedCar {
     /// The glass that the driver sees rain on, and what wipes it
     CarGlass glass;
     CarWipers wipers;
+    CarExtras extras;
     Headlamps headlamps;
     /// As CarRig takes it
     double bodyDrop = 0.0;

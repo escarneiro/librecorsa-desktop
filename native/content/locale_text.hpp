@@ -19,6 +19,9 @@ bool isBlank(const std::string& text);
 /// JavaScript's `s.charAt(0).toUpperCase() + s.slice(1)`: the first character in capitals (an astral one as it is)
 std::string capitalized(const std::string& text);
 
+/// JavaScript's `text.trim().slice(0, most)`, in capitals first if asked
+std::string shortened(const std::string& text, int most, bool capitals = false);
+
 /// JavaScript's `a.localeCompare(b)` in English: below, at or above 0
 int compareText(const std::string& a, const std::string& b);
 

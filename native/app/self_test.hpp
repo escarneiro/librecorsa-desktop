@@ -54,6 +54,8 @@ private:
     const char* tryMirrors();
     /// The seat's panel, by the keys and by the mouse, over the car that waits
     const char* trySeat();
+    /// The in-car menu by its keys, buttons and the mouse, while a car is driven
+    const char* tryMfd();
     void finish(const char* problem);
     /// F11 and Alt+Enter, `k` frames after the resizing ended
     /// @returns what didn't work, or nullptr

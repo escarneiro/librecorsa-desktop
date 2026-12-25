@@ -21,11 +21,15 @@ add_library(lcd_input STATIC
     free_look.hpp
     headlight_switch.cpp
     headlight_switch.hpp
+    extra_switches.cpp
+    extra_switches.hpp
     input_capture.cpp
     input_capture.hpp
     keys_down.cpp
     keys_down.hpp
     menu_pad.cpp
+    mfd.cpp
+    mfd.hpp
     menu_pad.hpp
     wheel.cpp
     wheel.hpp

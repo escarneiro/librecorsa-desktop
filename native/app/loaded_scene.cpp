@@ -51,6 +51,7 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
                               middle, out.bodyDrop);
     for (const std::size_t cover : out.headlamps.covers())
         out.model.materials[cover].baseColor[3] = kClearCover;
+    out.extras = CarExtras(out.model);
     // These last, as they add to the model
     out.wheels = CarWheels(out.model);
     out.dash = CarDash(out.model, out.data.value_or(CarData{}).revLights);

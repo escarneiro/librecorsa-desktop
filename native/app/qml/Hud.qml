@@ -11,6 +11,9 @@ Item {
     id: hud
 
     required property QtObject model
+    /// The in-car menu's (MfdModel), and the keys and buttons that it shows (ControlBindings)
+    required property QtObject mfd
+    required property QtObject bindings
     /// The hour and the weather are SceneControls'
     required property QtObject day
     /// The odometer, for testing (SceneControls::odometerShown)
@@ -890,6 +893,31 @@ Item {
             }
         }
     }
+    // Bottom right: the in-car menu, beside the blade where there is room for it (its end slants away), else above.
+    // Which of them holds until the room is 8 px past the limit, so a line that grows doesn't make it hop
+    Mfd {
+        id: mfdPanel
+
+        objectName: "mfd"
+        model: hud.mfd
+        bindings: hud.bindings
+
+        readonly property real room: hud.width / 2 - hud.edge - blade.width / 2 * hud.fit - width * hud.fit
+        property bool beside: true
+        onRoomChanged: beside = room >= (beside ? -8 : 8)
+
+        anchors.right: parent.right
+        anchors.rightMargin: hud.edge
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round(108 * hud.fit))
+        transform: Scale {
+            origin.x: mfdPanel.width
+            origin.y: mfdPanel.height
+            xScale: hud.fit
+            yScale: hud.fit
+        }
+    }
+
     // The odometer, for finding a place on the circuit while testing: not the web's, top centre
     Rectangle {
         objectName: "hudOdometer"
@@ -938,6 +966,45 @@ Item {
             title: urgent ? "Fuel critical" : "Low fuel"
             detail: hud.model.fuelLeft
             urgent: hud.model.lowFuel === "critical"
+        }
+        // A preset of the car's dials put on, or saved: one line, for a moment
+        Rectangle {
+            objectName: "presetNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.mfd.notice.name !== undefined
+            width: presetRow.width + 28
+            height: 32
+            radius: height / 2
+            color: Ui.Theme.alpha(Ui.Theme.carbon, 0.95)
+            border.width: 1
+            border.color: Ui.Theme.line
+
+            Row {
+                id: presetRow
+
+                anchors.centerIn: parent
+                spacing: 6
+
+                Ui.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "ers"
+                    size: 16
+                    colour: Ui.Theme.slate
+                }
+                Ui.UiText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 13
+                    weight: 400
+                    color: Ui.Theme.fog
+                    text: hud.mfd.notice.label ?? ""
+                }
+                Ui.UiText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 13
+                    weight: 600
+                    text: hud.mfd.notice.name ?? ""
+                }
+            }
         }
     }
 }

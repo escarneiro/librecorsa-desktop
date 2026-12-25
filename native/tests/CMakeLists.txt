@@ -42,6 +42,7 @@ if(LCD_BUILD_APP)
         headlight_switch_test.cpp
         input_test.cpp
         menu_nav_test.cpp
+        mfd_test.cpp
         main.cpp
         player_lap_test.cpp)
     target_include_directories(lcd_input_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
@@ -86,6 +87,7 @@ add_executable(lcd_hud_tests
     hud_mirror_test.cpp
     hud_notices_test.cpp
     main.cpp
+    mfd_sheets_test.cpp
     tyre_card_test.cpp)
 target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
@@ -97,6 +99,7 @@ add_executable(lcd_content_tests
     bindings_test.cpp
     car_driver_test.cpp
     car_dash_test.cpp
+    car_extras_test.cpp
     car_finish_test.cpp
     car_fumes_test.cpp
     car_lamps_test.cpp
@@ -134,6 +137,7 @@ add_executable(lcd_content_tests
     setup_test.cpp
     share_test.cpp
     track_scenery_test.cpp
+    tuner_presets_test.cpp
     track_test.cpp
     stand_in_driver_test.cpp
     tyre_seating_test.cpp

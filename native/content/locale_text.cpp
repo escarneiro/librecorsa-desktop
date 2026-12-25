@@ -105,6 +105,24 @@ std::string capitalized(const std::string& text) {
     return out;
 }
 
+std::string shortened(const std::string& text, int most, bool capitals) {
+    icu::UnicodeString u = icu::UnicodeString::fromUTF8(text);
+    int32_t from = 0;
+    int32_t to = u.length();
+    // Every space of JavaScript's is one unit long
+    while (from < to && isJsSpace(u.charAt(from)))
+        from++;
+    while (to > from && isJsSpace(u.charAt(to - 1)))
+        to--;
+    icu::UnicodeString kept(u, from, to - from);
+    if (capitals)
+        kept.toUpper(icu::Locale::getRoot());
+    kept.truncate(most);
+    std::string out;
+    kept.toUTF8String(out);
+    return out;
+}
+
 int compareText(const std::string& a, const std::string& b) {
     UErrorCode status = U_ZERO_ERROR;
     const UCollationResult result =

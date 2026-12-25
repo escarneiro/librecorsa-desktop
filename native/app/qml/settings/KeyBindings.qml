@@ -18,9 +18,9 @@ Column {
     readonly property var waiting: bindings.waiting.kind === "key" ? bindings.waiting : null
     readonly property var notice: bindings.notice.kind === "key" ? bindings.notice : null
     readonly property var layouts: [
-        // The in-car menu, which the web has on the keys that a layout leaves, comes later
-        { id: "wasd", title: bindings.driveLetters, detail: "Leaves the arrows free" },
-        { id: "arrows", title: texts.layoutArrows, detail: "Leaves " + bindings.driveLetters + " free" }
+        // Each leaves the other's keys to the in-car menu
+        { id: "wasd", title: bindings.driveLetters, detail: texts.layoutMfdOnArrows },
+        { id: "arrows", title: texts.layoutArrows, detail: texts.layoutMfdOn.replace("{keys}", bindings.driveLetters) }
     ]
 
     /// What came of a press: the line under the table may be out of sight

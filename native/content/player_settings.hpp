@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/bindings.hpp"
+#include "content/tuner_presets.hpp"
 #include "sim/camera_feel.hpp"
 #include "sim/driver_seat.hpp"
 
@@ -208,6 +209,15 @@ struct PlayerSettings {
     std::string virtualMirror = "auto";
     /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
     std::string noticeSize = "full";
+    /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
+    /// (`hud.mfdAutoCollapse`)
+    bool mfdFolds = false;
+    /// The tab and sheet it last had open, "car" or "info", and "rel", "stnd" or "tyre" (`desktop.mfdTab`,
+    /// `desktop.mfdSheet`: the web keeps them in the browser's storage)
+    std::string mfdTab = "info";
+    std::string mfdSheet = "rel";
+    /// `tunerPresets`
+    TunerPresets tunerPresets = usualTunerPresets();
     /// "low", "medium" or "high" (`graphics.quality`); the web's "ultra" needs its other renderer
     std::string quality = "high";
     /// Of the preset's own resolution, per side (`graphics.renderScale`)

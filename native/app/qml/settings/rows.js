@@ -4485,6 +4485,15 @@ var rows = {
    }
   ]
  },
+ "mfdAutoCollapse": {
+  "id": "mfdAutoCollapse",
+  "kind": "toggle",
+  "label": "MFD auto-fold",
+  "hint": null,
+  "advanced": true,
+  "key": "hud.mfdAutoCollapse",
+  "def": false
+ },
  "quality": {
   "id": "quality",
   "kind": "tiles",
