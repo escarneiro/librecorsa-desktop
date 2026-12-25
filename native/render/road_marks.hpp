@@ -42,8 +42,9 @@ std::optional<RoadTiles> roadTiles(std::span<const TrackSample> road, int pixels
 
 /// What a car does to the road, as the web's TrackStateMap (track-state-map.ts) lays it: the rubber its tyres
 /// leave where they run (red in the picture), the marks of sliding tyres (green), the dirt they bring back
-/// from the grass or gravel (blue), and the marbles that hard cornering throws off the line (alpha). This
-/// says what to draw into the picture; RoadMarksImage draws it.
+/// from the grass or gravel (blue), and the marbles that hard cornering throws off the line (alpha). On a wet
+/// road alpha is where the tyres have pushed the water away instead. This says what to draw into the picture;
+/// RoadMarksImage draws it.
 class RoadMarks {
 public:
     struct Wheel {
@@ -88,10 +89,14 @@ public:
     /// What the car did since the last call
     /// @param seconds since then
     /// @param car none while nobody drives: the next marks start afresh
-    void lay(double seconds, const Car* car);
+    /// @param wetness of the road, 0 to 1
+    void lay(double seconds, const Car* car, double wetness = 0.0);
     /// What to draw into the picture before this frame, or none if nothing changes. All of it has to be
     /// drawn.
-    std::optional<Drawing> draw(double seconds);
+    /// @param rain 0 to 1: it fills the tyres' tracks, and washes the rubber away
+    std::optional<Drawing> draw(double seconds, double rain = 0.0);
+    /// Whether alpha is where tyres dried the road, not marbles
+    bool drying() const { return drying_; }
     /// Forgets everything
     void clear();
 
@@ -130,6 +135,9 @@ private:
     std::vector<Vertex> waiting_;
     std::vector<Vertex> drawn_;
     bool clears_ = true;
+    bool drying_ = false;
+    /// What is in alpha now meant something else until now
+    bool clearsAlpha_ = false;
     std::array<double, 4> clocks_{};
     double sinceDrawn_ = 0.0;
 };

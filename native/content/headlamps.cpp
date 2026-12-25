@@ -88,6 +88,13 @@ constexpr double kGlassHigh = 10.0;
 constexpr double kGlassLit = 3.0;
 constexpr double kGlassPictured = 6.0;
 
+// How a wet road mirrors the tail lamps, and the brake lamps
+constexpr double kTailInRoad = 0.35;
+constexpr double kBrakeInRoad = 1.3;
+constexpr std::array<double, 3> kRedInRoad{1.0, 0.07, 0.035};
+/// Nearer to the car's middle than this a lamp is on neither side (m)
+constexpr double kMiddle = 0.05;
+
 /// Farther along the car than this from its centre of gravity is its front, or its back (m)
 constexpr double kEnds = 0.5;
 
@@ -432,16 +439,22 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             flare.at.z -= toChassis.z;
 }
 
+Vector3 Headlamps::lifted(const Vector3& lamp) {
+    return lamp + Vector3{0.0, kBeamLift, 0.0};
+}
+
+Vector3 Headlamps::aimOf(const Vector3& lamp, double toSide, bool high) {
+    return {lamp.x + toSide * (high ? 0.6 : 1.0), high ? lamp.y + kHighAimRise : kLowAimHeight,
+            lamp.z + (high ? kHighAim : kLowAim)};
+}
+
 std::vector<LampSpot> Headlamps::spots(Beam beam, const Matrix& axes, bool twin) const {
     if (beam == Beam::Dark)
         return {};
     const bool high = beam == Beam::High;
     const auto spot = [&](const Vector3& lamp, double toSide, double angle, double gain) {
-        const Vector3 from = transformed(lamp + Vector3{0.0, kBeamLift, 0.0}, axes);
-        const Vector3 aim =
-            transformed({lamp.x + toSide * (high ? 0.6 : 1.0), high ? lamp.y + kHighAimRise : kLowAimHeight,
-                         lamp.z + (high ? kHighAim : kLowAim)},
-                        axes);
+        const Vector3 from = transformed(lifted(lamp), axes);
+        const Vector3 aim = transformed(aimOf(lamp, toSide, high), axes);
         const double strength = intensity_ * kBeamGain * gain * (high ? kHighGain : 1.0);
         const Vector3 way = aim - from;
         return LampSpot{from,
@@ -488,6 +501,43 @@ std::vector<LampFlare> Headlamps::flares(Beam beam, bool on, bool braking, const
     if (on || braking)
         add(rearFlares_, -1.0, 0.05, 0.45, braking ? 1.32 : 1.0, rearColour_, braking ? 0.92 : 0.36);
     return out;
+}
+
+std::vector<RoadLamp> Headlamps::roadLamps(bool on, bool braking, const Matrix& axes) const {
+    std::vector<RoadLamp> out;
+    if (!on && !braking)
+        return out;
+    // The right, the middle and the left
+    std::array<std::vector<const Place*>, 3> groups;
+    for (const Place& lamp : rearFlares_)
+        groups[lamp.at.x > kMiddle ? 2 : lamp.at.x < -kMiddle ? 0 : 1].push_back(&lamp);
+    for (const std::vector<const Place*>& group : groups) {
+        if (group.empty())
+            continue;
+        const auto count = static_cast<double>(group.size());
+        Vector3 sum;
+        double size = 0.0;
+        for (const Place* lamp : group) {
+            sum = sum + transformed(lamp->at, axes);
+            size = std::max(size, lamp->size);
+        }
+        const double strength = (braking ? kBrakeInRoad : kTailInRoad) * std::min(2.0, count);
+        out.push_back(
+            {.at = sum * (1.0 / count),
+             .light = {kRedInRoad[0] * strength, kRedInRoad[1] * strength, kRedInRoad[2] * strength},
+             .radius = size * 0.5});
+    }
+    return out;
+}
+
+std::optional<RoadBeam> Headlamps::roadBeam(Beam beam, const Matrix& axes) const {
+    if (beam == Beam::Dark)
+        return std::nullopt;
+    const bool high = beam == Beam::High;
+    const Vector3 lamp{0.0, height_, front_};
+    const Vector3 from = transformed(lifted(lamp), axes);
+    return RoadBeam{from, normalized(transformed(aimOf(lamp, 0.0, high), axes) - from),
+                    intensity_ * kMergedGain * (high ? kHighGain : 1.0), range_ * (high ? kHighReach : 1.0)};
 }
 
 std::vector<PartGlow> Headlamps::glass(Beam beam, bool lit) const {

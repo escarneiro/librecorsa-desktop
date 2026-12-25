@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -128,18 +129,21 @@ TEST_CASE("a drive leaves on the road what the web's does") {
     const Json& names = reference().at("surfaces");
     std::size_t stamped = 0;
     std::size_t faded = 0;
+    std::size_t changes = 0;
     for (std::size_t d = 0; d < reference().at("drives").size(); d++) {
         CAPTURE(d);
         const Json& drive = reference().at("drives")[d];
         const auto tiles = roadTiles(roadOf(drive.at("road")));
         REQUIRE(tiles);
+        bool drying = false;
         RoadMarks marks(*tiles, Mulberry(drive.at("seed").get<std::uint32_t>()));
         for (std::size_t f = 0; f < drive.at("frames").size(); f++) {
             CAPTURE(f);
             const Json& frame = drive.at("frames")[f];
             const double seconds = frame.at("dt").get<double>();
+            const double wetness = frame.value("wetness", 0.0);
             if (const Json& from = frame.at("car"); from.is_null()) {
-                marks.lay(seconds, nullptr);
+                marks.lay(seconds, nullptr, wetness);
             } else {
                 RoadMarks::Car car;
                 car.speed = from.at("speed").get<double>();
@@ -153,9 +157,12 @@ TEST_CASE("a drive leaves on the road what the web's does") {
                     REQUIRE(on);
                     car.wheels[i] = {w[0], w[1], markLevel({w[2], w[3], w[4], w[5]}), underWheel(*on, w[2])};
                 }
-                marks.lay(seconds, &car);
+                marks.lay(seconds, &car, wetness);
             }
-            const auto drawn = marks.draw(seconds);
+            const bool dried = std::exchange(drying, marks.drying());
+            CHECK(drying == (wetness > (dried ? 0.03 : 0.08)));
+            changes += dried != drying ? 1 : 0;
+            const auto drawn = marks.draw(seconds, frame.value("rain", 0.0));
             const Json& expected = frame.at("drawn");
             REQUIRE(drawn.has_value() == !expected.is_null());
             if (!drawn)
@@ -178,4 +185,5 @@ TEST_CASE("a drive leaves on the road what the web's does") {
     }
     CHECK(stamped > 500);
     CHECK(faded > 30);
+    CHECK(changes > 20);
 }

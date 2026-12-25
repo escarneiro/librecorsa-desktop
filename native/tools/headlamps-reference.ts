@@ -2,7 +2,7 @@
  * What the web version's own headlights (src/lib/render/car-headlights.ts, on Three.js) make of made-up cars, for
  * `tests/headlamps_test.cpp` to compare the native ones with: where the beams start and what they are aimed at, the
  * glare of the lamps for somebody looking at the car, the light of their glass, and the dark covers made clear. And the
- * dipped beam's shape, the lamp's light on a place (Three.js's spot light), and the button's and the flash's timing.
+ * what a wet road shows of the lamps, the dipped beam's shape, the lamp's light on a place (Three.js's spot light), and the button's and the flash's timing.
  *
  * Run on upstream's code, from the root of a checkout of its main with this file in its `native/tools/`:
  *
@@ -18,6 +18,7 @@ import { FlashTimer, HeadlightButton } from "../../src/lib/input/headlight-butto
 import { parseCarExtFx } from "../../src/lib/render/car-ext-fx";
 import { CarExtLights } from "../../src/lib/render/car-ext-lights";
 import { CarHeadlights, shouldHeadlightsBeOn } from "../../src/lib/render/car-headlights";
+import type { WetLamp } from "../../src/lib/render/wet-road-lamps";
 import { lowBeam } from "../../src/lib/render/headlight-profile";
 
 let seed = 20261225;
@@ -245,6 +246,12 @@ async function referenceOf(variant: number): Promise<Json> {
       if (!s.isSprite || !s.visible) return;
       flares.push([...new THREE.Vector3().setFromMatrixPosition(s.matrixWorld).toArray(), s.scale.x, ...s.material.color.toArray().map((c) => c * s.material.opacity)].map((v) => round(v)));
     });
+    // What a wet road mirrors
+    const lamps: WetLamp[] = [];
+    twin.headlights.wetRoadLamps(lamps, 0);
+    const wet = lamps.map((l) => [...l.pos.toArray(), ...l.color.toArray(), l.radiusM].map((v) => round(v)));
+    const pool = { pos: new THREE.Vector3(), dir: new THREE.Vector3(), intensity: 0, range: 0 };
+    const beam = twin.headlights.beam(pool) ? [...pool.pos.toArray(), ...pool.dir.toArray(), pool.intensity, pool.range].map((v) => round(v)) : null;
     const glass: number[][] = [];
     for (const [mesh, { node, part, original }] of twin.places) {
       const m = mesh.material as THREE.MeshStandardMaterial;
@@ -252,7 +259,7 @@ async function referenceOf(variant: number): Promise<Json> {
       if (!(flash || on || lit) || ["f1", "fs"].includes(classId)) continue;
       glass.push([node, part, ...m.emissive.toArray().map((c) => round(c * m.emissiveIntensity))]);
     }
-    frames.push({ on, flash, braking, lit, fromCar, position, turn: turn.toArray(), eye: camera.position.toArray(), two, one, flares, glass });
+    frames.push({ on, flash, braking, lit, fromCar, position, turn: turn.toArray(), eye: camera.position.toArray(), two, one, flares, glass, wet, beam });
   }
   const covers = new Set<number>();
   for (const { original, material } of twin.places.values()) if (original.userData.__lampCoverCleared) covers.add(material!);

@@ -75,12 +75,12 @@ RoadSurface::RoadSurface(const Device& device, const RoadPlan& plan, std::size_t
 }
 
 void RoadSurface::advance(VkCommandBuffer commands, std::size_t frame, bool kept, double seconds,
-                          const RoadMarks::Car* car) {
+                          const RoadMarks::Car* car, const WetRoad& water) {
     kept_ = kept && laid_;
     std::optional<RoadMarks::Drawing> work;
     if (kept_) {
-        laid_->lay(seconds, car);
-        work = laid_->draw(seconds);
+        laid_->lay(seconds, car, water.wetness);
+        work = laid_->draw(seconds, water.rain);
     } else if (laid_) {
         laid_->clear();
     }

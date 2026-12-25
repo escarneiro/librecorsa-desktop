@@ -119,6 +119,24 @@ struct PicturePlace {
     std::array<std::array<double, 3>, 2> rows() const;
 };
 
+/// What rain makes of a circuit's surface, beside the road (the web's trackside-wet.ts)
+enum class WetKind {
+    /// Nothing: glass, water, lamps
+    None,
+    /// Sealed and slick
+    Paint,
+    Asphalt,
+    /// Concrete, stone, tyre walls
+    Hard,
+    Metal,
+    /// Grass, soil, gravel: dark, but matte
+    Soft,
+    /// A name that says nothing, in a converted circuit: soft where it is green, else hard
+    ByColour,
+    /// Buildings, signs and the like
+    Other
+};
+
 /// A glTF material, with the extensions our cars use. Textures are places in Model::textures.
 struct Material {
     std::string name;
@@ -174,6 +192,7 @@ struct Material {
     /// The road the cars race on, with the rubber they lay and the marks they leave (asphalt-sheen.ts). It
     /// has its own detail, and `surface` is None.
     bool road = false;
+    WetKind wet = WetKind::None;
     std::optional<GroundDetail> groundDetail;
     /// A circuit's cable, built as a tube this thick (its radius, m): far away it is drawn a pixel wide, and
     /// as much fainter (wire-aa.ts). 0 for anything else.

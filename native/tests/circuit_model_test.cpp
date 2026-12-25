@@ -84,6 +84,27 @@ std::string nameOf(SurfaceKind kind) {
     }
 }
 
+std::string nameOf(WetKind kind) {
+    switch (kind) {
+    case WetKind::Paint:
+        return "paint";
+    case WetKind::Asphalt:
+        return "asphalt";
+    case WetKind::Hard:
+        return "hard";
+    case WetKind::Metal:
+        return "metal";
+    case WetKind::Soft:
+        return "soft";
+    case WetKind::ByColour:
+        return "auto";
+    case WetKind::Other:
+        return "generic";
+    default:
+        return "";
+    }
+}
+
 /// Whether the node and all above it are drawn
 bool drawn(const Model& model, std::size_t n) {
     for (std::optional<std::size_t> at = n; at; at = model.nodes[*at].parent)
@@ -118,6 +139,7 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
     std::size_t closer = 0;
     std::size_t cables = 0;
     std::array<std::size_t, 6> surfaces{};
+    std::array<std::size_t, 8> wet{};
     for (std::size_t c = 0; c < cases.size(); c++) {
         CAPTURE(c);
         const Json& expected = cases[c];
@@ -174,6 +196,8 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
                 CHECK(m.sparse == look.at("sparse").get<bool>());
                 CHECK(m.cable == look.at("cable").get<double>());
                 cables += m.cable > 0.0 ? 1 : 0;
+                CHECK(nameOf(m.wet) == look.at("wet").get<std::string>());
+                wet[static_cast<std::size_t>(m.wet)]++;
                 CHECK(nameOf(m.surface) == look.value("surface", ""));
                 CHECK(m.road == look.value("road", false));
                 CHECK((m.groundDetail ? m.groundDetail->tile : 0.0) == look.value("closer", 0.0));
@@ -202,6 +226,8 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
     CHECK(cables > 30);
     for (const std::size_t kind : surfaces)
         CHECK(kind > 15);
+    for (const std::size_t kind : wet)
+        CHECK(kind > 5);
 }
 
 TEST_CASE("a cable is as thick as its normals say, however many sides it has") {
@@ -268,4 +294,37 @@ TEST_CASE("a picture's alpha is read as the web reads it in Chromium") {
     }
     MESSAGE(same << " of " << cases.size() << " read alike");
     CHECK(webp > 50);
+}
+
+TEST_CASE("rain has its own way with each of a circuit's materials, but the road's is the road's") {
+    Model model;
+    const auto draw = [&](const std::string& top, std::size_t material) {
+        MeshPart part;
+        part.vertices = {
+            {{0.0F, 0.0F, 0.0F}, {}, {}}, {{9.0F, 0.0F, 0.0F}, {}, {}}, {{0.0F, 0.0F, 9.0F}, {}, {}}};
+        part.indices = {0, 2, 1};
+        part.material = material;
+        model.meshes.push_back({"", {}, {part}});
+        Node node;
+        node.name = top;
+        node.mesh = model.meshes.size() - 1;
+        node.local = {1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+        model.roots.push_back(model.nodes.size());
+        model.nodes.push_back(node);
+    };
+    for (const char* name : {"tarmac", "zebra", "house", "tarmac 2", "glass"})
+        model.materials.emplace_back().name = name;
+    draw("Track_Asphalt_Road", 0);
+    draw("Scenery", 0);
+    draw("Scenery", 1);
+    draw("Scenery", 2);
+    draw("Scenery", 3);
+    draw("Scenery", 4);
+    prepareCircuitModel(model, {});
+    CHECK(model.materials[0].road);
+    CHECK(model.materials[0].wet == WetKind::None);
+    CHECK(model.materials[1].wet == WetKind::Paint);
+    CHECK(model.materials[2].wet == WetKind::Other);
+    CHECK(model.materials[3].wet == WetKind::Asphalt);
+    CHECK(model.materials[4].wet == WetKind::None);
 }

@@ -355,8 +355,18 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (renewal_.due(moment_, scene.seconds, plan_.physicalSky))
         environment_.renew(commands, moment_, daylight_, plan_.physicalSky);
     const auto cascades = sunCascades(scene.camera, aspect, toSun, shadow_.shape());
+    const WetRoad water(scene.water);
     road_->advance(commands, frame_, plan_.groundDetail, scene.seconds,
-                   scene.rolling ? &*scene.rolling : nullptr);
+                   scene.rolling ? &*scene.rolling : nullptr, water);
+    rings_.advance(scene.seconds, water.rain);
+    std::vector<RoadLamp> roadLamps;
+    std::vector<RoadBeam> roadBeams;
+    if (water.mirrorsLamps()) {
+        const Vec3& at = scene.camera.position;
+        const Vector3 eye{at[0], at[1], at[2]};
+        roadLamps = pickRoadLamps(scene.roadLamps, eye, plan_.water);
+        roadBeams = pickRoadBeams(scene.roadBeams, eye, plan_.water, nightShare(moment_.elevation));
+    }
     const ModelView::Scene drawn{scene.camera,
                                  daylight_.light,
                                  aspect,
@@ -367,7 +377,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                                  groundBlur(scene.camera),
                                  plan_.carFinishes,
                                  scene.carGrime,
-                                 scene.headlamps};
+                                 scene.headlamps,
+                                 {water, plan_.water, rings_.now(), roadLamps, roadBeams}};
     nowMs_ += scene.seconds * 1000.0;
     pace_.setRate(plan_.reflections);
     std::optional<VkDescriptorImageInfo> reflects;
@@ -379,7 +390,13 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                    scene.carTyres, scene.carMaterials, reflects},
                   drawn);
     car_->renewPictures(commands, frame_);
-    track_->prepare(frame_, {}, drawn);
+    ModelView::Shown circuit;
+    if (reflects) {
+        const Vec3 car{static_cast<float>(scene.carPlace[0]), static_cast<float>(scene.carPlace[1]),
+                       static_cast<float>(scene.carPlace[2])};
+        circuit.mirrored = {*reflects, CarReflections::camera(0, car).position};
+    }
+    track_->prepare(frame_, circuit, drawn);
     particles_.prepare(frame_, scene.particles, scene.fumes, scene.fumesBody);
     fumes_.prepare(frame_, scene.fumes, scene.fumesBody);
     shadow_.begin(commands);
@@ -472,7 +489,11 @@ void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene
                                     drawn.shadows,
                                     drawn.cascades,
                                     drawn.groundDetail,
-                                    drawn.groundBlur};
+                                    drawn.groundBlur,
+                                    drawn.carFinishes,
+                                    {},
+                                    {},
+                                    drawn.wet};
         track_->prepareAside(frame_, side, seen);
         reflections_.beginSide(commands, side);
         track_->drawAsideSolid(commands, frame_, side);
@@ -501,9 +522,18 @@ void Renderer::drawMirrors(VkCommandBuffer commands, const SceneState& scene, co
 
 void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const RearCamera& from,
                           std::uint32_t picture, const ModelView::Scene& drawn) {
-    const ModelView::Scene seen{
-        from.camera,   drawn.daylight, from.aspect,        static_cast<float>(view.picture().extent().height),
-        drawn.shadows, drawn.cascades, drawn.groundDetail, drawn.groundBlur};
+    const ModelView::Scene seen{from.camera,
+                                drawn.daylight,
+                                from.aspect,
+                                static_cast<float>(view.picture().extent().height),
+                                drawn.shadows,
+                                drawn.cascades,
+                                drawn.groundDetail,
+                                drawn.groundBlur,
+                                drawn.carFinishes,
+                                {},
+                                {},
+                                drawn.wet};
     track_->prepareAside(frame_, picture, seen);
     view.begin(commands);
     track_->drawAsideSolid(commands, frame_, picture);

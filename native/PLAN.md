@@ -404,6 +404,15 @@ web's picture of the same place.
   dry drive a little: a light wind from the east (8 km/h) and air as thin as its warmth makes it. Left for milestone 8: the
   player's own forecasts, the rubber laid on the road, and how strict tyres and rain are. To come: part 2 the wet road, its
   surroundings and the cars; 3 falling rain; 4 the tyres' spray; 5 the windscreen.
+- **7.13**, part 2 (2026-12-24): the wet look. The road goes dark and shiny with the water that the simulation has on it,
+  drier along the racing line and where tyres have just rolled; puddles stand in its hollows (Medium and High) with rings
+  where drops fall, and it mirrors the car's surroundings, tail lamps as long red streaks and, on High, the pool of light
+  before headlamps. Everything beside the road gets wet in its own way (paint slick, concrete dark, grass matte), and the
+  car's body gathers drops, which run off it at speed. The hollows, the choice of lamps, the marks in the water and the
+  kinds of surface are the web's, checked against its code; the shaders were only compared by pictures: Test Pad and Spa
+  by day, golden hour and night, in light rain, heavy rain and drying, are alike. A dry road costs what it did (4.5 ms at
+  Spa on High on the RX 6600; a dry and a wet version of each program are made at loading); heavy rain adds 1.2 ms. In mirrors the road
+  reflects the sky alone. Not ported: the wakes in puddles (Ultra only).
 
 ### Later milestones
 

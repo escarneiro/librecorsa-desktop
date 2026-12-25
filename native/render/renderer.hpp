@@ -27,6 +27,7 @@
 #include "render/surface_maps.hpp"
 #include "render/swapchain.hpp"
 #include "render/tone_map.hpp"
+#include "render/wet_road.hpp"
 
 #include <array>
 #include <memory>
@@ -65,6 +66,10 @@ struct SceneState {
     /// Its headlamps' beams, and the glare of its lamps
     std::vector<LampSpot> headlamps;
     std::vector<LampFlare> flares;
+    /// What a wet road shows of the lamps around: its lamps' streaks, and the pools of light before headlamps
+    std::vector<RoadLamp> roadLamps;
+    std::vector<RoadBeam> roadBeams;
+    RoadWater water;
     /// Its rims' parts that aren't there whole, and its tyres on the road
     std::vector<PartShare> carShares;
     std::vector<ShapedPart> carTyres;
@@ -245,6 +250,7 @@ private:
     /// Where the camera was in the last frame, for the ground's blur
     std::optional<Vec3> cameraBefore_;
     SunGlare glare_;
+    RingClock rings_;
     std::vector<GlassPane> panes_;
     float blur_ = 0.0F;
     std::array<GpuTimer, kFramesInFlight> timers_;

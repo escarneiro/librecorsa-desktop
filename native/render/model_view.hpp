@@ -16,6 +16,7 @@
 #include "render/sun_shadow.hpp"
 #include "render/surface_maps.hpp"
 #include "render/texture_image.hpp"
+#include "render/wet_road.hpp"
 
 #include <map>
 #include <memory>
@@ -26,12 +27,26 @@
 
 namespace lcd {
 
-/// The dirt on a car (sim/car_grime)
+/// The dirt and the rain on a car (sim/car_grime)
 struct Grime {
     /// 0 to 1
     float dirt = 0.0F;
     /// A place's height over the ground under the car is the first three times it, and the last added
     std::array<float, 4> ground{0.0F, 1.0F, 0.0F, 0.0F};
+    /// 0 to 1, and how fast it drives, 1 where the air leaves no drops
+    float wet = 0.0F;
+    float fast = 0.0F;
+};
+
+/// What a wet road shows in a frame
+struct WetRoadLook {
+    WetRoad road{};
+    WaterDetail detail = WaterDetail::Full;
+    /// RingClock
+    double rings = 0.0;
+    /// At most kMostRoadLamps and kMostRoadBeams
+    std::span<const RoadLamp> lamps{};
+    std::span<const RoadBeam> beams{};
 };
 
 /// A model on the card, ready to draw
@@ -95,6 +110,13 @@ public:
         std::span<const PartMaterial> materials{};
         /// What it reflects in this frame (a samplerCube), if not Around::environment
         std::optional<VkDescriptorImageInfo> reflects{};
+        /// What a wet road mirrors of the surroundings of the car, and from where they were seen; none for
+        /// the sky alone
+        struct Mirrored {
+            VkDescriptorImageInfo picture;
+            Vec3 from;
+        };
+        std::optional<Mirrored> mirrored{};
     };
     /// What a frame is drawn with, the same for all models in it
     struct Scene {
@@ -115,6 +137,7 @@ public:
         Grime grime{};
         /// The car's that are on, kHeadlamps at most
         std::span<const LampSpot> headlamps{};
+        WetRoadLook wet{};
     };
     /// Before drawing a frame
     /// @param frame which of the frames in flight this is; the card has finished its last one
@@ -184,14 +207,22 @@ private:
         /// For each frame in flight, all the pictures it may draw
         std::vector<std::unique_ptr<Buffer>> constants;
         std::vector<VkDescriptorSet> sets;
-        std::optional<Pipeline> solid;
-        std::optional<Pipeline> cutOut;
-        std::optional<Pipeline> seeThrough;
+        struct Pipelines {
+            std::optional<Pipeline> solid;
+            std::optional<Pipeline> cutOut;
+            std::optional<Pipeline> seeThrough;
+        };
+        Pipelines dry;
+        Pipelines wet;
         std::vector<Part> solidParts;
         std::vector<Part> seeThroughParts;
         /// Of the picture prepared last: from the world to it, and whether it is a mirror's
         Mat4 toPicture{};
         bool turned = false;
+        /// Whether anything in that picture is wet
+        bool rainy = false;
+
+        const Pipelines& pipelines() const { return rainy ? wet : dry; }
     };
 
     float shareOf(const Part& part) const;
@@ -232,8 +263,11 @@ private:
     std::optional<Descriptors> descriptors_;
     Target scene_;
     std::optional<Target> aside_;
-    /// What the scene's sets have it reflect
+    /// What the scene's sets have it reflect, and the wet road mirror
     std::vector<VkImageView> reflects_;
+    std::vector<VkImageView> mirrored_;
+    /// Where that was seen from in the frame being drawn
+    std::optional<Vec3> mirroredFrom_;
     /// As Model::materials, and then one for parts without
     std::vector<Look> looks_;
     /// Whether any material has a car's finishes

@@ -2,7 +2,7 @@
  * Made-up circuit models, made ready as the web's scene builder makes them, for tests/circuit_model_test.cpp. The
  * traverse of `loadTrack` (scene-builder.ts) is cut out of the file and run here as it is, with the real
  * cleanScanMaterial, cutSceneryBoxes, isCutMaterialMesh, DECAL_NODES and withRoughDiffuse; and the road's and the
- * ground's detail (applyAsphaltSheen, applySurfaceDetail, applyGroundDetail); the calls for wetness, wires and water do
+ * ground's detail (applyAsphaltSheen, applySurfaceDetail, applyGroundDetail), and what rain does; the calls for water do
  * nothing.
  *
  * The models are written here, byte by byte, with what the rules look at: names given twice, with spaces and dots,
@@ -23,6 +23,7 @@ import { registerCutout, setAlphaToCoverage } from "../../src/lib/render/alpha-c
 import { applyAsphaltSheen, type RacingLineMask } from "../../src/lib/render/asphalt-sheen";
 import { cleanScanMaterial, SPARSE_CUTOUT } from "../../src/lib/render/scan-materials";
 import { inheritedTag } from "../../src/lib/render/fit-visual-road";
+import { applyTracksideWetness, type TracksideWetKind } from "../../src/lib/render/trackside-wet";
 import { applySurfaceDetail, surfaceKindForName, type SurfaceKind } from "../../src/lib/render/surface-detail";
 import { castShadowExtra, SHADOW_RECEIVE_ONLY, shouldMeshCastShadow } from "../../src/lib/scene-builder";
 import { applyWireAa } from "../../src/lib/render/wire-aa";
@@ -142,6 +143,8 @@ const prepare = new AsyncFunction(
 ) as (...args: unknown[]) => Promise<void>;
 /** What a material was given, but for the grass that a photo of the ground gets by itself */
 const surfaces = new WeakMap<THREE.Material, SurfaceKind>();
+/** What rain does to each */
+const wets = new WeakMap<THREE.Material, TracksideWetKind>();
 /** The radius of each cable */
 const cables = new WeakMap<THREE.Material, number>();
 const stubs: Record<string, unknown> = {
@@ -165,7 +168,10 @@ const stubs: Record<string, unknown> = {
   applySceneryDetail: () => {},
   applyAsphaltSheen,
   sheenMask: { texture: new THREE.Texture(), worldMin: new THREE.Vector2(), worldSize: new THREE.Vector2(1, 1) } satisfies RacingLineMask,
-  applyTracksideWetness: () => {},
+  applyTracksideWetness: (mat: THREE.Material, scan: boolean) => {
+    const kind = applyTracksideWetness(mat, scan);
+    if (kind) wets.set(mat, kind);
+  },
   surfaceKindForName,
   applySurfaceDetail: (mat: THREE.Material, kind: SurfaceKind) => {
     if (applySurfaceDetail(mat, kind)) surfaces.set(mat, kind);
@@ -457,6 +463,7 @@ function materialOut(object: THREE.Mesh): Record<string, number | boolean | stri
     leaf: m.customProgramCacheKey().includes("scenery-leaf"),
     coverage: m.alphaToCoverage,
     cable: cables.get(m) ?? 0,
+    wet: patches.includes("trackside-wet") ? wets.get(m)! : "",
     sparse: m.customProgramCacheKey().includes("fence-far"),
     ...(ground || patches.includes("surface-detail") ? { surface: patches.includes("surface-detail") ? (surfaces.get(m) ?? "grass") : "" } : {}),
     ...(ground

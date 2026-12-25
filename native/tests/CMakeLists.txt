@@ -62,6 +62,7 @@ if(LCD_BUILD_APP)
         mirrors_shown_test.cpp
         reflection_pace_test.cpp
         road_marks_test.cpp
+        wet_road_test.cpp
         sun_cascades_test.cpp)
     target_include_directories(lcd_render_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
     target_compile_definitions(lcd_render_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
@@ -105,6 +106,7 @@ add_executable(lcd_content_tests
     content_browser_test.cpp
     day_clock_test.cpp
     weather_test.cpp
+    puddles_test.cpp
     drive_test.cpp
     driving_camera_test.cpp
     hood_view_test.cpp

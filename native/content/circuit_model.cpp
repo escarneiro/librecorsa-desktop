@@ -45,6 +45,22 @@ constexpr const char* kConcreteNames[] = {"concrete", "apron",   "paving",  "pav
                                           "cement",   "pitwall", "pit_wall"};
 constexpr const char* kAsphaltNames[] = {"asph",     "apsh",    "tarmac",      "pitlane",
                                          "pit_lane", "parking", "service_road"};
+// trackside-wet.ts: what rain makes of a material, by its name, in this order
+constexpr const char* kNeverWet[] = {"glass", "glaze", "window",   "water", "lake",   "sea",
+                                     "river", "lamp",  "light",    "led",   "screen", "display",
+                                     "sky",   "cloud", "collider", "shadow"};
+constexpr const char* kWetPaint[] = {"kerb",    "curb",   "cord",  "paint",   "runoff", "run_off",
+                                     "marking", "stripe", "zebra", "helipad", "line"};
+constexpr const char* kWetSoft[] = {"grass",  "gras",   "lawn",  "verge",    "terrain", "turf",
+                                    "gravel", "sand",   "soil",  "dirt",     "mud",     "laterite",
+                                    "clay",   "hoggin", "shore", "planting", "field",   "ground"};
+constexpr const char* kWetMetal[] = {"metal", "steel", "chrome", "armco",  "rail",     "guard",
+                                     "post",  "pole",  "truss",  "gantry", "scaffold", "fence"};
+constexpr const char* kWetHard[] = {"concrete", "apron",  "wall",     "barrier", "tecpro", "block",
+                                    "bridge",   "paving", "pavement", "stone",   "rock",   "revetment",
+                                    "terrace",  "tyre",   "tire",     "brick",   "cement"};
+constexpr const char* kWetAsphalt[] = {"asph",     "apsh",    "tarmac",  "road", "pitlane",
+                                       "pit_lane", "parking", "service", "track"};
 // wire-aa.ts: a cable by its name, whose triangles are thin and long: half of them have a shortest edge
 // under, and half a longest edge over these (m)
 constexpr const char* kCable[] = {"seil", "cable", "wire", "cbl"};
@@ -134,6 +150,30 @@ std::optional<GroundDetail> groundDetailOf(const Json& extras) {
         !std::ranges::all_of(*mean, [](const Json& v) { return v.is_number(); }))
         return std::nullopt;
     return GroundDetail{tile->get<double>(), mean->get<std::array<double, 3>>()};
+}
+
+/// Glass, haze and the like
+bool isFaint(const Material& m) {
+    return m.alphaMode == AlphaMode::Blend && m.baseColor[3] < kLeastOpacity;
+}
+
+/// @param converted whether it is from a converted circuit, where many names say nothing
+WetKind wetKindOf(const std::string& name, bool converted) {
+    if (says(name, kNeverWet))
+        return WetKind::None;
+    // "Kerb_RedWhite" is paint, "Barrier_Armco" metal, "Barrier_Tecpro" hard and "Track_Pitlane_Asphalt"
+    // asphalt
+    if (says(name, kWetPaint))
+        return WetKind::Paint;
+    if (says(name, kWetSoft))
+        return WetKind::Soft;
+    if (says(name, kWetMetal))
+        return WetKind::Metal;
+    if (says(name, kWetHard))
+        return WetKind::Hard;
+    if (says(name, kWetAsphalt))
+        return WetKind::Asphalt;
+    return converted ? WetKind::ByColour : WetKind::Other;
 }
 
 /// Whether some of it can be a hole, as Three.js's `alphaTest > 0`
@@ -325,17 +365,20 @@ private:
     /// road
     void tellGround(std::size_t material, const std::string& top, bool decal) {
         Material& m = model_.materials[material];
-        if (m.unlit || decal || m.road)
+        if (m.unlit || m.road)
             return;
-        if (m.alphaMode != AlphaMode::Blend &&
+        if (!decal && m.alphaMode != AlphaMode::Blend &&
             (top == "Track_Asphalt_Road" ||
              (top == "Track_Model" &&
               std::ranges::find(mesh_.roadMaterials, m.name) != mesh_.roadMaterials.end()))) {
             shadeAnew(m);
             m.road = true;
-        } else {
-            giveSurface(material, surfaceKindOf(m.name));
+            return;
         }
+        if (!isFaint(m) && wetted_.insert(material).second)
+            m.wet = wetKindOf(m.name, top == "Track_Model");
+        if (!decal)
+            giveSurface(material, surfaceKindOf(m.name));
     }
 
     /// A cable built as a tube: the first part drawn in the material that is thin and long makes it one
@@ -396,9 +439,7 @@ private:
     /// Once for each material, even if another shader took the detail away since
     void giveSurface(std::size_t material, SurfaceKind kind) {
         Material& m = model_.materials[material];
-        if (kind != SurfaceKind::None &&
-            !(m.alphaMode == AlphaMode::Blend && m.baseColor[3] < kLeastOpacity) &&
-            surfaced_.insert(material).second)
+        if (kind != SurfaceKind::None && !isFaint(m) && surfaced_.insert(material).second)
             m.surface = kind;
     }
 
@@ -407,6 +448,7 @@ private:
     static void shadeAnew(Material& m) {
         m.leaf = m.sparse = m.road = false;
         m.surface = SurfaceKind::None;
+        m.wet = WetKind::None;
         dropGroundDetail(m);
     }
 
@@ -596,6 +638,8 @@ private:
     std::set<std::size_t> cleaned_;
     /// Which materials were given their detail
     std::set<std::size_t> surfaced_;
+    /// And that rain was given something to do with
+    std::set<std::size_t> wetted_;
     /// What Three.js's loader names the object of a node's part
     std::map<std::pair<std::size_t, std::size_t>, std::string> names_;
     std::map<std::size_t, AlphaKind> kinds_;

@@ -96,3 +96,47 @@ float napHighlight(float nl, float nv, float nh) {
     float spread = (2.0 + inverse) * pow(sine2, inverse * 0.5) / (2.0 * PI);
     return spread * clamp(1.0 / (4.0 * (nl + nv - nl * nv)), 0.0, 1.0);
 }
+
+/// How high water stands in a drop here (m), 0 for none: one in each of the cells that has one
+float bead(vec3 p, float cell, float cover, float salt) {
+    vec3 id = floor(p / cell);
+    vec3 random = hash3(id + salt);
+    float radius = cell * (0.18 + 0.2 * random.y);
+    vec3 centre = (id + 0.5 + (hash3(id + salt + 7.1) - 0.5) * (1.0 - 2.0 * radius / cell)) * cell;
+    vec3 off = p - centre;
+    float off2 = dot(off, off) / (radius * radius);
+    return random.x < cover && off2 < 1.0 ? radius * 0.6 * (1.0 - off2) : 0.0;
+}
+
+/// And in a trickle down a side: narrow at its top, with a drop at its foot
+/// @param across, height where on the side (m)
+float trickle(float across, float height, float cover) {
+    const float wide = 0.009;
+    float column = floor(across / wide);
+    vec3 random = hash3(vec3(column, 3.7, 11.1));
+    float down = height / (0.05 + 0.1 * random.z) + random.y;
+    vec3 one = hash3(vec3(column, floor(down), 5.3));
+    float t = fract(down);
+    float halfWidth = wide * mix(0.06, 0.22, 1.0 - smoothstep(0.15, 0.95, t)) * (0.7 + 0.6 * one.y);
+    float off = (fract(across / wide) - 0.5 - (one.z - 0.5) * 0.4) * wide / halfWidth;
+    return one.x < cover && abs(off) < 1.0 ? halfWidth * 0.5 * (1.0 - off * off) * (1.0 - smoothstep(0.9, 0.98, t)) : 0.0;
+}
+
+/// How high rain stands on the car here (m): drops on what is level and trickles on its sides, that the air takes away
+/// at speed and leaves a sheet with waves
+/// @param level how far the surface faces up, from the car's ground
+/// @param pixel its width on the car (m): from farther away there is only the gloss
+float rainOnCar(vec3 atPart, vec3 place, float level, float pixel) {
+    float seen = 1.0 - smoothstep(0.0025, 0.007, pixel);
+    if (seen <= 0.0)
+        return 0.0;
+    float top = smoothstep(0.3, 0.75, level);
+    float side = 1.0 - smoothstep(0.2, 0.6, abs(level));
+    float air = smoothstep(0.3, 0.8, carGrime.z);
+    float cover = smoothstep(0.15, 0.7, carGrime.y) * (1.0 - 0.75 * air);
+    float drops = max(bead(atPart, 0.014, cover * 0.75, 0.0), bead(atPart + 0.0031, 0.0065, cover * 0.6, 17.0));
+    float height = dot(carGround.xyz, place) + carGround.w;
+    float runs = trickle(atPart.x + atPart.y + atPart.z, height, cover * 0.7);
+    return (top * drops + side * max(runs, drops * 0.5) + air * carGrime.y * top * noise(atPart * 45.0) * 0.00025) *
+           seen;
+}

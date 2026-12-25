@@ -28,8 +28,16 @@ constexpr double kBrakePassFront = 14.0;
 constexpr double kBrakePassRear = 7.0;
 constexpr double kHardBraking = 0.75;
 constexpr double kBrakingSpeed = 18.0;
+/// And on a wet road, how much of its water a tyre pushes away
+constexpr double kDryingPass = 60.0;
+/// The road counts as wet from the first on, and as dry again below the second
+constexpr double kWetFrom = 0.08;
+constexpr double kDryBelow = 0.03;
 /// How long each of rubber, marks, dirt and marbles takes to fade by one of 255 steps (s)
 constexpr std::array<double, 4> kFade{2.0, 1.2, 0.25, 4.0};
+/// And the tracks in the water, in the heaviest rain and without any
+constexpr double kTracksInRain = 0.6;
+constexpr double kTracksAfter = 3.0;
 /// Fading alone is drawn this often (1/s)
 constexpr double kFadesDrawn = 30.0;
 /// The road (m) over which a tyre loses most of its dirt
@@ -178,7 +186,11 @@ void RoadMarks::clear() {
     sinceDrawn_ = 0.0;
 }
 
-void RoadMarks::lay(double seconds, const Car* car) {
+void RoadMarks::lay(double seconds, const Car* car, double wetness) {
+    if (const bool drying = wetness > (drying_ ? kDryBelow : kWetFrom); drying != drying_) {
+        drying_ = drying;
+        clearsAlpha_ = true;
+    }
     if (car == nullptr) {
         trail_.reset();
         return;
@@ -226,12 +238,13 @@ void RoadMarks::layWheel(std::size_t i, double seconds, const Car& car) {
         return;
     if (onRoad) {
         const bool front = i < 2;
-        const bool braking = car.brake > kHardBraking && car.speed > kBrakingSpeed;
+        const bool braking = !drying_ && car.brake > kHardBraking && car.speed > kBrakingSpeed;
         const double mark = t.mark[i] > 0.04 ? t.mark[i] : 0.0;
         const double dirt = t.dirt[i] > 0.03 ? t.dirt[i] : 0.0;
         const double brakes = braking ? (front ? kBrakePassFront : kBrakePassRear) : 0.0;
         strip(t.x[i], t.z[i], wheel.x, wheel.z, front ? kFrontHalfWidth : kRearHalfWidth,
-              {kRubberPass / 255.0, (mark * kMarkPass + brakes) / 255.0, (dirt * kDirtPass) / 255.0, 0.0});
+              {kRubberPass / 255.0, (mark * kMarkPass + brakes) / 255.0, (dirt * kDirtPass) / 255.0,
+               drying_ ? kDryingPass / 255.0 : 0.0});
         t.dirt[i] = static_cast<float>(t.dirt[i] * js::exp(-length / kDirtCarried));
     }
     start();
@@ -239,6 +252,10 @@ void RoadMarks::layWheel(std::size_t i, double seconds, const Car& car) {
 
 void RoadMarks::layMarbles(double seconds, const Car& car) {
     Trail& t = *trail_;
+    if (drying_) {
+        t.marbles = false;
+        return;
+    }
     const double sideways = std::abs(car.turning * car.speed);
     const double amount = smooth(10.0, 30.0, sideways) * smooth(12.0, 25.0, car.speed);
     if (amount <= 0.02) {
@@ -340,22 +357,30 @@ void RoadMarks::write(std::span<const Corner> polygon, int place, double x, doub
         }
 }
 
-std::optional<RoadMarks::Drawing> RoadMarks::draw(double seconds) {
+std::optional<RoadMarks::Drawing> RoadMarks::draw(double seconds, double rain) {
     sinceDrawn_ += js::min(0.25, js::max(0.0, seconds));
-    if (waiting_.empty() && !clears_ && sinceDrawn_ < 1.0 / kFadesDrawn * 0.9)
+    if (waiting_.empty() && !clears_ && !clearsAlpha_ && sinceDrawn_ < 1.0 / kFadesDrawn * 0.9)
         return std::nullopt;
     const double time = js::min(0.25, sinceDrawn_);
     sinceDrawn_ = 0.0;
     Drawing out;
     bool fades = false;
+    std::array<double, 4> each = kFade;
+    each[0] /= 1.0 + 3.0 * rain;
+    if (drying_)
+        each[3] = kTracksInRain + (1.0 - rain) * (kTracksAfter - kTracksInRain);
     for (std::size_t i = 0; i < clocks_.size(); i++) {
         clocks_[i] += time;
-        const double steps = std::floor(clocks_[i] / kFade[i]);
+        const double steps = std::floor(clocks_[i] / each[i]);
         if (steps > 0.0) {
-            clocks_[i] -= steps * kFade[i];
+            clocks_[i] -= steps * each[i];
             out.fades[i] = static_cast<float>(js::min(255.0, steps) / 255.0);
             fades = true;
         }
+    }
+    if (std::exchange(clearsAlpha_, false)) {
+        out.fades[3] = 1.0F;
+        fades = true;
     }
     drawn_.clear();
     std::swap(drawn_, waiting_);

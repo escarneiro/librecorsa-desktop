@@ -98,6 +98,8 @@ add_library(lcd_sim STATIC
     suspension_flex.hpp
     surface.cpp
     surface.hpp
+    puddles.cpp
+    puddles.hpp
     track.cpp
     track.hpp
     track_data.cpp

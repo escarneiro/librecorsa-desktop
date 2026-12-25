@@ -59,10 +59,12 @@ Pipeline::Pipeline(const Device& device, const PipelineOptions& options) : devic
     std::vector<VkPipelineShaderStageCreateInfo> stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT)};
     if (!options.fragment.empty())
         stages.push_back(fragment.emplace(device, options.fragment).stage(VK_SHADER_STAGE_FRAGMENT_BIT));
-    const VkBool32 choice = options.choice.value_or(false) ? VK_TRUE : VK_FALSE;
-    const VkSpecializationMapEntry entry{0, 0, sizeof(choice)};
-    const VkSpecializationInfo chosen{1, &entry, sizeof(choice), &choice};
-    if (options.choice && fragment)
+    std::vector<VkSpecializationMapEntry> entries;
+    for (std::uint32_t i = 0; i < options.choices.size(); i++)
+        entries.push_back({i, static_cast<std::uint32_t>(i * sizeof(VkBool32)), sizeof(VkBool32)});
+    const VkSpecializationInfo chosen{static_cast<std::uint32_t>(entries.size()), entries.data(),
+                                      options.choices.size_bytes(), options.choices.data()};
+    if (!entries.empty() && fragment)
         stages.back().pSpecializationInfo = &chosen;
 
     const bool hasVertices = options.vertexBytes > 0;

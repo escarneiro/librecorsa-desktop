@@ -4,7 +4,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 
 namespace lcd {
@@ -14,8 +13,9 @@ struct PipelineOptions {
     std::span<const std::uint32_t> vertex;
     /// Empty to draw nothing but depth, where nothing can be seen through
     std::span<const std::uint32_t> fragment;
-    /// The fragment shader's constant 0 (a specialization constant), such as whether to build a part of it in
-    std::optional<bool> choice;
+    /// The fragment shader's constants 0, 1 and so on (specialization constants), such as whether to build a
+    /// part of it in; true unless given
+    std::span<const VkBool32> choices;
     /// VK_FORMAT_UNDEFINED to draw to an image of depths alone
     VkFormat colourFormat = VK_FORMAT_UNDEFINED;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;

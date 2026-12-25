@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <future>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -31,6 +32,17 @@ struct HeadlampConstants {
     std::array<float, 4> light;
 };
 
+/// As wet_lamp.glsl's
+struct WetLampConstants {
+    std::array<float, 4> at;
+    std::array<float, 4> light;
+    std::array<float, 4> aim;
+};
+struct WetBeamConstants {
+    std::array<float, 4> at;
+    std::array<float, 4> aim;
+};
+
 struct FrameConstants {
     Mat4 viewProjection;
     std::array<float, 4> right;
@@ -48,7 +60,14 @@ struct FrameConstants {
     /// is blurred along x and z (m)
     std::array<float, 4> several;
     RoadSurface::Constants road;
-    /// How dirty the car is, and whether a car's surfaces have their detail (the last)
+    // As model.glsl's
+    std::array<float, 4> roadWater;
+    std::array<float, 4> roadRain;
+    std::array<float, 4> roadAround;
+    std::array<float, 4> roadLamps;
+    std::array<WetLampConstants, kMostRoadLamps> wetLamps;
+    std::array<WetBeamConstants, kMostRoadBeams> wetBeams;
+    /// How dirty the car is, how wet and how fast, and whether a car's surfaces have their detail
     std::array<float, 4> carGrime;
     std::array<float, 4> carGround;
     std::array<TyreConstants, kTyres> tyres;
@@ -56,6 +75,10 @@ struct FrameConstants {
     std::array<std::array<float, 4>, kTyres> tyreFits;
     std::array<HeadlampConstants, ModelView::kHeadlamps> headlamps;
 };
+/// Less water than this on a car isn't there
+constexpr float kDryCar = 1e-3F;
+/// A lamp that the wet road mirrors is at least this large (m)
+constexpr double kLeastLamp = 0.02;
 /// The width of an edge that is the same everywhere (pixels of the map)
 constexpr float kEvenEdge = 2.5F;
 
@@ -103,8 +126,10 @@ struct MaterialConstants {
     std::array<float, 4> coatAt;
     std::array<float, 4> plus;
     std::array<float, 4> coatPlus;
+    /// WetLook
+    std::array<float, 4> wet;
 };
-static_assert(sizeof(MaterialConstants) == 272, "as model.glsl's Material, whose vec4 rounds its size up");
+static_assert(sizeof(MaterialConstants) == 288, "as model.glsl's Material, whose vec4 rounds its size up");
 /// A cut-out's cut where its edges cover some of the samples, against its own: a pixel right at the cut would
 /// be left out else, and fences and crowns come out thinner (alpha-coverage.ts)
 constexpr double kCoverageCut = 0.7;
@@ -180,6 +205,34 @@ SurfaceKind detailOf(const Material& m) {
     return m.road ? SurfaceKind::Asphalt : m.surface;
 }
 
+/// Once soaked: its colour against dry, 0 for what stays dry, its roughness, and 2 for what is soft, 1 for
+/// what is if it is green (TRACKSIDE_WET_PARAMS)
+std::array<float, 4> soaked(WetKind kind) {
+    switch (kind) {
+    case WetKind::None:
+        break;
+    case WetKind::Paint:
+        return {0.8F, 0.18F, 0.0F, 0.0F};
+    case WetKind::Asphalt:
+        return {0.5F, 0.24F, 0.0F, 0.0F};
+    case WetKind::Hard:
+        return {0.62F, 0.34F, 0.0F, 0.0F};
+    case WetKind::Metal:
+        return {0.9F, 0.25F, 0.0F, 0.0F};
+    case WetKind::Soft:
+        return {0.74F, 0.62F, 2.0F, 0.0F};
+    case WetKind::ByColour:
+        return {0.66F, 0.34F, 1.0F, 0.0F};
+    case WetKind::Other:
+        return {0.82F, 0.45F, 0.0F, 0.0F};
+    }
+    return {};
+}
+
+std::array<float, 4> four(const Vector3& v, double last) {
+    return four(std::array{v.x, v.y, v.z}, last);
+}
+
 /// Of the ground's closer picture
 constexpr float kLeastMean = 0.02F;
 
@@ -237,6 +290,7 @@ MaterialConstants constantsOf(const Material& m) {
     out.plus = {offset(m.metallicRoughnessPlace, 0), offset(m.metallicRoughnessPlace, 1),
                 offset(m.specularPlace, 0), offset(m.specularPlace, 1)};
     out.coatPlus = {offset(m.clearcoatPlace, 0), offset(m.clearcoatPlace, 1), 0.0F, 0.0F};
+    out.wet = soaked(m.wet);
     if (m.groundDetail) {
         out.closer = four(m.groundDetail->mean, m.groundDetail->tile);
         // It is divided by them
@@ -513,7 +567,7 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
     const auto looks = static_cast<std::uint32_t>(model.materials.size() + 1);
     const std::array sizes{
         VkDescriptorPoolSize{uniform, frames}, VkDescriptorPoolSize{storage, frames * 3},
-        VkDescriptorPoolSize{texture, frames * 6 + looks * (static_cast<std::uint32_t>(kTextures) + 1)}};
+        VkDescriptorPoolSize{texture, frames * 7 + looks * (static_cast<std::uint32_t>(kTextures) + 1)}};
     descriptors_.emplace(device_, frames + looks, sizes);
 
     const std::array frameBindings{
@@ -526,7 +580,8 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
         VkDescriptorSetLayoutBinding{6, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{7, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{8, texture, 1, fragment, nullptr},
-        VkDescriptorSetLayoutBinding{9, texture, 1, fragment, nullptr}};
+        VkDescriptorSetLayoutBinding{9, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{10, texture, 1, fragment, nullptr}};
     frameLayout_ = descriptors_->layout(frameBindings);
     std::array<VkDescriptorSetLayoutBinding, kTextures + 1> textureBindings{};
     for (std::uint32_t i = 0; i < textureBindings.size(); i++)
@@ -535,6 +590,7 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
 
     staged_.resize(framesInFlight);
     reflects_.assign(framesInFlight, around_.environment.surroundings().imageView);
+    mirrored_ = reflects_;
     for (std::size_t i = 0; i < framesInFlight; i++)
         bones_.push_back(std::make_unique<Buffer>(device_, std::span(boneMatrices_).size_bytes(),
                                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -554,6 +610,7 @@ void ModelView::createDescriptors(const Model& model, std::size_t framesInFlight
         descriptors_->write(set, 6, texture, around_.shadow.descriptor());
         for (std::uint32_t binding = 7; const VkDescriptorImageInfo& picture : around_.road.descriptors())
             descriptors_->write(set, binding++, texture, picture);
+        descriptors_->write(set, 10, texture, around_.environment.surroundings());
     };
     for (std::size_t frame = 0; frame < framesInFlight; frame++) {
         addPicture(scene_, frame);
@@ -619,7 +676,6 @@ void ModelView::createPipelines(Target& target) const {
     PipelineOptions options;
     options.vertex = model_vert;
     options.fragment = model_frag;
-    options.choice = finishes_;
     options.colourFormat = kSceneFormat;
     options.samples = sceneSamples(target.multisampled);
     options.vertexBytes = sizeof(Vertex);
@@ -630,14 +686,24 @@ void ModelView::createPipelines(Target& target) const {
     options.pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     options.descriptors = layouts;
     options.depthSetWhileDrawing = true;
-    target.solid.emplace(device_, options);
-    options.alphaToCoverage = true;
-    target.cutOut.emplace(device_, options);
-    options.alphaToCoverage = false;
-    // Glass hides nothing, so that what is behind it can still be drawn (depthSetWhileDrawing)
-    options.depthWrite = false;
-    options.blend = PipelineOptions::Blend::Over;
-    target.seeThrough.emplace(device_, options);
+    const auto make = [&](bool wet) {
+        const std::array<VkBool32, 2> choices{finishes_ ? VK_TRUE : VK_FALSE, wet ? VK_TRUE : VK_FALSE};
+        PipelineOptions now = options;
+        now.choices = choices;
+        Target::Pipelines& made = wet ? target.wet : target.dry;
+        made.solid.emplace(device_, now);
+        now.alphaToCoverage = true;
+        made.cutOut.emplace(device_, now);
+        now.alphaToCoverage = false;
+        // Glass hides nothing, so that what is behind it can still be drawn (depthSetWhileDrawing)
+        now.depthWrite = false;
+        now.blend = PipelineOptions::Blend::Over;
+        made.seeThrough.emplace(device_, now);
+    };
+    // Most of a model's loading is the card's program being made: both at once
+    std::future<void> wet = std::async(std::launch::async, make, true);
+    make(false);
+    wet.get();
 }
 
 void ModelView::createShadowPipelines() {
@@ -690,12 +756,18 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
                 boneMatrices_[skin.first + i] = multiplied(nodes_[skin.joints[i]], skin.toJoint[i]);
         bones_[frame]->write(std::as_bytes(std::span(boneMatrices_)));
     }
-    const VkDescriptorImageInfo reflects = shown.reflects.value_or(around_.environment.surroundings());
-    if (reflects.imageView != reflects_[frame]) {
+    const auto show = [&](std::uint32_t binding, const std::optional<VkDescriptorImageInfo>& wanted,
+                          VkImageView& now) {
+        const VkDescriptorImageInfo picture = wanted.value_or(around_.environment.surroundings());
+        if (picture.imageView == now)
+            return;
         // The card has finished this frame's last one, and so reads it no longer
-        descriptors_->write(scene_.sets[frame], 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, reflects);
-        reflects_[frame] = reflects.imageView;
-    }
+        descriptors_->write(scene_.sets[frame], binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, picture);
+        now = picture.imageView;
+    };
+    show(2, shown.reflects, reflects_[frame]);
+    show(10, shown.mirrored ? std::optional(shown.mirrored->picture) : std::nullopt, mirrored_[frame]);
+    mirroredFrom_ = shown.mirrored ? std::optional(shown.mirrored->from) : std::nullopt;
     aim(scene_, frame, scene);
 }
 
@@ -707,6 +779,9 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
     const Camera::Axes& axes = scene.camera.axes;
     target.toPicture = scene.camera.viewProjection(scene.aspect);
     target.turned = isTurned(axes);
+    const WetRoad& road = scene.wet.road;
+    const float carWet = scene.carFinishes ? scene.grime.wet : 0.0F;
+    target.rainy = road.any() || carWet > kDryCar;
     const Vec3 eye = scene.camera.position;
     const float pixel = 2.0F * std::tan(scene.camera.fieldOfView / 2.0F) / scene.pixelsTall;
     FrameConstants constants{
@@ -723,12 +798,30 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
         {target.multisampled ? 1.0F : 0.0F, scene.groundDetail ? 1.0F : 0.0F, scene.groundBlur[0],
          scene.groundBlur[1]},
         around_.road.constants(),
-        {scene.carFinishes ? scene.grime.dirt : 0.0F, 0.0F, 0.0F, scene.carFinishes ? 1.0F : 0.0F},
+        four(std::array{road.wetness, road.lineWetness, road.puddles}, road.linePuddles),
+        four(std::array{road.rain, scene.wet.rings, static_cast<double>(scene.wet.detail)},
+             around_.road.drying() ? 1.0 : 0.0),
+        {},
+        {static_cast<float>(scene.wet.lamps.size()), static_cast<float>(scene.wet.beams.size())},
+        {},
+        {},
+        {scene.carFinishes ? scene.grime.dirt : 0.0F, carWet > kDryCar ? carWet : 0.0F, scene.grime.fast,
+         scene.carFinishes ? 1.0F : 0.0F},
         scene.grime.ground,
         {},
         {},
         {},
         {}};
+    // The other pictures are what the car's surroundings are made of, or show them from elsewhere
+    if (mirroredFrom_ && &target == &scene_)
+        constants.roadAround = {(*mirroredFrom_)[0], (*mirroredFrom_)[1], (*mirroredFrom_)[2], 1.0F};
+    std::ranges::transform(scene.wet.lamps, constants.wetLamps.begin(), [](const RoadLamp& lamp) {
+        return WetLampConstants{four(lamp.at, std::max(kLeastLamp, lamp.radius)), four(lamp.light, 0.0),
+                                four(lamp.aim.value_or(Vector3{0.0, 0.0, 1.0}), lamp.aim ? lamp.edge : -2.0)};
+    });
+    std::ranges::transform(scene.wet.beams, constants.wetBeams.begin(), [](const RoadBeam& beam) {
+        return WetBeamConstants{four(beam.at, beam.strength), four(beam.aim, std::max(1.0, beam.range))};
+    });
     for (std::size_t i = 0; i < std::min(scene.headlamps.size(), kHeadlamps); i++) {
         const LampSpot& lamp = scene.headlamps[i];
         const auto three = [](const auto& a, const auto& b, const auto& c, double w) {
@@ -792,21 +885,24 @@ std::uint32_t ModelView::materialOf(const Part& part) const {
 }
 
 void ModelView::drawSolid(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, scene_, frame, *scene_.solid, scene_.multisampled ? &*scene_.cutOut : nullptr,
+    const Target::Pipelines& use = scene_.pipelines();
+    draw(commands, scene_, frame, *use.solid, scene_.multisampled ? &*use.cutOut : nullptr,
          scene_.solidParts);
 }
 
 void ModelView::drawSeeThrough(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, scene_, frame, *scene_.seeThrough, nullptr, scene_.seeThroughParts);
+    draw(commands, scene_, frame, *scene_.pipelines().seeThrough, nullptr, scene_.seeThroughParts);
 }
 
 void ModelView::drawAsideSolid(VkCommandBuffer commands, std::size_t frame, std::uint32_t picture) const {
-    draw(commands, *aside_, frame * kAside + picture, *aside_->solid, nullptr, aside_->solidParts);
+    draw(commands, *aside_, frame * kAside + picture, *aside_->pipelines().solid, nullptr,
+         aside_->solidParts);
 }
 
 void ModelView::drawAsideSeeThrough(VkCommandBuffer commands, std::size_t frame,
                                     std::uint32_t picture) const {
-    draw(commands, *aside_, frame * kAside + picture, *aside_->seeThrough, nullptr, aside_->seeThroughParts);
+    draw(commands, *aside_, frame * kAside + picture, *aside_->pipelines().seeThrough, nullptr,
+         aside_->seeThroughParts);
 }
 
 void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const SunCascade& map,

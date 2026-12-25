@@ -1,6 +1,7 @@
 // What model.vert and model.frag share with model_view.cpp
 #include "daylight.glsl"
 #include "headlamp.glsl"
+#include "wet_lamp.glsl"
 #include "tyre_shape.glsl"
 
 layout(set = 0, binding = 0) uniform Frame {
@@ -31,7 +32,19 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 roadPicture;
     // x: a square's pixels
     vec4 roadSquare;
-    // x: how dirty the car is, 0 to 1; w: 1 if a car's surfaces have their detail (CarFinish)
+    // The water on the road (WetRoad): how wet it is, off the racing line and on it, and how high its puddles stand there
+    vec4 roadWater;
+    // How hard it rains; the clock of the drops' rings (s); 0 for a road without puddles, 1 for one with, 2 for finer ones;
+    // and 1 if the marks' alpha is where tyres dried the road, not marbles
+    vec4 roadRain;
+    // Where `carSurroundings` were seen from, and 1 if there are any
+    vec4 roadAround;
+    // The lamps that the wet road mirrors, and the beams that light it: how many there are of each in roadLamps.xy
+    vec4 roadLamps;
+    WetLamp wetLamps[8];
+    WetBeam wetBeams[4];
+    // x: how dirty the car is, y: how wet, and z: how fast (SHEET_SPEED), each 0 to 1; w: 1 if a car's surfaces have their
+    // detail (CarFinish)
     vec4 carGrime;
     // The ground under it: a place's height over it is dot(xyz, place) + w
     vec4 carGround;
@@ -81,6 +94,9 @@ struct Material {
     vec4 coatAt;
     vec4 plus;
     vec4 coatPlus;
+    // Beside the road (WetKind): its colour once soaked against dry, 0 for what stays dry; its roughness then; and 2 for
+    // grass and soil, 1 for what may be, by its colour
+    vec4 wet;
 };
 layout(set = 0, binding = 1, std430) readonly buffer Materials {
     Material materials[];

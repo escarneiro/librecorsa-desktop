@@ -312,12 +312,17 @@ Model makeTrackScenery(const Track& track, TrackPictures pictures) {
     out.add(std::move(light), plain("Start line, light", 0.55, {0.96, 0.96, 0.96, 1.0}));
     out.add(std::move(dark), plain("Start line, dark", 0.55, {0.08, 0.08, 0.08, 1.0}));
 
-    out.add(runoff(track), painted("Run-off", 0.62, 0.04,
-                                   out.texture(std::move(pictures.runoff), Wrap::Clamp, Wrap::Repeat)));
+    const auto slick = [](Material m) {
+        m.wet = WetKind::Paint;
+        return m;
+    };
+    out.add(runoff(track),
+            slick(painted("Run-off", 0.62, 0.04,
+                          out.texture(std::move(pictures.runoff), Wrap::Clamp, Wrap::Repeat))));
     // #dc2626 and #f8fafc, as linear light
     auto [red, white] = kerbs(track);
-    out.add(std::move(red), plain("Kerbs, red", 0.45, {0.715694, 0.019382, 0.019382, 1.0}));
-    out.add(std::move(white), plain("Kerbs, white", 0.45, {0.938686, 0.955973, 0.973445, 1.0}));
+    out.add(std::move(red), slick(plain("Kerbs, red", 0.45, {0.715694, 0.019382, 0.019382, 1.0})));
+    out.add(std::move(white), slick(plain("Kerbs, white", 0.45, {0.938686, 0.955973, 0.973445, 1.0})));
     out.add(grass(track),
             painted("Grass", 0.95, 0.0, out.texture(std::move(pictures.grass), Wrap::Repeat, Wrap::Repeat)));
 

@@ -1,5 +1,6 @@
 #include "app/track_painter.hpp"
 
+#include "sim/puddles.hpp"
 #include "sim/speed_plan.hpp"
 
 #include <QFont>
@@ -12,7 +13,9 @@
 #include <QPolygonF>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <random>
 #include <utility>
@@ -171,6 +174,52 @@ TrackPictures paintTrackPictures() {
     return {toImage(paintRoad()), toImage(paintRunoff()), toImage(paintGrass()), toImage(paintBoards())};
 }
 
+namespace {
+
+/// How well the road holds water, as green over what is there. Where strips meet they lie over each other,
+/// and the higher value stays: else their smoothed edges would leave dark seams.
+/// @param toPicture from the world, level
+void paintPuddles(QPainter& painter, const Track& track, double pixelsPerMetre,
+                  const std::function<QPointF(double, double)>& toPicture) {
+    /// Farther apart than this two samples have no road between them: where an open road ends (m)
+    constexpr double farthest = 8.0 * Puddles::kStep;
+    const Puddles puddles = findPuddles(track.samples());
+    const std::size_t count = puddles.samples.size();
+    if (track.samples().size() < 2)
+        return;
+    painter.setPen(Qt::NoPen);
+    painter.setCompositionMode(QPainter::CompositionMode_Lighten);
+    const double overlap = 1.2 / pixelsPerMetre;
+    for (std::size_t i = 0; i < count; i++) {
+        const std::size_t next = (i + 1) % count;
+        const TrackSample& a = track.samples()[puddles.samples[i]];
+        const TrackSample& b = track.samples()[puddles.samples[next]];
+        const double x = b.position.x - a.position.x;
+        const double z = b.position.z - a.position.z;
+        const double length = std::hypot(x, z);
+        if (!(length > 0.0) || length > farthest)
+            continue;
+        const auto at = [&](const TrackSample& s, std::size_t sample, double across, double past) {
+            const double lateral = across * puddles.halfWidths[sample];
+            return toPicture(s.position.x + s.binormal.x * lateral + x / length * past,
+                             s.position.z + s.binormal.z * lateral + z / length * past);
+        };
+        for (std::size_t j = 0; j < Puddles::kStrips; j++) {
+            const float share = puddles.strips[i * Puddles::kStrips + j];
+            if (share <= 0.0F)
+                continue;
+            const double wide = 2.0 / Puddles::kStrips;
+            const double left = -1.0 + wide * static_cast<double>(j) - 0.35 * wide;
+            const double right = left + 1.7 * wide;
+            painter.setBrush(QColor(0, static_cast<int>(std::lround(std::min(1.0F, share) * 255.0F)), 0));
+            painter.drawConvexPolygon(QPolygonF{{at(a, i, left, 0.0), at(b, next, left, overlap),
+                                                 at(b, next, right, overlap), at(a, i, right, 0.0)}});
+        }
+    }
+}
+
+} // namespace
+
 RubberLine paintRubberLine(const Track& track, int side) {
     /// Of the ground around the line (m)
     constexpr double margin = 40.0;
@@ -215,6 +264,8 @@ RubberLine paintRubberLine(const Track& track, int side) {
                             Qt::RoundJoin));
         painter.drawPath(path);
     }
+    paintPuddles(painter, track, scale,
+                 [&](double x, double z) { return QPointF((x - out.x) * scale, (z - out.z) * scale); });
     painter.end();
     out.picture = toImage(picture);
     return out;

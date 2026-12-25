@@ -367,6 +367,16 @@ drives in each:
 npx tsx native/tools/weather-reference.ts > native/tests/weather_reference.json
 ```
 
+What rain looks like: `sim/puddles` finds where the road holds water, `render/wet_road` says how wet it is and which lamps it
+mirrors, `render/road_marks` keeps where tyres have pushed the water away, and `shaders/wet.glsl` and `wet_lamp.glsl` draw it.
+`Material::wet` is what a circuit's surface does in the rain. Each of a model's pipelines is made twice, for dry and for wet,
+so that a dry road costs nothing more. The references are the web's own code, run on upstream's:
+
+```sh
+npx tsx native/tools/puddles-reference.ts > native/tests/puddles_reference.json
+npx tsx native/tools/wet-road-reference.ts > native/tests/wet_road_reference.json
+```
+
 On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works
 its tables out on the graphics card at each start; here the web's own generator made them once, and the part a circuit needs
 (up to 1,566 m) is `render/atmosphere.bin`. `render/air_look` says what the hour and the weather make of it, `render/sky` draws

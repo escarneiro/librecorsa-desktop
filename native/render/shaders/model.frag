@@ -11,12 +11,15 @@
 // Whether any of the model's materials has a car's finishes, or pictures that only cars have. A circuit covers most of
 // the screen, and its pixels don't pay for any of it: its shader is built without.
 layout(constant_id = 0) const bool FINISHES = true;
+// Whether there is water on the road or the car. Dry ones don't pay for it either.
+layout(constant_id = 1) const bool WET = true;
 
 layout(set = 0, binding = 2) uniform samplerCube surroundings;  // Environment::surroundings
 layout(set = 0, binding = 3) uniform sampler2D reflectionTable; // Environment::reflectionTable
 layout(set = 0, binding = 7) uniform sampler2D rubberLine;      // RoadSurface::descriptors, these three
 layout(set = 0, binding = 8) uniform sampler2D roadIndex;
 layout(set = 0, binding = 9) uniform sampler2D roadMarks;
+layout(set = 0, binding = 10) uniform samplerCube carSurroundings; // CarReflections::reflected
 layout(set = 1, binding = 0) uniform sampler2D baseColour;
 layout(set = 1, binding = 1) uniform sampler2D metallicRoughness;
 layout(set = 1, binding = 2) uniform sampler2D normalMap;
@@ -36,6 +39,7 @@ const float PI = 3.141592653589793;
 #include "car_surface.glsl"
 #include "ground_detail.glsl"
 #include "road.glsl"
+#include "wet.glsl"
 
 /// Smoother than this, the sun's highlight would be too small to see
 const float SMOOTHEST = 0.045;
@@ -178,12 +182,18 @@ void main() {
     bool detailed = several.y > 0.0;
     if (m.closer.w > 0.0)
         colour.rgb *= closerGround(emissiveMap, m.closer, place.xz, distant, blur, detailed);
-    Road road = Road(0.0, 0.0, 0.0, 0.0);
+    Road road = Road(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    Water water = Water(0.0, 0.0, 0.0, 0.0, 0.0);
     bool isRoad = m.ground.z > 0.0;
     if (isRoad) {
         road = roadAt(place.xz);
         // The road's own map only nudges it
         roughness = mix(max(m.roughness, ROAD_ROUGHNESS), RUBBER_ROUGHNESS, road.rubber) * mix(1.0, metalRough.g, 0.35);
+        if (WET) {
+            water = waterOn(place.xz, road);
+            // It lies level over the bumps
+            n = normalize(mix(n, surface, clamp(0.9 * water.puddle + 0.45 * water.film * water.wet, 0.0, 1.0)));
+        }
     }
     if (m.surface.x > 0.0 && detailed) {
         // Laid on the ground, or on a wall along the axis it faces most
@@ -200,6 +210,8 @@ void main() {
             roughness = clamp(roughness * (1.0 + grain * detail.z), isRoad ? RUBBER_ROUGHNESS : 0.03, 1.0);
             colour.rgb *= 1.0 - 2.0 * m.surface.w * (1.0 - 0.6 * road.rubber) * clamp(detail.z, -0.5, 0.5);
             vec2 slopes = detail.xy * m.surface.y;
+            if (WET)
+                slopes *= mix(1.0, 0.04, water.puddle) * mix(1.0, 0.15, water.film * water.wet);
             n = normalize(n + (axis == 1   ? vec3(slopes.x, 0.0, slopes.y)
                                : axis == 0 ? vec3(0.0, slopes.y, slopes.x)
                                            : vec3(slopes, 0.0)));
@@ -211,7 +223,18 @@ void main() {
         roughness = mix(roughness, MARK_ROUGHNESS, road.marks);
         colour.rgb = mix(colour.rgb, DIRT_COLOUR, 0.85 * road.dirt);
         roughness = mix(roughness, 0.95, max(road.dirt, 0.6 * road.marbles));
+        if (WET) {
+            colour.rgb = soakedRoad(colour.rgb, water);
+            roughness = soakedRoughness(roughness, water);
+            vec2 covers = fwidth(place.xz);
+            if (detailed) {
+                vec2 slopes = ripples(place.xz, water, max(covers.x, covers.y));
+                n = normalize(n - vec3(slopes.x, 0.0, slopes.y));
+            }
+        }
     }
+    if (WET && m.wet.x > 0.0)
+        soak(m.wet, n, colour.rgb, roughness);
 
     // A car's finishes
     bool finished = FINISHES && carGrime.w > 0.0;
@@ -242,6 +265,16 @@ void main() {
             coatNormal = withHeight(surface, placeX, placeY, slope, face);
         if (finished && m.finish.x > 0.0 && distant < FLAKES_GONE)
             flakes = flakesAt(atPart, n, pixel, distant, m.finish.x * (1.0 - dirt), metallic, colour.rgb);
+        if (WET && finished && carGrime.y > 0.0 && (m.finish.w == 1.0 || m.finish.w == 2.0)) {
+            float level = dot(n, carGround.xyz);
+            float rain = rainOnCar(atPart, place, level, pixel);
+            vec2 change = vec2(dFdx(rain), -dFdy(rain));
+            n = withHeight(n, placeX, placeY, change, face);
+            coatNormal = withHeight(coatNormal, placeX, placeY, change, face);
+            float film = carGrime.y * (level > -0.4 ? 1.0 : 0.5);
+            roughness = mix(roughness, 0.05, max(film * 0.75, rain > 1e-6 ? carGrime.y : 0.0));
+            colour.rgb *= 1.0 - 0.22 * film * (1.0 - metallic);
+        }
     }
 
     vec3 seen = vec3(dot(right.xyz, surface), dot(up.xyz, surface), dot(back.xyz, surface));
@@ -359,6 +392,23 @@ void main() {
                       highlight(coatNormal, toEye, toLight, vec3(PLAIN_REFLECTION), 1.0, roughnessC);
     }
 
+    if (WET && water.mirrors > 0.0) {
+        Streak s = streakOn(n, toEye);
+        vec3 lamps = vec3(0.0);
+        for (int i = 0; i < int(roadLamps.x); i++)
+            lamps += lampStreak(wetLamps[i], s, place, roughness);
+        if (roadLamps.y > 0.0) {
+            float sheen = mix(FILM_SHEEN, PUDDLE_SHEEN, water.puddle) + RAIN_SHEEN * roadRain.x;
+            float pool = 0.0;
+            for (int i = 0; i < int(roadLamps.y); i++)
+                pool += beamPool(wetBeams[i], s, place, sheen);
+            // The film doesn't cover the road evenly
+            float cover = clamp(0.85 + 0.25 * unevenness(place.xz / 2.4) + 0.15 * unevenness(place.xz / 0.55 + 7.3), 0.1, 1.4);
+            lamps += POOL_LIGHT * (pool * cover);
+        }
+        direct += lamps * water.mirrors;
+    }
+
     // Everything else around
     Scattered nonMetal = scatter(table, plain, f90);
     Scattered metal = scatter(table, colour.rgb, f90);
@@ -373,7 +423,15 @@ void main() {
         vec3 bent = normalize(cross(cross(beside, toEye), beside));
         mirroring = normalize(mix(bent, n, square(square(1.0 - BRUSHED * (1.0 - roughness)))));
     }
-    vec3 mirrored = reflected(mirroring, toEye, roughness) * shows * mix(nonMetal.once, metal.once, metallic) +
+    vec3 before = reflected(mirroring, toEye, roughness);
+    if (WET && water.mirrors > 0.0 && roadAround.w > 0.0) {
+        // What is around the car, not the sky alone
+        float last = float(textureQueryLevels(carSurroundings) - 1);
+        vec3 near = textureLod(carSurroundings, towardsMirrored(place, n, toEye, roughness),
+                               last * roughness * (2.0 - roughness)).rgb;
+        before = mix(before, near, water.mirrors);
+    }
+    vec3 mirrored = before * shows * mix(nonMetal.once, metal.once, metallic) +
                     around * mix(nonMetal.more, metal.more, metallic);
     if (napMost > 0.0) {
         diffuse *= 1.0 - napMost * napSeen;

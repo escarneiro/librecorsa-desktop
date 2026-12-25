@@ -1,13 +1,14 @@
 /**
  * What the web's TrackStateMap draws into its picture of the road, for tests/road_marks_test.cpp: the squares it keeps of
  * made-up circuits, and what made-up drives over them lay, frame by frame (rubber, marks, dirt, marbles, fading), with a
- * renderer that only writes down what it is given. And the marks' darkness for made-up slides (tyre-slide-fx.ts).
+ * renderer that only writes down what it is given; the last drives go through rain that comes and goes. And the marks' darkness for made-up slides (tyre-slide-fx.ts).
  *
  * From the repository's root:
  *   npx tsx native/tools/road-marks-reference.ts > native/tests/road_marks_reference.json
  */
 import * as THREE from "three";
 import type { BuiltTrackData } from "../../src/lib/track-data";
+import { setAsphaltWetness } from "../../src/lib/render/asphalt-sheen";
 import { buildTrackStateLayout, TrackStateMap } from "../../src/lib/render/track-state-map";
 import { lockShareOf, tyreMarkLevel, tyreSlideHeatKw } from "../../src/lib/sim/tyre-slide-fx";
 
@@ -99,7 +100,7 @@ interface Drawn {
 
 const SURFACES = ["road", "road", "road", "road", "road", "kerb", "sausage", "runoff", "gravel", "grass", "pitlane"];
 
-function drive(frames: number) {
+function drive(frames: number, rainy = false) {
   const samples = makeRoad(between(300, 1200), false);
   const map = new TrackStateMap(trackOf(samples));
   map.setQuality("high");
@@ -139,7 +140,15 @@ function drive(frames: number) {
   let brake = 0;
   const frameRate = between(25, 240);
   const out = [];
+  let wetness = 0;
+  let rain = 0;
+  setAsphaltWetness(0, 0, 0);
   for (let f = 0; f < frames; f++) {
+    if (rainy) {
+      if (chance(0.06)) wetness = chance(0.4) ? between(0, 0.1) : random();
+      if (chance(0.06)) rain = chance(0.4) ? 0 : random();
+      setAsphaltWetness(wetness, wetness * 0.5, rain);
+    }
     const dt = chance(0.02) ? between(0.05, 0.4) : between(0.7, 1.3) / frameRate;
     if (chance(0.05)) speed = chance(0.1) ? 0 : between(1, 90);
     if (chance(0.08)) surface = SURFACES[Math.floor(random() * SURFACES.length)];
@@ -179,6 +188,7 @@ function drive(frames: number) {
     const left = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     out.push({
       dt,
+      ...(rainy ? { wetness, rain } : {}),
       car: away ? null : { speed, turning, brake, left: [left.x, left.z], wheels: wheels.map((w) => [w.worldPos.x, w.worldPos.z, w.fzN, w.combinedSlipNorm, w.slideSpeedMs, w.lockShare, SURFACES.indexOf(w.surfaceKind)]) },
       drawn: drawn as Drawn | null,
     });
@@ -188,6 +198,7 @@ function drive(frames: number) {
 
 const drives = [];
 for (let d = 0; d < 12; d++) drives.push(drive(160));
+for (let d = 0; d < 8; d++) drives.push(drive(200, true));
 
 const slides = [];
 for (let i = 0; i < 400; i++) {

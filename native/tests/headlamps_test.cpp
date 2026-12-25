@@ -153,6 +153,24 @@ TEST_CASE("headlamps are where the web has them, and shine as strongly") {
                 CHECK(found);
                 compared["flares"]++;
             }
+            const std::vector<RoadLamp> mirrored = lamps.roadLamps(on, frame["braking"].get<bool>(), axes);
+            REQUIRE(mirrored.size() == frame["wet"].size());
+            for (std::size_t i = 0; i < mirrored.size(); i++) {
+                const RoadLamp& lamp = mirrored[i];
+                CHECK_FALSE(lamp.aim);
+                CHECK(alike({lamp.at.x, lamp.at.y, lamp.at.z, lamp.light[0], lamp.light[1], lamp.light[2],
+                             lamp.radius},
+                            frame["wet"][i], 3, 5));
+                compared["mirrored"]++;
+            }
+            const auto pool = lamps.roadBeam(beam, axes);
+            REQUIRE(pool.has_value() == !frame["beam"].is_null());
+            if (pool) {
+                CHECK(alike({pool->at.x, pool->at.y, pool->at.z, pool->aim.x, pool->aim.y, pool->aim.z,
+                             pool->strength, pool->range},
+                            frame["beam"], 6, 6));
+                compared["pools"]++;
+            }
             std::map<std::pair<std::size_t, std::size_t>, std::array<double, 3>> glass;
             for (const PartGlow& glow : lamps.glass(beam, frame["lit"].get<bool>())) {
                 CHECK(glow.through == PartGlow::Through::Emissive);
@@ -174,6 +192,8 @@ TEST_CASE("headlamps are where the web has them, and shine as strongly") {
     CHECK(compared["spots"] > 800);
     CHECK(compared["flares"] > 500);
     CHECK(compared["glass"] > 2000);
+    CHECK(compared["mirrored"] > 600);
+    CHECK(compared["pools"] > 200);
 }
 
 TEST_CASE("a mod's list of lamps can't put the headlamps into the cabin") {
@@ -244,4 +264,20 @@ TEST_CASE("formula cars have no headlamps, only the light at the back") {
     CHECK(lamps.glass(Headlamps::Beam::Dark, true).empty());
     CHECK(lamps.flares(Headlamps::Beam::Dark, true, false, kHere, {0.0, 1.0, -9.0}, false).size() == 1);
     CHECK(Headlamps().spots(Headlamps::Beam::Dark, kHere, true).empty());
+}
+
+TEST_CASE("a wet road shows one lamp for each side, however many the car has there") {
+    const Headlamps lamps = headlampsOf(carWith(
+        {{"A", {0.5, 0.6, -2.0}}, {"B", {0.6, 0.6, -2.0}}, {"C", {0.7, 0.9, -2.0}}, {"D", {-0.6, 0.6, -2.0}}},
+        R"({"extFx":{"version":1,"emissives":[{"nodes":["A","B","C","D"],"materials":[],)"
+        R"("role":"rear","source":"headlights","color":[1,1,1]}]}})"));
+    CHECK(lamps.roadLamps(false, false, kHere).empty());
+    const std::vector<RoadLamp> shown = lamps.roadLamps(true, false, kHere);
+    REQUIRE(shown.size() == 2);
+    CHECK(shown[0].at.x == doctest::Approx(-0.6));
+    CHECK(shown[0].light[0] == doctest::Approx(0.35));
+    CHECK(shown[1].at.x == doctest::Approx(0.6));
+    CHECK(shown[1].at.y == doctest::Approx(0.7));
+    // Three of them count as two
+    CHECK(shown[1].light[0] == doctest::Approx(0.7));
 }

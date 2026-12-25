@@ -5,6 +5,7 @@
 #include "render/road_marks.hpp"
 #include "render/sampler.hpp"
 #include "render/texture_image.hpp"
+#include "render/wet_road.hpp"
 
 #include <array>
 #include <memory>
@@ -13,8 +14,8 @@
 
 namespace lcd {
 
-/// Where the cars of the past have driven, seen from above: red is the rubber they left along the racing line
-/// (the web's createRacingLineMask)
+/// Where the cars of the past have driven, seen from above: red is the rubber they left along the racing
+/// line. Green is how well the ground there holds water (sim/puddles). The web's createRacingLineMask.
 struct RubberLine {
     Image picture;
     // In the world: the corner of the picture's first pixel, and its side (m)
@@ -53,8 +54,11 @@ public:
     /// @param frame which of the frames in flight this is; the card has finished its last one
     /// @param kept whether marks are left at all; those there go when not
     /// @param car none while nobody drives
+    /// @param water on the road
     void advance(VkCommandBuffer commands, std::size_t frame, bool kept, double seconds,
-                 const RoadMarks::Car* car);
+                 const RoadMarks::Car* car, const WetRoad& water);
+    /// RoadMarks::drying, if marks are left
+    bool drying() const { return kept_ && laid_->drying(); }
 
     /// To read the rubber, the squares' index and the marks with
     std::array<VkDescriptorImageInfo, 3> descriptors() const;

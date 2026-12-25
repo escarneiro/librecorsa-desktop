@@ -14,6 +14,11 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         {"low", Quality::Low}, {"medium", Quality::Medium}, {"high", Quality::High}};
     const std::map<std::string, lcd::SunShadows> shadows{
         {"none", lcd::SunShadows::None}, {"even", lcd::SunShadows::Even}, {"soft", lcd::SunShadows::Soft}};
+    // The web's wet road has as many lamps and beams on Medium and High as it has rings
+    // (tools/wet-road-reference.ts)
+    const std::map<std::string, lcd::WaterDetail> waters{{"low", lcd::WaterDetail::Plain},
+                                                         {"medium", lcd::WaterDetail::Puddles},
+                                                         {"high", lcd::WaterDetail::Full}};
     using Rate = lcd::ReflectionPace::Rate;
     const std::map<std::string, Rate> rates{
         {"off", Rate::Off}, {"medium", Rate::Medium}, {"high", Rate::High}};
@@ -32,6 +37,7 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         CHECK(plan.multisampled != expected.at("smoothed").get<bool>());
         CHECK(plan.groundDetail == (expected.at("quality") != "low"));
         CHECK(plan.carFinishes == plan.groundDetail);
+        CHECK(plan.water == waters.at(expected.at("quality")));
         CHECK(plan.reflections == rates.at(expected.at("reflections")));
         CHECK(plan.shadows == shadows.at(expected.at("shadows")));
         CHECK(plan.physicalSky == plan.groundDetail);

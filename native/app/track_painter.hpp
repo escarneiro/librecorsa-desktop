@@ -10,7 +10,7 @@ namespace lcd {
 /// QGuiApplication, for its fonts.
 TrackPictures paintTrackPictures();
 
-/// The rubber along the racing line, seen from above (the web's createRacingLineMask)
+/// The rubber along the racing line and where water gathers, seen from above (the web's createRacingLineMask)
 /// @param side of the picture, in pixels
 RubberLine paintRubberLine(const Track& track, int side = 2048);
 

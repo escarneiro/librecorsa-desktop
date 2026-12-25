@@ -24,6 +24,27 @@ struct LampSpot {
     double whole = 0.0;
 };
 
+/// A lamp that a wet road mirrors, in the world
+struct RoadLamp {
+    Vector3 at;
+    /// Linear, at 1 m
+    std::array<double, 3> light{};
+    /// Of the lamp itself (m): a large one's streak is broader and dimmer
+    double radius = 0.0;
+    /// Where it shines, and the cosine of the angle where that ends; none for all around
+    std::optional<Vector3> aim{};
+    double edge = -2.0;
+};
+
+/// A beam that lights a wet road, in the world: one for both of a car's headlamps
+struct RoadBeam {
+    Vector3 at;
+    Vector3 aim;
+    /// At 1 m, and where nothing is left of it (m)
+    double strength = 0.0;
+    double range = 0.0;
+};
+
 /// A car's headlamps, and the glare of its lamps: the web's `car-headlights.ts`. Where they are is what the
 /// car's mod says (`extFx`), or else its class's usual places. Unlike the web's, a lamp among those the mod
 /// lists only counts as a headlamp if it is at the front of the car, and as a tail lamp if it is at its back
@@ -61,6 +82,10 @@ public:
     /// @param fromCar from a view on the car itself: its headlamps' glare isn't seen
     std::vector<LampFlare> flares(Beam beam, bool on, bool braking, const Matrix& axes, const Vector3& eye,
                                   bool fromCar) const;
+    /// What a wet road mirrors of its tail lamps: one for each side, and one for the middle
+    std::vector<RoadLamp> roadLamps(bool on, bool braking, const Matrix& axes) const;
+    /// What lights a wet road, if anything does
+    std::optional<RoadBeam> roadBeam(Beam beam, const Matrix& axes) const;
     /// The lamps' glass, for those that `lamps` doesn't light
     /// @param lit they shine without a beam, as on the title screen
     std::vector<PartGlow> glass(Beam beam, bool lit) const;
@@ -80,6 +105,10 @@ private:
         /// Its own emissive texture gives the colour
         bool pictured;
     };
+
+    /// Before the lamp, and where it is aimed, in the car's axes
+    static Vector3 lifted(const Vector3& lamp);
+    static Vector3 aimOf(const Vector3& lamp, double toSide, bool high);
 
     void placeFront(const std::vector<Place>& lamps);
     void placeRear(const std::vector<Place>& lamps);

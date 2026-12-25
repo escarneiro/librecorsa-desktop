@@ -1266,13 +1266,19 @@ GrimeSource grimeSource(const DriveState& state) {
     return out;
 }
 
+/// From here on the air leaves no drops on a car, but a sheet of water (m/s)
+constexpr double kSheetSpeed = 50.0;
+
 /// @param road from the car's axes to the world, on the ground under it
-Grime grimeOn(const Matrix& road, const CarGrime& grime) {
+/// @param speed m/s
+Grime grimeOn(const Matrix& road, const CarGrime& grime, double speed) {
     const Vector3 at = transformed({0.0, 0.0, 0.0}, road);
     const Vector3 up = normalized(transformed({0.0, 1.0, 0.0}, road) - at);
     return {static_cast<float>(grime.dirt),
             {static_cast<float>(up.x), static_cast<float>(up.y), static_cast<float>(up.z),
-             static_cast<float>(-dot(up, at))}};
+             static_cast<float>(-dot(up, at))},
+            static_cast<float>(grime.wet),
+            static_cast<float>(std::min(1.0, std::abs(speed) / kSheetSpeed))};
 }
 
 /// The car as it is drawn, for the marks its tyres leave: a little ahead of the last step that was worked out
@@ -1382,6 +1388,7 @@ SceneState SceneControls::drawn() {
     followDay(now);
     SceneState state;
     state.sky = sky_;
+    state.water = {weather_.water, weather_.lineWater, weather_.rain};
     state.seconds = seconds;
     state.frozen = live_ ? livePaused_ : driving_ && paused_;
     state.carPlace = {car.position.x, car.position.y, car.position.z};
@@ -1429,9 +1436,12 @@ SceneState SceneControls::drawn() {
     const auto [across, along] = contactFootprint(data_ ? data_->model : std::string());
     const Matrix under = rig_->onRoad(car, shape);
     state.carFootprint = Footprint{single(under), {static_cast<float>(across), static_cast<float>(along)}};
-    if (live_ && !livePaused_)
-        grime_ = grimeAfter(grime_, grimeSource(live_->state()), seconds);
-    state.carGrime = grimeOn(under, grime_);
+    if (!livePaused_) {
+        GrimeSource met;
+        met.rain = weather_.rain;
+        grime_ = grimeAfter(grime_, live_ ? grimeSource(live_->state()) : met, seconds);
+    }
+    state.carGrime = grimeOn(under, grime_, live_ ? live_->state().place.forwards : 0.0);
 
     aimCamera(seconds, car, shape, state);
     lightLamps(seconds, car, shape, readings.car, around, state);
@@ -1517,6 +1527,11 @@ void SceneControls::lightLamps(double seconds, const CarPose& car, const CarShap
     state.carGlow.insert(state.carGlow.end(), glass.begin(), glass.end());
     const Matrix axes = CarRig::axes(car, shape);
     state.headlamps = headlamps_->spots(beam, axes, picture_.quality == GraphicsChoice::Quality::High);
+    if (WetRoad(state.water).mirrorsLamps()) {
+        state.roadLamps = headlamps_->roadLamps(on, readings.brake > 0.05, axes);
+        if (const auto lit = headlamps_->roadBeam(beam, axes))
+            state.roadBeams.push_back(*lit);
+    }
     const Vec3& eye = state.camera.position;
     state.flares = headlamps_->flares(beam, on, readings.brake > 0.05, axes, {eye[0], eye[1], eye[2]},
                                       (driving_ || live_) && traitsOf(seat_).onCar);

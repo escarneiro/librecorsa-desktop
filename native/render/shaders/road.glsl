@@ -1,4 +1,5 @@
-// The road that cars race on: the rubber they leave and their marks, from src/lib/render/asphalt-sheen.ts (its dry half)
+// The road that cars race on: the rubber they leave and their marks, from src/lib/render/asphalt-sheen.ts (its dry half;
+// the other is in wet.glsl)
 
 /// Roughness of the bare road, at least, and where rubber covers it; and the rubber's colour against the road's
 const float ROAD_ROUGHNESS = 0.86;
@@ -17,6 +18,9 @@ struct Road {
     float marks;
     float dirt;
     float marbles;
+    /// How much of the water here is the racing line's, and how well the ground holds it
+    float line;
+    float hollow;
 };
 
 float chance(vec2 p) {
@@ -40,17 +44,20 @@ vec4 leftOnRoad(vec2 ground) {
 }
 
 Road roadAt(vec2 ground) {
-    Road road = Road(texture(rubberLine, (ground - roadRubber.xy) * roadRubber.z).r, 0.0, 0.0, 0.0);
+    vec2 map = texture(rubberLine, (ground - roadRubber.xy) * roadRubber.z).rg;
+    Road road = Road(map.r, 0.0, 0.0, 0.0, map.r, map.g);
     vec2 covers = fwidth(ground);
     float pixel = max(covers.x, covers.y);
     if (roadRubber.w < 0.5)
         return road;
     vec4 left = leftOnRoad(ground);
     road.rubber = max(road.rubber, left.r);
+    bool drying = WET && roadRain.w > 0.5;
+    road.line = drying ? max(left.a, map.r * 0.8) : road.rubber;
     // Thin marks from afar give way to their average
     road.marks = left.g * mix(1.0, 0.6, smoothstep(1.5, 6.0, pixel / roadSquares.w));
     road.dirt = left.b;
-    if (left.a > 0.004) {
+    if (left.a > 0.004 && !drying) {
         // Pellets of rubber a few centimetres wide
         float share = 0.7 * min(1.0, left.a * 1.6);
         float pellets = step(1.0 - share, chance(floor(ground / 0.045)));

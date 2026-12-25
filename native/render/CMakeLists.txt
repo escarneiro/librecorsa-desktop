@@ -103,7 +103,9 @@ add_library(lcd_render STATIC
     upload.cpp
     upload.hpp
     vulkan.cpp
-    vulkan.hpp)
+    vulkan.hpp
+    wet_road.cpp
+    wet_road.hpp)
 target_include_directories(lcd_render PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_render PUBLIC lcd_content lcd_options Vulkan::Vulkan)
 lcd_add_shaders(lcd_render

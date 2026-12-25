@@ -2,6 +2,7 @@
 
 #include "render/reflection_pace.hpp"
 #include "render/sun_shadow.hpp"
+#include "render/wet_road.hpp"
 
 namespace lcd {
 
@@ -36,6 +37,8 @@ struct GraphicsPlan {
     /// How often what the car reflects of the circuit is drawn (`plan.reflections`); without it, it reflects
     /// the sky alone
     ReflectionPace::Rate reflections = ReflectionPace::Rate::High;
+    /// `setAsphaltQuality`, WET_LAMPS_BY_QUALITY, WET_BEAMS_BY_QUALITY
+    WaterDetail water = WaterDetail::Full;
     /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
     bool physicalSky = true;
     /// And far things are seen through that air
