@@ -258,7 +258,7 @@ web's picture of the same place.
 | [x] | **7.12** Particles: tyre smoke, dust, grass and gravel, exhaust flames (`visual-fx.ts`, `car-ext-particles.ts`), marks on paved run-off (on the road: step 7.4) | M | A spin leaves smoke and marks; the cost holds with the most particles |
 | [x] | **7.13** Rain to look at: wet road, drops, spray, water on the windscreen and wipers (`rain-fx.ts`, `tyre-spray.ts`, `windscreen-water.ts`, the wet half of `asphalt-sheen.ts`). The weather that brings it is milestone 8's; until then by a setting | L | A wet lap looks wet; dry costs nothing more |
 | [x] | **7.14** The racing line on the road (`racing-line-visual.ts`), with its settings | S | It lies on the road and its colours are the web's |
-| [ ] | **7.16** The crowd in the stands, with its camera flashes (`crowds.ts`): found while comparing pictures, not in the first list | M | Laguna Seca's stands are full, as the web's |
+| [x] | **7.16** The crowd in the stands, with its camera flashes (`crowds.ts`): found while comparing pictures, not in the first list | M | Laguna Seca's stands are full, as the web's |
 | [ ] | **7.15** Clouds (`webgpu/clouds/`, or the simpler sky's): last, and only if they keep the frame rate | L | Clouds that drift, at a known cost, and off without a trace |
 
 - **7.1** (done 2026-12-24): which parts cast and which lie on the ground, and the cascades, compared with the web's
@@ -448,6 +448,15 @@ web's picture of the same place.
   isn't measurable at Spa: about 3.0 ms a frame with and without it. Otherwise than in the web, marks already passed go
   back to their zones' colours at once. The road's edges also show in the pit lane, which the game knows of from milestone
   8 on; so does the web's pit guide. The target speed and braking cue belong to HUD layouts not ported.
+- **7.16** (2026-12-25): the crowd. People sit on what a circuit's materials call seats or stands, at most 16,000, and two
+  marshals stand at each marshal post, or single ones behind the barriers along the lap where there is none. A circuit
+  with a crowd of its own keeps it. They look after a passing car, get up, clap, wave and cheer. Drawn within 230 m on High and 140 m on
+  Medium, not on Low, in the main picture only (no shadows, mirrors or reflections), all as in the web. Cameras flash at
+  night with `--crowd-flashes`; off otherwise, as in the web, where players found them distracting. Who sits where, and
+  whom each frame draws, equal the web's to the last bit, on made-up circuits and on the 12 local layouts
+  (`tools/crowd-reference.ts`). At Laguna Seca's full stands it costs up to 0.3 ms a frame on High. Otherwise than in the
+  web, nobody flashes by day (there a chance of exactly nought does), and the crowd keeps moving in a pause. Not ported:
+  the flag panels at the posts (race control, milestone 8).
 
 ### Later milestones
 

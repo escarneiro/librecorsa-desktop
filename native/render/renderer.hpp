@@ -6,6 +6,7 @@
 #include "render/bloom.hpp"
 #include "render/car_reflections.hpp"
 #include "render/contact_shadow.hpp"
+#include "render/crowd_view.hpp"
 #include "render/environment.hpp"
 #include "render/falling_rain.hpp"
 #include "render/fumes.hpp"
@@ -67,6 +68,13 @@ struct ShownCar {
     bool wipers;
 };
 
+/// A circuit to draw, in the world's coordinates; not needed once it is on the card either
+struct ShownCircuit {
+    const Model& model;
+    const RoadPlan& road;
+    const Crowd& crowd;
+};
+
 /// What the picture shows
 struct SceneState {
     Camera camera;
@@ -102,6 +110,8 @@ struct SceneState {
     Grime carGrime;
     /// Its place, around which it reflects the circuit
     std::array<double, 3> carPlace{};
+    /// Whether cameras flash in the stands at night
+    bool crowdFlashes = false;
     /// Whether nothing moves, as in a pause: what the car reflects then stays, too
     bool frozen = false;
     /// Since the last frame
@@ -133,18 +143,16 @@ struct SceneState {
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
 class Renderer {
 public:
-    /// @param track what to show around the car, in the world's coordinates; not needed afterwards
-    /// @param road the track's; not needed afterwards
-    Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car, const Model& track,
-             const RoadPlan& road);
+    Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car, const ShownCircuit& circuit);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
     /// Shows another car and circuit from the next frame. The new ones are loaded onto the card first; the
     /// old ones go once the card has finished with them. Unchanged if this throws.
-    /// @param car, track, road as in the constructor
-    void setModels(const ShownCar& car, const Model& track, const RoadPlan& road);
+    void setModels(const ShownCar& car, const ShownCircuit& circuit);
+    /// Other people in the circuit's stands from the next frame
+    void setCrowd(const Crowd& crowd);
     /// Another livery on the car from the next frame. Unchanged if this throws.
     void setPaint(const LiveryPaint& paint) { car_->setPaint(paint); }
     /// Another picture on the car from the next frame, of the same size
@@ -182,6 +190,8 @@ public:
     bool wetsGlass() const { return glassWater_.shown(); }
     /// Pieces of the racing line and of the road's edges in the last frame
     std::size_t linePieces() const { return racingLine_.shown(); }
+    /// People in the stands in the last frame
+    std::size_t crowdShown() const { return crowd_->shown(); }
     /// The scene's
     VkExtent2D sceneExtent() const { return scene_.extent(); }
     /// How long the card took for the latest frame it has finished, if it can tell
@@ -271,6 +281,9 @@ private:
     std::unique_ptr<RoadSurface> road_;
     std::unique_ptr<ModelView> car_;
     std::unique_ptr<ModelView> track_;
+    std::unique_ptr<CrowdView> crowd_;
+    /// Of the circuit's nodes, what stands for people
+    std::vector<std::size_t> crowdStandIns_;
     /// Of a car whose own can show the road behind
     std::unique_ptr<MirrorGlass> mirrorGlass_;
     MirrorStrip mirrorStrip_;

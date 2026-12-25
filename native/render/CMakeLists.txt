@@ -28,6 +28,10 @@ add_library(lcd_render STATIC
     computed_image.hpp
     colour_look.cpp
     colour_look.hpp
+    crowd_look.cpp
+    crowd_look.hpp
+    crowd_view.cpp
+    crowd_view.hpp
     daylight.cpp
     daylight.hpp
     depth.hpp
@@ -148,6 +152,8 @@ lcd_add_shaders(lcd_render
     shaders/fume.vert
     shaders/ground_mark.frag
     shaders/ground_mark.vert
+    shaders/crowd.frag
+    shaders/crowd.vert
     shaders/racing_line.frag
     shaders/racing_line.vert
     shaders/haze.frag

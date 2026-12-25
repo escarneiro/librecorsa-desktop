@@ -55,6 +55,7 @@ if(LCD_BUILD_APP)
         car_particles_test.cpp
         car_reflections_test.cpp
         colour_look_test.cpp
+        crowd_look_test.cpp
         daylight_test.cpp
         main.cpp
         graphics_plan_test.cpp
@@ -109,6 +110,7 @@ add_executable(lcd_content_tests
     survey_probe_test.cpp
     circuit_model_test.cpp
     content_browser_test.cpp
+    crowd_test.cpp
     day_clock_test.cpp
     weather_test.cpp
     puddles_test.cpp

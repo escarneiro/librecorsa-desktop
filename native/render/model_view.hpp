@@ -79,6 +79,11 @@ public:
 
     static constexpr std::size_t kHeadlamps = 2;
 
+    /// Set 0 of its shaders (model.glsl) in the frame prepared last, for others that are drawn into the scene
+    /// in the same light, and its layout
+    VkDescriptorSet frameSet(std::size_t frame) const { return scene_.sets[frame]; }
+    VkDescriptorSetLayout frameLayout() const { return frameLayout_; }
+
     /// The scene now has several samples for each pixel, or one. The card must not be drawing.
     void setMultisampled(bool multisampled);
 

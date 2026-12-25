@@ -48,6 +48,8 @@ add_library(lcd_content STATIC
     car_signals.hpp
     content_browser.cpp
     content_browser.hpp
+    crowd.cpp
+    crowd.hpp
     dash_page.cpp
     dash_page.hpp
     extfx_values.cpp

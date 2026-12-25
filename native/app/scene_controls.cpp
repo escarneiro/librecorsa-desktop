@@ -1434,6 +1434,7 @@ SceneState SceneControls::drawn() {
     state.racingLine = lineGuide_.line();
     state.racingLineOpacity = static_cast<float>(settings_.line.opacity);
     state.roadEdges = lineGuide_.edges();
+    state.crowdFlashes = crowdFlashes_;
     const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;
     if (!state.frozen)
         wiperSwitch_.advance(seconds, weather_.rain, 0.0);

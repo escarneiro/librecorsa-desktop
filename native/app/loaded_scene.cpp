@@ -85,7 +85,7 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
 }
 
 LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package) {
-    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}, {}, {}};
+    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}, {}, {}, {}};
     out.road = {paintRubberLine(out.track), roadTiles(out.track.samples())};
     if (const std::optional<TrackMesh>& mesh = out.track.data().mesh; mesh && !mesh->url.empty()) {
         try {
@@ -116,6 +116,7 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             }
             findCircuitCasters(model, *mesh);
             prepareCircuitModel(model, *mesh);
+            out.crowd = placeCrowd(model, out.track, out.ground.get(), crowdSeed(out.id));
             out.scenery = std::move(model);
             out.model = file;
             return out;

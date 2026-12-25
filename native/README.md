@@ -401,6 +401,15 @@ the road's edges), and `render/racing_line` draws it. All are compared with the 
 npx tsx native/tools/racing-line-reference.ts > native/tests/racing_line_reference.json
 ```
 
+The people in the stands and the marshals are placed by `content/crowd` when a circuit loads: on the materials named as
+seats or stands, and at its marshal posts. `render/crowd_look` picks those near the camera (none on Low), and
+`render/crowd_view` draws them. `--crowd-flashes` has their cameras flash at night. All but the drawing is compared with the
+web version's own; a circuit's own model can be compared too (see the tool's first lines):
+
+```sh
+npx tsx native/tools/crowd-reference.ts > native/tests/crowd_reference.json
+```
+
 On Medium and High the sky is the physical one: what sunlight makes of the air, after Eric Bruneton's model. The web works
 its tables out on the graphics card at each start; here the web's own generator made them once, and the part a circuit needs
 (up to 1,566 m) is `render/atmosphere.bin`. `render/air_look` says what the hour and the weather make of it, `render/sky` draws

@@ -41,6 +41,10 @@ ShownCar shownCar(const LoadedCar& car) {
     return {car.model, car.paint, car.mirrors, car.glass, !car.wipers.blades().empty()};
 }
 
+ShownCircuit shownCircuit(const LoadedTrack& track) {
+    return {track.scenery, track.road, track.crowd};
+}
+
 } // namespace
 
 namespace {
@@ -243,8 +247,7 @@ void RenderWindow::finishLoading() {
     try {
         // Onto the card first: if that fails, what is shown stays
         if (renderer_)
-            renderer_->setModels(shownCar(car ? *car : *car_), track ? track->scenery : track_->scenery,
-                                 track ? track->road : track_->road);
+            renderer_->setModels(shownCar(car ? *car : *car_), shownCircuit(track ? *track : *track_));
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
         scene_.setLoading(false, QString::fromUtf8(e.what()));
@@ -421,7 +424,7 @@ bool RenderWindow::tryDrawFrame() {
             renderer_->attach(surface);
         else
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, shownCar(*car_),
-                                                   track_->scenery, track_->road);
+                                                   shownCircuit(*track_));
     }
     finishLoading();
     finishLivery();

@@ -289,6 +289,8 @@ public:
     bool hudShown() const { return hudShown_; }
     bool odometerShown() const { return odometerShown_; }
     void setOdometerShown(bool shown);
+    /// Cameras flash in the stands at night
+    void setCrowdFlashes(bool flash) { crowdFlashes_ = flash; }
     bool usageShown() const { return usageShown_; }
     void setUsageShown(bool shown);
     QString usage() const { return usage_; }
@@ -578,6 +580,7 @@ private:
     HudModel hud_;
     bool hudShown_ = true;
     bool odometerShown_ = false;
+    bool crowdFlashes_ = false;
     bool usageShown_ = false;
     QString usage_;
     /// Bumped by each restart, as the web's `runId`: the delta's trace starts over

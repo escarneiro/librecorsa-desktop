@@ -344,6 +344,15 @@ const char* SelfTest::graphicsStep(int k) {
         window_.scene().setSeatName("cockpit");
         window_.scene().setSettings({{"hud.virtualMirror", "always"}, {"racingLineStyle.edges", true}});
         window_.scene().chooseWeather("heavy_rain");
+        // A few people around the car, of each kind, as the Test Pad has nobody
+        Crowd people;
+        const std::array<double, 3>& car = window_.scene().state().carPlace;
+        for (int i = 0; i < 60; i++)
+            people.people.push_back(
+                {.place = {car[0] + 6.0 * (i % 8 - 4), car[1], car[2] + 6.0 * (i / 8 - 4)},
+                 .seed = i * 1.7,
+                 .kind = i % 5 == 0 ? Spectator::Kind::Marshal : Spectator::Kind::Seated});
+        window_.showPeople(people);
     }
     if (n < kChoices.size() && k % kFramesEach == 0) {
         const Choice& c = kChoices[n];
@@ -370,6 +379,8 @@ const char* SelfTest::graphicsStep(int k) {
         if (window_.scene().live() &&
             window_.renderer()->linePieces() <= window_.scene().state().racingLine.size())
             return "the racing line or the road's edges weren't drawn";
+        if (window_.renderer()->crowdShown() == 0)
+            return "nobody was drawn in the stands";
         window_.scene().chooseWeather("clear");
         window_.scene().setSettings({{"hud.virtualMirror", "auto"}, {"racingLineStyle.edges", false}});
         window_.scene().setSeatName(graphicsSeat_);

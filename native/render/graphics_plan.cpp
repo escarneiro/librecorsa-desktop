@@ -30,6 +30,7 @@ GraphicsPlan graphicsPlan(const GraphicsChoice& choice, double pixelRatio) {
     plan.glassWater = low                 ? GlassWaterDetail::Low
                       : plan.multisampled ? GlassWaterDetail::High
                                           : GlassWaterDetail::Medium;
+    plan.crowd = low ? CrowdDetail::None : plan.multisampled ? CrowdDetail::High : CrowdDetail::Medium;
     plan.beamCars = low ? 1 : plan.multisampled ? 4 : 2;
     plan.groundBlur = choice.groundBlur;
     plan.physicalSky = !low;

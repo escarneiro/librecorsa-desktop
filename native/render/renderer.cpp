@@ -53,8 +53,8 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 
 } // namespace
 
-Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car, const Model& track,
-                   const RoadPlan& road)
+Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car,
+                   const ShownCircuit& circuit)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -78,11 +78,14 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& ca
       spray_(device_, kFramesInFlight, samples_.samples()),
       racingLine_(device_, kFramesInFlight, samples_.samples()), glassWater_(device_, kFramesInFlight),
       reflections_(device_), surfaces_(device_),
-      road_(std::make_unique<RoadSurface>(device_, road, kFramesInFlight)),
+      road_(std::make_unique<RoadSurface>(device_, circuit.road, kFramesInFlight)),
       car_(std::make_unique<ModelView>(device_, around(*road_), car.model, kFramesInFlight,
                                        plan_.multisampled, false)),
-      track_(std::make_unique<ModelView>(device_, around(*road_), track, kFramesInFlight, plan_.multisampled,
-                                         true)),
+      track_(std::make_unique<ModelView>(device_, around(*road_), circuit.model, kFramesInFlight,
+                                         plan_.multisampled, true)),
+      crowd_(std::make_unique<CrowdView>(device_, circuit.crowd, kFramesInFlight, samples_.samples(),
+                                         track_->frameLayout())),
+      crowdStandIns_(circuit.crowd.standIns),
       mirrorGlass_(car.mirrors.live()
                        ? std::make_unique<MirrorGlass>(device_, car.mirrors, samples_.samples())
                        : nullptr),
@@ -109,15 +112,17 @@ Renderer::~Renderer() {
     destroyFrames();
 }
 
-void Renderer::setModels(const ShownCar& car, const Model& track, const RoadPlan& road) {
-    auto nextRoad = std::make_unique<RoadSurface>(device_, road, kFramesInFlight);
+void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit) {
+    auto nextRoad = std::make_unique<RoadSurface>(device_, circuit.road, kFramesInFlight);
     const auto view = [&](const Model& model, bool aside) {
         return std::make_unique<ModelView>(device_, around(*nextRoad), model, kFramesInFlight,
                                            plan_.multisampled, aside);
     };
     auto nextCar = view(car.model, false);
     nextCar->setPaint(car.paint);
-    auto nextTrack = view(track, true);
+    auto nextTrack = view(circuit.model, true);
+    auto nextCrowd = std::make_unique<CrowdView>(device_, circuit.crowd, kFramesInFlight,
+                                                 sceneSamples(plan_.multisampled), nextTrack->frameLayout());
     auto nextGlass = car.mirrors.live() ? std::make_unique<MirrorGlass>(device_, car.mirrors,
                                                                         sceneSamples(plan_.multisampled))
                                         : nullptr;
@@ -125,6 +130,8 @@ void Renderer::setModels(const ShownCar& car, const Model& track, const RoadPlan
     device_.waitIdle();
     glassWater_.setGlass(car.glass, car.wipers);
     car_ = std::move(nextCar);
+    crowd_ = std::move(nextCrowd);
+    crowdStandIns_ = circuit.crowd.standIns;
     track_ = std::move(nextTrack);
     mirrorGlass_ = std::move(nextGlass);
     glassDrawn_ = stripDrawn_ = false;
@@ -224,6 +231,7 @@ void Renderer::remakeScene() {
         racingLine_.setSamples(samples);
         car_->setMultisampled(plan_.multisampled);
         track_->setMultisampled(plan_.multisampled);
+        crowd_->setSamples(samples, track_->frameLayout());
         if (mirrorGlass_)
             mirrorGlass_->setSamples(samples);
     }
@@ -408,7 +416,16 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                        static_cast<float>(scene.carPlace[2])};
         circuit.mirrored = {*reflects, CarReflections::camera(0, car).position};
     }
+    if (plan_.crowd != CrowdDetail::None)
+        circuit.hidden = crowdStandIns_;
     track_->prepare(frame_, circuit, drawn);
+    crowd_->prepare(
+        frame_,
+        {.seconds = scene.frozen ? 0.0 : scene.seconds,
+         .detail = plan_.crowd,
+         .car = scene.carPlace,
+         .flashes = scene.crowdFlashes ? smoothStep(nightShare(moment_.elevation), 0.4, 0.9) : 0.0},
+        scene.camera);
     particles_.prepare(frame_, scene.particles, scene.fumes, scene.fumesBody);
     fumes_.prepare(frame_, scene.fumes, scene.fumesBody);
     prepareWater(scene, size);
@@ -467,6 +484,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (mirrorGlass_ && scene.mirrors.body)
         mirrorGlass_->draw(commands, scene.camera.viewProjection(aspect), *scene.mirrors.body);
     track_->drawSolid(commands, frame_);
+    crowd_->draw(commands, track_->frameSet(frame_));
     const Particles::View particlesSeen{scene.camera, aspect, daylight_.light, moment_};
     particles_.drawChunks(commands, Particles::Into::Scene, particlesSeen);
     sky_.draw(commands, scene.camera, aspect);
@@ -633,6 +651,14 @@ void Renderer::drawGraded(VkCommandBuffer commands, const SceneState& scene) {
     }
     vkCmdEndRendering(commands);
     transition(commands, graded_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
+}
+
+void Renderer::setCrowd(const Crowd& crowd) {
+    auto next = std::make_unique<CrowdView>(device_, crowd, kFramesInFlight, sceneSamples(plan_.multisampled),
+                                            track_->frameLayout());
+    device_.waitIdle();
+    crowd_ = std::move(next);
+    crowdStandIns_ = crowd.standIns;
 }
 
 bool Renderer::sharpensLater() const {

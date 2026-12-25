@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/crowd_look.hpp"
 #include "render/reflection_pace.hpp"
 #include "render/sun_shadow.hpp"
 #include "render/wet_road.hpp"
@@ -47,6 +48,8 @@ struct GraphicsPlan {
     std::size_t beamCars = 4;
     /// The rain on the glass before the driver
     GlassWaterDetail glassWater = GlassWaterDetail::High;
+    /// Of the people in the stands (drive-session.ts's `crowdTier`)
+    CrowdDetail crowd = CrowdDetail::High;
     /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
     bool physicalSky = true;
     /// And far things are seen through that air

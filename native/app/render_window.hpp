@@ -66,6 +66,10 @@ public:
     const QmlOverlay* overlay() const { return overlay_.get(); }
     QmlOverlay* overlay() { return overlay_.get(); }
 
+    /// Other people in the circuit's stands, once there is a renderer (for the self-test: the Test Pad has
+    /// none)
+    void showPeople(const Crowd& crowd) { renderer_->setCrowd(crowd); }
+
     QObject* focusObject() const override;
 
     /// Shows the window as the settings keep it (windowed or fullscreen), or as `fullscreen` says for this run only

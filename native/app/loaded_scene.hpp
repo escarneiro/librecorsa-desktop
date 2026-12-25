@@ -8,6 +8,7 @@
 #include "content/car_mirrors.hpp"
 #include "content/car_wheels.hpp"
 #include "content/car_wipers.hpp"
+#include "content/crowd.hpp"
 #include "content/headlamps.hpp"
 #include "content/model.hpp"
 #include "content/stand_in_driver.hpp"
@@ -92,6 +93,8 @@ struct LoadedTrack {
     std::shared_ptr<MeshGround> ground;
     /// Its barriers, read from the model beside its ground (the cars meet them only on it)
     std::shared_ptr<const Walls> walls;
+    /// The people in its stands and at its marshal posts
+    Crowd crowd;
 };
 
 /// The circuit's own model where its data names one (`metadata.mesh.url`, a .glb in its package), made ready as the
