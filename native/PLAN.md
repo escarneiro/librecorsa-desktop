@@ -470,13 +470,31 @@ web's picture of the same place.
   height, and mirrors and reflections, which have no clouds, get a grey sky under a closed one. Moving clouds
   show a faint pattern up close, as the web's do. Not ported: shafts of light and the swirl at their edges (Ultra's).
 
+### Left out of milestone 7, kept for later
+
+What the steps above found and didn't do. None of it is a step yet; the last column says where it fits best.
+
+| What | From | When |
+| :-- | :-- | :-- |
+| The driver's view: own field of view (`cockpitFovDeg`), the neck, looking around with the right stick (`head-motion.ts`; the right stick is throttle and brake by default here, so it needs a way round that), the helmet camera, moving the seat (`camera-nudges.ts`) | 7.8 | A small step early in milestone 8 |
+| The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
+| Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
+| Flag panels at the marshal posts, flags on the cars' panels, Auto for the HUD's mirror, the pit guide and the road's edges off in the pit lane, other cars' spray, smoke of a damaged engine, own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 |
+| The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them |
+| The views beside the track | 7.8 | Milestone 9 |
+| Automatic quality | 7.3 | If a weaker card asks for it |
+| The gear shift paddles don't move | | Any time |
+| The driver's visor's coloured film, a screen in place of a mirror, sparks off a car's floor | 7.8, 7.9, 7.12 | With the first car that has them |
+| The circuits' own lights, and rain in them; three circuits' colour looks | 7.10, 7.11, 7.13 | With LibreCorsa's own circuits, if their owner allows it |
+| Ultra: finer shadow maps, particles and drops moved by the graphics card, wakes and splashes in puddles, sheets of water, dirt and insects on the glass with tear-offs, shafts of light and swirls in the clouds | 7.1 to 7.15 | Only if wanted: the port follows High |
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **8. Racing** | AI drivers, start, flags, penalties, pit stops, weather, qualifying, results | 4, 6 |
+| **8. Racing** | The driver's view left out of 7.8 (above); AI drivers, start, flags, penalties, pit stops, weather, qualifying, results | 4, 6 |
 | **9. Laps and replay** | Ghosts, telemetry analysis, replay, TV cameras, career, UDP telemetry | 8 |
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
 | **11. Online** | Protocol 5 wire format, rooms over WebRTC, boards, accounts | 8, constraint 4 |
