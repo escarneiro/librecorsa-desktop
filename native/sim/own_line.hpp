@@ -4,6 +4,7 @@
 #include "sim/car_data.hpp"
 #include "sim/track.hpp"
 
+#include <array>
 #include <span>
 #include <vector>
 
@@ -20,6 +21,8 @@ public:
 
     /// Metres right of the centreline
     double at(const TrackSample& sample) const;
+    /// How far left and right of it the middle of the car may go
+    std::array<double, 2> range(const TrackSample& sample) const;
     /// What the car can do (m/s), straight between the even places of the lap that have a speed
     double speedAt(double s) const;
     /// Works the speeds out again from what was learnt of the corners (`CornerLearning::shares`), for a car
@@ -38,6 +41,8 @@ public:
     /// with measured limits
     const std::vector<float>& cornered() const { return cornered_; }
     const std::vector<float>& speeds() const { return speeds_; }
+    /// `speeds` as they were before anything was learnt
+    const std::vector<float>& firstSpeeds() const { return firstSpeeds_; }
     double length() const { return length_; }
     RacingLine line() const { return line_; }
 
@@ -74,6 +79,7 @@ private:
     double step_ = 0.0;
     /// As the web version keeps them
     std::vector<float> speeds_;
+    std::vector<float> firstSpeeds_;
     std::vector<float> cornered_;
 };
 

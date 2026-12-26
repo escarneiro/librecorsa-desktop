@@ -539,9 +539,12 @@ const char* SelfTest::contentStep(int k) {
                        });
             }))
             return "the seam between the circuit's drawn road and its terrain wasn't filled";
-        if (pitFrames_ == 0)
+        if (pitFrames_ == 0) {
+            if (const char* problem = tryDamage())
+                return problem;
             if (const char* problem = tryPits())
                 return problem;
+        }
         // The guide and the box drawn for a while
         if (pitFrames_++ < 10)
             return nullptr;
@@ -1749,6 +1752,74 @@ const char* SelfTest::tryMfd() {
     return nullptr;
 }
 
+bool SelfTest::driveUntil(double seconds, const std::function<bool(const DriveState&)>& so) {
+    SceneControls& scene = window_.scene();
+    QElapsedTimer clock;
+    clock.start();
+    while (clock.elapsed() < static_cast<qint64>(seconds * 1000.0)) {
+        scene.state();
+        QCoreApplication::processEvents();
+        if (const auto car = scene.liveState(); car && so(*car)) {
+            // What is shown was told of the state before
+            scene.state();
+            return true;
+        }
+        QThread::msleep(10);
+    }
+    return false;
+}
+
+const char* SelfTest::tryDamage() {
+    SceneControls& scene = window_.scene();
+    const auto* hud = qobject_cast<HudModel*>(scene.hud());
+    const PlayerSettings before = scene.settings();
+    QQuickItem* root = window_.overlay()->root();
+    root->setProperty("dev", false);
+    const auto* panel = root->findChild<QQuickItem*>("damagePanel");
+    const auto* alert = root->findChild<QQuickItem*>("damageAlert");
+    if (panel == nullptr || alert == nullptr)
+        return "the HUD has no place for damage";
+    const auto broken = [](const DriveState& car) { return car.damage.has_value(); };
+    const auto whole = [](const DriveState& car) { return !car.damage && !car.wrecked; };
+    scene.setSettings({{"practiceDamage", "full"}});
+    scene.restart();
+    if (!driveUntil(3.0, whole) || panel->isVisible() || alert->isVisible())
+        return "a new run begins with a broken car, or the HUD says so";
+    scene.hitCar("front", 14.0);
+    if (!driveUntil(3.0, broken))
+        return "a hit broke nothing";
+    const QVariantMap damage = hud->damage();
+    if (!panel->isVisible() || damage.value("front").toDouble() < 0.4 || damage.value("rear").toDouble() != 0.0 ||
+        damage.value("worst") != "Front aero" || !damage.value("overall").toString().endsWith("%"))
+        return "the HUD doesn't show what is broken";
+    if (!alert->isVisible() || hud->damageAlert().value("title") != "Front aero damage" ||
+        !hud->damageAlert().value("critical").toBool())
+        return "the HUD doesn't say what has just broken";
+    // A new run has a new car, and so has one that nothing breaks
+    scene.restart();
+    if (!driveUntil(3.0, whole) || panel->isVisible() || alert->isVisible())
+        return "a new run didn't repair the car, or the HUD still shows the damage";
+    scene.hitCar("left", 9.0);
+    if (!driveUntil(3.0, broken) || hud->damage().value("left").toDouble() < 0.4)
+        return "a hit on the left broke nothing there";
+    scene.setSettings({{"practiceDamage", "off"}});
+    if (!driveUntil(3.0, whole))
+        return "switching damage off didn't repair the car";
+    // Once it can't go on, the next lap begins at speed in a car that is as new
+    scene.setSettings({{"practiceDamage", "full"}});
+    scene.hitCar("rear", 60.0);
+    if (!driveUntil(3.0, [](const DriveState& car) { return car.damage && car.damage->out; }) ||
+        hud->damage().value("overall") != "Out" || hud->damageAlert().value("title") != "Terminal damage")
+        return "a wreck isn't out, or the HUD doesn't say so";
+    if (!driveUntil(5.0, [&](const DriveState& car) { return whole(car) && car.place.forwards > 5.0; }))
+        return "a wreck didn't begin its next lap at speed";
+    scene.restart();
+    scene.changeSettings(before);
+    root->setProperty("dev", true);
+    driveUntil(1.0, whole);
+    return nullptr;
+}
+
 const char* SelfTest::tryPits() {
     SceneControls& scene = window_.scene();
     auto* mfd = qobject_cast<MfdModel*>(scene.mfd());
@@ -1765,22 +1836,7 @@ const char* SelfTest::tryPits() {
         key(QEvent::KeyPress, which);
         key(QEvent::KeyRelease, which);
     };
-    /// Drives on until something is so
-    const auto comes = [&](double seconds, const auto& so) {
-        QElapsedTimer clock;
-        clock.start();
-        while (clock.elapsed() < static_cast<qint64>(seconds * 1000.0)) {
-            scene.state();
-            QCoreApplication::processEvents();
-            if (const auto car = scene.liveState(); car && so(*car)) {
-                // What is shown was told of the state before
-                scene.state();
-                return true;
-            }
-            QThread::msleep(10);
-        }
-        return false;
-    };
+    const auto comes = [&](double seconds, const auto& so) { return driveUntil(seconds, so); };
     const auto phase = [&](PitPhase wanted) {
         return [wanted](const DriveState& car) { return car.pit && car.pit->phase == wanted; };
     };
@@ -1834,13 +1890,20 @@ const char* SelfTest::tryPits() {
     scene.setSettings({{"pitGuide", true}});
     if (box == 0 || scene.state().pitMarks.size() <= box)
         return "the pit guide's setting doesn't hide the way, or hides the box";
-    // Down in the box, it is worked on and sent out on them
+    // Down in the box, it is worked on, repaired and sent out on them
+    scene.hitCar("front", 8.0);
+    if (!comes(2.0, [](const DriveState& car) { return car.damage.has_value(); }))
+        return "a hit before a stop broke nothing";
     scene.startInPits(0.0);
     if (!shown(PitPhase::Servicing) || hud->pit().value("badge") != "Crew")
         return "the crew didn't work on a car in its box, or the HUD doesn't show it";
+    if (!scene.liveState()->damage || !mfd->pit().value("repairs").toBool())
+        return "the crew has nothing to repair on a broken car";
     if (!comes(12.0, phase(PitPhase::Released)))
         return "the crew didn't let the car go";
     const auto after = scene.liveState();
+    if (after->damage)
+        return "the crew didn't repair the car";
     const auto* garage = qobject_cast<GarageModel*>(scene.garage());
     if (after->pit->stops != 1 || after->pit->orders.boxing || after->compound != after->pit->orders.compound ||
         garage == nullptr || garage->compoundName() != mfd->pit().value("compound").toString())

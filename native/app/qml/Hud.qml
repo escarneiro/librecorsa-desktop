@@ -609,6 +609,18 @@ Item {
                 }
             }
         }
+        Item {
+            width: 1
+            height: 12
+            visible: damagePanel.visible
+        }
+        DamagePanel {
+            id: damagePanel
+
+            objectName: "damagePanel"
+            width: parent.width
+            damage: hud.model.damage
+        }
     }
 
     // A frame round the mirror, so that its sky is never taken for the real one
@@ -955,6 +967,11 @@ Item {
             bindings: hud.bindings
             slim: hud.model.noticesCompact
             onTowAsked: hud.day.askTow()
+        }
+        DamageAlert {
+            objectName: "damageAlert"
+            anchors.horizontalCenter: parent.horizontalCenter
+            alert: hud.model.damageAlert
         }
         PitPill {
             objectName: "pitPill"

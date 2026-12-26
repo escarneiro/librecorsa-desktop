@@ -98,6 +98,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"hud", "helmetCam"}, s.helmetCamera);
     visit.number({"hud", "helmetCamStrength"}, s.helmetStrength, 0.1, 1.5);
     visit.choice({"assistPreset"}, s.assistPreset, {"pro", "semi_pro", "assisted"});
+    visit.choice({"practiceDamage"}, s.practiceDamage, {"off", "reduced", "full"});
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
     visit.boolean({"autoGearbox"}, s.autoGearbox);
     visit.boolean({"autoClutch"}, s.autoClutch);

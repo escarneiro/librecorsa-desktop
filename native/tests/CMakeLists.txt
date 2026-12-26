@@ -83,6 +83,7 @@ if(LCD_BUILD_APP)
 endif()
 
 add_executable(lcd_hud_tests
+    car_damage_test.cpp
     hud_test.cpp
     hud_map_test.cpp
     hud_mirror_test.cpp
@@ -101,6 +102,7 @@ add_executable(lcd_content_tests
     bindings_test.cpp
     car_driver_test.cpp
     car_dash_test.cpp
+    car_dents_test.cpp
     car_extras_test.cpp
     car_finish_test.cpp
     car_fumes_test.cpp
@@ -116,6 +118,7 @@ add_executable(lcd_content_tests
     walls_test.cpp
     pit_road_test.cpp
     pit_stop_test.cpp
+    flying_start_test.cpp
     pit_visit_test.cpp
     probe_slope_test.cpp
     drive_probe_test.cpp

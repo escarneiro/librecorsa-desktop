@@ -30,6 +30,8 @@ constexpr double kSparkWide = 0.016;
 constexpr double kSparkLong = 0.15;
 /// A disc hotter than this gives off sparks (°C)
 constexpr double kSparksFrom = 420.0;
+/// An engine smokes from a hit worse than this
+constexpr double kSmokesFrom = 0.35;
 
 double share(double v) {
     return v <= 0.0 ? 0.0 : v >= 1.0 ? 1.0 : v;
@@ -110,6 +112,9 @@ CarFumes::CarFumes(const Json& effects) {
             e.kind = Emitter::Kind::BrakeSparks;
             usual = {1.0, 0.65, 0.18};
             ownSparks_ = true;
+        } else if (kind == "engine_smoke") {
+            e.kind = Emitter::Kind::EngineSmoke;
+            usual = {0.76, 0.78, 0.82};
         } else if (kind != "exhaust_smoke") {
             continue;
         }
@@ -178,6 +183,8 @@ void CarFumes::advance(double seconds, const CarReadings& car) {
     for (Emitter& e : emitters_) {
         if (e.kind == Emitter::Kind::ExhaustSmoke)
             smoke(e, step, car);
+        else if (e.kind == Emitter::Kind::EngineSmoke)
+            engine(e, step, car);
         else
             brake(e, step, car);
     }
@@ -320,6 +327,39 @@ void CarFumes::smoke(Emitter& from, double seconds, const CarReadings& car) {
         p.rises = 0.45F;
         p.drag = 2.2F;
         p.colour = single(times(from.colour, shade));
+        puffs_.add(p);
+    }
+}
+
+/// Pale and thick, from under the bonnet, whether the engine runs or not
+void CarFumes::engine(Emitter& from, double seconds, const CarReadings& car) {
+    const double broken = js::max(car.brokenFront, car.broken * 0.8);
+    if (broken <= kSmokesFrom) {
+        from.puffsOwed = 0.0;
+        return;
+    }
+    const double rate = share((broken - kSmokesFrom) / 0.65) * 14.0 * from.intensity;
+    from.puffsOwed = js::min(4.0, from.puffsOwed + seconds * rate);
+    const double wind = -js::min((js::max(0.0, car.speedKmh) / 3.6) * 0.48, 22.0);
+    while (from.puffsOwed >= 1.0) {
+        from.puffsOwed -= 1.0;
+        Flying p;
+        Vector3 at = from.at;
+        at.x += (chance() - 0.5) * 0.14;
+        at.y += (chance() - 0.5) * 0.05;
+        at.z += (chance() - 0.5) * 0.14;
+        Vector3 speeds;
+        speeds.x = from.direction.x * 0.6 + (chance() - 0.5) * 0.65;
+        speeds.y = from.direction.y * 1.1 + 0.8 + chance() * 0.6;
+        speeds.z = from.direction.z * 0.6 + wind;
+        p.at = single(at);
+        p.speed = single(speeds);
+        p.life = static_cast<float>(0.45 + chance() * 0.35);
+        p.size = static_cast<float>(from.size * (1.1 + chance() * 0.5));
+        p.grows = 2.1F;
+        p.rises = 0.9F;
+        p.drag = 1.8F;
+        p.colour = single(from.colour);
         puffs_.add(p);
     }
 }

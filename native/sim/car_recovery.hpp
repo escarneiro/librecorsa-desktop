@@ -4,7 +4,7 @@
 
 /// A car that can't go on, and the way out: a tow to its pit box (the web's `immobile-car.ts` and `car-recovery.ts`).
 ///
-/// For later: damage as a reason (8.5), and an empty tank and retiring, which only a race has (8.10, 8.15).
+/// For later, as only a race has them: damage as the reason, an empty tank, and retiring (8.10, 8.15).
 namespace lcd {
 
 enum class Immobile {

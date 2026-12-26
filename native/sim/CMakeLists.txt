@@ -14,6 +14,8 @@ add_library(lcd_sim STATIC
     brake_pressure.hpp
     brush_tyre.cpp
     brush_tyre.hpp
+    car_damage.cpp
+    car_damage.hpp
     car_data.cpp
     car_grime.cpp
     car_grime.hpp
@@ -65,6 +67,8 @@ add_library(lcd_sim STATIC
     driving_view.hpp
     glass_drops.cpp
     glass_drops.hpp
+    flying_start.cpp
+    flying_start.hpp
     ground.hpp
     helicopter_camera.cpp
     helicopter_camera.hpp
@@ -83,6 +87,8 @@ add_library(lcd_sim STATIC
     corner_learning.hpp
     own_line.cpp
     own_line.hpp
+    own_pace.cpp
+    own_pace.hpp
     rev_range.cpp
     rev_range.hpp
     road_texture.cpp

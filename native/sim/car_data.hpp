@@ -492,6 +492,8 @@ struct MeasuredLimits {
     std::vector<double> speeds;
     std::vector<double> cornering;
     std::vector<double> braking;
+    /// Flat out, less what holds the car back: under 0 above its top speed
+    std::vector<double> accelerating;
 };
 
 /// How quickly a car's held key turns it in, as shares of the keyboard's usual ramp. At first that of a car
@@ -513,6 +515,8 @@ struct AutopilotData {
     double airSpeed = 1.0;
     /// Better than the above. Missing for a mod's car, which nobody has measured
     std::optional<MeasuredLimits> limits = std::nullopt;
+    /// Those of the car that its pace round a lap is judged by (`OwnPace`): its own, or a mod's base car's
+    std::optional<MeasuredLimits> paceLimits = std::nullopt;
     /// More steering for each m/s² of cornering (rad). Missing: from the tyres' stiffness
     std::optional<double> understeer = std::nullopt;
     RacingLine line = RacingLine::F1;

@@ -182,6 +182,8 @@ struct PlayerSettings {
     double helmetStrength = 1.0;
     /// "pro", "semi_pro" or "assisted": the car's own TC and ABS levels for each
     std::string assistPreset = "semi_pro";
+    /// What barriers break on the car when it is driven alone: "off", "reduced" or "full"
+    std::string practiceDamage = "off";
     /// The stick steers through the steering assist
     bool gamepadAssist = true;
     bool autoGearbox = true;

@@ -6,9 +6,8 @@
 #include <QTimer>
 
 #include <filesystem>
-
+#include <functional>
 #include <optional>
-
 #include <set>
 #include <utility>
 
@@ -58,6 +57,10 @@ private:
     const char* tryMfd();
     /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them
     const char* tryPits();
+    const char* tryDamage();
+    /// Drives on until something is so, for this long at most
+    /// @returns whether it came about
+    bool driveUntil(double seconds, const std::function<bool(const DriveState&)>& so);
     void finish(const char* problem);
     /// F11 and Alt+Enter, `k` frames after the resizing ended
     /// @returns what didn't work, or nullptr

@@ -2,6 +2,7 @@
 
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
+#include "hud/damage_words.hpp"
 #include "hud/pit_sheets.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/track.hpp"
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace lcd {
 
@@ -55,6 +57,8 @@ void HudModel::setContent(const Track& track, std::array<double, 2> revRange) {
     wrongWay_ = false;
     lowFuel_.reset();
     emit noticesChanged();
+    damageAlerts_ = {};
+    alertEnds_ = 0.0;
     hide();
     emit mapChanged();
     emit mapMoved();
@@ -125,6 +129,54 @@ void HudModel::updatePit(const DriveState& car) {
     }
 }
 
+void HudModel::updateDamage(const DriveState& car, std::uint64_t runId, double nowMs) {
+    // No car without a roof can be driven yet
+    constexpr bool kOpen = false;
+    constexpr double kAlertMs = 4000.0;
+    if (car.damage != shownDamage_) {
+        shownDamage_ = car.damage;
+        damage_.clear();
+        if (const auto& d = car.damage) {
+            QVariantList corners;
+            QVariantList flats;
+            for (std::size_t i = 0; i < kWheels; i++) {
+                corners.append(d->suspension[i]);
+                flats.append(d->punctured[i]);
+            }
+            damage_ = {{"front", d->front},
+                       {"rear", d->rear},
+                       {"left", d->left},
+                       {"right", d->right},
+                       {"corners", corners},
+                       {"flats", flats},
+                       {"puncture", d->anyPunctured()},
+                       {"overall", d->out ? QStringLiteral("Out") : text(js::text(js::round(d->overall * 100.0)) + "%")},
+                       {"tone", d->out || d->overall >= 0.7 ? "loss"
+                                : d->overall >= 0.35        ? "caution"
+                                                            : "fog"},
+                       {"worst", text(hud::worstPart(*d, kOpen))}};
+        }
+        emit damageChanged();
+    }
+
+    QVariantMap alert = damageAlert_;
+    if (std::exchange(alertRun_, runId) != runId || !car.damage || nowMs >= alertEnds_)
+        alert.clear();
+    if (const auto news = damageAlerts_.update(car.damage, nowMs)) {
+        const hud::DamageAlertWords words = hud::damageAlertWords(*news, kOpen);
+        alert = {{"badge", text(words.badge)},
+                 {"title", text(words.title)},
+                 {"detail", text(words.detail)},
+                 {"icon", words.puncture ? "puncture" : "damage"},
+                 {"critical", news->critical}};
+        alertEnds_ = nowMs + kAlertMs;
+    }
+    if (alert != damageAlert_) {
+        damageAlert_ = std::move(alert);
+        emit damageAlertChanged();
+    }
+}
+
 void HudModel::updateNotices(const DriveState& car, std::uint64_t runId, double nowMs) {
     hud::WrongWayWatch::Frame f;
     f.nowMs = nowMs;
@@ -165,6 +217,7 @@ QString HudModel::fuelLeft() const {
 void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs) {
     updateNotices(car, runId, nowMs);
     updatePit(car);
+    updateDamage(car, runId, nowMs);
     const LapTimes& times = car.times;
     // The delta as the web's HUD keeps it: no trace on the out-lap, where no lap is timed
     std::optional<double> deltaS;

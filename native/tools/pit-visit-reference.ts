@@ -5,6 +5,9 @@
  * A made-up driver follows the guide into the box (`buildPitGuidePath`), waits for the crew and leaves; or stands in
  * the grass and calls the tow. Driven once; what it did with the wheel and the pedals is kept, and the port repeats it.
  *
+ * With `damage`, barriers and made-up hits break the car as in practice with that setting (`PlayerDamageFeed`), and the
+ * crew or the tow repairs it. A wrecked car starts a new run with a flying lap.
+ *
  * In a checkout of upstream's main with this folder and `native/tests` copied into it, from the repository's root:
  *   npx tsx native/tools/pit-visit-reference.ts > native/tests/pit_visit_reference.json
  * For a circuit of one's own (never commit what comes of a mod):
@@ -15,12 +18,14 @@ import path from "node:path";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { CarDamage, type DamageLevel } from "../../src/lib/sim/car-damage";
 import { TowToPit, towPlan } from "../../src/lib/sim/car-recovery";
 import { F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { ImmobileCarDetector } from "../../src/lib/sim/immobile-car";
 import { pitBoxIndex } from "../../src/lib/sim/pit/ai-pit";
 import { buildPitGuidePath } from "../../src/lib/sim/pit/pit-guide";
 import { PitStopManager, repairS } from "../../src/lib/sim/pit/pit-stop";
+import { damageStatusOf, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M, PlayerDamageFeed, repairPlayerDamage } from "../../src/lib/sim/player-damage";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import type { ControlInputs, TireCompound } from "../../src/types/f1";
@@ -67,7 +72,7 @@ interface Visit {
   seconds: number;
   seed: number;
   /** Placed before the first step: metres before the guide's start, or beside the lap at `s` */
-  from: { beforeGuide: number; speed: number } | { s: number; lateral: number };
+  from: { beforeGuide: number; speed: number } | { s: number; lateral: number; speed?: number };
   /** Given to the crew at a time */
   orders: { at: number; compound: TireCompound; repair: boolean; boxing: boolean }[];
   /** The limiter's key */
@@ -80,6 +85,12 @@ interface Visit {
   askTow?: number;
   /** Drives past the box */
   misses?: boolean;
+  /** The Practice damage setting from each time on */
+  damage?: { at: number; level: DamageLevel }[];
+  /** Made-up hits on it: where on the car (m, + to its left and forward), and how fast (m/s) */
+  hits?: { at: number; x: number; z: number; speed: number; wall: boolean }[];
+  /** Driven so, not by the made-up driver */
+  given?: Record<"steer" | "throttle" | "brake", Point[]>;
 }
 
 type Point = [number, number];
@@ -109,7 +120,7 @@ function drive(v: Visit, root: THREE.Object3D | null) {
   const guide = buildPitGuidePath(track, lane, manager.box, "f1");
   const L = track.totalLengthM;
   let placed: [number, number, number];
-  if ("s" in v.from) placed = [v.from.s, 0, v.from.lateral];
+  if ("s" in v.from) placed = [v.from.s, v.from.speed ?? 0, v.from.lateral];
   else {
     const first = guide!.points[0];
     const pr = track.projectWorldToTrack(first.x, first.z);
@@ -119,7 +130,7 @@ function drive(v: Visit, root: THREE.Object3D | null) {
 
   const chances: number[] = [];
   const dice = random(v.seed);
-  const given: Record<"steer" | "throttle" | "brake", Point[]> = { steer: [[0, 0]], throttle: [[0, 0]], brake: [[0, 0]] };
+  const given: Record<"steer" | "throttle" | "brake", Point[]> = v.given ?? { steer: [[0, 0]], throttle: [[0, 0]], brake: [[0, 0]] };
   const at = { steer: { i: 0 }, throttle: { i: 0 }, brake: { i: 0 } };
   const car = sim.vehicle;
   /** Where the driver is along the guide */
@@ -176,9 +187,26 @@ function drive(v: Visit, root: THREE.Object3D | null) {
   let phase = "";
   let towMove: "pit" | "grid" | null = null;
   let asked = v.askTow ?? Infinity;
+  const feed = new PlayerDamageFeed();
+  const damage = new CarDamage("off", PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M, () => {
+    const c = dice();
+    chances.push(c);
+    return c;
+  });
+  const levels = [...(v.damage ?? [])];
+  const hits = [...(v.hits ?? [])];
+  let status: ReturnType<typeof damageStatusOf>;
+  let wreckS = 0;
+  let wrecked = false;
+  let seen = "";
   for (let k = 0; k * DT < v.seconds; k++) {
     const now = k * DT;
-    if (now >= given.steer[given.steer.length - 1][0]) decide(now);
+    if (!v.given && now >= given.steer[given.steer.length - 1][0]) decide(now);
+    while (levels.length && levels[0].at <= now) damage.level = levels.shift()!.level;
+    while (hits.length && hits[0].at <= now) {
+      const h = hits.shift()!;
+      damage.registerImpact({ localX: h.x, localZ: h.z, speedMs: h.speed, source: h.wall ? "wall" : "car" });
+    }
     while (orders.length && orders[0].at <= now) {
       const o = orders.shift()!;
       manager.setStrategy({ nextCompound: o.compound, repairDamage: o.repair, boxRequested: o.boxing });
@@ -189,6 +217,21 @@ function drive(v: Visit, root: THREE.Object3D | null) {
     }
     const inputs = { throttle: courseAt(given.throttle, now, at.throttle), brake: courseAt(given.brake, now, at.brake), analogSteer: courseAt(given.steer, now, at.steer), steerLeft: 0, steerRight: 0, clutch: 0, clutchBound: false, steerRim: false } as unknown as ControlInputs;
     const own = { throttle: inputs.throttle, brake: inputs.brake };
+    // `resetRun`, then a flying lap
+    if (wrecked) {
+      wrecked = false;
+      manager.reset(sim.tireCompound);
+      immobile.reset();
+      tow.cancel();
+      towMove = null;
+      feed.restart(sim.telemetry);
+      sim.setDamageEffects(null);
+      damage.reset();
+      status = undefined;
+      sim.speedLimiterMs = undefined;
+      sim.resetToStartGrid(true);
+      marks.push([now, "new run"]);
+    }
     // `moveTowedCar`
     if (towMove === "pit" && lane && manager.box) {
       const b = manager.box;
@@ -206,11 +249,15 @@ function drive(v: Visit, root: THREE.Object3D | null) {
         chances.push(c);
         return c;
       };
-      const step = manager.update({ dtS: DT, lane: sim.telemetry.pitLane, trackS: sim.sMeters, speedMs: Math.abs(sim.vxMs), damage: 0, punctures: 0, canService: true });
+      const step = manager.update({ dtS: DT, lane: sim.telemetry.pitLane, trackS: sim.sMeters, speedMs: Math.abs(sim.vxMs), damage: status?.overall ?? 0, punctures: 0, canService: true });
       Math.random = real;
       if (step.serviced) {
         if (step.serviced.compound === sim.tireCompound) sim.fitNewTyres();
         else sim.tireCompound = step.serviced.compound;
+        if (step.serviced.repair) {
+          repairPlayerDamage(sim, feed, [damage]);
+          marks.push([now, "repaired"]);
+        }
       }
       const t = step.telemetry;
       if (t.phase !== phase) marks.push([now, (phase = t.phase)]);
@@ -226,7 +273,7 @@ function drive(v: Visit, root: THREE.Object3D | null) {
       dtS: DT, eligible: tel.pitLane == null && !manager.controlsLocked, speedKmh: Math.abs(tel.speedMs) * 3.6, ...own, clutch: 0, handbrake: 0,
       gear: tel.gear, engineStalled: tel.engineStalled === true, terminal: false, fuelEmpty: false, offTrack: tel.offTrack, limiterHolds: limit !== undefined && limit < 2,
     });
-    const timeS = towPlan({ sM: sim.sMeters, boxS: 0, lapLengthM: L, repairS: repairS(0, 0), countsForward: false }).timeS;
+    const timeS = towPlan({ sM: sim.sMeters, boxS: 0, lapLengthM: L, repairS: repairS(status?.overall ?? 0, 0), countsForward: false }).timeS;
     const towStep = tow.update({ dtS: DT, offered: found?.actions === true, held: v.tow !== undefined && now >= v.tow[0] && now < v.tow[1] && !(own.brake > 0.5), asked: now >= asked, timeS });
     if (now >= asked) asked = Infinity;
     if (towStep.started) {
@@ -237,11 +284,35 @@ function drive(v: Visit, root: THREE.Object3D | null) {
     if (towStep.done) {
       marks.push([now, "towed"]);
       if (!manager.box) towMove = "grid";
+      repairPlayerDamage(sim, feed, [damage]);
       manager.endTow();
     }
     for (const y of [found ? CAUSES.indexOf(found.cause) : -1, Number(found?.actions === true), towStep.hold, towStep.towing?.leftS ?? -1]) hash.add(y);
     for (const axis of ["x", "y", "z"] as const) hash.add(car.position[axis]);
     for (const w of car.wheels) for (const name of ["omega", "surfaceTempC", "pressurePsi", "coldPressurePsi"] as const) hash.add(w[name]);
+    if (v.damage) {
+      // As `soloDamageOn` has it
+      if (damage.level !== "off") {
+        const report = feed.update(damage, sim);
+        if (report) marks.push([now, `broken: ${report.zone}${report.puncture ? ", a puncture" : ""}${report.terminal ? ", out" : ""}`]);
+        wreckS = damage.terminal ? wreckS + DT : 0;
+        if (wreckS >= 1.5) {
+          wreckS = 0;
+          wrecked = true;
+        }
+      } else {
+        feed.skip(tel);
+        if (!damage.pristine) {
+          damage.reset();
+          wreckS = 0;
+          feed.apply(damage, sim);
+        }
+      }
+      status = damageStatusOf(damage.level === "off" ? null : damage);
+      const what = status ? (status.terminal ? "out" : "damaged") : "";
+      if (what !== seen) marks.push([now, (seen = what) || "as new"]);
+      for (const y of [status?.front, status?.rear, status?.left, status?.right, ...(status?.suspension ?? []), ...(status?.punctured ?? []).map(Number), status?.overall, status ? Number(status.terminal) : undefined, ["left", "right"].indexOf(status?.steerPull ?? "")]) hash.add(y ?? -1);
+    }
     for (const y of [sim.sMeters, sim.vxMs, tel.currentLapTimeMs, Number(tel.lapInvalid), Number(tel.offTrack), COMPOUNDS.indexOf(sim.tireCompound)]) hash.add(y);
     if ((k + 1) % CHUNK === 0) hashes.push(hash.text);
   }
@@ -253,6 +324,24 @@ const VISITS: Visit[] = [
   { name: "a stop", seconds: 70, seed: 1, from: { beforeGuide: 60, speed: 19 }, orders: [{ at: 0.5, compound: "hard", repair: true, boxing: true }] },
   { name: "new tyres of the same kind, the limiter on before the line", seconds: 60, seed: 5, from: { beforeGuide: 20, speed: 19 }, limiter: [2, 3, 3.5], orders: [{ at: 0.1, compound: "soft", repair: false, boxing: true }] },
   { name: "past the box", seconds: 40, seed: 3, from: { beforeGuide: 30, speed: 19 }, misses: true, orders: [{ at: 0.1, compound: "medium", repair: true, boxing: true }] },
+];
+const still: Point[] = [[0, 0]];
+/** Into the barrier beyond the pit road (`side` 1 for one on the right), and on the pads around it */
+const broken = (side: number): Visit[] => [
+  // Along it and into it, then towed off the grass
+  {
+    name: "scraped and towed", seconds: 48, seed: 11, from: { s: 60, lateral: side * 30, speed: 22 }, orders: [], damage: [{ at: 0, level: "full" }], askTow: 21,
+    given: { steer: [[0, side * 0.25], [1.5, side * 0.25], [1.6, -side * 0.3], [2.5, side * 0.35], [5, side * 0.35], [5.1, 0]], throttle: [[0, 0.6], [5, 0.6], [5.1, 0], [42, 0], [42.5, 0.5]], brake: [[0, 0], [5, 0], [5.2, 1], [41.5, 1], [42, 0]] },
+  },
+  // And then a wheel torn off
+  {
+    name: "wrecked", seconds: 16, seed: 12, from: { s: 1690, lateral: side * 22, speed: 45 }, orders: [], damage: [{ at: 0, level: "full" }], hits: [{ at: 9, x: side * 0.8, z: -2, speed: 23, wall: true }],
+    given: { steer: [[0, 0], [0.2, side * 0.9], [3, side * 0.9], [3.1, 0]], throttle: [[0, 1]], brake: still },
+  },
+  { name: "limping in for a repair", seconds: 80, seed: 13, from: { beforeGuide: 60, speed: 19 }, orders: [{ at: 0.5, compound: "soft", repair: true, boxing: true }], damage: [{ at: 0, level: "reduced" }], hits: [{ at: 1, x: 0.9, z: 2.4, speed: 9, wall: true }, { at: 2, x: -0.3, z: -2.6, speed: 12, wall: false }] },
+  { name: "left as it is", seconds: 70, seed: 14, from: { beforeGuide: 60, speed: 19 }, orders: [{ at: 0.5, compound: "medium", repair: false, boxing: true }], damage: [{ at: 0, level: "full" }, { at: 66, level: "off" }], hits: [{ at: 0.3, x: 0.2, z: 2.6, speed: 9, wall: true }, { at: 1.4, x: 1, z: 0.3, speed: 11, wall: true }] },
+  { name: "switched on after the hit", seconds: 9, seed: 15, from: { s: 60, lateral: side * 30, speed: 22 }, orders: [], damage: [{ at: 0, level: "off" }, { at: 4.5, level: "full" }],
+    given: { steer: [[0, side * 0.25], [3, side * 0.25], [3.1, 0]], throttle: [[0, 0.6], [5, 0.6], [5.1, 1]], brake: still } },
 ];
 const towed = (s: number, lateral: number): Visit[] => [
   { name: "a tow", seconds: 46, seed: 7, from: { s, lateral }, tow: [11, 13], stamps: [11.3, 11.6], orders: [{ at: 12.5, compound: "medium", repair: true, boxing: false }] },
@@ -300,7 +389,7 @@ void (async () => {
     raw.metadata.mesh = made[k].mesh;
     setActiveTrack(`pit_${k}`, raw);
     const root = await read(made[k].file);
-    circuits.push({ pits: k, visits: (k === 10 ? [...VISITS, ...towed(400, 14).slice(0, 1)] : [VISITS[0], ...towed(400, 14).slice(1)]).map((v) => drive(v, root)) });
+    circuits.push({ pits: k, visits: (k === 10 ? [...VISITS, ...towed(400, 14).slice(0, 1), ...broken(1)] : [VISITS[0], ...towed(400, 14).slice(1), ...broken(-1).slice(0, 2)]).map((v) => drive(v, root)) });
   }
   // Without a pit lane: the limiter, and a tow to the back of the grid
   setActiveTrack("test_pad", base);

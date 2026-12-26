@@ -3,6 +3,7 @@
 #include "audio/car_sound_files.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/car_dash.hpp"
+#include "content/car_dents.hpp"
 #include "content/car_extras.hpp"
 #include "content/car_file.hpp"
 #include "content/car_livery.hpp"
@@ -57,6 +58,8 @@ struct LoadedCar {
     CarGlass glass;
     CarWipers wipers;
     CarExtras extras;
+    /// What bends in a hit
+    CarDents dents;
     Headlamps headlamps;
     /// As CarRig takes it
     double bodyDrop = 0.0;

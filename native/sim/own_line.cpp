@@ -88,6 +88,7 @@ OwnLine::OwnLine(const CarData& car, const Track& track, const AutopilotEdges* e
     } else {
         planByBrakes(found);
     }
+    firstSpeeds_ = speeds_;
 }
 
 void OwnLine::plan(std::span<const float> shares) {
@@ -95,7 +96,7 @@ void OwnLine::plan(std::span<const float> shares) {
         planMeasured(bends_, shares);
 }
 
-double OwnLine::at(const TrackSample& sample) const {
+std::array<double, 2> OwnLine::range(const TrackSample& sample) const {
     double left = sample.width / 2.0;
     double right = left;
     if (edges_) {
@@ -106,7 +107,12 @@ double OwnLine::at(const TrackSample& sample) const {
     const double low = -(left - margin_);
     const double high = right - margin_;
     if (!(low <= high))
-        return 0.5 * (low + high);
+        return {0.5 * (low + high), 0.5 * (low + high)};
+    return {low, high};
+}
+
+double OwnLine::at(const TrackSample& sample) const {
+    const auto [low, high] = range(sample);
     return std::clamp(lineOffset(sample, line_), low, high);
 }
 

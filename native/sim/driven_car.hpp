@@ -4,6 +4,7 @@
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
 #include "sim/live_guide.hpp"
+#include "sim/own_pace.hpp"
 #include "sim/pit_lane.hpp"
 #include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
@@ -100,6 +101,9 @@ public:
     /// Puts the car on the grid with new tyres and a full start load of fuel
     /// @param race the car comes warm from a formation lap, and the lap times start anew
     void toGrid(std::size_t slot = 0, bool race = false);
+    /// The same, but already moving before the lap's last corners; at rest on a hill climb's start, which has no
+    /// flying lap
+    void toFlyingStart();
     /// Puts it elsewhere on the circuit, which spoils the lap
     void toPlace(double s, double speed = 0.0, double lateral = 0.0, bool keepTyres = false);
 
@@ -170,6 +174,8 @@ public:
     GuideReading guideReading() const;
     /// Barrier impacts since the car was made: one more with each
     std::uint64_t wallImpacts() const { return wallImpacts_; }
+    /// The newest of them
+    const WallImpact& lastImpact() const { return lastImpact_; }
 
     // May change at any time
     /// Of the player's aids. At first the car's `semiPro`
@@ -227,6 +233,10 @@ private:
     DriverAids electronics_;
     /// Where the road ends, on a circuit's model only
     std::optional<AutopilotEdges> edges_;
+    /// On the circuit's model only
+    const Walls* walls_ = nullptr;
+    /// Worked out for the first flying start
+    std::optional<OwnPace> pace_;
     Autopilot autopilot_;
     LapTimer timer_;
     CarPlace place_;
@@ -256,6 +266,7 @@ private:
     std::optional<Weather> weather_;
     WetGuideShare guideShare_;
     std::uint64_t wallImpacts_ = 0;
+    WallImpact lastImpact_;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;
     SteeringAssist assist_;

@@ -28,7 +28,8 @@ function check(value: unknown, where: string): void {
 
 const id = process.argv[2] as keyof typeof CARS;
 if (!Object.hasOwn(CARS, id)) throw new Error(`Which car? One of: ${Object.keys(CARS).join(", ")}`);
-const { speedsMs, latG, brakeG } = GGV_TABLES[id];
+const { speedsMs, latG, brakeG, accelG } = GGV_TABLES[id];
+if (GGV_TABLES[id].compressionGain !== undefined) throw new Error(`${id} has a compressionGain, which the native version doesn't read yet`);
 /** With what the web version keeps in tables by the car's id */
 const car = {
   ...CARS[id],
@@ -38,7 +39,7 @@ const car = {
     wheelLockDeg: carWheelLockDeg(id),
     // Where the rev lights come on, the first and all of them: the shift warning in the wheel sits at the second
     revLightsRpm: revRangeFor(id),
-    limits: { speedsMs, latG, brakeG },
+    limits: { speedsMs, latG, brakeG, accelG },
     // The engineer's garage
     garage: garageTables(id),
   },

@@ -228,6 +228,10 @@ while the crew works and green to go. The limiter (`\`) holds the lane's limit, 
 a car that can't go on, are told of at the top centre. Such a car can be towed to its box: hold Home, or Restart on a
 gamepad. `--player --pits 150` starts 150 m before the box, to try it.
 
+With Practice damage on (Settings, Driving, On track; off at first), barriers break the car: its downforce, suspension
+and tyres. What is broken shows under the map, and the crew repairs it in the box. A wreck begins a new flying lap,
+repaired. `--player --crash front,14` starts with the car broken by a hit at 14 m/s, to look at it.
+
 The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each
 changed row (Delete or X) and card; each change is saved and takes effect at once, while driving too. Its rows are the

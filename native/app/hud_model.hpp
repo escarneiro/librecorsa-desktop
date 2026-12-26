@@ -3,6 +3,7 @@
 #include "hud/blade.hpp"
 #include "hud/hud_map.hpp"
 #include "hud/hud_notices.hpp"
+#include "sim/car_damage.hpp"
 #include "sim/lap_delta.hpp"
 
 #include <QColor>
@@ -71,6 +72,10 @@ class HudModel : public QObject {
     Q_PROPERTY(QVariantMap pit READ pit NOTIFY pitChanged)
     /// Why the car can't go on, and the way out: {title, detail, tow, alarm, towed, stalled, hold}, or empty
     Q_PROPERTY(QVariantMap recovery READ recovery NOTIFY recoveryChanged)
+    /// What is broken on the car, empty while it is as new: each zone and corner from 0 to 1, and in words
+    Q_PROPERTY(QVariantMap damage READ damage NOTIFY damageChanged)
+    /// What has just broken, for a few seconds; else empty
+    Q_PROPERTY(QVariantMap damageAlert READ damageAlert NOTIFY damageAlertChanged)
 
     /// The order window's header: the session ("Practice") and the lap ("Lap 2", "Out lap"; a point-to-point
     /// course's "Run 2"), both shown upper case
@@ -161,6 +166,8 @@ public:
     QString fuelLeft() const;
     QVariantMap pit() const { return pit_; }
     QVariantMap recovery() const { return recovery_; }
+    QVariantMap damage() const { return damage_; }
+    QVariantMap damageAlert() const { return damageAlert_; }
     QString session() const { return QStringLiteral("Practice"); }
     QString lapWord() const { return lapWord_; }
     QString odometer() const { return odometer_; }
@@ -182,6 +189,8 @@ signals:
     void noticesCompactChanged();
     void pitChanged();
     void recoveryChanged();
+    void damageChanged();
+    void damageAlertChanged();
     /// Another circuit or mode
     void mapChanged();
     /// The car moved on the map
@@ -191,6 +200,7 @@ signals:
 private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
     void updatePit(const DriveState& car);
+    void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
     void updateNotices(const DriveState& car, std::uint64_t runId, double nowMs);
 
     std::array<double, 2> revRange_;
@@ -206,6 +216,12 @@ private:
     std::string limiterKey_;
     QVariantMap pit_;
     QVariantMap recovery_;
+    QVariantMap damage_;
+    std::optional<DamageReading> shownDamage_;
+    DamageAlerts damageAlerts_;
+    QVariantMap damageAlert_;
+    double alertEnds_ = 0.0;
+    std::uint64_t alertRun_ = 0;
     QString lapWord_;
     QString odometer_;
     // The session's first lap, so a run starts at lap 1 (the web's `useSessionLapBase`)

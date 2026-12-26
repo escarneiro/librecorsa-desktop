@@ -5,6 +5,7 @@
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 #include "sim/car_setup.hpp"
+#include "sim/flying_start.hpp"
 #include "sim/lap_ring.hpp"
 #include "sim/tyre_pressure.hpp"
 #include "sim/vehicle_parts.hpp"
@@ -79,7 +80,10 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
       edges_(ground ? std::optional(autopilotEdges(track, *ground)) : std::nullopt),
       autopilot_(car, track, edges_ ? &*edges_ : nullptr), timer_(track), base_(car) {
     vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
-    vehicle_.onWallImpact = [this](const WallImpact&) { wallImpacts_++; };
+    vehicle_.onWallImpact = [this](const WallImpact& hit) {
+        wallImpacts_++;
+        lastImpact_ = hit;
+    };
     for (std::size_t i = 0; i < coldPressures_.size(); i++)
         coldPressures_[i] = vehicle_.state().wheels[i < 2 ? 0 : 2].coldPressure;
     if (track.data().pitLane)
@@ -88,7 +92,7 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
         pitTracker_.emplace(*pitLane_);
     toGrid();
     if (ground)
-        vehicle_.setWalls(walls);
+        vehicle_.setWalls(walls_ = walls);
 }
 
 void DrivenCar::toGrid(std::size_t slot, bool race) {
@@ -106,6 +110,46 @@ void DrivenCar::toGrid(std::size_t slot, bool race) {
     settle();
     vehicle_.setup.coldStart = false;
     timer_.start(place_.s, race);
+}
+
+void DrivenCar::toFlyingStart() {
+    if (track_.data().pointToPoint) {
+        toGrid();
+        return;
+    }
+    refuel(startingFuel(base_.garage, chassis_));
+    vehicle_.refit();
+    const FlyingStart start = flyingStart(track_);
+    const double s = wrap(start.s, track_.length());
+    const TrackSample sample = track_.sampleAt(s);
+    const OwnLine& own = autopilot_.line();
+    if (!pace_)
+        pace_.emplace(track_, own.line(), base_.autopilot.paceLimits);
+
+    const std::vector<float>& speeds = own.firstSpeeds();
+    const double n = static_cast<double>(speeds.size());
+    const auto i = static_cast<std::size_t>(std::floor(s / (track_.length() / n))) % speeds.size();
+    StartCar car;
+    car.speed = js::min(75.0, 0.9 * js::min(static_cast<double>(speeds[i]), sample.brakingLimit / 3.6));
+    if (start.fastest)
+        car.speed = js::min(car.speed, *start.fastest);
+    car.speed = js::min(car.speed, pace_->at(s));
+    const ChassisData& chassis = base_.chassis;
+    const Compound& tyres = base_.compounds[base_.fitted[static_cast<std::size_t>(compound_)]];
+    car.footprint = {0.5 * js::max(base_.front.track + tyres.front.size.width, base_.rear.track + tyres.rear.size.width),
+                     chassis.wheelbase * (1.0 - chassis.frontWeight), chassis.wheelbase * chassis.frontWeight};
+    const auto [least, most] = own.range(sample);
+    car.low = least;
+    car.high = most;
+    car.line = [&](double at) {
+        const TrackSample there = track_.sampleAt(at);
+        const auto [low, high] = own.range(there);
+        return clamp(lineOffset(there, own.line()), js::min(0.0, low), js::max(0.0, high));
+    };
+    const StartPlace at = startPlace(track_, edges_ ? ground_ : nullptr, walls_, s, car);
+    put(at.at, at.heading, s, car.speed, false);
+    settle();
+    timer_.start(place_.s, false);
 }
 
 void DrivenCar::toPlace(double s, double speed, double lateral, bool keepTyres) {

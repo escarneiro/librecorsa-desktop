@@ -54,6 +54,11 @@ CarReadings readings(const Json& of) {
     car.stalled = of[5] != 0;
     for (std::size_t i = 0; i < 4; i++)
         car.brakeTemps[i] = of[6 + i];
+    if (of.size() > 11) {
+        car.brokenFront = of[11];
+        car.brokenRear = of[12];
+        car.broken = of[13];
+    }
     return car;
 }
 
@@ -128,6 +133,20 @@ TEST_CASE("Flames can be made to spit, and a new drive begins with none") {
     CHECK(fumes.flames().empty());
     CHECK(!CarFumes().any());
     CHECK(!CarFumes(Json::object()).any());
+}
+
+TEST_CASE("An engine smokes from a bad hit in front, and until it is repaired") {
+    CarFumes fumes(Json::parse(R"({"particles": [{"kind": "engine_smoke", "position": [0, 0.8, 1.5]}]})"));
+    const auto puffsAt = [&](double front, double all) {
+        fumes.clear();
+        for (int i = 0; i < 60; i++)
+            fumes.advance(1.0 / 60.0, {.brokenFront = front, .brokenRear = 1.0, .broken = all});
+        return fumes.puffs().size();
+    };
+    CHECK(puffsAt(0.35, 0.43) == 0);
+    CHECK(puffsAt(1.0, 0.0) > 3);
+    CHECK(puffsAt(0.0, 1.0) > 2);
+    CHECK(puffsAt(0.0, 0.0) == 0);
 }
 
 TEST_CASE("Flames wait for 1200 rpm, and smoke never thins out altogether, whatever a mod asks for") {

@@ -31,6 +31,10 @@ struct CarReadings {
     double mostSlip = 0.0;
     /// Of the brakes' discs (°C)
     std::array<double, kWheels> brakeTemps{};
+    /// How broken it is in front, at the back and in all, from 0 to 1
+    double brokenFront = 0.0;
+    double brokenRear = 0.0;
+    double broken = 0.0;
 };
 
 CarReadings readingsOf(const DriveState& car);

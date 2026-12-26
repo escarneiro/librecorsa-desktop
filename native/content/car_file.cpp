@@ -933,13 +933,16 @@ void tables(CarData& out, Fields& from) {
         if (!(out.revLights[0] > 0.0 && out.revLights[1] > out.revLights[0]))
             throw std::runtime_error(from.where("revLightsRpm") + " has to rise from more than 0");
     }
-    out.autopilot.limits = maybe(from, "limits", [](Fields& limits) {
-        MeasuredLimits measured{limits.numbers("speedsMs"), limits.numbers("latG"), limits.numbers("brakeG")};
-        if (measured.cornering.size() != measured.speeds.size() ||
-            measured.braking.size() != measured.speeds.size())
+    const auto measured = [](Fields& limits) {
+        MeasuredLimits read{limits.numbers("speedsMs"), limits.numbers("latG"), limits.numbers("brakeG"),
+                          limits.numbers("accelG")};
+        if (read.speeds.size() < 2 || read.cornering.size() != read.speeds.size() ||
+            read.braking.size() != read.speeds.size() || read.accelerating.size() != read.speeds.size())
             throw std::runtime_error(limits.where("speedsMs") + " and the others aren't equally long");
-        return measured;
-    });
+        return read;
+    };
+    out.autopilot.limits = maybe(from, "limits", measured);
+    out.autopilot.paceLimits = from.has("baseLimits") ? maybe(from, "baseLimits", measured) : out.autopilot.limits;
 }
 
 void tyres(CarData& out, Fields& from) {
@@ -1107,7 +1110,9 @@ std::vector<std::string> physicsFileProblems(std::string_view id, std::string_vi
 CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan) {
     Json own = ownProfile(id);
     Json tables = own.at("tables");
-    tables.erase("limits"); // Nobody has measured the changed car
+    // Nobody has measured the changed car, but its pace is taken for its base's
+    tables["baseLimits"] = tables.at("limits");
+    tables.erase("limits");
     own.erase("tables");
     std::vector<std::string> problems;
     Json profile;

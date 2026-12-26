@@ -67,7 +67,7 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
     LCD_SOURCE_MODS="${PROJECT_SOURCE_DIR}/../public/mods"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
-qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/RecoveryPrompt.qml qml/PauseMenu.qml qml/Title.qml
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/PauseMenu.qml qml/Title.qml
     qml/Kit.qml
     qml/SeatPanel.qml
     qml/settings/BindingRow.qml

@@ -345,6 +345,29 @@ var rows = {
    "100%"
   ]
  },
+ "practiceDamage": {
+  "id": "practiceDamage",
+  "kind": "segmented",
+  "label": "Practice damage",
+  "hint": null,
+  "advanced": false,
+  "key": "practiceDamage",
+  "def": "off",
+  "options": [
+   {
+    "id": "off",
+    "label": "Off"
+   },
+   {
+    "id": "reduced",
+    "label": "Reduced"
+   },
+   {
+    "id": "full",
+    "label": "Full"
+   }
+  ]
+ },
  "keyboard-selfSteerStrength": {
   "id": "keyboard-selfSteerStrength",
   "kind": "slider",
@@ -5403,6 +5426,11 @@ var texts = {
   "sound": "Sound",
   "interfaceSound": "Interface sound",
   "interfaceSoundOff": "Interface sound is off"
+ },
+ "practiceDamage": {
+  "off": "No damage in practice",
+  "reduced": "Half damage; a wrecked car resets to a flying lap, repaired",
+  "full": "Full race damage; a wrecked car resets to a flying lap, repaired"
  },
  "steeringPreset": {
   "label": "Preset",

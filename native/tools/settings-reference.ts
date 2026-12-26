@@ -57,6 +57,7 @@ const FIELDS: Field[] = [
   [["hud", "helmetCam"], "boolean"],
   [["hud", "helmetCamStrength"], "number", 0.1, 1.5],
   [["assistPreset"], "choice", ["pro", "semi_pro", "assisted"]],
+  [["practiceDamage"], "choice", ["off", "reduced", "full"]],
   [["gamepadAssist"], "boolean"],
   [["autoGearbox"], "boolean"],
   [["autoClutch"], "boolean"],

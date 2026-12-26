@@ -1106,6 +1106,9 @@ Item {
                 }
             }
             CarFromAbove {
+                // (its wheels are the cards round it)
+                width: 44
+                height: 132
                 x: (parent.width - width) / 2
                 y: 20 + (140 - height) / 2
             }
@@ -1246,74 +1249,6 @@ Item {
                     color: Theme.void_
                     text: ({ grain: "Grain", blister: "Blister", flat: "Flat", dirt: "Dirt" })[tyre.now.worst] ?? ""
                 }
-            }
-        }
-    }
-    component Zone: ShapePath {
-        property alias path: svg.path
-        fillColor: Theme.titanium
-        strokeColor: Theme.alpha(Theme.chalk, 0.32)
-        strokeWidth: 0.9
-
-        PathSvg {
-            id: svg
-        }
-    }
-    // A closed car seen from above (TopDownCar), its wheels being the cards round it
-    component CarFromAbove: Item {
-        width: 44
-        height: 132
-
-        Shape {
-            // The web's box, 76 by 134 from (12, 4), fitted in this one
-            scale: Math.min(44 / 76, 132 / 134)
-            transformOrigin: Item.TopLeft
-            x: (44 - 76 * scale) / 2 - 12 * scale
-            y: (132 - 134 * scale) / 2 - 4 * scale
-            preferredRendererType: Shape.CurveRenderer
-
-            Zone {
-                fillColor: Theme.carbon
-                path: "M30 14 Q50 7 70 14 Q77 20 78 34 L77 52 L75 94 L78 108 Q77 126 70 131 Q50 136 30 131 Q23 126 22 108 L25 94 L23 52 L22 34 Q23 20 30 14 Z"
-            }
-            Zone {
-                path: "M27 16 Q50 8 73 16 L76 26 Q50 21 24 26 Z"
-            }
-            Zone {
-                strokeWidth: -1
-                fillColor: Theme.alpha(Theme.void_, 0.55)
-                path: "M38 29 L45 29 L44 38 L37 38 Z M55 29 L62 29 L63 38 L56 38 Z"
-            }
-            Zone {
-                path: "M23 50 L29 53 L29 91 L23 94 Z M77 50 L71 53 L71 91 L77 94 Z"
-            }
-            Zone {
-                strokeWidth: 0.75
-                path: "M24 47 L17 49 L17 52.5 L24 52 Z M76 47 L83 49 L83 52.5 L76 52 Z"
-            }
-            Zone {
-                strokeWidth: 0.7
-                strokeColor: Theme.alpha(Theme.chalk, 0.22)
-                fillColor: Theme.alpha(Theme.void_, 0.85)
-                path: "M31 44 Q50 38 69 44 L64 58 Q50 55 36 58 Z"
-            }
-            Zone {
-                strokeWidth: 0.7
-                strokeColor: Theme.alpha(Theme.chalk, 0.22)
-                path: "M36 58 Q50 56 64 58 L62 86 Q50 88 38 86 Z"
-            }
-            Zone {
-                strokeWidth: 0.7
-                strokeColor: Theme.alpha(Theme.chalk, 0.18)
-                fillColor: Theme.alpha(Theme.void_, 0.78)
-                path: "M38 86 Q50 88 62 86 L65 106 Q50 109 35 106 Z"
-            }
-            Zone {
-                path: "M26 116 Q50 120 74 116 L71 130 Q50 135 29 130 Z M21 123 L79 123 L79 130 L21 130 Z"
-            }
-            Zone {
-                strokeWidth: 0.75
-                path: "M19 121 L21.5 121 L21.5 132 L19 132 Z M78.5 121 L81 121 L81 132 L78.5 132 Z"
             }
         }
     }

@@ -25,10 +25,9 @@ struct SeenFume {
     float alpha = 1.0F;
 };
 
-/// The flames and the smoke out of a converted car's exhausts, and the dust and the sparks off its brakes,
-/// where its mod has them (`extFx.exhaustFlames` and `extFx.particles`): the web's `car-ext-particles.ts`. A
+/// The flames and the smoke out of a converted car's exhausts, the dust and the sparks off its brakes, and
+/// the smoke of an engine that a hit broke, where its mod has them (`extFx.exhaustFlames` and `extFx.particles`): the web's `car-ext-particles.ts`. A
 /// flame spits when the throttle is let go or a gear changes at high revs, at the limiter and on the overrun.
-/// Not ported: the smoke of a broken engine, as no car breaks yet.
 class CarFumes {
 public:
     static constexpr std::size_t kMostPuffs = 40;
@@ -75,7 +74,7 @@ private:
         int left = 0;
     };
     struct Emitter {
-        enum class Kind { ExhaustSmoke, BrakeDust, BrakeSparks };
+        enum class Kind { ExhaustSmoke, EngineSmoke, BrakeDust, BrakeSparks };
         Kind kind = Kind::ExhaustSmoke;
         Vector3 at;
         Vector3 direction;
@@ -110,6 +109,7 @@ private:
     void spit(double seconds, const CarReadings& car, bool runs);
     void burn(double seconds);
     void smoke(Emitter& from, double seconds, const CarReadings& car);
+    void engine(Emitter& from, double seconds, const CarReadings& car);
     void brake(Emitter& from, double seconds, const CarReadings& car);
     static bool fly(Flying& one, double seconds);
     void showPuffs(double seconds);

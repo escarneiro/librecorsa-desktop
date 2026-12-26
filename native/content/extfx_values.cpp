@@ -148,4 +148,20 @@ std::vector<OnBody> partsOnBody(const ThreeTree& tree) {
     return out;
 }
 
+std::optional<std::size_t> nodeNamed(const ThreeTree& tree, const std::string& name) {
+    if (name.empty())
+        return std::nullopt;
+    std::optional<std::size_t> found;
+    tree.traverse([&](std::size_t o) {
+        if (!found && tree.objects[o].name == name)
+            found = tree.objects[o].node;
+    });
+    for (const std::string& key : nameKeys(name))
+        tree.traverse([&](std::size_t o) {
+            if (!found && std::ranges::count(nameKeys(tree.objects[o].name), key) > 0)
+                found = tree.objects[o].node;
+        });
+    return found;
+}
+
 } // namespace lcd

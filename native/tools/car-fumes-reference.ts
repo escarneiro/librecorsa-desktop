@@ -85,8 +85,25 @@ function seen(fx: CarExtParticles) {
   return [tidy(flames), tidy(cores), tidy(pools.EXT_PARTICLE_SMOKE_POOL), tidy(pools.EXT_PARTICLE_SPARK_POOL)];
 }
 
-const drives = Array.from({ length: 24 }, (_, variant) => {
-  const effects = madeUpEffects(variant);
+/** The last few are cars whose engine smokes once a hit has broken it */
+const DRIVES = 24;
+const BROKEN = 8;
+const engines = () => ({
+  version: 1,
+  particles: Array.from({ length: 1 + Math.floor(random() * 2) }, () => ({
+    kind: "engine_smoke",
+    position: three(-2, 2),
+    ...maybe(0.8, "direction", () => three(-1, 1)),
+    ...maybe(0.5, "color", () => three(0, 1)),
+    ...maybe(0.7, "intensity", () => round(within(0, 2.5))),
+    ...maybe(0.6, "sizeM", () => round(within(0.01, 0.4))),
+  })),
+});
+
+const drives = Array.from({ length: DRIVES + BROKEN }, (_, variant) => {
+  const breaks = variant >= DRIVES;
+  const effects = breaks ? engines() : madeUpEffects(variant);
+  let damage: { front: number; rear: number; overall: number } | undefined;
   const fx = new CarExtParticles(new THREE.Group(), effects as unknown as CarExtFx);
   const car = { throttle: 1, brake: 0, gear: 2, rpm: 7000, speedKmh: 90, brakeTemps: [300, 300, 300, 300], stalled: false };
   let nowS = 0;
@@ -100,15 +117,16 @@ const drives = Array.from({ length: 24 }, (_, variant) => {
     if (chance(0.02)) car.speedKmh = chance(0.3) ? round(within(0, 40)) : round(within(0, 320));
     if (chance(0.03)) car.brakeTemps = car.brakeTemps.map(() => Math.round(within(150, 950)));
     if (chance(0.01)) car.stalled = !car.stalled;
+    if (breaks && chance(0.03)) damage = chance(0.25) ? undefined : { front: round(within(0, 1)), rear: round(within(0, 1)), overall: round(within(0, 1)) };
     const dtS = chance(0.02) ? round(within(0.05, 0.24)) : 1 / 60;
     nowS += dtS;
     fx.update(
-      { ...car, engineStalled: car.stalled, brakeTempsC: car.brakeTemps, runId: 1 } as unknown as CarTelemetry,
+      { ...car, engineStalled: car.stalled, brakeTempsC: car.brakeTemps, runId: 1, practiceDamage: damage } as unknown as CarTelemetry,
       { dtS, nowS } as CarExtFxFrameContext
     );
     const all = seen(fx);
     return {
-      car: [car.throttle, car.brake, car.gear, car.rpm, car.speedKmh, car.stalled ? 1 : 0, ...car.brakeTemps, dtS],
+      car: [car.throttle, car.brake, car.gear, car.rpm, car.speedKmh, car.stalled ? 1 : 0, ...car.brakeTemps, dtS, ...(breaks ? [damage?.front ?? 0, damage?.rear ?? 0, damage?.overall ?? 0] : [])],
       counts: all.map((some) => some.length),
       ...(i % 7 === 0 ? { all } : {}),
     };

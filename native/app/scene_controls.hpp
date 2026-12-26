@@ -9,6 +9,7 @@
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
+#include "content/car_dents.hpp"
 #include "content/car_extras.hpp"
 #include "content/car_mirrors.hpp"
 #include "content/car_rig.hpp"
@@ -185,6 +186,7 @@ public:
         const CarGlass* glass;
         const CarWipers* wipers;
         const CarExtras* extras;
+        const CarDents* dents;
         const Headlamps* headlamps;
         /// "gt3", "road" and so on
         std::string carClass;
@@ -284,6 +286,10 @@ public:
     Q_INVOKABLE void askTow();
     /// Puts the driven car this far before its pit box (m), standing and called in. For trials
     void startInPits(double metres);
+    /// Runs the car into a wall that isn't there, to look at damage: it breaks in full, whatever the settings
+    /// @param side "front", "rear", "left" or "right"
+    /// @param speed straight into it (m/s)
+    void hitCar(std::string_view side, double speed);
     /// The program closes (`quitAsked`)
     Q_INVOKABLE void quit() { emit quitAsked(); }
     /// The car waits while the player moves the seat in the cockpit or dash view (the web's SeatPanel.tsx):
@@ -499,6 +505,8 @@ private:
     };
 
     Subject roadAt(double metres) const;
+    /// A new run, repaired: from the grid, or a flying lap
+    void startRun(bool flying);
     /// The crew's or the restart's tyres are the setup's from now on
     void takeFitted(const DriveState& car);
     /// The control that calls the tow, held
@@ -631,6 +639,8 @@ private:
     /// The doors, bonnet and wings that a mod moves, and its switches
     const CarExtras* extras_ = nullptr;
     CarExtras::Memory extrasMoved_;
+    const CarDents* dents_ = nullptr;
+    CarDents::Memory dented_;
     ExtraSwitches extraSwitches_;
     WiperSwitch wiperSwitch_;
     WindscreenWater glassWater_;
@@ -693,6 +703,8 @@ private:
     bool tyresSet_ = false;
     // Kept from car to car while the program runs, as in the web version
     CompoundSlot compound_ = CompoundSlot::Soft;
+    /// The car is out, and its new run has been asked for
+    bool wreckSeen_ = false;
     /// The crew's stops in this run that `compound_` knows of
     int stopsSeen_ = 0;
     /// The pad's Restart went down while a tow was offered: held it tows, let go it restarts

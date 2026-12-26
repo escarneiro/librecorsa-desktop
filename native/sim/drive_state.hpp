@@ -1,5 +1,6 @@
 #pragma once
 
+#include "sim/car_damage.hpp"
 #include "sim/car_pose.hpp"
 #include "sim/car_recovery.hpp"
 #include "sim/driven_car.hpp"
@@ -100,6 +101,10 @@ struct DriveState {
     std::optional<PitReading> pit;
     /// The car can't go on, and how to get it to the pits
     std::optional<RecoveryReading> recovery;
+    /// What is broken; none while the car is as new, or only scratched
+    std::optional<DamageReading> damage;
+    /// It is out, and waits for a new run (PitCrew::wrecked)
+    bool wrecked = false;
 
     /// For the braking guide shown to the player (LiveGuide)
     GuideReading guide;

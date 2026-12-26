@@ -2,6 +2,8 @@
 add_library(lcd_hud STATIC
     blade.cpp
     blade.hpp
+    damage_words.cpp
+    damage_words.hpp
     hud_map.cpp
     hud_map.hpp
     hud_format.cpp

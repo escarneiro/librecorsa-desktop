@@ -35,6 +35,8 @@ std::string trimmed(const std::string& text);
 /// The names an entry of `extFx` may mean by one: as it is, as Three.js's loader writes it, and without the number the
 /// loader puts behind a name used twice (the web's `extNodeNameKeys`); in lower case
 std::vector<std::string> nameKeys(const std::string& name);
+/// The node of a car that an entry means by a name: the one of exactly that name, else the first that is alike
+std::optional<std::size_t> nodeNamed(const ThreeTree& tree, const std::string& name);
 /// The keys of each object, over those of all it hangs from as far as `top`
 std::vector<std::string> keysUpTo(const ThreeTree& tree, std::size_t object, std::size_t top);
 

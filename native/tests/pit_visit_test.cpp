@@ -128,8 +128,22 @@ void visit(const Json& v, const lcd::Track& track, const lcd::CircuitColliders& 
     const Json& hashes = v.at("hashes");
     Hash hash;
     const double seconds = v.at("seconds");
+    const Json levels = v.value("damage", Json::array());
+    const Json hits = v.value("hits", Json::array());
+    std::size_t nextLevel = 0;
+    std::size_t nextHit = 0;
     for (std::size_t k = 0; static_cast<double>(k) * step < seconds; k++) {
         const double now = static_cast<double>(k) * step;
+        for (; nextLevel < levels.size() && levels[nextLevel]["at"].get<double>() <= now; nextLevel++)
+            crew.damage().level = lcd::damageLevelNamed(levels[nextLevel]["level"].get<std::string>());
+        for (; nextHit < hits.size() && hits[nextHit]["at"].get<double>() <= now; nextHit++) {
+            const Json& h = hits[nextHit];
+            crew.damage().hit({.left = h["x"], .forward = h["z"], .speed = h["speed"], .wall = h["wall"]});
+        }
+        if (crew.wrecked()) {
+            crew.newRun();
+            car.toFlyingStart();
+        }
         for (; nextOrder < orders.size() && orders[nextOrder]["at"].get<double>() <= now; nextOrder++) {
             const Json& o = orders[nextOrder];
             crew.stops().order({compoundOf(o["compound"]), o["repair"], o["boxing"]});
@@ -181,6 +195,22 @@ void visit(const Json& v, const lcd::Track& track, const lcd::CircuitColliders& 
         for (const lcd::VehicleWheel& w : state.wheels)
             for (const double y : {w.spin, w.heat.meanSurface, w.pressure, w.coldPressure})
                 hash.add(y);
+        if (!levels.empty()) {
+            const std::optional<lcd::DamageReading>& is = crew.damaged();
+            const auto one = [&](double x) { hash.add(is ? x : -1.0); };
+            const lcd::DamageReading d = is.value_or(lcd::DamageReading{});
+            for (const double x : {d.front, d.rear, d.left, d.right})
+                one(x);
+            if (is)
+                for (const std::size_t w : lcd::kDamageOrder)
+                    hash.add(d.suspension[w]);
+            if (is)
+                for (const std::size_t w : lcd::kDamageOrder)
+                    hash.add(d.punctured[w] ? 1.0 : 0.0);
+            one(d.overall);
+            one(d.out ? 1.0 : 0.0);
+            hash.add(d.pull == lcd::DamagePull::Left ? 0.0 : d.pull == lcd::DamagePull::Right ? 1.0 : -1.0);
+        }
         for (const double y : {car.place().s, car.place().forwards, car.times().now, car.times().counts ? 0.0 : 1.0,
                                car.place().offTrack ? 1.0 : 0.0, static_cast<double>(car.compound())})
             hash.add(y);

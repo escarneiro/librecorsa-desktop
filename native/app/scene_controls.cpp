@@ -221,6 +221,8 @@ void SceneControls::setContent(Content content) {
     wipers_ = content.wipers;
     extras_ = content.extras;
     extrasMoved_ = {};
+    dents_ = content.dents;
+    dented_ = {};
     extraSwitches_ = {};
     if (extras_ != nullptr)
         extraSwitches_ = {extras_->switches().there, extras_->switches().opens, extras_->switches().on};
@@ -570,17 +572,26 @@ void SceneControls::setPaused(bool paused) {
 }
 
 void SceneControls::restart() {
+    startRun(false);
+}
+
+void SceneControls::startRun(bool flying) {
     if (!live_)
         return;
-    // resetRun: a new run, without the autopilot, the keys' pedals let go; then the grid, as practice's grid start
+    // resetRun: a new run, without the autopilot, the keys' pedals let go; then the grid, as practice's grid start,
+    // or a flying lap
     closeSeatPanel();
     runId_++;
     autopilot_ = false;
-    live_->ask([](DrivenCar& car) {
-        car.autopilotDrives = false;
-        car.toGrid();
+    live_->askCrew([flying](PitCrew& crew) {
+        crew.car().autopilotDrives = false;
+        // Repaired before it is put down
+        crew.newRun();
+        if (flying)
+            crew.car().toFlyingStart();
+        else
+            crew.car().toGrid();
     });
-    live_->askCrew([](PitCrew& crew) { crew.newRun(); });
     restartHeld_ = false;
     controls_.reset();
     extraSwitches_.shut();
@@ -1210,6 +1221,7 @@ void SceneControls::applySettings() {
         car.automaticClutch = clutch;
         car.stickAssist = stick;
     });
+    live_->askCrew([level = damageLevelNamed(settings_.practiceDamage)](PitCrew& crew) { crew.damage().level = level; });
     if (feel_)
         live_->setForceSettings(ffbSettings(playerWheel()));
 }
@@ -1228,6 +1240,19 @@ void SceneControls::startInPits(double metres) {
             crew.car().toPitLane(box->laneM - metres);
         else
             crew.car().toPitBox(box->index);
+    });
+}
+
+void SceneControls::hitCar(std::string_view side, double speed) {
+    if (!live_)
+        return;
+    CarDamage::Hit hit;
+    hit.speed = speed;
+    hit.forward = side == "front" ? 2.0 : side == "rear" ? -2.0 : 0.0;
+    hit.left = side == "left" ? 0.9 : side == "right" ? -0.9 : 0.0;
+    live_->askCrew([hit](PitCrew& crew) {
+        crew.damage().level = DamageLevel::Full;
+        crew.damage().hit(hit);
     });
 }
 
@@ -1796,6 +1821,11 @@ SceneState SceneControls::drawn() {
         mfd_->update(live_->state(), runId_,
                      std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
         takeFitted(live_->state());
+        // A wreck starts anew by itself, once: the car says so for a moment longer
+        const bool wrecked = live_->state().wrecked;
+        if (wrecked && !std::exchange(wreckSeen_, wrecked))
+            startRun(true);
+        wreckSeen_ = wrecked;
         extraSwitches_.move(live_->state().place.forwards * 3.6);
         garage_->setLive(live_->state());
     } else if (driving_) {
@@ -1873,6 +1903,9 @@ SceneState SceneControls::drawn() {
     const CarSurroundings around = lampsAround();
     if (extras_ != nullptr)
         joins(extras_->pose(extrasMoved_, readings.car, around, state.frozen ? 0.0 : seconds));
+    // After those: what is bent moves on from where they put it
+    if (dents_ != nullptr && dents_->any())
+        joins(dents_->pose(dented_, readings.car, state.frozen ? 0.0 : seconds, figure));
     state.carGlow = rig_->lamps().glow(lamps_, readings.car, around, seconds);
     if (dash_ != nullptr) {
         CarDash::Frame shown = dash_->update(dashMemory_, readings, around, waiting() ? 0.0 : seconds);

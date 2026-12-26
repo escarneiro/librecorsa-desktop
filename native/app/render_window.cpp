@@ -175,6 +175,7 @@ SceneControls::Content RenderWindow::content() const {
             .glass = &car_->glass,
             .wipers = &car_->wipers,
             .extras = &car_->extras,
+            .dents = &car_->dents,
             .headlamps = &car_->headlamps,
             .carClass = car_->mod ? car_->mod->classId : "road",
             .data = car_->data,

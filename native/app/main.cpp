@@ -117,6 +117,11 @@ int main(int argc, char** argv) {
                                   "With --player: start this many metres before your own pit box, called in, such as "
                                   "0 or 150.",
                                   "metres");
+    const QCommandLineOption crash("crash",
+                                   "With --player or --autopilot: start with the car "
+                                   "broken as by a wall, and how fast it met it (m/s): front, rear, left or right, "
+                                   "such as front,14.",
+                                   "side,speed");
     const QCommandLineOption odometer("odometer",
                                       "Show the HUD's odometer from the start (O shows and hides it): metres along "
                                       "the lap, the offset from the centreline and the place in the world.");
@@ -164,7 +169,7 @@ int main(int argc, char** argv) {
         "list");
     options.addOptions({effects,      weather,      time,       graphics,  validate,  shadows,  selfTest,
                         timings,      tone,         carFile,    trackFile, modFolder, view,     at,
-                        braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits,
+                        braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits, crash,
                         settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
                         fullGarage,   crowdFlashes, cloudSeed});
     options.addHelpOption();
@@ -474,6 +479,10 @@ int main(int argc, char** argv) {
                 return fail("This car has no physics to drive it with");
             if (options.isSet(pits))
                 window.scene().startInPits(options.value(pits).toDouble());
+            if (options.isSet(crash)) {
+                const QStringList hit = options.value(crash).split(',');
+                window.scene().hitCar(hit.value(0).toStdString(), hit.value(1).toDouble());
+            }
         }
         if (options.isSet(view))
             window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking),

@@ -90,6 +90,11 @@ CarReadings readingsOf(const DriveState& car) {
         out.mostSlip = std::max(out.mostSlip, wheel.combined);
     for (std::size_t i = 0; i < kWheels; i++)
         out.brakeTemps[i] = car.tyres[i].brake;
+    if (car.damage) {
+        out.brokenFront = car.damage->front;
+        out.brokenRear = car.damage->rear;
+        out.broken = car.damage->overall;
+    }
     return out;
 }
 

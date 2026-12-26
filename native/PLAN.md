@@ -174,7 +174,7 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 | [x] | **3.6** `VehiclePhysics`, part 1: body, springs, wheels at rest. Every recording runs the whole of a step, the settling one too, so `sim/vehicle` already has the tyres' forces, the air, the brakes, the engine with its automatic clutch, and the heat; parts 2 and 3 add what is missing and check the rest. Also the road's texture, hits on kerbs and the car's outline. Left out, as no car that can be loaded has them: turbochargers, hybrid and electric drive, moving wings. For milestone 8: the simpler physics of computer drivers' cars and the pit lane's driving on rails | L | Settling trace matches: some 450 values in each of 2,001 steps, to the last bit |
 | [x] | **3.7** `VehiclePhysics`, part 2: tyre forces, drivetrain, brakes. Adds the gearbox (by itself, by the driver, and the driver's shifts over the automatic), the clutch pedal and stalling. The recordings use neither the pedal nor the driver's shifts, and not all of the automatic's rules: step 3.8's comparison covers them | L | Launch and braking traces match, and the corner's, to the last bit |
 | [x] | **3.8** `VehiclePhysics`, part 3: heat, wear, damage, the rest. Adds barriers. `tools/vehicle-reference.ts` drives what the recordings leave out, on six of the web version's cars, two made-up ones and the Bonneville: barriers, wet roads, damage, the clutch pedal, hills, kerbs, concrete slabs and steps in a model's road. Those cars go without the parts that the native version refuses (see 3.5). Nothing in the program drives the car yet: that is milestone 4 | L | Full-lap trace matches, to the last bit over 44,333 steps, and so do 97 other drives |
-| [x] | **3.9** `F12026CarSim`: a car with its driver on a circuit, in `sim/driven_car`: the player with ABS and traction control, the autopilot on its line, gears and clutch for both, lap and sector times, cuts and track limits, hill climbs, fuel, grid places, and being put back when lost or stuck. Also the track's planned speeds and the braking guide (`speed-profile.ts`). The LC26's aerodynamics come down to a short table there, so the table is carried and not the code behind it. `tools/export-car.ts` now adds to the car's file what the web version keeps in tables by a car's id: its starting fuel and measured limits. Left for later: steering with a stick or keys (4.1), the garage's setup (5), a circuit's model with its edges, kerbs and lanes, and the pit lane (6), and for milestone 8 flying and rolling starts, road cars' own lines, race plans and skills, the hold on the grid, the speed limiter, weather and judged track limits. Left out, as no car that can be loaded has them: ABS maps of endurance cars, the dial for slides and what hybrid cars and moving wings need. The program doesn't drive it yet | L | Test Pad lap trace matches. It does, with the autopilot itself driving, to the last bit in every one of its steps. So do 117 other drives, 28 made-up ways round for the timing and 48 braking guides |
+| [x] | **3.9** `F12026CarSim`: a car with its driver on a circuit, in `sim/driven_car`: the player with ABS and traction control, the autopilot on its line, gears and clutch for both, lap and sector times, cuts and track limits, hill climbs, fuel, grid places, and being put back when lost or stuck. Also the track's planned speeds and the braking guide (`speed-profile.ts`). The LC26's aerodynamics come down to a short table there, so the table is carried and not the code behind it. `tools/export-car.ts` now adds to the car's file what the web version keeps in tables by a car's id: its starting fuel and measured limits. Left for later: steering with a stick or keys (4.1), the garage's setup (5), a circuit's model with its edges, kerbs and lanes, and the pit lane (6), and for milestone 8 flying (since done, in 8.5) and rolling starts, road cars' own lines, race plans and skills, the hold on the grid, the speed limiter, weather and judged track limits. Left out, as no car that can be loaded has them: ABS maps of endurance cars, the dial for slides and what hybrid cars and moving wings need. The program doesn't drive it yet | L | Test Pad lap trace matches. It does, with the autopilot itself driving, to the last bit in every one of its steps. So do 117 other drives, 28 made-up ways round for the timing and 48 braking guides |
 | [x] | **3.10** Simulation thread and state hand-over, in `sim/drive_thread`: one step every 2 ms by the clock, making up for at most a quarter of a second, as in the web version. The newest state goes to the drawing thread without locks and is carried on to the moment of the picture. The car waits while no pictures are drawn. The program can now let the autopilot drive; the player's own controls come with 4.1 | M | One hour of simulated driving with no missed ticks or sanitizer reports. There were none: 1,800,002 steps in an hour by the clock, 7.2 ms late at most, and an hour each under the thread and address sanitizers at 5 and 3 times the pace |
 
 ### Milestone 4: first drive
@@ -395,8 +395,7 @@ web's picture of the same place.
   (`car-ext-particles.ts`): `content/car_fumes`, the web's to within its single precision on 24 made-up cars. Of the cars
   here the Audi and the Skyline spit flames, the Scirocco and the fuel Bonneville smoke at a crawl. Different on purpose:
   the flames thin out towards their tip (the web works that out, but a texture read from the wrong channel leaves them
-  solid cones), and smoke and dust are soft puffs, not hard balls. Not ported: the smoke of a damaged engine (milestone
-  8's damage), and **the sparks off a car's floor** (`floor-sparks.ts`): only the Formula cars give them off, and none of
+  solid cones), and smoke and dust are soft puffs, not hard balls. The smoke of a damaged engine came with 8.5. Not ported: **the sparks off a car's floor** (`floor-sparks.ts`): only the Formula cars give them off, and none of
   those runs here yet (hybrid drive; their content is LibreCorsa's). They come with the first one.
 - **7.13**, part 1 (2026-12-24): the weather itself. The plan left it to milestone 8, but a road that looks wet should also
   grip as wet, and the wet tyres were ported long ago. Conditions now starts with Clear, Overcast, Light rain, Heavy rain,
@@ -480,7 +479,7 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | The driver's view: own field of view (`cockpitFovDeg`), the neck, looking around with the right stick (`head-motion.ts`; the right stick is throttle and brake by default here, so it needs a way round that), the helmet camera, moving the seat (`camera-nudges.ts`) | 7.8 | Done in 8.1, but for looking around (8.2) |
 | The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
-| Flag panels at the marshal posts, flags on the cars' panels, Auto for the HUD's mirror, the pit guide and the road's edges off in the pit lane, other cars' spray, smoke of a damaged engine, own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 |
+| Flag panels at the marshal posts, flags on the cars' panels, Auto for the HUD's mirror, the pit guide and the road's edges off in the pit lane, other cars' spray, own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 |
 | The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them |
 | The views beside the track | 7.8 | Milestone 9 |
 | Automatic quality | 7.3 | If a weaker card asks for it |
@@ -502,7 +501,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.2** One's own keys and buttons (`bindings.ts`, `key-layout.ts`): choosing them for keyboard, gamepad and wheel, clashes shown, pedals on the triggers or either stick, a handbrake on each device, and looking around with the right stick where no pedal is on it (`free-look.ts`) | L | Every action can be moved and is kept; the DualShock 4 and the G29 drive with chosen buttons |
 | [x] | **8.3** The in-car menu (`mfd-tabs.ts`, `mfd-input.ts`): its tabs, the car's dials while driving (traction control, ABS, brake bias, maps, differential), the keys' layouts that go with it, and the car's extra switches (`extra-switches.ts`) | L | A dial turned while driving changes the car as in the web |
 | [x] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
-| [ ] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
+| [x] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
 | [ ] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
 | [ ] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver, `contact-guard.ts`' part for races here) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
 | [ ] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
@@ -578,9 +577,33 @@ field is made of its hosted cars; here it races with the test car and the player
 - The tow (Home held for a second, or the prompt's own button) goes to the pit box, or to the back of the grid where there
   is no lane. On a gamepad or wheel without a button for it Restart held is the tow's, and tapped still restarts
 - `--pits METRES` with `--player` starts that far before the box, called in, to try it
-- Left out: damage and its repair, for 8.5 (the crew has nothing to repair until then); retiring, stops that a race
+- Left out: damage and its repair, which came with 8.5; retiring, stops that a race
   asks for and penalties, for the race's steps; the autopilot's own stops; the web's tables for its hosted circuits
   (limit lines and box strips by circuit id), and its fence between a circuit's layouts, which the port doesn't have
+
+8.5, damage (`sim/car_damage`, `sim/flying_start`, `sim/own_pace`, `hud/damage_words`, `content/car_dents`,
+`app/qml/DamagePanel.qml`, `app/qml/DamageAlert.qml`, `app/qml/CarFromAbove.qml`; the crew has it, in `sim/pit_crew`):
+
+- Settings, Driving, Practice damage: Off (as the web begins), Reduced or Full. Against a barrier the bodywork, the
+  suspension and the tyres break, and cost downforce, drag, grip and a straight wheel. The crew repairs it in the box, as
+  the Pit tab says, and so do a tow, a new run and switching it off. A car that is out begins a flying lap after 1.5 s,
+  repaired
+- What each hit breaks, what that does to the car, its alerts and every word of them are the web's to the last bit on
+  260 made-up cars (`car-damage-reference.ts`), and so are whole visits with hits, repairs, tows and a wreck
+  (`pit-visit-reference.ts`)
+- The flying start is the web's too: its place before the last corners, clear of barriers and off the grass, and its
+  speed, for which the car's own pace round the lap is worked out (`own-pace.ts`; `flying-start-reference.ts`, on 348
+  made-up circuits). The three cars' files carry how hard they speed up for it (`accelG`); a converted car's pace is
+  its base's
+- The HUD has the car from above with what is broken under the map, and says at the top centre what has just broken.
+  A mod's bonnet or tail bends (the Skyline's and the Scirocco's bonnets) and its engine smokes
+  (`car-dents-`, `car-fumes-reference.ts`). A bent bonnet leans to one side, not up at its front: the web turns it about
+  the car's length
+- `--crash front,14` with `--player` or `--autopilot` starts with the car broken by such a hit (m/s), to look at it
+- Left out: hits against other cars, their damage and "Car out", for the race's steps (8.8 on: `CarDamage` already takes
+  them); damage on the dashes of LibreCorsa's own cars and in the other HUD layouts; what of a mod's body shakes with the
+  engine (exhausts, bonnets, bumpers) and its seat belts; the web's key and menu item for starting a flying lap at any
+  time (L), which no step had planned
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

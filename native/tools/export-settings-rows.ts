@@ -47,6 +47,7 @@ import {
   noticeSize,
   pedalHelpStrength,
   pitGuide,
+  practiceDamage,
   pressureUnit,
   quality,
   RACING_LINE_OPTION_ROWS,
@@ -104,6 +105,8 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
+  // SettingsScreen says what the chosen one does
+  practiceDamage: { hint: null, why: "it changes with the choice, and rows are written once" },
   // The fourth is made in the browser, for when its files do not load
   uiSoundSet: { options: ["felt", "desk", "marimba"], why: "the port has the recorded sets only" },
   virtualMirror: {
@@ -256,7 +259,7 @@ add(assistLevel, "assistLevel");
 const levelWrites = Object.fromEntries(
   optionsOf(assistLevel).map((o) => [o.id, writes(assistLevel, o.id)]),
 );
-for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, pitGuide, autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength]) add(row);
+for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, pitGuide, autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength, practiceDamage]) add(row);
 for (const row of [...assistSliders("keyboard"), ...assistSliders("controller")]) add(row);
 // Controls
 for (const row of keyboardFeel) add(row);
@@ -341,6 +344,8 @@ const texts = {
     interfaceSound: settingsText.audio.interfaceSound,
     interfaceSoundOff: settingsText.rows.uiSound.off,
   },
+  // The port has no time trial yet
+  practiceDamage: { ...settingsText.rows.practiceDamage.hints, off: settingsText.rows.practiceDamage.hints.off.replace(" or time trial", "") },
   steeringPreset: settingsText.rows.steeringPreset,
   steeringFeel: setupText.steeringFeel,
   keyboard: { feel: setupText.keyboard.feel },

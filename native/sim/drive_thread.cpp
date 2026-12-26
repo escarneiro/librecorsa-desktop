@@ -212,6 +212,8 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     next.drive.steps = steps_;
     next.drive.pit = crew_.pit();
     next.drive.recovery = crew_.recovery();
+    next.drive.damage = crew_.damaged();
+    next.drive.wrecked = crew_.wrecked();
     next.moment = moment;
     next.waits = waits;
     published_.publish();

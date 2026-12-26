@@ -5,8 +5,16 @@
 
 namespace lcd {
 
+namespace {
+
+/// A car that is out stays where it is for this long before its new run (s)
+constexpr double kWreckSeconds = 1.5;
+
+} // namespace
+
 PitCrew::PitCrew(DrivenCar& car, std::function<double()> chance)
-    : car_(car), stops_(car.pitLane(), car.compound(), std::move(chance)) {}
+    : car_(car), chance_(std::move(chance)), stops_(car.pitLane(), car.compound(), [this] { return chance_(); }),
+      damage_([this] { return chance_(); }), hits_(car.wallImpacts()) {}
 
 void PitCrew::newRun() {
     stops_.reset(car_.compound());
@@ -17,6 +25,34 @@ void PitCrew::newRun() {
     hold_ = 0.0;
     towAsked_ = toBox_ = toGrid_ = false;
     car_.limiter.reset();
+    repair();
+}
+
+void PitCrew::repair() {
+    damage_.repair();
+    damaged_.reset();
+    car_.vehicle().damage = {};
+    hits_ = car_.wallImpacts();
+    out_ = 0.0;
+}
+
+bool PitCrew::wrecked() const {
+    return out_ >= kWreckSeconds;
+}
+
+void PitCrew::takeHits(double seconds) {
+    // Switched off, and hits from now on aren't counted when it is on again
+    if (damage_.level == DamageLevel::Off) {
+        repair();
+        return;
+    }
+    if (car_.wallImpacts() != std::exchange(hits_, car_.wallImpacts())) {
+        const WallImpact& hit = car_.lastImpact();
+        damage_.hit({.left = hit.place.x, .forward = hit.place.z, .speed = hit.speed});
+    }
+    car_.vehicle().damage = damage_.effects();
+    damaged_ = damage_.reading();
+    out_ = damaged_ && damaged_->out ? out_ + seconds : 0.0;
 }
 
 void PitCrew::drive(double seconds, const PlayerInput& input, bool towHeld) {
@@ -26,16 +62,24 @@ void PitCrew::drive(double seconds, const PlayerInput& input, bool towHeld) {
         car_.toBackOfGrid();
     const double speed = std::abs(car_.place().forwards);
     const PitStops::Step step =
-        stops_.update({.seconds = seconds, .spot = car_.place().pit, .s = car_.place().s, .speed = speed});
+        // (only a race's crew is told of punctures: alone, they count as damage)
+        stops_.update({.seconds = seconds,
+                       .spot = car_.place().pit,
+                       .s = car_.place().s,
+                       .speed = speed,
+                       .damage = damaged_ ? damaged_->overall : 0.0});
     reading_ = step.reading;
     // New tyres, on the same compound too
     if (step.served)
         car_.fitCompound(step.served->compound);
+    if (step.served && step.served->repair)
+        repair();
     PlayerInput held = input;
     stops_.hold(held, speed);
     car_.limiter = stops_.limiter();
     car_.drive(seconds, held);
     watch(seconds, input, towHeld);
+    takeHits(seconds);
 }
 
 void PitCrew::watch(double seconds, const PlayerInput& own, bool towHeld) {
@@ -51,8 +95,7 @@ void PitCrew::watch(double seconds, const PlayerInput& own, bool towHeld) {
                                .gear = drive.gear,
                                .stalled = drive.stall.stalled,
                                .offTrack = place.offTrack});
-    // Damage comes with 8.5
-    takes_ = towSeconds(0.0);
+    takes_ = towSeconds(repairSeconds(damaged_ ? damaged_->overall : 0.0, 0));
     const Tow::Step step = tow_.update({.seconds = seconds,
                                         .offered = found_ && found_->offered,
                                         .held = towHeld && !(own.brake > 0.5),
@@ -66,6 +109,7 @@ void PitCrew::watch(double seconds, const PlayerInput& own, bool towHeld) {
     if (step.done) {
         // Without a pit lane it waited where it was
         toGrid_ = stops_.box() == nullptr;
+        repair();
         stops_.endTow();
     }
 }
