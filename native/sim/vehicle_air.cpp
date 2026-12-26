@@ -29,6 +29,17 @@ Vector3 Vehicle::onFloor(double forwards) const {
     return rotated({0.0, car_.aero.floorHeight, forwards}, state_.orientation) + state_.position;
 }
 
+/// Of its drag, by what other cars' air leaves it
+double Vehicle::towShare() const {
+    const double left = surroundings.wakeDrag;
+    return left == 1.0 ? 1.0 : 1.0 - car_.aero.tow * (1.0 - left);
+}
+
+double Vehicle::brakingLostToTow() const {
+    const double share = towShare();
+    return share < 1.0 && share > 0.05 ? (state_.air.drag * (1.0 - share)) / share / mass_ : 0.0;
+}
+
 /// @param frontPoint, rearPoint heights on the body whose clearance counts, at the axles
 Vehicle::Air Vehicle::airNow(double frontPoint, double rearPoint) {
     const auto at = [&](double up, double forwards) {
@@ -47,8 +58,7 @@ Vehicle::Air Vehicle::airNow(double frontPoint, double rearPoint) {
     air.rake = js::atan2(rear.size - front.size, car_.chassis.wheelbase) * kDegrees;
     air.roll = roadRoll(axes_.left, front.normal, rear.normal);
     // Less of it behind another car, as the car's data has it
-    const double wakeDrag = surroundings.wakeDrag;
-    const double tow = wakeDrag == 1.0 ? 1.0 : 1.0 - car_.aero.tow * (1.0 - wakeDrag);
+    const double tow = towShare();
     air.drag = tow * damage.drag;
     air.front = surroundings.wakeFrontDownforce * damage.frontDownforce;
     air.rear = surroundings.wakeRearDownforce * damage.rearDownforce;

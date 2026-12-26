@@ -123,6 +123,7 @@ add_executable(lcd_content_tests
     pit_stop_test.cpp
     flying_start_test.cpp
     pit_visit_test.cpp
+    cars_together_test.cpp
     probe_slope_test.cpp
     drive_probe_test.cpp
     survey_probe_test.cpp

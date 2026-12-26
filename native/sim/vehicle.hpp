@@ -442,6 +442,8 @@ public:
     double boostBar() const;
     /// A wheel's load, at rest on level ground
     double restingLoad(bool front) const;
+    /// How much less it brakes in the tow of another car than without one (m/s²)
+    double brakingLostToTow() const;
     /// No numbers that mean the physics has blown up
     bool isSane() const;
 
@@ -589,6 +591,7 @@ private:
     void pushAir(double time);
     /// The car's place in the air
     struct Air;
+    double towShare() const;
     Air airNow(double frontPoint, double rearPoint);
     void pushByWings(double time, const Air& air);
     void pushByMap(double time, const Air& air, const AeroMap& map);

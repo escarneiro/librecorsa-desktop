@@ -14,12 +14,18 @@ add_library(lcd_sim STATIC
     brake_pressure.hpp
     brush_tyre.cpp
     brush_tyre.hpp
+    car_contact.cpp
+    car_contact.hpp
     car_damage.cpp
     car_damage.hpp
     car_data.cpp
     car_grime.cpp
     car_grime.hpp
     car_data.hpp
+    car_wake.cpp
+    car_wake.hpp
+    cars_together.cpp
+    cars_together.hpp
     camera_feel.cpp
     camera_feel.hpp
     camera_shake.cpp

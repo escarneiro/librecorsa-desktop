@@ -504,7 +504,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
 | [x] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
 | [x] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
-| [ ] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver, `contact-guard.ts`' part for races here) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
+| [x] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
 | [ ] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
 | [ ] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
 | [ ] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
@@ -632,6 +632,22 @@ field is made of its hosted cars; here it races with the test car and the player
 - Left out: the other cars' headlights on the road (`opponent-beams.ts`); their own dashes, which are dark; how many are
   shown, for the player to choose (8.12); ghosts (milestone 9) and a name over a car (online)
 
+8.7, cars against cars (`sim/car_wake`, `sim/car_contact`, `sim/cars_together`):
+
+- `CarsTogether` gives each car the air it drives in before a step, and parts those that touch after it. Behind another car
+  there is less drag (a fifth less close behind it), less downforce, most of all at the front, and on a wet road spray,
+  which cools the brakes
+- Cars touch as boxes around their outlines, with their own weight. A graze turns a car little, a hit as far as it is off
+  the middle. It is told where each was hit and how hard, for the damage (`CarDamage` takes it), how far its driver was
+  knocked, and where both were on the road when they first touched, for race control (8.13)
+- Compared with the web's to the last bit (`cars-together-reference.ts`): 500 made-up wakes, 700 contacts, and ten drives of
+  two to four cars on the Test Pad, which tow, brake, lean on, spin and run into each other, in the dry and in heavy
+  rain, by script and by autopilot. In those the web's own field parts the cars
+- Nothing in the program shows it yet: the cars of `--field` only keep their places, and can be driven through. 8.8's
+  drivers bring it in, with one weather for all cars (each has its own so far) and the spray ahead in the rain drawn
+  around the player and on the windscreen (`rain-fx.ts`, `stepWindscreenWipers`)
+- `contact-guard.ts` went to milestone 11: only rooms online use it
+
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 
 ### Later milestones
@@ -642,7 +658,7 @@ Split into steps of the same size when we reach them.
 | :-- | :-- | :-- |
 | **9. Laps and replay** | Ghosts, telemetry analysis, replay, TV cameras, career, UDP telemetry | 8 |
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
-| **11. Online** | Protocol 5 wire format, rooms over WebRTC, boards, accounts | 8, constraint 4 |
+| **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards, accounts | 8, constraint 4 |
 | **12. Hardware** | Triple screens, HDR output, DualShock 4 and DualSense extras (rumble, light bar, gyro steering, touchpad, DualSense triggers), other wheel brands, OpenXR | 7 |
 | **Packaging** | Linux Flatpak done (P.1, above); releases, Windows and macOS builds in CI so portability doesn't rot | 4, constraint 2 |
 

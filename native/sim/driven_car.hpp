@@ -1,6 +1,8 @@
 #pragma once
 
 #include "sim/autopilot.hpp"
+#include "sim/car_contact.hpp"
+#include "sim/car_wake.hpp"
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
 #include "sim/live_guide.hpp"
@@ -85,7 +87,7 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
 /// A car on a circuit with its driver: the player with the aids, or the autopilot; and the lap it drives (the
 /// web's `F12026CarSim.ts`). For any frame time, it moves in steps of `kVehicleStep`.
 ///
-/// For later: races, with rolling starts and other cars, and the lines out onto the kerbs that some cars take (8).
+/// For later: races, with rolling starts, and the lines out onto the kerbs that some cars take (8).
 class DrivenCar {
 public:
     /// On the first place of the grid
@@ -149,6 +151,14 @@ public:
     /// the car keep their heat. Without them it is dry and still, and as warm as at the golden hour.
     void setWeather(const Weather& weather);
     const std::optional<Weather>& weather() const { return weather_; }
+
+    /// The air behind other cars that it drives in, from its next step on
+    void setWake(const Wake& wake);
+    /// For cars that touch: its box, and how it moves
+    const ContactBox& contactBox() const { return contactBox_; }
+    ContactBody contactBody() const;
+    /// Another car did this to it
+    void shove(const Shove& by);
 
     /// Drives on by some seconds, at most a quarter of one
     void drive(double seconds, const PlayerInput& input);
@@ -264,6 +274,8 @@ private:
     std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;
     std::optional<Weather> weather_;
+    Wake wake_;
+    ContactBox contactBox_;
     WetGuideShare guideShare_;
     std::uint64_t wallImpacts_ = 0;
     WallImpact lastImpact_;

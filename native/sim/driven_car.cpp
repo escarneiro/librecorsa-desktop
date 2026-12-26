@@ -78,7 +78,8 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
     : aids(car.semiPro), track_(track), samplesGround_(track), ground_(ground ? ground : &samplesGround_),
       vehicle_(car, *ground_, car.fitted[0]),
       edges_(ground ? std::optional(autopilotEdges(track, *ground)) : std::nullopt),
-      autopilot_(car, track, edges_ ? &*edges_ : nullptr), timer_(track), base_(car) {
+      autopilot_(car, track, edges_ ? &*edges_ : nullptr), timer_(track), base_(car),
+      contactBox_(contactBoxOf(car, car.compounds[car.fitted[0]])) {
     vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
     vehicle_.onWallImpact = [this](const WallImpact& hit) {
         wallImpacts_++;
@@ -441,6 +442,7 @@ void DrivenCar::feelWeather() {
     const double line = lineOffset(here, drivenLine(base_));
     around.water = weather_->waterAt(place_.s, place_.lateral, line);
     around.wetness = wetness(around.water);
+    around.spray = sprayIn(wake_, around.wetness);
     for (std::size_t i = 0; i < 4; i++) {
         const Vector3 from = vehicle_.state().wheels[i].mountPlace - place_.position;
         double s = place_.s;
@@ -456,6 +458,46 @@ void DrivenCar::feelWeather() {
                         : 0.0;
     }
     followWetGuide(false);
+}
+
+void DrivenCar::setWake(const Wake& wake) {
+    wake_ = wake;
+    Surroundings& around = vehicle_.surroundings;
+    around.wakeDrag = wake.drag;
+    around.wakeFrontDownforce = wake.frontDownforce;
+    around.wakeRearDownforce = wake.rearDownforce;
+    around.spray = sprayIn(wake, around.wetness);
+}
+
+ContactBody DrivenCar::contactBody() const {
+    const Quaternion& q = vehicle_.state().orientation;
+    double x = 2.0 * (q.x * q.z + q.w * q.y);
+    double z = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
+    const double size = orElse(js::hypot(x, z), 1.0);
+    x /= size;
+    z /= size;
+    const ChassisData& chassis = vehicle_.car().chassis;
+    return {.at = {place_.position.x, place_.position.z},
+            .height = place_.position.y,
+            .forward = {x, z},
+            .velocity = {place_.forwards * x + place_.sideways * z, place_.forwards * z - place_.sideways * x},
+            .turning = -place_.turning,
+            .mass = vehicle_.mass(),
+            .yawInertia = (chassis.yawInertia * vehicle_.mass()) / chassis.mass,
+            .box = contactBox_};
+}
+
+void DrivenCar::shove(const Shove& by) {
+    if (!std::isfinite(by.move.x) || !std::isfinite(by.move.z) || !std::isfinite(by.velocity.x) ||
+        !std::isfinite(by.velocity.z) || !std::isfinite(by.turning))
+        return;
+    VehicleState& car = vehicle_.state();
+    car.position.x += by.move.x;
+    car.position.z += by.move.z;
+    car.velocity.x += by.velocity.x;
+    car.velocity.z += by.velocity.z;
+    car.turning.y += by.turning;
+    findPlace();
 }
 
 void DrivenCar::followWetGuide(bool tyresChanged) {

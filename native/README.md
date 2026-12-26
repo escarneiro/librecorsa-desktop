@@ -361,6 +361,13 @@ npx tsx native/tools/visible-cars-reference.ts > native/tests/visible_cars_refer
 npx tsx native/tools/other-car-reference.ts > native/tests/other_car_reference.json
 ```
 
+What cars do to each other, the air behind them (`sim/car_wake`) and contact (`sim/car_contact`), is in
+`sim/cars_together`, checked by drives of several cars in the web's code. Nothing in the program uses it yet:
+
+```sh
+npx tsx native/tools/cars-together-reference.ts > native/tests/cars_together_reference.json
+```
+
 A car's wheels turn about their tyres' own axles and blur at speed (`content/car_wheels`); a driven car's tyres are drawn flat on
 the road and pulled about by their grip (`content/tyre_seating`, `render/shaders/tyre_shape.glsl`), worn and dirty
 (`content/tyre_look`). A car whose model has no driver gets a stand-in (`content/stand_in_driver`), a model that the first of
