@@ -505,7 +505,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
 | [x] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
 | [x] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
-| [ ] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
+| [x] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
 | [ ] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
 | [ ] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
 | [ ] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
@@ -627,8 +627,8 @@ field is made of its hosted cars; here it races with the test car and the player
   counted for its full clock (2500 MHz), 4.9 without them, and 0.5 ms more of the processor's; with six models at once 7.7.
   It held 60 frames/s, and after the first second, which is slow without them too, no frame took the card over 15.8 ms at
   the lower clock it chose. Standing, on Medium 4.6 ms (2.6 without them), and on Low 2.2
-- Nobody drives them yet. `--field 20` puts that many about the player's car, which keep their places around it;
-  `--field 20,ID,ID` takes listed models. Auto for the HUD's mirror has it on while others are about
+- `--field 20` puts that many about the player's car, `--field 20,ID,ID` takes listed models. Since 8.8 the computer
+  drives them in a drive. Auto for the HUD's mirror has it on while others are about
 - Left out: the other cars' headlights on the road (`opponent-beams.ts`); their own dashes, which are dark; how many are
   shown, for the player to choose (8.12); ghosts (milestone 9) and a name over a car (online)
 
@@ -643,10 +643,32 @@ field is made of its hosted cars; here it races with the test car and the player
 - Compared with the web's to the last bit (`cars-together-reference.ts`): 500 made-up wakes, 700 contacts, and ten drives of
   two to four cars on the Test Pad, which tow, brake, lean on, spin and run into each other, in the dry and in heavy
   rain, by script and by autopilot. In those the web's own field parts the cars
-- Nothing in the program shows it yet: the cars of `--field` only keep their places, and can be driven through. 8.8's
-  drivers bring it in, with one weather for all cars (each has its own so far) and the spray ahead in the rain drawn
-  around the player and on the windscreen (`rain-fx.ts`, `stepWindscreenWipers`)
+- In the program since 8.8
 - `contact-guard.ts` went to milestone 11: only rooms online use it
+
+8.8, the computer's drivers (`sim/computer_drivers`, `sim/driver_hands`, `sim/driver_tuning`, `sim/section_learning`,
+`sim/dice`, `sim/traffic`):
+
+- A driver has the car's own autopilot find the way, and gives it a pace: from the driver's skill, the lap's form, the tyres'
+  warmth, the water, the damage and the air behind other cars. Now and then it brakes too late,
+  misses an apex or slides out of a corner; after a knock its hands may lose the car. It learns each corner from the laps before
+- Its car is simpler where the web's is: lighter steps of the physics, an automatic gearbox that kicks down. It chooses its
+  tyres by the water, takes damage from barriers, retires, waits for the marshals, and is taken away when it is out
+- 43 races of the field in the web's own code (`computer-drivers-reference.ts`) are the same here to the last bit: one car
+  to several, on the Test Pad and on a made-up model's ground, at 30, 60 and 500 frames/s, dry, in rain that comes and
+  goes, after hits and wrecks. The web's chance is ported too, so the same seed makes the same race
+- In the program the cars of `--field` now drive, all round the lap (`--field-apart 12`: in a bunch before the player), on
+  the simulation's thread after each step of the player's car. They share the player's weather and sweep the road dry; the
+  player feels the air behind them and their touch, and sees their spray in the rain around, on the windscreen and in the
+  wipers' pace. A restart starts them anew
+- Twenty cars at Spa take 0.34 ms of each 2 ms step, the player's alone 0.03. Putting them on the road, at the start and
+  at each restart, took 0.55 s on a busy computer
+- They don't look out for each other or for the player: in a bunch they run into each other at the first corner (8.9). The
+  knocks and damage of such hits come with it, and mistakes under pressure
+- Left out: the web's plans of a whole lap's driving (`aiPlan`, `ai-mpc.ts`). Only some of its hosted cars have one, and no
+  car that runs here reaches that code. So no plans had to be made beside the simulation
+- Not here yet: flags and the safety car (8.14), stops (8.16), a rolling formation (8.11). A race whose leader starts past
+  half the lap is a rolling start in the web, so the made-up ones don't
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

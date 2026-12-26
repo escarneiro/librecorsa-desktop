@@ -30,6 +30,8 @@ std::uint32_t streaksIn(double rain, double most);
 struct RainScene {
     /// 0 to 1
     double rain = 0.0;
+    /// Thrown up by the cars ahead, 0 to 1
+    double spray = 0.0;
     /// m/s, the way it blows
     double windX = 0.0;
     double windZ = 0.0;
@@ -46,6 +48,9 @@ struct RainScene {
         Mat4 toCar;
     };
     std::optional<Dry> dry{};
+
+    /// How hard it looks like raining: spray hangs about like thinner rain
+    double falls() const;
 };
 
 /// How much of the sun comes through to the rain, 0 to 1

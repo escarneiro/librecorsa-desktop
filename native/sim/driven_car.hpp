@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 
 namespace lcd {
@@ -87,7 +88,7 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
 /// A car on a circuit with its driver: the player with the aids, or the autopilot; and the lap it drives (the
 /// web's `F12026CarSim.ts`). For any frame time, it moves in steps of `kVehicleStep`.
 ///
-/// For later: races, with rolling starts, and the lines out onto the kerbs that some cars take (8).
+/// For later: rolling starts (8).
 class DrivenCar {
 public:
     /// On the first place of the grid
@@ -96,7 +97,9 @@ public:
     /// describe. Has to live as long.
     /// @param walls the circuit's model's barriers, met only on its ground (as the web's `attachColliders`); has
     /// to live as long
-    DrivenCar(const CarData& car, const Track& track, Ground* ground = nullptr, const Walls* walls = nullptr);
+    /// @param edges those of another car on the same ground (`edges()`), or it looks for its own, which takes a while
+    DrivenCar(const CarData& car, const Track& track, Ground* ground = nullptr, const Walls* walls = nullptr,
+              std::shared_ptr<const AutopilotEdges> edges = nullptr);
     DrivenCar(const DrivenCar&) = delete;
     DrivenCar& operator=(const DrivenCar&) = delete;
 
@@ -151,6 +154,10 @@ public:
     /// the car keep their heat. Without them it is dry and still, and as warm as at the golden hour.
     void setWeather(const Weather& weather);
     const std::optional<Weather>& weather() const { return weather_; }
+    /// For other cars on the circuit, which sweep its road and feel it too
+    std::optional<Weather>& weather() { return weather_; }
+    /// The weather of now around the car, which has none of its own: another looks after it
+    void feel(const Weather& weather);
 
     /// The air behind other cars that it drives in, from its next step on
     void setWake(const Wake& wake);
@@ -159,6 +166,9 @@ public:
     ContactBody contactBody() const;
     /// Another car did this to it
     void shove(const Shove& by);
+
+    /// Where the road ends for its autopilot, on a circuit's model only
+    const std::shared_ptr<const AutopilotEdges>& edges() const { return edges_; }
 
     /// Drives on by some seconds, at most a quarter of one
     void drive(double seconds, const PlayerInput& input);
@@ -193,6 +203,11 @@ public:
     /// The player is on the Pro preset (`tune`)
     bool onPro = false;
     bool autopilotDrives = false;
+    /// The autopilot puts itself back on the road after standing still for some seconds. Not for a computer driver in a
+    /// race, whom the marshals look after
+    bool autopilotRecovers = true;
+    /// And changes down where it leaves a slow corner in too high a gear (`Vehicle::kickdown`)
+    bool autopilotKicksDown = false;
     bool automaticGearbox = true;
     bool automaticClutch = true;
     /// A car that is placed at rest waits out of gear
@@ -215,7 +230,6 @@ private:
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
     /// @param inPits it stands in the pit lane
     void settle(bool inPits = false);
-    void feelWeather();
     void followWetGuide(bool tyresChanged);
     /// A cold pressure at the tyres' temperature as the setup sheet states it, or back
     double sheetPressure(double pressure, bool toSheet) const;
@@ -224,6 +238,7 @@ private:
     void stepOnce(DriverInput input);
     void burnFuel(double throttle);
     bool recoverIfLost();
+    bool turnsGently() const;
     void recoverIfStuck(double seconds);
     void putBack(GroundPoint where, double heading, double s, bool inPits);
     void findPlace();
@@ -242,11 +257,12 @@ private:
     Vehicle vehicle_;
     DriverAids electronics_;
     /// Where the road ends, on a circuit's model only
-    std::optional<AutopilotEdges> edges_;
+    std::shared_ptr<const AutopilotEdges> edges_;
     /// On the circuit's model only
     const Walls* walls_ = nullptr;
-    /// Worked out for the first flying start
+    // Worked out for the first flying start
     std::optional<OwnPace> pace_;
+    std::vector<float> plainSpeeds_;
     Autopilot autopilot_;
     LapTimer timer_;
     CarPlace place_;

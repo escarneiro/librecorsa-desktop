@@ -16,6 +16,15 @@ constexpr double kStanding = 2.0;
 /// More slip is spinning wheels
 constexpr double kSpinning = 0.14;
 
+// Down a gear out of a corner for a computer driver: with this much throttle and no more brakes, for this much more
+// power, not above this share of the speed to shift up at (rpm), and so long after shifting up and down (s)
+constexpr double kKickdownThrottle = 0.6;
+constexpr double kKickdownBrake = 0.05;
+constexpr double kKickdownGain = 1.2;
+constexpr double kKickdownShare = 0.8;
+constexpr double kKickdownAfterUp = 1.5;
+constexpr double kKickdownAfterDown = 0.5;
+
 } // namespace
 
 /// What the driver has just pulled or pressed; holding it does nothing more
@@ -139,12 +148,28 @@ void Vehicle::shiftByItself(const DriverInput& input) {
         watch(notDriven());
     car.spinning = slip > kSpinning;
     const int direction = autoShift(car, gearbox, drive.own);
-    if (direction == 0)
+    if (direction == 0) {
+        if (kickdown && wantsKickdown(car))
+            shiftTo(drive.gear - 1);
         return;
+    }
     // Up while the wheels spin: not down again as soon as they grip
     const bool through = direction > 0 && car.spinning && road < gearbox.shiftUp;
     if (shiftTo(drive.gear + direction) && through)
         drive.own = ownShift(1, drive.gear);
+}
+
+/// Out of a corner the gearbox keeps the gear that the brakes left it in unless the engine labours. After light brakes
+/// that is a gear too high.
+bool Vehicle::wantsKickdown(const AutoShiftInput& car) const {
+    if (car.gear < 2 || car.throttle < kKickdownThrottle || car.brake > kKickdownBrake || !car.onGround ||
+        car.spinning || car.sinceUp < kKickdownAfterUp || car.sinceDown < kKickdownAfterDown ||
+        car.roadBelow > kKickdownShare * car_.gearbox.shiftUp)
+        return false;
+    const auto powerIn = [&](int gear, double rpm) {
+        return power_.at(rpm) * (torqueForGear_ ? torqueForGear_->at(gear) : 1.0);
+    };
+    return powerIn(car.gear - 1, car.roadBelow) >= kKickdownGain * powerIn(car.gear, car.road);
 }
 
 } // namespace lcd

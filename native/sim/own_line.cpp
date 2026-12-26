@@ -21,6 +21,15 @@ constexpr double kBendReach = 10.0;
 constexpr double kCrestReach = 20.0;
 /// Beyond the width of the car (m)
 constexpr double kEdgeRoom = 0.4;
+
+// Out onto the kerbs (m). Over an edge with a kerb by this much:
+constexpr double kKerbAllowance = 0.6;
+// From the middle of the outer wheels to where a kerb ends or gets too tall, half a tyre and a little:
+constexpr double kKerbRoom = 0.3;
+// The other wheels stay on the asphalt by this much
+constexpr double kFarWheels = 0.25;
+/// A road that ends this much inside its width ends in a lip
+constexpr double kLip = 0.05;
 /// Banking less than this doesn't count (rad)
 constexpr double kLevel = (4.0 * std::numbers::pi) / 180.0;
 /// m/s
@@ -74,29 +83,74 @@ RacingLine drivenLine(const CarData& car) {
 
 OwnLine::OwnLine(const CarData& car, const Track& track, const AutopilotEdges* edges)
     : length_(track.length()), edges_(edges), line_(drivenLine(car)),
-      margin_(0.5 * js::max(car.front.track, car.rear.track) + kEdgeRoom),
+      halfTrack_(0.5 * js::max(car.front.track, car.rear.track)), margin_(halfTrack_ + kEdgeRoom),
+      kerbShare_(car.autopilot.kerbShare),
       air_(airDensityAt(track.data().baseAltitude)), braking_(car.autopilot.braking),
       airBraking_((car.autopilot.airBraking * air_) / kUsualAir), airSpeed_(car.autopilot.airSpeed),
       limits_(car.autopilot.limits),
       gain_(car.frontWheelDrive && !car.fourWheelDrive ? 1.0 : kPastCornering) {
     speeds_.resize(static_cast<std::size_t>(std::ceil(length_ / kStep)));
     step_ = length_ / static_cast<double>(speeds_.size());
-    Bends found = bends(track);
+    Bends found = bends(track, true);
     if (limits_) {
         bends_ = std::move(found);
         planMeasured(bends_, {});
     } else {
-        planByBrakes(found);
+        speeds_ = plannedByBrakes(found);
     }
-    firstSpeeds_ = speeds_;
+}
+
+std::vector<float> OwnLine::plainSpeeds(const Track& track) const {
+    return plannedByBrakes(bends(track, false));
 }
 
 void OwnLine::plan(std::span<const float> shares) {
-    if (limits_)
-        planMeasured(bends_, shares);
+    if (!limits_)
+        return;
+    planMeasured(bends_, shares);
+    version_++;
 }
 
 std::array<double, 2> OwnLine::range(const TrackSample& sample) const {
+    const std::array<double, 2> plain = road(sample);
+    return edges_ && kerbShare_ > 0.0 ? onKerbs(sample, plain) : plain;
+}
+
+/// Only ever wider: a car whose room on a kerb is less keeps to its road
+std::array<double, 2> OwnLine::onKerbs(const TrackSample& sample, const std::array<double, 2>& road) const {
+    const double half = sample.width / 2.0;
+    const std::size_t i = edges_->at(sample.s, length_);
+    auto [low, high] = road;
+    const bool lipLeft = static_cast<double>(edges_->left[i]) < half - kLip;
+    const bool lipRight = static_cast<double>(edges_->right[i]) < half - kLip;
+    if (sample.kerb.left && !lipLeft)
+        low -= kKerbAllowance;
+    if (sample.kerb.right && !lipRight)
+        high += kKerbAllowance;
+    // On a kerb past the width, out to where it ends
+    const auto leftKerb = static_cast<double>(edges_->leftKerb[i]);
+    const auto rightKerb = static_cast<double>(edges_->rightKerb[i]);
+    if (!lipLeft && leftKerb > 0.0)
+        low = js::min(low, -(half + leftKerb - halfTrack_ - kKerbRoom));
+    if (!lipRight && rightKerb > 0.0)
+        high = js::max(high, half + rightKerb - halfTrack_ - kKerbRoom);
+    if (!edges_->leftTall.empty()) {
+        const std::size_t k = edges_->tallAt(sample.s, length_);
+        const auto left = static_cast<double>(edges_->leftTall[k]);
+        const auto right = static_cast<double>(edges_->rightTall[k]);
+        if (std::isfinite(left))
+            low = js::max(low, -(left - halfTrack_ - kKerbRoom));
+        if (std::isfinite(right))
+            high = js::min(high, right - halfTrack_ - kKerbRoom);
+        if (low > high)
+            low = high = 0.5 * (low + high);
+    }
+    const double reach = half + halfTrack_ - kFarWheels;
+    return {js::min(road[0], js::max(-reach, road[0] + kerbShare_ * js::min(0.0, low - road[0]))),
+            js::max(road[1], js::min(reach, road[1] + kerbShare_ * js::max(0.0, high - road[1])))};
+}
+
+std::array<double, 2> OwnLine::road(const TrackSample& sample) const {
     double left = sample.width / 2.0;
     double right = left;
     if (edges_) {
@@ -116,15 +170,18 @@ double OwnLine::at(const TrackSample& sample) const {
     return std::clamp(lineOffset(sample, line_), low, high);
 }
 
+double OwnLine::at(const TrackSample& sample, double offset) const {
+    if (offset == 0.0)
+        return at(sample);
+    const std::array<double, 2> plain = road(sample);
+    if (!edges_ || kerbShare_ <= 0.0)
+        return clamp(lineOffset(sample, line_) + offset, plain[0], plain[1]);
+    const double line = at(sample);
+    return clamp(line + offset, js::min(line, plain[0]), js::max(line, plain[1]));
+}
+
 double OwnLine::speedAt(double s) const {
-    const std::size_t n = speeds_.size();
-    const double place = s / step_;
-    const double before = std::floor(place);
-    const double t = place - before;
-    const std::size_t i = around(0, static_cast<int>(before), n);
-    const double a = static_cast<double>(speeds_[i]);
-    const double b = static_cast<double>(speeds_[around(i, 1, n)]);
-    return t == 0.0 || a == b ? a : a + (b - a) * t;
+    return alongRing(std::span(speeds_), s, step_);
 }
 
 double OwnLine::fullBraking(double speed, double wet) const {
@@ -133,9 +190,13 @@ double OwnLine::fullBraking(double speed, double wet) const {
            wet;
 }
 
-double OwnLine::braking(double speed, double wet) const {
+double OwnLine::brakes(double speed) const {
+    return kGravity * (braking_ + airBraking_ * js::min(1.0, js::pow(speed / airSpeed_, 2.0)));
+}
+
+double OwnLine::braking(double speed, double wet, double used) const {
     if (limits_)
-        return measuredAt(limits_->speeds, limits_->braking, speed, air_) * (kLimitsUsed * wet);
+        return measuredAt(limits_->speeds, limits_->braking, speed, air_) * (used * wet);
     return kBrakesUsed * kGravity * (braking_ + airBraking_ * js::min(1.0, js::pow(speed / airSpeed_, 2.0))) *
            wet;
 }
@@ -144,13 +205,14 @@ double OwnLine::cornering(double speed) const {
     return measuredAt(limits_->speeds, limits_->cornering, speed, air_) * kLimitsUsed * gain_;
 }
 
-OwnLine::Bends OwnLine::bends(const Track& track) const {
+OwnLine::Bends OwnLine::bends(const Track& track, bool kerbs) const {
     const std::size_t n = speeds_.size();
     std::vector<TrackSample> samples;
     std::vector<double> offsets;
     for (std::size_t i = 0; i < n; i++) {
         samples.push_back(track.sampleAt(static_cast<double>(i) * step_));
-        offsets.push_back(at(samples.back()));
+        const auto [low, high] = kerbs ? range(samples.back()) : road(samples.back());
+        offsets.push_back(std::clamp(lineOffset(samples.back(), line_), low, high));
     }
     std::vector<GroundPoint> line;
     for (std::size_t i = 0; i < n; i++) {
@@ -233,8 +295,9 @@ void OwnLine::planMeasured(const Bends& bends, std::span<const float> shares) {
     }
 }
 
-void OwnLine::planByBrakes(const Bends& bends) {
+std::vector<float> OwnLine::plannedByBrakes(const Bends& bends) const {
     const std::size_t n = speeds_.size();
+    std::vector<float> speeds(n);
     const double grip = kCornersOverBrakes * kBrakesUsed * kGravity;
     for (std::size_t i = 0; i < n; i++) {
         const double sharpness = js::max(1e-5, threeOf(bends.sharpness, i) / 4.0);
@@ -247,19 +310,20 @@ void OwnLine::planByBrakes(const Bends& bends) {
                          : std::numeric_limits<double>::infinity();
         const double fast = std::sqrt(
             js::max(0.0, grip * (braking_ * pressed + airBraking_) + bends.helping[i]) / (sharpness + light));
-        speeds_[i] = static_cast<float>(js::min(kFastest, slow < airSpeed_ ? slow : fast));
+        speeds[i] = static_cast<float>(js::min(kFastest, slow < airSpeed_ ? slow : fast));
     }
     for (std::size_t pass = 0; pass < 2 * n; pass++) {
         const std::size_t i = n - 1 - pass % n;
         const std::size_t next = around(i, 1, n);
-        const double v = static_cast<double>(speeds_[next]);
+        const double v = static_cast<double>(speeds[next]);
         const double used = js::max(0.0, v * v * bends.sharpness[next] - bends.helping[next]);
         const double most = braking(v, 1.0);
         const double slowing =
             std::sqrt(js::max(0.15 * most * most, most * most - js::pow(used / kCornersOverBrakes, 2.0)));
-        speeds_[i] = static_cast<float>(
-            js::min(static_cast<double>(speeds_[i]), std::sqrt(v * v + 2.0 * slowing * step_)));
+        speeds[i] = static_cast<float>(
+            js::min(static_cast<double>(speeds[i]), std::sqrt(v * v + 2.0 * slowing * step_)));
     }
+    return speeds;
 }
 
 } // namespace lcd

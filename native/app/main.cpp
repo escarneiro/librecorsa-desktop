@@ -141,11 +141,15 @@ int main(int argc, char** argv) {
         "number");
     const QCommandLineOption field(
         "field",
-        QString("So many other cars about the player's, up to %1, that keep their places around it, to look at and to "
-                "measure: they are of its model in its liveries, or of the listed models whose ids follow, as in "
-                "20,ID,ID.")
+        QString("So many other cars, up to %1, that the computer drives while a drive goes on; otherwise they keep "
+                "their places around the player's, to look at and to measure. They are of its model in its "
+                "liveries, or of the listed models whose ids follow, as in 20,ID,ID.")
             .arg(lcd::CarField::kMostCars),
         "count");
+    const QCommandLineOption fieldApart("field-apart",
+                                        "The cars of --field start in a bunch before the player's, so many metres "
+                                        "from each other, instead of all round the lap.",
+                                        "metres");
     const QCommandLineOption windowed("windowed", "Start in a window this time, whatever the settings keep.");
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
@@ -178,7 +182,7 @@ int main(int argc, char** argv) {
                         timings,      tone,         carFile,    trackFile, modFolder, view,     at,
                         braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits, crash,
                         settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
-                        fullGarage,   crowdFlashes, cloudSeed, field});
+                        fullGarage,   crowdFlashes, cloudSeed, field, fieldApart});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -417,6 +421,11 @@ int main(int argc, char** argv) {
                                 .arg(lcd::CarField::kMostCars));
             for (const QString& id : parts.mid(1))
                 wish.ids.push_back(id.toStdString());
+            if (options.isSet(fieldApart)) {
+                wish.apart = options.value(fieldApart).toDouble(&number);
+                if (!number || !(*wish.apart >= 6.0))
+                    return fail("--field-apart takes metres, 6 or more");
+            }
             try {
                 window.setField(std::move(wish));
             } catch (const std::exception& e) {

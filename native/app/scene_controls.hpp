@@ -203,6 +203,8 @@ public:
         /// The cars about it, and how many
         std::vector<OtherCars::Kind> others = {};
         std::size_t otherCars = 0;
+        /// Traffic::Wish::apart
+        std::optional<double> othersApart{};
     };
     /// Another car or circuit from now on, on the grid and standing; the last ones may go once this returns. The
     /// choice is kept in the settings, and in the recents.
@@ -258,6 +260,10 @@ public:
     /// autopilot. While no pictures are drawn it waits.
     bool live() const { return live_ != nullptr; }
     void setLive(bool live);
+    /// The computer's cars start anew from where the player is, as every run does by itself. Only while live
+    void startOthers();
+    /// How many of them are on their way
+    std::size_t othersMoving() const;
     /// The autopilot drives the live car, which starts it. Without it the player drives, and the player taking
     /// the controls stops it.
     bool autopilot() const { return live_ != nullptr && autopilot_; }

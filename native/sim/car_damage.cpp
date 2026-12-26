@@ -164,8 +164,8 @@ bool DamageReading::anyPunctured() const {
     return std::ranges::any_of(punctured, std::identity{});
 }
 
-CarDamage::CarDamage(std::function<double()> chance, double halfLength, double halfWidth)
-    : chance_(std::move(chance)), halfLength_(halfLength), halfWidth_(halfWidth) {}
+CarDamage::CarDamage(std::function<double()> chance, double halfLength, double halfWidth, double ahead)
+    : chance_(std::move(chance)), halfLength_(halfLength), halfWidth_(halfWidth), ahead_(ahead) {}
 
 void CarDamage::repair() {
     parts_ = {};
@@ -177,8 +177,9 @@ std::optional<CarDamage::Report> CarDamage::hit(const Hit& hit) {
     if (is.scale == 0.0 || parts_.out || !(hit.speed > at.bodyFrom))
         return std::nullopt;
     const double speed = hit.speed * at.severity;
+    const double forward = hit.forward - ahead_;
     Report out;
-    out.zone = zoneAt(hit.left, hit.forward, halfLength_, halfWidth_);
+    out.zone = zoneAt(hit.left, forward, halfLength_, halfWidth_);
     const double body =
         is.scale * js::pow(js::min(1.0, js::max(0.0, (speed - at.bodyFrom) / (at.bodyFull - at.bodyFrom))),
                            at.bodyPower);
@@ -187,7 +188,7 @@ std::optional<CarDamage::Report> CarDamage::hit(const Hit& hit) {
         double& zone = parts_.zones[static_cast<std::size_t>(out.zone)];
         zone = js::min(1.0, zone + body);
     }
-    if (const auto wheel = wheelAt(hit.left, hit.forward, halfLength_, halfWidth_)) {
+    if (const auto wheel = wheelAt(hit.left, forward, halfLength_, halfWidth_)) {
         if (speed > at.suspensionFrom) {
             const double bend =
                 is.scale * js::min(1.0, (speed - at.suspensionFrom) / (kSuspensionFull - at.suspensionFrom));

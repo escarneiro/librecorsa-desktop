@@ -67,8 +67,9 @@ public:
     };
 
     /// @param chance from 0 to below 1, new each time: for punctures, and which way a bent wheel points
+    /// @param ahead from the centre of mass to the middle of that size (m)
     explicit CarDamage(std::function<double()> chance, double halfLength = kHalfLength,
-                       double halfWidth = kHalfWidth);
+                       double halfWidth = kHalfWidth, double ahead = 0.0);
 
     /// Nothing if it broke nothing
     std::optional<Report> hit(const Hit& hit);
@@ -79,6 +80,8 @@ public:
     bool pristine() const;
     /// 0 as new, 1 out
     double overall() const;
+    /// It can't drive on
+    bool out() const { return parts_.out; }
     DamagePull pull() const;
     /// What it costs the car now
     VehicleDamage effects() const;
@@ -103,6 +106,7 @@ private:
     std::function<double()> chance_;
     double halfLength_;
     double halfWidth_;
+    double ahead_;
     Parts parts_;
 };
 

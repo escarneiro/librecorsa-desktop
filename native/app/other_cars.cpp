@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <utility>
 
 namespace lcd {
@@ -22,6 +23,8 @@ constexpr double kUsualRadius = 0.33;
 constexpr double kPressed = 0.006;
 /// Over the middle of the road, to look for it from (m)
 constexpr double kAbove = 2.0;
+/// Farther than any car on a circuit (m)
+constexpr double kNowhere = 1e9;
 
 /// How far off cars throw up water that is drawn (m): SPRAY_REACH_M
 constexpr double sprayReach(GraphicsChoice::Quality quality) {
@@ -48,11 +51,14 @@ Grime grimeOn(const Matrix& road, const CarGrime& grime, double speed) {
             static_cast<float>(std::min(1.0, std::abs(speed) / kSheetSpeed))};
 }
 
-void OtherCars::setContent(std::vector<Kind> kinds, std::size_t cars, const Track& track) {
+void OtherCars::setContent(std::vector<Kind> kinds, std::size_t cars, const Track& track,
+                           std::optional<double> apart) {
     cars_.clear();
     models_.clear();
+    shapes_.clear();
     kinds_ = std::move(kinds);
     track_ = &track;
+    apart_ = apart;
     s_.reset();
     for (const Kind& kind : kinds_) {
         const LoadedCar& car = *kind.car;
@@ -66,6 +72,9 @@ void OtherCars::setContent(std::vector<Kind> kinds, std::size_t cars, const Trac
         CarDash::Memory memory;
         model.dash = car.dash.update(memory, {}, {}, 0.0).glow;
         model.footprint = contactFootprint(car.data ? car.data->model : std::string());
+        CarShape& shape = shapes_.emplace_back(car.data ? shapeOf(*car.data) : CarShape{});
+        // Below it is where the model's origin is
+        shape.middle -= kind.rig->axlesAhead();
     }
     if (kinds_.empty())
         return;
@@ -90,6 +99,36 @@ void OtherCars::setContent(std::vector<Kind> kinds, std::size_t cars, const Trac
     seen_.assign(cars_.size(), {});
 }
 
+Traffic::Wish OtherCars::wish() const {
+    Traffic::Wish out;
+    for (const Kind& kind : kinds_) {
+        // Without its data nobody can drive it
+        if (!kind.car->data)
+            return {};
+        out.kinds.push_back(*kind.car->data);
+    }
+    out.cars = cars_.size();
+    out.apart = apart_;
+    return out;
+}
+
+void OtherCars::follow(Car& car, const DriveThread::Other& driven) const {
+    const DriveState& state = *driven.state;
+    OtherCarNow& now = car.now;
+    now.pose = driven.pose;
+    now.shape = shapes_[car.kind];
+    now.speed = state.place.forwards;
+    now.throttle = state.throttle;
+    now.brake = state.brake;
+    now.steer = 0.5 * (now.pose.wheels[kLeftFront].steer + now.pose.wheels[kRightFront].steer);
+    now.gear = state.gear;
+    now.rpm = state.engineRpm;
+    now.wheelSpeed =
+        std::accumulate(state.wheelSpeeds.begin(), state.wheelSpeeds.end(), 0.0) / double{kWheels};
+    for (std::size_t i = 0; i < kWheels; i++)
+        now.tyreDirt[i] = state.tyres[i].dirt;
+}
+
 void OtherCars::place(Car& car, double s, const Player& player, Ground& ground) const {
     const OtherCarModel& model = models_[car.kind];
     const double lap = track_->length();
@@ -99,7 +138,7 @@ void OtherCars::place(Car& car, double s, const Player& player, Ground& ground) 
     const Vector3 left = cross({0.0, 1.0, 0.0}, ahead);
 
     OtherCarNow& now = car.now;
-    now.shape = {};
+    now = {};
     now.shape.middle = -model.rig->axlesAhead();
     const TyreSeating::Wheels wheels = model.rig->seatedWheels(model.wheels->tyres());
     std::array<Vector3, kWheels> feet;
@@ -150,15 +189,25 @@ void OtherCars::place(Car& car, double s, const Player& player, Ground& ground) 
     }
 }
 
-void OtherCars::advance(const Player& player, const Around& around, Ground& ground, TyreSpray& spray,
-                        double seconds) {
+void OtherCars::advance(const Player& player, std::span<const std::optional<DriveThread::Other>> driven,
+                        const Around& around, Ground& ground, TyreSpray& spray, double seconds) {
     if (cars_.empty())
         return;
     s_ = track_->project(player.position.x, player.position.z, s_).s;
     const bool high = around.quality == GraphicsChoice::Quality::High;
     for (std::size_t i = 0; i < cars_.size(); i++) {
         Car& car = cars_[i];
-        place(car, *s_ + car.ahead, player, ground);
+        const DriveThread::Other* own = i < driven.size() && driven[i] ? &*driven[i] : nullptr;
+        car.there = driven.empty() || own != nullptr;
+        if (!car.there) {
+            // It takes no other's place in the picture
+            seen_[i].toCamera = seen_[i].toPlayer = kNowhere;
+            continue;
+        }
+        if (own != nullptr)
+            follow(car, *own);
+        else
+            place(car, *s_ + car.ahead, player, ground);
         car.moves.advance(car.now, seconds);
         const Vector3& at = car.now.pose.position;
         seen_[i].toCamera = apart(at, around.camera);
@@ -176,7 +225,7 @@ void OtherCars::advance(const Player& player, const Around& around, Ground& grou
                       .toPlayer = away,
                       .ground = low ? nullptr : &ground};
         car.drawn.reset();
-        if (!seen_[i].drawn)
+        if (!seen_[i].drawn || !car.there)
             continue;
         car.drawn = car.moves.draw(car.now, car.around, seconds);
         if (const auto water = car.moves.sprays(car.now, car.around, sprayReach(around.quality)))

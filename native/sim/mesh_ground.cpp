@@ -84,7 +84,7 @@ struct MeshGround::Candidates {
 };
 
 MeshGround::MeshGround(const std::vector<GroundLayer>& layers, const SurfaceTable& surfaces, bool fitted)
-    : fitted_(fitted) {
+    : fitted_(fitted), tallestKerb_(surfaces[Surface::Kerb].highest) {
     std::vector<Vector3> corners;
     for (const GroundLayer& from : layers) {
         const Surface surface = from.surface.value_or(Surface::Road);

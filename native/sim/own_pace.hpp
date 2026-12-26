@@ -12,7 +12,7 @@ namespace lcd {
 /// little of its grip: its cornering, braking, traction and top speed (the web's `own-pace.ts`, on
 /// `ai-track.ts`, `speed-plan.ts` and `ggv.ts`). A flying start is no faster than this.
 ///
-/// For later, with the computer drivers (8.8): the same with its braking zones eased, by which a slow car is
+/// For later, with traffic (8.9): the same with its braking zones eased, by which a slow car is
 /// judged, and the plans of cars with other grips.
 class OwnPace {
 public:

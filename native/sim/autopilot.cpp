@@ -1,6 +1,7 @@
 #include "sim/autopilot.hpp"
 
 #include "core/jsmath.hpp"
+#include "sim/lap_ring.hpp"
 #include "sim/vehicle_parts.hpp"
 
 #include <algorithm>
@@ -37,6 +38,26 @@ constexpr double kLiftForSlide = 4.0;
 
 /// Engines whose clutch closes below this (rpm) are held at their speed with the clutch pedal to start off
 constexpr double kLazyClutch = 4000.0;
+
+// What the best driver (skill 100) does over a good one (70): faster round the lap, later for the brakes (s), with this
+// share of the car's measured braking, and quicker on the throttle (a second)
+constexpr double kMasterPace = 0.045;
+constexpr double kMasterLead = 0.02;
+constexpr double kUsualBraking = 0.95;
+constexpr double kMasterBraking = 1.03;
+constexpr double kSqueeze = 2.5;
+constexpr double kMasterSqueeze = 0.8;
+
+// Beside its line for other cars: clear of barriers by this much (m), and back in for them by no more than this for each
+// metre of the way, looked at every so many metres
+constexpr double kWallRoom = 0.6;
+constexpr double kRoomSlope = 0.025;
+constexpr double kRoomStep = 0.5;
+constexpr double kNoWall = 1e4;
+/// Further from its line than this for other cars, it learns nothing of a corner (m)
+constexpr double kOffsetToLearn = 0.5;
+/// A cap this low holds a standing car at the start (m/s)
+constexpr double kHeld = 0.1;
 
 double flatLength(const Vector3& v) {
     return orElse(js::hypot(v.x, v.z), 1.0);
@@ -90,14 +111,59 @@ void Autopilot::letGo() {
     turning_ = 0.0;
 }
 
+double Autopilot::mastery() const {
+    return clamp((skill - 70.0) / 30.0, 0.0, 1.0);
+}
+
+/// `offset`, no further than barriers let it
+double Autopilot::heldByWalls(const Vehicle& vehicle, double s) {
+    if (!wallRoom_) {
+        const CarData& car = vehicle.car();
+        const double keep = 0.5 * js::max(car.front.track + vehicle.tyre(true).data.size.width,
+                                          car.rear.track + vehicle.tyre(false).data.size.width) +
+                            kWallRoom;
+        const auto n = static_cast<std::size_t>(js::max(16.0, std::ceil(track_.length() / kRoomStep)));
+        WallRoom& room = wallRoom_.emplace(WallRoom{});
+        room.step = track_.length() / static_cast<double>(n);
+        for (std::size_t i = 0; i < n; i++) {
+            const TrackSample sample = track_.sampleAt(static_cast<double>(i) * room.step);
+            const double line = lineOffset(sample, line_.line());
+            const double right = sample.wall.right;
+            const double left = sample.wall.left;
+            room.right.push_back(static_cast<float>(std::isfinite(right) ? right - keep - line : kNoWall));
+            room.left.push_back(static_cast<float>(std::isfinite(left) ? left - keep + line : kNoWall));
+        }
+        const double rise = kRoomSlope * room.step;
+        for (std::vector<float>* side : {&room.left, &room.right}) {
+            const auto hold = [&](std::size_t i, int by) {
+                (*side)[i] = static_cast<float>(js::min(static_cast<double>((*side)[i]),
+                                                        static_cast<double>((*side)[around(i, by, n)]) + rise));
+            };
+            // Twice round, so that it also holds over the start line
+            for (std::size_t k = 2 * n; k-- > 0;)
+                hold(k % n, 1);
+            for (std::size_t k = 0; k < 2 * n; k++)
+                hold(k % n, -1);
+            for (float& x : *side)
+                x = std::max(0.0F, x);
+        }
+    }
+    return offset > 0.0 ? js::min(offset, alongRing(std::span<const float>(wallRoom_->right), s, wallRoom_->step))
+                        : js::max(offset, -alongRing(std::span<const float>(wallRoom_->left), s, wallRoom_->step));
+}
+
+double Autopilot::target(const Vehicle& vehicle, const TrackSample& sample) {
+    return line_.at(sample, offset == 0.0 ? 0.0 : heldByWalls(vehicle, sample.s));
+}
+
 /// How sharply to turn now (1/m), positive to the left: to a point of the line ahead, and back to the line
-double Autopilot::bendTo(const Vehicle& vehicle, const Seen& seen) const {
+double Autopilot::bendTo(const Vehicle& vehicle, const Seen& seen) {
     const VehicleState& car = vehicle.state();
     const TrackSample ahead =
-        track_.sampleAt(std::fmod(seen.on.s + js::max(10.0, seen.speed * 0.55), track_.length()));
-    const double offset = line_.at(ahead);
-    const double x = ahead.position.x + ahead.binormal.x * offset - car.position.x;
-    const double z = ahead.position.z + ahead.binormal.z * offset - car.position.z;
+        track_.sampleAt(std::fmod(seen.on.s + js::max(10.0, (seen.speed * 0.55) / steeringGain), track_.length()));
+    const double aside = target(vehicle, ahead);
+    const double x = ahead.position.x + ahead.binormal.x * aside - car.position.x;
+    const double z = ahead.position.z + ahead.binormal.z * aside - car.position.z;
     const double angle =
         js::atan2(x * seen.left.x + z * seen.left.z, x * seen.forward.x + z * seen.forward.z);
     const double bend = (2.0 * js::sin(angle)) / js::max(5.0, js::hypot(x, z));
@@ -105,9 +171,10 @@ double Autopilot::bendTo(const Vehicle& vehicle, const Seen& seen) const {
     const Vector3& right = seen.on.sample.binormal;
     const double size = flatLength(right);
     const double toLeft = (right.x * seen.left.x + right.z * seen.left.z) / size;
-    const double away = (line_.at(seen.on.sample) - seen.on.lateral) * toLeft;
+    const double away = (target(vehicle, seen.on.sample) - seen.on.lateral) * toLeft;
     const double drifting = -((car.velocity.x * right.x + car.velocity.z * right.z) / size) * toLeft;
-    const double pull = clamp(kLinePull * away + kLineDamping * drifting, -kMostLinePull, kMostLinePull);
+    const double pull =
+        clamp((kLinePull * away + kLineDamping * drifting) * steeringGain, -kMostLinePull, kMostLinePull);
     return bend + pull / js::max(100.0, seen.speed * seen.speed);
 }
 
@@ -152,19 +219,26 @@ Autopilot::Steering Autopilot::steer(const Vehicle& vehicle, const Seen& seen) {
 
 /// How fast to go at a place, at its pace (m/s)
 double Autopilot::limitAt(double s, double wet) const {
-    const double limit =
-        line_.measured() ? line_.speedAt(s) : js::min(track_.brakingLimitAt(s) / 3.6, line_.speedAt(s));
+    const double own = speeds.empty() ? line_.speedAt(s)
+                                      : alongRing(std::span<const double>(speeds), s,
+                                                  track_.length() / static_cast<double>(speeds.size()));
+    const double limit = line_.measured() ? own : js::min(track_.brakingLimitAt(s) / 3.6, own);
+    const double mastered = wet <= kWet ? 1.0 + kMasterPace * mastery() : 1.0;
     // What corners are planned with over the measured grip is for a dry road only
     const double forWet = line_.measured() ? js::pow(line_.gain(), -0.5 * clamp(wet / kWet, 0.0, 1.0)) : 1.0;
-    return limit * pace * forWet;
+    return limit * pace * mastered * forWet;
 }
 
 /// The fastest from which the car can brake for all that comes
-Autopilot::Speed Autopilot::wantedSpeed(const Vehicle& vehicle, const Seen& seen) const {
+Autopilot::Speed Autopilot::wantedSpeed(const Vehicle& vehicle, const Seen& seen) {
     const double speed = seen.speed;
     const double wet = wetShare(vehicle, speed);
-    const double lead = js::max(4.0, speed * (seen.wet > kWet ? kLeadWet : kLead));
-    double wanted = std::numeric_limits<double>::infinity();
+    const double lead = js::max(4.0, speed * (seen.wet > kWet ? kLeadWet : kLead - kMasterLead * mastery()));
+    /// What the car is planned to brake with
+    const auto brakingAt = [&, used = kUsualBraking + (kMasterBraking - kUsualBraking) * mastery()](double v) {
+        return line_.braking(v, wet, used);
+    };
+    double wanted = cap;
     /// The place that sets it: how far on, and the braking for it (m/s²)
     std::optional<int> setBy;
     double brakingFor = 0.0;
@@ -173,9 +247,9 @@ Autopilot::Speed Autopilot::wantedSpeed(const Vehicle& vehicle, const Seen& seen
         const double then = limitAt(std::fmod(seen.on.s + lead + distance, track_.length()), seen.wet);
         if (then >= wanted)
             continue;
-        const double braking = line_.braking(then, wet);
+        const double braking = brakingAt(then);
         const double now = js::min(speed, std::sqrt(then * then + 2.0 * braking * distance));
-        const double mean = 0.5 * (braking + line_.braking(now, wet));
+        const double mean = 0.5 * (braking + brakingAt(now));
         const double here = std::sqrt(then * then + 2.0 * mean * distance);
         if (here < wanted) {
             wanted = here;
@@ -195,7 +269,7 @@ Autopilot::Speed Autopilot::wantedSpeed(const Vehicle& vehicle, const Seen& seen
         if (gaining < 0.0)
             out.pedal = clamp(gaining / js::max(1.0, line_.fullBraking(speed, wet)), -1.0, 0.0);
     }
-    const double away = std::abs(line_.at(seen.on.sample) - seen.on.lateral);
+    const double away = std::abs(target(vehicle, seen.on.sample) - seen.on.lateral);
     out.wanted = wanted * (1.0 - 0.04 * js::min(5.0, js::max(0.0, away - 1.0)));
     return out;
 }
@@ -212,20 +286,39 @@ void Autopilot::learn(const Vehicle& vehicle, const Seen& seen, const Steering& 
                js::max(1.0, left.load + right.load);
     };
     const TrackSample& sample = seen.on.sample;
+    const double half = sample.width / 2.0;
+    double pastRoad = std::abs(seen.on.lateral) - half;
+    if (pastRoad > kPastRoad) {
+        // On a kerb that its line takes it is still where it should be
+        const auto [low, high] = line_.range(sample);
+        pastRoad -= js::max(0.0, (seen.on.lateral >= 0.0 ? high : -low) - half);
+    }
     const bool learnt =
         learning_->observe({.s = seen.on.s,
                             .speed = seen.speed,
                             .limit = limitAt(seen.on.s, seen.wet),
                             .planned = line_.speedAt(seen.on.s),
-                            .away = std::abs(line_.at(sample) - seen.on.lateral),
+                            .away = std::abs(target(vehicle, sample) - seen.on.lateral),
                             .slide = steering.sliding,
-                            .off = offTrack || std::abs(seen.on.lateral) - sample.width / 2.0 > kPastRoad,
-                            .disturbed = vehicle.surroundings.wetness > kDryEnough,
+                            .off = offTrack || pastRoad > kPastRoad,
+                            .disturbed = vehicle.surroundings.wetness > kDryEnough ||
+                                         cap < seen.speed * 1.05 || std::abs(offset) > kOffsetToLearn,
                             .use = js::max(used(0), used(2)),
                             .turning = std::abs(seen.speed * steering.turning),
                             .step = kVehicleStep});
     if (learnt)
         line_.plan(learning_->shares());
+}
+
+/// The engine's speed to start off with (rpm)
+static double launchRpm(const CarData& car, double wet) {
+    const double closes = car.clutch.closes;
+    const double idle = car.engine.idle;
+    const double limiter = car.gearbox.limiter;
+    if (car.clutch.launch || !(closes < kLazyClutch))
+        return js::max(closes, car.clutch.launch.value_or(closes + 500.0) * (1.0 - 0.15 * wet));
+    const double share = 0.62 - 0.28 * wet;
+    return js::min(limiter * 0.82, js::max(closes + 600.0, idle + share * (limiter - idle)));
 }
 
 /// How far to hold the clutch pedal while starting off
@@ -236,12 +329,7 @@ double Autopilot::launchClutch(const Vehicle& vehicle, const DriverAids& aids, c
     const bool byPedal = !car.clutch.launch && car.clutch.closes < kLazyClutch;
     if (!launching_ || !byPedal || drive.gear != 1 || !(throttle > 0.25) || !(pedal > 0.0))
         return 0.0;
-    const double idle = car.engine.idle;
-    const double limiter = car.gearbox.limiter;
-    const double share = 0.62 - 0.28 * seen.wet;
-    const double wanted =
-        js::min(limiter * 0.82, js::max(car.clutch.closes + 600.0, idle + share * (limiter - idle)));
-
+    const double wanted = launchRpm(car, seen.wet);
     const std::size_t first = car.frontWheelDrive ? 0 : 2;
     const auto& wheels = vehicle.state().wheels;
     const double axle = 0.5 * (wheels[first].spin + wheels[first + 1].spin);
@@ -258,6 +346,40 @@ double Autopilot::launchClutch(const Vehicle& vehicle, const DriverAids& aids, c
     return clamp(1.0 - engaged_, 0.0, 1.0);
 }
 
+AidDials Autopilot::dials(const CarData& car, double wet) const {
+    const AutopilotData& data = car.autopilot;
+    AidDials out{.levels = data.dry,
+                 .traction = data.tractionSlips.empty() ? nullptr : &data.tractionSlips,
+                 .abs = &car.electronics.abs};
+    if (wet > 0.2) {
+        const double share = clamp((wet - 0.2) / 0.6, 0.0, 1.0);
+        const auto between = [share](int dry, int soaked) {
+            return static_cast<int>(js::round(dry + (std::max(dry, soaked) - dry) * share));
+        };
+        out.levels = {.traction = between(data.dry.traction, data.wet.traction),
+                      .tractionCut = between(data.dry.tractionCut, data.wet.tractionCut),
+                      .abs = between(data.dry.abs, data.wet.abs)};
+    } else if (wet <= kWet && mastery() > 0.0) {
+        out.levels.abs = data.dry.abs > 0 ? std::max(3, static_cast<int>(js::round(data.dry.abs - mastery()))) : 0;
+    }
+    return out;
+}
+
+/// On the brakes with the clutch open and the engine at the speed to start off with
+DriverInput Autopilot::waitForStart(const Vehicle& vehicle, DriverAids& aids, const Seen& seen, double along,
+                                    double sideways) {
+    launching_ = true;
+    engaged_ = 0.0;
+    pedal_ = 0.0;
+    throttle_ = 0.0;
+    DriverInput input;
+    input.throttle = clamp((launchRpm(vehicle.car(), seen.wet) - vehicle.engineRpm()) / 1400.0, 0.12, 0.9);
+    input.brake = 1.0;
+    aids.apply(input, vehicle, dials(vehicle.car(), seen.wet), along, sideways);
+    input.clutch = 1.0;
+    return input;
+}
+
 DriverInput Autopilot::drive(const Vehicle& vehicle, std::optional<double> near, DriverAids& aids,
                              double along, double sideways, bool offTrack) {
     const VehicleState& car = vehicle.state();
@@ -272,6 +394,8 @@ DriverInput Autopilot::drive(const Vehicle& vehicle, std::optional<double> near,
 
     const Speed target = wantedSpeed(vehicle, seen);
     learn(vehicle, seen, steering, offTrack);
+    if (speed < 1.0 && cap <= kHeld && car.drive.gear == 1)
+        return waitForStart(vehicle, aids, seen, along, sideways);
     const double error = target.wanted - speed;
     if (pedal_ != 0.0 && error != 0.0 && js::sign(error) != js::sign(pedal_))
         pedal_ *= js::exp(-kVehicleStep * 14.0);
@@ -298,7 +422,7 @@ DriverInput Autopilot::drive(const Vehicle& vehicle, std::optional<double> near,
     }
     /// Of the throttle, in a second
     const double squeeze =
-        launching_ ? js::max(2.2, 12.0 - 9.5 * wet) : js::max(1.2, 2.5 * (1.0 - 0.55 * wet));
+        launching_ ? js::max(2.2, 12.0 - 9.5 * wet) : js::max(1.2, (kSqueeze + kMasterSqueeze * mastery()) * (1.0 - 0.55 * wet));
     double forSpin = 1.0;
     if (wet > 0.15 && speed < 25.0) {
         const std::size_t first = vehicle.car().frontWheelDrive ? 0 : 2;
@@ -317,20 +441,7 @@ DriverInput Autopilot::drive(const Vehicle& vehicle, std::optional<double> near,
     input.throttle = throttle;
     input.brake = js::max(0.0, -pedal) * (steering.atLimit ? 0.5 : 1.0) * lift;
 
-    const AutopilotData& data = vehicle.car().autopilot;
-    AidDials dials{.levels = data.dry,
-                   .traction = data.tractionSlips.empty() ? nullptr : &data.tractionSlips,
-                   .abs = &vehicle.car().electronics.abs};
-    if (wet > 0.2) {
-        const double share = clamp((wet - 0.2) / 0.6, 0.0, 1.0);
-        const auto between = [share](int dry, int soaked) {
-            return static_cast<int>(js::round(dry + (std::max(dry, soaked) - dry) * share));
-        };
-        dials.levels = {.traction = between(data.dry.traction, data.wet.traction),
-                        .tractionCut = between(data.dry.tractionCut, data.wet.tractionCut),
-                        .abs = between(data.dry.abs, data.wet.abs)};
-    }
-    aids.apply(input, vehicle, dials, along, sideways);
+    aids.apply(input, vehicle, dials(vehicle.car(), wet), along, sideways);
     const double flex = 0.5 * (car.wheels[0].steeringFlex + car.wheels[1].steeringFlex);
     input.steer =
         clamp(-(steering.angle - flex) / vehicle.lock(), -1.0, 1.0);

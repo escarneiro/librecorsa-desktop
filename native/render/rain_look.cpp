@@ -38,6 +38,10 @@ std::array<float, 4> four(const Vector3& v, double w) {
 
 } // namespace
 
+double RainScene::falls() const {
+    return js::max(clamp(rain, 0.0, 1.0), clamp(spray, 0.0, 1.0) * 0.65);
+}
+
 std::uint32_t streaksIn(double rain, double most) {
     const double r = clamp(rain, 0.0, 1.0);
     if (r <= 0.001)
@@ -64,7 +68,7 @@ RainFrame RainLook::frame(double seconds, const RainScene& scene, const Camera& 
         clock_ += seconds;
     }
     eye_ = eye;
-    const double rain = clamp(scene.rain, 0.0, 1.0);
+    const double rain = scene.falls();
     const bool falls = rain > 0.001;
     if ((!falls && clock_ > kUnseen) || clock_ > kLongestRain)
         clock_ = 0.0;

@@ -769,6 +769,8 @@ AutopilotData autopilot(Fields& from, const CarData& car) {
     out.airSpeed = braking.number("refMs");
     braking.done();
     out.understeer = from.maybeNumber("understeerRadPerMs2");
+    out.kerbShare = from.number("aiOwnKerbShare", out.kerbShare);
+    out.tallestKerb = from.number("aiMaxKerbRiseM", out.tallestKerb);
     if (from.has("racingLine"))
         out.line = from.word<RacingLine>(
             "racingLine", {{"f1", RacingLine::F1}, {"gt3", RacingLine::Gt3}, {"road", RacingLine::Road}});
@@ -971,6 +973,7 @@ CarData car(const Json& profile) {
     out.model = from.has("model") ? from.text("model") : from.text("id");
     if (from.has("model"))
         from.leaveOut({"id"});
+    const bool mod = from.has("model");
     if (config.has("drivenAxle"))
         out.frontWheelDrive = config.word<bool>("drivenAxle", {{"front", true}, {"rear", false}});
 
@@ -1011,6 +1014,7 @@ CarData car(const Json& profile) {
     out.assisted = need(dials, "assisted", aidLevels);
     dials.done();
     out.autopilot = autopilot(from, out);
+    out.autopilot.kicksDown = !mod;
     out.planning = maybe(from, "speedProfile", speedModel);
     out.assistGrip = from.number("padLateralMu");
     if (const auto keys = maybe(from, "keyboardSteer", keyboardSteer))
@@ -1031,8 +1035,8 @@ CarData car(const Json& profile) {
                         packages.numbers<2>("high_downforce")};
     packages.done();
     from.leaveOut({"tcMinSpeedMs",
-                   "aiMaxKerbRiseM", // The computer drivers (milestone 8), and kerbs of a model (6)
-                   "aiOwnKerbShare", "aiPlanRimSpeedDegS"});
+                   // For a race plan, which none of the cars here has
+                   "aiPlanRimSpeedDegS"});
     from.done();
     return out;
 }

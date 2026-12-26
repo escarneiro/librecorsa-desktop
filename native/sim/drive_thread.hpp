@@ -4,6 +4,7 @@
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/pit_crew.hpp"
+#include "sim/traffic.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -43,8 +44,9 @@ public:
     /// @param track has to live as long
     /// @param pace simulated seconds for each real one. Other than 1 is for tests.
     /// @param ground the circuit's model's, if it has one (see DrivenCar); has to live as long
+    /// @param others the computer's cars, which wait for `startOthers`
     DriveThread(const CarData& car, const Track& track, double pace = 1.0, Ground* ground = nullptr,
-                const Walls* walls = nullptr);
+                const Walls* walls = nullptr, const Traffic::Wish& others = {});
     ~DriveThread();
     DriveThread(const DriveThread&) = delete;
     DriveThread& operator=(const DriveThread&) = delete;
@@ -64,21 +66,35 @@ public:
     void ask(std::function<void(DrivenCar&)> change);
     /// The same for the pits' crew, in one order with `ask`
     void askCrew(std::function<void(PitCrew&)> change);
+    /// The computer's cars go on, or start anew, all round the lap from the player's car. In one order with `ask`
+    void startOthers(std::uint32_t seed, DamageLevel damage);
     /// The control that calls the tow is held, until told otherwise
     void setTowHeld(bool held) { towHeld_ = held; }
     void setPaused(bool paused);
 
-    /// The newest. Stays as it is until the next call of this or `pose`.
+    /// The newest. Stays as it is until the next call of this, `pose` or `others`.
     const DriveState& state();
     /// The car at this moment: the newest state, carried on to it
     CarPose pose(Clock::time_point moment = Clock::now());
     const CarShape& shape() const { return shape_; }
+
+    /// One of the computer's cars
+    struct Other {
+        /// As `state`'s
+        const DriveState* state = nullptr;
+        /// As `pose`'s
+        CarPose pose;
+    };
+    /// In their order; none for a car that isn't on the circuit (any more). They point into the newest state,
+    /// until the next call of this, `state` or `pose`.
+    std::vector<std::optional<Other>> others(Clock::time_point moment = Clock::now());
 
     DriveStats stats() const;
 
 private:
     struct Published {
         DriveState drive;
+        std::vector<std::optional<DriveState>> others;
         /// When the clock was there
         Clock::time_point moment;
         bool waits = true;
@@ -93,11 +109,16 @@ private:
     void feel(std::optional<double> moment);
     void releaseForce();
     void publish(Clock::time_point moment, bool waits);
+    /// From the state to a moment (s)
+    double later(const Published& than, Clock::time_point moment) const;
 
     const double pace_;
     const CarShape shape_;
     DrivenCar car_;
     PitCrew crew_;
+    Traffic others_;
+    /// They are on the circuit
+    bool othersOut_ = false;
     PlayerInput input_;
     std::uint64_t steps_ = 0;
 

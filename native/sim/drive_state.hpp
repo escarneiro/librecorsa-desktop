@@ -91,6 +91,8 @@ struct DriveState {
     std::optional<WeatherNow> weather;
     /// How wet the road under it is, 0 to 1
     double wetness = 0.0;
+    /// What the cars ahead throw up around it from a wet road, 0 to 1
+    double spray = 0.0;
     // How warm the air and the road are (°C)
     double air = 0.0;
     double road = 0.0;

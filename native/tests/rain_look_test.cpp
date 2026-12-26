@@ -127,6 +127,21 @@ TEST_CASE("as much rain falls as in the web") {
     }
 }
 
+TEST_CASE("spray from the cars ahead looks like thinner rain") {
+    const auto falls = [](double rain, double spray) {
+        lcd::RainScene scene;
+        scene.rain = rain;
+        scene.spray = spray;
+        return scene.falls();
+    };
+    CHECK(falls(0.0, 0.0) == 0.0);
+    CHECK(falls(0.3, 0.0) == 0.3);
+    CHECK(falls(0.3, 0.4) == 0.3);
+    CHECK(falls(0.3, 1.0) == 0.65);
+    CHECK(falls(0.0, 7.0) == 0.65);
+    CHECK(falls(7.0, 0.0) == 1.0);
+}
+
 TEST_CASE("the sun shines on the rain between the clouds") {
     CHECK(sunOnRain({.elevation = 20.0, .azimuth = 0.0, .cloud = 0.0, .rain = 0.0}) == 1.0);
     CHECK(sunOnRain({.elevation = 5.0, .azimuth = 0.0, .cloud = 0.2, .rain = 0.5}) == doctest::Approx(0.26));

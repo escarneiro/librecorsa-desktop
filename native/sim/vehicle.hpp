@@ -391,9 +391,8 @@ struct Surroundings {
     double spray = 0.0;
 };
 
-/// Not ported yet: cars with a hybrid or electric drive or moving wings
-/// (`car_file` refuses them), the simpler physics of the computer drivers' cars, and driving along a pit lane
-/// without physics.
+/// Not ported yet: cars with a hybrid or electric drive or moving wings (`car_file` refuses them), and driving along
+/// a pit lane without physics.
 class Vehicle {
 public:
     /// @param ground has to live as long as the vehicle, or until `setGround`
@@ -454,6 +453,14 @@ public:
     Surroundings surroundings;
     /// Tyres lose grip for good when overheated
     bool racing = false;
+    /// The lighter physics of a computer driver's car (the web's `aiLitePhysics`), at about half the cost: two parts to
+    /// a step, the ground looked for once every two steps (every one with a wheel in the air) and taken as flat in
+    /// between, by its middle only for a tyre, and the tyres' heat worked out every fourth step. The car settles
+    /// as any other.
+    bool light = false;
+    /// The gearbox goes down a gear out of a corner where that gives clearly more power, for a computer driver (the
+    /// web's `aiKickdown`)
+    bool kickdown = false;
     /// Called from `step` at the start of each hit, and when one gets a lot harder
     std::function<void(const WallImpact&)> onWallImpact;
     void refit();
@@ -515,9 +522,18 @@ private:
         double bank = 0.0;
     };
     Slope slopeAt(GroundPoint where, double heading, double height);
-    void part(double time, const DriverInput& input);
-    void placeMounts(double time);
+    /// How one part of a step looks at the ground
+    struct Looking {
+        bool now = true;
+        /// Seconds since it last did
+        double since = 0.0;
+        /// The step's first part
+        bool first = true;
+    };
+    void part(double time, const DriverInput& input, const Looking& looking);
+    void placeMounts(const Looking& looking);
     bool findGround(VehicleWheel& wheel);
+    const std::array<WheelStance, 2>& rearStances();
     void climb(VehicleWheel& wheel, double time) const;
     void pressSprings(double time, const std::array<WheelStance, 4>& stances);
     void pressSprings(const AxleData& axle, VehicleWheel& left, VehicleWheel& right, double leftLeverage,
@@ -535,7 +551,7 @@ private:
     const AxleData& axle(const VehicleWheel& wheel) const { return wheel.front ? car_.front : car_.rear; }
     const Tyre& tyre(const VehicleWheel& wheel) const { return tyres_[wheel.front ? 0 : 1]; }
     WheelGround groundUnderWheel(const VehicleWheel& wheel) const;
-    void touchFloor();
+    void touchFloor(bool first);
     void finishStep(const Vector3& before);
 
     // vehicle_tyres.cpp
@@ -558,6 +574,7 @@ private:
     void pull(int direction);
     void putInNeutral();
     bool shiftTo(int gear);
+    bool wantsKickdown(const AutoShiftInput& car) const;
 
     // vehicle_drive.cpp
     void drive(double time, const DriverInput& input, const PerWheel& roadTorque);
@@ -610,7 +627,7 @@ private:
     // vehicle_heat.cpp
     void resetTyres();
     bool tyresAreSane() const;
-    void heat();
+    void heat(double time);
     struct TyreWork;
     void heatTyre(VehicleWheel& wheel, const TyreWork& work) const;
     double wearTyre(VehicleWheel& wheel, const TyreWork& work) const;
@@ -700,6 +717,29 @@ private:
     double engineWork_ = 0.0;
     double shaftWork_ = 0.0;
     int parts_ = 0;
+
+    // ---- With the lighter physics
+    unsigned lightSteps_ = 0;
+    /// Seconds since the ground was looked for
+    double sinceLook_ = 0.0;
+    /// Flat ground through a place where it was found
+    struct Plane {
+        bool found = false;
+        GroundPoint place;
+        double height = 0.0;
+        Vector3 normal{0.0, 1.0, 0.0};
+        double at(const Vector3& point) const;
+    };
+    /// Under each wheel
+    std::array<Plane, 4> planes_;
+    /// Under the floor's ends
+    std::array<Plane, 2> floorPlanes_;
+    /// The rear links as they were last worked out, and for which travels and loaded radii
+    std::array<WheelStance, 2> rearStances_;
+    std::array<double, 4> rearStancesFor_{std::numeric_limits<double>::quiet_NaN(),
+                                          std::numeric_limits<double>::quiet_NaN(),
+                                          std::numeric_limits<double>::quiet_NaN(),
+                                          std::numeric_limits<double>::quiet_NaN()};
 };
 
 } // namespace lcd

@@ -110,7 +110,7 @@ void FallingRain::setSamples(VkSampleCountFlagBits samples) {
 void FallingRain::prepare(std::size_t frame, double seconds, const Shown& shown, const Camera& camera,
                           VkExtent2D size) {
     frame_ = frame;
-    streaks_ = streaksIn(shown.scene.rain, shown.most);
+    streaks_ = streaksIn(shown.scene.falls(), shown.most);
     const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
     const RainFrame now = look_.frame(seconds, shown.scene, camera, aspect, size.height);
     if (streaks_ > 0)

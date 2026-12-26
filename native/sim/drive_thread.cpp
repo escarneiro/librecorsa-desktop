@@ -37,11 +37,13 @@ double seconds(DriveThread::Clock::duration time) {
 
 } // namespace
 
-DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Ground* ground, const Walls* walls)
+DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Ground* ground, const Walls* walls,
+                         const Traffic::Wish& others)
     : pace_(pace), shape_(shapeOf(car)), car_(car, track, ground, walls),
       crew_(car_, [chance = std::mt19937(std::random_device{}())]() mutable {
           return std::uniform_real_distribution<>(0.0, 1.0)(chance);
-      }) {
+      }),
+      others_(others, track, ground, walls, car_.edges()) {
     publish(Clock::now(), true);
     thread_ = std::thread([this] { run(); });
 }
@@ -89,6 +91,14 @@ void DriveThread::askCrew(std::function<void(PitCrew&)> change) {
     asked_.push_back([this, change = std::move(change)] { change(crew_); });
 }
 
+void DriveThread::startOthers(std::uint32_t seed, DamageLevel damage) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, seed, damage] {
+        others_.start(car_, seed, damage);
+        othersOut_ = true;
+    });
+}
+
 void DriveThread::setPaused(bool paused) {
     paused_ = paused;
 }
@@ -101,8 +111,23 @@ CarPose DriveThread::pose(Clock::time_point moment) {
     const Published& newest = published_.read();
     if (newest.waits)
         return newest.drive.pose;
-    const double later = seconds(moment - newest.moment) * pace_;
-    return carriedOn(newest.drive, std::clamp(later, -kFarthestCarried, kFarthestCarried));
+    return carriedOn(newest.drive, later(newest, moment));
+}
+
+double DriveThread::later(const Published& than, Clock::time_point moment) const {
+    return std::clamp(seconds(moment - than.moment) * pace_, -kFarthestCarried, kFarthestCarried);
+}
+
+std::vector<std::optional<DriveThread::Other>> DriveThread::others(Clock::time_point moment) {
+    const Published& newest = published_.read();
+    std::vector<std::optional<Other>> out;
+    for (const std::optional<DriveState>& car : newest.others) {
+        std::optional<Other>& other = out.emplace_back();
+        if (car)
+            other = {.state = &*car,
+                     .pose = newest.waits ? car->pose : carriedOn(*car, later(newest, moment))};
+    }
+    return out;
 }
 
 DriveStats DriveThread::stats() const {
@@ -136,6 +161,7 @@ bool DriveThread::takeOrders() {
 void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment) {
     for (std::uint64_t i = 0; i < steps; i++) {
         crew_.drive(kVehicleStep, input_, towHeld_);
+        others_.drive(kVehicleStep, car_);
         steps_++;
         feel(moment(i));
         clearShifts(input_);
@@ -214,6 +240,14 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     next.drive.recovery = crew_.recovery();
     next.drive.damage = crew_.damaged();
     next.drive.wrecked = crew_.wrecked();
+    next.others.resize(othersOut_ ? others_.drivers().size() : 0);
+    for (std::size_t i = 0; i < next.others.size(); i++) {
+        const ComputerDriver& driver = *others_.drivers()[i];
+        if (driver.removed())
+            next.others[i].reset();
+        else
+            next.others[i] = stateOf(driver.car());
+    }
     next.moment = moment;
     next.waits = waits;
     published_.publish();

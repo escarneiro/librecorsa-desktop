@@ -342,8 +342,8 @@ const char* SelfTest::graphicsStep(int k) {
     const auto n = static_cast<std::size_t>(k / kFramesEach);
     // With both mirrors, but for the car's own on Low, and in the rain, which falls on the glass
     if (k == 0) {
-        // Among other cars, which stay about it from here on
-        window_.setField({.cars = 3, .ids = {}});
+        // Among other cars, which the computer drives from here on
+        window_.setField({.cars = 3, .ids = {}, .apart = 14.0});
         graphicsSeat_ = window_.scene().seatName();
         window_.scene().setAutopilot(true);
         window_.scene().setSeatName("cockpit");
@@ -364,6 +364,9 @@ const char* SelfTest::graphicsStep(int k) {
     }
     if (n < kChoices.size() && k % kFramesEach == 0) {
         const Choice& c = kChoices[n];
+        // Near the player again
+        if (window_.scene().live())
+            window_.scene().startOthers();
         window_.scene().setSettings({{"graphics.quality", c.quality},
                                      {"graphics.renderScale", c.renderScale},
                                      {"graphics.sharpLow", c.sharpLow},
@@ -390,6 +393,8 @@ const char* SelfTest::graphicsStep(int k) {
     if (n >= kChoices.size()) {
         if (window_.scene().live() && window_.scene().mirrorPlace().isEmpty())
             return "the HUD's mirror wasn't drawn";
+        if (window_.scene().live() && window_.scene().othersMoving() == 0)
+            return "the computer's cars don't drive";
         if (window_.scene().live() && !window_.renderer()->wetsGlass())
             return "no rain was drawn on the windscreen";
         if (window_.scene().live() &&

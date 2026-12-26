@@ -45,10 +45,14 @@ add_library(lcd_sim STATIC
     title_camera.hpp
     chunk_flight.cpp
     chunk_flight.hpp
+    computer_drivers.cpp
+    computer_drivers.hpp
     contact_patch.cpp
     contact_patch.hpp
     day_clock.cpp
     day_clock.hpp
+    dice.cpp
+    dice.hpp
     drive_force.cpp
     drive_force.hpp
     drive_state.cpp
@@ -59,6 +63,8 @@ add_library(lcd_sim STATIC
     driven_car.hpp
     driver_aids.cpp
     driver_aids.hpp
+    driver_hands.cpp
+    driver_hands.hpp
     ffb_shaper.cpp
     ffb_shaper.hpp
     ffb_toolbox.cpp
@@ -67,6 +73,8 @@ add_library(lcd_sim STATIC
     driver_head.hpp
     driver_seat.cpp
     driver_seat.hpp
+    driver_tuning.cpp
+    driver_tuning.hpp
     driving_camera.cpp
     driving_camera.hpp
     driving_view.cpp
@@ -89,6 +97,8 @@ add_library(lcd_sim STATIC
     lap_timer.hpp
     mesh_ground.cpp
     mesh_ground.hpp
+    section_learning.cpp
+    section_learning.hpp
     corner_learning.cpp
     corner_learning.hpp
     own_line.cpp
@@ -120,6 +130,8 @@ add_library(lcd_sim STATIC
     surface.hpp
     puddles.cpp
     puddles.hpp
+    traffic.cpp
+    traffic.hpp
     track.cpp
     track.hpp
     track_data.cpp

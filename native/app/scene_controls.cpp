@@ -249,7 +249,7 @@ void SceneControls::setContent(Content content) {
     seating_ = TyreSeating(rig_->seatedWheels(wheels_.tyres()));
     drawnGround_.emplace(*track_);
     screens_.clear();
-    others_.setContent(std::move(content.others), content.otherCars, *track_);
+    others_.setContent(std::move(content.others), content.otherCars, *track_, content.othersApart);
     setCarSound(std::move(content.sound), content.soundSource);
     data_ = std::move(content.data);
     recordingFile_ = std::move(content.recording);
@@ -492,7 +492,7 @@ void SceneControls::setLive(bool live) {
         setFlying(false);
         setDriving(false);
         setTitle(false);
-        live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_, walls_);
+        live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_, walls_, others_.wish());
         // Cold tyres are as warm as the air
         startDay();
         live_->ask([](DrivenCar& car) { car.toGrid(); });
@@ -508,6 +508,7 @@ void SceneControls::setLive(bool live) {
         applySettings();
         putSetupOn();
         live_->askCrew([](PitCrew& crew) { crew.newRun(); });
+        startOthers();
         stopsSeen_ = 0;
         restartHeld_ = false;
         if (soundFiles_) {
@@ -576,6 +577,19 @@ void SceneControls::restart() {
     startRun(false);
 }
 
+void SceneControls::startOthers() {
+    if (others_.about())
+        live_->startOthers(std::random_device{}(), damageLevelNamed(settings_.practiceDamage));
+}
+
+std::size_t SceneControls::othersMoving() const {
+    if (!live_)
+        return 0;
+    const auto others = live_->others();
+    return static_cast<std::size_t>(std::ranges::count_if(
+        others, [](const auto& car) { return car && car->state->place.forwards > 1.0; }));
+}
+
 void SceneControls::startRun(bool flying) {
     if (!live_)
         return;
@@ -593,6 +607,7 @@ void SceneControls::startRun(bool flying) {
         else
             crew.car().toGrid();
     });
+    startOthers();
     restartHeld_ = false;
     controls_.reset();
     extraSwitches_.shut();
@@ -1830,6 +1845,7 @@ SceneState SceneControls::drawn() {
     state.sky = sky_;
     state.water = {weather_.water, weather_.lineWater, weather_.rain};
     state.wind = {weather_.wind.x, weather_.wind.z};
+    state.sprayAhead = live_ ? live_->state().spray : 0.0;
     state.cabin = cabin_;
     state.toCabin = single(inverted(CarRig::axes(car, shape)));
     state.seconds = seconds;
@@ -1854,7 +1870,7 @@ SceneState SceneControls::drawn() {
     state.crowdFlashes = crowdFlashes_;
     const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;
     if (!state.frozen)
-        wiperSwitch_.advance(seconds, weather_.rain, 0.0);
+        wiperSwitch_.advance(seconds, weather_.rain, state.sprayAhead);
     std::vector<CarDriver::Posed> figure;
     if (wipers_ != nullptr)
         figure = wipers_->pose(wiperSwitch_.phase());
@@ -1956,9 +1972,14 @@ void SceneControls::moveOthers(double seconds, const CarPose& car) {
     lamps.sunElevationDeg = sky_.elevation;
     lamps.headlights = lights_.on(sky_.elevation, sky_.rain);
     lamps.rain = sky_.rain;
-    others_.advance(player,
+    const double wetness = live_ ? live_->state().wetness : 0.0;
+    // Last: what they point to is gone when the drive is next asked for anything
+    std::vector<std::optional<DriveThread::Other>> driven;
+    if (live_)
+        driven = live_->others(since_);
+    others_.advance(player, driven,
                     {.lamps = lamps,
-                     .wetness = live_ ? live_->state().wetness : 0.0,
+                     .wetness = wetness,
                      .water = weather_.water,
                      .rain = weather_.rain,
                      .quality = picture_.quality,
@@ -2105,6 +2126,7 @@ void SceneControls::wetGlass(double seconds, const CarPose& car, const CarShape&
         frame.on = cabin_ ? On::Windscreen : On::Visor;
     frame.seconds = seconds;
     frame.rain = weather_.rain;
+    frame.spray = state.sprayAhead;
     frame.wiperPhase = wiperSwitch_.phase();
     frame.body = rig_->body(car, shape);
     frame.aspect = picture_.width / std::max(picture_.height, 1.0);

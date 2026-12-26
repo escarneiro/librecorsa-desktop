@@ -5,7 +5,9 @@
 #include "content/other_car.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
+#include "sim/drive_thread.hpp"
 #include "sim/ground.hpp"
+#include "sim/traffic.hpp"
 #include "sim/track.hpp"
 #include "sim/visible_cars.hpp"
 
@@ -22,8 +24,8 @@ namespace lcd {
 /// @param speed m/s
 Grime grimeOn(const Matrix& road, const CarGrime& grime, double speed);
 
-/// The cars about the player's in the picture. Nobody drives them yet: they stay where they are around the
-/// player's, as fast as it is, on the road, to be looked at and to see what they cost.
+/// The cars about the player's in the picture: those that the computer drives, or, where nobody does (a
+/// recorded lap, a car that stands), about the player's car and as fast as it is, to be looked at.
 class OtherCars {
 public:
     /// What one of the field's models is made of, which has to last as long as this shows it
@@ -34,7 +36,11 @@ public:
         std::vector<std::vector<std::size_t>> hidden;
     };
     /// Of this many cars, the models in turn, each in its liveries in turn
-    void setContent(std::vector<Kind> kinds, std::size_t cars, const Track& track);
+    /// @param apart Traffic::Wish::apart
+    void setContent(std::vector<Kind> kinds, std::size_t cars, const Track& track,
+                    std::optional<double> apart = {});
+    /// The same cars, for the computer to drive
+    Traffic::Wish wish() const;
 
     /// The player's car
     struct Player {
@@ -56,10 +62,11 @@ public:
         /// By any clock (s)
         double now = 0.0;
     };
+    /// @param driven where the computer has them, if it drives them
     /// @param spray takes the water they throw up
     /// @param seconds since the last frame; 0 while everything stands still
-    void advance(const Player& player, const Around& around, Ground& ground, TyreSpray& spray,
-                 double seconds);
+    void advance(const Player& player, std::span<const std::optional<DriveThread::Other>> driven,
+                 const Around& around, Ground& ground, TyreSpray& spray, double seconds);
     /// Into the picture, with their shadows and lamps, once its camera is known
     void show(SceneState& state, double seconds);
 
@@ -79,17 +86,23 @@ private:
         OtherCar::Around around;
         TyreSpray::Due spray;
         bool plainer = false;
+        /// It is on the circuit
+        bool there = true;
         std::optional<OtherCar::Drawn> drawn;
     };
     /// On the road at a place of the lap
     void place(Car& car, double s, const Player& player, Ground& ground) const;
+    /// Where its driver has it
+    void follow(Car& car, const DriveThread::Other& driven) const;
 
     std::vector<Kind> kinds_;
     /// As `kinds_`; the cars point into it
     std::vector<OtherCarModel> models_;
+    std::vector<CarShape> shapes_;
     std::vector<Car> cars_;
     std::vector<SeenCar> seen_;
     const Track* track_ = nullptr;
+    std::optional<double> apart_;
     std::optional<double> s_;
 };
 

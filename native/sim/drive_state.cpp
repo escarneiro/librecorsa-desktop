@@ -109,6 +109,7 @@ DriveState stateOf(const DrivenCar& car) {
     if (car.weather())
         out.weather = weatherNow(*car.weather());
     out.wetness = vehicle.surroundings.wetness;
+    out.spray = vehicle.surroundings.spray;
     out.air = vehicle.surroundings.air;
     out.road = vehicle.surroundings.road;
     out.guide = car.guideReading();

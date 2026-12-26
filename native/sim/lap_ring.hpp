@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <span>
 
 /// Places and samples around a lap, whose end is its start
 namespace lcd {
@@ -20,6 +21,21 @@ inline double wrapHalf(double x, double size) {
 inline std::size_t around(std::size_t i, int by, std::size_t size) {
     const auto n = static_cast<std::ptrdiff_t>(size);
     return static_cast<std::size_t>(((static_cast<std::ptrdiff_t>(i) + by) % n + n) % n);
+}
+
+/// Straight between the values at even places round a lap
+/// @param s metres along it, not negative
+/// @param step between two of them
+template <class T, std::size_t E>
+double alongRing(std::span<const T, E> values, double s, double step) {
+    const std::size_t n = values.size();
+    const double place = s / step;
+    const double before = std::floor(place);
+    const double t = place - before;
+    const std::size_t i = around(0, static_cast<int>(before), n);
+    const auto a = static_cast<double>(values[i]);
+    const auto b = static_cast<double>(values[around(i, 1, n)]);
+    return t == 0.0 || a == b ? a : a + (b - a) * t;
 }
 
 } // namespace lcd

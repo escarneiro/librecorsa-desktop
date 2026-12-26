@@ -88,6 +88,8 @@ struct FieldWish {
     std::size_t cars = 0;
     /// The menus' ids of their models; none for the player's own
     std::vector<std::string> ids;
+    /// Traffic::Wish::apart
+    std::optional<double> apart{};
 };
 
 /// One of their models

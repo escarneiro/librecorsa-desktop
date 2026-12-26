@@ -351,9 +351,8 @@ npx tsx native/tools/reflection-pace-reference.ts > native/tests/reflection_pace
 ```
 
 The cars besides the player's are drawn together, each part once for all that show it (`render/car_field`), plainer from
-farther away (`content/car_levels`); `content/other_car` moves them and `sim/visible_cars` says which are drawn. Nobody
-drives them yet: `--field 20` puts twenty about the player's car, `--field 20,ID,ID` of listed models. Their rules are
-checked against the web's code:
+farther away (`content/car_levels`); `content/other_car` moves them and `sim/visible_cars` says which are drawn.
+`--field 20` puts twenty on the circuit, `--field 20,ID,ID` of listed models. Their rules are checked against the web's code:
 
 ```sh
 npx tsx native/tools/car-levels-reference.ts > native/tests/car_levels_reference.json
@@ -362,10 +361,20 @@ npx tsx native/tools/other-car-reference.ts > native/tests/other_car_reference.j
 ```
 
 What cars do to each other, the air behind them (`sim/car_wake`) and contact (`sim/car_contact`), is in
-`sim/cars_together`, checked by drives of several cars in the web's code. Nothing in the program uses it yet:
+`sim/cars_together`, checked by drives of several cars in the web's code:
 
 ```sh
 npx tsx native/tools/cars-together-reference.ts > native/tests/cars_together_reference.json
+```
+
+In a drive the computer drives them (`sim/traffic`), on the simulation's thread. `sim/computer_drivers` is one driver and a
+field of them; `sim/driver_tuning` sets a car's pace for its driver, `sim/driver_hands` works its controls, `sim/section_learning`
+learns each corner from the laps before, and `sim/dice` is the web's chance. They lap at their own pace and don't look out for
+each other or for the player yet. `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
+Whole races of theirs are compared with the web's (about a minute):
+
+```sh
+npx tsx native/tools/computer-drivers-reference.ts > native/tests/computer_drivers_reference.json
 ```
 
 A car's wheels turn about their tyres' own axles and blur at speed (`content/car_wheels`); a driven car's tyres are drawn flat on

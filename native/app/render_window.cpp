@@ -205,7 +205,8 @@ SceneControls::Content RenderWindow::content() const {
             .sound = car_->data ? car_->sound : nullptr,
             .soundSource = car_->soundSource,
             .others = others(),
-            .otherCars = fieldWish_.cars};
+            .otherCars = fieldWish_.cars,
+            .othersApart = fieldWish_.apart};
 }
 
 std::vector<OtherCars::Kind> RenderWindow::others() const {

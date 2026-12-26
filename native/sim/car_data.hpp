@@ -520,6 +520,12 @@ struct AutopilotData {
     /// More steering for each m/s² of cornering (rad). Missing: from the tyres' stiffness
     std::optional<double> understeer = std::nullopt;
     RacingLine line = RacingLine::F1;
+    /// How far onto the flat kerbs of a circuit's model its line may go, as a share of the room there
+    double kerbShare = 1.0;
+    /// The tallest kerb that its tyres run onto (m)
+    double tallestKerb = 0.08;
+    /// In a field of cars it changes down where a corner's exit finds it a gear too high (`Vehicle::kickdown`)
+    bool kicksDown = true;
     /// Of the aids, when dry and when wet. `traction` is a level of `tractionSlips`, or with that empty of
     /// the driver's scale; `abs` is one of `ElectronicsData::abs`.
     AidLevels dry;

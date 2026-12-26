@@ -1,0 +1,49 @@
+#pragma once
+
+#include "sim/computer_drivers.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace lcd {
+
+/// The computer's cars out on the circuit with the player, each with a driver, and no race between them: they
+/// lap at their own pace, rolling from the start, and don't make way for anybody yet (for 8.9). The player
+/// feels the air behind them, and their touch.
+class Traffic {
+public:
+    struct Wish {
+        /// Their models, which the cars take in turn
+        std::vector<CarData> kinds{};
+        std::size_t cars = 0;
+        double skill = kUsualSkill;
+        /// They start in a bunch before the player, as fast as it is and so far from each other (m);
+        /// otherwise all round the lap
+        std::optional<double> apart{};
+    };
+    /// They wait for `start`. None on a hill climb, where nobody laps
+    /// @param edges the player's car's
+    Traffic(const Wish& wish, const Track& track, Ground* ground, const Walls* walls,
+            std::shared_ptr<const AutopilotEdges> edges);
+
+    /// From the player's car on, each on its line and as new
+    /// @param seed the same one makes the same drive
+    void start(DrivenCar& player, std::uint32_t seed, DamageLevel damage);
+    /// After the player's own step, in the weather that its car has
+    void drive(double seconds, DrivenCar& player);
+
+    /// In the order of the cars. Those that the marshals took away stay in it (`ComputerDriver::removed`)
+    const std::vector<std::unique_ptr<ComputerDriver>>& drivers() const { return field_.drivers(); }
+
+private:
+    const Track& track_;
+    std::vector<std::unique_ptr<DrivenCar>> cars_;
+    DriverField field_;
+    std::optional<double> apart_;
+    bool started_ = false;
+};
+
+} // namespace lcd

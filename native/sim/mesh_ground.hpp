@@ -54,7 +54,8 @@ public:
     unsigned atEach(std::span<const GroundPoint> places, double from, std::span<GroundHit> hits,
                     std::size_t full) override;
     /// What the kerbs stand on
-    bool withoutKerbs(GroundPoint place, double from, GroundHit& hit) const;
+    bool withoutKerbs(GroundPoint place, double from, GroundHit& hit) const override;
+    double tallestKerb() const override { return tallestKerb_; }
 
     const std::string& layerName(std::size_t layer) const { return layers_[layer].name; }
 
@@ -97,6 +98,7 @@ private:
     const Layer& layerOf(std::uint32_t triangle) const { return layers_[triangles_[triangle].layer]; }
 
     bool fitted_;
+    double tallestKerb_;
     std::vector<Layer> layers_;
     std::vector<Triangle> triangles_;
     std::vector<Skin> skins_;

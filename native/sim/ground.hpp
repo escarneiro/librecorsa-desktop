@@ -4,6 +4,7 @@
 #include "sim/surface.hpp"
 
 #include <cstddef>
+#include <limits>
 #include <span>
 
 namespace lcd {
@@ -46,6 +47,11 @@ public:
                 found |= 1u << i;
         return found;
     }
+
+    /// `at`, but for the kerbs: what they stand on. Only a circuit's model knows
+    virtual bool withoutKerbs(GroundPoint /*place*/, double /*from*/, GroundHit& /*hit*/) const { return false; }
+    /// The tallest that a kerb may stand over it (m), where the circuit says so
+    virtual double tallestKerb() const { return std::numeric_limits<double>::infinity(); }
 
     /// Without texture or edges, so that one place tells all of what is under a tyre
     virtual bool smooth() const { return false; }

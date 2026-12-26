@@ -16,6 +16,12 @@ namespace {
 
 /// Each step is worked out in this many parts
 constexpr int kParts = 4;
+/// And of a car with the lighter physics
+constexpr int kLightParts = 2;
+/// The rear links are worked out again after a move of more than this (m)
+constexpr double kSameStance = 0.0005;
+/// Of the ground's slope, for a plane through it
+constexpr double kLeastUp = 0.2;
 // To let the suspension settle: held in place, then, when at rest, on its brakes
 constexpr int kHeldSteps = 300;
 constexpr int kFreeSteps = 600;
@@ -373,6 +379,8 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
     const DriverInput hold{.brake = rolling ? 0.0 : 1.0};
     if (rolling)
         state_.drive.gear = gearForSpeed(speed);
+    const bool lighter = std::exchange(light, false);
+    sinceLook_ = 0.0;
     held_ = true;
     for (int i = 0; i < kHeldSteps * kParts; i++) {
         findAxes();
@@ -383,7 +391,7 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
                          js::max(kLeastRadius, orElse(wheel.rollingRadius, 0.35));
         if (rolling)
             state_.drive.engineSpeed = drivenSpin() * ratio();
-        part(time, hold);
+        part(time, hold, {.since = time});
         state_.position.x = where.x;
         state_.position.z = where.z;
         state_.turning.y = 0.0;
@@ -391,7 +399,9 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
     held_ = false;
     if (!rolling)
         for (int i = 0; i < kFreeSteps * kParts; i++)
-            part(time, hold);
+            part(time, hold, {.since = time});
+    light = lighter;
+    rearStancesFor_.fill(std::numeric_limits<double>::quiet_NaN());
 
     state_.velocity = {};
     state_.turning = {};
@@ -459,8 +469,18 @@ void Vehicle::step(const DriverInput& given) {
     state_.walls.hardestInStep = 0.0;
 
     const Vector3 before = state_.velocity;
-    for (int i = 0; i < kParts; i++)
-        part(kVehicleStep / kParts, input);
+    const int parts = light ? kLightParts : kParts;
+    const double time = kVehicleStep / parts;
+    const unsigned count = lightSteps_++;
+    const bool look = !light || count % 2 == 0 ||
+                      std::ranges::any_of(state_.wheels, [](const VehicleWheel& w) { return !w.grounded; });
+    for (int i = 0; i < parts; i++) {
+        sinceLook_ += time;
+        const bool now = !light || (look && i == 0);
+        part(time, input, {.now = now, .since = sinceLook_, .first = i == 0});
+        if (now)
+            sinceLook_ = 0.0;
+    }
 
     Drivetrain& drive = state_.drive;
     drive.enginePower = engineWork_ / parts_;
@@ -473,11 +493,14 @@ void Vehicle::step(const DriverInput& given) {
     drive.sinceUp += kVehicleStep;
     drive.sinceDown += kVehicleStep;
     drive.limiting = js::max(0.0, drive.limiting - kVehicleStep);
-    state_.steering.mean = steeringSum_ / kParts;
+    state_.steering.mean = steeringSum_ / parts;
     steeringSum_ = 0.0;
     placed_ = false;
     spool(kVehicleStep);
-    heat();
+    if (!light)
+        heat(kVehicleStep);
+    else if (count % 4 == 0)
+        heat(4.0 * kVehicleStep);
     finishStep(before);
 }
 
@@ -511,21 +534,22 @@ double Vehicle::axleTwist(bool front) const {
 }
 
 /// One part of a step
-void Vehicle::part(double time, const DriverInput& input) {
+void Vehicle::part(double time, const DriverInput& input, const Looking& looking) {
     findAxes();
     state_.force = {};
     state_.torque = {};
-    placeMounts(time);
+    placeMounts(looking);
 
     std::array<VehicleWheel, 4>& wheels = state_.wheels;
     std::array<Footing, 4> footings;
     std::array<WheelStance, 4> stances;
+    const std::array<WheelStance, 2>& rear = rearStances();
     for (std::size_t i = 0; i < wheels.size(); i++) {
         const VehicleWheel& wheel = wheels[i];
         footings[i].asked = wheel.front ? -input.steer * lock() : 0.0;
-        stances[i] =
-            suspensions_[wheel.front ? 0 : 1].at(wheel.travel, footings[i].asked, wheel.left,
-                                                 orElse(wheel.loadedRadius, tyre(wheel).data.size.radius));
+        stances[i] = wheel.front ? suspensions_[0].at(wheel.travel, footings[i].asked, wheel.left,
+                                                      orElse(wheel.loadedRadius, tyre(wheel).data.size.radius))
+                                 : rear[i - 2];
         footings[i].stance = stances[i];
     }
     pressSprings(time, stances);
@@ -585,13 +609,36 @@ void Vehicle::part(double time, const DriverInput& input) {
 
     drive(time, input, roadTorque);
     pushAir(time);
-    touchFloor();
+    touchFloor(looking.first);
     move(time);
 }
 
-void Vehicle::placeMounts(double time) {
+/// Worked out again only once they have moved, on a car with the lighter physics
+const std::array<WheelStance, 2>& Vehicle::rearStances() {
+    const VehicleWheel& left = state_.wheels[2];
+    const VehicleWheel& right = state_.wheels[3];
+    const double usual = tyre(left).data.size.radius;
+    const std::array<double, 4> now{left.travel, right.travel, orElse(left.loadedRadius, usual),
+                                    orElse(right.loadedRadius, usual)};
+    bool same = light;
+    for (std::size_t i = 0; same && i < now.size(); i++)
+        same = std::abs(now[i] - rearStancesFor_[i]) <= kSameStance;
+    if (!same) {
+        rearStancesFor_ = now;
+        rearStances_ = {suspensions_[1].at(now[0], 0.0, true, now[2]),
+                        suspensions_[1].at(now[1], 0.0, false, now[3])};
+    }
+    return rearStances_;
+}
+
+double Vehicle::Plane::at(const Vector3& point) const {
+    return height - (normal.x * (point.x - place.x) + normal.z * (point.z - place.z)) / js::max(kLeastUp, normal.y);
+}
+
+void Vehicle::placeMounts(const Looking& looking) {
     const bool twisting = twistStiffness_ > 0.0;
-    for (VehicleWheel& wheel : state_.wheels) {
+    for (std::size_t i = 0; i < state_.wheels.size(); i++) {
+        VehicleWheel& wheel = state_.wheels[i];
         const Vector3& mount = wheel.mount;
         Vector3 place = mount;
         if (twisting) {
@@ -606,11 +653,20 @@ void Vehicle::placeMounts(double time) {
                 (wheel.front ? 1.0 - twistFrontShare_ : -twistFrontShare_) * state_.bodyTwistSpeed;
             wheel.mountSpeed += rotated({-rate * mount.y, rate * mount.x, 0.0}, state_.orientation);
         }
-        wheel.grounded = findGround(wheel);
-        if (wheel.grounded)
-            climb(wheel, time);
-        else
-            wheel.contactHeight = std::numeric_limits<double>::quiet_NaN();
+        if (looking.now) {
+            wheel.grounded = findGround(wheel);
+            if (wheel.grounded) {
+                climb(wheel, looking.since);
+                planes_[i] = {.found = true,
+                              .place = {wheel.mountPlace.x, wheel.mountPlace.z},
+                              .height = wheel.ground.height,
+                              .normal = wheel.ground.normal};
+            } else {
+                wheel.contactHeight = std::numeric_limits<double>::quiet_NaN();
+            }
+        } else if (wheel.grounded) {
+            wheel.ground.height = wheel.contactHeight = planes_[i].at(wheel.mountPlace);
+        }
         const double scale = strutScale(groundUnderWheel(wheel), axes_.up);
         wheel.travel = wheel.restLength - (wheel.mountPlace.y - wheel.hubHeight) * scale;
         wheel.travelSpeed = (wheel.hubSpeed - wheel.mountSpeed.y) * scale;
@@ -628,7 +684,7 @@ bool Vehicle::findGround(VehicleWheel& wheel) {
     const double level = std::sqrt(x * x + z * z);
     const GroundPoint middle{wheel.mountPlace.x, wheel.mountPlace.z};
     const double from = wheel.mountPlace.y + kLookFrom;
-    if (level < 1e-3)
+    if (light || level < 1e-3)
         return ground_->at(middle, from, wheel.ground);
     static const double steepest = js::tan(kSteepest);
     return groundUnder({.middle = middle,
@@ -768,15 +824,25 @@ void Vehicle::twistBody(double time) {
 }
 
 /// The car's floor scraping over the road
-void Vehicle::touchFloor() {
+void Vehicle::touchFloor(bool first) {
     const AeroData::Plank plank = car_.aero.plank.value_or(
         AeroData::Plank{.height = car_.aero.floorHeight, .front = toFront_, .rear = -toRear_});
-    for (const double forwards : {plank.front, plank.rear}) {
+    for (std::size_t end = 0; end < 2; end++) {
         const Vector3 point =
-            rotated({0.0, plank.height, forwards}, state_.orientation) + state_.position;
+            rotated({0.0, plank.height, end == 0 ? plank.front : plank.rear}, state_.orientation) + state_.position;
+        Plane& plane = floorPlanes_[end];
         GroundHit hit;
-        if (!ground_->at({point.x, point.z}, point.y + kLookFromFloor, hit))
-            continue;
+        if (light && !first) {
+            if (!plane.found)
+                continue;
+            hit.height = plane.at(point);
+            hit.normal = plane.normal;
+        } else {
+            const bool found = ground_->at({point.x, point.z}, point.y + kLookFromFloor, hit);
+            plane = {.found = found, .place = {point.x, point.z}, .height = hit.height, .normal = hit.normal};
+            if (!found)
+                continue;
+        }
         const double into = hit.height - point.y;
         if (into <= 0.0)
             continue;

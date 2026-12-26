@@ -116,6 +116,8 @@ add_executable(lcd_content_tests
     car_wheels_test.cpp
     car_test.cpp
     circuit_ground_test.cpp
+    computer_drivers_test.cpp
+    traffic_test.cpp
     visual_road_test.cpp
     seam_fill_test.cpp
     walls_test.cpp

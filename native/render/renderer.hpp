@@ -105,6 +105,8 @@ struct SceneState {
     std::vector<RoadLamp> roadLamps;
     std::vector<RoadBeam> roadBeams;
     RoadWater water;
+    /// What the cars ahead throw up from a wet road into the way, 0 to 1
+    double sprayAhead = 0.0;
     /// Where the falling rain blows to (m/s), and where a closed car keeps it out, with the way from the
     /// world to the car's axes
     std::array<double, 2> wind{};

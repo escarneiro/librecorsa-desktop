@@ -570,6 +570,7 @@ void Renderer::prepareWater(const SceneState& scene, VkExtent2D size) {
     FallingRain::Shown shown{.scene = {}, .most = plan_.streaks, .beamCars = plan_.beamCars};
     RainScene& rain = shown.scene;
     rain.rain = moment_.rain;
+    rain.spray = scene.sprayAhead;
     rain.windX = scene.wind[0];
     rain.windZ = scene.wind[1];
     rain.day = dayLevel(moment_);
