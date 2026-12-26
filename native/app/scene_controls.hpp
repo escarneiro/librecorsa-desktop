@@ -6,6 +6,7 @@
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
 #include "app/mfd_model.hpp"
+#include "app/other_cars.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
@@ -199,6 +200,9 @@ public:
         /// What the car sounds like while live; none for a silent car
         std::shared_ptr<const CarSoundFiles> sound;
         CarSoundSource soundSource;
+        /// The cars about it, and how many
+        std::vector<OtherCars::Kind> others = {};
+        std::size_t otherCars = 0;
     };
     /// Another car or circuit from now on, on the grid and standing; the last ones may go once this returns. The
     /// choice is kept in the settings, and in the recents.
@@ -605,6 +609,7 @@ private:
     void giveOff(double seconds, const CarPose& car, const CarShape& shape, const CarReadings& readings,
                  SceneState& state);
     /// The smoke, the dust and the rest that the tyres leave
+    void moveOthers(double seconds, const CarPose& car);
     void throwUp(double seconds, const CarPose& car, SceneState& state);
     void lightLamps(double seconds, const CarPose& car, const CarShape& shape, const CarReadings& readings,
                     const CarSurroundings& around, SceneState& state);
@@ -764,6 +769,9 @@ private:
     CarGrime grime_;
     CarParticles particles_{chance()};
     TyreSpray spray_{chance()};
+    OtherCars others_;
+    /// Where the camera was in the last frame
+    Vector3 lastEye_;
     LineGuide lineGuide_;
     /// The exhausts always spit
     bool flames_ = false;

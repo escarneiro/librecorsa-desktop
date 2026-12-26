@@ -136,6 +136,8 @@ add_library(lcd_sim STATIC
     tyre_spray.hpp
     tyre_wear.cpp
     tyre_wear.hpp
+    visible_cars.cpp
+    visible_cars.hpp
     vehicle.cpp
     vehicle.hpp
     vehicle_air.cpp

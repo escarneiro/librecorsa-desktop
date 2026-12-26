@@ -186,7 +186,7 @@ Matrix CarRig::onRoad(const CarPose& car, const CarShape& shape) const {
 }
 
 std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
-                                 std::span<const CarDriver::Posed> driver) const {
+                                 std::span<const CarDriver::Posed> driver, const Matrix* lean) const {
     Model posed = skeleton_;
     for (const CarDriver::Posed& part : driver)
         posed.nodes[part.node].local = part.local;
@@ -213,7 +213,8 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
         local = multiply(local, turnedZ(car.steering * steeringLock_));
     }
     const Matrix place = axes(car, shape);
-    const Matrix bodyPlace = body(car, shape);
+    const Matrix bodyPlace = lean != nullptr ? multiply(multiply(place, *lean), moved({0.0, -bodyDrop_, 0.0}))
+                                             : body(car, shape);
     std::vector<Matrix> out = posed.worldMatrices();
     for (std::size_t i = 0; i < out.size(); i++)
         out[i] = multiply(onWheel_[i] ? place : bodyPlace, out[i]);

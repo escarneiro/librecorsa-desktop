@@ -51,6 +51,10 @@ public:
         pageProperties_ = properties;
     }
 
+    /// Other cars about the player's, which stands on the grid again. It takes a while.
+    /// @throws std::exception as loadField does
+    void setField(FieldWish wish);
+
     /// These two, whatever the settings say
     void setGraphics(const GraphicsChoice& choice) { graphics_ = choice; }
     void setShadows(SunShadows shadows) { shadows_ = shadows; }
@@ -107,11 +111,14 @@ private:
     void finishLivery();
     /// What the scene drives and the title says, of what is loaded now
     SceneControls::Content content() const;
+    std::vector<OtherCars::Kind> others() const;
 
     /// What a loading gives
     struct Loaded {
         std::optional<LoadedCar> car;
         std::optional<LoadedTrack> track;
+        /// Of the new car, if there is one
+        std::vector<LoadedFieldCar> field;
         std::string problem;
     };
 
@@ -121,6 +128,10 @@ private:
     std::unique_ptr<LoadedCar> car_;
     std::unique_ptr<CarRig> rig_;
     std::unique_ptr<LoadedTrack> track_;
+    FieldWish fieldWish_;
+    std::vector<LoadedFieldCar> field_;
+    /// As field_, for those with a model of their own
+    std::vector<std::unique_ptr<CarRig>> fieldRigs_;
     Recording recording_;
     /// Asked for and not loading yet ("" for none)
     std::string wantCar_;

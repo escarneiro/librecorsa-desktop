@@ -86,6 +86,33 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     return out;
 }
 
+std::vector<LoadedFieldCar> loadField(const FieldWish& wish, const GameContent& game, const LoadedCar& player) {
+    std::vector<LoadedFieldCar> out;
+    if (wish.cars == 0)
+        return out;
+    const std::size_t models = std::max<std::size_t>(1, wish.ids.size());
+    for (std::size_t i = 0; i < std::min(models, wish.cars); i++) {
+        LoadedFieldCar& kind = out.emplace_back();
+        const ContentCar* listed = game.car(wish.ids.empty() ? player.id : wish.ids[i]);
+        if (!wish.ids.empty()) {
+            if (listed == nullptr)
+                throw std::runtime_error("No car is listed as " + wish.ids[i]);
+            if (listed->notDrivable)
+                throw std::runtime_error(wish.ids[i] + ": " + *listed->notDrivable);
+            kind.own = std::make_unique<LoadedCar>(loadCar(listed->model, listed->id));
+        }
+        const LoadedCar& car = kind.own ? *kind.own : player;
+        kind.levels = carLevels(car.model);
+        // No more of them than cars that wear them: each takes room on the graphics card
+        const std::size_t wearers = (wish.cars - i + models - 1) / models;
+        for (std::size_t s = 0; listed != nullptr && s < std::min(wearers, listed->skins.size()); s++)
+            kind.paints.push_back(readLivery(car.liverySlots, liveryOf(*listed, listed->skins[s])));
+        if (kind.paints.empty())
+            kind.paints.push_back(readLivery(car.liverySlots, std::nullopt));
+    }
+    return out;
+}
+
 LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package) {
     LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}, {}, {}, {}};
     out.road = {paintRubberLine(out.track), roadTiles(out.track.samples())};

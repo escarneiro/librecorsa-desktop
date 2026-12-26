@@ -103,6 +103,9 @@ add_executable(lcd_content_tests
     car_driver_test.cpp
     car_dash_test.cpp
     car_dents_test.cpp
+    car_levels_test.cpp
+    other_car_test.cpp
+    visible_cars_test.cpp
     car_extras_test.cpp
     car_finish_test.cpp
     car_fumes_test.cpp

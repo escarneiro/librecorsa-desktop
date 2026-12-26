@@ -6,11 +6,13 @@
 #include "content/car_dents.hpp"
 #include "content/car_extras.hpp"
 #include "content/car_file.hpp"
+#include "content/car_levels.hpp"
 #include "content/car_livery.hpp"
 #include "content/car_mirrors.hpp"
 #include "content/car_wheels.hpp"
 #include "content/car_wipers.hpp"
 #include "content/crowd.hpp"
+#include "content/game_content.hpp"
 #include "content/headlamps.hpp"
 #include "content/model.hpp"
 #include "content/stand_in_driver.hpp"
@@ -80,6 +82,26 @@ struct LoadedCar {
 
 /// @throws std::exception when the model, or the physics of a mod's car, can't be read
 LoadedCar loadCar(const std::filesystem::path& model, std::string id, const WornLivery& worn = {});
+
+/// The cars about the player's that are asked for
+struct FieldWish {
+    std::size_t cars = 0;
+    /// The menus' ids of their models; none for the player's own
+    std::vector<std::string> ids;
+};
+
+/// One of their models
+struct LoadedFieldCar {
+    /// None: the player's car
+    std::unique_ptr<LoadedCar> own;
+    /// As drawn from farther away
+    CarLevels levels;
+    /// The liveries they wear: one at least
+    std::vector<LiveryPaint> paints;
+};
+
+/// @throws std::exception as loadCar does, or for an id that isn't listed or that can't be driven
+std::vector<LoadedFieldCar> loadField(const FieldWish& wish, const GameContent& game, const LoadedCar& player);
 
 struct LoadedTrack {
     /// Its `track_data.json`

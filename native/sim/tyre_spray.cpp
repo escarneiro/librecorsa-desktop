@@ -46,22 +46,24 @@ void TyreSpray::clear() {
     puffs_.clear();
     seen_.clear();
     next_ = 0;
-    rear_ = front_ = plume_ = 0.0;
+    due_ = {};
 }
 
 void TyreSpray::advance(double seconds, const Car* car, const Air& air) {
-    if (car != nullptr && seconds > 0.0)
-        throwUp(seconds, *car, air.water);
+    if (car != nullptr)
+        throwUp(seconds, *car, air.water, due_);
     drift(seconds, air);
 }
 
-void TyreSpray::throwUp(double seconds, const Car& car, double water) {
+void TyreSpray::throwUp(double seconds, const Car& car, double water, Due& due) {
+    if (!(seconds > 0.0))
+        return;
     const Vector3 velocity = car.ahead * car.speed;
     const double speed = std::sqrt(dot(velocity, velocity));
     const double wet = sprayAmount(speed, car.wetness, water);
     const double amount = wet * car.onRoad * amount_.rate;
     if (amount < kLeast) {
-        rear_ = front_ = plume_ = 0.0;
+        due = {};
         return;
     }
     const double fast = smoothStep(speed, kStarts, kFull) * amount_.plume;
@@ -73,9 +75,9 @@ void TyreSpray::throwUp(double seconds, const Car& car, double water) {
     // In the web's order of chances
     const auto any = [&] { return random_(); };
 
-    rear_ = js::min(kMostDue, rear_ + seconds * kRearRate * amount);
-    while (rear_ >= 1.0) {
-        rear_ -= 1.0;
+    due.rear = js::min(kMostDue, due.rear + seconds * kRearRate * amount);
+    while (due.rear >= 1.0) {
+        due.rear -= 1.0;
         const Vector3& tyre = car.tyres[any() < 0.5 ? 2 : 3];
         const double side = any() * 0.4 - 0.2;
         const double carried = kCarried * (0.85 + 0.25 * any());
@@ -96,9 +98,9 @@ void TyreSpray::throwUp(double seconds, const Car& car, double water) {
         add(p);
     }
 
-    front_ = js::min(kMostDue, front_ + seconds * kFrontRate * amount);
-    while (front_ >= 1.0) {
-        front_ -= 1.0;
+    due.front = js::min(kMostDue, due.front + seconds * kFrontRate * amount);
+    while (due.front >= 1.0) {
+        due.front -= 1.0;
         const std::size_t which = any() < 0.5 ? 0 : 1;
         const Vector3& tyre = car.tyres[which];
         const double outwards = which == 0 ? 1.8 : -1.8;
@@ -116,9 +118,9 @@ void TyreSpray::throwUp(double seconds, const Car& car, double water) {
         add(p);
     }
 
-    plume_ = js::min(kMostDue, plume_ + seconds * kPlumeRate * amount);
-    while (plume_ >= 1.0) {
-        plume_ -= 1.0;
+    due.plume = js::min(kMostDue, due.plume + seconds * kPlumeRate * amount);
+    while (due.plume >= 1.0) {
+        due.plume -= 1.0;
         const Vector3& a = car.tyres[2];
         const Vector3& b = car.tyres[3];
         const double behind = 0.7 + 0.5 * any();

@@ -29,8 +29,9 @@ public:
     /// From each node's space to the world
     /// @param shape has the place of the axles
     /// @param driver what of the driver moves (CarDriver::pose)
+    /// @param lean of its body about the ground under it, but not of its wheels
     std::vector<Matrix> pose(const CarPose& car, const CarShape& shape,
-                             std::span<const CarDriver::Posed> driver = {}) const;
+                             std::span<const CarDriver::Posed> driver = {}, const Matrix* lean = nullptr) const;
     /// From the car's axes, whose origin is on the ground between the axles, to the world
     static Matrix axes(const CarPose& car, const CarShape& shape);
     /// How far ahead of the model's origin the point between its axles is

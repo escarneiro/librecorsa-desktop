@@ -139,6 +139,13 @@ int main(int argc, char** argv) {
         "Which clouds there are, by a number, instead of others each time the weather "
         "starts. Pictures have those of 1.",
         "number");
+    const QCommandLineOption field(
+        "field",
+        QString("So many other cars about the player's, up to %1, that keep their places around it, to look at and to "
+                "measure: they are of its model in its liveries, or of the listed models whose ids follow, as in "
+                "20,ID,ID.")
+            .arg(lcd::CarField::kMostCars),
+        "count");
     const QCommandLineOption windowed("windowed", "Start in a window this time, whatever the settings keep.");
     const QCommandLineOption dev("dev",
                                  "Start at the test panel (the scene's own controls, devices, sound and force tests) "
@@ -171,7 +178,7 @@ int main(int argc, char** argv) {
                         timings,      tone,         carFile,    trackFile, modFolder, view,     at,
                         braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits, crash,
                         settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
-                        fullGarage,   crowdFlashes, cloudSeed});
+                        fullGarage,   crowdFlashes, cloudSeed, field});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -401,6 +408,21 @@ int main(int argc, char** argv) {
                                   .car = lcd::builtInFile(LCD_DEFAULT_CAR).toStdString(),
                                   .track = lcd::builtInFile(LCD_DEFAULT_TRACK).toStdString()});
         window.setTitle("LibreCorsa Desktop");
+        if (options.isSet(field)) {
+            const QStringList parts = options.value(field).split(',');
+            bool number = false;
+            lcd::FieldWish wish{.cars = parts.first().toUInt(&number), .ids = {}};
+            if (!number || wish.cars > lcd::CarField::kMostCars)
+                return fail(QString("--field takes a number up to %1, then the ids of listed cars if wanted")
+                                .arg(lcd::CarField::kMostCars));
+            for (const QString& id : parts.mid(1))
+                wish.ids.push_back(id.toStdString());
+            try {
+                window.setField(std::move(wish));
+            } catch (const std::exception& e) {
+                return fail(QString::fromUtf8(e.what()));
+            }
+        }
         window.setPage(QUrl(QStringLiteral("qrc:/qml/Main.qml")),
                        {// The self-test goes on to the test panel after the title screen
                         {QStringLiteral("dev"), options.isSet(dev) || options.isSet(selfTest)},

@@ -1,5 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#ifdef FIELD
+#define THIS_CAR seen[gl_InstanceIndex]
+#endif
 #include "model.glsl"
 #include "skin.glsl"
 
@@ -11,13 +14,27 @@ layout(location = 1) out vec2 outUv;
 layout(location = 2) out vec3 outPlace;
 layout(location = 3) out float outThere;
 layout(location = 4) out vec3 outAtPart;
+#ifdef FIELD
+layout(location = 5) flat out uint outCar;
+#endif
 
 void main() {
+#ifdef FIELD
+    outCar = THIS_CAR;
+    // Not there on this car: its triangles are drawn nowhere
+    if (shareOfPart() == 0.0) {
+        outNormal = outPlace = outAtPart = vec3(0.0);
+        outUv = vec2(0.0);
+        outThere = 0.0;
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+#endif
     mat4 now = placeNow();
     vec3 at = position;
     vec3 facing = normal;
-    if (tyre != kNoTyre) {
-        ShapedTyre shaped = shapedTyre(tyres[tyre], position, normal);
+    if (tyreOfPart() != kNoTyre) {
+        ShapedTyre shaped = shapedTyre(shapeOfTyre(), position, normal);
         at = shaped.place;
         facing = shaped.normal;
     }

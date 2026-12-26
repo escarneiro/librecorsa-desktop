@@ -47,6 +47,17 @@ ShownCircuit shownCircuit(const LoadedTrack& track) {
     return {track.scenery, track.road, track.crowd};
 }
 
+std::vector<ShownFieldCar> shownField(const std::vector<LoadedFieldCar>& field) {
+    std::vector<ShownFieldCar> out;
+    for (const LoadedFieldCar& kind : field) {
+        ShownFieldCar& shown = out.emplace_back(kind.own ? &kind.own->model : nullptr, kind.levels,
+                                                std::vector<const LiveryPaint*>());
+        for (const LiveryPaint& paint : kind.paints)
+            shown.paints.push_back(&paint);
+    }
+    return out;
+}
+
 } // namespace
 
 namespace {
@@ -54,6 +65,13 @@ namespace {
 std::unique_ptr<CarRig> rigOf(const LoadedCar& car) {
     const CarData data = car.data.value_or(CarData{});
     return std::make_unique<CarRig>(car.model, car.bodyDrop, data.wheelLock, shapeOf(data).middle);
+}
+
+std::vector<std::unique_ptr<CarRig>> rigsOf(const std::vector<LoadedFieldCar>& field) {
+    std::vector<std::unique_ptr<CarRig>> out;
+    for (const LoadedFieldCar& kind : field)
+        out.push_back(kind.own ? rigOf(*kind.own) : nullptr);
+    return out;
 }
 
 bool samePlace(const std::filesystem::path& a, const std::filesystem::path& b) {
@@ -185,7 +203,33 @@ SceneControls::Content RenderWindow::content() const {
             .shown = titleContent(track_->track, listed, car_->file, car_->mod,
                                   game_ ? game_->car(car_->id) : nullptr),
             .sound = car_->data ? car_->sound : nullptr,
-            .soundSource = car_->soundSource};
+            .soundSource = car_->soundSource,
+            .others = others(),
+            .otherCars = fieldWish_.cars};
+}
+
+std::vector<OtherCars::Kind> RenderWindow::others() const {
+    std::vector<OtherCars::Kind> out;
+    for (std::size_t i = 0; i < field_.size(); i++) {
+        const LoadedFieldCar& kind = field_[i];
+        OtherCars::Kind& other = out.emplace_back(kind.own ? kind.own.get() : car_.get(),
+                                                  kind.own ? fieldRigs_[i].get() : rig_.get(),
+                                                  std::vector<std::vector<std::size_t>>());
+        for (const LiveryPaint& paint : kind.paints)
+            other.hidden.push_back(paint.hidden);
+    }
+    return out;
+}
+
+void RenderWindow::setField(FieldWish wish) {
+    std::vector<LoadedFieldCar> field = loadField(wish, *game_, *car_);
+    std::vector<std::unique_ptr<CarRig>> rigs = rigsOf(field);
+    if (renderer_)
+        renderer_->setModels(shownCar(*car_), shownCircuit(*track_), shownField(field));
+    std::swap(field_, field);
+    std::swap(fieldRigs_, rigs);
+    fieldWish_ = std::move(wish);
+    scene_.setContent(content());
 }
 
 void RenderWindow::ask(const std::string& carId, const std::string& trackId) {
@@ -217,11 +261,13 @@ void RenderWindow::startLoading() {
     if (track != nullptr)
         trackFile.emplace(track->data, track->id, track->package);
     scene_.setLoading(true);
-    loading_ = std::async(std::launch::async, [carFile, trackFile] {
+    loading_ = std::async(std::launch::async, [carFile, trackFile, game = game_, wish = fieldWish_] {
         Loaded out;
         try {
             if (carFile)
                 out.car.emplace(std::apply(loadCar, *carFile));
+            if (out.car && wish.cars > 0)
+                out.field = loadField(wish, *game, *out.car);
             if (trackFile)
                 out.track.emplace(std::apply(loadTrackScene, *trackFile));
         } catch (const std::exception& e) {
@@ -248,10 +294,12 @@ void RenderWindow::finishLoading() {
     auto car = loaded.car ? std::make_unique<LoadedCar>(std::move(*loaded.car)) : nullptr;
     auto track = loaded.track ? std::make_unique<LoadedTrack>(std::move(*loaded.track)) : nullptr;
     auto rig = car ? rigOf(*car) : nullptr;
+    auto fieldRigs = rigsOf(loaded.field);
     try {
         // Onto the card first: if that fails, what is shown stays
         if (renderer_)
-            renderer_->setModels(shownCar(car ? *car : *car_), shownCircuit(track ? *track : *track_));
+            renderer_->setModels(shownCar(car ? *car : *car_), shownCircuit(track ? *track : *track_),
+                                 shownField(car ? loaded.field : field_));
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
         scene_.setLoading(false, QString::fromUtf8(e.what()));
@@ -265,6 +313,8 @@ void RenderWindow::finishLoading() {
             std::fprintf(stderr, "%s\n", note.c_str());
         std::swap(car_, car);
         std::swap(rig_, rig);
+        std::swap(field_, loaded.field);
+        std::swap(fieldRigs_, fieldRigs);
     }
     if (track)
         std::swap(track_, track);
@@ -443,7 +493,7 @@ bool RenderWindow::tryDrawFrame() {
             renderer_->attach(surface);
         else
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, shownCar(*car_),
-                                                   shownCircuit(*track_));
+                                                   shownCircuit(*track_), shownField(field_));
     }
     finishLoading();
     finishLivery();

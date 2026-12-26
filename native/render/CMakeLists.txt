@@ -20,6 +20,8 @@ add_library(lcd_render STATIC
     bloom.hpp
     camera.cpp
     camera.hpp
+    car_field.cpp
+    car_field.hpp
     car_reflections.cpp
     car_reflections.hpp
     cloud_cascades.cpp
@@ -65,18 +67,22 @@ add_library(lcd_render STATIC
     falling_rain.hpp
     fumes.cpp
     fumes.hpp
+    in_picture.hpp
     lamp_flares.cpp
     lamp_flares.hpp
     mirror_glass.cpp
     mirror_glass.hpp
     mirror_strip.cpp
     mirror_strip.hpp
+    model_parts.cpp
+    model_parts.hpp
     model_view.cpp
     model_view.hpp
     occlusion.cpp
     occlusion.hpp
     overlay.cpp
     overlay.hpp
+    part_constants.hpp
     particles.cpp
     particles.hpp
     picture.cpp
@@ -205,6 +211,11 @@ lcd_add_shaders(lcd_render
     shaders/tone_map.frag
     shaders/visor_water.frag
     shaders/windscreen_water.frag)
+# For many cars at once (car_field.cpp)
+lcd_add_shader_variant(lcd_render field.vert shaders/model.vert FIELD)
+lcd_add_shader_variant(lcd_render field.frag shaders/model.frag FIELD)
+lcd_add_shader_variant(lcd_render field_shadow.vert shaders/shadow.vert FIELD)
+lcd_add_shader_variant(lcd_render field_shadow.frag shaders/shadow.frag FIELD)
 # What air scatters, from tools/atmosphere-reference.ts
 lcd_embed(lcd_render atmosphere.bin kAtmosphere)
 # What clouds are made of, from tools/cloud-march-reference.ts

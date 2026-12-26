@@ -479,7 +479,8 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | The driver's view: own field of view (`cockpitFovDeg`), the neck, looking around with the right stick (`head-motion.ts`; the right stick is throttle and brake by default here, so it needs a way round that), the helmet camera, moving the seat (`camera-nudges.ts`) | 7.8 | Done in 8.1, but for looking around (8.2) |
 | The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
-| Flag panels at the marshal posts, flags on the cars' panels, Auto for the HUD's mirror, the pit guide and the road's edges off in the pit lane, other cars' spray, own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 |
+| Flag panels at the marshal posts, flags on the cars' panels, own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 |
+| The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
 | The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them |
 | The views beside the track | 7.8 | Milestone 9 |
 | Automatic quality | 7.3 | If a weaker card asks for it |
@@ -502,7 +503,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.3** The in-car menu (`mfd-tabs.ts`, `mfd-input.ts`): its tabs, the car's dials while driving (traction control, ABS, brake bias, maps, differential), the keys' layouts that go with it, and the car's extra switches (`extra-switches.ts`) | L | A dial turned while driving changes the car as in the web |
 | [x] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
 | [x] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
-| [ ] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
+| [x] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
 | [ ] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver, `contact-guard.ts`' part for races here) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
 | [ ] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
 | [ ] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
@@ -604,6 +605,32 @@ field is made of its hosted cars; here it races with the test car and the player
   them); damage on the dashes of LibreCorsa's own cars and in the other HUD layouts; what of a mod's body shakes with the
   engine (exhausts, bonnets, bumpers) and its seat belts; the web's key and menu item for starting a flying lap at any
   time (L), which no step had planned
+
+8.6, many cars in the picture (`render/car_field`, `render/model_parts`, `content/other_car`, `content/car_levels`,
+`sim/visible_cars`, `app/other_cars`):
+
+- What of a model is on the graphics card (`ModelParts`) is apart from how one car of it is drawn (`ModelView`), so all
+  cars of a model share it, the player's too. `CarField` draws each part once for all the cars that show it in the same
+  paint; the shaders are the player's car's, compiled a second time (`FIELD`). They are in the scene, the sun's shadows,
+  what the player's car reflects, and the mirrors
+- Each has its livery, wheels that turn and blur, driver, lamps with their glare and their streaks on a wet road, dirt and
+  rain, a shadow on the ground, a body that leans, hot brakes and spray. Within 18 m of the player's its tyres are laid
+  on the road. What each is told is compared with the web's `poseOpponent` (`other-car-reference.ts`), and which cars are
+  drawn (all on High, else the 12 nearest) with its `selectVisibleCars` (`visible-cars-reference.ts`)
+- From 48 m away (12 m on Low) a car has the web's fewer triangles, made with the same library when it is loaded: the same
+  ones to the last (`car-levels-reference.ts`). Models whose triangles share no corners hardly get plainer that way, so
+  they are done again across their seams. Shorter than 62 pixels (95 on Medium and Low), a car is some 5,000 to 13,000
+  triangles. Other than in the web, that isn't one mesh in a few colours but the same parts, plainer, and it is switched
+  at once, not faded
+- The shadows are always the plainer car's: the picture is the same, and it saves 0.7 ms
+- Twenty cars at Spa on High at 1920x1080, on the RX 6600: 7.3 ms of the card's time a frame with the autopilot driving,
+  counted for its full clock (2500 MHz), 4.9 without them, and 0.5 ms more of the processor's; with six models at once 7.7.
+  It held 60 frames/s, and after the first second, which is slow without them too, no frame took the card over 15.8 ms at
+  the lower clock it chose. Standing, on Medium 4.6 ms (2.6 without them), and on Low 2.2
+- Nobody drives them yet. `--field 20` puts that many about the player's car, which keep their places around it;
+  `--field 20,ID,ID` takes listed models. Auto for the HUD's mirror has it on while others are about
+- Left out: the other cars' headlights on the road (`opponent-beams.ts`); their own dashes, which are dark; how many are
+  shown, for the player to choose (8.12); ghosts (milestone 9) and a name over a car (online)
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

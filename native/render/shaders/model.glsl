@@ -108,6 +108,7 @@ layout(set = 0, binding = 1, std430) readonly buffer Materials {
 
 const uint kNoBones = 0xFFFFFFFFu;
 const uint kNoTyre = 0xFFFFFFFFu;
+#ifndef FIELD
 layout(push_constant) uniform Part {
     mat4 world;
     uint material;
@@ -126,3 +127,74 @@ layout(push_constant) uniform Part {
     // Which of `tyres` it is, or kNoTyre
     uint tyre;
 };
+
+mat4 placeOfPart() { return world; }
+uint tyreOfPart() { return tyre; }
+TyreShape shapeOfTyre() { return tyres[tyre]; }
+vec4 lookOfTyre() { return tyreLooks[tyre]; }
+vec4 fitOfTyre() { return tyreFits[tyre]; }
+float shareOfPart() { return share; }
+uint glowsOfPart() { return glows; }
+vec3 glowOfPart() { return glow; }
+vec4 grimeOfCar() { return carGrime; }
+vec4 groundUnderCar() { return carGround; }
+/// Whether the car keeps the rain off this place
+bool keptDry(vec3 place) {
+    return dot(dryGlass.xyz, place) + dryGlass.w < 0.0 && abs(dot(dryDoors.xyz, place) + dryDoors.w) < 1.0;
+}
+#else
+// For many cars at once (car_field.cpp): what differs from car to car isn't pushed, but looked up. The shader says before
+// this which car it is at, THIS_CAR, in `others`.
+layout(push_constant) uniform Part {
+    uint material;
+    // In the car's own
+    uint node;
+    uint part;
+    uint firstBone;
+    int toSkinned;
+    uint cascade;
+};
+struct OtherCar {
+    // As carGrime and carGround
+    vec4 grime;
+    vec4 ground;
+    // Where its own begin in `places`, for its nodes and then its bones, and in `states`
+    uint nodes;
+    uint bones;
+    uint parts;
+    uint unused;
+};
+struct PartState {
+    // As in the other `Part`
+    vec3 glow;
+    uint glows;
+    float share;
+    // In `otherTyres`, or kNoTyre
+    uint tyre;
+    vec2 unused;
+};
+struct OtherTyre {
+    TyreShape shape;
+    vec4 look;
+    vec4 fit;
+};
+layout(set = 2, binding = 0, std430) readonly buffer Others { OtherCar others[]; };
+layout(set = 2, binding = 1, std430) readonly buffer Places { mat4 places[]; };
+layout(set = 2, binding = 2, std430) readonly buffer States { PartState states[]; };
+layout(set = 2, binding = 3, std430) readonly buffer Tyres { OtherTyre otherTyres[]; };
+// The cars in a picture, by instance
+layout(set = 2, binding = 4, std430) readonly buffer Seen { uint seen[]; };
+
+PartState stateOfPart() { return states[others[THIS_CAR].parts + part]; }
+mat4 placeOfPart() { return places[others[THIS_CAR].nodes + node]; }
+uint tyreOfPart() { return states[others[THIS_CAR].parts + part].tyre; }
+TyreShape shapeOfTyre() { return otherTyres[tyreOfPart()].shape; }
+vec4 lookOfTyre() { return otherTyres[tyreOfPart()].look; }
+vec4 fitOfTyre() { return otherTyres[tyreOfPart()].fit; }
+float shareOfPart() { return stateOfPart().share; }
+uint glowsOfPart() { return stateOfPart().glows; }
+vec3 glowOfPart() { return stateOfPart().glow; }
+vec4 grimeOfCar() { return others[THIS_CAR].grime; }
+vec4 groundUnderCar() { return others[THIS_CAR].ground; }
+bool keptDry(vec3 place) { return false; }
+#endif

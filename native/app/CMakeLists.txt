@@ -30,6 +30,8 @@ add_executable(librecorsa-desktop
     input_status.hpp
     loaded_scene.cpp
     loaded_scene.hpp
+    other_cars.cpp
+    other_cars.hpp
     main.cpp
     mfd_model.cpp
     mfd_model.hpp

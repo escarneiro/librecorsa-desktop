@@ -47,6 +47,8 @@ struct GraphicsPlan {
     /// Streaks in the heaviest rain, and the cars whose beams show in it (rain-fx.ts, headlight-cones.ts)
     double streaks = 4800.0;
     std::size_t beamCars = 4;
+    /// Other cars shorter than this in a picture are drawn as from far away: half-way through the web's fade
+    double farCarPixels = 62.0;
     /// The rain on the glass before the driver
     GlassWaterDetail glassWater = GlassWaterDetail::High;
     /// Of the people in the stands (drive-session.ts's `crowdTier`)

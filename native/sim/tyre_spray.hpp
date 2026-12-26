@@ -72,6 +72,15 @@ public:
     void set(const Amount& amount);
     /// @param car none while nobody drives, or none of its tyres is on the road: what is in the air goes on
     void advance(double seconds, const Car* car, const Air& air);
+    /// The water that another car has yet to throw up; a new one for each
+    struct Due {
+        double rear = 0.0;
+        double front = 0.0;
+        double plume = 0.0;
+    };
+    /// And its water, before advance() for the same frame: it all shares the most that is in the air at once
+    /// @param water Air::water
+    void throwUp(double seconds, const Car& car, double water, Due& due);
     /// Nothing is left of it
     void clear();
 
@@ -99,7 +108,6 @@ private:
         double turn = 0.0;
         double turning = 0.0;
     };
-    void throwUp(double seconds, const Car& car, double water);
     void add(Puff puff);
     void drift(double seconds, const Air& air);
 
@@ -108,9 +116,7 @@ private:
     std::vector<Puff> puffs_;
     std::size_t next_ = 0;
     // Puffs that are due, in parts of one
-    double rear_ = 0.0;
-    double front_ = 0.0;
-    double plume_ = 0.0;
+    Due due_;
     std::vector<SeenSpray> seen_;
 };
 

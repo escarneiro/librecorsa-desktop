@@ -249,6 +249,7 @@ void SceneControls::setContent(Content content) {
     seating_ = TyreSeating(rig_->seatedWheels(wheels_.tyres()));
     drawnGround_.emplace(*track_);
     screens_.clear();
+    others_.setContent(std::move(content.others), content.otherCars, *track_);
     setCarSound(std::move(content.sound), content.soundSource);
     data_ = std::move(content.data);
     recordingFile_ = std::move(content.recording);
@@ -1710,21 +1711,6 @@ GrimeSource grimeSource(const DriveState& state) {
     return out;
 }
 
-/// From here on the air leaves no drops on a car, but a sheet of water (m/s)
-constexpr double kSheetSpeed = 50.0;
-
-/// @param road from the car's axes to the world, on the ground under it
-/// @param speed m/s
-Grime grimeOn(const Matrix& road, const CarGrime& grime, double speed) {
-    const Vector3 at = transformed({0.0, 0.0, 0.0}, road);
-    const Vector3 up = normalized(transformed({0.0, 1.0, 0.0}, road) - at);
-    return {static_cast<float>(grime.dirt),
-            {static_cast<float>(up.x), static_cast<float>(up.y), static_cast<float>(up.z),
-             static_cast<float>(-dot(up, at))},
-            static_cast<float>(grime.wet),
-            static_cast<float>(std::min(1.0, std::abs(speed) / kSheetSpeed))};
-}
-
 /// The car as it is drawn, for the marks its tyres leave: a little ahead of the last step that was worked out
 RoadMarks::Car rollingCar(const DriveState& state, const CarPose& drawn) {
     RoadMarks::Car out;
@@ -1854,6 +1840,7 @@ SceneState SceneControls::drawn() {
     if (live_ && !waiting())
         state.rolling = rollingCar(live_->state(), car);
     drawWheels(car, shape, state.frozen ? 0.0 : seconds, state);
+    moveOthers(state.frozen ? 0.0 : seconds, car);
     throwUp(state.frozen ? 0.0 : seconds, car, state);
     state.spray = spray_.seen();
     if (live_)
@@ -1928,6 +1915,8 @@ SceneState SceneControls::drawn() {
     aimCamera(seconds, car, shape, state);
     wetGlass(state.frozen ? 0.0 : seconds, car, shape, state);
     lightLamps(seconds, car, shape, readings.car, around, state);
+    others_.show(state, state.frozen ? 0.0 : seconds);
+    lastEye_ = {state.camera.position[0], state.camera.position[1], state.camera.position[2]};
     giveOff(state.frozen ? 0.0 : seconds, car, shape, readings.car, state);
     placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
                  state);
@@ -1950,6 +1939,32 @@ void SceneControls::setPicture(const Picture& picture) {
                                  : WindscreenWater::Amount::high());
     }
     picture_ = picture;
+}
+
+void SceneControls::moveOthers(double seconds, const CarPose& car) {
+    if (others_.count() == 0)
+        return;
+    OtherCars::Player player;
+    player.position = car.position;
+    player.speed = dot(car.velocity, rotated({0.0, 0.0, 1.0}, car.orientation));
+    player.steering = car.steering;
+    if (live_) {
+        player.throttle = live_->state().throttle;
+        player.brake = live_->state().brake;
+    }
+    CarSurroundings lamps;
+    lamps.sunElevationDeg = sky_.elevation;
+    lamps.headlights = lights_.on(sky_.elevation, sky_.rain);
+    lamps.rain = sky_.rain;
+    others_.advance(player,
+                    {.lamps = lamps,
+                     .wetness = live_ ? live_->state().wetness : 0.0,
+                     .water = weather_.water,
+                     .rain = weather_.rain,
+                     .quality = picture_.quality,
+                     .camera = lastEye_,
+                     .now = std::chrono::duration<double>(since_.time_since_epoch()).count()},
+                    ground_ != nullptr ? *ground_ : *drawnGround_, spray_, seconds);
 }
 
 void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& state) {
@@ -2128,11 +2143,11 @@ void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, doub
     const hud::MirrorChoice choice = settings_.virtualMirror == "always" ? hud::MirrorChoice::Always
                                      : settings_.virtualMirror == "off"  ? hud::MirrorChoice::Off
                                                                          : hud::MirrorChoice::Auto;
-    // Nobody else drives here until races come
     const bool shown = driven && place &&
                        hud::mirrorWanted({.view = view.hudMirror,
                                           .choice = choice,
-                                          .carMirrorsCoverSides = framed && mirrors_->coverSides()});
+                                          .carMirrorsCoverSides = framed && mirrors_->coverSides(),
+                                          .othersAbout = others_.about()});
     if (shown) {
         const auto pixels = [&](double units) { return static_cast<float>(units * picture_.pixelRatio); };
         state.mirrors.strip = {single(CarRig::axes(car, shape)),

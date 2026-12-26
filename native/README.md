@@ -12,7 +12,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [SDL](https://libsdl.org) 3 | Wheels, gamepads, force feedback, sound | zlib | `SDL3-devel` |
 | Vulkan headers and loader | 3D | Apache 2.0 | `vulkan-devel` |
 | `glslangValidator` | Compiling the shaders, only while building | Mostly BSD | `glslang-devel` |
-| [meshoptimizer](https://github.com/zeux/meshoptimizer) | Unpacking compressed 3D models | MIT | `meshoptimizer-devel` |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) | Unpacking compressed 3D models, and plainer ones for cars far away | MIT | `meshoptimizer-devel` |
 | [nlohmann/json](https://github.com/nlohmann/json) 3 | Reading JSON | MIT | `nlohmann_json-devel` |
 | [stb_image](https://github.com/nothings/stb) | Reading JPEG and PNG pictures | Public domain or MIT | `stb-devel` |
 | [ICU](https://icu.unicode.org) | Searching and sorting the car and circuit lists as the web version (and V8) does: accents folded, names in alphabetical order | Unicode licence | `libicu-devel` |
@@ -348,6 +348,17 @@ has much to do. `render/reflection_pace` says when each is due, checked against 
 
 ```sh
 npx tsx native/tools/reflection-pace-reference.ts > native/tests/reflection_pace_reference.json
+```
+
+The cars besides the player's are drawn together, each part once for all that show it (`render/car_field`), plainer from
+farther away (`content/car_levels`); `content/other_car` moves them and `sim/visible_cars` says which are drawn. Nobody
+drives them yet: `--field 20` puts twenty about the player's car, `--field 20,ID,ID` of listed models. Their rules are
+checked against the web's code:
+
+```sh
+npx tsx native/tools/car-levels-reference.ts > native/tests/car_levels_reference.json
+npx tsx native/tools/visible-cars-reference.ts > native/tests/visible_cars_reference.json
+npx tsx native/tools/other-car-reference.ts > native/tests/other_car_reference.json
 ```
 
 A car's wheels turn about their tyres' own axles and blur at speed (`content/car_wheels`); a driven car's tyres are drawn flat on

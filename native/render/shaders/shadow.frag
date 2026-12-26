@@ -1,5 +1,9 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#ifdef FIELD
+// Asks nothing about the car
+#define THIS_CAR 0u
+#endif
 #include "model.glsl"
 
 // Leaves holes in the shadow of what has holes: leaves, fences, nets

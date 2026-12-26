@@ -40,8 +40,9 @@ float noise(vec3 p) {
 
 /// How thick the dirt lies here, 0 to 0.9: patches, most of it near the ground
 float dirtOnCar(vec3 atPart, vec3 place) {
-    float height = dot(carGround.xyz, place) + carGround.w;
-    float cover = carGrime.x * (1.0 - smoothstep(0.06, 0.62, height));
+    vec4 under = groundUnderCar();
+    float height = dot(under.xyz, place) + under.w;
+    float cover = grimeOfCar().x * (1.0 - smoothstep(0.06, 0.62, height));
     float patches = noise(atPart * 7.0) * 0.65 + noise(atPart * 23.0) * 0.35;
     return smoothstep(0.0, 0.35, cover * 1.3 - patches * 0.6) * 0.9;
 }
@@ -132,11 +133,12 @@ float rainOnCar(vec3 atPart, vec3 place, float level, float pixel) {
         return 0.0;
     float top = smoothstep(0.3, 0.75, level);
     float side = 1.0 - smoothstep(0.2, 0.6, abs(level));
-    float air = smoothstep(0.3, 0.8, carGrime.z);
-    float cover = smoothstep(0.15, 0.7, carGrime.y) * (1.0 - 0.75 * air);
+    float air = smoothstep(0.3, 0.8, grimeOfCar().z);
+    float cover = smoothstep(0.15, 0.7, grimeOfCar().y) * (1.0 - 0.75 * air);
     float drops = max(bead(atPart, 0.014, cover * 0.75, 0.0), bead(atPart + 0.0031, 0.0065, cover * 0.6, 17.0));
-    float height = dot(carGround.xyz, place) + carGround.w;
+    vec4 under = groundUnderCar();
+    float height = dot(under.xyz, place) + under.w;
     float runs = trickle(atPart.x + atPart.y + atPart.z, height, cover * 0.7);
-    return (top * drops + side * max(runs, drops * 0.5) + air * carGrime.y * top * noise(atPart * 45.0) * 0.00025) *
+    return (top * drops + side * max(runs, drops * 0.5) + air * grimeOfCar().y * top * noise(atPart * 45.0) * 0.00025) *
            seen;
 }

@@ -11,11 +11,11 @@
 #include "render/camera.hpp"
 #include "render/descriptors.hpp"
 #include "render/environment.hpp"
+#include "render/model_parts.hpp"
 #include "render/pipeline.hpp"
 #include "render/road_surface.hpp"
 #include "render/sun_shadow.hpp"
 #include "render/surface_maps.hpp"
-#include "render/texture_image.hpp"
 #include "render/wet_road.hpp"
 #include "render/windscreen_look.hpp"
 
@@ -67,8 +67,8 @@ public:
     /// @param framesInFlight how many frames may be drawing at once
     /// @param multisampled whether the scene it is drawn to has several samples for each pixel
     /// @param aside whether it is also drawn to other pictures than the scene (kAside)
-    ModelView(const Device& device, const Around& around, const Model& model, std::size_t framesInFlight,
-              bool multisampled, bool aside);
+    ModelView(const Device& device, const Around& around, std::shared_ptr<ModelParts> parts,
+              std::size_t framesInFlight, bool multisampled, bool aside);
 
     /// Those: the sides of what the car reflects (car_reflections.hpp), and then what its mirrors and the
     /// HUD's show. They have one sample for each pixel.
@@ -83,6 +83,16 @@ public:
     /// in the same light, and its layout
     VkDescriptorSet frameSet(std::size_t frame) const { return scene_.sets[frame]; }
     VkDescriptorSetLayout frameLayout() const { return frameLayout_; }
+    /// What it draws, for others that show the same model
+    const std::shared_ptr<ModelParts>& parts() const { return model_; }
+
+    // For others that draw with its shaders, in its pictures: the same layout, sets for another model, how many
+    // of what those take, and what a picture is drawn with (once prepared), in the scene or aside
+    static VkDescriptorSetLayout makeFrameLayout(Descriptors& descriptors);
+    static std::vector<VkDescriptorPoolSize> frameSetSizes(std::uint32_t sets);
+    static void writeFrameSet(const Descriptors& descriptors, VkDescriptorSet set, const Around& around,
+                              const ModelParts& model, VkBuffer constants, VkBuffer bones);
+    VkBuffer constants(std::size_t frame, std::optional<std::uint32_t> aside) const;
 
     /// The scene now has several samples for each pixel, or one. The card must not be drawing.
     void setMultisampled(bool multisampled);
@@ -91,13 +101,6 @@ public:
     /// this throws.
     /// @param paint read for this model
     void setPaint(const LiveryPaint& paint);
-
-    /// Another picture for one of the model's colour textures from the next frame, of the same size
-    /// @param texture in Model::textures
-    void setPicture(std::size_t texture, Image picture);
-    /// Before drawing a frame: puts the new pictures on the card. Outside vkCmdBeginRendering.
-    /// @param frame which of the frames in flight this is; the card has finished its last one
-    void renewPictures(VkCommandBuffer commands, std::size_t frame);
 
     /// What a frame shows
     struct Shown {
@@ -164,50 +167,9 @@ public:
     void drawAsideSeeThrough(VkCommandBuffer commands, std::size_t frame, std::uint32_t picture) const;
 
 private:
-    /// Some triangles with one material, at one place
-    struct Part {
-        std::uint32_t firstIndex;
-        std::uint32_t indexCount;
-        std::int32_t firstVertex;
-        std::uint32_t material;
-        /// In Model::nodes
-        std::size_t node;
-        /// Of the node's mesh
-        std::size_t piece;
-        /// In the node's space: the middle of the box around it, and how far its corners are from there
-        Vec3 centre;
-        float reach;
-        bool mirrored;
-        /// In skins_, if it follows bones
-        std::optional<std::size_t> skin;
-        /// From a vertex's number to its place in skinned_
-        std::int32_t toSkinned;
-        bool casts;
-    };
-    struct Look {
-        VkDescriptorSet textures;
-        bool doubleSided;
-        float depthBias;
-        bool depthWrite;
-        /// Has holes
-        bool cut;
-        /// Its edges cover some of a pixel's samples, where there are several
-        bool coverage;
-        /// A fence, a net and the like: with one sample, far away it is a veil
-        bool sparse;
-        bool seeThrough;
-    };
+    using Part = ModelParts::Part;
 
-    /// As Skin, with its bones' place in the buffer of all
-    struct Bones {
-        std::uint32_t first;
-        std::vector<std::size_t> joints;
-        std::vector<Mat4> toJoint;
-    };
-
-    void loadGeometry(Upload& upload, const Model& model);
-    void loadMaterials(Upload& upload, const Model& model);
-    void createDescriptors(const Model& model, std::size_t framesInFlight);
+    void createDescriptors(std::size_t framesInFlight);
     /// Something that it is drawn to: the scene, or the other pictures
     struct Target {
         bool multisampled = false;
@@ -232,6 +194,7 @@ private:
         const Pipelines& pipelines() const { return rainy ? wet : dry; }
     };
 
+    VkDescriptorSet texturesOf(std::size_t material) const;
     float shareOf(const Part& part) const;
     std::uint32_t tyreOf(const Part& part) const;
     std::uint32_t materialOf(const Part& part) const;
@@ -246,27 +209,11 @@ private:
 
     const Device& device_;
     Around around_;
-    std::optional<Buffer> vertices_;
-    std::optional<Buffer> indices_;
-    std::optional<Buffer> materials_;
-    std::optional<Buffer> skinned_;
+    std::shared_ptr<ModelParts> model_;
+    /// Of the livery it wears; none for the model's own
+    std::unique_ptr<ModelParts::Paint> paint_;
     std::vector<std::unique_ptr<Buffer>> bones_;
-    /// As Model::textures; empty where nothing uses one
-    std::vector<std::unique_ptr<TextureImage>> textures_;
-    /// The same for textures that hold numbers; a file may use one as both
-    std::vector<std::unique_ptr<TextureImage>> dataTextures_;
-    /// For materials without a texture: changes nothing
-    std::optional<TextureImage> white_;
-    /// As Model::materials: the model's own colour texture
-    std::vector<const TextureImage*> ownColours_;
-    /// To be put on the card, by texture, and for each frame in flight what it reads them from
-    std::map<std::size_t, Image> renewed_;
-    std::vector<std::vector<std::unique_ptr<Buffer>>> staged_;
-    /// The livery's
-    std::vector<std::unique_ptr<TextureImage>> paint_;
-
     VkDescriptorSetLayout frameLayout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout textureLayout_ = VK_NULL_HANDLE;
     std::optional<Descriptors> descriptors_;
     Target scene_;
     std::optional<Target> aside_;
@@ -275,16 +222,11 @@ private:
     std::vector<VkImageView> mirrored_;
     /// Where that was seen from in the frame being drawn
     std::optional<Vec3> mirroredFrom_;
-    /// As Model::materials, and then one for parts without
-    std::vector<Look> looks_;
-    /// Whether any material has a car's finishes
-    bool finishes_ = false;
     /// For what throws shadows, without holes and with
     std::optional<Pipeline> shadow_;
     std::optional<Pipeline> cutShadow_;
 
-    /// Where the model has its nodes, and where the frame being drawn has them
-    std::vector<Mat4> rest_;
+    /// Where the frame being drawn has the model's nodes
     std::vector<Mat4> nodes_;
     std::vector<bool> hidden_;
     std::vector<bool> unseen_;
@@ -294,13 +236,7 @@ private:
     std::vector<ShapedPart> shapes_;
     std::map<std::pair<std::size_t, std::size_t>, std::uint32_t> remade_;
     std::map<std::pair<std::size_t, std::size_t>, PartGlow> glow_;
-    std::vector<Bones> skins_;
     std::vector<Mat4> boneMatrices_;
-    std::vector<Part> parts_;
-    /// Those that throw shadows: first those without holes
-    std::vector<Part> castingParts_;
-    /// As Model::materials: drawOrder
-    std::vector<int> orders_;
 };
 
 } // namespace lcd

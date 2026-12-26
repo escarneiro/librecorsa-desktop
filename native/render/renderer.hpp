@@ -4,6 +4,7 @@
 #include "render/atmosphere.hpp"
 #include "render/attachment.hpp"
 #include "render/bloom.hpp"
+#include "render/car_field.hpp"
 #include "render/car_reflections.hpp"
 #include "render/cloud_view.hpp"
 #include "render/contact_shadow.hpp"
@@ -76,6 +77,14 @@ struct ShownCircuit {
     const Crowd& crowd;
 };
 
+/// The cars besides the player's: of each model once
+struct ShownFieldCar {
+    /// None for the player's own
+    const Model* model;
+    const CarLevels& levels;
+    std::vector<const LiveryPaint*> paints;
+};
+
 /// What the picture shows
 struct SceneState {
     Camera camera;
@@ -101,6 +110,9 @@ struct SceneState {
     std::array<double, 2> wind{};
     std::optional<CabinRoom> cabin;
     Mat4 toCabin{};
+    /// The other cars, and their shadows on the ground
+    std::vector<FieldCar> others;
+    std::vector<Footprint> othersFootprints;
     /// Its rims' parts that aren't there whole, and its tyres on the road
     std::vector<PartShare> carShares;
     std::vector<ShapedPart> carTyres;
@@ -147,21 +159,22 @@ struct SceneState {
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
 class Renderer {
 public:
-    Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car, const ShownCircuit& circuit);
+    Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car, const ShownCircuit& circuit,
+             std::span<const ShownFieldCar> field = {});
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
     /// Shows another car and circuit from the next frame. The new ones are loaded onto the card first; the
     /// old ones go once the card has finished with them. Unchanged if this throws.
-    void setModels(const ShownCar& car, const ShownCircuit& circuit);
+    void setModels(const ShownCar& car, const ShownCircuit& circuit, std::span<const ShownFieldCar> field = {});
     /// Other people in the circuit's stands from the next frame
     void setCrowd(const Crowd& crowd);
     /// Another livery on the car from the next frame. Unchanged if this throws.
     void setPaint(const LiveryPaint& paint) { car_->setPaint(paint); }
     /// Another picture on the car from the next frame, of the same size
     /// @param texture in the car's Model::textures
-    void setCarPicture(std::size_t texture, Image picture) { car_->setPicture(texture, std::move(picture)); }
+    void setCarPicture(std::size_t texture, Image picture) { car_->parts()->setPicture(texture, std::move(picture)); }
 
     /// How the next frames are drawn. A change in the scene's size or samples waits for the card.
     void setGraphics(const GraphicsPlan& plan);
@@ -196,6 +209,10 @@ public:
     bool cloudsShown() const { return clouds_.shown(); }
     /// Pieces of the racing line and of the road's edges in the last frame
     std::size_t linePieces() const { return racingLine_.shown(); }
+    /// How many of the other cars the last frame showed: whole, plainer, and as from far away
+    std::array<std::size_t, ModelParts::kLevels> othersShown() const {
+        return field_ ? field_->shown() : std::array<std::size_t, ModelParts::kLevels>{};
+    }
     /// People in the stands in the last frame
     std::size_t crowdShown() const { return crowd_->shown(); }
     /// The scene's
@@ -219,6 +236,12 @@ private:
     ModelView::Around around(const RoadSurface& road) const {
         return {environment_, shadow_, surfaces_, road};
     }
+    std::shared_ptr<ModelParts> partsOf(const Model& model, const CarLevels* levels = nullptr) const {
+        return std::make_shared<ModelParts>(device_, surfaces_, model, levels);
+    }
+    /// @returns null without any
+    std::unique_ptr<CarField> fieldOf(std::span<const ShownFieldCar> field, const ModelView& car,
+                                      const ModelView& circuit, const RoadSurface& road) const;
     void createFrame(Frame& frame) const;
     void destroyFrames();
     /// What depends on the window's size and on the plan
@@ -290,6 +313,8 @@ private:
     std::unique_ptr<RoadSurface> road_;
     std::unique_ptr<ModelView> car_;
     std::unique_ptr<ModelView> track_;
+    /// None while there are no others; it reads what track_ has on the card
+    std::unique_ptr<CarField> field_;
     std::unique_ptr<CrowdView> crowd_;
     /// Of the circuit's nodes, what stands for people
     std::vector<std::size_t> crowdStandIns_;

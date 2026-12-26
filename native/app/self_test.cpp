@@ -342,12 +342,17 @@ const char* SelfTest::graphicsStep(int k) {
     const auto n = static_cast<std::size_t>(k / kFramesEach);
     // With both mirrors, but for the car's own on Low, and in the rain, which falls on the glass
     if (k == 0) {
+        // Among other cars, which stay about it from here on
+        window_.setField({.cars = 3, .ids = {}});
         graphicsSeat_ = window_.scene().seatName();
         window_.scene().setAutopilot(true);
         window_.scene().setSeatName("cockpit");
         window_.scene().setSettings({{"hud.virtualMirror", "always"}, {"racingLineStyle.edges", true}});
         window_.scene().chooseWeather("heavy_rain");
-        // A few people around the car, of each kind, as the Test Pad has nobody
+    }
+    // A few people around the car, of each kind, as the Test Pad has nobody. Once more before they are looked for: on a
+    // slow computer the car has driven past them by then, and those behind the camera aren't drawn
+    if (k == 0 || k == static_cast<int>(kChoices.size() - 1) * kFramesEach) {
         Crowd people;
         const std::array<double, 3>& car = window_.scene().state().carPlace;
         for (int i = 0; i < 60; i++)
@@ -373,6 +378,10 @@ const char* SelfTest::graphicsStep(int k) {
         const double wanted = std::round(window.width * kChoices[n].renderScale);
         if (scene.width != static_cast<std::uint32_t>(wanted))
             return "the scene wasn't drawn at the resolution chosen";
+        // From nearby the other cars are whole, but on Low
+        const auto [whole, plainer, far] = window_.renderer()->othersShown();
+        if (window_.scene().live() && (std::string_view(kChoices[n].quality) == "low" ? plainer : whole) == 0)
+            return "the other cars weren't drawn, or not as plain as they should be";
         // Rain clouds, but for Low, whose sky has flat ones
         if (window_.scene().live() &&
             window_.renderer()->cloudsShown() != (std::string_view(kChoices[n].quality) != "low"))

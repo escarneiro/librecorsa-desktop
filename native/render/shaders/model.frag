@@ -1,5 +1,9 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#ifdef FIELD
+layout(location = 5) flat in uint thisCar;
+#define THIS_CAR thisCar
+#endif
 #include "model.glsl"
 #include "tyre_look.glsl"
 #include "sun_shadow.glsl"
@@ -104,7 +108,8 @@ void main() {
         metalRough.gb = mix(vec2(1.0), metalRough.gb, m.shows.yz);
     vec3 bump = texture(normalMap, uv).xyz * 2.0 - 1.0;
     float occlusion = 1.0 + m.occlusionStrength * (texture(occlusionMap, uv).r - 1.0);
-    vec3 glowing = glows == 0 ? m.emissive.rgb : glow;
+    uint glows = glowsOfPart();
+    vec3 glowing = glows == 0 ? m.emissive.rgb : glowOfPart();
     if (glows < 3 && m.closer.w == 0.0)
         glowing *= glows == 2 ? texture(baseColour, uv).rgb : texture(emissiveMap, uv).rgb;
     float face = gl_FrontFacing ? 1.0 : -1.0;
@@ -190,13 +195,14 @@ void main() {
         soak(m.wet, n, colour.rgb, roughness);
 
     // A car's finishes
-    bool finished = FINISHES && carGrime.w > 0.0;
+    vec4 grime = grimeOfCar();
+    bool finished = FINISHES && grime.w > 0.0;
     float clearcoat = m.clearcoat;
     if (FINISHES && clearcoat > 0.0)
         clearcoat *= texture(clearcoatMap, laid(m.coatAt, m.coatPlus.xy)).r;
     vec3 coatNormal = surface;
     Flakes flakes = Flakes(n, 0.0, vec3(0.0));
-    float dirt = finished && m.finish.w == 2.0 && carGrime.x > 1e-3 ? dirtOnCar(atPart, place) : 0.0;
+    float dirt = finished && m.finish.w == 2.0 && grime.x > 1e-3 ? dirtOnCar(atPart, place) : 0.0;
     if (dirt > 0.0) {
         colour.rgb = mix(colour.rgb, DIRT_ON_CAR, dirt * 0.85);
         roughness = mix(roughness, 0.92, dirt);
@@ -206,8 +212,8 @@ void main() {
     if (FINISHES) {
         vec3 wide = fwidth(atPart);
         float pixel = max(wide.x, max(wide.y, wide.z));
-        if (tyre != kNoTyre) {
-            TyreMarks marks = tyreMarks(tyreLooks[tyre], tyreFits[tyre].xyz, atPart, pixel);
+        if (tyreOfPart() != kNoTyre) {
+            TyreMarks marks = tyreMarks(lookOfTyre(), fitOfTyre().xyz, atPart, pixel);
             roughness = mix(roughness, max(roughness, WORN_ROUGHNESS), marks.matte);
             colour.rgb = mix(colour.rgb * (1.0 + WORN_DUST * marks.matte) * marks.light, PICKED_UP, marks.speck);
         }
@@ -218,15 +224,15 @@ void main() {
             coatNormal = withHeight(surface, placeX, placeY, slope, face);
         if (finished && m.finish.x > 0.0 && distant < FLAKES_GONE)
             flakes = flakesAt(atPart, n, pixel, distant, m.finish.x * (1.0 - dirt), metallic, colour.rgb);
-        if (WET && finished && carGrime.y > 0.0 && (m.finish.w == 1.0 || m.finish.w == 2.0) &&
-            (dot(dryGlass.xyz, place) + dryGlass.w >= 0.0 || abs(dot(dryDoors.xyz, place) + dryDoors.w) >= 1.0)) {
-            float level = dot(n, carGround.xyz);
+        if (WET && finished && grime.y > 0.0 && (m.finish.w == 1.0 || m.finish.w == 2.0) &&
+            !keptDry(place)) {
+            float level = dot(n, groundUnderCar().xyz);
             float rain = rainOnCar(atPart, place, level, pixel);
             vec2 change = vec2(dFdx(rain), -dFdy(rain));
             n = withHeight(n, placeX, placeY, change, face);
             coatNormal = withHeight(coatNormal, placeX, placeY, change, face);
-            float film = carGrime.y * (level > -0.4 ? 1.0 : 0.5);
-            roughness = mix(roughness, 0.05, max(film * 0.75, rain > 1e-6 ? carGrime.y : 0.0));
+            float film = grime.y * (level > -0.4 ? 1.0 : 0.5);
+            roughness = mix(roughness, 0.05, max(film * 0.75, rain > 1e-6 ? grime.y : 0.0));
             colour.rgb *= 1.0 - 0.22 * film * (1.0 - metallic);
         }
     }
@@ -411,7 +417,7 @@ void main() {
     light = mix(daylight.haze.rgb, light, exp(-hazy * hazy));
 
     if (glows == 4)
-        light = glow * colour.rgb;
-    float alpha = mix(veil, colour.a, m.blend) * share;
+        light = glowOfPart() * colour.rgb;
+    float alpha = mix(veil, colour.a, m.blend) * shareOfPart();
     outColour = vec4(light * alpha, alpha * covered);
 }

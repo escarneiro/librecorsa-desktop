@@ -40,6 +40,8 @@ add_library(lcd_content STATIC
     car_livery.hpp
     car_dents.cpp
     car_dents.hpp
+    car_levels.cpp
+    car_levels.hpp
     car_extras.cpp
     car_extras.hpp
     car_file.cpp
@@ -100,6 +102,8 @@ add_library(lcd_content STATIC
     seam_fill.cpp
     shadow_casters.cpp
     circuit_walls.cpp
+    other_car.cpp
+    other_car.hpp
     pit_road.cpp
     three_tree.hpp
     recorded_drive.hpp
