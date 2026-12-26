@@ -12,6 +12,8 @@ add_library(lcd_hud STATIC
     hud_notices.hpp
     mfd_sheets.cpp
     mfd_sheets.hpp
+    pit_sheets.cpp
+    pit_sheets.hpp
     tyre_card.cpp
     tyre_card.hpp)
 target_include_directories(lcd_hud PUBLIC ${PROJECT_SOURCE_DIR})

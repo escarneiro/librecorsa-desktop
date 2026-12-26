@@ -19,6 +19,8 @@ struct GroundHit {
     SurfaceTraits traits = kUsualSurfaces[Surface::Road];
     /// Which of the ground's layers names the surface, if it has any (`MeshGround`)
     std::size_t layer = 0;
+    /// The run-off between the pit road and the lap's edge: a car on its way out of the pits may cross it
+    bool pitMargin = false;
 };
 
 struct GroundPoint {

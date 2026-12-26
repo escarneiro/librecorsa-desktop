@@ -34,6 +34,8 @@ constexpr double kFuelDensity = 0.74;
 constexpr std::array<double, 5> kFuelForMap{1.04, 1.0, 0.96, 0.90, 0.85};
 /// Further below the road than this the car is lost (m)
 constexpr double kLost = 15.0;
+/// The verdict on a car that left the track by the pit entry and came back stands for this long (s)
+constexpr double kEntryVerdict = 0.25;
 /// The autopilot is put back on the road after standing still for so long (s)
 constexpr double kStuck = 4.0;
 /// A car placed slower than this is at rest (m/s)
@@ -80,6 +82,10 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
     vehicle_.onWallImpact = [this](const WallImpact&) { wallImpacts_++; };
     for (std::size_t i = 0; i < coldPressures_.size(); i++)
         coldPressures_[i] = vehicle_.state().wheels[i < 2 ? 0 : 2].coldPressure;
+    if (track.data().pitLane)
+        pitLane_ = PitLane::build(*track.data().pitLane, track, track.data().pitBoxes);
+    if (pitLane_)
+        pitTracker_.emplace(*pitLane_);
     toGrid();
     if (ground)
         vehicle_.setWalls(walls);
@@ -106,6 +112,47 @@ void DrivenCar::toPlace(double s, double speed, double lateral, bool keepTyres) 
     timer_.moved();
     putAt(wrap(s, track_.length()), lateral, js::max(0.0, speed), keepTyres);
     settle();
+}
+
+LimitedPedals limitedPedals(double speed, double limit, double throttle, double brake) {
+    if (!std::isfinite(limit) || limit <= 0.0)
+        return {throttle, brake};
+    const double v = std::isfinite(speed) ? speed : 0.0;
+    const double most = js::max(0.0, js::min(1.0, (limit - v) / 1.5));
+    const double over = v - limit;
+    return {js::min(throttle, most), js::max(brake, over > 0.0 ? js::min(0.5, over * 0.35) : 0.0)};
+}
+
+void DrivenCar::toPitBox(std::size_t box) {
+    if (!pitLane_ || pitLane_->boxes.empty())
+        return;
+    const PitBox& at = pitLane_->boxes[std::min(box, pitLane_->boxes.size() - 1)];
+    putBack({at.x, at.z}, at.yaw, pitLane_->trackSAt(at.laneM), true);
+}
+
+void DrivenCar::toPitLane(double laneM) {
+    if (!pitLane_)
+        return;
+    if (laneM < pitLane_->leaveM) {
+        toPlace(wrap(pitLane_->leaveTrackS - (pitLane_->leaveM - laneM), track_.length()));
+        return;
+    }
+    const PitLanePoint at = pitLane_->pointAt(std::min(laneM, pitLane_->rejoinM));
+    putBack({at.x, at.z}, std::atan2(at.tx, at.tz), pitLane_->trackSAt(laneM), true);
+}
+
+void DrivenCar::toBackOfGrid() {
+    const std::vector<GridSlot>& grid = track_.data().grid;
+    if (grid.empty())
+        toPlace(wrap(track_.length() - 12.0, track_.length()), 0.0, 0.0, true);
+    else
+        putBack({grid.back().position.x, grid.back().position.z}, grid.back().yaw, grid.back().s, false);
+}
+
+void DrivenCar::putBack(GroundPoint where, double heading, double s, bool inPits) {
+    timer_.putBack();
+    put(where, heading, track_.project(where.x, where.z, s).s, 0.0, true);
+    settle(inPits);
 }
 
 void DrivenCar::refuel(double mass) {
@@ -308,7 +355,7 @@ void DrivenCar::put(GroundPoint where, double heading, double s, double speed, b
 }
 
 /// Forgets what the driver did before the car was placed
-void DrivenCar::settle() {
+void DrivenCar::settle(bool inPits) {
     assist_.reset();
     steering_ = 0.0;
     lastWheel_.reset();
@@ -320,9 +367,15 @@ void DrivenCar::settle() {
     chassisG_ = 1.0;
     stuck_ = 0.0;
     place_.offTrack = false;
+    outside_ = false;
+    entryHeld_ = entryJudged_ = false;
+    entryVerdict_ = 0.0;
+    pitVisit_ = placedInPits_ = inPits;
+    if (pitTracker_)
+        pitTracker_->reset();
     findPlace();
     timer_.standAt(place_.s);
-    place_.offTrack = outsideLimits();
+    place_.offTrack = judgeLimits(0.0);
     timer_.look(place_.forwards, place_.offTrack);
 }
 
@@ -445,6 +498,13 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
             now = playerInput(input, wheel ? std::optional(from + ((*to - from) * (k + 1)) / steps) : to);
             now.neutral = shifts.neutral;
             now.select = shifts.select;
+            if (limiter && std::isfinite(*limiter) && *limiter > 0.0) {
+                const LimitedPedals held = limitedPedals(vehicle_.speed(), *limiter, now.throttle, now.brake);
+                now.throttle = held.throttle;
+                now.brake = held.brake;
+                if (vehicle_.speed() >= *limiter)
+                    now.ignition = 0.0;
+            }
         }
         now.shiftUp = shifts.up;
         now.shiftDown = shifts.down;
@@ -466,8 +526,9 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     place_.rolled =
         std::fmod(place_.rolled + 0.5 * (wheels[2].spin + wheels[3].spin) * driven, std::numbers::pi * 2.0);
     findPlace();
+    timer_.setUndecided(entryHeld_);
     timer_.update(place_.s, place_.forwards, driven);
-    place_.offTrack = outsideLimits();
+    place_.offTrack = judgeLimits(driven);
     timer_.look(place_.forwards, place_.offTrack);
 }
 
@@ -593,6 +654,23 @@ void DrivenCar::findPlace() {
     place_.forwards = dot(car.velocity, rotated(kForward, car.orientation));
     place_.sideways = dot(car.velocity, rotated(kLeft, car.orientation));
     place_.turning = -dot(car.turning, up);
+    followPitLane(on.sample.width);
+}
+
+void DrivenCar::followPitLane(double roadWidth) {
+    if (!pitTracker_)
+        return;
+    const double offRoad = std::abs(place_.lateral) - roadWidth / 2.0;
+    const bool placed = std::exchange(placedInPits_, false);
+    if (pitTracker_->spot() || (offRoad > 0.5 && (placed || pitLane_->nearEntry(place_.s))))
+        pitTracker_->update(place_.position.x, place_.position.z, offRoad, place_.s, placed);
+    place_.pit = pitTracker_->spot();
+    if (place_.pit) {
+        // So a lane that skips a corner neither jumps the clock nor looks like a cut. It may be the shorter way
+        // round, so the lap doesn't count
+        place_.s = place_.pit->trackS;
+        timer_.spoil();
+    }
 }
 
 /// A car is within the limits with any part of any tyre. In the air it is where it was.
@@ -606,7 +684,7 @@ bool DrivenCar::outsideLimits() {
             return false;
     }
     if (!anyDown)
-        return place_.offTrack;
+        return outside_;
     if (anyUp)
         for (const VehicleWheel& wheel : wheels) {
             if (wheel.grounded)
@@ -626,6 +704,50 @@ bool DrivenCar::outsideLimits() {
         }
     }
     return true;
+}
+
+/// Every wheel is on the pit lane's surface, or on the run-off between it and the lap
+bool DrivenCar::onPitRoad() const {
+    bool anyDown = false;
+    for (const VehicleWheel& wheel : vehicle_.state().wheels) {
+        if (!wheel.grounded)
+            return false;
+        anyDown = true;
+        if (wheel.ground.surface != Surface::PitLane && !wheel.ground.pitMargin)
+            return false;
+    }
+    return anyDown;
+}
+
+bool DrivenCar::judgeLimits(double seconds) {
+    // The verdict put off belongs to the lap it was on
+    if (std::exchange(judgedLap_, timer_.times().lap) != timer_.times().lap)
+        entryJudged_ = false;
+    outside_ = outsideLimits();
+    const bool inLane = place_.pit.has_value();
+    if (inLane)
+        pitVisit_ = true;
+    else if (!outside_)
+        pitVisit_ = false;
+    bool off = outside_ && !inLane && !(pitVisit_ && onPitRoad());
+    if (entryVerdict_ > 0.0) {
+        entryVerdict_ = js::max(0.0, entryVerdict_ - seconds);
+        off = true;
+    }
+    if (!pitLane_)
+        return off;
+    if (off && !entryJudged_ &&
+        pitLane_->onEntryRoad(place_.position.x, place_.position.z, place_.s, place_.lateral)) {
+        entryHeld_ = true;
+        return false;
+    }
+    if (std::exchange(entryHeld_, false) && !inLane && !outside_) {
+        // Back on the track without going in: it counts after all
+        entryVerdict_ = kEntryVerdict;
+        entryJudged_ = true;
+        return true;
+    }
+    return off;
 }
 
 } // namespace lcd

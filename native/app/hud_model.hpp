@@ -11,6 +11,7 @@
 #include <QRectF>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include <array>
 #include <cstdint>
@@ -65,6 +66,12 @@ class HudModel : public QObject {
     /// How much was left when it was called ("1.4 laps left")
     Q_PROPERTY(QString fuelLeft READ fuelLeft NOTIFY noticesChanged)
 
+    /// How a stop goes (`hud/pit_sheets`): {tone, ring, badge, done, line, side, key, fault, work (-1 for none),
+    /// compound}, or empty
+    Q_PROPERTY(QVariantMap pit READ pit NOTIFY pitChanged)
+    /// Why the car can't go on, and the way out: {title, detail, tow, alarm, towed, stalled, hold}, or empty
+    Q_PROPERTY(QVariantMap recovery READ recovery NOTIFY recoveryChanged)
+
     /// The order window's header: the session ("Practice") and the lap ("Lap 2", "Out lap"; a point-to-point
     /// course's "Run 2"), both shown upper case
     Q_PROPERTY(QString session READ session CONSTANT)
@@ -104,6 +111,8 @@ public:
     void update(const DriveState& car, std::uint64_t runId, double nowMs);
     /// The speed's unit, from the next frame
     void setUnit(hud::SpeedUnit unit) { unit_ = unit; }
+    /// What the pit limiter's key is called, or empty
+    void setLimiterKey(const std::string& name) { limiterKey_ = name; }
     /// No car driven: the HUD goes
     void hide();
     /// Another car: its laps aren't comparable with the last one's
@@ -150,6 +159,8 @@ public:
     bool wrongWay() const { return wrongWay_; }
     QString lowFuel() const;
     QString fuelLeft() const;
+    QVariantMap pit() const { return pit_; }
+    QVariantMap recovery() const { return recovery_; }
     QString session() const { return QStringLiteral("Practice"); }
     QString lapWord() const { return lapWord_; }
     QString odometer() const { return odometer_; }
@@ -169,6 +180,8 @@ signals:
     void changed();
     void noticesChanged();
     void noticesCompactChanged();
+    void pitChanged();
+    void recoveryChanged();
     /// Another circuit or mode
     void mapChanged();
     /// The car moved on the map
@@ -177,6 +190,7 @@ signals:
 
 private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
+    void updatePit(const DriveState& car);
     void updateNotices(const DriveState& car, std::uint64_t runId, double nowMs);
 
     std::array<double, 2> revRange_;
@@ -189,6 +203,9 @@ private:
     hud::LowFuelWatch lowFuelWatch_;
     bool wrongWay_ = false;
     std::optional<hud::LowFuelWatch::Notice> lowFuel_;
+    std::string limiterKey_;
+    QVariantMap pit_;
+    QVariantMap recovery_;
     QString lapWord_;
     QString odometer_;
     // The session's first lap, so a run starts at lap 1 (the web's `useSessionLapBase`)

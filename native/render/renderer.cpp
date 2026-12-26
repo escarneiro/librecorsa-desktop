@@ -441,7 +441,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     particles_.prepare(frame_, scene.particles, scene.fumes, scene.fumesBody);
     fumes_.prepare(frame_, scene.fumes, scene.fumesBody);
     prepareWater(scene, size);
-    racingLine_.prepare(frame_, scene.racingLine, scene.roadEdges);
+    racingLine_.prepare(frame_, scene.racingLine, scene.pitMarks, scene.roadEdges);
     glassWater_.prepare(frame_, scene.glassWater, scene.glassBody, scene.camera, dayLevel(moment_));
     if (glassWater_.shown())
         glassWater_.drawMap(commands);

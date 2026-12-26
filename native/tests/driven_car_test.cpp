@@ -1,6 +1,7 @@
 #include "content/car_file.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/circuit_walls.hpp"
+#include "content/pit_road.hpp"
 #include "content/model.hpp"
 #include "content/track_file.hpp"
 #include "core/jsmath.hpp"
@@ -81,18 +82,36 @@ const lcd::CarData& carOf(const std::string& name) {
     return cars.at(name);
 }
 
+/// The made-up circuits with pit lanes of tools/pit-road-reference.ts
+const Json& pitCircuits() {
+    static const Json made = [] {
+        std::ifstream in(kRepository / "native/tests/pit_road_reference.json");
+        REQUIRE(in.is_open());
+        return Json::parse(in).at("circuits");
+    }();
+    return made;
+}
+
 /// With what a drive or a way round changes about it
 lcd::Track trackOf(const Json& of) {
     const std::filesystem::path file =
         kRepository / (of.at("track") == "hilly" ? "native/tests/hilly_track.json"
                                                  : "test-content/tracks/test_pad/track_data.json");
     const bool model = of.at("track") == "padModel";
-    if (!of.contains("climb") && !model)
+    const bool pits = of.contains("pits");
+    if (!of.contains("climb") && !model && !pits)
         return lcd::Track(lcd::loadTrack(file), of.value("samples", std::size_t{1200}));
     std::ifstream in(file);
     Json data = Json::parse(in);
     if (of.contains("climb"))
         data["metadata"]["pointToPoint"] = of["climb"];
+    if (pits) {
+        const Json& made = pitCircuits().at(of["pits"].get<std::size_t>());
+        data["pitLane"] = made.at("pitLane");
+        if (of.contains("leaveM"))
+            data["pitLane"]["leaveM"] = of["leaveM"];
+        data["metadata"]["mesh"] = made.at("mesh");
+    }
     // As driven-car-reference.ts gives the pad's model's circuit: its lines swing out left where the road is short, and
     // right past the tall kerb
     if (model)
@@ -269,6 +288,10 @@ void happen(lcd::DrivenCar& car, const Json& event) {
         car.toGrid(event["grid"], event["race"]);
     } else if (event.contains("s")) {
         car.toPlace(event["s"], event["speed"], event["lateral"], event["keepTyres"]);
+    } else if (event.contains("box")) {
+        car.toPitBox(event["box"]);
+    } else if (event.contains("back")) {
+        car.toBackOfGrid();
     } else if (event.contains("fuel")) {
         car.refuel(event["fuel"]);
     } else if (event.contains("lift")) {
@@ -323,7 +346,13 @@ const lcd::Walls* wallsOf(const Json& drive, const lcd::Track& track) {
 
 void follow(const Json& drive) {
     const lcd::Track track = trackOf(drive);
-    lcd::DrivenCar car(carOf(drive.at("car")), track, groundOf(drive, track), wallsOf(drive, track));
+    lcd::CircuitColliders pits;
+    if (drive.contains("pits"))
+        pits = lcd::circuitColliders(
+            lcd::loadModel(kRepository / pitCircuits().at(drive["pits"].get<std::size_t>()).at("file").get<std::string>()),
+            track);
+    lcd::DrivenCar car(carOf(drive.at("car")), track, pits.ground ? pits.ground.get() : groundOf(drive, track),
+                       pits.walls ? pits.walls.get() : wallsOf(drive, track));
     if (drive.contains("aids"))
         car.aids = {.traction = drive["aids"]["traction"],
                     .tractionCut = drive["aids"]["tractionCut"],
@@ -473,6 +502,8 @@ void follow(const Json& drive) {
         }
         stands.add(state.chassisG);
     };
+    // And where it is in the pit lane
+    Hash pitted;
     const std::vector<double> frames = drive.at("frames");
     const double seconds = drive.at("seconds");
     for (double now = 0.0; now < seconds;) {
@@ -516,6 +547,14 @@ void follow(const Json& drive) {
             if (what == "first" || what == "reverse")
                 input.select = what == "first" ? 1 : -1;
         }
+        if (drive.contains("limiter")) {
+            car.limiter.reset();
+            for (const Json& point : drive["limiter"])
+                if (now >= point[0].get<double>()) {
+                    const double limit = point[1].get<double>();
+                    car.limiter = limit > 0.0 ? std::optional(limit / 3.6) : std::nullopt;
+                }
+        }
         const double time = frames[frame % frames.size()];
         car.drive(time, input);
         if (feel) {
@@ -536,7 +575,16 @@ void follow(const Json& drive) {
         frame++;
         look();
         stand();
+        if (const auto& spot = car.place().pit) {
+            pitted.add(spot->laneM);
+            pitted.add(spot->offset);
+            pitted.add(spot->limited ? 1.0 : 0.0);
+        } else {
+            pitted.add(-1.0);
+        }
     }
+    if (drive.contains("pitted"))
+        CHECK_MESSAGE(pitted.text() == drive["pitted"].get<std::string>(), "where it was in the pit lane");
     CHECK_MESSAGE(stands.text() == drive.at("stands").get<std::string>(), "how the tyres stand");
     CHECK(hash.text() == hashes.back().get<std::string>());
     CHECK(next + 1 == hashes.size());

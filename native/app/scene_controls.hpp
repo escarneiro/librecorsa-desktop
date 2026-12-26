@@ -280,6 +280,10 @@ public:
     /// The live car back on the grid, standing, the autopilot off and the lap times kept (the web's grid start in
     /// practice: `resetRun("restart")` and `resetToStartGrid(false)`), and on its way
     Q_INVOKABLE void restart();
+    /// Has the car that can't go on towed, by the prompt's own button
+    Q_INVOKABLE void askTow();
+    /// Puts the driven car this far before its pit box (m), standing and called in. For trials
+    void startInPits(double metres);
     /// The program closes (`quitAsked`)
     Q_INVOKABLE void quit() { emit quitAsked(); }
     /// The car waits while the player moves the seat in the cockpit or dash view (the web's SeatPanel.tsx):
@@ -495,6 +499,11 @@ private:
     };
 
     Subject roadAt(double metres) const;
+    /// The crew's or the restart's tyres are the setup's from now on
+    void takeFitted(const DriveState& car);
+    /// The control that calls the tow, held
+    bool towHeld(const ButtonActions::Frame& actions) const;
+    bool towOffered() const;
     bool loadRecording();
     /// Starts watching a car that drives, or goes back to the standing one
     void watch(bool driven);
@@ -684,6 +693,10 @@ private:
     bool tyresSet_ = false;
     // Kept from car to car while the program runs, as in the web version
     CompoundSlot compound_ = CompoundSlot::Soft;
+    /// The crew's stops in this run that `compound_` knows of
+    int stopsSeen_ = 0;
+    /// The pad's Restart went down while a tow was offered: held it tows, let go it restarts
+    bool restartHeld_ = false;
     AeroPackage aeroPackage_ = AeroPackage::Balanced;
     GarageTuner dials_{};
     PlayerSettings settings_;

@@ -216,11 +216,17 @@ cars of one's own.
 
 The in-car menu (`app/mfd_model`, `app/qml/Mfd.qml`, rules in `input/mfd`) is a line at the bottom right until a press
 opens it. Car has the dials that the car has (brake bias, traction control, ABS, engine map, differential, and four
-presets of them, which can have keys of their own); a dial turned works at once, at any speed. Info has a list of the
+presets of them, which can have keys of their own); a dial turned works at once, at any speed. Pit, where the circuit
+has a pit lane, calls the car in and says what the crew is to do: the next tyres, or one of three plans. Info has a list of the
 laps driven and the tyres' temperatures, pressures and wear. The mouse works it too; Shift and a click on a preset's
 name keep the car's dials as that preset. Settings › Display › HUD can have it close by itself (MFD auto-fold). The
 extra switches open what a car's mod has on them, such as its bonnet or boot, only while the car stands, and they shut as
 it drives off.
+
+Once called in, the way to the box is painted on the road (Settings, Driving, Assists), with the box and its sign, red
+while the crew works and green to go. The limiter (`\`) holds the lane's limit, by itself where the limit is. A stop, and
+a car that can't go on, are told of at the top centre. Such a car can be towed to its box: hold Home, or Restart on a
+gamepad. `--player --pits 150` starts 150 m before the box, to try it.
 
 The Settings screen (`app/qml/settings/SettingsScreen.qml`, from the title screen or
 the pause menu) is the web's: categories on the left, tabs and cards of rows, Simple or Advanced (Y), a reset on each

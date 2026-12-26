@@ -4,6 +4,7 @@
 #include "content/tuner_presets.hpp"
 #include "sim/camera_feel.hpp"
 #include "sim/driver_seat.hpp"
+#include "sim/pit_plans.hpp"
 
 #include <filesystem>
 #include <map>
@@ -190,6 +191,8 @@ struct PlayerSettings {
     /// The racing line on the road (`racingLine`)
     bool racingLine = true;
     RacingLineSettings line;
+    /// The way into the pit box on the road, once called in (`pitGuide`)
+    bool pitGuide = true;
     /// What each key does (`keys`; the port's own actions in `desktop.keys`), and each of a gamepad's buttons
     /// (`padButtons`)
     KeyBindings keys = keyLayout(KeyLayout::Wasd);
@@ -212,10 +215,12 @@ struct PlayerSettings {
     /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
     /// (`hud.mfdAutoCollapse`)
     bool mfdFolds = false;
-    /// The tab and sheet it last had open, "car" or "info", and "rel", "stnd" or "tyre" (`desktop.mfdTab`,
+    /// The tab and sheet it last had open, "car", "pit" or "info", and "rel", "stnd" or "tyre" (`desktop.mfdTab`,
     /// `desktop.mfdSheet`: the web keeps them in the browser's storage)
     std::string mfdTab = "info";
     std::string mfdSheet = "rel";
+    /// The plans for a stop (`desktop.pitPlans`: in the browser's storage too)
+    PitPlans pitPlans = kUsualPitPlans;
     /// `tunerPresets`
     TunerPresets tunerPresets = usualTunerPresets();
     /// "low", "medium" or "high" (`graphics.quality`); the web's "ultra" needs its other renderer

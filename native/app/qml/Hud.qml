@@ -948,6 +948,19 @@ Item {
         transformOrigin: Item.Top
         scale: hud.fit
 
+        RecoveryPrompt {
+            objectName: "recoveryPrompt"
+            anchors.horizontalCenter: parent.horizontalCenter
+            recovery: hud.model.recovery
+            bindings: hud.bindings
+            slim: hud.model.noticesCompact
+            onTowAsked: hud.day.askTow()
+        }
+        PitPill {
+            objectName: "pitPill"
+            anchors.horizontalCenter: parent.horizontalCenter
+            pit: hud.model.pit
+        }
         Notice {
             objectName: "wrongWayNotice"
             anchors.horizontalCenter: parent.horizontalCenter

@@ -19,6 +19,7 @@ struct Constants {
 
 // So much nearer than the road under them
 constexpr float kLineNearer = 3.0F;
+constexpr float kPitsNearer = 4.0F;
 constexpr float kEdgesNearer = 2.0F;
 
 constexpr std::uint32_t kOnce = Pipeline::kInstances;
@@ -57,11 +58,12 @@ void RacingLineView::setSamples(VkSampleCountFlagBits samples) {
 }
 
 void RacingLineView::prepare(std::size_t frame, std::span<const LinePiece> line,
-                             std::span<const LinePiece> edges) {
+                             std::span<const LinePiece> pits, std::span<const LinePiece> edges) {
     frame_ = frame;
     line_ = static_cast<std::uint32_t>(line.size());
+    pits_ = static_cast<std::uint32_t>(pits.size());
     edges_ = static_cast<std::uint32_t>(edges.size());
-    const std::size_t count = line.size() + edges.size();
+    const std::size_t count = shown();
     if (count == 0)
         return;
     Frame& to = frames_[frame];
@@ -72,8 +74,10 @@ void RacingLineView::prepare(std::size_t frame, std::span<const LinePiece> line,
     }
     if (!line.empty())
         to.pieces->write(std::as_bytes(line));
+    if (!pits.empty())
+        to.pieces->write(std::as_bytes(pits), line.size_bytes());
     if (!edges.empty())
-        to.pieces->write(std::as_bytes(edges), line.size_bytes());
+        to.pieces->write(std::as_bytes(edges), line.size_bytes() + pits.size_bytes());
 }
 
 void RacingLineView::draw(VkCommandBuffer commands, const Camera& camera, float aspect, float opacity,
@@ -99,7 +103,8 @@ void RacingLineView::draw(VkCommandBuffer commands, const Camera& camera, float 
         vkCmdDraw(commands, 4, count, 0, first);
     };
     lay(*over_, kLineNearer, opacity, line_, 0);
-    lay(*added_, kEdgesNearer, 1.0F, edges_, line_);
+    lay(*over_, kPitsNearer, 1.0F, pits_, line_);
+    lay(*added_, kEdgesNearer, 1.0F, edges_, line_ + pits_);
 }
 
 } // namespace lcd

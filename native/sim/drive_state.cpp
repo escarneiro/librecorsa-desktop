@@ -41,6 +41,7 @@ DriveState stateOf(const DrivenCar& car) {
     DriveState out;
     out.place = car.place();
     out.times = car.times();
+    out.compound = car.compound();
     out.pose.position = out.place.position;
     out.pose.orientation = from.orientation;
     out.pose.velocity = from.velocity;

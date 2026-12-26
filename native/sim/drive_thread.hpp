@@ -3,6 +3,7 @@
 #include "core/latest.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
+#include "sim/pit_crew.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -61,6 +62,10 @@ public:
     /// Does something to the car between two steps, such as putting it on the grid. In the order asked.
     /// @param change runs on the drive's thread, and must not throw
     void ask(std::function<void(DrivenCar&)> change);
+    /// The same for the pits' crew, in one order with `ask`
+    void askCrew(std::function<void(PitCrew&)> change);
+    /// The control that calls the tow is held, until told otherwise
+    void setTowHeld(bool held) { towHeld_ = held; }
     void setPaused(bool paused);
 
     /// The newest. Stays as it is until the next call of this or `pose`.
@@ -92,6 +97,7 @@ private:
     const double pace_;
     const CarShape shape_;
     DrivenCar car_;
+    PitCrew crew_;
     PlayerInput input_;
     std::uint64_t steps_ = 0;
 
@@ -100,7 +106,8 @@ private:
     PlayerInput given_;
     std::optional<Clock::time_point> givenAt_;
     std::optional<double> givenRim_;
-    std::vector<std::function<void(DrivenCar&)>> asked_;
+    std::vector<std::function<void()>> asked_;
+    std::atomic<bool> towHeld_ = false;
 
     std::atomic<bool> paused_ = false;
     std::atomic<bool> stopping_ = false;

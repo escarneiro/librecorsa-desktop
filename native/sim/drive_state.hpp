@@ -1,7 +1,9 @@
 #pragma once
 
 #include "sim/car_pose.hpp"
+#include "sim/car_recovery.hpp"
 #include "sim/driven_car.hpp"
+#include "sim/pit_stop.hpp"
 #include "sim/surface.hpp"
 #include "sim/tyre_marks.hpp"
 #include "sim/tyre_slip.hpp"
@@ -91,6 +93,13 @@ struct DriveState {
     // How warm the air and the road are (°C)
     double air = 0.0;
     double road = 0.0;
+
+    /// The tyres on it
+    CompoundSlot compound = CompoundSlot::Soft;
+    /// The player's stops; none on a circuit without a pit lane, unless the limiter is on
+    std::optional<PitReading> pit;
+    /// The car can't go on, and how to get it to the pits
+    std::optional<RecoveryReading> recovery;
 
     /// For the braking guide shown to the player (LiveGuide)
     GuideReading guide;

@@ -109,6 +109,8 @@ public:
     void setWorld(World world);
     /// What the car comes with on its compound; `on`: it is on them
     void setOwnTyres(const TyreSetup& own, bool on);
+    /// The pits' crew fitted another compound
+    void setFitted(CompoundSlot compound, const TyreSetup& own, bool on);
     /// What the car's dials show now
     void setTuner(const GarageTuner& tuner);
     void setPressureUnit(const std::string& unit);

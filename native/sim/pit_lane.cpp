@@ -35,6 +35,18 @@ constexpr double kMaxRate = 3.0;
 constexpr double kBoxMargin = 30.0;
 /// A car in the lane stays in it out to this far past its furthest box (m)
 constexpr double kStayPastBox = 6.0;
+/// A car off the road counts as in the lane this far either side of where it leaves and rejoins the road (m)
+constexpr double kEndSlack = 25.0;
+/// A car joins the lane this far past the road's edge (m, its centre), and leaves it this far inside
+constexpr double kJoinOffRoad = 0.5;
+constexpr double kStayOffRoad = -1.0;
+/// On the exit road, past the limit's end, it stays in the lane this near its line (m), on the road too
+constexpr double kExitRoadKeep = 3.0;
+/// A car joins the lane in its first metres past where it leaves the road, or on to the limit's start
+constexpr double kEntryRegion = 90.0;
+/// It is along the lap up to this far past the leave point then (m), or this far past the limit's start
+constexpr double kEntryAfter = 150.0;
+constexpr double kEntryPastLine = 60.0;
 
 /// The last point at or before `m` along the lane
 std::size_t indexAt(const std::vector<double>& cum, double m) {
@@ -308,6 +320,11 @@ std::optional<PitLane> PitLane::build(const PitLaneData& data, const Track& trac
     lane.stayCorridor = js::max(lane.corridor, furthest + kStayPastBox);
     lane.leaveTrackS = lane.trackSAt(leaveM);
     lane.rejoinTrackS = lane.trackSAt(rejoinM);
+    lane.joinEndM_ = js::min(rejoinM, js::max(leaveM + kEntryRegion, lane.limitStartM));
+    const double toLine = lane.joinEndM_ > leaveM + kEntryRegion
+                              ? wrapPos(lane.trackSAt(lane.joinEndM_) - lane.leaveTrackS, lapLength)
+                              : 0.0;
+    lane.entryAfter_ = js::max(kEntryAfter, toLine + kEntryPastLine);
     return lane;
 }
 
@@ -443,6 +460,66 @@ PitLanePoint PitLane::pointAt(double laneM) const {
     out.tx = dx / d;
     out.tz = dz / d;
     return out;
+}
+
+PitSpot PitLane::spotAt(double laneM, double offset) const {
+    return {laneM, offset, trackSAt(laneM), laneM >= limitStartM && laneM <= limitEndM};
+}
+
+std::optional<PitSpot> PitLane::locate(double x, double z, double offRoad, bool staying) const {
+    const bool onRoad = offRoad < (staying ? kStayOffRoad : kJoinOffRoad);
+    if (onRoad && !staying)
+        return std::nullopt;
+    const std::size_t lo = indexAt(cum, js::max(0.0, leaveM - kEndSlack - 60.0));
+    const std::size_t hi = indexAt(cum, js::min(length, rejoinM + kEndSlack + 60.0)) + 1;
+    const LanePlace at = projectPolyline(*this, x, z, lo, std::min(px.size() - 1, hi));
+    // The exit road may run along the road's edge for long, on it in places, before it merges
+    if (onRoad && !(at.laneM > limitEndM && at.laneM <= rejoinM && std::abs(at.offset) <= kExitRoadKeep))
+        return std::nullopt;
+    const double within = staying ? stayCorridor : corridor;
+    if (std::abs(at.offset) > within || at.distance > within)
+        return std::nullopt;
+    if (at.laneM < leaveM - kEndSlack || at.laneM > rejoinM + kEndSlack)
+        return std::nullopt;
+    return spotAt(at.laneM, at.offset);
+}
+
+bool PitLane::besideLap(double s, double margin) const {
+    const double span = wrapPos(rejoinTrackS - leaveTrackS, trackLength_);
+    return wrapPos(s - leaveTrackS + margin, trackLength_) <= span + 2 * margin;
+}
+
+double PitLane::toEntry(double s) const {
+    return wrapHalf(leaveTrackS - s, trackLength_);
+}
+
+bool PitLane::nearEntry(double s) const {
+    return wrapPos(s - leaveTrackS + 60.0, trackLength_) <= 60.0 + entryAfter_;
+}
+
+bool PitLane::turnsIn(const PitSpot& at, double offRoad, double s) const {
+    if (at.laneM > joinEndM_ || !nearEntry(s))
+        return false;
+    // Further down the entry road only once it is nearer the lane's line than the road's edge
+    return at.laneM <= leaveM + kEntryRegion || std::abs(at.offset) < offRoad;
+}
+
+bool PitLane::onEntryRoad(double x, double z, double s, double lateral) const {
+    if (!(side > 0 ? lateral > 0.0 : lateral < 0.0))
+        return false;
+    const double endM = js::min(joinEndM_, (leaveM + rejoinM) / 2);
+    const LanePlace at = projectPolyline(*this, x, z, 0, std::min(px.size() - 1, indexAt(cum, endM) + 1));
+    if (at.distance > corridor || at.laneM > endM)
+        return false;
+    const double from = trackSAt(0.0);
+    return wrapPos(s - from + 20.0, trackLength_) <= wrapPos(trackSAt(endM) - from, trackLength_) + 40.0;
+}
+
+const std::optional<PitSpot>& PitLaneTracker::update(double x, double z, double offRoad, double s, bool anywhere) {
+    const std::optional<PitSpot> at = lane_->locate(x, z, offRoad, spot_.has_value());
+    if (spot_ || (at && (anywhere || lane_->turnsIn(*at, offRoad, s))))
+        spot_ = at;
+    return spot_;
 }
 
 } // namespace lcd

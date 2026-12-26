@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <utility>
 
 namespace lcd {
@@ -37,7 +38,10 @@ double seconds(DriveThread::Clock::duration time) {
 } // namespace
 
 DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Ground* ground, const Walls* walls)
-    : pace_(pace), shape_(shapeOf(car)), car_(car, track, ground, walls) {
+    : pace_(pace), shape_(shapeOf(car)), car_(car, track, ground, walls),
+      crew_(car_, [chance = std::mt19937(std::random_device{}())]() mutable {
+          return std::uniform_real_distribution<>(0.0, 1.0)(chance);
+      }) {
     publish(Clock::now(), true);
     thread_ = std::thread([this] { run(); });
 }
@@ -77,7 +81,12 @@ void DriveThread::releaseForce() {
 
 void DriveThread::ask(std::function<void(DrivenCar&)> change) {
     const std::lock_guard lock(orders_);
-    asked_.push_back(std::move(change));
+    asked_.push_back([this, change = std::move(change)] { change(car_); });
+}
+
+void DriveThread::askCrew(std::function<void(PitCrew&)> change) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, change = std::move(change)] { change(crew_); });
 }
 
 void DriveThread::setPaused(bool paused) {
@@ -106,7 +115,7 @@ DriveStats DriveThread::stats() const {
 }
 
 bool DriveThread::takeOrders() {
-    std::vector<std::function<void(DrivenCar&)>> asked;
+    std::vector<std::function<void()>> asked;
     bool driven = false;
     {
         const std::lock_guard lock(orders_);
@@ -120,13 +129,13 @@ bool DriveThread::takeOrders() {
             rim_.add(*givenRim_, seconds(*givenAt_ - began_));
     }
     for (const auto& change : asked)
-        change(car_);
+        change();
     return driven;
 }
 
 void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment) {
     for (std::uint64_t i = 0; i < steps; i++) {
-        car_.drive(kVehicleStep, input_);
+        crew_.drive(kVehicleStep, input_, towHeld_);
         steps_++;
         feel(moment(i));
         clearShifts(input_);
@@ -201,6 +210,8 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     Published& next = published_.next();
     next.drive = stateOf(car_);
     next.drive.steps = steps_;
+    next.drive.pit = crew_.pit();
+    next.drive.recovery = crew_.recovery();
     next.moment = moment;
     next.waits = waits;
     published_.publish();

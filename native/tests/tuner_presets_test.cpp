@@ -80,7 +80,7 @@ TEST_CASE("a preset is taken without an electric motor's dials, the brake bias t
     CHECK(capturedPreset(usualTunerPresets()[0], car).dials == wanted);
 }
 
-TEST_CASE("the presets and the menu's tab are kept in the settings file") {
+TEST_CASE("the presets, the pit plans and the menu's tab are kept in the settings file") {
     const auto folder = std::filesystem::temp_directory_path() / "lcd-presets-test";
     std::filesystem::create_directories(folder);
     SettingsFile file(folder / "settings.json");
@@ -93,11 +93,23 @@ TEST_CASE("the presets and the menu's tab are kept in the settings file") {
     mine.tunerPresets[2].ersMode.clear();
     mine.tunerPresets[3].driveMode = 2.0;
     mine.mfdTab = "car";
+    mine.pitPlans[0] = {.compound = lcd::CompoundSlot::Wet, .repair = false};
+    mine.pitPlans[2].repair = !mine.pitPlans[2].repair;
+    mine.pitGuide = false;
     mine.mfdSheet = "tyre";
     mine.mfdFolds = true;
     file.save(mine);
     CHECK(file.load() == mine);
     std::filesystem::remove_all(folder);
     // Anything else is no tab
-    CHECK(parsePlayerSettings(R"({"desktop": {"mfdTab": "pit", "mfdSheet": "energy"}})") == PlayerSettings{});
+    CHECK(parsePlayerSettings(R"({"desktop": {"mfdTab": "race", "mfdSheet": "energy"}})") == PlayerSettings{});
+    CHECK(parsePlayerSettings(R"({"desktop": {"mfdTab": "pit"}})").mfdTab == "pit");
+    // And no plan: the usual ones stand in for what can't be read, each for itself
+    const auto plans = [](const char* json) { return parsePlayerSettings(json).pitPlans; };
+    CHECK(plans(R"({"desktop": {"pitPlans": 3}})") == lcd::kUsualPitPlans);
+    lcd::PitPlans second = lcd::kUsualPitPlans;
+    second[1] = {.compound = lcd::CompoundSlot::Soft, .repair = true};
+    CHECK(plans(R"({"desktop": {"pitPlans": [7, {"compound": "soft", "repair": true}]}})") == second);
+    second[1].compound = lcd::kUsualPitPlans[1].compound;
+    CHECK(plans(R"({"desktop": {"pitPlans": [null, {"compound": "slick", "repair": true}]}})") == second);
 }

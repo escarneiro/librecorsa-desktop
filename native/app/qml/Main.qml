@@ -54,6 +54,17 @@ Item {
         opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
     }
 
+    // Without the HUD the car that can't go on still says so
+    RecoveryPrompt {
+        objectName: "recoveryAlone"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 20
+        recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+                  ? root.scene.hud.recovery : ({})
+        bindings: root.scene.bindings
+        onTowAsked: root.scene.askTow()
+    }
+
     // The computer's use, for testing: with or without the HUD, under the odometer's place at the top centre. The
     // screens that cover the scene cover it too.
     Rectangle {

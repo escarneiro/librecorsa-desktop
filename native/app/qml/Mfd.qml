@@ -3,10 +3,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import LibreCorsa.Native
+import "garage"
 import "ui"
 
 // The in-car menu (the web's MultiPageMfd.tsx and mfd/): closed, a line at the HUD's bottom right; open, its tabs.
-// Car has the car's own dials, Info its sheets. The D-pad or the four dial keys work it while driving, and the mouse.
+// Car has the car's own dials, Pit the next stop, Info its sheets. The D-pad or the four dial keys work it while driving, and the mouse.
 // Hard plates as the HUD's: no radius, one corner cut, volt only for the cursor. `model` is MfdModel; the presses come
 // to it from SceneControls.
 Item {
@@ -18,6 +19,7 @@ Item {
 
     readonly property bool folded: model.folded
     readonly property bool onCar: model.tab === "car"
+    readonly property bool inPit: model.tab === "pit"
     readonly property bool byPad: Navigation.prompts !== "keyboard"
     readonly property var sheetNames: ({ rel: "Relative", stnd: "Standings", tyre: "Tyres" })
     readonly property color plate: Theme.alpha(Theme.void_, 0.9)
@@ -160,7 +162,7 @@ Item {
         }
         Lbl {
             anchors.verticalCenter: parent.verticalCenter
-            text: mfd.onCar ? "Car" : mfd.sheetNames[mfd.model.sheet] ?? ""
+            text: mfd.onCar ? "Car" : mfd.inPit ? "Pit" : mfd.sheetNames[mfd.model.sheet] ?? ""
         }
         Item {
             id: line
@@ -177,6 +179,13 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
+                CompoundGlyph {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: mfd.inPit
+                    width: 13
+                    height: 13
+                    compound: mfd.model.pit.compound ?? ""
+                }
                 Repeater {
                     model: mfd.model.summary
 
@@ -185,7 +194,8 @@ Item {
 
                         objectName: "mfdSummary"
                         text: modelData
-                        color: !mfd.onCar && mfd.model.sheet === "rel" ? Theme.slate : Theme.chalk
+                        color: mfd.inPit && mfd.model.pit.boxing ? Theme.caution
+                             : !mfd.onCar && !mfd.inPit && mfd.model.sheet === "rel" ? Theme.slate : Theme.chalk
                     }
                 }
             }
@@ -230,7 +240,9 @@ Item {
                 width: parent.width - (next.visible ? next.width + 6 : 0)
 
                 Repeater {
-                    model: [{ id: "car", name: "Car", icon: "tractionControl" }, { id: "info", name: "Info", icon: "lapTimes" }]
+                    model: [{ id: "car", name: "Car", icon: "tractionControl" }].concat(
+                        mfd.model.hasPit ? [{ id: "pit", name: "Pit", icon: "pitLane" }] : [],
+                        [{ id: "info", name: "Info", icon: "lapTimes" }])
 
                     Slant {
                         id: tabPart
@@ -294,7 +306,7 @@ Item {
             Loader {
                 anchors.fill: parent
                 active: !mfd.folded
-                sourceComponent: mfd.onCar ? carTab : infoTab
+                sourceComponent: mfd.onCar ? carTab : mfd.inPit ? pitTab : infoTab
             }
         }
 
@@ -320,13 +332,13 @@ Item {
             }
 
             Prompt {
-                visible: mfd.onCar
+                visible: mfd.onCar || mfd.inPit
                 does: "vertical"
                 text: "Select"
             }
             Prompt {
                 does: "horizontal"
-                text: mfd.onCar ? "Adjust" : "Sheet"
+                text: mfd.onCar || mfd.inPit ? "Adjust" : "Sheet"
             }
             Prompt {
                 id: closer
@@ -611,6 +623,253 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         name: "next"
                     }
+                }
+            }
+        }
+    }
+
+    // ---- Pit: the next stop ----
+    Component {
+        id: pitTab
+
+        Item {
+            id: pit
+
+            readonly property var stop: mfd.model.pit
+
+            component Change: Tick {
+                id: change
+
+                property int row
+                property int way
+
+                anchors.verticalCenter: parent.verticalCenter
+                name: way < 0 ? "previous" : "next"
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: mfd.model.stepPit(change.row, change.way)
+                }
+            }
+
+            Column {
+                id: rows
+
+                width: parent.width
+                spacing: 3
+
+                Repeater {
+                    model: ["Plan", "Box this lap", "Next tyres", "Repair"]
+
+                    Rectangle {
+                        id: choice
+
+                        required property int index
+                        required property string modelData
+                        readonly property bool chosen: index === mfd.model.pitRow
+
+                        objectName: "mfdPit-" + index
+                        width: rows.width
+                        height: 30
+                        color: chosen ? Theme.alpha(Theme.volt, 0.07) : Theme.white(0.03)
+                        border.width: chosen ? 2 : 0
+                        border.color: Theme.volt
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: mfd.model.pointAtPit(choice.index)
+                        }
+                        UiText {
+                            x: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 12
+                            weight: 600
+                            lineHeightFactor: 1.2
+                            text: choice.modelData
+                        }
+                        Row {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+
+                            Change {
+                                visible: choice.chosen
+                                row: choice.index
+                                way: -1
+                            }
+                            Data {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: choice.index === 0 || choice.index === 3
+                                objectName: "mfdPitValue-" + choice.index
+                                size: 13
+                                color: (choice.index === 0 ? pit.stop.picked >= 0 : pit.stop.repairs) ? Theme.chalk : Theme.slate
+                                text: (choice.index === 0 ? pit.stop.plan : pit.stop.repair) ?? ""
+                            }
+                            Slant {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: choice.index === 1
+                                width: called.implicitWidth + 16
+                                height: 20
+                                fill: pit.stop.boxing ? Theme.volt : Theme.titanium
+
+                                UiText {
+                                    id: called
+
+                                    anchors.centerIn: parent
+                                    role: "chipText"
+                                    size: 10
+                                    color: pit.stop.boxing ? Theme.void_ : Theme.slate
+                                    text: pit.stop.boxing ? "Boxing" : "Stay out"
+                                }
+                            }
+                            Row {
+                                visible: choice.index === 2
+                                spacing: 4
+
+                                Repeater {
+                                    model: ["soft", "medium", "hard", "intermediate", "wet"]
+
+                                    Rectangle {
+                                        id: tyre
+
+                                        required property string modelData
+                                        objectName: "mfdPitTyre-" + modelData
+                                        // (not `next`: an id of this file has that name, and would win)
+                                        readonly property bool fitted: modelData === pit.stop.compound
+
+                                        width: 22
+                                        height: 22
+                                        color: fitted ? Theme.line : "transparent"
+                                        border.width: fitted ? 1 : 0
+                                        border.color: Theme.white(0.6)
+                                        opacity: fitted ? 1 : 0.45
+
+                                        CompoundGlyph {
+                                            anchors.centerIn: parent
+                                            width: 16
+                                            height: 16
+                                            compound: tyre.modelData
+                                        }
+                                    }
+                                }
+                            }
+                            Change {
+                                visible: choice.chosen
+                                row: choice.index
+                                way: 1
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The plans, the picked one outlined
+            Column {
+                anchors.top: rows.bottom
+                anchors.topMargin: 6
+                width: parent.width
+                spacing: 2
+
+                Item {
+                    width: parent.width
+                    height: 18
+
+                    Lbl {
+                        x: 4
+                        anchors.bottom: parent.bottom
+                        color: Theme.dim
+                        text: "Plans"
+                    }
+                    Data {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.bottom: parent.bottom
+                        size: 10
+                        color: Theme.slate
+                        text: pit.stop.stops ?? ""
+                    }
+                }
+                Repeater {
+                    model: mfd.model.plans.length
+
+                    Rectangle {
+                        id: plan
+
+                        required property int index
+                        readonly property var it: mfd.model.plans[index] ?? ({})
+                        readonly property bool picked: index === pit.stop.picked
+                        readonly property color ink: picked ? Theme.chalk : Theme.fog
+
+                        width: pit.width
+                        height: 22
+                        color: picked ? Theme.line : Theme.white(0.03)
+                        border.width: picked ? 1 : 0
+                        border.color: Theme.white(0.5)
+
+                        Row {
+                            x: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+
+                            Data {
+                                anchors.verticalCenter: parent.verticalCenter
+                                rightPadding: 4
+                                color: plan.ink
+                                text: plan.it.name ?? ""
+                            }
+                            CompoundGlyph {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 14
+                                height: 14
+                                compound: plan.it.compound ?? ""
+                            }
+                            Data {
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: plan.ink
+                                text: plan.it.tyres ?? ""
+                            }
+                        }
+                        Data {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: plan.it.repair ? plan.ink : Theme.dim
+                            text: plan.it.repair ? "+ repair" : "no repair"
+                        }
+                    }
+                }
+                Data {
+                    x: 4
+                    topPadding: 2
+                    size: 10
+                    color: Theme.slate
+                    text: pit.stop.damage ?? ""
+                }
+            }
+
+            Foot {
+                anchors.bottom: parent.bottom
+
+                CompoundGlyph {
+                    id: footTyre
+
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16
+                    height: 16
+                    compound: pit.stop.compound ?? ""
+                }
+                Data {
+                    objectName: "mfdPitFoot"
+                    anchors.left: footTyre.right
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 12
+                    text: pit.stop.foot ?? ""
                 }
             }
         }

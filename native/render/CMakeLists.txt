@@ -85,6 +85,8 @@ add_library(lcd_render STATIC
     pipeline.hpp
     rain_look.cpp
     rain_look.hpp
+    pit_marks_look.cpp
+    pit_marks_look.hpp
     racing_line.cpp
     racing_line.hpp
     racing_line_look.cpp

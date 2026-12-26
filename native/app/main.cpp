@@ -113,6 +113,10 @@ int main(int argc, char** argv) {
     const QCommandLineOption fullscreen("fullscreen",
                                         "Start fullscreen this time, whatever the settings keep (F11 or Alt+Enter "
                                         "switch, and that is kept).");
+    const QCommandLineOption pits("pits",
+                                  "With --player: start this many metres before your own pit box, called in, such as "
+                                  "0 or 150.",
+                                  "metres");
     const QCommandLineOption odometer("odometer",
                                       "Show the HUD's odometer from the start (O shows and hides it): metres along "
                                       "the lap, the offset from the centreline and the place in the world.");
@@ -160,7 +164,7 @@ int main(int argc, char** argv) {
         "list");
     options.addOptions({effects,      weather,      time,       graphics,  validate,  shadows,  selfTest,
                         timings,      tone,         carFile,    trackFile, modFolder, view,     at,
-                        braking,      dirt,         recording,  drive,     autopilot, player,   feedback,
+                        braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits,
                         settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
                         fullGarage,   crowdFlashes, cloudSeed});
     options.addHelpOption();
@@ -468,6 +472,8 @@ int main(int argc, char** argv) {
                 window.scene().setLive(true);
             if (!window.scene().live())
                 return fail("This car has no physics to drive it with");
+            if (options.isSet(pits))
+                window.scene().startInPits(options.value(pits).toDouble());
         }
         if (options.isSet(view))
             window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking),

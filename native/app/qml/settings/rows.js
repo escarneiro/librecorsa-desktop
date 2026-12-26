@@ -233,6 +233,15 @@ var rows = {
    }
   ]
  },
+ "pitGuide": {
+  "id": "pitGuide",
+  "kind": "toggle",
+  "label": "Pit guide",
+  "hint": "Draws a guide line from the racing line into your pit box after you call Box this lap on the Pit page.",
+  "advanced": false,
+  "key": "pitGuide",
+  "def": true
+ },
  "autoGearbox": {
   "id": "autoGearbox",
   "kind": "toggle",

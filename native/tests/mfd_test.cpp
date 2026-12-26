@@ -1,10 +1,12 @@
 // The in-car menu's rules against the web's (tests/mfd_reference.json, from tools/mfd-reference.ts)
+#include "content/player_settings.hpp"
 #include "input/extra_switches.hpp"
 #include "input/mfd.hpp"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -123,6 +125,86 @@ TEST_CASE("a press moves round the menu as the web's does") {
         }
     }
     CHECK(turned > 100);
+}
+
+TEST_CASE("with a pit lane the menu has a Pit tab") {
+    constexpr std::array kTabs{"car", "pit", "info"};
+    std::size_t turned = 0;
+    std::size_t gone = 0;
+    for (const Json& run : reference()["pitRuns"]) {
+        MfdNav nav;
+        for (const Json& step : run) {
+            const bool pit = step[1].get<bool>();
+            gone += nav.tab == MfdTab::Pit && !pit ? 1 : 0;
+            const MfdMove move =
+                mfdPress(nav, kPresses.at(step[2].get<std::string>()), step[0].get<int>(), pit);
+            nav = move.nav;
+            CAPTURE(step.dump());
+            CHECK(nav.folded == step[3].get<bool>());
+            CHECK(kTabs[static_cast<std::size_t>(nav.tab)] == step[4].get<std::string>());
+            CHECK(nav.row == step[5].get<int>());
+            CHECK(nav.pitRow == step[6].get<int>());
+            CHECK(std::array{"rel", "stnd", "tyre"}[static_cast<std::size_t>(nav.sheet)] ==
+                  step[7].get<std::string>());
+            CHECK(move.turns == step[8].get<int>());
+            turned += nav.tab == MfdTab::Pit && move.turns != 0 ? 1 : 0;
+        }
+    }
+    CHECK(turned > 100);
+    CHECK(gone > 5);
+}
+
+namespace {
+
+CompoundSlot slotOf(const Json& name) {
+    const auto at = std::ranges::find(kCompoundSlotNames, name.get<std::string>());
+    REQUIRE(at != kCompoundSlotNames.end());
+    return static_cast<CompoundSlot>(at - kCompoundSlotNames.begin());
+}
+PitPlans plansIn(const Json& list) {
+    PitPlans out;
+    REQUIRE(list.size() == out.size());
+    for (std::size_t i = 0; i < out.size(); i++)
+        out[i] = {slotOf(list[i]["compound"]), list[i]["repair"].get<bool>()};
+    return out;
+}
+PitOrders ordersIn(const Json& from) {
+    return {slotOf(from["nextCompound"]), from["repairDamage"].get<bool>(), from["boxRequested"].get<bool>()};
+}
+
+} // namespace
+
+TEST_CASE("the Pit tab's rows change a stop and its plans as the web's do") {
+    std::size_t edited = 0;
+    for (const Json& run : reference()["planRuns"]) {
+        PitPlans plans = plansIn(run["start"]["plans"]);
+        PitOrders orders = ordersIn(run["start"]["orders"]);
+        for (const Json& step : run["steps"]) {
+            CAPTURE(step.dump());
+            const PitPlans before = plans;
+            const PitOrders was = orders;
+            const bool changed =
+                pitStep(static_cast<PitRow>(step["row"].get<int>()), step["dir"].get<int>(), orders, plans);
+            // The web's says so of a step to a plan just like the last, too
+            CHECK((!changed || step["changed"].get<bool>()));
+            CHECK(changed == (orders != was));
+            CHECK(orders == ordersIn(step["orders"]));
+            CHECK(plans == plansIn(step["plans"]));
+            const auto at = matchingPlan(plans, orders);
+            CHECK((at ? static_cast<int>(*at) : -1) == step["at"].get<int>());
+            edited += plans == before ? 0 : 1;
+        }
+    }
+    CHECK(edited > 100);
+}
+
+TEST_CASE("the plans are kept in the settings, and a compound that no car has is the usual one") {
+    for (const Json& c : reference()["keptPlans"]) {
+        CAPTURE(c.dump());
+        const PlayerSettings settings = parsePlayerSettings(Json{{"desktop", {{"pitPlans", c["raw"]}}}}.dump());
+        CHECK(settings.pitPlans == plansIn(c["plans"]));
+    }
+    CHECK(parsePlayerSettings("{}").pitPlans == kUsualPitPlans);
 }
 
 TEST_CASE("held, the menu's ways repeat and its button opens or closes it") {

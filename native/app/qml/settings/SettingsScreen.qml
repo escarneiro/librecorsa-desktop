@@ -111,7 +111,7 @@ FocusScope {
                   more: { label: texts.driving.lineOptions, less: texts.driving.lineOptionsHide,
                           rows: ["racingLineShows", "racingLineFollowsGrip", "racingLineLength", "racingLineOpacity", "racingLineColour",
                               "racingLineShape", "racingLineWarning", "trackEdges", "trackEdgeColour"] },
-                  after: ["autoGearbox", "autoClutch", "gamepadAssist"] },
+                  after: ["pitGuide", "autoGearbox", "autoClutch", "gamepadAssist"] },
                 { title: texts.driving.pedalHelp, rows: ["exitAssist", "brakeAssist"] }
             ] },
             { id: "steering", label: texts.screen.tabs.driving.steering, advancedOnly: texts.screen.steeringInAdvanced, cards: [

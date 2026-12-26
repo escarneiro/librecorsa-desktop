@@ -117,10 +117,10 @@ HeldKeys KeysDown::held(const std::map<std::string, KeyAction>& lookup) const {
     return out;
 }
 
-bool KeysDown::flash(const std::map<std::string, KeyAction>& lookup) const {
+bool KeysDown::down(const std::map<std::string, KeyAction>& lookup, KeyAction action) const {
     return std::ranges::any_of(driving(lookup), [&](const std::string& code) {
         const auto found = lookup.find(code);
-        return found != lookup.end() && found->second == KeyAction::HeadlightFlash;
+        return found != lookup.end() && found->second == action;
     });
 }
 

@@ -501,7 +501,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.1** The driver's view, left out of 7.8: the field of view, moving the seat in the cockpit and dash views for each car (`camera-nudges.ts`, `onboard-views.ts`), the neck (`camera-rig.ts`, head movement "natural") and the helmet camera (`head-motion.ts`), with their settings and the seat's panel | M | Every view is the web's camera in made-up drives, with each of them on |
 | [x] | **8.2** One's own keys and buttons (`bindings.ts`, `key-layout.ts`): choosing them for keyboard, gamepad and wheel, clashes shown, pedals on the triggers or either stick, a handbrake on each device, and looking around with the right stick where no pedal is on it (`free-look.ts`) | L | Every action can be moved and is kept; the DualShock 4 and the G29 drive with chosen buttons |
 | [x] | **8.3** The in-car menu (`mfd-tabs.ts`, `mfd-input.ts`): its tabs, the car's dials while driving (traction control, ABS, brake bias, maps, differential), the keys' layouts that go with it, and the car's extra switches (`extra-switches.ts`) | L | A dial turned while driving changes the car as in the web |
-| [ ] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
+| [x] | **8.4** The pit lane: being in it, its limit lines and new way in, the limiter, speeding, the box and the crew (`pit-lane.ts`, `pit-stop.ts`), the guide on the road (`pit-guide.ts`), the tow (`car-recovery.ts`); the racing line's edges off in it | L | A stop at Spa changes tyres and takes the web's time to the step |
 | [ ] | **8.5** Damage (`car-damage.ts`): what hits break, what that costs on the road, its smoke, warnings and repair, and the setting | M | The same hits break the same parts as in the web |
 | [ ] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
 | [ ] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver, `contact-guard.ts`' part for races here) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
@@ -561,6 +561,26 @@ field is made of its hosted cars; here it races with the test car and the player
   Radar, which no car here or no style of the HUD here has; the drive modes; the wet road's own traction control in a
   preset (`presetWetTc`); the preset's name on a car's own dash (`presetNotice`)
 - With the HUD off a preset's key still puts it on, but nothing says so: the notice is the HUD's here
+
+8.4, the pit lane (`sim/pit_lane`, `sim/pit_stop`, `sim/pit_guide`, `sim/car_recovery`, `sim/pit_crew`, `sim/pit_plans`,
+`render/pit_marks_look`, `hud/pit_sheets`, `app/qml/PitPill.qml`, `app/qml/RecoveryPrompt.qml`, the Pit tab in
+`Mfd.qml`):
+
+- Being in the lane, the stops, the way into the box, a car that can't go on and its tow, what is painted on the road and
+  every word shown are compared with the web's, on the Test Pad with made-up pit lanes (`pit-stop-`, `pit-visit-`,
+  `pit-marks-`, `pit-sheets-reference.ts`, and eight drives of `driven-car-reference.ts` with one more). Whole visits are
+  driven in the web's own order, 2 ms at a time, and match in every bit. `CIRCUIT= MODEL= pit-visit-reference.ts` does it
+  for a circuit of one's own: at Spa five kinds of visit at three speeds each match to the step, a change of tyres
+  among them
+- A lap by the pit entry isn't judged until the car is in the lane or back on the track, and none through the lane counts
+- New tyres from the crew are the setup's from then on, as a compound chosen in the Garage is. The three plans for a stop
+  are in the settings file (`desktop.pitPlans`; the web keeps them in the browser)
+- The tow (Home held for a second, or the prompt's own button) goes to the pit box, or to the back of the grid where there
+  is no lane. On a gamepad or wheel without a button for it Restart held is the tow's, and tapped still restarts
+- `--pits METRES` with `--player` starts that far before the box, called in, to try it
+- Left out: damage and its repair, for 8.5 (the crew has nothing to repair until then); retiring, stops that a race
+  asks for and penalties, for the race's steps; the autopilot's own stops; the web's tables for its hosted circuits
+  (limit lines and box strips by circuit id), and its fence between a circuit's layouts, which the port doesn't have
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

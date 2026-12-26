@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/button_actions.hpp"
+#include "sim/pit_plans.hpp"
 #include "sim/setup_data.hpp"
 
 #include <optional>
@@ -8,11 +9,11 @@
 #include <vector>
 
 /// The in-car menu (the web's MFD: `mfd-tabs.ts`, `mfd-input.ts`): its tabs, what each press does, and the
-/// car's dials. The Car tab has the car's own dials, Info its read-only sheets. The Pit tab comes with the
-/// pit lane.
+/// car's dials. The Car tab has the car's own dials, Pit the next stop (`sim/pit_plans`), where there is a pit
+/// lane, and Info its read-only sheets.
 namespace lcd {
 
-enum class MfdTab { Car, Info };
+enum class MfdTab { Car, Pit, Info };
 enum class MfdSheet { Relative, Standings, Tyres };
 /// NextTab walks the tabs, Toggle opens or closes. The four ways mean the same on every tab: up and down pick
 /// a row, left and right change it
@@ -70,6 +71,8 @@ struct MfdNav {
     MfdTab tab = MfdTab::Info;
     /// The cursor on the Car tab
     int row = 0;
+    /// And on the Pit tab
+    int pitRow = 0;
     MfdSheet sheet = MfdSheet::Relative;
 
     bool operator==(const MfdNav&) const = default;
@@ -77,12 +80,13 @@ struct MfdNav {
 
 struct MfdMove {
     MfdNav nav;
-    /// The dial at the cursor is to be turned this way, or 0
+    /// The dial or the stop's choice at the cursor is to be turned this way, or 0
     int turns = 0;
 };
 /// What a press does. One on a closed menu only opens it: it never changes the car
 /// @param rows how many dials the car has
-MfdMove mfdPress(MfdNav nav, MfdPress press, int rows);
+/// @param pit whether there is a Pit tab
+MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit = false);
 
 /// The four ways' buttons, which repeat while they are held
 class MfdRepeat {

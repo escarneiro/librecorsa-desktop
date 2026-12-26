@@ -26,8 +26,12 @@ public:
     HeldKeys held(const std::map<std::string, KeyAction>& lookup) const;
     /// An Alt key that is bound itself is down: it makes no other keys of the rest
     bool altDrives(const std::map<std::string, KeyAction>& lookup) const;
-    /// The high beam's key is down
-    bool flash(const std::map<std::string, KeyAction>& lookup) const;
+    /// One of an action's keys is down, to drive with
+    bool down(const std::map<std::string, KeyAction>& lookup, KeyAction action) const;
+    /// The high beam's
+    bool flash(const std::map<std::string, KeyAction>& lookup) const {
+        return down(lookup, KeyAction::HeadlightFlash);
+    }
 
 private:
     std::vector<std::string> driving(const std::map<std::string, KeyAction>& lookup) const;

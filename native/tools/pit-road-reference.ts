@@ -8,7 +8,8 @@
  * run-off, grass over or under the drawn pit road with holes under its boxes and ending in drop-offs, a kerb and gravel
  * by it, the drawn pit road (terraced, banked, a curb at its edge, seams, two meshes, a sign standing on it, decals,
  * see-through and hidden pieces), and wall colliders across it (one with a drawn wall along it), between it and the lap,
- * and beyond it. The pit lane in each circuit's data.
+ * and beyond it. The pit lane in each circuit's data. The last two are for driving (driven-car-reference.ts): ground all
+ * round the lap, and nothing across a clear pit road, right of the lap and left of it.
  *
  * Until step 6.8 ends it is made with upstream's newer code, in a checkout of upstream's main with this folder and
  * `native/tests` copied into it.
@@ -347,6 +348,43 @@ function madeCircuit(track: Track, k: number) {
 }
 
 const quiet = console.warn;
+/** Ground all round the lap, and a pit road with nothing in the way */
+function drivableCircuit(track: Track, side: 1 | -1) {
+  const L = track.totalLengthM;
+  const off = 13;
+  const ramp = 45;
+  const lane = (u: number) => side * off * Math.max(0, Math.min(1, (u - LEAVE) / ramp, (REJOIN - u) / ramp));
+  const away = (u: number) => Math.abs(lane(u));
+  const centerline: number[][] = [];
+  for (let u = LEAVE - 30; u <= REJOIN + 30; u += 5) {
+    const p = beside(track, u, lane(u));
+    centerline.push([p[0], 0, p[2]]);
+  }
+  const boxes: number[][] = [];
+  for (let u = 1740; u <= 1860; u += 12) {
+    const at = beside(track, u, lane(u) + side * 4.2);
+    const on = beside(track, u + 1, lane(u) + side * 4.2);
+    boxes.push([...at, Math.atan2(on[0] - at[0], on[2] - at[2])]);
+  }
+  const pitLane = side > 0 ? { centerline, boxes, v: 2, leaveM: 32, rejoinM: REJOIN - LEAVE + 28, limitKmh: 60 } : { centerline, boxes, limitKmh: 80 };
+  const all: [number, number] = [LEAVE - 60, LEAVE - 60 + L];
+  const beyond = (u: number) => side * Math.max(H + 0.5, away(u) + 9.5);
+  const nodes: MadeNode[] = [
+    { name: "Track_Collider_Road", extras: { collider: "road" }, parts: [sheet(track, ...all, 8, () => -H - 0.5, () => H + 0.5, 5, () => 0)] },
+    { name: "Track_Surface_Runoff", extras: { surface: "runoff" }, parts: [sheet(track, LEAVE - 60, REJOIN + 60, 8, () => side * H, () => side * (H + 3), 3, () => -0.005)] },
+    { name: "Track_Surface_Grass", extras: { surface: "grass" }, parts: [sheet(track, ...all, 8, () => side * (H + 0.4), () => side * 45, 8, () => -0.02), sheet(track, ...all, 8, () => -side * (H + 0.4), () => -side * 30, 8, () => -0.02)] },
+    { name: "Track_Collider_Wall_Outer", extras: { collider: "wall" }, parts: [upright(track, LEAVE, REJOIN, 6, (u) => lane(u) + side * 26, -1, 2)] },
+    {
+      name: "Track_Model",
+      children: [
+        { name: "Lap_Asphalt", parts: [sheet(track, LEAVE - 60, REJOIN + 60, 6, () => -H, () => H, 7, () => 0.005)] },
+        { name: "Pit_Asphalt", parts: [sheet(track, LEAVE - 10, REJOIN + 10, 3, (u) => side * Math.max(H, away(u) - 4), beyond, 1.5, () => 0.03)] },
+      ],
+    },
+  ];
+  return { nodes, pitLane, mesh: { conformSurfaces: true }, pitboxes: undefined };
+}
+
 console.warn = (...args: unknown[]) => {
   if (typeof args[0] === "string" && (args[0].includes("Ignoring primitive type .extras") || args[0].includes("no mesh url"))) return;
   quiet(...args);
@@ -450,8 +488,8 @@ void (async () => {
   const track = getActiveTrackData(1200);
   mkdirSync("native/tests/pit_models", { recursive: true });
   const circuits: unknown[] = [];
-  for (let k = 0; k < 10; k++) {
-    const made = madeCircuit(track, k);
+  for (let k = 0; k < 12; k++) {
+    const made = k < 10 ? madeCircuit(track, k) : drivableCircuit(track, k === 10 ? 1 : -1);
     const glb = glbOf(made.nodes, [{ name: "plain" }, { name: "glass", alphaMode: "BLEND", pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 0.3] } }]);
     const file = `native/tests/pit_models/model_${k}.glb`;
     writeFileSync(file, glb);

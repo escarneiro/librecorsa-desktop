@@ -62,6 +62,7 @@ const FIELDS: Field[] = [
   [["autoClutch"], "boolean"],
   [["padSensitivity"], "choice", ["smooth", "default", "sharp"]],
   [["racingLine"], "boolean"],
+  [["pitGuide"], "boolean"],
   [["racingLineStyle", "shows"], "choice", ["full", "zones"]],
   [["racingLineStyle", "followsGrip"], "boolean"],
   [["racingLineStyle", "length"], "choice", ["short", "medium", "long", "lap"]],

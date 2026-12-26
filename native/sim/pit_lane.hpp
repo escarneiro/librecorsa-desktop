@@ -27,6 +27,19 @@ struct PitLanePoint {
     double tx = 0.0, tz = 1.0;
 };
 
+/// Where a car is in the lane
+struct PitSpot {
+    /// Along the lane (m), and right of its centreline
+    double laneM = 0.0;
+    double offset = 0.0;
+    /// Lap position (m, wrapped)
+    double trackS = 0.0;
+    /// Where the speed limit holds
+    bool limited = false;
+
+    bool operator==(const PitSpot&) const = default;
+};
+
 /// A circuit's pit lane placed against the lap (the web's `PitLaneModel`): the stored lane starts and ends on the
 /// road, and where it is really a lane is worked out here, as are its boxes where the file has none.
 ///
@@ -62,11 +75,49 @@ public:
     double trackSAt(double laneM) const;
     PitLanePoint pointAt(double laneM) const;
 
+    /// Where a car at `x`, `z` is in it, or nothing: on the road, beside the lane or past its ends
+    /// @param offRoad how far past the road's edge it is (m), negative on the road
+    /// @param staying it was in the lane already, and leaves it later than it would join it
+    std::optional<PitSpot> locate(double x, double z, double offRoad, bool staying) const;
+    PitSpot spotAt(double laneM, double offset) const;
+    /// Whether the lap position lies on the stretch that the lane runs beside, or this near it (m)
+    bool besideLap(double s, double margin) const;
+    /// Metres along the lap to where the lane leaves the road, negative past it
+    double toEntry(double s) const;
+    /// Whether a car turns into the lane about this lap position
+    bool nearEntry(double s) const;
+    /// Whether a car off the road at `at`, not in the lane yet, turns into it there
+    bool turnsIn(const PitSpot& at, double offRoad, double s) const;
+    /// Whether a car is on its way in but not in it yet: beside the lane's first stretch, on its side of the road
+    /// @param lateral right of the lap's centreline (m)
+    bool onEntryRoad(double x, double z, double s, double lateral) const;
+
 private:
     PitLane() = default;
+    /// How far along the lane a car turning in still joins it, and how far past the leave point it is on the lap then
+    double joinEndM_ = 0.0;
+    double entryAfter_ = 0.0;
     /// Lap position at each point, unwrapped from the leave point
     std::vector<double> lapS_;
     double trackLength_ = 0.0;
+};
+
+/// One car against the lane (the web's `PitLaneTracker`): in it from when it turns in on the entry road until it is
+/// back on the road. A car that runs wide beside the lane further on is not in it.
+class PitLaneTracker {
+public:
+    /// @param lane has to live as long
+    explicit PitLaneTracker(const PitLane& lane) : lane_(&lane) {}
+
+    /// @param s lap position by the road
+    /// @param anywhere just put down in the lane: it is in it wherever along it that was
+    const std::optional<PitSpot>& update(double x, double z, double offRoad, double s, bool anywhere = false);
+    const std::optional<PitSpot>& spot() const { return spot_; }
+    void reset() { spot_.reset(); }
+
+private:
+    const PitLane* lane_;
+    std::optional<PitSpot> spot_;
 };
 
 /// The wall colliders' faces (a to b, seen from above) a lane leaves out (the web's `pitLaneWallExcluder`): those

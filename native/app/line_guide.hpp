@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/player_settings.hpp"
+#include "render/pit_marks_look.hpp"
 #include "render/racing_line_look.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/live_guide.hpp"
@@ -11,7 +12,8 @@
 
 namespace lcd {
 
-/// The racing line and the lines along the road's edges while the player drives, as the settings have them.
+/// The racing line, the lines along the road's edges and the way into the pit box while the player drives, as
+/// the settings have them, and the box.
 /// What they need is worked out when they are first shown.
 class LineGuide {
 public:
@@ -28,16 +30,27 @@ public:
     void hide();
 
     std::span<const LinePiece> line() const { return line_; }
+    std::span<const LinePiece> pits() const { return pits_; }
     std::span<const LinePiece> edges() const { return edges_; }
 
 private:
+    void showPits(double seconds, const DriveState& state, bool guided);
+
     const Track* track_ = nullptr;
     Ground* ground_ = nullptr;
     std::optional<CarGuides> guides_;
     LiveGuide live_;
     std::optional<LineMarks> lineMarks_;
     std::optional<EdgeMarks> edgeMarks_;
+    std::optional<PitLane> lane_;
+    /// Which box they are of
+    std::optional<std::size_t> box_;
+    std::optional<PitBoxMarks> boxMarks_;
+    /// Laid when it is first wanted
+    std::vector<LinePiece> way_;
+    double seconds_ = 0.0;
     std::vector<LinePiece> line_;
+    std::vector<LinePiece> pits_;
     std::vector<LinePiece> edges_;
 };
 

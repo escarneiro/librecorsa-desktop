@@ -15,9 +15,11 @@ namespace {
 /// Opened by a press, it closes again after this long without one, if the player has it so
 constexpr double kFoldMs = 3500.0;
 constexpr double kNoticeMs = 1800.0;
+/// The crew has an order long before this
+constexpr double kOrderMs = 250.0;
 /// An aid that takes more than this share off is at work
 constexpr double kWorking = 0.02;
-constexpr std::array kTabs{"car", "info"};
+constexpr std::array kTabs{"car", "pit", "info"};
 constexpr std::array kSheets{"rel", "stnd", "tyre"};
 
 template <typename Names> int indexIn(const Names& names, const std::string& name) {
@@ -65,7 +67,7 @@ MfdModel::MfdModel(Hooks hooks) : hooks_(std::move(hooks)) {
 }
 
 QString MfdModel::tab() const {
-    return QString::fromLatin1(kTabs[static_cast<std::size_t>(nav_.tab)]);
+    return QString::fromLatin1(kTabs[static_cast<std::size_t>(shownTab())]);
 }
 
 QString MfdModel::sheet() const {
@@ -87,6 +89,7 @@ void MfdModel::follow() {
     if (!hooks_.settings().mfdFolds)
         foldsAt_.reset();
     showValues();
+    showPit();
     showSummary();
 }
 
@@ -128,6 +131,21 @@ void MfdModel::update(const DriveState& car, std::uint64_t runId, double nowMs) 
         notice_.clear();
         emit noticeChanged();
     }
+    std::optional<PitReading> pit = car.pit;
+    if (pit && ordered_) {
+        if (pit->orders == *ordered_ || nowMs > orderedUntil_)
+            ordered_.reset();
+        else
+            pit->orders = *ordered_;
+    }
+    if (pit != pit_) {
+        const bool before = pit_.has_value();
+        pit_ = std::move(pit);
+        if (pit_.has_value() != before)
+            emit navChanged();
+        showPit();
+        showSummary();
+    }
     const bool traction = 1.0 - car.traction > kWorking;
     const bool abs = 1.0 - car.brakes > kWorking;
     if (traction != traction_ || abs != abs_) {
@@ -148,7 +166,7 @@ void MfdModel::update(const DriveState& car, std::uint64_t runId, double nowMs) 
         if (nav_.folded)
             showSummary();
     }
-    if (!nav_.folded && nav_.tab == MfdTab::Info && nav_.sheet == MfdSheet::Tyres)
+    if (!nav_.folded && shownTab() == MfdTab::Info && nav_.sheet == MfdSheet::Tyres)
         showTyres(car);
 }
 
@@ -162,7 +180,7 @@ void MfdModel::hide() {
 
 void MfdModel::press(MfdPress press) {
     const MfdNav before = nav_;
-    const MfdMove move = mfdPress(before, press, static_cast<int>(dials_.size()));
+    const MfdMove move = mfdPress(before, press, static_cast<int>(dials_.size()), pit_.has_value());
     if (press == MfdPress::Toggle) {
         pressOpened_ = false;
         foldsAt_.reset();
@@ -170,7 +188,9 @@ void MfdModel::press(MfdPress press) {
         pressOpened_ = true;
     }
     go(move.nav);
-    if (move.turns != 0)
+    if (move.turns != 0 && move.nav.tab == MfdTab::Pit)
+        turnPit(move.nav.pitRow, move.turns);
+    else if (move.turns != 0)
         turn(move.nav.row, move.turns);
     if (pressOpened_ && hooks_.settings().mfdFolds && !nav_.folded)
         foldsAt_ = nowMs_ + kFoldMs;
@@ -194,6 +214,24 @@ void MfdModel::turn(int row, int way) {
     const TunerPreset preset = hooks_.settings().tunerPresets[static_cast<std::size_t>(to)];
     hooks_.turn(presetFor(preset, tuner_));
     say("MPS preset", preset.name);
+}
+
+void MfdModel::turnPit(int row, int way) {
+    if (!pit_ || row < 0 || row >= kPitRows)
+        return;
+    PitPlans plans = hooks_.settings().pitPlans;
+    if (!pitStep(static_cast<PitRow>(row), way, pit_->orders, plans))
+        return;
+    ordered_ = pit_->orders;
+    orderedUntil_ = nowMs_ + kOrderMs;
+    hooks_.order(pit_->orders);
+    if (plans != hooks_.settings().pitPlans) {
+        PlayerSettings next = hooks_.settings();
+        next.pitPlans = plans;
+        hooks_.change(next);
+    }
+    showPit();
+    showSummary();
 }
 
 void MfdModel::choosePreset(std::size_t slot) {
@@ -277,6 +315,50 @@ void MfdModel::step(int row, int way) {
     turn(row, way < 0 ? -1 : 1);
 }
 
+void MfdModel::pointAtPit(int row) {
+    MfdNav nav = nav_;
+    nav.pitRow = std::clamp(row, 0, kPitRows - 1);
+    point(nav);
+}
+
+void MfdModel::stepPit(int row, int way) {
+    pointAtPit(row);
+    turnPit(row, way < 0 ? -1 : 1);
+}
+
+void MfdModel::showPit() {
+    QVariantMap now;
+    QVariantList list;
+    if (pit_) {
+        const auto slot = [](CompoundSlot compound) {
+            const std::string_view name = kCompoundSlotNames[static_cast<std::size_t>(compound)];
+            return QString::fromLatin1(name.data(), static_cast<qsizetype>(name.size()));
+        };
+        const PitPlans& plans = hooks_.settings().pitPlans;
+        const hud::PitSheet sheet = hud::pitSheet(*pit_, plans);
+        const auto picked = matchingPlan(plans, pit_->orders);
+        now = {{"plan", text(sheet.plan)},
+               {"picked", picked ? static_cast<int>(*picked) : -1},
+               {"boxing", pit_->orders.boxing},
+               {"compound", slot(pit_->orders.compound)},
+               {"repair", text(sheet.repair)},
+               {"repairs", sheet.repairs},
+               {"stops", text(sheet.stops)},
+               {"damage", text(sheet.damage)},
+               {"foot", text(sheet.foot)}};
+        for (std::size_t i = 0; i < plans.size(); i++)
+            list.append(QVariantMap{{"name", QStringLiteral("Plan ") + QChar(static_cast<char16_t>(u'A' + i))},
+                                    {"compound", slot(plans[i].compound)},
+                                    {"tyres", QString::fromLatin1(hud::compoundName(plans[i].compound))},
+                                    {"repair", plans[i].repair}});
+    }
+    if (now == pitShown_ && list == plansShown_)
+        return;
+    pitShown_ = std::move(now);
+    plansShown_ = std::move(list);
+    emit pitChanged();
+}
+
 void MfdModel::showValues() {
     const TunerPresets& presets = hooks_.settings().tunerPresets;
     const auto at = matchingPreset(presets, tuner_);
@@ -300,7 +382,9 @@ void MfdModel::showValues() {
 
 void MfdModel::showSummary() {
     QStringList now;
-    if (nav_.tab == MfdTab::Car) {
+    if (shownTab() == MfdTab::Pit) {
+        now.append(text(hud::pitSummary(*pit_)));
+    } else if (nav_.tab == MfdTab::Car) {
         for (const std::string& part : dialsSummary(tuner_))
             now.append(text(part));
     } else if (nav_.sheet == MfdSheet::Relative) {

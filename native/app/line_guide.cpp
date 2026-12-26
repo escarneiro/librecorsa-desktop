@@ -7,10 +7,16 @@ void LineGuide::setContent(const CarData& car, const Track& track, Ground* groun
     track_ = &track;
     ground_ = ground;
     guides_.emplace(car, track.samples());
+    if (const auto& lane = track.data().pitLane)
+        lane_ = PitLane::build(*lane, track, track.data().pitBoxes);
 }
 
 void LineGuide::clear() {
     hide();
+    way_.clear();
+    boxMarks_.reset();
+    box_.reset();
+    lane_.reset();
     edgeMarks_.reset();
     lineMarks_.reset();
     live_.reset();
@@ -21,12 +27,17 @@ void LineGuide::clear() {
 
 void LineGuide::hide() {
     line_.clear();
+    pits_.clear();
     edges_.clear();
 }
 
 void LineGuide::advance(double seconds, const DriveState& state, const PlayerSettings& settings) {
     hide();
-    const LineStyle style = lineStyle(settings.line);
+    showPits(seconds, state, settings.pitGuide);
+    LineStyle style = lineStyle(settings.line);
+    // In the lane the road's edges are in the way of its own lines
+    if (state.place.pit && !settings.pitGuide)
+        style.edges = false;
     if (track_ == nullptr || (!settings.racingLine && !style.edges))
         return;
     const BrakingGuide& guide =
@@ -38,15 +49,29 @@ void LineGuide::advance(double seconds, const DriveState& state, const PlayerSet
         lineMarks_->add(line_, car, style);
     }
     if (style.edges) {
-        if (!edgeMarks_) {
-            const TrackData& data = track_->data();
-            std::optional<PitLane> pits;
-            if (data.pitLane)
-                pits = PitLane::build(*data.pitLane, *track_, data.pitBoxes);
-            edgeMarks_.emplace(*track_, pits ? &*pits : nullptr, ground_);
-        }
+        if (!edgeMarks_)
+            edgeMarks_.emplace(*track_, lane_ ? &*lane_ : nullptr, ground_);
         edgeMarks_->add(edges_, car, style);
     }
+}
+
+void LineGuide::showPits(double seconds, const DriveState& state, bool guided) {
+    seconds_ += seconds;
+    if (!lane_ || !state.pit || state.pit->box >= lane_->boxes.size())
+        return;
+    const PitReading& pit = *state.pit;
+    const PitBox& box = lane_->boxes[pit.box];
+    if (box_ != pit.box) {
+        box_ = pit.box;
+        boxMarks_.emplace(box, ground_);
+        way_.clear();
+    }
+    boxMarks_->add(pits_, pit, seconds_);
+    if (!guided || !pitGuideShown(pit))
+        return;
+    if (way_.empty())
+        way_ = pitGuidePieces(lcd::pitGuide(*track_, *lane_, box, guides_->at(state.guide.share).line), ground_);
+    pits_.insert(pits_.end(), way_.begin(), way_.end());
 }
 
 } // namespace lcd

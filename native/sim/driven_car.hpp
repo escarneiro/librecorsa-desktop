@@ -4,6 +4,7 @@
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
 #include "sim/live_guide.hpp"
+#include "sim/pit_lane.hpp"
 #include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
 #include "sim/vehicle.hpp"
@@ -55,15 +56,20 @@ struct CarPlace {
     Vector3 position;
     /// All four wheels are outside the track limits
     bool offTrack = false;
+    /// In the pit lane, where `s` is the lane's
+    std::optional<PitSpot> pit;
     /// How far the rear wheels have rolled (rad)
     double rolled = 0.0;
 };
 
-/// A car on a circuit with its driver: the player with the aids, or the autopilot; and the lap it drives (the
-/// web's `F12026CarSim.ts`). For any frame time, it moves in steps of `kVehicleStep`.
-///
-/// For later: the pit lane (6.4), and races, with rolling starts, weather and other cars, and the lines out onto
-/// the kerbs that some cars take (8).
+/// Pedals at a speed limit: the throttle eases off towards it, and faster than it the car is braked gently
+struct LimitedPedals {
+    double throttle = 0.0;
+    double brake = 0.0;
+};
+/// @param speed, limit in m/s
+LimitedPedals limitedPedals(double speed, double limit, double throttle, double brake);
+
 /// The tyre setup a car comes with, as its setup sheet states it (a new `DrivenCar`'s `tyres()`, on that compound)
 TyreSetup ownTyreSetup(const CarData& car, CompoundSlot compound = CompoundSlot::Soft);
 /// The dials as they stand with these aids and this setup (`DrivenCar::tuner`); with a new `VehicleSetup`, the car's own
@@ -75,6 +81,10 @@ GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetu
 void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials,
           bool onPro = false);
 
+/// A car on a circuit with its driver: the player with the aids, or the autopilot; and the lap it drives (the
+/// web's `F12026CarSim.ts`). For any frame time, it moves in steps of `kVehicleStep`.
+///
+/// For later: races, with rolling starts and other cars, and the lines out onto the kerbs that some cars take (8).
 class DrivenCar {
 public:
     /// On the first place of the grid
@@ -92,6 +102,16 @@ public:
     void toGrid(std::size_t slot = 0, bool race = false);
     /// Puts it elsewhere on the circuit, which spoils the lap
     void toPlace(double s, double speed = 0.0, double lateral = 0.0, bool keepTyres = false);
+
+    /// At a standstill in a pit box, on the tyres it has. Spoils the lap. Nothing without a pit lane
+    void toPitBox(std::size_t box);
+    /// The same on the lane itself, or on the lap this far before the lane leaves it. For trials
+    /// @param laneM along the lane (m), negative before it
+    void toPitLane(double laneM);
+    /// At a standstill at the back of the grid, on the tyres it has. Spoils the lap
+    void toBackOfGrid();
+    /// The circuit's, if it has one
+    const PitLane* pitLane() const { return pitLane_ ? &*pitLane_ : nullptr; }
 
     /// kg in the tank
     void refuel(double mass);
@@ -167,6 +187,9 @@ public:
     bool coldStarts = true;
     /// The stick steers through the steering assist. Without it, it turns the wheels itself.
     bool stickAssist = true;
+    /// A speed limiter that is on, and its speed (m/s): it eases the throttle, brakes and cuts the ignition. Not
+    /// for the autopilot
+    std::optional<double> limiter;
 
     /// After each step of the vehicle, for recording
     std::function<void(const DriverInput&)> onStep;
@@ -174,7 +197,8 @@ public:
 private:
     void putAt(double s, double lateral, double speed, bool keepTyres);
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
-    void settle();
+    /// @param inPits it stands in the pit lane
+    void settle(bool inPits = false);
     void feelWeather();
     void followWetGuide(bool tyresChanged);
     /// A cold pressure at the tyres' temperature as the setup sheet states it, or back
@@ -185,8 +209,15 @@ private:
     void burnFuel(double throttle);
     bool recoverIfLost();
     void recoverIfStuck(double seconds);
+    void putBack(GroundPoint where, double heading, double s, bool inPits);
     void findPlace();
+    /// The car against the pit lane, once `place_` is known
+    void followPitLane(double roadWidth);
     bool outsideLimits();
+    /// `outsideLimits`, but for a visit to the pits
+    /// @param seconds since the last time
+    bool judgeLimits(double seconds);
+    bool onPitRoad() const;
 
     const Track& track_;
     TrackGround samplesGround_;
@@ -199,6 +230,19 @@ private:
     Autopilot autopilot_;
     LapTimer timer_;
     CarPlace place_;
+    std::optional<PitLane> pitLane_;
+    std::optional<PitLaneTracker> pitTracker_;
+    /// Just put down in the pit lane
+    bool placedInPits_ = false;
+    bool outside_ = false;
+    /// It has been in the pit lane, and not back on the track yet: on the pit road it is on its way out
+    bool pitVisit_ = false;
+    /// Off the track on the way into the pits: no verdict until it is in the lane, or back on the track. Then the
+    /// verdict stands for some seconds, and the lap's next one isn't put off
+    bool entryHeld_ = false;
+    bool entryJudged_ = false;
+    double entryVerdict_ = 0.0;
+    int judgedLap_ = 0;
     /// Where the car was, for finding it sooner
     std::optional<double> near_;
     /// The car as its data has it, without the garage's changes

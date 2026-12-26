@@ -96,6 +96,8 @@ public:
     QString driveLetters() const;
     bool keysChanged() const;
     QVariantMap padButtons() const;
+    /// What a key is called
+    QString nameOf(const std::string& code) const;
     QVariantList padLayouts() const;
     QString padLayout() const;
     QVariantMap pedals() const;
@@ -143,7 +145,6 @@ private:
     const PlayerSettings& now() const { return hooks_.settings(); }
     bool steersRight() const { return now().pad.steerStick == "right"; }
     template <typename Edit> void edit(Edit&& change);
-    QString nameOf(const std::string& code) const;
     QVariantMap described(const WheelButton& bound) const;
     QString otherDevice(const std::string& key) const;
     void take(const InputCapture::Caught& caught);

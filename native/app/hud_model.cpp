@@ -2,12 +2,14 @@
 
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
+#include "hud/pit_sheets.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/track.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <string_view>
 
 namespace lcd {
 
@@ -83,6 +85,46 @@ QVariantList HudModel::mapStart() const {
     return {view_.startLine[0], view_.startLine[1], view_.startLine[2], view_.startLine[3]};
 }
 
+void HudModel::updatePit(const DriveState& car) {
+    static constexpr std::array kTones{"neutral", "info", "good", "warn", "bad"};
+    const auto tone = [](hud::PitPill::Tone t) {
+        return QString::fromLatin1(kTones[static_cast<std::size_t>(t)]);
+    };
+    QVariantMap pit;
+    if (const auto pill = car.pit
+                              ? hud::pitPill(*car.pit, car.place.forwards * 3.6, unit_, limiterKey_)
+                              : std::nullopt) {
+        const std::string_view compound = kCompoundSlotNames[static_cast<std::size_t>(pill->compound)];
+        pit = {{"tone", tone(pill->tone)},
+               {"ring", tone(pill->ring)},
+               {"badge", text(pill->badge)},
+               {"done", pill->done},
+               {"line", text(pill->line)},
+               {"side", text(pill->side)},
+               {"key", text(pill->key)},
+               {"fault", pill->fault},
+               {"work", pill->work.value_or(-1.0)},
+               {"compound", pill->work ? text(std::string(compound)) : QString()}};
+    }
+    if (pit != pit_) {
+        pit_ = std::move(pit);
+        emit pitChanged();
+    }
+    QVariantMap recovery;
+    if (const auto words = car.recovery ? hud::recoveryWords(*car.recovery) : std::nullopt)
+        recovery = {{"title", text(words->title)},
+                    {"detail", text(words->detail)},
+                    {"tow", text(words->tow)},
+                    {"alarm", words->alarm},
+                    {"towed", words->towed},
+                    {"stalled", words->stalled},
+                    {"hold", car.recovery->hold}};
+    if (recovery != recovery_) {
+        recovery_ = std::move(recovery);
+        emit recoveryChanged();
+    }
+}
+
 void HudModel::updateNotices(const DriveState& car, std::uint64_t runId, double nowMs) {
     hud::WrongWayWatch::Frame f;
     f.nowMs = nowMs;
@@ -90,8 +132,8 @@ void HudModel::updateNotices(const DriveState& car, std::uint64_t runId, double 
     f.lapLength = trackLength_;
     f.speed = car.place.forwards;
     f.onRoad = !car.place.offTrack;
-    // Nobody to warn on the autopilot, and a hill climb is driven back down
-    f.active = !car.autopilot && !pointToPoint_;
+    // Nobody to warn on the autopilot, in the pit lane, and a hill climb is driven back down
+    f.active = !car.autopilot && !pointToPoint_ && !car.place.pit;
     f.runId = runId;
     const bool wrongWay = wrongWayWatch_.update(f);
 
@@ -122,6 +164,7 @@ QString HudModel::fuelLeft() const {
 
 void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs) {
     updateNotices(car, runId, nowMs);
+    updatePit(car);
     const LapTimes& times = car.times;
     // The delta as the web's HUD keeps it: no trace on the out-lap, where no lap is timed
     std::optional<double> deltaS;

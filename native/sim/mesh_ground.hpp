@@ -11,6 +11,9 @@
 
 namespace lcd {
 
+/// The name of the layer that is the run-off between the pit road and the lap (`GroundHit::pitMargin`)
+inline constexpr const char* kPitMarginName = "Track_Surface_Pitlane_Margin";
+
 /// One surface of a circuit's model
 struct GroundLayer {
     std::string name;
@@ -67,6 +70,7 @@ private:
         bool coarseRoad;
         bool overrides;
         bool fallback;
+        bool pitMargin;
         /// 0 without bumps
         double textureLength;
     };

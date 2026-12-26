@@ -26,14 +26,15 @@ constexpr std::array kKeys{
     KeyAction::Mfd,          KeyAction::MfdUp,      KeyAction::MfdDown,        KeyAction::MfdPrev,
     KeyAction::MfdNext,      KeyAction::ExtraA,     KeyAction::ExtraB,         KeyAction::MpsPresetCycle,
     KeyAction::MpsPreset1,   KeyAction::MpsPreset2, KeyAction::MpsPreset3,     KeyAction::MpsPreset4,
-    KeyAction::Usage,        KeyAction::Odometer};
+    KeyAction::PitLimiter,   KeyAction::TowToPit,   KeyAction::Usage,          KeyAction::Odometer};
 constexpr std::array kButtons{
     PadAction::ShiftUp,    PadAction::ShiftDown,  PadAction::Neutral,        PadAction::Handbrake,
     PadAction::Camera,     PadAction::RacingLine, PadAction::Restart,        PadAction::Pause,
     PadAction::Hud,        PadAction::Headlights, PadAction::HeadlightFlash, PadAction::Mfd,
     PadAction::MfdPage,    PadAction::MfdUp,      PadAction::MfdDown,        PadAction::MfdPrev,
     PadAction::MfdNext,    PadAction::ExtraA,     PadAction::ExtraB,         PadAction::MpsPresetCycle,
-    PadAction::MpsPreset1, PadAction::MpsPreset2, PadAction::MpsPreset3,     PadAction::MpsPreset4};
+    PadAction::MpsPreset1, PadAction::MpsPreset2, PadAction::MpsPreset3,     PadAction::MpsPreset4,
+    PadAction::PitLimiter, PadAction::TowToPit};
 constexpr std::array kPedalIds{"throttle", "brake", "clutch"};
 
 bool shown(KeyAction action) {

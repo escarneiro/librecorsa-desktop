@@ -169,7 +169,9 @@ std::vector<std::string> dialsSummary(const GarageTuner& tuner) {
     return out;
 }
 
-MfdMove mfdPress(MfdNav nav, MfdPress press, int rows) {
+MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit) {
+    if (nav.tab == MfdTab::Pit && !pit)
+        nav.tab = MfdTab::Info;
     nav.row = std::clamp(nav.row, 0, std::max(0, rows - 1));
     if (press == MfdPress::Toggle) {
         nav.folded = !nav.folded;
@@ -180,7 +182,9 @@ MfdMove mfdPress(MfdNav nav, MfdPress press, int rows) {
         return {nav};
     }
     if (press == MfdPress::NextTab) {
-        nav.tab = nav.tab == MfdTab::Car ? MfdTab::Info : MfdTab::Car;
+        nav.tab = nav.tab == MfdTab::Info ? MfdTab::Car
+                  : nav.tab == MfdTab::Car && pit ? MfdTab::Pit
+                                                  : MfdTab::Info;
         return {nav};
     }
     const bool upright = press == MfdPress::Up || press == MfdPress::Down;
@@ -189,6 +193,12 @@ MfdMove mfdPress(MfdNav nav, MfdPress press, int rows) {
         constexpr int kSheets = 3;
         if (!upright)
             nav.sheet = static_cast<MfdSheet>((static_cast<int>(nav.sheet) + way + kSheets) % kSheets);
+        return {nav};
+    }
+    if (nav.tab == MfdTab::Pit) {
+        if (!upright)
+            return {nav, way};
+        nav.pitRow = std::clamp(nav.pitRow + way, 0, kPitRows - 1);
         return {nav};
     }
     if (upright) {

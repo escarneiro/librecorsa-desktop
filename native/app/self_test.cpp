@@ -2,12 +2,14 @@
 
 #include "app/browser_model.hpp"
 #include "app/garage_model.hpp"
+#include "app/hud_model.hpp"
 #include "app/mfd_model.hpp"
 #include "app/ui_cues.hpp"
 #include "content/setup_share.hpp"
 #include "sim/setup_sheet.hpp"
 
 #include <QClipboard>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -537,6 +539,12 @@ const char* SelfTest::contentStep(int k) {
                        });
             }))
             return "the seam between the circuit's drawn road and its terrain wasn't filled";
+        if (pitFrames_ == 0)
+            if (const char* problem = tryPits())
+                return problem;
+        // The guide and the box drawn for a while
+        if (pitFrames_++ < 10)
+            return nullptr;
         scene.setLive(false);
         if (!scene.chooseCar(kDefaultCarId))
             return "the first car couldn't be chosen again";
@@ -1738,6 +1746,110 @@ const char* SelfTest::tryMfd() {
     scene.setGamepad(std::nullopt);
     scene.changeSettings(before);
     window_.overlay()->root()->setProperty("dev", true);
+    return nullptr;
+}
+
+const char* SelfTest::tryPits() {
+    SceneControls& scene = window_.scene();
+    auto* mfd = qobject_cast<MfdModel*>(scene.mfd());
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
+    const PlayerSettings before = scene.settings();
+    QQuickItem* root = window_.overlay()->root();
+    window_.overlay()->root()->setProperty("dev", false);
+    const auto key = [&](QEvent::Type type, int which) {
+        QKeyEvent event(type, which, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &event);
+        scene.state();
+    };
+    const auto press = [&](int which) {
+        key(QEvent::KeyPress, which);
+        key(QEvent::KeyRelease, which);
+    };
+    /// Drives on until something is so
+    const auto comes = [&](double seconds, const auto& so) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < static_cast<qint64>(seconds * 1000.0)) {
+            scene.state();
+            QCoreApplication::processEvents();
+            if (const auto car = scene.liveState(); car && so(*car)) {
+                // What is shown was told of the state before
+                scene.state();
+                return true;
+            }
+            QThread::msleep(10);
+        }
+        return false;
+    };
+    const auto phase = [&](PitPhase wanted) {
+        return [wanted](const DriveState& car) { return car.pit && car.pit->phase == wanted; };
+    };
+    const auto settled = [&] {
+        for (int i = 0; i < 4; i++)
+            window_.overlay()->polish();
+    };
+    scene.restart();
+    if (!comes(3.0, [](const DriveState& car) { return car.pit && !car.pit->limiter; }) || !mfd->hasPit())
+        return "a circuit with a pit lane has no pit stops";
+    if (!scene.state().pitMarks.empty())
+        return "the pit box is painted though nobody was called in";
+    press(Qt::Key_Backslash);
+    if (!comes(2.0, [](const DriveState& car) { return car.pit->limiter; }) ||
+        !hud->pit().value("badge").toString().startsWith("Limiter"))
+        return "the pit limiter's key didn't switch it on, or the HUD doesn't say so";
+    press(Qt::Key_Backslash);
+    if (!comes(2.0, [](const DriveState& car) { return !car.pit->limiter; }))
+        return "the pit limiter's key didn't switch it off";
+    // The Pit tab: called in, and on the next tyres
+    mfd->showTab("pit");
+    settled();
+    if (mfd->tab() != "pit" || shownItem(root, "mfdPit-1") == nullptr || scene.settings().mfdTab != "pit")
+        return "the in-car menu has no Pit tab";
+    const QString tyres = mfd->pit().value("compound").toString();
+    press(Qt::Key_Down);
+    press(Qt::Key_Right);
+    press(Qt::Key_Down);
+    press(Qt::Key_Right);
+    const auto shown = [&](PitPhase of) {
+        if (!comes(3.0, phase(of)))
+            return false;
+        settled();
+        const QQuickItem* pill = shownItem(root, "pitPill");
+        return pill != nullptr && pill->isVisible();
+    };
+    if (!comes(2.0, [](const DriveState& car) { return car.pit->orders.boxing; }) ||
+        !mfd->pit().value("boxing").toBool() || mfd->pit().value("compound").toString() == tyres)
+        return "the Pit tab's keys didn't call the car in or choose its next tyres";
+    settled();
+    for (const std::string_view each : kCompoundSlotNames) {
+        const QString name = QString::fromUtf8(each.data(), static_cast<qsizetype>(each.size()));
+        const QQuickItem* tyre = shownItem(root, "mfdPitTyre-" + name);
+        if (tyre == nullptr || (tyre->opacity() == 1.0) != (mfd->pit().value("compound").toString() == name))
+            return "the Pit tab doesn't mark the next tyres, and only them";
+    }
+    if (scene.state().pitMarks.size() < 40)
+        return "the pit box or the way into it isn't painted";
+    scene.setSettings({{"pitGuide", false}});
+    const std::size_t box = scene.state().pitMarks.size();
+    scene.setSettings({{"pitGuide", true}});
+    if (box == 0 || scene.state().pitMarks.size() <= box)
+        return "the pit guide's setting doesn't hide the way, or hides the box";
+    // Down in the box, it is worked on and sent out on them
+    scene.startInPits(0.0);
+    if (!shown(PitPhase::Servicing) || hud->pit().value("badge") != "Crew")
+        return "the crew didn't work on a car in its box, or the HUD doesn't show it";
+    if (!comes(12.0, phase(PitPhase::Released)))
+        return "the crew didn't let the car go";
+    const auto after = scene.liveState();
+    const auto* garage = qobject_cast<GarageModel*>(scene.garage());
+    if (after->pit->stops != 1 || after->pit->orders.boxing || after->compound != after->pit->orders.compound ||
+        garage == nullptr || garage->compoundName() != mfd->pit().value("compound").toString())
+        return "the tyres chosen for the stop aren't on the car, or not in the Garage";
+    scene.restart();
+    scene.changeSettings(before);
+    window_.overlay()->root()->setProperty("dev", true);
+    scene.startInPits(20.0);
+    comes(1.0, phase(PitPhase::Lane));
     return nullptr;
 }
 

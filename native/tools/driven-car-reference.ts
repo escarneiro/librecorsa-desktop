@@ -40,7 +40,7 @@ import { garageTables } from "./garage-tables";
 import { getActiveSurfaceTable, getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { pitLaneWallExcluder, TrackColliderQuery, TrackWallQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
-import { roadFacing } from "../../src/lib/sim/track-colliders";
+import { roadFacing, trackColliders } from "../../src/lib/sim/track-colliders";
 import { bonnevilleProfile, profileOf } from "./trace-recorder/scenarios";
 import { TrackEnvironment } from "../../src/lib/sim/track-environment";
 import { DEFAULT_TRACK_EVOLUTION_SAMPLE } from "../../src/lib/sim/track-evolution";
@@ -80,6 +80,17 @@ interface Drive {
   car: "bonneville" | "vw-scirocco-gtx" | "odd" | "nissan-r33-jgtc" | "nissan-r32-jtcc" | "own";
   track: keyof typeof TRACKS;
   climb?: Climb;
+  /** With this pit lane of tests/pit_road_reference.json, on its model's ground and between its walls */
+  pits?: number;
+  /** Along that lane (m): where it leaves the road, other than its own */
+  leaveM?: number;
+  /**
+   * How a made-up driver steers there: along the lane so far right of it (m), or, before `until`, along the lap so far
+   * right of it. Driven once; what it steered is kept as `inputs.steer`
+   */
+  follows?: { lane?: Course; lap?: Course; until?: number };
+  /** The speed limiter (km/h, 0 when off): the last point's value */
+  limiter?: Course;
   seconds: number;
   /** Lengths of the frames (s), over and over */
   frames: number[];
@@ -116,6 +127,9 @@ interface Drive {
     | { grid: number; race: boolean }
     | { s: number; speed: number; lateral: number; keepTyres: boolean }
     | { fuel: number }
+    /** Put in this pit box, or at the back of the grid, on the tyres it has */
+    | { box: number }
+    | { back: true }
     | { lift: number; spin: [number, number, number] }
     | { broken: true }
     | { setup: { tyres?: TyreSetup; chassis?: Partial<ChassisSetup>; tuner?: LiveTunerPatch; aero?: "low_downforce" | "balanced" | "high_downforce"; compound?: "soft" | "medium" | "hard" | "intermediate" | "wet" } }
@@ -484,11 +498,77 @@ if (process.env.CAR) {
   for (const d of DRIVES.splice(0).filter((d) => d.car === base)) DRIVES.push({ ...d, car: "own" });
 }
 
+// Down the made-up pit lanes: in at the entry and out at the end, running wide there, put down in a box, and past them
+const LANE_IN = { s: 1580, speed: 16, lateral: 0, keepTyres: true };
+DRIVES.push(
+  { name: "down the pit lane on the limiter", car: "vw-scirocco-gtx", track: "pad", pits: 10, seconds: 48, frames: EVEN, wheel: true, limiter: [[0, 0], [5, 60], [40, 0]], follows: { lane: steady(0) }, inputs: { throttle: steady(0.7) }, events: [{ at: 0.1, ...LANE_IN }] },
+  { name: "slowly down the pit lane", car: "bonneville", track: "pad", pits: 11, seconds: 40, frames: UNEVEN, limiter: [[0, 45]], follows: { lane: [[0, 0], [12, 0], [15, 3], [22, -3], [28, 0]] }, inputs: { throttle: steady(0.5) }, events: [{ at: 0.1, ...LANE_IN }] },
+  { name: "into the pit entry and back onto the track", car: "vw-scirocco-gtx", track: "pad", pits: 10, seconds: 24, frames: EVEN, follows: { lap: [[0, 0], [1.5, 0], [4, 9.5], [6, 9.5], [8.5, 1], [12, 0]] }, inputs: { throttle: steady(0.25) }, events: [{ at: 0.1, s: 1560, speed: 16, lateral: 2, keepTyres: true }] },
+  { name: "off the track by the pit entry twice", car: "bonneville", track: "pad", pits: 11, seconds: 22, frames: STEPS, wheel: true, follows: { lap: [[0, 9.6], [0.8, 9.6], [2, 1], [5, 1], [6.5, 9.2], [9, 0]] }, inputs: { throttle: steady(0.2) }, events: [{ at: 0.1, s: 1584, speed: 13, lateral: -9.6, keepTyres: true }] },
+  { name: "beside the pit entry and back onto the track", car: "bonneville", track: "pad", pits: 10, leaveM: 80, seconds: 7, frames: STEPS, follows: { lap: [[0, 9.2], [1, 9.2], [2.4, 2], [6, 0]] }, inputs: { throttle: steady(0.2) }, events: [{ at: 0.1, s: 1622, speed: 13, lateral: 9.2, keepTyres: true }] },
+  { name: "off the track beside the pit lane", car: "vw-scirocco-gtx", track: "pad", pits: 11, seconds: 16, frames: EVEN, follows: { lap: [[0, 0], [2, 0], [4, 9], [9, 10], [12, 0]] }, inputs: { throttle: steady(0.3) }, events: [{ at: 0.1, s: 1840, speed: 17, lateral: 3, keepTyres: true }] },
+  { name: "put in a pit box and out", car: "vw-scirocco-gtx", track: "pad", pits: 10, seconds: 40, frames: EVEN, limiter: [[0, 0], [3, 60]], follows: { lane: steady(0) }, inputs: { throttle: [[0, 0.6], [2.9, 0.6], [3, 0], [5, 0], [6, 0.6]] }, events: [{ at: 3, box: 8 }, { at: 32, back: true }] },
+  { name: "in the pit lane and out over the grass", car: "vw-scirocco-gtx", track: "pad", pits: 11, seconds: 30, frames: EVEN, limiter: steady(70), follows: { lane: [[0, 0], [16, 0], [22, -9], [30, -10]] }, inputs: { throttle: steady(0.8) }, events: [{ at: 0.1, ...LANE_IN }] },
+  { name: "the autopilot past a pit lane", car: "vw-scirocco-gtx", track: "pad", pits: 10, seconds: 30, frames: EVEN, autopilot: steady(1), pace: 1, limiter: steady(60), events: [{ at: 0.1, s: 1510, speed: 40, lateral: 0, keepTyres: true }] }
+);
+
 // ---- Driving them
 
-function circuit(track: keyof typeof TRACKS, climb?: Climb, samples?: number) {
+interface PitMade {
+  pitLane: unknown;
+  mesh: unknown;
+  pitboxes?: number;
+}
+const PITS = (JSON.parse(readFileSync(path.join(ROOT, "native/tests/pit_road_reference.json"), "utf8")) as { circuits: PitMade[] }).circuits;
+const pitModels = new Map<number, { ground: TrackColliderQuery; walls: TrackWallQuery }>();
+/** Read before the drives are */
+const pitRoots = new Map<number, THREE.Group>();
+/** The ground and the walls as the game has them, for the circuit that is set */
+function pitModel(k: number) {
+  let made = pitModels.get(k);
+  if (!made) {
+    const { ground, walls } = trackColliders(pitRoots.get(k)!);
+    if (!ground) throw new Error("no ground");
+    pitModels.set(k, (made = { ground, walls }));
+  }
+  return made;
+}
+
+/** The steer that takes the car to where it should be some metres on */
+function steerTo(sim: F12026CarSim, d: Drive, now: number): number {
+  const track = getActiveTrackData();
+  const lane = track.pitLane!;
+  const v = sim.vehicle;
+  const ahead = 7 + 0.35 * v.speedMs;
+  const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.quaternion);
+  const { lane: byLane, lap, until } = d.follows!;
+  let x = 0;
+  let z = 0;
+  if (byLane && now >= (until ?? 0)) {
+    const at = lane.pointAt(lane.nearestLaneM(v.position.x, v.position.z).laneM + ahead);
+    const right = courseAt(byLane, now);
+    [x, z] = [at.x - at.tz * right, at.z + at.tx * right];
+  } else {
+    const at = track.getSampleAtDistance((((sim.sMeters + ahead) % track.totalLengthM) + track.totalLengthM) % track.totalLengthM);
+    // On the side of the lane
+    const right = courseAt(lap!, now) * lane.side;
+    [x, z] = [at.position.x + at.binormal.x * right, at.position.z + at.binormal.z * right];
+  }
+  const dx = x - v.position.x;
+  const dz = z - v.position.z;
+  const right = dx * -f.z + dz * f.x;
+  return Math.max(-0.8, Math.min(0.8, Math.atan((2 * 2.6 * right) / (dx * dx + dz * dz)) / 0.55));
+}
+
+function circuit(track: keyof typeof TRACKS, climb?: Climb, samples?: number, pits?: number, leaveM?: number) {
   const raw = JSON.parse(readFileSync(path.join(ROOT, TRACKS[track]), "utf8"));
   if (climb) raw.metadata.pointToPoint = climb;
+  if (pits !== undefined) {
+    const made = PITS[pits];
+    raw.pitLane = leaveM === undefined ? made.pitLane : { ...(made.pitLane as object), leaveM };
+    raw.metadata.mesh = made.mesh;
+    if (made.pitboxes !== undefined) raw.metadata.pitboxes = made.pitboxes;
+  }
   // The pad's model's circuit: its lines (m) swing out to the left past where the model's road is short, and to the
   // right past its tall kerb (pad-model.ts)
   if (track === "padModel")
@@ -524,8 +604,11 @@ const tracesDir = path.join(ROOT, "native/traces/reference");
 if (traced) mkdirSync(tracesDir, { recursive: true });
 const orNothing = (x: number | null): number => x ?? NaN;
 
-function run(d: Drive, index: number) {
-  const sim = new F12026CarSim(circuit(d.track, d.climb), null, CARS[d.car]);
+function run(drive: Drive, index: number) {
+  const sim = new F12026CarSim(circuit(drive.track, drive.climb, undefined, drive.pits, drive.leaveM), null, CARS[drive.car]);
+  // What the made-up driver steers, as it goes: a point each 0.2 s, straight between
+  const steered: Course = [[0, 0]];
+  const d: Drive = drive.follows ? { ...drive, inputs: { ...drive.inputs, steer: steered } } : drive;
   const own = sim as unknown as Insides;
   const v = sim.vehicle;
   // On the Test Pad's made-up model (tools/pad-model.ts): the car on its fitted ground and the autopilot's edges from it,
@@ -535,6 +618,13 @@ function run(d: Drive, index: number) {
     v.setWalls(padModelWalls!);
     (sim as unknown as { walls: TrackWallQuery | null }).walls = padModelWalls!.segments.length > 0 ? padModelWalls : null;
     (sim as unknown as { collider: TrackColliderQuery }).collider = padGround();
+  }
+  if (d.pits !== undefined) {
+    const { ground, walls } = pitModel(d.pits);
+    v.setGround(ground);
+    v.setWalls(walls);
+    (sim as unknown as { walls: TrackWallQuery | null }).walls = walls.segments.length > 0 ? walls : null;
+    (sim as unknown as { collider: TrackColliderQuery }).collider = ground;
   }
   const realism = { tyreWearScale: 1, thermalGripScale: 1, wetSeverity: 1, fuelUse: d.burnsFuel ?? false, coldGarageStart: !d.warm };
   const env = d.weather ? new TrackEnvironment(getActiveTrackData(), d.weather) : null;
@@ -640,6 +730,10 @@ function run(d: Drive, index: number) {
     }
     stands.add(sim.telemetry.chassisVerticalG!);
   };
+  // Where it is in the pit lane
+  const pits = new Hash();
+  const visits = { lane: 0, limited: 0, joins: 0, off: 0 };
+  let inLane = false;
   let now = 0;
   const events = [...(d.events ?? [])];
   const shifts = [...(d.shifts ?? [])].sort((a, b) => a[0] - b[0]);
@@ -650,7 +744,15 @@ function run(d: Drive, index: number) {
       const e = events.shift()!;
       if ("grid" in e) sim.resetToStartGrid(false, e.grid, undefined, e.race);
       else if ("s" in e) sim.teleportToDistance(e.s, e.speed, e.lateral, e.keepTyres);
-      else if ("fuel" in e) v.setFuelMass((own.fuelKg = e.fuel));
+      else if ("box" in e) {
+        const lane = getActiveTrackData().pitLane!;
+        const box = lane.boxes[e.box];
+        sim.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: lane.trackSAt(box.laneM), pitLane: true });
+      } else if ("back" in e) {
+        const grid = getActiveTrackData().spawnGrid;
+        const slot = grid[grid.length - 1];
+        sim.restorePose({ x: slot.position[0], z: slot.position[2], yawRad: slot.yawRad, speedMs: 0, s: slot.s });
+      } else if ("fuel" in e) v.setFuelMass((own.fuelKg = e.fuel));
       else if ("setup" in e) {
         if (e.setup.tyres) sim.setTyreSetup(e.setup.tyres);
         if (e.setup.compound) sim.tireCompound = e.setup.compound;
@@ -664,6 +766,9 @@ function run(d: Drive, index: number) {
         v.angularVelocity.add(new THREE.Vector3(...e.spin));
       } else v.velocity.x = NaN;
     }
+    if (d.follows && now >= steered[steered.length - 1][0]) steered.push([now + 0.2, steerTo(sim, d, now)]);
+    const limit = d.limiter?.findLast(([from]) => now >= from)?.[1] ?? 0;
+    sim.speedLimiterMs = limit > 0 ? limit / 3.6 : undefined;
     const at = (name: keyof NonNullable<Drive["inputs"]>) => (d.inputs?.[name] ? courseAt(d.inputs[name], now) : 0);
     const has = (name: keyof NonNullable<Drive["inputs"]>) => d.inputs?.[name] !== undefined;
     const steering = {
@@ -702,14 +807,22 @@ function run(d: Drive, index: number) {
     if ((v as unknown as { wallContactNow: boolean }).wallContactNow) walled++;
     look();
     stand();
+    const spot = t.pitLane;
+    for (const y of spot ? [spot.laneM, spot.offsetM, Number(spot.inLimitZone)] : [-1]) pits.add(y);
+    visits.lane += Number(!!spot);
+    visits.limited += Number(!!spot?.inLimitZone);
+    visits.joins += Number(!!spot && !inLane);
+    visits.off += Number(t.offTrack);
+    inLane = !!spot;
   }
+  if (d.pits !== undefined) console.error(`${d.name}: ${JSON.stringify(visits)}`);
   hashes.push(hash.text);
   if (keep) writeTrace(path.join(tracesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track, car: d.car, tickS: 0, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, []));
   if (force) console.error(`${d.name}: force ${JSON.stringify(felt)}`);
   if (walled) console.error(`${d.name}: against a wall ${walled} frames`);
   console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
   // The sliders as the assist got them; JSON has no NaN, so a broken one is written as null
-  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(d.learns ? { corners: sim.ownCornerGains() } : {}), ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), stands: stands.text, names: reader.columns.map((c) => c.name) };
+  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(d.learns ? { corners: sim.ownCornerGains() } : {}), ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), stands: stands.text, ...(d.pits !== undefined ? { pitted: pits.text } : {}), names: reader.columns.map((c) => c.name) };
 }
 
 // ---- Laps timed on ways round that no car could drive
@@ -816,6 +929,15 @@ void (async () => {
   console.error(`the pad's model: ${padModelWalls.segmentCount} wall faces`);
 }
 
+for (const k of new Set(DRIVES.flatMap((d) => (d.pits === undefined ? [] : [d.pits])))) {
+  const glb = readFileSync(path.join(ROOT, `native/tests/pit_models/model_${k}.glb`));
+  const loader = new GLTFLoader();
+  const root = (await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer, "")).scene;
+  root.name = "CircuitTrack";
+  root.updateMatrixWorld(true);
+  pitRoots.set(k, root);
+}
+
 // The autopilot's edges on the pad's model, as a car there reads them (every value, to the bit)
 const edgesOn = (ground: TrackColliderQuery, what: string) => {
   const sim = new F12026CarSim(circuit("padModel"), null, CARS["vw-scirocco-gtx"]);
@@ -878,7 +1000,12 @@ function lessons(car: string, track: keyof typeof TRACKS, startSeed: number) {
   return { car, track, seed: startSeed, laps };
 }
 
-const PARTS = 5;
+const PARTS = 7;
+// For trying some out
+if (process.env.ONLY) {
+  DRIVES.filter((d) => new RegExp(process.env.ONLY!).test(d.name)).forEach((d) => run(d, 0));
+  return;
+}
 // The short ones first: they show most mistakes
 DRIVES.sort((a, b) => a.seconds - b.seconds);
 type Driven = [number, ReturnType<typeof run>][];

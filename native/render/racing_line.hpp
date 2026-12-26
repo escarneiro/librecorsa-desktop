@@ -15,7 +15,8 @@
 
 namespace lcd {
 
-/// Draws the racing line and the lines along the road's edges (LineMarks, EdgeMarks). Only into the scene,
+/// Draws the racing line, the lines along the road's edges (LineMarks, EdgeMarks) and what is painted in the pit
+/// lane (pit_marks_look.hpp). Only into the scene,
 /// not in mirrors or reflections.
 class RacingLineView {
 public:
@@ -24,7 +25,8 @@ public:
     void setSamples(VkSampleCountFlagBits samples);
 
     /// @param frame which of the frames in flight this is; the card has finished its last one
-    void prepare(std::size_t frame, std::span<const LinePiece> line, std::span<const LinePiece> edges);
+    void prepare(std::size_t frame, std::span<const LinePiece> line, std::span<const LinePiece> pits,
+                 std::span<const LinePiece> edges);
     /// Between vkCmdBeginRendering and vkCmdEndRendering, with the viewport and scissor set, over the road
     /// @param opacity the line's
     /// @param haze Daylight::haze
@@ -32,11 +34,11 @@ public:
               const std::array<float, 4>& haze) const;
 
     /// Pieces in the last frame
-    std::size_t shown() const { return std::size_t{line_} + edges_; }
+    std::size_t shown() const { return std::size_t{line_} + pits_ + edges_; }
 
 private:
     struct Frame {
-        /// Grows with what it has to hold; the edges come after the line
+        /// Grows with what it has to hold; the line's, the pits', then the edges'
         std::unique_ptr<Buffer> pieces;
         std::size_t room = 0;
     };
@@ -48,6 +50,7 @@ private:
     // Of this frame
     std::size_t frame_ = 0;
     std::uint32_t line_ = 0;
+    std::uint32_t pits_ = 0;
     std::uint32_t edges_ = 0;
 };
 

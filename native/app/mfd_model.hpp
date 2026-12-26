@@ -2,6 +2,7 @@
 
 #include "content/player_settings.hpp"
 #include "hud/mfd_sheets.hpp"
+#include "hud/pit_sheets.hpp"
 #include "input/mfd.hpp"
 
 #include <QObject>
@@ -22,10 +23,18 @@ struct DriveState;
 class MfdModel : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool folded READ folded NOTIFY navChanged)
-    /// "car" or "info"
+    /// "car", "pit" or "info"
     Q_PROPERTY(QString tab READ tab NOTIFY navChanged)
     /// "rel", "stnd" or "tyre"
     Q_PROPERTY(QString sheet READ sheet NOTIFY navChanged)
+    /// There is a pit lane, so a Pit tab
+    Q_PROPERTY(bool hasPit READ hasPit NOTIFY navChanged)
+    /// The Pit tab's cursor
+    Q_PROPERTY(int pitRow READ pitRow NOTIFY navChanged)
+    /// The next stop: {plan, picked (-1 for none), boxing, compound, repair, repairs, stops, damage, foot}
+    Q_PROPERTY(QVariantMap pit READ pit NOTIFY pitChanged)
+    /// [{name, compound, tyres, repair}]
+    Q_PROPERTY(QVariantList plans READ plans NOTIFY pitChanged)
     /// The Car tab's cursor
     Q_PROPERTY(int row READ row NOTIFY navChanged)
     /// The car's dials: [{title, brief, low, high, rare, preset}]
@@ -45,6 +54,8 @@ public:
     struct Hooks {
         /// Puts dials on the car
         std::function<void(const GarageTuner&)> turn;
+        /// Tells the crew
+        std::function<void(const PitOrders&)> order;
         std::function<const PlayerSettings&()> settings;
         std::function<void(const PlayerSettings&)> change;
     };
@@ -74,12 +85,18 @@ public:
     Q_INVOKABLE void showSheet(const QString& sheet);
     Q_INVOKABLE void pointAt(int row);
     Q_INVOKABLE void step(int row, int way);
+    Q_INVOKABLE void pointAtPit(int row);
+    Q_INVOKABLE void stepPit(int row, int way);
     /// The car's dials as they are now become the preset that they were at
     Q_INVOKABLE void savePreset();
 
     bool folded() const { return nav_.folded; }
     QString tab() const;
     QString sheet() const;
+    bool hasPit() const { return pit_.has_value(); }
+    int pitRow() const { return nav_.pitRow; }
+    QVariantMap pit() const { return pitShown_; }
+    QVariantList plans() const { return plansShown_; }
     int row() const { return nav_.row; }
     QVariantList dials() const { return dialsShown_; }
     QVariantList values() const { return values_; }
@@ -95,6 +112,7 @@ signals:
     void summaryChanged();
     void lapsChanged();
     void tyresChanged();
+    void pitChanged();
     void noticeChanged();
 
 private:
@@ -102,6 +120,10 @@ private:
     /// The pointer goes where it points, and the menu stays open
     void point(const MfdNav& nav);
     void turn(int row, int way);
+    void turnPit(int row, int way);
+    /// The Pit tab only where there is a pit lane
+    MfdTab shownTab() const { return nav_.tab == MfdTab::Pit && !pit_ ? MfdTab::Info : nav_.tab; }
+    void showPit();
     void say(const char* label, const std::string& name);
     void showValues();
     void showSummary();
@@ -116,6 +138,10 @@ private:
     bool traction_ = false;
     bool abs_ = false;
     hud::LapHistory history_;
+    std::optional<PitReading> pit_;
+    /// Told to the crew, but not in what the car says yet; and until when that is waited for
+    std::optional<PitOrders> ordered_;
+    double orderedUntil_ = 0.0;
     /// Of the last frame, for the closed menu
     std::string tyresLine_;
     double nowMs_ = 0.0;
@@ -130,6 +156,8 @@ private:
     QStringList summary_;
     QVariantMap laps_;
     QVariantMap tyres_;
+    QVariantMap pitShown_;
+    QVariantList plansShown_;
     QVariantMap notice_;
 };
 

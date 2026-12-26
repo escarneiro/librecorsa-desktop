@@ -2,8 +2,8 @@
  * The web version's in-car menu (the MFD), for `tests/mfd_test.cpp` (input/mfd, input/extra_switches) and
  * `tests/tuner_presets_test.cpp` (content/tuner_presets, the presets in the settings file): made-up cars' dials with
  * their steps, bars and texts; runs of presses; buttons held and let go, frame by frame; typed characters; a car's
- * extra switches; and presets, whole and broken. Cars with a battery or an electric motor are left out, and the Pit
- * tab. From the repository's root:
+ * extra switches; presets, whole and broken; and the Pit tab's presses and plans. Cars with a battery or an electric
+ * motor are left out. From the repository's root:
  *
  *   npx tsx native/tools/mfd-reference.ts > native/tests/mfd_reference.json
  */
@@ -12,11 +12,11 @@ import { dialText } from "../../src/components/hud/mfd/CarTab";
 import type { MfdText } from "../../src/components/hud/mfd/text";
 import * as B from "../../src/lib/input/bindings";
 import { pressExtraSwitch, setPanels, shutPanelsWhenMoving, type ExtraSlot } from "../../src/lib/input/extra-switches";
-import { MfdPageButton, MfdRepeatController } from "../../src/lib/input/mfd-input";
-import { carDials, dialFill, dialStep, mfdPress, restingNav, type MfdContext, type MfdPress } from "../../src/lib/input/mfd-tabs";
+import { MfdPageButton, MfdRepeatController, PIT_COMPOUNDS } from "../../src/lib/input/mfd-input";
+import { carDials, defaultPitPlans, dialFill, dialStep, fitPitPlans, matchingPlan, mfdPress, PIT_ROWS, pitStep, restingNav, type MfdContext, type MfdPress, type PitPlan } from "../../src/lib/input/mfd-tabs";
 import { captureLiveTunerPreset, DEFAULT_LIVE_TUNER_PRESETS, matchingLiveTunerPresetIndex, resolveLiveTunerPresetPatch, sanitizeLiveTunerPresets } from "../../src/lib/sim/live-tuner-presets";
 import words from "../../src/i18n/messages/en/hud.json";
-import type { LiveTunerState } from "../../src/types/f1";
+import type { LiveTunerState, PitStrategyState } from "../../src/types/f1";
 
 /** mulberry32 from a fixed seed: the runs are written out with their answers, so any repeatable chance will do */
 let seed = 0x3fd00825;
@@ -207,4 +207,37 @@ const files = Array.from({ length: 400 }, (_, i) => {
   };
 });
 
-console.log(JSON.stringify({ tool: `mfd-reference.ts with Node ${process.versions.node}`, words: words.mfd.car.dials, cars, navRuns, buttonRuns, typed, labels, switchRuns, usual: DEFAULT_LIVE_TUNER_PRESETS, files }));
+/** With a pit lane, which goes away now and then: [dials, there is one, press, folded, tab, row, the Pit tab's, sheet, turned] */
+const pitRuns = Array.from({ length: 40 }, () => {
+  const ctx: MfdContext = { pit: chance(0.9), sheets: ["rel", "stnd", "tyre"], carRows: whole(1, 11), scrollMin: 0, scrollMax: 0 };
+  let nav = restingNav(false);
+  return Array.from({ length: 80 }, () => {
+    if (chance(0.03)) ctx.pit = !ctx.pit;
+    const press = chance(0.8) ? pick(PRESSES.slice(0, 4)) : pick(["page", "page", "toggle"] as MfdPress[]);
+    const done = mfdPress(nav, press, ctx);
+    nav = done.nav;
+    if (done.effect?.kind === "pit" && done.effect.row !== PIT_ROWS[nav.pitRow]) throw new Error("not the cursor's row");
+    return [ctx.carRows, ctx.pit, press, nav.folded, nav.tab, nav.carRow, nav.pitRow, nav.sheet, done.effect ? done.effect.dir : 0];
+  });
+});
+const planRuns = Array.from({ length: 40 }, (_, r) => {
+  const own = (): PitPlan => ({ compound: pick(PIT_COMPOUNDS), repair: chance(0.7) });
+  let plans = r === 0 ? defaultPitPlans(PIT_COMPOUNDS) : [own(), own(), own()];
+  let orders: PitStrategyState = { nextCompound: pick(PIT_COMPOUNDS), repairDamage: chance(0.7), boxRequested: false };
+  const start = { plans, orders };
+  const steps = Array.from({ length: 60 }, () => {
+    const row = pick(PIT_ROWS);
+    const dir = chance(0.5) ? 1 : -1;
+    const done = pitStep(row, dir, orders, plans, PIT_COMPOUNDS);
+    if (done.patch) orders = { ...orders, ...done.patch };
+    if (done.plans) plans = done.plans;
+    return { row: PIT_ROWS.indexOf(row), dir, changed: done.patch !== null, orders, plans, at: matchingPlan(plans, orders) };
+  });
+  return { start, steps };
+});
+const keptPlans = Array.from({ length: 80 }, (_, i) => {
+  const raw = i === 0 ? null : Array.from({ length: pick([0, 1, 2, 3, 3, 5]) }, () => ({ compound: pick([...PIT_COMPOUNDS, "supersoft", "slick"]), repair: chance(0.6) }));
+  return { raw, plans: fitPitPlans(raw as PitPlan[] | null, PIT_COMPOUNDS) };
+});
+
+console.log(JSON.stringify({ tool: `mfd-reference.ts with Node ${process.versions.node}`, words: words.mfd.car.dials, cars, navRuns, buttonRuns, typed, labels, switchRuns, usual: DEFAULT_LIVE_TUNER_PRESETS, files, pitRuns, planRuns, keptPlans }));

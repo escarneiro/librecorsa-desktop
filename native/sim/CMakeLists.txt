@@ -140,7 +140,13 @@ add_library(lcd_sim STATIC
     vehicle_tyres.cpp
     vehicle_walls.cpp
     walls.cpp
+    car_recovery.cpp
+    pit_crew.cpp
+    pit_guide.cpp
     pit_lane.cpp
+    pit_plans.cpp
+    pit_plans.hpp
+    pit_stop.cpp
     puff_drift.cpp
     puff_drift.hpp
     wheel_debris.cpp

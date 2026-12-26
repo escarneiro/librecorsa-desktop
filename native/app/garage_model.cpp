@@ -102,6 +102,11 @@ void GarageModel::setOwnTyres(const TyreSetup& own, bool on) {
     emit valuesChanged();
 }
 
+void GarageModel::setFitted(CompoundSlot compound, const TyreSetup& own, bool on) {
+    compound_ = compound;
+    setOwnTyres(own, on);
+}
+
 void GarageModel::buildPages() {
     sheet_ = car_ ? sheetFor(car_->garage.sheet, ownTyres_) : std::vector<SetupGroup>{};
     shown_ = car_ ? sheetOnPreset(sheet_, car_->garage, assistPreset_) : sheet_;

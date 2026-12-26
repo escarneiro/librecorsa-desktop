@@ -103,6 +103,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"autoClutch"}, s.autoClutch);
     visit.choice({"padSensitivity"}, s.padSensitivity, {"smooth", "default", "sharp"});
 
+    visit.boolean({"pitGuide"}, s.pitGuide);
     visit.boolean({"racingLine"}, s.racingLine);
     RacingLineSettings& line = s.line;
     visit.choice({"racingLineStyle", "shows"}, line.shows, {"full", "zones"});
@@ -185,8 +186,9 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
     visit.boolean({"hud", "mfdAutoCollapse"}, s.mfdFolds);
-    visit.choice({"desktop", "mfdTab"}, s.mfdTab, {"car", "info"});
+    visit.choice({"desktop", "mfdTab"}, s.mfdTab, {"car", "pit", "info"});
     visit.choice({"desktop", "mfdSheet"}, s.mfdSheet, {"rel", "stnd", "tyre"});
+    visit.pitPlans({"desktop", "pitPlans"}, s.pitPlans);
     visit.presets({"tunerPresets"}, s.tunerPresets);
     visit.choice({"graphics", "quality"}, s.quality, {"low", "medium", "high"});
     visit.number({"graphics", "renderScale"}, s.renderScale, 0.5, 1.5);
@@ -548,6 +550,22 @@ struct Reader {
             axis = WheelAxis{deviceIn(*v), *number, clamp(end("idle"), -1.0, 1.0),
                              clamp(end("full"), -1.0, 1.0)};
     }
+    void pitPlans(Path path, PitPlans& plans) const {
+        const Json* v = at(doc, path);
+        for (std::size_t i = 0; i < kPitPlans; i++) {
+            plans[i] = kUsualPitPlans[i];
+            if (!v || !v->is_array() || i >= v->size() || !(*v)[i].is_object())
+                continue;
+            const Json& plan = (*v)[i];
+            const auto compound = plan.find("compound");
+            const auto repair = plan.find("repair");
+            if (compound != plan.end() && compound->is_string())
+                if (const auto slot = std::ranges::find(kCompoundSlotNames, compound->get<std::string>());
+                    slot != kCompoundSlotNames.end())
+                    plans[i].compound = static_cast<CompoundSlot>(slot - kCompoundSlotNames.begin());
+            plans[i].repair = repair != plan.end() && repair->is_boolean() && repair->get<bool>();
+        }
+    }
     void presets(Path path, TunerPresets& presets) const {
         const Json* v = at(doc, path);
         for (std::size_t i = 0; i < kTunerPresets; i++)
@@ -642,6 +660,13 @@ struct Writer {
                                          {"full", axis->full}}
                                   : Json(nullptr);
     }
+    void pitPlans(Path path, const PitPlans& plans) const {
+        Json out = Json::array();
+        for (const PitPlan& plan : plans)
+            out.push_back({{"compound", kCompoundSlotNames[static_cast<std::size_t>(plan.compound)]},
+                           {"repair", plan.repair}});
+        placeOf(doc, path) = out;
+    }
     void presets(Path path, const TunerPresets& presets) const {
         Json out = Json::array();
         for (const TunerPreset& preset : presets)
@@ -695,6 +720,7 @@ struct Lister {
     }
     void wheelButtons(Path, const WheelButtons&) const {}
     void wheelAxis(Path, const std::optional<WheelAxis>&) const {}
+    void pitPlans(Path, const PitPlans&) const {}
     void presets(Path, const TunerPresets&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
 };
@@ -762,6 +788,7 @@ struct Setter {
     }
     void wheelButtons(Path, WheelButtons&) const {}
     void wheelAxis(Path, std::optional<WheelAxis>&) const {}
+    void pitPlans(Path, PitPlans&) const {}
     void presets(Path, TunerPresets&) const {}
     void wheelType(WheelSettings& wheel) const {
         const std::string* v = std::get_if<std::string>(&value);

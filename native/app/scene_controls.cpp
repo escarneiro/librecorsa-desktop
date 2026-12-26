@@ -99,6 +99,11 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     connect(this, &SceneControls::settingsChanged, bindings_.get(), &ControlBindings::follow);
     mfd_ = std::make_unique<MfdModel>(
         MfdModel::Hooks{.turn = [this](const GarageTuner& dials) { setDials(dials); },
+                        .order =
+                            [this](const PitOrders& orders) {
+                                if (live_)
+                                    live_->askCrew([orders](PitCrew& crew) { crew.stops().order(orders); });
+                            },
                         .settings = [this]() -> const PlayerSettings& { return settings_; },
                         .change = [this](const PlayerSettings& next) { changeSettings(next); }});
     connect(this, &SceneControls::settingsChanged, mfd_.get(), &MfdModel::follow);
@@ -499,6 +504,9 @@ void SceneControls::setLive(bool live) {
         controls_.wheelLock = data_->wheelLock;
         applySettings();
         putSetupOn();
+        live_->askCrew([](PitCrew& crew) { crew.newRun(); });
+        stopsSeen_ = 0;
+        restartHeld_ = false;
         if (soundFiles_) {
             try {
                 sound_ = std::make_unique<CarSoundPlayer>(*soundFiles_, soundSource_, std::random_device{}());
@@ -572,6 +580,8 @@ void SceneControls::restart() {
         car.autopilotDrives = false;
         car.toGrid();
     });
+    live_->askCrew([](PitCrew& crew) { crew.newRun(); });
+    restartHeld_ = false;
     controls_.reset();
     extraSwitches_.shut();
     grime_ = {};
@@ -1179,6 +1189,8 @@ void SceneControls::putSetupOn() {
 }
 
 void SceneControls::applySettings() {
+    const std::vector<std::string>& limiter = keysOf(settings_.keys, KeyAction::PitLimiter);
+    hud_.setLimiterKey(limiter.empty() ? "" : bindings_->nameOf(limiter.front()).toStdString());
     controls_.pad = padTuning(settings_.pad);
     controls_.keys = keyTuning(settings_.keyboard, settings_.assistPreset);
     controls_.keys.hasClutch = !keysOf(settings_.keys, KeyAction::Clutch).empty();
@@ -1200,6 +1212,49 @@ void SceneControls::applySettings() {
     });
     if (feel_)
         live_->setForceSettings(ffbSettings(playerWheel()));
+}
+
+void SceneControls::startInPits(double metres) {
+    if (!live_)
+        return;
+    live_->askCrew([metres](PitCrew& crew) {
+        const PitBox* box = crew.stops().box();
+        if (box == nullptr)
+            return;
+        PitOrders orders = crew.stops().orders();
+        orders.boxing = true;
+        crew.stops().order(orders);
+        if (metres > 0.0)
+            crew.car().toPitLane(box->laneM - metres);
+        else
+            crew.car().toPitBox(box->index);
+    });
+}
+
+void SceneControls::askTow() {
+    if (live_)
+        live_->askCrew([](PitCrew& crew) { crew.askTow(); });
+}
+
+bool SceneControls::towOffered() const {
+    const auto& recovery = live_->state().recovery;
+    return recovery && recovery->found && recovery->found->offered && !recovery->left;
+}
+
+bool SceneControls::towHeld(const ButtonActions::Frame& actions) const {
+    return keys_.down(keyActions_, KeyAction::TowToPit) || has(actions.held, PadAction::TowToPit) ||
+           (restartHeld_ && has(actions.held, PadAction::Restart));
+}
+
+void SceneControls::takeFitted(const DriveState& car) {
+    const int stops = car.pit ? car.pit->stops : 0;
+    if (std::exchange(stopsSeen_, stops) >= stops || car.compound == compound_)
+        return;
+    compound_ = car.compound;
+    const TyreSetup own = ownTyreSetup(*data_, compound_);
+    if (!tyresSet_)
+        setup_.tyres = own;
+    garage_->setFitted(compound_, own, !tyresSet_);
 }
 
 void SceneControls::changeSettings(const PlayerSettings& settings) {
@@ -1608,6 +1663,7 @@ void SceneControls::steer() {
             controls_.frame(keys_.held(keyActions_), pressed_, {actions, deviceButtons_.lever}, pad_, wheel_,
                             live_->state(), std::min(seconds, kLongestFrame));
         live_->set(frame.input, frame.rim);
+        live_->setTowHeld(towHeld(actions));
         if (frame.takesOver)
             setAutopilot(false);
     }
@@ -1739,6 +1795,7 @@ SceneState SceneControls::drawn() {
                     std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
         mfd_->update(live_->state(), runId_,
                      std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
+        takeFitted(live_->state());
         extraSwitches_.move(live_->state().place.forwards * 3.6);
         garage_->setLive(live_->state());
     } else if (driving_) {
@@ -1775,6 +1832,7 @@ SceneState SceneControls::drawn() {
         lineGuide_.hide();
     state.racingLine = lineGuide_.line();
     state.racingLineOpacity = static_cast<float>(settings_.line.opacity);
+    state.pitMarks = lineGuide_.pits();
     state.roadEdges = lineGuide_.edges();
     state.crowdFlashes = crowdFlashes_;
     const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;
@@ -1933,6 +1991,7 @@ CarSurroundings SceneControls::lampsAround() const {
     out.headlights = titled() || lights_.on(sky_.elevation, sky_.rain);
     out.highBeam = flashing_;
     out.rain = sky_.rain;
+    out.pitLimiter = live_ && live_->state().pit && live_->state().pit->limiter;
     out.switches = extraSwitches_.on();
     return out;
 }
@@ -2189,6 +2248,10 @@ void SceneControls::act(KeyAction action) {
     case KeyAction::Usage:
         setUsageShown(!usageShown_);
         break;
+    case KeyAction::PitLimiter:
+        if (live_ && !waiting())
+            live_->askCrew([](PitCrew& crew) { crew.stops().toggleLimiter(); });
+        break;
     case KeyAction::MfdPage:
     case KeyAction::Mfd:
         if (mfdListens())
@@ -2392,8 +2455,21 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
     } else if (pause) {
         setPaused(true);
     } else {
-        for (const auto& [button, action] : {std::pair{PadAction::Restart, KeyAction::Restart},
-                                             {PadAction::RacingLine, KeyAction::RacingLine},
+        // While a tow is offered and has no button of its own, Restart held is the tow's
+        if (has(actions.pressed, PadAction::Restart)) {
+            const bool own = wheel_ ? settings_.wheel.buttons[static_cast<std::size_t>(PadAction::TowToPit)].has_value()
+                                    : buttonOf(settings_.padButtons, PadAction::TowToPit).has_value();
+            restartHeld_ = towOffered() && !own;
+            if (!restartHeld_)
+                act(KeyAction::Restart);
+        } else if (restartHeld_ && !has(actions.held, PadAction::Restart)) {
+            restartHeld_ = false;
+            // Let go before the tow began
+            if (const auto& tow = live_->state().recovery; !tow || !tow->left)
+                act(KeyAction::Restart);
+        }
+        for (const auto& [button, action] : {std::pair{PadAction::RacingLine, KeyAction::RacingLine},
+                                             {PadAction::PitLimiter, KeyAction::PitLimiter},
                                              {PadAction::Hud, KeyAction::Hud},
                                              {PadAction::Mfd, KeyAction::Mfd},
                                              {PadAction::ExtraA, KeyAction::ExtraA},

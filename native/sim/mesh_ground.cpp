@@ -105,6 +105,7 @@ MeshGround::MeshGround(const std::vector<GroundLayer>& layers, const SurfaceTabl
                            .coarseRoad = from.coarseRoad,
                            .overrides = from.overrides,
                            .fallback = from.fallback,
+                           .pitMargin = from.name == kPitMarginName,
                            .textureLength = bumpy ? from.textureLength : 0.0});
         for (std::size_t i = 0; i + 2 < from.corners.size(); i += 3) {
             Triangle triangle{.corners = {}, .layer = layer, .ignored = true};
@@ -410,7 +411,8 @@ bool MeshGround::resolve(const Candidates& candidates, GroundHit& hit, bool full
            .surface = layer.surface,
            .grip = layer.grip,
            .traits = layer.traits,
-           .layer = triangles_[naming].layer};
+           .layer = triangles_[naming].layer,
+           .pitMargin = layerOf(naming).pitMargin};
     return true;
 }
 

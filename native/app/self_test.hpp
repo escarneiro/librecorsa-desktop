@@ -56,6 +56,8 @@ private:
     const char* trySeat();
     /// The in-car menu by its keys, buttons and the mouse, while a car is driven
     const char* tryMfd();
+    /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them
+    const char* tryPits();
     void finish(const char* problem);
     /// F11 and Alt+Enter, `k` frames after the resizing ended
     /// @returns what didn't work, or nullptr
@@ -74,6 +76,8 @@ private:
     const int& validationMessages_;
     QTimer deadline_;
     int frames_ = 0;
+    /// Whether the pit lane was tried, and how many frames it was then drawn for
+    int pitFrames_ = 0;
     FrameTimings timings_;
     const char* inputProblem_ = "the interface was never tried";
     /// Of the drive, before the car was left
