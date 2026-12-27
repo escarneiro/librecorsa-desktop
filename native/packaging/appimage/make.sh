@@ -17,6 +17,7 @@ DIR=/work/AppDir
 rm -rf "$DIR"
 DESTDIR=$DIR cmake --install /work/build
 cp -r /usr/local/share/licenses/. "$DIR/usr/share/licenses/"
+strip "$DIR/usr/bin/librecorsa-desktop"
 
 # Qt's plugins and QML modules, which no program links to. linuxdeploy then brings the libraries of all of them
 mkdir -p "$DIR/usr/plugins" "$DIR/usr/qml/QtQuick" "$DIR/usr/qml/QtQml"
@@ -36,23 +37,28 @@ find "$DIR/usr/qml" -name '*.debug' -delete
 
 libs=()
 while IFS= read -r f; do libs+=(--deploy-deps-only "$f"); done < <(find "$DIR/usr/plugins" "$DIR/usr/qml" -name '*.so' -printf '%h\n' | sort -u)
-/opt/tools/linuxdeploy --appdir "$DIR" --executable "$DIR/usr/bin/librecorsa-desktop" \
+# Not with its own strip, which is older than some of the libraries and can break them
+NO_STRIP=1 /opt/tools/linuxdeploy --appdir "$DIR" --executable "$DIR/usr/bin/librecorsa-desktop" \
     --desktop-file "$DIR/usr/share/applications/$APP.desktop" \
     --icon-file "$DIR/usr/share/icons/hicolor/512x512/apps/$APP.png" "${libs[@]}"
+# linuxdeploy breaks SDL as it writes the search path into it, which SDL doesn't need: the one that was built
+cp --remove-destination "$(realpath /usr/local/lib64/libSDL3.so.0)" "$DIR/usr/lib/libSDL3.so.0"
+strip --strip-unneeded "$DIR/usr/lib/libSDL3.so.0"
 printf '[Paths]\nPrefix = ..\nPlugins = plugins\nQmlImports = qml\n' > "$DIR/usr/bin/qt.conf"
 
 # The licences of the libraries packed along, as their packages have them
+ldconfig -p > /work/system-libraries
 for lib in $(find "$DIR/usr/lib" -name '*.so*' -printf '%f\n'); do
-    f=$(ldconfig -p | awk -v l="$lib" '$1 == l { print $NF; exit }')
+    f=$(awk -v l="$lib" '$1 == l { print $NF; exit }' /work/system-libraries)
     [ -n "$f" ] && rpm -qf --qf '%{NAME}\n' "$(realpath "$f")" 2>/dev/null || true
-done | sort -u | while read -r package; do
+done | grep -v ' ' | sort -u | while read -r package; do
     rpm -qL "$package" 2>/dev/null | while read -r l; do
         if [ -f "$l" ]; then install -Dm644 "$l" "$DIR/usr/share/licenses/$package/$(basename "$l")"; fi
     done
 done
 
 # Nothing may ask for a newer glibc or libstdc++ than Ubuntu 22.04's and Debian 12's
-newest() { find "$DIR/usr" -type f \( -name '*.so*' -o -path '*/bin/*' \) -exec objdump -T {} + 2>/dev/null | grep -oE "\($1_[0-9.]+\)" | tr -d '()' | sort -Vu | tail -1; }
+newest() { find "$DIR/usr" -type f \( -name '*.so*' -o -path '*/bin/*' \) -print0 | { xargs -0 objdump -T 2>/dev/null || true; } | grep -oE "\($1_[0-9.]+\)" | tr -d '()' | sort -Vu | tail -1; }
 glibc=$(newest GLIBC); cxx=$(newest GLIBCXX)
 echo "asks for $glibc and $cxx"
 [ "$(printf '%s\n' "$glibc" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35 ]
@@ -60,3 +66,6 @@ echo "asks for $glibc and $cxx"
 
 ARCH=x86_64 VERSION=$VERSION /opt/tools/appimagetool --no-appstream --runtime-file /opt/tools/runtime \
     "$DIR" "/out/LibreCorsaDesktop-$VERSION-x86_64.AppImage"
+
+# It starts, with the libraries it brings and nothing of this container's Qt
+env -u LD_LIBRARY_PATH "/out/LibreCorsaDesktop-$VERSION-x86_64.AppImage" -platform offscreen --version
