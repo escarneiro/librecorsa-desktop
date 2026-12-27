@@ -55,6 +55,13 @@ licences in `share/licenses/librecorsa-desktop/` (`-DLCD_LICENCE_DIR` changes th
 content from beside itself; run from its build folder, it reads it from the repository. The files are in
 [packaging/](packaging/).
 
+The AppImage, what the releases offer, is built by `packaging/appimage/build.sh` in Docker, from what is committed: on
+AlmaLinux 9, whose glibc is old enough for Ubuntu 22.04 and Debian 12, with Qt's own builds. `build.sh test` runs the
+test suites there first. It lands in `build/appimage/`.
+
+Releases are numbered `0.MINOR.PATCH`, from the `project()` line of `CMakeLists.txt`, and tagged `native-0.MINOR.PATCH`
+(LibreCorsa's own tags are `v…`, `desktop-v…` and `launcher-v…`): new features raise MINOR, a release of fixes only PATCH.
+
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
 runtime 6.11, which has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
