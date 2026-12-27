@@ -9,6 +9,7 @@ import json
 import math
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -1834,6 +1835,55 @@ def test_banked_turn_eases():
     assert np.all(res[:60] == 0.04) and np.all(res[200:] == 0.04)
 
 
+def test_cutout_alpha():
+    """A mod's cut-out whose solid parts are faint (the Nordschleife's rails, 0.25) is cut below them; leaves, baked
+    shadows, blended pictures and unreadable ones as usual"""
+    import port_ac_track as pat
+    from PIL import Image
+
+    def cut(levels, ref, tested=True, usual=0.5):
+        a = np.repeat(np.array(levels, np.uint8), 64).reshape(len(levels), 64)
+        buf = io.BytesIO()
+        Image.merge('RGBA', [Image.fromarray(np.full_like(a, 90))] * 3 + [Image.fromarray(a)]).save(buf, 'PNG')
+        mat = {'alpha_tested': tested, 'props': {'ksAlphaRef': ref}, 'maps': {'txDiffuse': 't'}}
+        return pat.cutout_alpha(mat, {'t': buf.getvalue()}, usual)
+
+    assert cut([0] + [64] * 9, 0.075) == 0.125
+    assert cut([64] * 4 + [79] * 2, 0.0) == 0.125
+    assert cut([0] * 6 + [128] + [255] * 5, 0.5) == 0.5 and cut([0] * 6 + [255] * 5, 0.1, usual=0.45) == 0.45
+    assert cut([0] * 9 + [9], 0.02) == 0.5 and cut([0] * 9, 0.0) == 0.5
+    assert cut([64] * 9, 0.0, tested=False) == 0.5
+    mat = {'alpha_tested': True, 'props': {}, 'maps': {'txDiffuse': 't'}}
+    assert pat.cutout_alpha(mat, {'t': b'?'}, 0.5) == 0.5 and pat.cutout_alpha(mat, {}, 0.45) == 0.45
+
+
+def test_wide_meshes_keep_their_shape():
+    """compress-track-glb.mjs rounds a mesh's positions to 16 bits of its width: not where that is over 2 cm"""
+    import port_ac_track as pat
+
+    def item(i, width):
+        pos = np.array([[0, 0, 0], [0.123, 0, 9], [width, 0, 0], [width, 0, 9.456]], np.float32)
+        return {'name': f'g{i}', 'pos': pos, 'nrm': np.tile(np.float32([0, 1, 0]), (4, 1)), 'uv': pos[:, [0, 2]] / 9,
+                'idx': np.array([0, 1, 2, 2, 1, 3], np.uint32), 'mat': i}
+
+    mats = [{'name': n, 'shader': 'ksPerPixel', 'blend': 0, 'alpha_tested': False, 'props': {}, 'maps': {}}
+            for n in ('Wide', 'Narrow')]
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, 'm.glb')
+        with contextlib.redirect_stdout(io.StringIO()):
+            pat.write_ac_glb([item(0, 6000.0), item(1, 1000.0)], {}, mats, {}, 1.0, np.zeros(3), [], out, cfg={'_auto': {}})
+        r = subprocess.run(['node', os.path.join(pat.ROOT, 'scripts/tracks/compress-track-glb.mjs'), out], capture_output=True, text=True)
+        assert r.returncode == 0 and '1 wide meshes' in r.stdout, r.stdout + r.stderr
+        b = open(out, 'rb').read()
+    g = json.loads(b[20:20 + struct.unpack('<I', b[12:16])[0]])
+    kinds = {}
+    for m in g['meshes']:
+        for p in m['primitives']:
+            kinds[g['materials'][p['material']]['name']] = g['accessors'][p['attributes']['POSITION']]
+    assert kinds['Wide']['componentType'] == 5126 and kinds['Narrow']['componentType'] in (5122, 5123), kinds
+    assert abs(kinds['Wide']['max'][0] - kinds['Wide']['min'][0] - 6000.0) < 1e-3, kinds
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
@@ -1847,7 +1897,7 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope, test_off_track_meshes, test_road_beside_the_lap, test_road_beside_the_lap_up_a_banking,
          test_only_the_road_beside_the_lap,
          test_crest_keeps_its_shape, test_banked_turn_eases,
-         test_layered_ground_colour, test_layered_ground_in_a_mods_model]
+         test_layered_ground_colour, test_layered_ground_in_a_mods_model, test_cutout_alpha, test_wide_meshes_keep_their_shape]
 
 if __name__ == '__main__':
     failed = 0

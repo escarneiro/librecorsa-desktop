@@ -8,7 +8,8 @@
  * (Track_Collider_* / Track_Surface_*, nodes with `collider` / `hidden` / `keepShape` / `surface` extras, and visual
  * barriers named in sibling track_data.json) keep their float positions, TEXCOORD_0 (the kerb ripple's u) and node
  * transforms, and the script re-reads its output and fails unless every triangle's winding, positions and TEXCOORD_0
- * are unchanged. Their normals and tangents are quantized and filtered like the scan's: physics never reads them
+ * are unchanged. A visual mesh so wide that 16 bits would move its points by more than MAX_STEP_M (the Nordschleife's
+ * span 6 km: 9 cm, which made its kerbs ragged) keeps float positions too. Their normals and tangents are quantized and filtered like the scan's: physics never reads them
  * (TrackColliderQuery works its normals out from the positions).
  * Already compressed files are skipped. The browser decodes with three's MeshoptDecoder (src/lib/gltf-loader.ts),
  * the Node scripts with scripts/lib/glb-geometry.ts. scripts/tracks/port_ac_track.py runs it on every GLB it writes;
@@ -34,6 +35,25 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PHYSICS_PREFIX = "_PHYSICS_";
 const PHYSICS_ATTRIBUTES = ["POSITION", "TEXCOORD_0"];
+/** The furthest apart two neighbouring 16-bit positions of a mesh may be, in metres */
+const MAX_STEP_M = 0.02;
+
+/** The visual meshes whose positions 16 bits are too coarse for */
+function wideMeshes(doc, physics) {
+  const known = new Set(physics);
+  return doc.getRoot().listMeshes().filter((mesh) => {
+    if (known.has(mesh)) return false;
+    const low = [Infinity, Infinity, Infinity];
+    const high = [-Infinity, -Infinity, -Infinity];
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute("POSITION");
+      if (!pos) continue;
+      pos.getMin([]).forEach((v, i) => (low[i] = Math.min(low[i], v)));
+      pos.getMax([]).forEach((v, i) => (high[i] = Math.max(high[i], v)));
+    }
+    return Math.max(...high.map((v, i) => v - low[i])) / 65535 > MAX_STEP_M;
+  });
+}
 
 function trackFiles(args) {
   if (!args.includes("--all")) return args;
@@ -76,11 +96,13 @@ for (const file of files) {
 
   // Clone and park physics attributes under _PHYSICS_* so quantize() skips them and never mutates shared accessors
   const physics = collectPhysicsMeshes(doc, barrierNames);
+  const wide = wideMeshes(doc, [...physics]);
+  const parked = new Map([...[...physics].map((m) => [m, PHYSICS_ATTRIBUTES]), ...wide.map((m) => [m, ["POSITION"]])]);
   const savedNodes = new Map();
-  for (const mesh of physics) {
+  for (const [mesh, attributes] of parked) {
     savedNodes.set(mesh, new Map(mesh.listParents().filter((p) => p.propertyType === PropertyType.NODE).map((n) => [n, n.getMatrix()])));
     for (const prim of mesh.listPrimitives()) {
-      for (const sem of PHYSICS_ATTRIBUTES) {
+      for (const sem of attributes) {
         const acc = prim.getAttribute(sem);
         if (acc) prim.setAttribute(`${PHYSICS_PREFIX}${sem}`, acc.clone());
       }
@@ -100,12 +122,12 @@ for (const file of files) {
   );
 
   // Restore parked float attributes and undo any dequantization transform on the physics nodes
-  for (const mesh of physics) {
+  for (const [mesh, attributes] of parked) {
     for (const prim of mesh.listPrimitives()) {
-      for (const sem of PHYSICS_ATTRIBUTES) {
-        const parked = prim.getAttribute(`${PHYSICS_PREFIX}${sem}`);
-        if (parked) {
-          prim.setAttribute(sem, parked);
+      for (const sem of attributes) {
+        const kept = prim.getAttribute(`${PHYSICS_PREFIX}${sem}`);
+        if (kept) {
+          prim.setAttribute(sem, kept);
           prim.setAttribute(`${PHYSICS_PREFIX}${sem}`, null);
         }
       }
@@ -144,6 +166,6 @@ for (const file of files) {
   const size1 = statSync(file).size;
   before += size0;
   after += size1;
-  console.log(`${path.basename(file)}: ${(size0 / 1e6).toFixed(1)} MB -> ${(size1 / 1e6).toFixed(1)} MB (${reference.size} physics and kept-shape primitives bit-exact)`);
+  console.log(`${path.basename(file)}: ${(size0 / 1e6).toFixed(1)} MB -> ${(size1 / 1e6).toFixed(1)} MB (${reference.size} physics and kept-shape primitives bit-exact, ${wide.length} wide meshes with float positions)`);
 }
 if (before > 0) console.log(`total: ${(before / 1e6).toFixed(1)} MB -> ${(after / 1e6).toFixed(1)} MB`);

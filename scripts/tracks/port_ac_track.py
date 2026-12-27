@@ -3188,6 +3188,30 @@ def ac_alpha_masked(mat, sh, cfg):
     return False
 
 
+# A cut-out's solid parts have at least this much alpha: a mod's baked tree shadows (0.03) aren't any
+SOLID_ALPHA = 0.1
+
+
+def cutout_alpha(mat, tex_pool, usual):
+    """The alpha a mod's cut-out is cut at (glTF alphaCutoff): `usual`, but where its solid parts have less than that,
+    half of theirs. Assetto Corsa cuts at the material's `ksAlphaRef`, and the Nordschleife's guard rails, cut there at
+    0.075, are painted at an alpha of 0.25: cut at 0.5 they were gone up close, and only seen from afar"""
+    raw = tex_pool.get(mat['maps'].get('txDiffuse'))
+    if raw is None or not mat['alpha_tested']:
+        return usual
+    try:
+        alpha = np.asarray(decode_rgba(raw).getchannel('A'), np.float32) / 255.0
+    except MemoryError:
+        raise
+    except Exception:
+        return usual
+    solid = alpha[alpha > max(float(mat['props'].get('ksAlphaRef', 0.0)), 0.02)]
+    if not solid.size:
+        return usual
+    level = float(np.median(solid))
+    return round(level / 2, 3) if SOLID_ALPHA <= level <= usual else usual
+
+
 _AT_SHADER_RE = re.compile(r'(?:(?:ks|st|ne)PerPixel|_)AT(?:_|$)', re.I)
 
 
@@ -3930,6 +3954,8 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
         if is_mask:
             gmat['alphaMode'] = 'MASK'
             gmat['alphaCutoff'] = 0.45 if ('tree' in sh or 'grass' in sh) else 0.5
+            if auto:
+                gmat['alphaCutoff'] = cutout_alpha(m, tex_pool, gmat['alphaCutoff'])
         elif is_blend:
             gmat['alphaMode'] = 'BLEND'
             bcf = list(pbr.get('baseColorFactor', [1.0, 1.0, 1.0, 1.0]))
