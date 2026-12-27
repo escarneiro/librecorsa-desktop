@@ -92,3 +92,11 @@ UI-RESEARCH-*.md
 
 # Renders of cars wearing their livery templates (scripts/cars/build-livery-templates.ts checks), for review only
 /docs/livery-templates/_checks/
+
+# Private project notes for Claude Code
+CLAUDE.local.md
+
+#subset of the default tracks and cars in web version. Should not be pushed
+/def-content
+/docs/media/desktop/banner-svg.svg
+/native/bugs_found.txt
