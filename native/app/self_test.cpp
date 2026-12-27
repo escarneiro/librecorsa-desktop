@@ -1441,6 +1441,12 @@ const char* SelfTest::tryInput() {
         page->setProperty("dev", true);
     }
 
+    // The car behind the title stands on the road, on its own wheels
+    for (const WheelPose& wheel : scene.parked().wheels) {
+        if (!wheel.road || wheel.hubHeight - *wheel.road < 0.15 || wheel.hubHeight - *wheel.road > 0.5)
+            return "the parked car doesn't stand on the road";
+    }
+
     // The test panel (--dev) and the scene behind it, first without the keyboard, the car turning as at the start
     scene.setTitle(false);
     scene.setSpinning(true);

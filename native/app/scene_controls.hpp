@@ -356,6 +356,8 @@ public:
     bool title() const { return title_; }
     /// Shows or leaves the title screen, as at the start (it is up unless asked otherwise)
     void setTitle(bool shown);
+    /// The car as it stands when nobody drives it
+    const CarPose& parked() const { return parked_; }
     /// From the title screen to the live car, driven by the player
     Q_INVOKABLE void drive();
     /// From the title screen to the grid, in a race as the settings have it: against cars like the player's
@@ -740,6 +742,7 @@ private:
     std::unique_ptr<BrowserModel> circuitBrowser_;
     /// On the grid
     CarPose parked_;
+    CarShape parkedShape_;
     std::filesystem::path recordingFile_;
     std::optional<RecordedDrive> recording_;
     bool driving_ = false;

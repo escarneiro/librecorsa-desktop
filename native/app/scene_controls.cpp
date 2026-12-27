@@ -193,14 +193,23 @@ void SceneControls::toggleFavorite(LibraryKind kind, const std::vector<std::stri
 }
 
 void SceneControls::park() {
-    // The first place on the grid, or the start line
-    if (track_->data().grid.empty()) {
-        const TrackSample start = track_->sampleAt(0.0);
-        parked_ = rig_->atRest(start.position, headingOf(start.tangent));
-    } else {
-        const GridSlot& slot = track_->data().grid[0];
-        parked_ = rig_->atRest(slot.position, slot.yaw);
+    // Standing on the ground a drive would start on: on a circuit's model the road lies up to a hand's width
+    // off the line through its samples, and the car hung over it
+    if (data_) {
+        const DrivenCar car(*data_, *track_, ground_);
+        parked_ = stateOf(car).pose;
+        parkedShape_ = shapeOf(*data_);
+        return;
     }
+    // Without its data it can't be driven: level, at the first place on the grid or the start line
+    parkedShape_ = {};
+    const TrackSample start = track_->sampleAt(0.0);
+    const bool line = track_->data().grid.empty();
+    Vector3 place = line ? start.position : track_->data().grid[0].position;
+    GroundHit hit;
+    if (ground_ != nullptr && ground_->at({place.x, place.z}, place.y + 1.0, hit))
+        place.y = hit.height;
+    parked_ = rig_->atRest(place, line ? headingOf(start.tangent) : track_->data().grid[0].yaw);
 }
 
 void SceneControls::setContent(Content content) {
@@ -1940,7 +1949,7 @@ SceneState SceneControls::drawn() {
     steer();
     const bool driven = driving_ || live_;
     CarPose car = parked_;
-    CarShape shape;
+    CarShape shape = parkedShape_;
     if (live_) {
         car = live_->pose(now);
         shape = live_->shape();
