@@ -73,6 +73,8 @@ class HudModel : public QObject {
     /// How a stop goes (`hud/pit_sheets`): {tone, ring, badge, done, line, side, key, fault, work (-1 for none),
     /// compound}, or empty
     Q_PROPERTY(QVariantMap pit READ pit NOTIFY pitChanged)
+    /// Qualifying's clock: {lastLap, line, best, hasBest}, empty without one
+    Q_PROPERTY(QVariantMap qualifying READ qualifying NOTIFY qualifyingChanged)
     /// Why the car can't go on, and the way out: {title, detail, tow, alarm, towed, stalled, hold}, or empty
     Q_PROPERTY(QVariantMap recovery READ recovery NOTIFY recoveryChanged)
     /// What is broken on the car, empty while it is as new: each zone and corner from 0 to 1, and in words
@@ -185,6 +187,7 @@ public:
     QString lowFuel() const;
     QString fuelLeft() const;
     QVariantMap pit() const { return pit_; }
+    QVariantMap qualifying() const { return qualifying_; }
     QVariantMap recovery() const { return recovery_; }
     QVariantMap damage() const { return damage_; }
     QVariantMap damageAlert() const { return damageAlert_; }
@@ -214,6 +217,7 @@ signals:
     void noticesCompactChanged();
     void limitsChanged();
     void pitChanged();
+    void qualifyingChanged();
     void recoveryChanged();
     void damageChanged();
     void damageAlertChanged();
@@ -244,6 +248,7 @@ private:
     std::optional<hud::LowFuelWatch::Notice> lowFuel_;
     std::string limiterKey_;
     QVariantMap pit_;
+    QVariantMap qualifying_;
     QVariantMap recovery_;
     QVariantMap damage_;
     std::optional<DamageReading> shownDamage_;

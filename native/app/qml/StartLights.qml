@@ -157,6 +157,26 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 8
 
+        // After qualifying the grid is read first
+        Row {
+            objectName: "raceStartsIn"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: gantry.phase === "lights" && gantry.race.startsIn > 0
+            bottomPadding: 4
+            spacing: 8
+
+            UiText {
+                role: "disp"
+                size: 30
+                text: "Race starts in"
+            }
+            UiText {
+                role: "data"
+                size: 30
+                lineHeightFactor: 0.95
+                text: gantry.race.startsIn
+            }
+        }
         // The five
         Rectangle {
             objectName: "startLights"

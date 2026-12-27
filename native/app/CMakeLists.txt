@@ -83,6 +83,8 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/PauseMenu.qml qml/Title.qml
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
+    qml/race/QualifyingClock.qml
+    qml/race/QualifyingGrid.qml
     qml/race/RacePanel.qml
     qml/race/Broadcast.qml
     qml/race/ControlNotice.qml

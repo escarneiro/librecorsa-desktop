@@ -98,6 +98,7 @@ add_executable(lcd_hud_tests
     race_feed_test.cpp
     race_control_test.cpp
     race_incidents_test.cpp
+    qualifying_words_test.cpp
     start_board_test.cpp
     track_limits_test.cpp
     tyre_card_test.cpp)
@@ -135,6 +136,7 @@ add_executable(lcd_content_tests
     own_systems_test.cpp
     pit_road_test.cpp
     pit_run_test.cpp
+    qualifying_test.cpp
     pit_stop_test.cpp
     flying_start_test.cpp
     pit_visit_test.cpp

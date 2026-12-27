@@ -37,6 +37,10 @@ class RaceModel : public QObject {
     Q_PROPERTY(QVariantMap rolling READ rolling NOTIFY startChanged)
     /// Before a start by the clutch: {clutch, clutchIn, revs, revsUp}, empty otherwise
     Q_PROPERTY(QVariantMap launch READ launch NOTIFY startChanged)
+    /// After qualifying, before the lights: how long yet (whole s), 0 otherwise
+    Q_PROPERTY(int startsIn READ startsIn NOTIFY changed)
+    /// And the grid that it made, the first first: {code, player, lap}, empty otherwise
+    Q_PROPERTY(QVariantList qualifiers READ qualifiers NOTIFY changed)
     /// Seconds for moving before the lights went out, 0 for none
     Q_PROPERTY(int jumpPenalty READ jumpPenalty NOTIFY changed)
     /// From the lights to the player's first move (ms), -1 for none
@@ -94,6 +98,8 @@ public:
     int lights() const { return state_ ? state_->lights : 0; }
     QVariantMap rolling() const;
     QVariantMap launch() const;
+    int startsIn() const;
+    QVariantList qualifiers() const;
     int jumpPenalty() const;
     int reaction() const { return state_ && state_->reaction ? static_cast<int>(*state_->reaction) : -1; }
     QVariantMap out() const;

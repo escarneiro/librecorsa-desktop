@@ -280,7 +280,7 @@ public:
         }
         if (race != nullptr)
             race->pedals = {.throttle = input.throttle, .clutch = input.clutch};
-        car.heldOnGrid = held && start.contains("clutch");
+        car.heldOnGrid = held && start.contains("clutch") && !race->gridStands();
         if (!held || car.heldOnGrid)
             car.drive(step, other.value_or(input));
     }
@@ -328,6 +328,15 @@ lcd::RaceSetup setupOf(const Json& r) {
     out.stops = raced.value("stops", 0);
     out.twoCompounds = raced.value("two", false);
     return out;
+}
+
+/// What a race's grid is made of after a qualifying
+std::optional<lcd::Qualified> qualifiedOf(const Json& r) {
+    if (!r.at("raced").contains("qualified"))
+        return std::nullopt;
+    const Json& of = r["raced"]["qualified"];
+    const auto lap = [](const Json& ms) { return ms.is_null() ? std::nullopt : std::optional(ms.get<double>()); };
+    return lcd::Qualified{.best = lap(of[0]), .usual = lap(of[1])};
 }
 
 /// All that a race says of itself, as `say` in the tool
@@ -385,6 +394,13 @@ void look(lcd::Race& race, Hash& hash, bool starts, bool pits) {
     }
     if (!now.results.empty())
         yes(now.closed);
+    if (now.qualified) {
+        for (const lcd::RaceState::Qualifier& of : now.qualifiers) {
+            hash.add(static_cast<double>(of.car));
+            number(of.lap);
+        }
+        number(now.gridFor);
+    }
     // In the order of the field
     std::vector<double> penalties(now.order.size());
     for (const lcd::RaceState::Standing& of : now.order)
@@ -471,7 +487,7 @@ void race(const Json& r, const Circuit& circuit) {
                 player->car.setChassis(own);
             }
             raced->start(setupOf(r), r.at("seed").get<std::uint32_t>(), weather.get(),
-                         player ? &player->car : nullptr);
+                         player ? &player->car : nullptr, qualifiedOf(r));
             // In the web it feels it once it stands on the grid
             if (player)
                 player->car.feel(*weather);

@@ -2,6 +2,7 @@
 
 #include "sim/computer_drivers.hpp"
 #include "sim/dice.hpp"
+#include "sim/qualifying.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/race_order.hpp"
 #include "sim/race_setup.hpp"
@@ -31,6 +32,19 @@ struct RaceState {
     Phase phase = Phase::Lights;
     /// Red ones, of five
     int lights = 0;
+    /// After qualifying the grid stands for a while before the first of them, to be read: so long yet (s)
+    std::optional<double> gridFor{};
+    struct Qualifier {
+        /// As `Standing`'s
+        std::size_t car = 0;
+        bool player = false;
+        /// ms
+        std::optional<double> lap{};
+    };
+    /// Who qualified where, the first on the grid first; nobody without qualifying
+    std::vector<Qualifier> qualifiers{};
+    /// What the grid was made of
+    std::optional<Qualified> qualified{};
     /// Seconds since the start
     double now = 0.0;
     /// On the way to a rolling start's green flag
@@ -107,8 +121,6 @@ struct RaceState {
 
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is
 /// where (the race of the web's `AiOpponentField`).
-///
-/// For later: qualifying (8.17).
 class Race {
 public:
     /// @param field its drivers have their cars, but haven't started. Has to live as long. Its `playerDamage`
@@ -118,13 +130,16 @@ public:
     /// Everybody goes to the grid
     /// @param seed the same one makes the same grid and the same race
     /// @param player nullptr without one. Has to live until the next start
+    /// @param qualified makes the grid, whatever the setup says of it
     void start(const RaceSetup& setup, std::uint32_t seed, Weather* weather = nullptr,
-               DrivenCar* player = nullptr);
+               DrivenCar* player = nullptr, const std::optional<Qualified>& qualified = {});
     /// The player's car stands on the grid in its next step: under the lights
     bool holdsPlayer() const { return phase_ == RaceState::Phase::Lights; }
     /// But with its engine running, for its driver to let go of (`DrivenCar::heldOnGrid`). Otherwise it
     /// makes no step at all
     bool byHand() const { return setup_.byHand && setup_.start == RaceSetup::Start::Standing; }
+    /// The grid stands to be read, before the lights: nobody drives yet, by hand or not
+    bool gridStands() const { return gridFor_ > 0.0; }
     /// Before a rolling start's green flag, how fast everybody goes (m/s)
     std::optional<double> formationPace() const;
     /// The player's own, before each step
@@ -160,7 +175,7 @@ public:
     RaceState state();
 
 private:
-    void lineUp(std::uint32_t seed);
+    void lineUp(std::uint32_t seed, const std::optional<Qualified>& qualified);
     /// Everybody gets the fuel for it, unless somebody's tank is too small or can't be told
     void fillUp();
     /// The leader is near the last line, as far as anybody knows
@@ -196,6 +211,9 @@ private:
     Dice dice_;
     RaceState::Phase phase_ = RaceState::Phase::Lights;
     double lightsFor_ = 0.0;
+    double gridFor_ = 0.0;
+    std::optional<Qualified> qualified_;
+    std::vector<RaceState::Qualifier> qualifiers_;
     /// All five are lit for so long (s)
     double hold_ = 0.0;
     double now_ = 0.0;

@@ -202,6 +202,8 @@ add_library(lcd_sim STATIC
     pit_plans.cpp
     pit_run.cpp
     pit_run.hpp
+    qualifying.cpp
+    qualifying.hpp
     race_stops.cpp
     race_stops.hpp
     tyre_calls.cpp

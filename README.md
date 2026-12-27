@@ -108,8 +108,7 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- In racing: qualifying, pit stops by the computer's drivers, fuel worked out for the race's length, rubber building up on
-  the road, and the show before and after the race.
+- In racing: the show before and after the race.
 - The HUD's other layouts and its editor.
 - Replays and ghosts, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.

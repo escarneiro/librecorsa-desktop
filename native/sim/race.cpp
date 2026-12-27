@@ -50,21 +50,36 @@ std::vector<std::string> raceCodes(std::size_t drivers, std::string_view player)
     return out;
 }
 
-void Race::lineUp(std::uint32_t seed) {
+void Race::lineUp(std::uint32_t seed, const std::optional<Qualified>& qualified) {
     Dice dice(seed ^ 0x9e3779b9u);
     const auto& drivers = field_.drivers();
     std::vector<double> pace;
     for (const auto& driver : drivers)
-        pace.push_back(setup_.order == RaceSetup::Order::Qualifying
+        pace.push_back(qualified || setup_.order == RaceSetup::Order::Qualifying
                            ? driver->usualPace() * (1.0 + dice.around() * kLuck)
                            : driver->usualPace());
     std::vector<std::size_t> order(drivers.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::ranges::stable_sort(order, [&pace](std::size_t a, std::size_t b) { return pace[a] > pace[b]; });
-    if (setup_.order == RaceSetup::Order::Reversed)
+    if (setup_.order == RaceSetup::Order::Reversed && !qualified)
         std::ranges::reverse(order);
 
     grid_.assign(drivers.size() + (player_ != nullptr ? 1 : 0), 0);
+    qualifiers_.clear();
+    if (qualified && qualified->usual) {
+        std::vector<std::optional<double>> laps;
+        for (const std::size_t driver : order)
+            laps.emplace_back(qualifyingLap(*qualified->usual, pace[driver]));
+        if (player_ != nullptr) {
+            order.push_back(drivers.size());
+            laps.push_back(qualified->best);
+        }
+        for (const std::size_t i : qualifyingOrder(laps)) {
+            grid_[order[i]] = qualifiers_.size();
+            qualifiers_.push_back({.car = order[i], .player = order[i] == drivers.size(), .lap = laps[i]});
+        }
+        return;
+    }
     std::optional<std::size_t> mine;
     if (player_ != nullptr) {
         const std::size_t last = drivers.size();
@@ -92,7 +107,10 @@ void Race::lineUp(std::uint32_t seed) {
     }
 }
 
-void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, DrivenCar* player) {
+void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, DrivenCar* player,
+                 const std::optional<Qualified>& qualified) {
+    // To read the grid (s)
+    constexpr double kGridStands = 8.0;
     setup_ = setup;
     player_ = player;
     // The road's rubber too
@@ -101,7 +119,8 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     if (seed_ != seed)
         dice_ = Dice(seed);
     seed_ = seed;
-    lineUp(seed);
+    qualified_ = qualified;
+    lineUp(seed, qualified);
     field_.playerBoldness = boldness(setup_.manners);
     const bool rolling = setup_.start == RaceSetup::Start::Rolling;
     for (std::size_t i = 0; i < field_.drivers().size(); i++) {
@@ -132,6 +151,7 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     playerSplits_.clear();
     phase_ = rolling ? RaceState::Phase::Racing : RaceState::Phase::Lights;
     lightsFor_ = 0.0;
+    gridFor_ = !rolling && !qualifiers_.empty() ? kGridStands : 0.0;
     hold_ = kLeastHold + dice_() * kMoreHold;
     pedals = {};
     jumpWaits_ = false;
@@ -359,6 +379,11 @@ int Race::mostLaps() const {
 }
 
 void Race::drive(double seconds, Weather* weather) {
+    if (gridStands()) {
+        gridFor_ = js::max(0.0, gridFor_ - seconds);
+        field_.hold();
+        return;
+    }
     if (phase_ == RaceState::Phase::Lights) {
         lightsFor_ += seconds;
         field_.hold();
@@ -495,7 +520,7 @@ std::vector<Racer> Race::racers() const {
 }
 
 int Race::lights() const {
-    return phase_ == RaceState::Phase::Lights
+    return phase_ == RaceState::Phase::Lights && lightsFor_ > 0.0
                ? std::min(5, 1 + static_cast<int>(std::floor(lightsFor_ / kLightEvery)))
                : 0;
 }
@@ -506,6 +531,10 @@ RaceState Race::state() {
     RaceState out;
     out.phase = phase_;
     out.lights = lights();
+    if (gridStands())
+        out.gridFor = gridFor_;
+    out.qualifiers = qualifiers_;
+    out.qualified = qualified_;
     out.now = now_;
     out.formation = formation_;
     // By the formation's own speed, which doesn't flicker

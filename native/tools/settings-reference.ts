@@ -65,6 +65,7 @@ const FIELDS: Field[] = [
   [["race", "opponents"], "rounded", 1, 11],
   [["race", "grid"], "choice", ["back", "middle", "front", "random"]],
   [["race", "aiGrid"], "choice", ["pace", "qualifying", "reversed"]],
+  [["race", "qualifying"], "oneOf", [0, 5, 10, 15]],
   [["race", "damage"], "choice", ["off", "reduced", "full"]],
   [["race", "aggression"], "choice", ["clean", "normal", "hard"]],
   [["race", "startMode"], "choice", ["auto", "standing", "rolling"]],

@@ -20,6 +20,8 @@ add_library(lcd_hud STATIC
     race_control.hpp
     race_feed.cpp
     race_feed.hpp
+    qualifying_words.cpp
+    qualifying_words.hpp
     race_tables.cpp
     race_tables.hpp
     start_board.cpp

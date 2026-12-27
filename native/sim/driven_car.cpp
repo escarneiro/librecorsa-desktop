@@ -279,6 +279,10 @@ std::optional<FuelLap> DrivenCar::fuelLap() const {
     return driveFuelLap(base_, track_, ground_ == &samplesGround_ ? nullptr : ground_, walls_, edges_);
 }
 
+DrivenCar DrivenCar::another() const {
+    return DrivenCar(base_, track_, ground_ == &samplesGround_ ? nullptr : ground_, walls_, edges_);
+}
+
 void DrivenCar::setChassis(const ChassisSetup& setup) {
     using F = ChassisField;
     const ChassisSetup s = clampedChassis(setup);

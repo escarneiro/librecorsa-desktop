@@ -1,5 +1,6 @@
 #include "content/car_file.hpp"
 #include "content/track_file.hpp"
+#include "sim/computer_drivers.hpp"
 #include "sim/cool_down.hpp"
 #include "sim/drive_thread.hpp"
 #include "sim/race.hpp"
@@ -10,6 +11,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -52,6 +54,13 @@ std::vector<lcd::RaceResult> result(std::vector<lcd::Racer> racers, double lap, 
 }
 
 using Places = std::vector<std::size_t>;
+
+/// Only the throttle
+lcd::PlayerInput pressed(double throttle) {
+    lcd::PlayerInput out;
+    out.throttle = throttle;
+    return out;
+}
 
 /// Goes on with a drive until something holds, or for so long (s)
 bool until(lcd::DriveThread& drive, const lcd::PlayerInput& input,
@@ -262,6 +271,89 @@ TEST_CASE("after its race the autopilot takes the player's car round, or it is b
         cool.update(car, testPad(), false, false, kFrame);
         CHECK(stopsAfter() == 1000);
     }
+}
+
+TEST_CASE("qualifying on the drive's thread: alone, then the race on the grid that comes of it") {
+    const lcd::Traffic::Wish rivals{.kinds = {scirocco()}, .cars = 3, .skill = 90.0};
+    lcd::DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr, rivals);
+    lcd::RaceSetup setup;
+    setup.opponents = 3;
+    setup.place = lcd::RaceSetup::Place::Front;
+    setup.byHand = true;
+    const auto lined = [](const auto& car) { return car.race && car.race->gridFor; };
+
+    SUBCASE("until the player has enough") {
+        drive.startQualifying(100000.0, 5, setup);
+        REQUIRE(until(drive, pressed(0.4), [](const auto& car) {
+            return car.qualifying && car.qualifying->left < 99995.0;
+        }));
+        CHECK(!drive.state().race);
+        CHECK(drive.others().empty());
+        CHECK(!drive.state().qualifying->lastLap);
+        CHECK(drive.state().place.forwards > 1.0);
+        drive.endQualifying();
+    }
+    SUBCASE("until its time is up, with the autopilot at the wheel") {
+        drive.ask([](lcd::DrivenCar& car) { car.autopilotDrives = true; });
+        drive.startQualifying(10.0, 5, setup);
+        // No lap of its own counts, so there is no last one to finish
+        bool last = false;
+        REQUIRE(until(drive, {}, [&](const auto& car) {
+            last = last || (car.qualifying && car.qualifying->lastLap);
+            return lined(car);
+        }));
+        CHECK(!last);
+    }
+    REQUIRE(until(drive, {}, lined));
+    const lcd::RaceState race = *drive.state().race;
+    CHECK(!drive.state().qualifying);
+    CHECK(race.phase == lcd::RaceState::Phase::Lights);
+    CHECK(race.lights == 0);
+    CHECK(*race.gridFor <= 8.0);
+    CHECK(!drive.state().autopilot);
+    // The web's lap of this car here (tools/qualifying-reference.ts)
+    REQUIRE(race.qualified);
+    CHECK(race.qualified->usual == 63918.0);
+    CHECK(!race.qualified->best);
+    REQUIRE(race.qualifiers.size() == 4);
+    CHECK(race.qualifiers.back().player);
+    CHECK(race.order.back().player);
+    CHECK(drive.others().size() == 3);
+    // Nobody drives while it is read; then the lights, and the player's clutch
+    const double stood = drive.state().place.s;
+    REQUIRE(until(drive, pressed(1.0), [](const auto& car) { return car.race->lights == 1; }));
+    CHECK(drive.state().place.s == doctest::Approx(stood).epsilon(1e-6));
+    // Again from the same laps
+    drive.startRace(5, setup, race.qualified);
+    REQUIRE(until(drive, {}, lined));
+    for (std::size_t i = 0; i < race.qualifiers.size(); i++) {
+        CHECK(drive.state().race->qualifiers[i].car == race.qualifiers[i].car);
+        CHECK(drive.state().race->qualifiers[i].lap == race.qualifiers[i].lap);
+    }
+}
+
+TEST_CASE("qualifying in the rain: the others' usual lap is a wet one") {
+    const lcd::Traffic::Wish rivals{.kinds = {scirocco()}, .cars = 1, .skill = 90.0};
+    lcd::DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr, rivals);
+    lcd::RaceSetup setup;
+    setup.opponents = 1;
+    double pace = 1.0;
+    std::atomic<bool> asked = false;
+    drive.ask([&](lcd::DrivenCar& car) {
+        lcd::Weather::Start rain;
+        rain.kind = lcd::WeatherKind::HeavyRain;
+        car.setWeather(lcd::Weather(testPad().length(), rain));
+        pace = lcd::paceIn(*car.weather(), car, testPad());
+        asked = true;
+    });
+    drive.startQualifying(5.0, 5, setup);
+    REQUIRE(until(drive, {}, [](const auto& car) { return car.race && car.race->gridFor; }));
+    REQUIRE(asked);
+    CHECK(pace < 0.95);
+    // About: the water has changed a little in those seconds
+    REQUIRE(drive.state().race->qualified->usual);
+    CHECK(*drive.state().race->qualified->usual ==
+          doctest::Approx(63918.0 / std::max(0.5, pace)).epsilon(0.02));
 }
 
 TEST_CASE("a race on the drive's thread asks the player for its stops") {

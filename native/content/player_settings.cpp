@@ -111,6 +111,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.rounded({"race", "opponents"}, race.opponents, 1.0, RaceSetup::kMostOpponents);
     visit.choice({"race", "grid"}, race.grid, {"back", "middle", "front", "random"});
     visit.choice({"race", "aiGrid"}, race.aiGrid, {"pace", "qualifying", "reversed"});
+    visit.oneOf({"race", "qualifying"}, race.qualifying, {0.0, 5.0, 10.0, 15.0});
     visit.choice({"race", "damage"}, race.damage, {"off", "reduced", "full"});
     visit.choice({"race", "aggression"}, race.aggression, {"clean", "normal", "hard"});
     visit.choice({"race", "startMode"}, race.start, {"auto", "standing", "rolling"});

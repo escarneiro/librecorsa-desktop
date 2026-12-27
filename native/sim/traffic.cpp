@@ -52,7 +52,8 @@ void Traffic::start(DrivenCar& player, std::uint32_t seed, DamageLevel damage) {
     player_ = &player;
 }
 
-void Traffic::startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup) {
+void Traffic::startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup,
+                        const std::optional<Qualified>& qualified) {
     if (cars_.empty())
         return;
     if (!race_)
@@ -60,7 +61,8 @@ void Traffic::startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& 
     for (const auto& driver : field_.drivers())
         driver->setSkill(setup.skill);
     player_ = &player;
-    race_->start(setup, seed, player.weather() ? &*player.weather() : nullptr, player_);
+    race_->start(setup, seed, player.weather() ? &*player.weather() : nullptr, player_,
+                 qualified);
 }
 
 void Traffic::setRealism(const Realism& realism) {

@@ -183,7 +183,7 @@ class SceneControls : public QObject {
 public:
     using Seat = DrivingView;
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
-    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu, RaceSettings };
+    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu, RaceSettings, EndQualifying };
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
@@ -257,7 +257,9 @@ public:
     std::size_t pitPaint() const { return lineGuide_.pits().size(); }
     /// What the marshals show
     const PostFlags& postFlags() const { return postFlags_; }
-    bool racing() const { return live_ != nullptr && race_.has_value(); }
+    /// Not while the player still qualifies for it
+    bool racing() const { return live_ != nullptr && race_.has_value() && !qualifying_; }
+    bool qualifying() const { return live_ != nullptr && qualifying_; }
     QObject* race() { return &raceModel_; }
     QVariantList raceGrid() const { return RaceModel::grid(settings_); }
     QString loadProblem() const { return loadProblem_; }
@@ -296,6 +298,8 @@ public:
     void setLive(bool live);
     /// The computer's cars start anew from where the player is, as every run does by itself. Only while live
     void startOthers();
+    /// Qualifying is over: its race has lined up
+    void raceBegins(const RaceState& race);
     /// How many of them are on their way
     std::size_t othersMoving() const;
     /// The autopilot drives the live car, which starts it. Without it the player drives, and the player taking
@@ -754,8 +758,14 @@ private:
     struct RunningRace {
         RaceSetup setup;
         std::uint32_t seed = 0;
+        /// What its grid is made of, after qualifying
+        std::optional<Qualified> qualified{};
     };
     std::optional<RunningRace> race_;
+    /// The player still qualifies for it
+    bool qualifying_ = false;
+    /// To start anew with other settings: without another qualifying, on the last one's grid
+    std::optional<RunningRace> again_;
     RaceModel raceModel_;
     bool loading_ = false;
     QString loadProblem_;

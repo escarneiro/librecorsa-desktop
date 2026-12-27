@@ -137,6 +137,8 @@ public:
     /// What a lap of a race takes at most, driven by a copy of the car as it comes: some hundredths of a second's
     /// work, more for a very long lap
     std::optional<FuelLap> fuelLap() const;
+    /// A new one of the kind on the same circuit, as it comes
+    DrivenCar another() const;
     /// Its engine needs it
     bool ranDry() const { return burns() && !(fuel_ > 0.0); }
     /// As much as its engine burns in this time, moved along its line (`driveFuelLap`)

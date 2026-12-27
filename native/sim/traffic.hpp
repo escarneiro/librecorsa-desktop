@@ -37,7 +37,9 @@ public:
     void start(DrivenCar& player, std::uint32_t seed, DamageLevel damage);
     /// From the grid, all of them and the player's car, in a race. As new, the player's car too
     /// @param seed the same one makes the same grid. The lights are never the same twice
-    void startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup);
+    /// @param qualified as `Race::start`'s
+    void startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup,
+                   const std::optional<Qualified>& qualified = {});
     /// For all of them
     void setRealism(const Realism& realism);
     /// The race, if they are in one

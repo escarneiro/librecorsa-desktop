@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -75,7 +76,13 @@ public:
     void setRealism(const Realism& realism, bool coldStarts);
     /// All to the grid, for a race. In one order with `ask`
     /// @param seed the same one makes the same grid
-    void startRace(std::uint32_t seed, const RaceSetup& setup);
+    /// @param qualified an earlier qualifying's, for the same grid again
+    void startRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified = {});
+    /// Qualifying from here on: the player drives alone, on a flying lap first. Then the race starts by itself, on
+    /// the grid that comes of it. In one order with `ask`; until the first race of this drive
+    void startQualifying(double seconds, std::uint32_t seed, const RaceSetup& setup);
+    /// The player has had enough of it
+    void endQualifying();
     /// The control that calls the tow is held, until told otherwise
     void setTowHeld(bool held) { towHeld_ = held; }
     void setPaused(bool paused);
@@ -120,6 +127,11 @@ private:
     void releaseForce();
     void publish(Clock::time_point moment, bool waits);
     void lookAtRace();
+    void beginRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified);
+    /// After the player's step
+    void qualify();
+    /// The session is over: the race, once the others' lap is driven
+    void finishQualifying();
     /// Track limits, and speeding in the pits
     void judge();
     std::optional<PitStops::Asked> stopsAskedBy(const Race* race) const;
@@ -137,6 +149,15 @@ private:
     /// They are on the circuit
     bool othersOut_ = false;
     CoolDown coolDown_;
+    struct Session {
+        QualifyingClock clock;
+        UsualLap usual;
+        /// Of its race
+        std::uint32_t seed;
+        RaceSetup setup;
+        bool ended = false;
+    };
+    std::unique_ptr<Session> session_;
     PlayerLimits limits_;
     /// The run they count in (`PitCrew::runs`)
     std::uint64_t run_ = 0;

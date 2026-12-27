@@ -5,6 +5,7 @@
 #include "core/jsmath.hpp"
 #include "hud/damage_words.hpp"
 #include "hud/pit_sheets.hpp"
+#include "hud/qualifying_words.hpp"
 #include "hud/race_feed.hpp"
 #include "hud/race_tables.hpp"
 #include "sim/drive_state.hpp"
@@ -121,6 +122,18 @@ void HudModel::updatePit(const DriveState& car) {
     if (pit != pit_) {
         pit_ = std::move(pit);
         emit pitChanged();
+    }
+    QVariantMap qualifying;
+    if (car.qualifying) {
+        const hud::QualifyingLine line = hud::qualifyingLine(*car.qualifying);
+        qualifying = {{"lastLap", car.qualifying->lastLap},
+                      {"line", text(line.line)},
+                      {"best", text(line.best)},
+                      {"hasBest", car.qualifying->best.has_value()}};
+    }
+    if (qualifying != qualifying_) {
+        qualifying_ = std::move(qualifying);
+        emit qualifyingChanged();
     }
     QVariantMap recovery;
     if (const auto words = car.recovery ? hud::recoveryWords(*car.recovery) : std::nullopt)

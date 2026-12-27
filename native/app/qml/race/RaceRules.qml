@@ -4,8 +4,8 @@ import QtQuick
 import LibreCorsa.Native
 import "../ui"
 
-// How a race against the computer's drivers is run (the web's RaceRules): the field, the race and its rules. For
-// later: qualifying (8.17).
+// How a race against the computer's drivers is run (the web's RaceRules): the field, the race and its
+// rules.
 Item {
     id: rules
 
@@ -18,6 +18,8 @@ Item {
     readonly property int laps: values["race.laps"]
     readonly property int opponents: values["race.opponents"]
     readonly property bool automatic: values["autoGearbox"] === true
+    /// Which makes the grid: its slot and the others' order count only without
+    readonly property bool qualifies: values["race.qualifying"] > 0
     readonly property bool wide: width >= 732
     readonly property real cell: wide ? (width - 12) / 2 : width
 
@@ -205,6 +207,18 @@ Item {
             }
         }
         SettingRow {
+            label: "Qualifying"
+            hint: rules.qualifies ? "Solo session; best clean lap sets grid position" : ""
+
+            Segmented {
+                objectName: "control-qualifying"
+                value: String(rules.values["race.qualifying"])
+                options: [{ id: "0", label: "Off" }].concat([5, 10, 15].map(m => ({ id: String(m), label: m + " min" })))
+                onChosen: id => rules.set("race.qualifying", Number(id))
+            }
+        }
+        SettingRow {
+            visible: !rules.qualifies
             label: "Grid slot"
 
             Choice {
@@ -213,6 +227,7 @@ Item {
             }
         }
         SettingRow {
+            visible: !rules.qualifies
             label: "AI grid"
             hint: rules.values["race.aiGrid"] === "qualifying" ? "Pace order with qualifying variance" : ""
 

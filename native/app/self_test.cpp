@@ -642,7 +642,18 @@ const char* SelfTest::contentStep(int k) {
             return since > kLoadFrames ? "the rolling race never started" : nullptr;
         if (const char* problem = tryRollingStart())
             return problem;
+        // Another, with a grid to qualify for
+        scene.setSettings({{"race.startMode", "standing"}, {"race.qualifying", 5.0}});
+        scene.startRace();
+        next();
+        return nullptr;
+    case 7:
+        if (!scene.qualifying())
+            return since > kLoadFrames ? "qualifying never started" : nullptr;
+        if (const char* problem = tryQualifying())
+            return problem;
         // The next drive is alone again
+        scene.setSettings({{"race.qualifying", 0.0}});
         scene.drive();
         next();
         return nullptr;
@@ -1009,6 +1020,60 @@ const char* SelfTest::tryRollingStart() {
     scene.state();
     if (showsOfRace("rollingBoard"))
         return "the rolling start's board stayed";
+    scene.toTitle();
+    return nullptr;
+}
+
+const char* SelfTest::tryQualifying() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.qualifying && car.qualifying->left < 299.0; }) ||
+        scene.racing() || scene.liveState()->race || scene.othersMoving() > 0)
+        return "the player doesn't qualify alone";
+    scene.state();
+    const QQuickItem* line = visibleItem(root, "qualifyingLine");
+    if (line == nullptr || !line->property("text").toString().startsWith("4:"))
+        return "qualifying's clock isn't shown";
+    pressKey(Qt::Key_Escape);
+    if (!scene.paused() || scene.menuItems().size() != 7 || scene.menuItems()[2] != "End qualifying")
+        return "the pause menu can't end qualifying";
+    pressKey(Qt::Key_Down);
+    pressKey(Qt::Key_Down);
+    pressKey(Qt::Key_Return);
+    if (scene.paused())
+        return "the pause menu stayed after qualifying";
+    const auto stands = [](const DriveState& car) { return car.race && car.race->gridFor.has_value(); };
+    if (!driveUntil(30.0, stands))
+        return "no grid came of qualifying";
+    scene.state();
+    const auto laps = [&] {
+        std::vector<std::optional<double>> out;
+        for (const RaceState::Qualifier& of : scene.liveState()->race->qualifiers)
+            out.push_back(of.lap);
+        return out;
+    };
+    const std::vector<std::optional<double>> made = laps();
+    if (!scene.racing() || scene.qualifying() || made.size() != 4 || !made.front() || made.back() ||
+        !scene.liveState()->race->order.back().player)
+        return "the grid isn't as qualifying had it";
+    if (!showsOfRace("raceStartsIn") || visibleItem(root, "qualifyingGrid") == nullptr ||
+        visibleItem(root, "qualifyingClock") != nullptr)
+        return "the grid that qualifying made isn't shown";
+    if (scene.menuItems()[1] != "Restart race" || scene.raceChanges())
+        return "the pause menu isn't a race's after qualifying";
+    // The same grid again: at once, and with other settings
+    scene.restart();
+    if (!driveUntil(20.0, stands) || laps() != made)
+        return "the race started again on another grid than qualifying's";
+    scene.setSettings({{"race.laps", 3.0}});
+    scene.restartRace();
+    if (scene.qualifying() || !driveUntil(20.0, stands) || laps() != made)
+        return "a race with other settings lost its grid from qualifying";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights == 1; }))
+        return "the lights didn't come on after the grid was read";
+    scene.state();
+    if (visibleItem(root, "qualifyingGrid") != nullptr || showsOfRace("raceStartsIn"))
+        return "qualifying's grid stayed under the lights";
     scene.toTitle();
     return nullptr;
 }

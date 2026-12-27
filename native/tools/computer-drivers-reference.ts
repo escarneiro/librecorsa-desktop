@@ -521,7 +521,7 @@ interface Race {
   /** At (s), which racer (the player last), turned (rad/s), and pushed along the road and across it to the right (m/s) */
   shoves?: [number, number, number, number, number][];
   /** A whole race, from the lights: over laps, or minutes. Otherwise nobody counts them */
-  raced?: { /** Burning fuel, and what the player's garage adds to it (kg) */ fuel?: boolean; ownFuel?: number; laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number; start?: Start; /** Required, and on two compounds */ stops?: number; two?: boolean; /** At (s) which tyres are worn by how much more */ worn?: [number, number, number][]; /** From when (s) it starts anew */ again?: number };
+  raced?: { /** Burning fuel, and what the player's garage adds to it (kg) */ fuel?: boolean; ownFuel?: number; laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number; start?: Start; /** Required, and on two compounds */ stops?: number; two?: boolean; /** At (s) which tyres are worn by how much more */ worn?: [number, number, number][]; /** From when (s) it starts anew */ again?: number; /** After a qualifying: the player's best lap and the others' usual one (ms) */ qualified?: [number | null, number | null] };
 }
 /** How a race starts, where that isn't from a stand with the player's car stopped until the lights go out */
 interface Start {
@@ -555,6 +555,11 @@ const RACES: Race[] = [
   { name: "stops: more than anybody makes", car: R33, where: "pits", seconds: 340, rate: 30, skill: 88, seed: 512, racers: grid([3, 8]), raced: { laps: 5, stops: 3, two: true } },
   { name: "stops: for repairs", car: R33, where: "padModelPits", seconds: 330, rate: 60, skill: 70, seed: 513, damage: "reduced", racers: grid([2, 5, 9]), shoves: [[30, 0, 0, 0, 24], [30, 1, 0, 0, 30], [75, 2, 0, 0, 27], [118, 1, 0, 0, 20]], raced: { laps: 5, stops: 1 } },
   { name: "stops: nobody asks, but for hits", car: R32, where: "padModelPits", seconds: 330, rate: 60, skill: 70, seed: 514, racers: grid([0, 6, 10]), shoves: Array.from({ length: 9 }, (_, i): [number, number, number, number, number] => [38 + 9 * i, i % 3, 0, 0, 20]), raced: { laps: 5 } },
+  { name: "raced: after qualifying", car: R33, where: "pad", seconds: 70, rate: 60, skill: 90, seed: 817, racers: grid([0, 3, 5, 8]), player: { car: R33, drives: [[0, null]] }, raced: { laps: 1, place: "front", qualified: [49400, 48666] } },
+  { name: "raced: after qualifying without a lap of one's own", car: VW, where: "pad", seconds: 25, rate: 100, skill: 80, seed: 818, racers: grid([1, 2, 7]), player: { car: VW, drives: [[0, [0, 25]]] }, raced: { laps: 1, order: "reversed", qualified: [null, 63918] } },
+  { name: "raced: after qualifying, by the clutch", car: R32, where: "pad", seconds: 25, rate: 200, skill: 95, seed: 819, racers: grid([4, 9]), player: { car: R32, drives: [[0, [0, 40]]] }, raced: { laps: 1, qualified: [53000, 53832], start: { clutch: { revs: 0.45, after: 0.3 } } } },
+  { name: "raced: after qualifying, when nobody drove the usual lap", car: R33, where: "pad", seconds: 15, rate: 100, skill: 85, seed: 820, racers: grid([0, 2, 6, 7]), player: { car: R33, drives: [[0, [0, 30]]] }, raced: { laps: 1, order: "reversed", place: "middle", qualified: [48000, null] } },
+  { name: "raced: after qualifying, rolling", car: R33, where: "pad", seconds: 25, rate: 100, skill: 85, seed: 821, racers: grid([0, 2, 6]), player: { car: R33, drives: [[0, null]] }, raced: { laps: 1, qualified: [47000, 48666], start: { rolling: true } } },
   { name: "raced: against the clock", car: R33, where: "pad", seconds: 430, rate: 60, skill: 95, seed: 107, racers: grid([1, 8]), player: { car: R32, drives: [[0, [0, 27]], [200, null]] }, raced: { minutes: 5, place: "random" } },
   // Whoever runs into others is judged, and what barriers and others break may put the player out
   ...[301, 302, 303, 304, 305, 306].map((seed): Race => ({
@@ -696,6 +701,7 @@ function race(r: Race) {
     field.aggressionAdd = RACE_AGGRESSION_OFFSET[r.raced.manners ?? "normal"];
     field.fuelUse = r.raced.fuel ?? false;
     field.pitStopsRequired = r.raced.stops ?? 0;
+    if (r.raced.qualified) field.qualifying = { playerMs: r.raced.qualified[0], refLapMs: r.raced.qualified[1], refBase: 1 };
     field.twoDryCompounds = r.raced.two ?? false;
     if (r.raced.ownFuel) first.applyChassisSetup({ ...first.chassisSetup, fuelDeltaKg: r.raced.ownFuel });
     for (const sim of sims) onOwnGround(sim, r.where);
@@ -756,6 +762,8 @@ function race(r: Race) {
     for (const x of now.standings) all.push(carOf(x.driverCode), x.lap, x.gapToLeaderS, number(x.intervalS), number(x.finished), number(x.retired), number(x.bestLapMs), number(x.lastLapMs), number(x.trackS), number(x.inPit));
     for (const x of now.results ?? []) all.push(carOf(x.driverCode), number(x.finishTimeS), number(x.gapS), x.lapsDown, x.lapsCompleted, number(x.bestLapMs), number(x.dnf), why(x.dnfReason), number(x.gridPosition));
     if (now.results) all.push(number(now.resultsFinal));
+    if (r.raced?.qualified) for (const x of now.qualifying ?? []) all.push(carOf(x.code), number(x.lapMs));
+    if (r.raced?.qualified) all.push(now.countdownS ?? -1);
     for (const car of inside.cars as unknown as { code: string }[]) all.push(control.penaltyOf(car.code), control.cautionOf(car.code, inside.raceTimeS));
     const calls = control.live(inside.raceTimeS).slice(0, 2);
     if (calls.length !== (now.raceControl?.length ?? 0)) throw new Error("a call that isn't shown");
@@ -833,7 +841,7 @@ function race(r: Race) {
         first.speedLimiterMs = pace;
         if (pace !== undefined) Object.assign(inputs, (({ throttle, brake }) => ({ throttle, brake }))(applySpeedLimiter(Math.abs(first.vxMs), pace, inputs.throttle, inputs.brake)));
       }
-      first.gridHold = frozen && how?.clutch !== undefined;
+      first.gridHold = frozen && how?.clutch !== undefined && !field.gridStanding;
       if (!frozen || first.gridHold) first.step(dt, coolDown.active ? (coolDown.inputs() as ControlInputs) : inputs);
       pedals = [inputs.throttle, inputs.clutch ?? 0];
     }

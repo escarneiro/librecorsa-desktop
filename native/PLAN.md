@@ -517,7 +517,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
 | [x] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
 | [x] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
-| [ ] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
+| [x] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
 | [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`), the full-screen podium and its row (`PodiumOverlay.tsx`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
 | [x] | **8.19** Calibrating a wheel, its pedals, a clutch and a handbrake of any make (`WheelStep.tsx`, `device-input.ts`), and a check of the gamepad; asked for by the user on 2026-12-27, done before 8.14 | M | The axes found are the web's in made-up runs; an unknown wheel drives the car |
 
@@ -708,8 +708,7 @@ field is made of its hosted cars; here it races with the test car and the player
   once all are in, or some time after the leader
 - 16 whole races are the web's to the last bit, with all that a race says of itself every quarter of a second: over laps
   and over time, a player who drives, lets the autopilot drive, is lapped, or goes out
-- Not here yet: a real qualifying (8.17). Other models among the opponents have
-  only `--field`
+- Qualifying came with 8.17. Other models among the opponents have only `--field`
 
 8.11, the start (`sim/race_start`, `sim/flying_start`, `hud/start_board`, `render/start_lamps_look`, `qml/StartLights.qml`,
 `qml/LaunchCue.qml`):
@@ -824,6 +823,23 @@ field is made of its hosted cars; here it races with the test car and the player
   with cars in the pits)
 - Left out: qualifying tyres, which no car here has, and the stops of online races
 
+8.17, qualifying (`sim/qualifying`, `hud/qualifying_words`, `qml/race/QualifyingClock.qml`, `QualifyingGrid.qml`):
+
+- Race panel › Qualifying: 5, 10 or 15 minutes. The player drives alone, from a flying start and without damage; a pill
+  at the top shows the time left and the best lap that counts. A clean lap under way when the time is up may be
+  finished. The pause menu has "End qualifying". Laps driven by the autopilot don't count
+- The others' laps come from one that the autopilot drives in the player's car model, out of sight and beside the
+  session, and from each driver's pace; in the rain they are slower
+- The grid then stands for 8 s with everybody's lap before the lights ("Race starts in"). Restarting the race keeps it
+  and never qualifies anew; with other settings too, unless qualifying was turned off or the number of opponents
+  changed: then the setup's grid counts. "Grid slot" and "AI grid" are hidden while it is on
+- Compared with the web's to the last bit: 30 made-up sessions, the others' laps and the order, that usual lap for 3 cars
+  on 2 circuits, the pill's and the grid's words, and five whole races after a qualifying (without a lap of one's own,
+  by the clutch, rolling, when the usual lap was never finished)
+- One difference: the web gives the usual lap up when it isn't done a moment after the session, and lines up by the
+  setup; here the car waits those milliseconds until it is
+- Left out: laps checked beforehand for the web's own circuits, the career's show of the grid, energy allowances, online
+
 8.19, calibration (`input/axis_calibration`, `app/control_bindings`, `qml/settings/WheelAxes.qml`, `AxisCalibrator.qml`,
 `PadCheck.qml`, `PadCurves.qml`):
 
@@ -868,8 +884,8 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
 | [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
 
-The rest of the web's HUD belongs to other milestones: the full-screen podium and its row (8.18), qualifying's clock and grid (8.17),
-the career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
+The rest of the web's HUD belongs to other milestones: the full-screen podium and its row (8.18), the
+career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
 is the online leaderboard, and the players' list (11). Not planned: the phones' HUD and touch controls; the energy cell, DRS beeps and
 the F1 wheel's screen, until a car here has them.
 

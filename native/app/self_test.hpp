@@ -71,6 +71,7 @@ private:
     /// Within 5 s
     bool soon(const std::function<bool()>& so);
     const char* tryRollingStart();
+    const char* tryQualifying();
     /// Of the race's start
     bool showsOfRace(const char* name);
     /// Drives on until something is so, for this long at most

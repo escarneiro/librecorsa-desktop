@@ -182,6 +182,8 @@ struct RacePlan {
     std::string grid = "back";
     /// The others': "pace", "qualifying" or "reversed"
     std::string aiGrid = "qualifying";
+    /// Minutes of qualifying before it, which makes the grid; 0 for none
+    double qualifying = 0.0;
     /// "off", "reduced" or "full"
     std::string damage = "reduced";
     /// "clean", "normal" or "hard"
