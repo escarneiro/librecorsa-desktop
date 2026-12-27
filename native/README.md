@@ -301,8 +301,8 @@ key or click stops it. `--timings` prints the frame rate and how long the graphi
 
 F9 shows the computer's use while driving (`--usage`: from the start), renewed every second: the whole computer's CPU,
 the game's share of it and the busiest core; the graphics card's use by every program, the game's share, its time for a
-frame, and the card's memory. The game's own figures are measured everywhere (its CPU not on Windows); the whole CPU's
-come from Linux's `/proc/stat`, and the whole card's and its memory from what its Linux driver tells in `/sys`, which
+frame, and the card's memory. The game's own figures are measured everywhere; the whole CPU's
+come from Linux's `/proc/stat` or from Windows, and the whole card's and its memory from what its Linux driver tells in `/sys`, which
 amdgpu does. What isn't known is left out. A card that has little to do slows its clock, so a high share at a low load
 is no sign of trouble: the time for a frame says more.
 

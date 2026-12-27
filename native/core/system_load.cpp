@@ -10,6 +10,12 @@
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <time.h>
+#elif defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winternl.h>
 #endif
 
 namespace lcd {
@@ -60,6 +66,12 @@ std::string withDecimals(const char* format, double value) {
     std::snprintf(text.data(), text.size(), format, value);
     return text.data();
 }
+
+#ifdef _WIN32
+std::uint64_t ticksOf(const FILETIME& time) {
+    return (static_cast<std::uint64_t>(time.dwHighDateTime) << 32U) | time.dwLowDateTime;
+}
+#endif
 
 } // namespace
 
@@ -123,9 +135,33 @@ GpuCounters readGpuCounters(const std::filesystem::path& card) {
 }
 
 std::vector<CpuTimes> readCpuTimes() {
+#ifdef _WIN32
+    // Windows' documented calls give all processors together only. This one gives each of the program's processor
+    // group, which is all of them up to 64.
+    constexpr std::size_t kMostInGroup = 64;
+    std::array<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION, kMostInGroup> each{};
+    ULONG bytes = 0;
+    if (NtQuerySystemInformation(SystemProcessorPerformanceInformation, each.data(), sizeof(each), &bytes) < 0)
+        return {};
+    const std::size_t count = std::min<std::size_t>(bytes / sizeof(each[0]), each.size());
+    if (count == 0)
+        return {};
+    std::vector<CpuTimes> times{{"cpu", 0, 0}};
+    for (std::size_t i = 0; i < count; i++) {
+        // The kernel's time has the idle time in it
+        const auto total = static_cast<std::uint64_t>(each[i].KernelTime.QuadPart + each[i].UserTime.QuadPart);
+        const auto idle = static_cast<std::uint64_t>(each[i].IdleTime.QuadPart);
+        const std::uint64_t busy = total > idle ? total - idle : 0;
+        times.push_back({"cpu" + std::to_string(i), busy, total});
+        times.front().busy += busy;
+        times.front().total += total;
+    }
+    return times;
+#else
     std::ifstream in("/proc/stat");
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     return cpuTimesIn(text);
+#endif
 }
 
 std::optional<double> programCpuSeconds() {
@@ -133,6 +169,14 @@ std::optional<double> programCpuSeconds() {
     timespec used{};
     if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &used) == 0)
         return static_cast<double>(used.tv_sec) + static_cast<double>(used.tv_nsec) / 1e9;
+#elif defined(_WIN32)
+    FILETIME started{};
+    FILETIME ended{};
+    FILETIME kernel{};
+    FILETIME user{};
+    constexpr double kTicksPerSecond = 1e7;
+    if (GetProcessTimes(GetCurrentProcess(), &started, &ended, &kernel, &user) != 0)
+        return static_cast<double>(ticksOf(kernel) + ticksOf(user)) / kTicksPerSecond;
 #endif
     return std::nullopt;
 }

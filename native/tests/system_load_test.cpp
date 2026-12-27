@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -85,14 +86,25 @@ TEST_CASE("the usage overlay leaves out what isn't known") {
                               "GPU  47 %  game   8 %   1.2 ms a frame  memory 2.0 of 8.0 GiB");
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
 TEST_CASE("this computer's own times can be read") {
-    CHECK(readCpuTimes().size() > 1);
+    const auto before = readCpuTimes();
+    REQUIRE(before.size() > 1);
+    CHECK(before.front().name == "cpu");
+    for (const CpuTimes& times : before)
+        CHECK(times.busy <= times.total);
     const auto was = programCpuSeconds();
     REQUIRE(was);
+    // Longer than the clocks' steps, which are 10 to 16 ms
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
     volatile double work = 0.0;
-    for (int i = 0; i < 5'000'000; i++)
+    while (std::chrono::steady_clock::now() < end)
         work = work + 1.0;
     CHECK(*programCpuSeconds() > *was);
+    const auto load = cpuLoad(before, readCpuTimes());
+    REQUIRE(load);
+    CHECK(load->all > 0.0);
+    CHECK(load->busiest >= load->all);
+    CHECK(load->busiest <= 1.0);
 }
 #endif
