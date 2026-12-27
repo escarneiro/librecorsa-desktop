@@ -1335,6 +1335,60 @@ def test_wall_rays_on_a_banked_profile():
     assert np.all(got[:, 0] == 45.0), got
 
 
+def test_wall_rays_where_an_apron_meets_a_banking():
+    """`bankedWalls`, the lap along the crease between a flat apron (left) and a 31° banking (right), as Daytona's: its
+    bank, 18°, is neither's. The barrier at the top of the banking, leaning in square to it 10 m out, is met by the
+    profile's height there, where by the bank's line it floats; so is the inside wall 50 m out on the infield, level
+    with the apron. Where the infield rises 2 m by there, its wall is met by the mod's ground at its foot (`soup`),
+    not without; a wall on a deck 6 m up is not met, nor one on a deck within the profile's width, nor a bank of earth
+    sloping up at 45° there. The
+    inside wall, past the cap, is found by walls_past_cap up to BANKED_WALL_REACH_M past it on a banked circuit, and
+    no further than its usual reach on another"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    xz = np.array([[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]])
+    rgt = np.array([[0.0, 1.0]] * 3)
+    yc = np.zeros(3)
+    yprof = np.tile(np.array([-0.24, -0.24, -0.24, -0.24, 0.0, 1.5, 3.0, 4.77, 7.13]), (3, 1))
+    bank = np.full(3, -0.31)
+
+    def face(z0, y0, z1, y1):
+        a, b, c, d = (-10.0, y0, z0), (20.0, y0, z0), (20.0, y1, z1), (-10.0, y1, z1)
+        return np.array([[a, b, c], [a, c, d]])
+
+    def cast(T, **kw):
+        return pat.raycast_walls_3d(T, xz, rgt, yc, bank, 95.0, min_d=0.8, banked=True, **kw)
+
+    outer, inner = face(10.4, 6.5, 9.8, 7.5), face(-50.0, -0.3, -50.0, 1.1)
+    assert np.all(cast(outer)[:, 1] == 95.0) and np.all(cast(inner)[:, 0] == 95.0)
+    got = cast(outer, yprof=yprof)
+    assert np.all((got[:, 1] > 9.7) & (got[:, 1] < 10.5)) and np.all(got[:, 0] == 95.0), got
+    assert np.allclose(cast(inner, yprof=yprof)[:, 0], 50.0)
+    # lying on the banking: as flat against it as the road is
+    assert np.all(cast(face(6.0, 3.6, 9.0, 5.4), yprof=yprof)[:, 1] == 95.0)
+    ground = np.concatenate([face(-12.0, -0.24, -49.0, 2.0), face(-49.0, 2.0, -90.0, 2.0), face(12.0, -0.24, -12.0, -0.24),
+                             face(-55.0, 6.0, -65.0, 6.0), face(-7.0, 2.0, -11.0, 2.0)])
+    soup = TriSoup(ground, np.zeros(len(ground), np.int32), np.zeros((len(ground), 3), np.uint8))
+    raised = face(-50.0, 2.0, -50.0, 3.4)
+    assert np.all(cast(raised, yprof=yprof)[:, 0] == 95.0)
+    assert np.allclose(cast(raised, yprof=yprof, soup=soup)[:, 0], 50.0)
+    for none in (face(-60.0, 6.0, -60.0, 7.0), face(-10.0, 2.0, -10.0, 3.0), face(-50.0, 2.0, -51.5, 3.5)):
+        assert np.all(cast(none, yprof=yprof, soup=soup)[:, 0] == 95.0)
+    far = face(-85.0, 2.0, -85.0, 3.4)
+    for banked, met in ((True, True), (False, False)):
+        wall = np.full((3, 2), 45.0)
+        found = pat.walls_past_cap(wall, 45.0, far, soup, {0}, xz, rgt, yc, bank, np.full(3, 10.0), banked=banked,
+                                   yprof=yprof)
+        assert np.all(found[:, 0] == met) and np.allclose(wall[:, 0], 85.0 if met else 45.0), (banked, wall)
+    level = TriSoup(face(12.0, 0.0, -90.0, 0.0), np.zeros(2, np.int32), np.zeros((2, 3), np.uint8))
+    for z, met in ((70.0, True), (85.0, False)):
+        wall = np.full((3, 2), 45.0)
+        found = pat.walls_past_cap(wall, 45.0, face(-z, 0.0, -z, 1.4), level, {0}, xz, rgt, yc, np.zeros(3),
+                                   np.full(3, 10.0), yprof=np.zeros((3, 9)))
+        assert np.all(found[:, 0] == met), (z, wall)
+
+
 def test_width_up_a_curved_bowl():
     """A straight road whose cross section curves up like a bowl's (0.2 m/m at its middle, steepening 0.024 m/m every
     metre out): AC's road from 11 m left to 12 m right, grass beyond, the importer's first width 18 m. On the
@@ -1566,6 +1620,35 @@ def test_road_beside_the_lap():
     assert np.all(far[42:-1, 1] == 0.0), far[:, 1]
 
 
+def test_road_beside_the_lap_up_a_banking():
+    """The lap along the crease below a 31° banking, its edges 5.7 m out, the banking's road going on to 10.5 m: track
+    4.8 m past the right edge by the cross profile, none found by the bank's line (18°, 1.5 m under it there). The
+    run-off then goes to the wall at 10.7 m, its gravel gives way, and it stays as it was where the paving ends well
+    short of the wall or there is none"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    n, ds, k = 40, 5.0, 0.6
+    xz = np.column_stack([np.arange(n) * ds, np.zeros(n)])
+    rgt = np.tile([0.0, 1.0], (n, 1))
+    T = np.concatenate([quad_tris(*band(xz, rgt, (-9.0, 0.0), (0.0, 0.0))), quad_tris(*band(xz, rgt, (0.0, 0.0), (10.5, 10.5 * k)))])
+    T = T[np.ptp(T[:, :, 0], axis=1) < 2 * ds]
+    soup = TriSoup(T, np.full(len(T), pat.MAT_ROAD, np.int32), np.zeros((len(T), 3), np.uint8))
+    yprof = np.tile(np.maximum(0.0, np.minimum(np.asarray(pat.bt.LAT, float), 10.5)) * k, (n, 1))
+    whole = [{'from': 0.0, 'to': n * ds, 'side': 'right'}]
+    width, bank = np.full(n, 11.4), np.full(n, -math.radians(17.0))
+
+    def far(**kw):
+        return pat.paving_edges(whole, soup, {pat.MAT_ROAD}, xz, rgt, width, np.zeros(n), bank, ds, **kw)[1:-1, 1]
+
+    assert np.all(far() == 0.0), far()
+    assert np.all(np.abs(far(yprof=yprof) - 4.8) <= 0.26), far(yprof=yprof)
+    run, grav = pat.run_to_wall(np.full((3, 2), 3.0), np.full((3, 2), 2.0), np.array([[0.0, 4.8], [3.5, 4.0], [20.0, 1.0]]),
+                                np.array([[60.0, 10.7], [10.7, 10.7], [30.0, 10.7]]), np.full(3, 11.4))
+    assert np.allclose(run, [[3.0, 4.8], [3.5, 4.0], [3.0, 3.0]]), run
+    assert np.allclose(grav, [[2.0, 0.2], [1.5, 1.0], [2.0, 2.0]]), grav
+
+
 def test_only_the_road_beside_the_lap():
     """The same straight with its bands as built: run-off to 9 m on the right, grass from there, grass on the left.
     `only_apron` turns the 4 m past the right's edge that count as track and the 2 m of road past the left's into apron,
@@ -1758,9 +1841,10 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
          test_erp_texture_warnings, test_erp_profile_and_extraction, test_ai_sides_where_road, test_walls_off_paving,
          test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_banked_turn_limits,
-         test_wall_rays_on_a_banked_profile, test_wall_standing_on_its_lip, test_wall_standing_on_rising_runoff, test_width_up_a_curved_bowl,
+         test_wall_rays_on_a_banked_profile, test_wall_rays_where_an_apron_meets_a_banking,
+         test_wall_standing_on_its_lip, test_wall_standing_on_rising_runoff, test_width_up_a_curved_bowl,
          test_leaning_wall_on_a_bowls_profile, test_bands_short_of_other_road, test_runoff_up_a_banking, test_walls_round_corners,
-         test_kn5_draw_distances, test_walls_off_paving_up_a_slope, test_off_track_meshes, test_road_beside_the_lap,
+         test_kn5_draw_distances, test_walls_off_paving_up_a_slope, test_off_track_meshes, test_road_beside_the_lap, test_road_beside_the_lap_up_a_banking,
          test_only_the_road_beside_the_lap,
          test_crest_keeps_its_shape, test_banked_turn_eases,
          test_layered_ground_colour, test_layered_ground_in_a_mods_model]

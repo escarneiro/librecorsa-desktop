@@ -4200,6 +4200,9 @@ def sync_track_configs(built_tracks):
 # `bankedWalls`: a barrier standing square to a banking leans in over the road with it, up to this far off the vertical
 # (|n_y|)
 WALL_BANKED_MAX_NY = 0.8
+# and its inside wall is looked for this far past `wallCapM` (walls_past_cap): an oval's stands across its infield's
+# grass (Daytona's up to 93 m from the lap)
+BANKED_WALL_REACH_M = 50.0
 
 
 def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d, yprof=None, by_prof=None):
@@ -4296,7 +4299,12 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
     the mod's ground just in front of it lies within 0.5 m of its foot, and that ground is between 1 m under and 4 m
     over the guess (no bridge's parapet): the paved run-off left of Spa's Bus Stop rises 2.4 m over the line by 30 m
     out, and AC's wall standing on it there was dropped. Only the lap's own wall passes are given it: walls_past_cap
-    and walls_off_paving, given walls farther out, moved nearer ones out to them (Vallelunga's, 12 m out, to 44 m)"""
+    and walls_off_paving, given walls farther out, moved nearer ones out to them (Vallelunga's, 12 m out, to 44 m).
+    With `banked` and a profile, both the ground's height and the plane a face is judged against are the profile's at the
+    hit, its outer slope carried on past it, and with `soup` a face past it stands where the mod's ground is at its foot
+    (within 4 m of the profile's end): where the lap runs along the crease between a flat apron and a 31° banking, its
+    bank is neither's (18°, Daytona), and by it the outside barrier, 10 m up the banking, floated 1.6 m over the road
+    and the inside wall, 50 m out on the flat infield, 15 m over the ground"""
     n = len(xz)
     out = np.full((n, 2), max_d)
     by_prof = None
@@ -4385,11 +4393,19 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
             y0_h = y0[ok][hit]
             y1_h = y1[ok][hit]
             if banked:
-                g = math.tan(bank[i])
-                n_road = np.array([g * rgt[i][0], 1.0, g * rgt[i][1]]) / math.sqrt(1.0 + g * g)
-                yb = yc[i] - side * g * t_hit
-                steep = np.abs(N_seg[idxs][ok][hit] @ n_road) < 0.55
+                if yprof is None:
+                    g = np.full(len(t_hit), math.tan(bank[i]))
+                    yb = yc[i] - side * g * t_hit
+                else:
+                    yb, g = profile_ground(yprof[i], side * t_hit)
+                n_road = np.stack([g * rgt[i][0], np.ones(len(g)), g * rgt[i][1]], 1) / np.sqrt(1.0 + g * g)[:, None]
+                steep = np.abs(np.einsum('ij,ij->i', N_seg[idxs][ok][hit], n_road)) < 0.55
                 vert_ok = steep & (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
+                if soup is not None and yprof is not None:
+                    past = (side * t_hit < bt.LAT[0]) | (side * t_hit > bt.LAT[-1])
+                    level = np.full(len(t_hit), yprof[i][0 if side < 0 else -1])
+                    vert_ok |= standing_on_soup(soup, xz[i], d_vec, t_hit, y0_h, y1_h, level, steep & ~vert_ok & past,
+                                                under_m=4.0)
             else:
                 if by_prof is not None and by_prof[i]:
                     yb = np.interp(side * t_hit, bt.LAT, yprof[i])
@@ -4410,6 +4426,16 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, 
             if np.any(vert_ok):
                 out[i, si] = min(out[i, si], float(np.min(t_hit[vert_ok])))
     return out
+
+
+def profile_ground(prof, lat):
+    """The ground's height at each of `lat` (m across the lap, + right) by a sample's cross profile (at bt.LAT), its
+    outer slope carried on past its ends, and its fall to the right there (the tangent, as `bank`'s)"""
+    cols = np.asarray(bt.LAT, float)
+    prof = np.asarray(prof, float)
+    k = np.clip(np.searchsorted(cols, lat, side='right') - 1, 0, len(cols) - 2)
+    slope = (prof[k + 1] - prof[k]) / (cols[k + 1] - cols[k])
+    return prof[k] + slope * (lat - cols[k]), -slope
 
 
 def standing_on_soup(soup, o, d_vec, t_hit, y0_h, y1_h, yb, cand, foot_m=0.5, under_m=1.0, over_m=4.0):
@@ -5697,7 +5723,8 @@ def walls_off_paving(wall, wall_hit, wall_open, closure, wall_lim, wall_cap, sou
     cand = ~wall_hit & ~wall_open & ~closure
     if not cand.any():
         return
-    far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, min_d=0.8, banked=banked, yprof=yprof) \
+    far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, min_d=0.8, banked=banked, yprof=yprof,
+                           soup=soup if banked else None) \
         if len(T_wall) else \
         np.full(wall.shape, np.inf)
     moved = opened = 0
@@ -5837,10 +5864,13 @@ def walls_past_cap(wall, wall_cap, T_wall, soup, ground, xz, rgt, yc, bank, widt
     another part of the lap's road (`width`, the samples' widths), is its wall.
     In place, on `wall`; returns the samples so found (n, 2), counted as hits"""
     found = np.zeros(wall.shape, bool)
+    if banked:
+        reach_m = max(reach_m, BANKED_WALL_REACH_M)
     miss = wall >= wall_cap - 0.05
     if not miss.any() or not len(T_wall):
         return found
-    far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, banked=banked, yprof=yprof)
+    far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, banked=banked, yprof=yprof,
+                           soup=soup if banked else None)
     on_other_road = lap_road_finder(xz, width)
     for si, sgn in ((0, -1.0), (1, 1.0)):
         for i in np.where(miss[:, si] & (far[:, si] < wall_cap + reach_m - 0.05))[0]:
@@ -5881,7 +5911,8 @@ def walls_round_corners(k, xz, rgt, bank, width, wall, wall_open, closure, yc, w
     i1 = (i0 + 1) % n
     t = f - np.floor(f)
     yc_r = yc[i0] * (1 - t) + yc[i1] * t
-    far = raycast_walls_3d(T_wall, xz, rgt, yc_r, bank, float(np.max(wall)) + 40.0, banked=banked, yprof=yprof)
+    far = raycast_walls_3d(T_wall, xz, rgt, yc_r, bank, float(np.max(wall)) + 40.0, banked=banked, yprof=yprof,
+                           soup=soup if banked else None)
     on_other_road = lap_road_finder(xz, width)
     moved = 0
     for si, sgn in ((0, -1.0), (1, 1.0)):
@@ -6406,12 +6437,15 @@ def off_track_meshes(phys_names, surface_keys):
     return out
 
 
-def paving_edges(zones, soup, paving, xz, rgt, width, yc, bank, ds):
+def paving_edges(zones, soup, paving, xz, rgt, width, yc, bank, ds, yprof=None):
     """`pavingEdges`: [{"from": s0, "to": s1, "side": "left" | "right"}] (m along the lap): stretches where the paving
     beside the lap is track out to its far edge, a side road merging into the course that drivers run out onto (past
     Daytona's International Horseshoe, over the yellow kerb of the gore between them). Per sample and side (n, 2):
     how far past the lap's edge that paving reaches along the side's normal, over the mod's road, kerbs and paved
-    run-off (`paving`), gaps up to PAVING_EDGE_GAP_M carried across; 0 outside the stretches"""
+    run-off (`paving`), gaps up to PAVING_EDGE_GAP_M carried across; 0 outside the stretches. With `yprof` the search
+    starts at the cross profile's height at the edge, not the bank's: where the lap runs along the crease below a 31°
+    banking its bank is 18°, 1.5 m under the banking at the edge, and the banking's top was found nowhere and drove as
+    grass (Daytona)"""
     n = len(xz)
     far = np.zeros((n, 2))
     s = np.arange(n) * ds
@@ -6421,7 +6455,8 @@ def paving_edges(zones, soup, paving, xz, rgt, width, yc, bank, ds):
         reach = float(z.get('maxM', PAVING_EDGE_MAX_M))
         for i in np.where((s >= z['from']) & (s <= z['to']))[0]:
             edge = width[i] / 2
-            y = yc[i] - side * math.sin(bank[i]) * edge
+            y = yc[i] - side * math.sin(bank[i]) * edge if yprof is None else \
+                float(profile_ground(yprof[i], np.array([side * edge]))[0][0])
             last = 0.0
             for d in np.arange(0.25, reach + 1e-6, 0.25):
                 if d - last > PAVING_EDGE_GAP_M:
@@ -6723,6 +6758,17 @@ def ground_kinds(extra, soup, off, xz, rgt, width, paved_extra=(), apron=None, o
         f'{sum(len(np.concatenate(v)) if v else 0 for v in pools.values())} pieces; moved: '
         + ', '.join(f'{names[a]} to {names[b]} {v}' for (a, b), v in sorted(moved.items())))
     return rest
+
+
+def run_to_wall(run, grav, apron, wall, width, near_m=1.5):
+    """`scanRunoff`: where the paving beside the lap (`apron`, how far past its edge) reaches the wall, within `near_m`
+    of it, the run-off does too. Short of it, the ground's next point lay past the wall, where a mod may have none: it
+    kept the last height, flat under the top of Daytona's banking, and a car by the wall sank 0.9 m into it. Returns
+    the run-off's and the gravel's widths"""
+    room = np.maximum(0.0, wall - np.asarray(width)[:, None] / 2)
+    to = np.where((apron > 0) & (apron >= room - near_m), np.minimum(apron, room), 0.0)
+    out = np.maximum(run, to)
+    return out, np.maximum(0.0, np.minimum(grav, room - out))
 
 
 def fill_ground(extra, soup, off, xz, width, reach_m):
@@ -7199,7 +7245,8 @@ def build_from_sources(tid, cfg, args, src):
                     M_track[at:at + len(t)] = MAT_RUNOFF
                 at += len(t)
         track_soup = srf.TriSoup(T_soup, M_track, C_soup) if any(off.values()) else soup
-        paving_apron = paving_edges(whole, track_soup, road_set | kerb_mats, xz, rgt2, width, yc, bank, ds)
+        paving_apron = paving_edges(whole, track_soup, road_set | kerb_mats, xz, rgt2, width, yc, bank, ds,
+                                    yprof=yprof)
         for si, side in enumerate(('left', 'right')):
             on = paving_apron[:, si] > 0.5
             log(f'  road beside the lap, {side}: track past the edge at {int(on.sum())} of {n} samples, to '
@@ -7207,7 +7254,8 @@ def build_from_sources(tid, cfg, args, src):
     if cfg.get('pavingEdges') and not p2p:
         # stretches where the paving beside the lap is track to its far edge: the road widens under it as far as its
         # centre line can follow, the rest is apron (paving_edges, ground_kinds)
-        far = paving_edges(cfg['pavingEdges'], soup, road_set | kerb_mats | paved_mats, xz, rgt2, width, yc, bank, ds)
+        far = paving_edges(cfg['pavingEdges'], soup, road_set | kerb_mats | paved_mats, xz, rgt2, width, yc, bank, ds,
+                           yprof=yprof)
         widen = paving_widen(far, ds)
         xz, width, L, paving_apron = widen_lap_edges(xz, width, widen, far - widen)
         ds = L / n
@@ -7634,6 +7682,9 @@ def build_from_sources(tid, cfg, args, src):
             i_r = np.floor(f_r).astype(int)
             t_r = (f_r - i_r)[:, None]
             c_apron = paving_apron[i_r] * (1 - t_r) + paving_apron[(i_r + 1) % n] * t_r
+        if c_apron is not None and cfg.get('scanRunoff'):
+            c_run, c_grav = run_to_wall(np.asarray(c_run, float), np.asarray(c_grav, float), c_apron,
+                                        np.asarray(c_wall, float), c_width)
         pit_cl = data.get('pitLane', {}).get('centerline') or []
         pit_lane_xz = (np.array([[p[0] + off[0], p[2] + off[2]] for p in pit_cl], dtype=float) if len(pit_cl) >= 2 else None)
         # a banked turn (banked_turn_limits let its bank past the cap) and 40 m either side, where its banking eases
