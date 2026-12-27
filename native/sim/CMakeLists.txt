@@ -198,7 +198,14 @@ add_library(lcd_sim STATIC
     pit_crew.cpp
     pit_guide.cpp
     pit_lane.cpp
+    driver_stops.cpp
     pit_plans.cpp
+    pit_run.cpp
+    pit_run.hpp
+    race_stops.cpp
+    race_stops.hpp
+    tyre_calls.cpp
+    tyre_calls.hpp
     pit_plans.hpp
     player_limits.cpp
     player_limits.hpp

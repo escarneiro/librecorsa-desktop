@@ -78,7 +78,9 @@ function lookAt(sim: F12026CarSim, hash: Hash): void {
 const SWINGS = [[380, 480, -9], [790, 860, -7], [900, 1300, -6.5], [1420, 1620, 7.5]];
 
 /** `tallKerbs`: the model's, where the circuit says how tall its kerbs may stand, so that cars keep off the tallest */
-type Where = "pad" | "padModel" | "tallKerbs" | "narrow";
+type Where = "pad" | "padModel" | "tallKerbs" | "narrow" | "pits" | "padModelPits";
+/** Whose pit lane, of those made up for driving (pit_road_reference.json): right of the lap, and left of it */
+const LANES: Partial<Record<Where, number>> = { pits: 10, padModelPits: 11 };
 /** Its road from here to there (m), and how wide (m) */
 const NARROWS = [[0, 1800, 12.4], [380, 1650, 9], [700, 960, 5.8]];
 const RAW = readFileSync("test-content/tracks/test_pad/track_data.json", "utf8");
@@ -88,7 +90,8 @@ const PAD_BARRIERS = ["Pad_Armco"];
 function circuit(where: Where) {
   const raw = JSON.parse(RAW);
   if (where === "narrow") for (const [from, to, width] of NARROWS) for (const p of raw.samples) if (p.s >= from && p.s < to) p.w = width;
-  if (where === "padModel" || where === "tallKerbs")
+  if (where in LANES) raw.pitLane = (JSON.parse(readFileSync("native/tests/pit_road_reference.json", "utf8")) as { circuits: { pitLane: unknown }[] }).circuits[LANES[where]!].pitLane;
+  if (where === "padModel" || where === "tallKerbs" || where === "padModelPits")
     for (const p of raw.samples) {
       const swing = SWINGS.find(([from, to]) => p.s > from && p.s < to);
       if (swing) for (const key of ["ro", "roGt3", "roRoad"]) if (key === "ro" || key in p) p[key] = swing[2] * Math.sin((Math.PI * (p.s - swing[0])) / (swing[1] - swing[0]));
@@ -138,6 +141,27 @@ function fuelLaps() {
     needs: [[1, 0], [5, 0.02], [0, 0], [-2, -1], [30, 0.3]].map(([laps, lead]) => [laps, lead, raceFuelNeedKg(lap, laps, lead)]),
     lap, loads,
   };
+}
+
+/** How many laps a race over a time is taken to have, and how many stops it then asks for */
+function stopsAsked() {
+  const out = [];
+  for (const where of ["pits", "padModelPits"] as const)
+    for (const [car, profile] of Object.entries(CARS)) {
+      const track = circuit(where);
+      const sim = new F12026CarSim(track, null, profile);
+      putOn(sim, where);
+      const field = new AiOpponentField(track, sim, [AI_DRIVERS[0]], undefined, { spectate: true, peers: [sim], classId: "gt3", seed: 1, skill: 90, damage: "off", gridOrder: "pace" });
+      for (const minutes of [10, 15, 20, 30, 45, 60])
+        for (const stops of [1, 3]) {
+          field.raceMinutes = minutes;
+          // As `startAiRace` in race-setup.ts
+          field.pitStopsRequired = Math.min(stops, Math.floor(minutes / 10));
+          field.startRace(true);
+          out.push([car, where, minutes, stops, field.raceLaps, field.pitStopsRequired]);
+        }
+    }
+  return out;
 }
 
 // --- One car and what a field sets on its autopilot
@@ -497,7 +521,7 @@ interface Race {
   /** At (s), which racer (the player last), turned (rad/s), and pushed along the road and across it to the right (m/s) */
   shoves?: [number, number, number, number, number][];
   /** A whole race, from the lights: over laps, or minutes. Otherwise nobody counts them */
-  raced?: { /** Burning fuel, and what the player's garage adds to it (kg) */ fuel?: boolean; ownFuel?: number; laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number; start?: Start };
+  raced?: { /** Burning fuel, and what the player's garage adds to it (kg) */ fuel?: boolean; ownFuel?: number; laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number; start?: Start; /** Required, and on two compounds */ stops?: number; two?: boolean; /** At (s) which tyres are worn by how much more */ worn?: [number, number, number][]; /** From when (s) it starts anew */ again?: number };
 }
 /** How a race starts, where that isn't from a stand with the player's car stopped until the lights go out */
 interface Start {
@@ -518,6 +542,19 @@ const RACES: Race[] = [
   { name: "raced: the player from the back, soon lapped", car: R32, where: "pad", seconds: 250, rate: 60, skill: 100, seed: 104, racers: grid([0, 1, 2]), player: { car: VW, drives: [[0, [0, 12]]] }, raced: { laps: 4, place: "back", order: "reversed" } },
   { name: "raced: the player goes out", car: VW, where: "pad", seconds: 130, rate: 60, skill: 60, seed: 105, racers: grid([9, 1, 4]), player: { car: VW, drives: [[0, [1, 25]]] }, raced: { laps: 1, place: "random", out: 25 } },
   { name: "raced: hard, with wrecks", car: R32, where: "padModel", seconds: 240, skill: 80, seed: 106, damage: "full", racers: grid([10, 3, 5, 7, 2, 0]), shoves: [[30, 0, 0, 0, 40], [55, 3, 0, 0, -40], [70, 1, 2.5, 0, 0]], raced: { laps: 2, manners: "hard" } },
+  // Through the pits: for the stops a race asks for, for its tyres, its damage and the weather
+  { name: "stops: one each, right of the lap", car: R33, where: "pits", seconds: 260, skill: 90, seed: 501, racers: grid([0, 1, 2, 3, 4]), raced: { laps: 5, stops: 1 } },
+  { name: "stops: two each on two compounds, left of the lap", car: VW, where: "padModelPits", seconds: 340, skill: 80, seed: 502, damage: "off", racers: grid([5, 6, 7]), player: { car: VW, drives: [[0, [0, 27]], [90, null]] }, raced: { laps: 5, stops: 2, two: true, place: "middle" } },
+  { name: "stops: against the clock, rolling", car: R33, where: "pits", seconds: 660, rate: 30, skill: 95, seed: 503, racers: grid([8, 1]), raced: { minutes: 10, stops: 1, two: true, start: { rolling: true } } },
+  { name: "stops: worn tyres and a spare lap", car: R32, where: "padModelPits", seconds: 260, skill: 85, seed: 504, racers: grid([2, 9, 4, 0]), raced: { laps: 5, stops: 1, worn: [[20, 0, 400], [70, 2, 400], [100, 3, 150], [130, 1, 400]] } },
+  { name: "stops: nobody asks, but for wrecks", car: R33, where: "pits", seconds: 260, skill: 80, seed: 505, damage: "full", racers: grid([10, 3, 5, 7]), shoves: [[25, 0, 0, 0, 40], [30, 1, 0, 0, -40], [62, 3, 1, 12, 25]], raced: { laps: 5, manners: "hard" } },
+  ...[506, 507, 508].map((seed): Race => ({ name: `stops: in changing weather ${seed}`, car: [R33, VW, R32][seed % 3], where: seed % 2 ? "pits" : "padModelPits", seconds: 400, rate: 30, skill: 70 + (seed % 3) * 15, seed, weather: "dynamic", weatherSeed: [32, 23, 13][seed % 3], racers: grid([seed % 11, (seed + 3) % 11, (seed + 7) % 11]), raced: { laps: 8, stops: seed % 2, two: true } })),
+  { name: "stops: rain from the start, dry later", car: R32, where: "pits", seconds: 420, rate: 30, skill: 85, seed: 509, weather: "drying", racers: grid([1, 6, 4]), player: { car: R33, drives: [[0, null]] }, raced: { laps: 9, stops: 1, two: true } },
+  { name: "stops: started anew with cars in the pits", car: R33, where: "pits", seconds: 300, skill: 90, seed: 510, racers: grid([0, 1, 2]), raced: { laps: 3, stops: 1, worn: [[10, 0, 400]], again: 62 } },
+  { name: "stops: too many cars for the boxes", car: VW, where: "pits", seconds: 200, rate: 30, skill: 60, seed: 511, racers: grid([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), player: { car: VW, drives: [[0, [2, 20]]] }, raced: { laps: 3, stops: 1, place: "front" } },
+  { name: "stops: more than anybody makes", car: R33, where: "pits", seconds: 340, rate: 30, skill: 88, seed: 512, racers: grid([3, 8]), raced: { laps: 5, stops: 3, two: true } },
+  { name: "stops: for repairs", car: R33, where: "padModelPits", seconds: 330, rate: 60, skill: 70, seed: 513, damage: "reduced", racers: grid([2, 5, 9]), shoves: [[30, 0, 0, 0, 24], [30, 1, 0, 0, 30], [75, 2, 0, 0, 27], [118, 1, 0, 0, 20]], raced: { laps: 5, stops: 1 } },
+  { name: "stops: nobody asks, but for hits", car: R32, where: "padModelPits", seconds: 330, rate: 60, skill: 70, seed: 514, racers: grid([0, 6, 10]), shoves: Array.from({ length: 9 }, (_, i): [number, number, number, number, number] => [38 + 9 * i, i % 3, 0, 0, 20]), raced: { laps: 5 } },
   { name: "raced: against the clock", car: R33, where: "pad", seconds: 430, rate: 60, skill: 95, seed: 107, racers: grid([1, 8]), player: { car: R32, drives: [[0, [0, 27]], [200, null]] }, raced: { minutes: 5, place: "random" } },
   // Whoever runs into others is judged, and what barriers and others break may put the player out
   ...[301, 302, 303, 304, 305, 306].map((seed): Race => ({
@@ -658,6 +695,8 @@ function race(r: Race) {
     field.playerGrid = r.raced.place ?? "back";
     field.aggressionAdd = RACE_AGGRESSION_OFFSET[r.raced.manners ?? "normal"];
     field.fuelUse = r.raced.fuel ?? false;
+    field.pitStopsRequired = r.raced.stops ?? 0;
+    field.twoDryCompounds = r.raced.two ?? false;
     if (r.raced.ownFuel) first.applyChassisSetup({ ...first.chassisSetup, fuelDeltaKg: r.raced.ownFuel });
     for (const sim of sims) onOwnGround(sim, r.where);
   }
@@ -712,6 +751,8 @@ function race(r: Race) {
     const split = (x: { driverCode: string; gapS: number; changeS?: number } | undefined) => (x ? [carOf(x.driverCode), x.gapS, number(x.changeS)] : [-1]);
     const why = (x: string | undefined) => [undefined, "damage", "collision", "wall_impact", "suspension", "track_limits", "time_limit"].indexOf(x);
     const all = [phases.indexOf(now.phase), now.lightsOn, r.player ? now.position : 0, now.lap, number(now.totalLaps), number(now.timeLeftS), ...split(now.splits?.ahead), ...split(now.splits?.behind)];
+    if (r.where in LANES) all.push((inside as unknown as { finalLaps: number | null }).finalLaps ?? inside.raceLaps);
+    for (const x of now.standings) if (r.where in LANES) all.push(x.pitStops ?? 0, x.pitBox?.elapsedS ?? -1, x.pitBox?.totalS ?? -1);
     for (const x of now.standings) all.push(carOf(x.driverCode), x.lap, x.gapToLeaderS, number(x.intervalS), number(x.finished), number(x.retired), number(x.bestLapMs), number(x.lastLapMs), number(x.trackS), number(x.inPit));
     for (const x of now.results ?? []) all.push(carOf(x.driverCode), number(x.finishTimeS), number(x.gapS), x.lapsDown, x.lapsCompleted, number(x.bestLapMs), number(x.dnf), why(x.dnfReason), number(x.gridPosition));
     if (now.results) all.push(number(now.resultsFinal));
@@ -741,7 +782,17 @@ function race(r: Race) {
   const tyres = ["soft", "medium", "hard", "intermediate", "wet"];
   const seen: Record<string, number> = {};
   let changes = "";
+  const worn = [...(r.raced?.worn ?? [])];
+  let again = r.raced?.again ?? Infinity;
   for (let k = 0; k * dt < r.seconds; k++) {
+    if (again <= k * dt) {
+      again = Infinity;
+      field.startRace(standing);
+    }
+    while (worn.length && worn[0][0] <= k * dt) {
+      const [, i, by] = worn.shift()!;
+      for (const wheel of sims[i].vehicle.wheels) wheel.bandWear[1] += by;
+    }
     while (shoves.length && shoves[0][0] <= k * dt) {
       const [, i, turn, along, across] = shoves.shift()!;
       // Nothing touches one that the marshals took away
@@ -809,6 +860,11 @@ function race(r: Race) {
         continue;
       }
       for (const y of [modes.indexOf(car.control.mode), car.biasM, sim.aiPaceScale, Math.min(999, sim.aiSpeedCapMs), car.clock.distM, car.clock.lapsDone, car.damage.overall, tyres.indexOf(sim.tireCompound)]) hash.add(y);
+      if (r.where in LANES) {
+        const { pitRun, pitWant, pitStops, pitLaps } = car as unknown as { pitRun: { phase: string; laneM: number } | null; pitWant: { compound: string } | null; pitStops: number; pitLaps: number[] };
+        for (const y of [pitRun ? ["in", "service", "out"].indexOf(pitRun.phase) : -1, pitRun?.laneM ?? 0, pitWant ? tyres.indexOf(pitWant.compound) : -1, pitStops, pitLaps.length]) hash.add(y);
+        if (pitRun) seen.pits = (seen.pits ?? 0) + dt;
+      }
       seen[car.control.mode] = (seen[car.control.mode] ?? 0) + dt;
       if (!changes.endsWith(`${i}${sim.tireCompound} `)) changes += sims.length > 1 && changes.includes(`${i}${sim.tireCompound}`) ? "" : `${(k * dt).toFixed(0)}s:${i}${sim.tireCompound} `;
     }
@@ -828,7 +884,8 @@ void (async () => {
   const root = (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, "")).scene;
   root.name = "CircuitTrack";
   root.updateMatrixWorld(true);
-  for (const where of ["padModel", "tallKerbs"] as const) {
+  // (the walls are of the last, without a pit lane)
+  for (const where of ["padModelPits", "padModel", "tallKerbs"] as const) {
     circuit(where);
     grounds[where] = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: true })!;
   }
@@ -849,5 +906,5 @@ void (async () => {
     child.stdout.on("data", (some: Buffer) => text.push(some));
     child.on("close", (code) => (code === 0 ? done(JSON.parse(Buffer.concat(text).toString())) : failed(new Error(`part ${k} ended with ${code}`))));
   })));
-  process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/computer-drivers-reference.ts", chunk: CHUNK, barriers: PAD_BARRIERS, swings: SWINGS, makings: makings(), fuel: fuelLaps(), narrows: NARROWS, races: shared.flat().sort((a, b) => a[0] - b[0]).map(([, r]) => r), dialled: DIALLED.filter((d) => only.test(d.name)).map(dialled) })}\n`);
+  process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/computer-drivers-reference.ts", chunk: CHUNK, barriers: PAD_BARRIERS, swings: SWINGS, makings: makings(), fuel: fuelLaps(), stops: stopsAsked(), narrows: NARROWS, races: shared.flat().sort((a, b) => a[0] - b[0]).map(([, r]) => r), dialled: DIALLED.filter((d) => only.test(d.name)).map(dialled) })}\n`);
 })();

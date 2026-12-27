@@ -264,6 +264,34 @@ TEST_CASE("after its race the autopilot takes the player's car round, or it is b
     }
 }
 
+TEST_CASE("a race on the drive's thread asks the player for its stops") {
+    lcd::TrackData data = testPad().data();
+    lcd::PitLaneData& pits = data.pitLane.emplace();
+    // Beside the main straight, six metres off the road
+    for (double s = 100.0; s <= 500.0; s += 10.0) {
+        const lcd::TrackSample at = testPad().sampleAt(s);
+        const double aside = at.width / 2.0 + 6.0;
+        pits.centreline.push_back(
+            {at.position.x + at.binormal.x * aside, at.position.y, at.position.z + at.binormal.z * aside});
+    }
+    const lcd::Track track(data);
+    const lcd::Traffic::Wish rivals{.kinds = {scirocco()}, .cars = 3, .skill = 90.0};
+    lcd::DriveThread drive(scirocco(), track, 20.0, nullptr, nullptr, rivals);
+    lcd::RaceSetup setup;
+    setup.laps = 4;
+    setup.opponents = 3;
+    setup.stops = 1;
+    setup.twoCompounds = true;
+    drive.startRace(5, setup);
+    REQUIRE(until(drive, {}, [](const auto& car) { return car.race && car.pit && car.pit->required == 1; }));
+    const lcd::DriveState now = drive.state();
+    CHECK(now.pit->twoCompounds == false);
+    const lcd::DrivenCar car(scirocco(), track);
+    CHECK(now.pit->box == car.pitLane()->boxes[lcd::boxOf(*car.pitLane(), 0, 4)].index);
+    drive.ask([](lcd::DrivenCar& mine) { mine.fitCompound(lcd::CompoundSlot::Hard); });
+    CHECK(until(drive, {}, [](const auto& state) { return state.pit->twoCompounds == true; }));
+}
+
 TEST_CASE("a race on the drive's thread: lights, the player's lap, its result, and the same race again") {
     const lcd::Traffic::Wish rivals{.kinds = {scirocco()}, .cars = 3, .skill = 90.0};
     lcd::DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr, rivals);

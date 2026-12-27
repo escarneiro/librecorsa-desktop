@@ -85,6 +85,10 @@ private:
     std::uint32_t b_ = 0x1234567u;
 };
 
+bool hasPits(const std::string& where) {
+    return where == "pits" || where == "padModelPits";
+}
+
 /// The Test Pad, also with a narrow road, or its made-up model's circuit, whose lines swing out onto the
 /// kerbs
 struct Circuit {
@@ -95,7 +99,7 @@ struct Circuit {
 
 Circuit circuitOf(const std::string& where) {
     Json data = Json::parse(text(kRepository / "test-content/tracks/test_pad/track_data.json"));
-    const bool model = where == "padModel" || where == "tallKerbs";
+    const bool model = where == "padModel" || where == "tallKerbs" || where == "padModelPits";
     if (where == "narrow")
         for (const Json& narrow : reference().at("narrows"))
             for (Json& sample : data["samples"])
@@ -118,6 +122,11 @@ Circuit circuitOf(const std::string& where) {
         }
     if (where == "tallKerbs")
         data["metadata"]["surfaceTable"] = {{"kerb", {{"maxRiseM", 0.2}}}};
+    const lcd::TrackData plain = lcd::parseTrack(data.dump(), "test_pad");
+    // Right of the lap, and left of it, as `LANES` in the tool
+    if (hasPits(where))
+        data["pitLane"] = Json::parse(text(kRepository / "native/tests/pit_road_reference.json"))["circuits"]
+                                     [where == "pits" ? 10 : 11]["pitLane"];
     lcd::TrackData read = lcd::parseTrack(data.dump(), "test_pad");
     Circuit out{.track = std::make_unique<lcd::Track>(read), .ground = nullptr, .walls = nullptr};
     if (!model)
@@ -126,6 +135,7 @@ Circuit circuitOf(const std::string& where) {
     out.ground = std::make_unique<lcd::MeshGround>(lcd::modelGroundLayers(drawn, true).value(),
                                                    out.track->data().surfaces, true);
     read.mesh.emplace().barrierMeshes = reference().at("barriers").get<std::vector<std::string>>();
+    read.pitLane = plain.pitLane;
     out.walls = std::make_unique<lcd::Walls>(lcd::circuitWalls(drawn, lcd::Track(std::move(read))));
     return out;
 }
@@ -315,12 +325,14 @@ lcd::RaceSetup setupOf(const Json& r) {
         out.start = Setup::Start::Rolling;
     out.byHand = start.contains("clutch");
     out.fuel = raced.value("fuel", false);
+    out.stops = raced.value("stops", 0);
+    out.twoCompounds = raced.value("two", false);
     return out;
 }
 
 /// All that a race says of itself, as `say` in the tool
 /// @param starts with what it says of its start
-void look(lcd::Race& race, Hash& hash, bool starts) {
+void look(lcd::Race& race, Hash& hash, bool starts, bool pits) {
     const lcd::RaceState now = race.state();
     const auto number = [&hash](const std::optional<double>& y) { hash.add(y.value_or(-1.0)); };
     const auto yes = [&hash](bool y) { hash.add(y ? 1.0 : -1.0); };
@@ -339,6 +351,15 @@ void look(lcd::Race& race, Hash& hash, bool starts) {
     number(now.timeLeft);
     split(now.splits.ahead);
     split(now.splits.behind);
+    if (pits)
+        hash.add(race.stops()->laps);
+    for (const lcd::RaceState::Standing& of : now.order) {
+        if (!pits)
+            break;
+        hash.add(of.stops);
+        hash.add(of.box ? of.box->done : -1.0);
+        hash.add(of.box ? of.box->total : -1.0);
+    }
     for (const lcd::RaceState::Standing& of : now.order) {
         hash.add(static_cast<double>(of.car));
         hash.add(of.lap);
@@ -473,9 +494,21 @@ void race(const Json& r, const Circuit& circuit) {
     const Json& hashes = r.at("hashes");
     const Json shoves = r.value("shoves", Json::array());
     std::size_t shoved = 0;
+    const bool pits = hasPits(r.at("where"));
+    const Json worn = raced ? r["raced"].value("worn", Json::array()) : Json::array();
+    std::size_t wornSoFar = 0;
+    bool again = raced && r["raced"].contains("again");
     Hash hash;
     for (std::size_t k = 0; static_cast<double>(k) * step < r.at("seconds").get<double>(); k++) {
         const double now = static_cast<double>(k) * step;
+        if (again && r["raced"]["again"] <= now) {
+            again = false;
+            raced->start(setupOf(r), r.at("seed").get<std::uint32_t>(), weather.get(), nullptr);
+        }
+        for (; wornSoFar < worn.size() && worn[wornSoFar][0] <= now; wornSoFar++)
+            for (lcd::VehicleWheel& wheel :
+                 cars[worn[wornSoFar][1].get<std::size_t>()]->vehicle().state().wheels)
+                wheel.wear.strips[1] += worn[wornSoFar][2].get<double>();
         for (; shoved < shoves.size() && shoves[shoved][0] <= now; shoved++) {
             const Json& by = shoves[shoved];
             const auto which = by[1].get<std::size_t>();
@@ -531,6 +564,14 @@ void race(const Json& r, const Circuit& circuit) {
                                    static_cast<double>(driver->clock().laps()), driver->damage().overall(),
                                    static_cast<double>(driver->car().compound())})
                 hash.add(y);
+            if (!pits)
+                continue;
+            const lcd::ComputerDriver::Stops& stops = driver->stops();
+            for (const double y :
+                 {stops.run ? static_cast<double>(stops.run->phase()) : -1.0, stops.run ? stops.run->laneM() : 0.0,
+                  stops.wanted ? static_cast<double>(stops.wanted->compound) : -1.0, static_cast<double>(stops.made),
+                  static_cast<double>(stops.planned.size())})
+                hash.add(y);
         }
         if (player) {
             const lcd::DrivenCar& car = player->car;
@@ -547,7 +588,7 @@ void race(const Json& r, const Circuit& circuit) {
                 hash.add(std::min(999.0, car.autopilot().cap));
         }
         if (raced && k % 15 == 0)
-            look(*raced, hash, !start.empty());
+            look(*raced, hash, !start.empty(), pits);
         if ((k + 1) % chunk == 0)
             REQUIRE_MESSAGE(hash.text() == hashes.at((k + 1) / chunk - 1).get<std::string>(),
                             "in the frames to ", now, " s");
@@ -1127,4 +1168,75 @@ TEST_CASE("computer drivers: what they make of the cars around") {
         heat.cool(step[1]);
         CHECK(heat.caution() == step[2].get<double>());
     }
+}
+
+TEST_CASE("computer drivers: the laps that a race over a time is taken to have, and the stops it asks for") {
+    std::map<std::string, Circuit> circuits;
+    const Json& all = reference().at("stops");
+    REQUIRE(all.size() == 72);
+    for (const Json& of : all) {
+        CAPTURE(of.dump());
+        const std::string where = of[1];
+        if (!circuits.contains(where))
+            circuits.emplace(where, circuitOf(where));
+        const Circuit& circuit = circuits.at(where);
+        lcd::DrivenCar car(lcd::ownCar(of[0].get<std::string>()), *circuit.track, circuit.ground.get(),
+                           circuit.walls.get());
+        lcd::DriverField field(*circuit.track);
+        field.add(car, lcd::driverProfiles()[0], 90.0);
+        lcd::Race race(field, *circuit.track);
+        lcd::RaceSetup setup;
+        setup.length = lcd::RaceSetup::Length::Time;
+        setup.minutes = of[2];
+        setup.stops = of[3];
+        race.start(setup, 1);
+        REQUIRE(race.stops());
+        CHECK(race.stops()->expected == of[4].get<int>());
+        CHECK(race.stops()->laps == of[4].get<int>());
+        CHECK(race.stops()->required == of[5].get<int>());
+    }
+}
+
+TEST_CASE("computer drivers: at the flag the player's missing stops cost it time, once") {
+    const Circuit circuit = circuitOf("pits");
+    lcd::DrivenCar car(lcd::ownCar("vw-scirocco-gtx"), *circuit.track);
+    lcd::DrivenCar other(lcd::ownCar("vw-scirocco-gtx"), *circuit.track);
+    lcd::DriverField field(*circuit.track);
+    field.add(other, lcd::driverProfiles()[0], 50.0);
+    lcd::Race race(field, *circuit.track);
+    const auto penalty = [&](int asked, int made, const lcd::CompoundsUsed& used) {
+        lcd::RaceSetup setup;
+        setup.laps = 3;
+        setup.stops = asked;
+        setup.twoCompounds = true;
+        race.start(setup, 3, nullptr, &car);
+        CHECK(race.stops()->required == std::min(asked, 1));
+        constexpr double kFrame = 1.0 / 60.0;
+        for (int k = 0; k < 60 * 400 && race.phase() != lcd::RaceState::Phase::Finished; k++) {
+            car.autopilotDrives = true;
+            if (!race.holdsPlayer())
+                car.drive(kFrame, {});
+            race.drive(kFrame);
+            // Not yet
+            if (race.phase() != lcd::RaceState::Phase::Finished)
+                race.judgeStops(made, used);
+        }
+        REQUIRE(race.phase() == lcd::RaceState::Phase::Finished);
+        const auto mine = [&race] {
+            const lcd::RaceState now = race.state();
+            return std::ranges::find(now.order, true, &lcd::RaceState::Standing::player)->penalty;
+        };
+        const double before = mine();
+        race.judgeStops(made, used);
+        race.judgeStops(made, used);
+        return mine() - before;
+    };
+    lcd::CompoundsUsed one;
+    one.start(lcd::CompoundSlot::Soft);
+    lcd::CompoundsUsed two = one;
+    two.add(lcd::CompoundSlot::Hard);
+    CHECK(penalty(2, 0, two) == 30.0);
+    CHECK(penalty(1, 1, one) == 30.0);
+    CHECK(penalty(1, 1, two) == 0.0);
+    CHECK(penalty(0, 0, one) == 0.0);
 }

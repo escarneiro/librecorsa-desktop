@@ -12,7 +12,7 @@
 /// The words of a stop: the in-car menu's Pit tab, the pill at the HUD's top centre, and the way out for a car that
 /// can't go on (the web's `mfd/PitTab.tsx`, `PitStopOverlay.tsx` and `RecoveryPrompt.tsx`).
 ///
-/// For later, with races: the stops that one requires, and retiring from it.
+/// For later: retiring from a race.
 namespace lcd::hud {
 
 /// "Soft", as the player reads it
@@ -25,8 +25,12 @@ struct PitSheet {
     std::string repair;
     /// The crew has something to repair, and will
     bool repairs = false;
-    /// "No stops", "1 stop"
+    /// "No stops", "1 stop"; in a race that asks for some, "1 of 2 stops"
     std::string stops;
+    /// Some are still to be made
+    bool owes = false;
+    /// A race asks for two dry compounds: whether they were used
+    std::optional<bool> twoCompounds;
     std::string damage;
     /// "Hard · Stop ≈2.6 s"
     std::string foot;
@@ -48,6 +52,8 @@ struct PitPill {
     std::string side;
     /// Smaller still: the limiter's key
     std::string key;
+    /// The line says that it is high time
+    bool urgent = false;
     /// The side is a fault
     bool fault = false;
     /// The crew works: how much is done, 0 to 1, and what it fits
@@ -57,7 +63,9 @@ struct PitPill {
 /// None while there is nothing to say
 /// @param kmh either way
 /// @param limiterKey as it is called, or empty
-std::optional<PitPill> pitPill(const PitReading& pit, double kmh, SpeedUnit unit, const std::string& limiterKey);
+/// @param lastLaps the race has this lap and at most one more
+std::optional<PitPill> pitPill(const PitReading& pit, double kmh, SpeedUnit unit, const std::string& limiterKey,
+                               bool lastLaps = false);
 
 struct RecoveryWords {
     std::string title;

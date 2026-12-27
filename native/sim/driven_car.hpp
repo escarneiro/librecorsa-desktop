@@ -120,6 +120,11 @@ public:
     /// The same on the lane itself, or on the lap this far before the lane leaves it. For trials
     /// @param laneM along the lane (m), negative before it
     void toPitLane(double laneM);
+    /// Moved down the lane along a path, with no forces: here now. Nothing without a pit lane
+    /// @param laneM, offset the same place against the lane, as `PitSpot`
+    void carryInPits(GroundPoint where, double heading, double speed, double laneM, double offset);
+    /// Back on the road there, and driving
+    void leavePits(GroundPoint where, double heading, double speed);
     /// At a standstill at the back of the grid, on the tyres it has. Spoils the lap
     void toBackOfGrid();
     /// The circuit's, if it has one
@@ -286,7 +291,7 @@ private:
     bool recoverIfLost();
     bool turnsGently() const;
     void recoverIfStuck(double seconds);
-    void putBack(GroundPoint where, double heading, double s, bool inPits);
+    void putBack(GroundPoint where, double heading, double s, double speed, bool inPits);
     void findPlace();
     /// The car against the pit lane, once `place_` is known
     void followPitLane(double roadWidth);
@@ -316,6 +321,8 @@ private:
     std::optional<PitLaneTracker> pitTracker_;
     /// Just put down in the pit lane
     bool placedInPits_ = false;
+    /// Moved down the pit lane by `carryInPits`
+    bool carried_ = false;
     bool outside_ = false;
     /// It has been in the pit lane, and not back on the track yet: on the pit road it is on its way out
     bool pitVisit_ = false;

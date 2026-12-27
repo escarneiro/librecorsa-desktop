@@ -71,7 +71,6 @@ struct RaceState {
         double distance = 0.0;
         /// Where it started from, 0 for the front
         std::size_t grid = 0;
-        // Of the player only, until the others stop too (8.16)
         int stops = 0;
         struct Box {
             /// The crew's work (s)
@@ -109,7 +108,7 @@ struct RaceState {
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is
 /// where (the race of the web's `AiOpponentField`).
 ///
-/// For later: the others' stops (8.16), qualifying (8.17).
+/// For later: qualifying (8.17).
 class Race {
 public:
     /// @param field its drivers have their cars, but haven't started. Has to live as long. Its `playerDamage`
@@ -139,6 +138,10 @@ public:
     /// Another penalty for the player
     /// @param limit km/h, for speeding in the pits
     void penalise(double seconds, RaceFault why, double limit = 0.0);
+    /// What it asks of everybody's stops; none on a circuit without a pit lane
+    const std::optional<RaceStops>& stops() const { return field_.stops; }
+    /// The player's so far. At its flag, those that it still owes cost it time
+    void judgeStops(int made, const CompoundsUsed& used);
     /// 1 for the leader
     std::optional<std::size_t> playerPosition() const;
     /// More care of a driver after a mistake that was called
@@ -168,6 +171,9 @@ private:
     Racer racer(std::size_t car) const;
     /// As much of a race as anybody drives
     int mostLaps() const;
+    void askForStops();
+    /// At a car's flag
+    void judgeStops(std::size_t car, int made, const CompoundsUsed& used);
     void formUp(const Weather* weather);
     /// Until the first car is at the line, or something is wrong
     void watchFormation(double seconds);
@@ -197,6 +203,8 @@ private:
     /// Of a race over a time, once that is up
     std::optional<int> lastLap_;
     std::vector<std::size_t> grid_;
+    /// Of whom the stops were judged
+    std::vector<bool> stopsJudged_;
     /// By the car's own name: a restart measures nothing again
     std::map<std::string, std::optional<FuelLap>> fuelLaps_;
     std::optional<Formation> formation_;

@@ -102,7 +102,8 @@ void HudModel::updatePit(const DriveState& car) {
     };
     QVariantMap pit;
     if (const auto pill = car.pit
-                              ? hud::pitPill(*car.pit, car.place.forwards * 3.6, unit_, limiterKey_)
+                              ? hud::pitPill(*car.pit, car.place.forwards * 3.6, unit_, limiterKey_,
+                                             car.race && car.race->laps && *car.race->laps - car.race->lap <= 1)
                               : std::nullopt) {
         const std::string_view compound = kCompoundSlotNames[static_cast<std::size_t>(pill->compound)];
         pit = {{"tone", tone(pill->tone)},
@@ -113,6 +114,7 @@ void HudModel::updatePit(const DriveState& car) {
                {"side", text(pill->side)},
                {"key", text(pill->key)},
                {"fault", pill->fault},
+               {"urgent", pill->urgent},
                {"work", pill->work.value_or(-1.0)},
                {"compound", pill->work ? text(std::string(compound)) : QString()}};
     }

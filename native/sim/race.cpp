@@ -120,6 +120,7 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     }
     if (setup_.fuel)
         fillUp();
+    askForStops();
     field_.start(seed, !rolling, setup_.damage, weather, player_);
     if (player_ != nullptr)
         player_->vehicle().racing = true;
@@ -144,6 +145,40 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     formation_.reset();
     if (rolling)
         formUp(weather);
+}
+
+void Race::askForStops() {
+    stopsJudged_.assign(grid_.size(), false);
+    const PitLane* lane = player_ != nullptr           ? player_->pitLane()
+                          : field_.drivers().empty() ? nullptr
+                                                     : field_.drivers().front()->car().pitLane();
+    if (lane == nullptr) {
+        field_.stops.reset();
+        return;
+    }
+    const int minutes = setup_.timeLimit() ? setup_.minutes : 0;
+    RaceStops asked{.lane = lane, .twoCompounds = setup_.twoCompounds};
+    asked.expected = minutes > 0 ? (field_.drivers().empty() ? 1 : lapsIn(minutes, field_.lapSeconds())) : setup_.laps;
+    asked.required = possibleStops(setup_.stops, asked.expected, minutes);
+    if (minutes > 0)
+        asked.required = std::min(asked.required, std::max(0, asked.expected - 2));
+    asked.laps = field_.raceLaps = asked.expected;
+    field_.stops = std::move(asked);
+}
+
+void Race::judgeStops(std::size_t car, int made, const CompoundsUsed& used) {
+    if (!field_.stops || stopsJudged_[car])
+        return;
+    stopsJudged_[car] = true;
+    if (const int missed = field_.stops->required - made; missed > 0)
+        stewards_.penalise(now_, car, kMissedStop * missed, RaceFault::MissedStops, missed);
+    else if (field_.stops->asksTwoCompounds() && !used.satisfied())
+        stewards_.penalise(now_, car, kMissedCompound, RaceFault::MissedCompound);
+}
+
+void Race::judgeStops(int made, const CompoundsUsed& used) {
+    if (player_ != nullptr && field_.playerClock().finishedAt())
+        judgeStops(grid_.size() - 1, made, used);
 }
 
 const DrivenCar& Race::carOf(std::size_t car) const {
@@ -338,7 +373,20 @@ void Race::drive(double seconds, Weather* weather) {
     for (std::size_t i = 0; i < field_.drivers().size(); i++)
         field_.drivers()[i]->careful = stewards_.caution(i, now_);
     field_.watch.emplace(dice_, phase_ == RaceState::Phase::Racing, isClosing());
-    field_.drive(seconds, weather, lapsToRun(now_));
+    if (field_.looksAtWeather(seconds)) {
+        field_.order.clear();
+        for (const Racer& racer : racers())
+            field_.order.push_back(racer.car);
+    }
+    const double laps = lapsToRun(now_);
+    if (field_.stops)
+        field_.raceLaps = setup_.timeLimit() ? lastLap_.value_or(field_.stops->expected) : setup_.laps;
+    field_.drive(seconds, weather, laps);
+    for (std::size_t i = 0; i < field_.drivers().size(); i++) {
+        const ComputerDriver& driver = *field_.drivers()[i];
+        if (driver.clock().finishedAt())
+            judgeStops(i, driver.stops().made, driver.stops().used);
+    }
     // Again, for a first car that has just got there
     watchFormation(0.0);
     std::vector<Incident> happened = field_.incidents();
@@ -508,10 +556,18 @@ RaceState Race::state() {
             standing.interval = standing.gap - before;
         before = standing.gap;
         const DrivenCar& car = racer.player ? *player_ : field_.drivers()[racer.car]->car();
-        standing.inPits = car.place().pit.has_value();
         standing.tyres = car.compound();
-        if (racer.player)
+        if (racer.player) {
+            standing.inPits = car.place().pit.has_value();
             out.position = i + 1;
+        } else {
+            const ComputerDriver::Stops& stops = field_.drivers()[racer.car]->stops();
+            standing.inPits = stops.run.has_value();
+            standing.stops = stops.made;
+            if (stops.run && stops.run->phase() == PitRun::Phase::Service)
+                standing.box = {.done = js::round((stops.run->total() - stops.run->left()) * 100.0) / 100.0,
+                                .total = stops.run->total()};
+        }
     }
     out.calls = stewards_.calls(now_);
     if (out.calls.size() > kMostCalls)

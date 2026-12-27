@@ -56,6 +56,9 @@ PitReading readingIn(const Json& p) {
     out.orders = {slotOf(orders["nextCompound"]), orders["repairDamage"].get<bool>(),
                   orders["boxRequested"].get<bool>()};
     out.stops = p["stopsMade"].get<int>();
+    out.required = p["stopsRequired"].get<int>();
+    if (p["twoDryCompoundsRequired"].get<bool>())
+        out.twoCompounds = p["twoDryCompoundsSatisfied"].get<bool>();
     return out;
 }
 
@@ -72,7 +75,10 @@ TEST_CASE("the Pit tab says of a stop what the web's does") {
             plans[i] = {slotOf(s["plans"][i]["compound"]), s["plans"][i]["repair"].get<bool>()};
         const PitSheet sheet = pitSheet(pit, plans);
         Texts page{"Plan", sheet.plan,    "Box this lap", pit.orders.boxing ? "Boxing" : "Stay out",
-                   "Next tyres", "Repair", sheet.repair,   "Plans", sheet.stops};
+                   "Next tyres", "Repair", sheet.repair,   "Plans"};
+        if (sheet.twoCompounds)
+            page.emplace_back("2 DRY");
+        page.push_back(sheet.stops);
         for (std::size_t i = 0; i < kPitPlans; i++) {
             page.push_back(std::string("Plan ") + "ABC"[i]);
             page.emplace_back(compoundName(plans[i].compound));
@@ -81,6 +87,7 @@ TEST_CASE("the Pit tab says of a stop what the web's does") {
         page.push_back(sheet.damage);
         page.push_back(sheet.foot);
         CHECK(page == s["page"].get<Texts>());
+        CHECK(sheet.owes == (pit.required > pit.stops));
         CHECK(sheet.repairs == (sheet.foot.find("+ repair") != std::string::npos));
         CHECK(Texts{"MFD", "Pit", pitSummary(pit)} == s["closed"].get<Texts>());
     }
@@ -95,8 +102,11 @@ TEST_CASE("the pill at the top centre says how a stop goes as the web's") {
     std::size_t none = 0;
     for (const Json& p : pitReference()["pills"]) {
         CAPTURE(p.dump());
+        const Json& race = p["race"];
+        const bool lastLaps = !race.is_null() && race.contains("totalLaps") &&
+                              race["totalLaps"].get<int>() - race["lap"].get<int>() <= 1;
         const auto pill = pitPill(readingIn(p["pit"]), p["kmh"].get<double>(), SpeedUnit::Kmh,
-                                  p["limiterKey"].get<std::string>());
+                                  p["limiterKey"].get<std::string>(), lastLaps);
         const Texts expected = p["texts"].get<Texts>();
         REQUIRE(pill.has_value() == !expected.empty());
         if (!pill) {
@@ -109,7 +119,7 @@ TEST_CASE("the pill at the top centre says how a stop goes as the web's") {
                 words.push_back(word);
         CHECK(words == expected);
         CHECK(kTones.at(pill->ring) == p["ring"].get<std::string>());
-        CHECK(pill->fault == p["alert"].get<bool>());
+        CHECK((pill->fault || pill->urgent) == p["alert"].get<bool>());
         CHECK(pill->work.has_value() == !p["work"].is_null());
         if (pill->work)
             CHECK(*pill->work == doctest::Approx(p["work"].get<double>()));

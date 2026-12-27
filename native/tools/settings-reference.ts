@@ -71,6 +71,7 @@ const FIELDS: Field[] = [
   [["race", "launch"], "choice", ["assisted", "manual"]],
   [["race", "rulePreset"], "choice", ["auto", "open_wheel", "endurance_sprint"]],
   [["race", "trackLimits"], "choice", ["auto", "off"]],
+  [["race", "pitStops"], "rounded", 0, 3],
   [["race", "fuelUse"], "boolean"],
   [["realism"], "choice", ["casual", "standard", "full"]],
   [["conditions", "weather"], "choice", WEATHER_PRESETS],

@@ -134,6 +134,7 @@ add_executable(lcd_content_tests
     walls_test.cpp
     own_systems_test.cpp
     pit_road_test.cpp
+    pit_run_test.cpp
     pit_stop_test.cpp
     flying_start_test.cpp
     pit_visit_test.cpp

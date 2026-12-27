@@ -558,4 +558,13 @@ TEST_CASE("a race's rules go by the player's car, unless the settings pick them"
     CHECK_FALSE(lcd::raceSetup(settings).fuel);
     settings.race.fuelUse = true;
     CHECK(lcd::raceSetup(settings).fuel);
+    CHECK(lcd::raceSetup(settings).stops == 0);
+    settings.race.pitStops = 2.0;
+    CHECK(lcd::raceSetup(settings).stops == 2);
+    // Two dry compounds: open-wheel rules, whatever the track limits
+    CHECK(lcd::raceSetup(settings, "gt3").twoCompounds);
+    settings.race.rulePreset = "auto";
+    CHECK(lcd::raceSetup(settings, "f1").twoCompounds);
+    CHECK(lcd::raceSetup(settings, "fs").twoCompounds);
+    CHECK_FALSE(lcd::raceSetup(settings, "gt3").twoCompounds);
 }

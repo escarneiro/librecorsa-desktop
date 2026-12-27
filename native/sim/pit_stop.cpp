@@ -59,6 +59,7 @@ bool pitGuideShown(const PitReading& pit) {
 
 PitStops::PitStops(const PitLane* lane, CompoundSlot compound, std::function<double()> chance)
     : lane_(lane), chance_(std::move(chance)), orders_{.compound = compound} {
+    used_.start(compound);
     if (lane_ != nullptr)
         box_ = playersBox(*lane_);
 }
@@ -96,6 +97,14 @@ void PitStops::reset(CompoundSlot compound) {
     PitStops fresh(lane_, compound, std::move(chance_));
     fresh.orders_.repair = orders_.repair;
     *this = std::move(fresh);
+}
+
+void PitStops::inRace(const std::optional<Asked>& asked) {
+    asked_ = asked;
+    if (lane_ != nullptr)
+        box_ = asked_ ? asked_->box : playersBox(*lane_);
+    if (asked_)
+        used_.add(asked_->tyres);
 }
 
 PitStops::Step PitStops::update(const Frame& f) {
@@ -153,6 +162,7 @@ PitStops::Step PitStops::update(const Frame& f) {
             servedThisVisit_ = true;
             orders_.boxing = false;
             stops_++;
+            used_.add(orders_.compound);
         }
     } else if (mine != nullptr && !servedThisVisit_) {
         const bool inBox = std::abs(spot->laneM - mine->laneM) <= kBoxAlong &&
@@ -221,6 +231,11 @@ PitReading PitStops::reading(const Frame& f, bool inLane) const {
     out.damage = f.damage;
     out.orders = orders_;
     out.stops = stops_;
+    if (asked_) {
+        out.required = asked_->required;
+        if (asked_->twoCompounds)
+            out.twoCompounds = used_.satisfied();
+    }
     return out;
 }
 

@@ -665,6 +665,7 @@ const char* SelfTest::askForRace() {
                        {"race.grid", "back"},
                        {"race.damage", "off"},
                        {"race.fuelUse", true},
+                       {"race.pitStops", 1.0},
                        {"race.startMode", "standing"},
                        {"race.launch", "manual"},
                        {"autoGearbox", false}});
@@ -672,6 +673,9 @@ const char* SelfTest::askForRace() {
         return "the race's grid isn't as its settings have it";
     auto* title = window_.overlay()->root()->findChild<QQuickItem*>("titleScreen");
     QMetaObject::invokeMethod(title, "openPanel", Q_ARG(QVariant, QStringLiteral("race")));
+    QQuickItem* stops = shownItem(title, "control-pitStops");
+    if (stops == nullptr || stops->property("value").toString() != "1")
+        return "the race's panel doesn't say how many stops it asks for";
     QQuickItem* start = shownItem(title, "startRace");
     if (start == nullptr)
         return "the race's panel has no start";

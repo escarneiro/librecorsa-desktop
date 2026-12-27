@@ -122,6 +122,7 @@ private:
     void lookAtRace();
     /// Track limits, and speeding in the pits
     void judge();
+    std::optional<PitStops::Asked> stopsAskedBy(const Race* race) const;
     /// They count from the start in a new run
     void followRun();
     /// From the state to a moment (s)

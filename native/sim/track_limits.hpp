@@ -34,6 +34,8 @@ struct LimitsRules {
     bool operator==(const LimitsRules&) const = default;
 };
 /// @param preset "open_wheel", "endurance_sprint", or "auto": by the car's class
+bool openWheelRules(std::string_view carClass, std::string_view preset);
+/// @param preset as above
 /// @param limits "auto" or "off"
 LimitsRules limitsRules(std::string_view carClass, std::string_view preset, std::string_view limits);
 

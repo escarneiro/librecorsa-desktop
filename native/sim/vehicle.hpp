@@ -407,6 +407,12 @@ public:
     void place(GroundPoint where, double heading, double speed = 0.0, bool keepTyres = false);
     /// Drives on by `kVehicleStep`
     void step(const DriverInput& input);
+    /// Moved along a path from outside, with no forces: it keeps the height over the ground that it had when this
+    /// began, and its wheels roll. Before it drives again, `endCarry` and `place`
+    void carry(GroundPoint where, double heading, double speed);
+    void endCarry() { carriedAt_.reset(); }
+    /// Of the most worn strip of its tyres: 1 where the grip falls away
+    double tyreWear() const;
 
     const CarData& car() const { return car_; }
     const VehicleState& state() const { return state_; }
@@ -736,6 +742,8 @@ private:
         double turningBrake = 0.0;
     };
     Controlled controlled_;
+    /// Over the ground, while it is carried (m)
+    std::optional<double> carriedAt_;
     /// Asked of the steering in the step before. NaN without one
     double lastAsked_ = std::numeric_limits<double>::quiet_NaN();
     DriverInput lastInput_;

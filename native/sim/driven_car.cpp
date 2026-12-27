@@ -216,7 +216,7 @@ void DrivenCar::toPitBox(std::size_t box) {
     if (!pitLane_ || pitLane_->boxes.empty())
         return;
     const PitBox& at = pitLane_->boxes[std::min(box, pitLane_->boxes.size() - 1)];
-    putBack({at.x, at.z}, at.yaw, pitLane_->trackSAt(at.laneM), true);
+    putBack({at.x, at.z}, at.yaw, pitLane_->trackSAt(at.laneM), 0.0, true);
 }
 
 void DrivenCar::toPitLane(double laneM) {
@@ -227,7 +227,7 @@ void DrivenCar::toPitLane(double laneM) {
         return;
     }
     const PitLanePoint at = pitLane_->pointAt(std::min(laneM, pitLane_->rejoinM));
-    putBack({at.x, at.z}, std::atan2(at.tx, at.tz), pitLane_->trackSAt(laneM), true);
+    putBack({at.x, at.z}, std::atan2(at.tx, at.tz), pitLane_->trackSAt(laneM), 0.0, true);
 }
 
 void DrivenCar::toBackOfGrid() {
@@ -235,14 +235,28 @@ void DrivenCar::toBackOfGrid() {
     if (grid.empty())
         toPlace(wrap(track_.length() - 12.0, track_.length()), 0.0, 0.0, true);
     else
-        putBack({grid.back().position.x, grid.back().position.z}, grid.back().yaw, grid.back().s, false);
+        putBack({grid.back().position.x, grid.back().position.z}, grid.back().yaw, grid.back().s, 0.0, false);
 }
 
-void DrivenCar::putBack(GroundPoint where, double heading, double s, bool inPits) {
+void DrivenCar::putBack(GroundPoint where, double heading, double s, double speed, bool inPits) {
     timer_.putBack();
-    put(where, heading, track_.project(where.x, where.z, s).s, 0.0, true);
+    put(where, heading, track_.project(where.x, where.z, s).s, speed, true);
     settle(inPits);
 }
+
+void DrivenCar::carryInPits(GroundPoint where, double heading, double speed, double laneM, double offset) {
+    if (!pitTracker_)
+        return;
+    carried_ = true;
+    pitTracker_->place(laneM, offset);
+    vehicle_.carry(where, heading, speed);
+    findPlace();
+}
+
+void DrivenCar::leavePits(GroundPoint where, double heading, double speed) {
+    putBack(where, heading, place_.s, js::max(0.0, speed), false);
+}
+
 
 void DrivenCar::refuel(double mass) {
     fuel_ = mass;
@@ -450,6 +464,8 @@ void DrivenCar::putAt(double s, double lateral, double speed, bool keepTyres) {
 }
 
 void DrivenCar::put(GroundPoint where, double heading, double s, double speed, bool keepTyres) {
+    carried_ = false;
+    vehicle_.endCarry();
     near_ = s;
     vehicle_.place(where, heading, speed, keepTyres);
     if (restsInNeutral && !autopilotDrives && speed <= kAtRest)
@@ -889,7 +905,7 @@ void DrivenCar::followPitLane(double roadWidth) {
         return;
     const double offRoad = std::abs(place_.lateral) - roadWidth / 2.0;
     const bool placed = std::exchange(placedInPits_, false);
-    if (pitTracker_->spot() || (offRoad > 0.5 && (placed || pitLane_->nearEntry(place_.s))))
+    if (!carried_ && (pitTracker_->spot() || (offRoad > 0.5 && (placed || pitLane_->nearEntry(place_.s)))))
         pitTracker_->update(place_.position.x, place_.position.z, offRoad, place_.s, placed);
     place_.pit = pitTracker_->spot();
     if (place_.pit) {

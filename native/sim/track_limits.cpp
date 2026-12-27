@@ -69,9 +69,12 @@ std::string seconds(double s) {
 
 } // namespace
 
+bool openWheelRules(std::string_view carClass, std::string_view preset) {
+    return preset == "open_wheel" || (preset != "endurance_sprint" && (carClass == "f1" || carClass == "fs"));
+}
+
 LimitsRules limitsRules(std::string_view carClass, std::string_view preset, std::string_view limits) {
-    const bool open =
-        preset == "open_wheel" || (preset != "endurance_sprint" && (carClass == "f1" || carClass == "fs"));
+    const bool open = openWheelRules(carClass, preset);
     using Scoring = LimitsRules::Scoring;
     return {.scoring = limits == "off" ? Scoring::Off
                        : open          ? Scoring::Strikes

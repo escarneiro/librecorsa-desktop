@@ -5,7 +5,7 @@ import LibreCorsa.Native
 import "../ui"
 
 // How a race against the computer's drivers is run (the web's RaceRules): the field, the race and its rules. For
-// later: pit stops (8.16) and qualifying (8.17).
+// later: qualifying (8.17).
 Item {
     id: rules
 
@@ -187,6 +187,21 @@ Item {
                 to: 50
                 value: rules.laps
                 onMoved: value => rules.set("race.laps", value)
+            }
+        }
+        SettingRow {
+            id: stops
+
+            readonly property int asked: Math.min(2, rules.values["race.pitStops"])
+
+            label: "Pit stops"
+            hint: asked > 0 ? "Every car must stop for new tyres. Worn tyres or damage can still force extra stops." : ""
+
+            Segmented {
+                objectName: "control-pitStops"
+                value: String(stops.asked)
+                options: [{ id: "0", label: "None" }, { id: "1", label: "1" }, { id: "2", label: "2" }]
+                onChosen: id => rules.set("race.pitStops", Number(id))
             }
         }
         SettingRow {

@@ -36,11 +36,16 @@ struct RaceSetup {
     /// From a stand the player holds the clutch and the revs; rolling, the speed
     bool byHand = false;
     LimitsRules limits{};
+    /// Every car has to make so many, where the circuit has a pit lane and the race is long enough. Then those by
+    /// open-wheel rules also run on two different compounds, unless it rains
+    int stops = 0;
+    bool twoCompounds = false;
     /// The cars burn fuel, and start with what the race takes
     bool fuel = false;
 
     static constexpr int kMostLaps = 50;
     static constexpr int kMostOpponents = 11;
+    static constexpr int kMostStops = 3;
     static constexpr std::array kMinutes{10, 15, 20, 30, 45, 60};
 
     /// When its time is up, if it has one (s)

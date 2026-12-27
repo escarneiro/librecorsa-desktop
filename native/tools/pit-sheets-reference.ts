@@ -63,7 +63,9 @@ function pit(phase: PitPhase): PitTelemetry {
     strategy: { nextCompound: pick(PIT_COMPOUNDS), repairDamage, boxRequested: chance(0.5) },
     compounds: PIT_COMPOUNDS,
     stopsMade: pick([0, 1, 2]),
-    stopsRequired: 0,
+    stopsRequired: pick([0, 0, 1, 2]),
+    twoDryCompoundsRequired: chance(0.3),
+    twoDryCompoundsSatisfied: chance(0.5),
   };
 }
 
@@ -85,9 +87,10 @@ const pills = Array.from({ length: 300 }, (_, i) => {
   const p = pit((["track", "approach", "lane", "box", "servicing", "released"] as PitPhase[])[i % 6]);
   const kmh = pick([0, 59.6, 81.2, -4.4]);
   const limiterKey = chance(0.5) ? "\\" : undefined;
-  const page = html(React.createElement(PitStopOverlay, { telemetry: { pit: p, speedKmh: kmh } as CarTelemetry, limiterKey }));
+  const race = pick([null, { totalLaps: 5, lap: 3 }, { totalLaps: 5, lap: 4 }, { totalLaps: 5, lap: 5 }, { lap: 2 }]);
+  const page = html(React.createElement(PitStopOverlay, { telemetry: { pit: p, speedKmh: kmh, race: race ?? undefined } as CarTelemetry, limiterKey }));
   const work = /scaleX\(([^)]*)\)/.exec(page);
-  return { pit: p, kmh, limiterKey: limiterKey ?? "", texts: texts(page), ring: TONES[/inset-ring-lc-([a-z]+)\/\d/.exec(page)?.[1] ?? ""] ?? "", alert: page.includes('role="alert"'), work: work ? Number(work[1]) : null };
+  return { pit: p, race, kmh, limiterKey: limiterKey ?? "", texts: texts(page), ring: TONES[/inset-ring-lc-([a-z]+)\/\d/.exec(page)?.[1] ?? ""] ?? (page.includes("inset-ring-white/10") ? "neutral" : ""), alert: page.includes('role="alert"'), work: work ? Number(work[1]) : null };
 });
 
 const recoveries = Array.from({ length: 80 }, () => {

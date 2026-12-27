@@ -190,6 +190,7 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
         if (race != nullptr)
             race->pedals = {.throttle = input_.throttle, .clutch = input_.clutch};
         rollUp(race);
+        crew_.stops().inRace(stopsAskedBy(race));
         if (coolDown_.active())
             crew_.drive(kVehicleStep, coolDown_.input());
         else if (!held || car_.heldOnGrid)
@@ -210,6 +211,16 @@ void DriveThread::followRun() {
     limits_.newRun(race != nullptr ? std::optional(race->setup().limits) : std::nullopt);
 }
 
+std::optional<PitStops::Asked> DriveThread::stopsAskedBy(const Race* race) const {
+    if (race == nullptr || !race->stops())
+        return std::nullopt;
+    const RaceStops& asked = *race->stops();
+    return PitStops::Asked{.required = asked.required,
+                           .twoCompounds = asked.asksTwoCompounds(),
+                           .box = boxOf(*asked.lane, 0, race->grid().size()),
+                           .tyres = car_.compound()};
+}
+
 void DriveThread::judge() {
     // s
     constexpr double kSpeedingInPits = 5.0;
@@ -217,6 +228,8 @@ void DriveThread::judge() {
     Race* const race = others_.race();
     if (race != nullptr && crew_.speeding() && !race->holdsPlayer())
         race->penalise(kSpeedingInPits, RaceFault::PitSpeeding, crew_.pit().value_or(PitReading{}).limitKmh);
+    if (race != nullptr)
+        race->judgeStops(crew_.stops().made(), crew_.stops().used());
     if (crew_.placed())
         limits_.moved();
     limits_.judge(kVehicleStep, race);

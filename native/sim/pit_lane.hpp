@@ -74,6 +74,16 @@ public:
     /// Lap position (wrapped) at `laneM` along the lane
     double trackSAt(double laneM) const;
     PitLanePoint pointAt(double laneM) const;
+    struct Nearest {
+        double laneM = 0.0;
+        /// Right of the lane's middle (m)
+        double offset = 0.0;
+    };
+    /// The place on it nearest to a point
+    /// @param mostM no farther along than about this
+    Nearest nearest(double x, double z, double mostM) const;
+    /// The lap position (wrapped) this far before the lane leaves the road
+    double entryS(double before) const;
 
     /// Where a car at `x`, `z` is in it, or nothing: on the road, beside the lane or past its ends
     /// @param offRoad how far past the road's edge it is (m), negative on the road
@@ -113,6 +123,8 @@ public:
     /// @param anywhere just put down in the lane: it is in it wherever along it that was
     const std::optional<PitSpot>& update(double x, double z, double offRoad, double s, bool anywhere = false);
     const std::optional<PitSpot>& spot() const { return spot_; }
+    /// It is moved down the lane, and is there now
+    void place(double laneM, double offset) { spot_ = lane_->spotAt(laneM, offset); }
     void reset() { spot_.reset(); }
 
 private:

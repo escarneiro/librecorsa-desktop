@@ -186,6 +186,14 @@ TEST_CASE("what race control says of flags") {
           "5 s time penalty | VSC delta infringement");
     CHECK(said(Kind::Penalty, Flag::None, RaceFault::TooFastAtEnd, 5.0) ==
           "5 s time penalty | VSC delta negative at green flag");
+    CHECK(said(Kind::Penalty, Flag::None, RaceFault::MissedCompound, 30.0) ==
+          "30 s time penalty | Two dry tyre compounds not used");
+    const auto missed = [](double stops) {
+        const RaceCall call{.kind = Kind::Penalty, .why = RaceFault::MissedStops, .limit = stops};
+        return hud::raceCallText(call, true, [](std::size_t) { return "YOU"; }).detail;
+    };
+    CHECK(missed(1.0) == "Missed required pit stop");
+    CHECK(missed(2.0) == "Missed 2 required pit stops");
     for (const Kind kind : {Kind::Flag, Kind::Green}) {
         const std::vector calls{RaceCall{.kind = kind}, RaceCall{.kind = Kind::Penalty}};
         CHECK(hud::firstCall(calls, RaceMessages::All) == &calls[0]);

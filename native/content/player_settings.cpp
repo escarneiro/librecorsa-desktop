@@ -117,6 +117,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"race", "launch"}, race.launch, {"assisted", "manual"});
     visit.choice({"race", "rulePreset"}, race.rulePreset, {"auto", "open_wheel", "endurance_sprint"});
     visit.choice({"race", "trackLimits"}, race.trackLimits, {"auto", "off"});
+    visit.rounded({"race", "pitStops"}, race.pitStops, 0.0, RaceSetup::kMostStops);
     visit.boolean({"race", "fuelUse"}, race.fuelUse);
     visit.rounded({"aiSkill"}, s.aiSkill, 0.0, 100.0);
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
@@ -1071,6 +1072,8 @@ RaceSetup raceSetup(const PlayerSettings& settings, std::string_view carClass) {
     out.start = plan.start == "rolling" ? RaceSetup::Start::Rolling : RaceSetup::Start::Standing;
     out.byHand = plan.launch == "manual" && !settings.autoGearbox;
     out.limits = limitsRules(carClass, plan.rulePreset, plan.trackLimits);
+    out.stops = static_cast<int>(plan.pitStops);
+    out.twoCompounds = openWheelRules(carClass, plan.rulePreset);
     out.fuel = plan.fuelUse;
     return out;
 }

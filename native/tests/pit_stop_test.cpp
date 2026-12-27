@@ -278,6 +278,44 @@ TEST_CASE("the limiter works without a pit lane, and nothing else does") {
     CHECK(!stops.limiterOn());
 }
 
+TEST_CASE("a race says how many stops it asks for, and which box is the player's") {
+    onEachCircuit([](const Json&, const lcd::Track&, const lcd::PitLane& lane) {
+        lcd::PitStops stops(&lane, lcd::CompoundSlot::Soft, [] { return 0.5; });
+        const auto read = [&stops] { return stops.update({.seconds = 0.1, .spot = std::nullopt}).reading; };
+        CHECK(read().required == 0);
+        CHECK(!read().twoCompounds);
+        if (lane.boxes.size() > 2) {
+            stops.inRace(lcd::PitStops::Asked{.required = 2, .twoCompounds = true, .box = 1});
+            CHECK(stops.box() == &lane.boxes[1]);
+            CHECK(read().required == 2);
+            CHECK(read().twoCompounds == false);
+            stops.inRace(lcd::PitStops::Asked{.required = 2, .box = 1, .tyres = lcd::CompoundSlot::Hard});
+            CHECK(!read().twoCompounds);
+            CHECK(stops.used().satisfied());
+            stops.reset(lcd::CompoundSlot::Hard);
+            CHECK(!stops.used().satisfied());
+            stops.inRace(std::nullopt);
+            CHECK(stops.box() == &lane.boxes[lcd::playersBox(lane)]);
+        }
+    });
+    lcd::CompoundsUsed used;
+    used.start(lcd::CompoundSlot::Medium);
+    used.add(lcd::CompoundSlot::Medium);
+    CHECK(!used.satisfied());
+    used.add(lcd::CompoundSlot::Intermediate);
+    CHECK(used.satisfied());
+    used.start(lcd::CompoundSlot::Wet);
+    CHECK(used.satisfied());
+    // Not in a race's first lap or its last, or one in ten minutes
+    CHECK(lcd::possibleStops(3, 5, 0) == 3);
+    CHECK(lcd::possibleStops(3, 4, 0) == 2);
+    CHECK(lcd::possibleStops(3, 1, 0) == 0);
+    CHECK(lcd::possibleStops(3, 1, 25) == 2);
+    CHECK(lcd::lapsIn(10, 100.0) == 7);
+    CHECK(lcd::lapsIn(10, 0.0) == 1);
+    CHECK(lcd::lapsIn(90, 1.0) == 99);
+}
+
 TEST_CASE("the crew's times are the web's") {
     if (ownCircuit())
         return;

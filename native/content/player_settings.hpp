@@ -194,6 +194,8 @@ struct RacePlan {
     std::string rulePreset = "auto";
     /// "auto", by those rules, or "off"
     std::string trackLimits = "auto";
+    /// Every car has to make so many
+    double pitStops = 0.0;
     /// The cars burn fuel
     bool fuelUse = false;
 
