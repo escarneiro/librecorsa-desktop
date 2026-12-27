@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type * as Three from "three";
+import type { FlagPanelInput, FlagPanels } from "../../src/lib/render/flag-panels";
 import type { Crowds, CrowdSurvey } from "../../src/lib/render/crowds";
 import type { GroundHit, GroundQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
 import { type BuiltTrackData, getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
@@ -24,6 +25,9 @@ const require = createRequire(import.meta.url);
 const THREE = require("three") as typeof Three;
 
 interface Placement { count: number; place: Float32Array; look: Float32Array; col: Float32Array; keep: Float32Array }
+interface FlagModule {
+  createFlagPanels(root: Three.Object3D, track: BuiltTrackData, ground: GroundQuery | null): FlagPanels | null;
+}
 interface CrowdModule {
   placeCrowd(root: Three.Object3D, track: BuiltTrackData, ground: GroundQuery | null, seed: number): {
     placement: Placement; proxies: Three.Mesh[]; survey: CrowdSurvey;
@@ -32,16 +36,18 @@ interface CrowdModule {
   buildFigureGeometry(): Three.BufferGeometry;
 }
 /** The web's file with what it keeps to itself given out too */
-const web = ((): CrowdModule => {
-  const file = "src/lib/render/crowds.ts";
+const bundled = <T,>(name: string, more = ""): T => {
+  const file = `src/lib/render/${name}.ts`;
   const built = buildSync({
-    stdin: { contents: `${readFileSync(file, "utf8")}\nexport { placeCrowd };\n`, resolveDir: resolve("src/lib/render"), sourcefile: "crowds.ts", loader: "ts" },
+    stdin: { contents: `${readFileSync(file, "utf8")}\n${more}\n`, resolveDir: resolve("src/lib/render"), sourcefile: `${name}.ts`, loader: "ts" },
     bundle: true, write: false, format: "cjs", platform: "node", external: ["three", "three/*"], tsconfig: "tsconfig.json", logLevel: "error",
   });
-  const module = { exports: {} as CrowdModule };
+  const module = { exports: {} as T };
   new Function("require", "module", "exports", built.outputFiles[0].text)(require, module, module.exports);
   return module.exports;
-})();
+};
+const web = bundled<CrowdModule>("crowds", "export { placeCrowd };");
+const webFlags = bundled<FlagModule>("flag-panels");
 
 let a = 20261225;
 function random(): number {
@@ -259,9 +265,66 @@ async function loaded(glb: Buffer): Promise<Three.Group> {
   return root;
 }
 
+/** Where the flags are shown: the panels' places and turns, or the corners of the circuit's own lights */
+function flagPostsOf(root: Three.Object3D, track: BuiltTrackData, ground: GroundQuery | null) {
+  const panels = webFlags.createFlagPanels(root, track, ground);
+  if (!panels) return { own: false, count: 0, hash: hashOf([]), some: [] };
+  const mesh = panels.group.children.at(-1) as Three.InstancedMesh;
+  const values = panels.survey.ownLights
+    ? Array.from(mesh.geometry.getAttribute("position").array)
+    : Array.from({ length: mesh.count }, (_, i) => [12, 13, 14, 0, 8].map((k) => mesh.instanceMatrix.array[i * 16 + k])).flat();
+  const out = { own: panels.survey.ownLights, count: panels.survey.stations, hash: hashOf(values), some: values.slice(0, 10) };
+  panels.dispose();
+  return out;
+}
+
+/** Cars about a lap, now and then in trouble, and what each post's light shows: 0 dark, 1 green, 2 yellow, 3 blue */
+function flagDrivesOf(root: Three.Object3D, track: BuiltTrackData, frames: number) {
+  const panels = webFlags.createFlagPanels(root, track, madeGround)!;
+  const mesh = panels.group.children.at(-1) as Three.InstancedMesh;
+  const colours = () => (panels.survey.ownLights ? mesh.geometry.getAttribute("color") : mesh.instanceColor!).array;
+  const cars = Array.from({ length: 5 }, (_, i) => ({ id: String(i), s: between(0, track.totalLengthM), speed: 40, side: 0, backwards: false, racing: true, left: 0 }));
+  let now = between(0, 100);
+  let [racing, vsc, blue] = [false, false, false];
+  const out = [];
+  for (let f = 0; f < frames; f++) {
+    const dt = oneOf([0.016, 0.05, 0.05, 0.11, 0.2, 0.3]);
+    now += dt;
+    if (f === 10) racing = true;
+    if (f > 10 && chance(0.002)) racing = !racing;
+    if (chance(0.01)) vsc = !vsc && chance(0.4);
+    if (chance(0.03)) blue = !blue;
+    const poses = cars.map((c) => {
+      c.left -= dt;
+      if (c.left < 0) {
+        const trouble = chance(0.45);
+        c.left = trouble ? between(0.1, 4) : between(2, 12);
+        c.speed = trouble ? oneOf([0, 1.9, 2.1, 5, 8.9, 9.1, 40]) : 40;
+        c.backwards = trouble && chance(0.3);
+        c.side = trouble && chance(0.5) ? oneOf([-1, 1]) * oneOf([0.5, 0.9, 1.1, 4, 7.9, 8.1]) : 0;
+        if (chance(0.02)) c.racing = !c.racing;
+      }
+      c.s = (c.s + (c.backwards ? -1 : 1) * c.speed * dt + track.totalLengthM) % track.totalLengthM;
+      const at = track.getSampleAtDistance(c.s);
+      const away = c.side === 0 ? 0 : Math.sign(c.side) * (at.width / 2 + Math.abs(c.side));
+      const along = (c.backwards ? -1 : 1) * c.speed;
+      // Its place along the lap is only about right
+      return { id: c.id, x: at.position.x + at.binormal.x * away, z: at.position.z + at.binormal.z * away, s: c.s + between(-3, 3), speedMs: Math.hypot(at.tangent.x * along, at.tangent.z * along), vx: at.tangent.x * along, vz: at.tangent.z * along, racing: c.racing, hazard: false };
+    });
+    const input: FlagPanelInput = { racing, vsc, blue, playerS: poses[0].s, cars: poses };
+    panels.update(dt, now, input);
+    const lit = colours();
+    const shown = Array.from({ length: lit.length / 3 }, (_, i) => (lit[i * 3 + 2] > 1 ? 3 : lit[i * 3] > 1 ? 2 : lit[i * 3 + 1] > 1 ? 1 : 0)).join("");
+    out.push({ dt, now, on: [racing, vsc, blue].map(Number), s: input.playerS, cars: poses.map((p) => [Number(p.id), p.x, p.z, p.s, p.vx, p.vz, Number(p.racing)]), shown });
+  }
+  panels.dispose();
+  return out;
+}
+
 function peopleOf(root: Three.Object3D, track: BuiltTrackData, ground: GroundQuery | null, seed: number) {
   const { placement: p, proxies, survey } = web.placeCrowd(root, track, ground, seed);
   return {
+    flagPosts: flagPostsOf(root, track, ground),
     seed, ground: ground !== null, count: p.count, hashes: [p.place, p.look, p.col, p.keep].map((values) => hashOf(values)),
     // To see where they part
     some: [0, Math.floor(p.count / 2), p.count - 1].filter((i) => i >= 0 && p.count > 0).map((i) => [i, ...p.place.slice(i * 4, i * 4 + 4), ...p.look.slice(i * 4, i * 4 + 4), ...p.col.slice(i * 4, i * 4 + 4), p.keep[i]]),
@@ -357,6 +420,11 @@ async function main(): Promise<void> {
       const { json, bytes, root } = await made(pad, [kind], shape, name, apart);
       circuits.push({ glb: glbOf(json, bytes).toString("base64"), ...peopleOf(root, pad, madeGround, 1 + Math.floor(random() * 4e9)) });
     }
+  // Lights of the circuit's own, some too far to be its
+  for (const [name, apart] of [["yellowflagmonitor_lites", 20], ["FIAdigiFLAG", 8], ["lg_marshal_light_a", 60], ["fiadigiflag", 119], ["fiadigiflag", 121], ["fiadigiflag2", 20]] as [string, number][]) {
+    const { json, bytes, root } = await made(pad, [5, 5, 5], "box", name, apart);
+    circuits.push({ glb: glbOf(json, bytes).toString("base64"), ...peopleOf(root, pad, madeGround, 1 + Math.floor(random() * 4e9)) });
+  }
   // A long lap up and down hills, its two walls not as far
   const hills = courseOf("native/tests/hilly_track.json", "hilly");
   for (const list of [[], [0, 1], [5, 0], [1, 2, 3], [0, 1, 2, 3, 4, 5]]) {
@@ -370,8 +438,14 @@ async function main(): Promise<void> {
     return { glb: glbOf(json, bytes).toString("base64"), seed, flights: flightsOf(root, pad, seed) };
   };
   const picked = [await big(Array(4).fill(0), "hillside"), await big([...Array(8).fill(0), ...Array(6).fill(3), 5, 5, 5])];
+  const flagged = [];
+  for (const [hilly, kinds, name] of [[true, [], undefined], [false, [], undefined], [false, [5, 5, 5, 5, 5], "marshal post"], [false, [5, 5, 5], "fiadigiflag"]] as [boolean, number[], string | undefined][]) {
+    const track = hilly ? courseOf("native/tests/hilly_track.json", "hilly") : courseOf("test-content/tracks/test_pad/track_data.json", "test_pad");
+    const { json, bytes, root } = await made(track, kinds, "box", name, 20);
+    flagged.push({ hills: hilly, glb: glbOf(json, bytes).toString("base64"), frames: flagDrivesOf(root, track, 700) });
+  }
   const g = web.buildFigureGeometry();
   const figure = Object.fromEntries([...["position", "normal", "aRig"].map((name) => [name, Array.from(g.getAttribute(name).array)]), ["indices", Array.from(g.index!.array)]]);
-  process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/crowd-reference.ts", circuits, picked, figure })}\n`);
+  process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/crowd-reference.ts", circuits, picked, flagged, figure })}\n`);
 }
 void main();

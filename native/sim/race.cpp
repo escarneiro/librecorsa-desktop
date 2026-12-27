@@ -99,9 +99,10 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
         dice_ = Dice(seed);
     seed_ = seed;
     lineUp(seed);
+    field_.playerBoldness = boldness(setup_.manners);
     const bool rolling = setup_.start == RaceSetup::Start::Rolling;
     for (std::size_t i = 0; i < field_.drivers().size(); i++) {
-        field_.drivers()[i]->boldness = boldness(setup_.manners);
+        field_.drivers()[i]->boldness = field_.playerBoldness;
         if (rolling)
             field_.drivers()[i]->car().toRollingStart(grid_[i], grid_.size());
         else
@@ -276,6 +277,17 @@ double Race::lapsToRun(double now) {
     return *lastLap_;
 }
 
+bool Race::isClosing() const {
+    // Of a lap
+    constexpr double kNear = 0.4;
+    const int laps = setup_.timeLimit() ? lastLap_.value_or(0) : setup_.laps;
+    double first = 0.0;
+    for (std::size_t i = 0; i < grid_.size(); i++)
+        if (i == field_.drivers().size() || !field_.drivers()[i]->removed())
+            first = js::max(first, distanceOf(i));
+    return laps > 0 && first >= laps * track_.length() - kNear * track_.length();
+}
+
 int Race::mostLaps() const {
     return setup_.timeLimit() ? lastLap_.value_or(kMostTimedLaps) : setup_.laps;
 }
@@ -294,6 +306,7 @@ void Race::drive(double seconds, Weather* weather) {
     field_.playerRaces = phase_ == RaceState::Phase::Racing;
     for (std::size_t i = 0; i < field_.drivers().size(); i++)
         field_.drivers()[i]->careful = stewards_.caution(i, now_);
+    field_.watch.emplace(dice_, phase_ == RaceState::Phase::Racing, isClosing());
     field_.drive(seconds, weather, lapsToRun(now_));
     // Again, for a first car that has just got there
     watchFormation(0.0);
@@ -301,7 +314,13 @@ void Race::drive(double seconds, Weather* weather) {
     if (const CarDamage* damage = field_.playerDamage;
         damage != nullptr && damage->out() && retire(damage->why().value_or(OutReason::Damage)))
         happened.push_back({.kind = Incident::Kind::Out, .car = grid_.size() - 1});
+    for (const RaceCall& call : field_.calls())
+        stewards_.call(now_, call);
     stewards_.judge(now_, happened);
+    const bool racing = playerRaces();
+    stewards_.show(now_, racing ? field_.playerYellow() : Yellow::None);
+    for (const RaceCall& call : field_.judgePlayer(seconds, racing))
+        stewards_.call(now_, call);
     judgeStart(seconds, false);
     if (player_ != nullptr && field_.playerClock().finishedAt()) {
         phase_ = RaceState::Phase::Finished;
@@ -316,6 +335,11 @@ void Race::drive(double seconds, Weather* weather) {
         splits_.pass(i, now_, distance);
         gaps_.pass(now_, distance);
     }
+}
+
+bool Race::playerRaces() const {
+    return player_ != nullptr && !playerOut_ && phase_ == RaceState::Phase::Racing &&
+           !field_.playerClock().finishedAt();
 }
 
 bool Race::retire(OutReason why) {
@@ -461,6 +485,12 @@ RaceState Race::state() {
     out.calls = stewards_.calls(now_);
     if (out.calls.size() > kMostCalls)
         out.calls.resize(kMostCalls);
+    if (playerRaces()) {
+        out.yellow = field_.playerYellow();
+        out.blue = field_.playerBlue();
+    }
+    out.safetyCar = field_.safetyCar().shown();
+    out.owed = field_.passes().shown();
     const Racer& shown = out.position > 0 ? order[out.position - 1] : leader;
     out.lap = lapOf(shown);
     if (phase_ == RaceState::Phase::Racing)

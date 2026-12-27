@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 
 namespace lcd {
@@ -64,6 +65,16 @@ constexpr double kGreenSeconds = 8.0;
 /// Turned farther from the road than this (rad)
 constexpr double kAcross = 1.2;
 
+// Held up by a car so far ahead (m, s of the own speed) and no faster than it by this (m/s)
+constexpr double kQueueMetres = 12.0;
+constexpr double kQueueSeconds = 1.0;
+constexpr double kQueueFaster = 3.0;
+
+/// Its own pace under a flag
+double lifted(Yellow flag) {
+    return flag == Yellow::Double ? 0.72 : flag == Yellow::Single ? 0.93 : 1.0;
+}
+
 // Ahead in time: between two moments (s), and how far around it matters (m)
 constexpr double kMoment = 0.1;
 constexpr double kSees = 1.5;
@@ -112,6 +123,14 @@ struct TrafficPlan::Work {
     double covers = 0.0;
     /// No room for two here
     bool narrow = false;
+    /// Under a flag: nobody passes, covers or is pressed into an error
+    bool flagged = false;
+    /// But its own trouble doesn't make it keep its place, behind the nearest that keeps its own
+    bool stays = false;
+    const RoadCar* before = nullptr;
+    double beforeGap = kNever;
+    /// No pass, but of a car that is slow
+    bool waits = false;
 
     const RoadCar* ahead = nullptr;
     double aheadGap = kNever;
@@ -196,6 +215,10 @@ void TrafficPlan::start(std::size_t cars, bool launched) {
     order_.clear();
     rolling_.reset();
     greenAt_.reset();
+    yellows_.clear();
+    held_ = false;
+    slowFor_.assign(cars, 0.0);
+    slow_.assign(cars, false);
 }
 
 void TrafficPlan::forget(std::size_t car) {
@@ -246,7 +269,8 @@ bool TrafficPlan::queues(const RoadCar& car) const {
         if (&other == &car || !other.there)
             return false;
         const double gap = ahead(car, other);
-        return gap > -kRacerLength / 2.0 && gap < 12.0 + 1.0 * car.speed && other.speed < car.speed + 3.0;
+        return gap > -kRacerLength / 2.0 && gap < kQueueMetres + kQueueSeconds * car.speed &&
+               other.speed < car.speed + kQueueFaster;
     });
 }
 
@@ -262,7 +286,7 @@ bool TrafficPlan::judge(std::size_t i, double now) {
         return false;
     if (now < kStartSeconds || car.driven < kStartMetres)
         return false;
-    const double own = car.own->eased(car.s);
+    const double own = car.own->eased(car.s) * (held_ ? kSafetyCarPace : 1.0);
     const double speed = std::abs(car.speed);
     if (!memories_[i].launched) {
         if (goes(speed, own) || now > kGoesBy)
@@ -271,6 +295,92 @@ bool TrafficPlan::judge(std::size_t i, double now) {
             return false;
     }
     return (crawls(speed, own) && !queues(car)) || std::abs(car.askew) > kAcross;
+}
+
+void TrafficPlan::raiseYellows(double seconds, double now) {
+    // A car farther than this from the road needs none (m)
+    constexpr double kBeside = 4.0;
+    if (rolling_) {
+        yellows_.clear();
+        return;
+    }
+    std::vector<YellowZones::Danger> dangers;
+    for (std::size_t i = 0; i < cars_.size(); i++) {
+        if (!judge(i, now))
+            continue;
+        const RoadCar& car = cars_[i];
+        const double half = track_.sampleAt(car.s).width / 2.0;
+        const double aside = std::abs(car.lateral);
+        if (aside < half + kBeside)
+            dangers.push_back({.car = i,
+                               .s = car.s,
+                               .grave = (std::abs(car.speed) < kStands && aside < half) ||
+                                        std::abs(car.askew) > std::numbers::pi / 2.0});
+    }
+    yellows_.update(seconds, dangers, track_.length());
+}
+
+bool TrafficPlan::isTooSlow(std::size_t i, double now) const {
+    // Of what it should do here, and so much with a car that has lost grip
+    constexpr double kShare = 0.7;
+    constexpr double kHurtShare = 0.8;
+    constexpr double kHurt = 0.9;
+    // Held up for some other reason: by a car so far ahead (s), or by what it is about to go round (m, s)
+    constexpr double kHeldUp = 1.5;
+    constexpr double kGoesRound = 40.0;
+    constexpr double kGoesRoundIn = 3.0;
+    const RoadCar& car = cars_[i];
+    if (!car.there || car.inPits || car.retired || car.finished)
+        return false;
+    if ((greenAt_ && now - *greenAt_ < kGreenSeconds) || now < kStartSeconds || car.driven < kStartMetres ||
+        !memories_[i].launched)
+        return false;
+    const double own = car.own->eased(car.s);
+    const double should =
+        held_ ? js::min(kSafetyCarFastest, kSafetyCarPace * own) : own * lifted(yellows_.at(car.s, i));
+    const double speed = js::max(0.0, car.speed);
+    if (speed >= (car.grip < kHurt ? kHurtShare : kShare) * should)
+        return false;
+    const double fast = js::max(speed, should);
+    const bool crawling = crawls(speed, own * (held_ ? kSafetyCarPace : 1.0));
+    for (std::size_t k = 0; k < cars_.size(); k++) {
+        const RoadCar& other = cars_[k];
+        // Whoever crawls along behind one that is slow itself is slow too
+        if (k == i || !other.there || other.inPits || (crawling && (slow_[k] || yellows_.isOutFor(k))))
+            continue;
+        const double gap = ahead(car, other);
+        if (gap > -kRacerLength / 2.0 && gap < kQueueMetres + kHeldUp * fast &&
+            other.speed < speed + kQueueFaster)
+            return false;
+    }
+    return crawling || std::ranges::none_of(yellows_.zones(), [&](const YellowZones::Zone& zone) {
+               const double gap = ahead(car, cars_[zone.car]);
+               return zone.car != i && gap > -kRacerLength / 2.0 && gap < kGoesRound + kGoesRoundIn * fast;
+           });
+}
+
+void TrafficPlan::findSlow(double seconds, double now) {
+    // It has to last, and to be over, for so long (s)
+    constexpr double kLasts = 3.0;
+    if (rolling_ || !(held_ || !yellows_.zones().empty())) {
+        std::ranges::fill(slowFor_, 0.0);
+        slow_.assign(cars_.size(), false);
+        return;
+    }
+    std::vector<bool> is(cars_.size());
+    for (std::size_t i = 0; i < cars_.size(); i++)
+        is[i] = isTooSlow(i, now);
+    for (std::size_t i = 0; i < cars_.size(); i++) {
+        double& lasts = slowFor_[i];
+        lasts = is[i] ? js::min(kLasts, lasts + seconds) : js::max(0.0, lasts - seconds);
+        slow_[i] = slow_[i] ? lasts > 0.0 : lasts >= kLasts;
+    }
+}
+
+/// Under a flag nobody passes such a car, unless it owes them a place
+bool TrafficPlan::holdsPlace(const RoadCar& car, const RoadCar& before) const {
+    return !before.retired && !before.finished && !before.inPits && !slow_[indexOf(before)] &&
+           !(before.player && car.owed);
 }
 
 const TrafficPlan::Path& TrafficPlan::pathOf(std::size_t i) {
@@ -321,6 +431,10 @@ void TrafficPlan::lookAround(Work& w) {
             continue;
         }
 
+        if (w.stays && gap > 0.0 && gap < w.beforeGap && holdsPlace(me, other)) {
+            w.before = &other;
+            w.beforeGap = gap;
+        }
         const double margin = w.room(other);
         const double wider = 0.5 * margin;
         if (std::abs(gap) < kRacerLength + 1.5) {
@@ -431,7 +545,8 @@ void TrafficPlan::overtake(Work& w) {
     Memory& memory = w.memory;
     if (memory.committed != 0.0 && wrapHalf(me.s - memory.committedUntil, w.length) > 0.0)
         memory.committed = 0.0;
-    if (memory.goingWide && (w.driver.forPlayer || w.narrow || w.anyAlongside || w.roomFor != nullptr ||
+    w.waits = w.flagged && !(w.ahead != nullptr && slow_[indexOf(*w.ahead)]);
+    if (memory.goingWide && (w.driver.forPlayer || w.waits || w.narrow || w.anyAlongside || w.roomFor != nullptr ||
                              w.ahead == nullptr || indexOf(*w.ahead) != memory.goingWide->car ||
                              wrapHalf(me.s - memory.goingWide->until, w.length) > 0.0))
         memory.goingWide.reset();
@@ -459,7 +574,7 @@ void TrafficPlan::overtake(Work& w) {
     const double outsideRoom = w.inside > 0.0   ? roomLeft
                                : w.inside < 0.0 ? roomRight
                                                 : js::min(roomLeft, roomRight);
-    if (!w.driver.forPlayer && !w.narrow && !w.anyAlongside && !laps && !memory.passing && closing < 6.0 &&
+    if (!w.driver.forPlayer && !w.waits && !w.narrow && !w.anyAlongside && !laps && !memory.passing && closing < 6.0 &&
         me.laps >= 1 && w.wet < 0.5 && !memory.goingWide &&
         startsCutBack({.inside = w.inside,
                        .corner = w.corner,
@@ -539,7 +654,7 @@ void TrafficPlan::attack(Work& w, double closing, double tow, double roomLeft, d
                                 0.15, 0.85)});
     const double out = std::abs(me.lateral - tow);
     const bool isOut = out > kRacerWidth * 0.75;
-    if (!w.driver.forPlayer && !w.narrow && room >= w.spacing &&
+    if (!w.driver.forPlayer && !w.waits && !w.narrow && room >= w.spacing &&
         (closing > w.closes || (holds && closing > w.closes - 2.5)) && works) {
         // First the tow, then out of it with the speed that it gave, in time for the way across
         const double crossing = w.spacing / kPullsOut;
@@ -568,6 +683,15 @@ void TrafficPlan::attack(Work& w, double closing, double tow, double roomLeft, d
     }
     memory.passing.reset();
     w.slowTo(js::max(0.0, other.speed + js::max(-4.0, (w.aheadGap - w.followGap) * 0.5)));
+}
+
+void TrafficPlan::keepPlace(Work& w) const {
+    // At least so long behind, at its own speed (s)
+    constexpr double kBehind = 0.5;
+    if (w.before == nullptr)
+        return;
+    const double keeps = js::max(w.followGap, kRacerLength + kBehind * w.me.speed);
+    w.slowTo(js::max(0.0, w.before->speed + js::max(-4.0, (w.beforeGap - keeps) * 0.5)));
 }
 
 void TrafficPlan::backOff(Work& w) {
@@ -624,11 +748,11 @@ void TrafficPlan::cover(Work& w) const {
 
     const bool covered = memory.covering.has_value();
     const bool holds =
-        covered && !w.inCorner && w.lapper == nullptr && w.roomFor == nullptr && free &&
+        covered && !w.inCorner && !w.flagged && w.lapper == nullptr && w.roomFor == nullptr && free &&
         (me.brake >= 0.05 || w.attacker != nullptr || (cornerAhead && w.coverCorner < w.looks + 40.0));
     std::optional<double> starts;
     if (!covered && w.attacker != nullptr && free && !memory.passing && w.covers > 0.0 && !w.inCorner &&
-        w.lapper == nullptr && !w.narrow && !(me.laps == 0 && w.wet > 0.5) && w.roomFor == nullptr &&
+        w.lapper == nullptr && !w.flagged && !w.narrow && !(me.laps == 0 && w.wet > 0.5) && w.roomFor == nullptr &&
         !w.anyAlongside && w.alongsideAhead == nullptr && (cornerAhead || inLane) && memory.covers < 1 &&
         me.brake < 0.05 && canStillCover(w.attackerGap, js::max(0.0, w.attacker->speed - me.speed))) {
         const double to = coverAt({.line = w.out.line,
@@ -662,7 +786,8 @@ void TrafficPlan::cover(Work& w) const {
 }
 
 void TrafficPlan::letThrough(Work& w) const {
-    if (w.lapper == nullptr || w.lateral)
+    // Under a flag it stays behind
+    if (w.lapper == nullptr || w.lateral || w.stays)
         return;
     const GiveWay way = giveWay({.line = w.out.line,
                                  .halfRoad = w.out.half,
@@ -943,10 +1068,16 @@ Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double cal
             ? 0.0
             : clamp((kCovers * driver.covering + 0.2 * driver.aggression) * driver.manner.covers, 0.0, 1.0);
 
+    const Yellow flag = yellows_.at(me.s);
+    w.flagged = held_ || flag != Yellow::None;
+    w.stays = (held_ || yellows_.at(me.s, index) != Yellow::None) && !me.inPits;
+    w.out.lift = js::min(held_ ? kSafetyCarPace : 1.0, lifted(flag));
+
     lookAround(w);
     betweenTwo(w);
     lookForCorners(w);
     overtake(w);
+    keepPlace(w);
     backOff(w);
     leaveStart(w);
     yieldCorner(w);
@@ -968,7 +1099,13 @@ Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double cal
     if (w.memory.passing && w.aheadGap < kRacerLength * 1.6 && !w.passBlocked)
         w.out.push = 1.0 + 0.017 * (1.0 + js::max(0.0, driver.aggression));
 
-    w.out.mayErr = !driver.forPlayer && me.laps >= 1 && me.racing && !me.finished;
+    if (held_) {
+        if (!driver.forPlayer)
+            w.slowTo(safetyCarSpeed(w.here.plannedSpeed));
+        w.slowTo(safetyCarSpeed(me.own->at(me.s) * 3.6));
+    }
+
+    w.out.mayErr = !driver.forPlayer && !w.flagged && me.laps >= 1 && me.racing && !me.finished;
     w.out.nerves = {.pressure = pressureFrom(w.rivalGap, w.rivalCloses),
                     .skill = driver.skill,
                     .speed = me.speed,

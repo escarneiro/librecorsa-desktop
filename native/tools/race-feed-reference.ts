@@ -14,6 +14,7 @@ import { computeNearestRelatives, computeRelatives } from "../../src/components/
 import { RelativeSheet, StandingsSheet, useGapTrends } from "../../src/components/hud/mfd/InfoSheets";
 import { mfdLook } from "../../src/components/hud/mfd/look";
 import { useMfdText } from "../../src/components/hud/mfd/text";
+import { RaceIncidentFeed } from "../../src/components/hud/RaceIncidentFeed";
 import { RaceResults } from "../../src/components/hud/RaceResults";
 import { BladeOrder } from "../../src/components/hud/styles/BladeOrder";
 import { useBladeWords } from "../../src/components/hud/styles/BladeParts";
@@ -86,6 +87,14 @@ const look = mfdLook(false);
 const Words: React.FC<{ show: (text: ReturnType<typeof useMfdText>, blade: ReturnType<typeof useBladeWords>) => React.ReactNode }> = ({ show }) => show(useMfdText(), useBladeWords());
 const render = (show: (text: ReturnType<typeof useMfdText>, blade: ReturnType<typeof useBladeWords>) => React.ReactNode) =>
   renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(Words, { show })));
+
+// The flags have a chance of their own, so that the races stay as they were
+const flags = (() => {
+  let at = 814;
+  const next = () => ((at = (Math.imul(at, 1103515245) + 12345) >>> 0) >>> 8) / 2 ** 24;
+  return { next, one: <T,>(list: readonly T[]) => list[Math.floor(next() * list.length)] };
+})();
+const FLAGS = ["yellow", "doubleYellow", "blue", "vsc"] as const;
 
 const LAP = 420;
 const CODES = ["ABA", "BEB", "CIC", "DOD", "EFE", "FUF", "GAG", "HEH", "IKI", "JOJ", "KUK", "LAL"];
@@ -252,6 +261,20 @@ function made(k: number) {
       splits: lights || over ? undefined : { ahead: near(mine - 1), behind: near(mine + 1) },
       rollingFormation: forming ? {} : undefined,
     } as unknown as RaceStatus;
+    const shows = flags.next() < 0.45;
+    const which = flags.one(FLAGS);
+    const also = flags.next() < 0.3;
+    const vsc = { phase: flags.one(["deployed", "ending"] as const), deltaS: round((flags.next() - 0.5) * flags.one([1.2, 3, 30, 300]), 3), graceS: flags.one([0, 0, 2.5]), deltaSpeedKmh: 100 };
+    const flagged = {
+      vsc: !lights && shows && which === "vsc" ? vsc : undefined,
+      doubleYellow: !lights && shows && (which === "doubleYellow" || (also && which === "vsc")),
+      yellow: !lights && shows && (which === "yellow" || which === "doubleYellow" || (also && which === "vsc")),
+      blueFlag: !lights && shows && (which === "blue" || also) ? CODES[Math.floor(flags.next() * count)] : undefined,
+      blueFlagWarn: flags.next() < 0.4,
+    };
+    Object.assign(race, flagged);
+    const only = flags.one(["all", "penalties"] as const);
+    const feed = render(() => React.createElement(RaceIncidentFeed, { messages: undefined, yellow: flagged.yellow, doubleYellow: flagged.doubleYellow, blueFlag: flagged.blueFlag, blueFlagWarn: flagged.blueFlagWarn, vsc: flagged.vsc, show: only }));
 
     queue.push(detector.update(race, nowMs), nowMs);
     const hold = chance(0.05);
@@ -269,6 +292,11 @@ function made(k: number) {
         laps: race.totalLaps ?? null,
         left: race.timeLeftS ?? null,
         forming,
+        flags: {
+          vsc: flagged.vsc ? [vsc.deltaS, Number(vsc.phase === "ending"), vsc.graceS] : null,
+          yellow: Number(flagged.yellow) + Number(flagged.doubleYellow),
+          blue: flagged.blueFlag ? [carOf(flagged.blueFlag), Number(flagged.blueFlagWarn)] : null,
+        },
         cars: order.map((c, i) => {
           const s = standings[i];
           return [carOf(c.code), Number(c.player), c.grid, s.lap, s.gapToLeaderS, s.intervalS ?? null, Number(s.finished) + 2 * Number(c.out) + 4 * Number(c.dq) + 8 * Number(c.inPit), c.best, c.last, c.penaltyS, s.trackS, c.distM, c.stops, c.box ? [c.box.elapsedS, c.box.totalS] : null, TYRES.indexOf(c.tyres)];
@@ -278,6 +306,7 @@ function made(k: number) {
           return s ? [carOf(s.driverCode), s.gapS, s.changeS ?? null] : null;
         }),
       },
+      notice: { all: only === "all", texts: texts(feed), ring: /inset-ring-lc-[a-z]+\/\d+/.exec(feed)?.[0] ?? "", urgent: feed.includes("lc-alert"), loss: feed.includes("text-lc-loss") },
       hold,
       card: card && { id: card.id, startMs: card.startMs, event },
       battle: battle && { id: battle.id, position: battle.position, ahead: carOf(battle.ahead.driverCode), behind: carOf(battle.behind.driverCode), gapS: battle.gapS, forecast: battle.forecast },

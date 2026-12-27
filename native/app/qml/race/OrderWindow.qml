@@ -93,7 +93,7 @@ Column {
             anchors.right: parent.right
             width: said.implicitWidth + 22
             height: parent.height
-            color: ({ green: Theme.green, finalLap: Theme.chalk, finish: Theme.chalk })[order.header.flag] ?? Theme.loss
+            color: ({ green: Theme.green, finalLap: Theme.chalk, finish: Theme.chalk, yellow: Theme.amber, doubleYellow: Theme.amber, blue: Theme.cyan })[order.header.flag] ?? Theme.loss
 
             Row {
                 id: said
@@ -112,7 +112,7 @@ Column {
                     Flag {
                         anchors.centerIn: parent
                         visible: order.header.flag !== "retired"
-                        kind: ({ green: "green", disqualified: "black" })[order.header.flag] ?? "chequered"
+                        kind: ({ green: "green", disqualified: "black", yellow: "yellow", doubleYellow: "doubleYellow", blue: "blue" })[order.header.flag] ?? "chequered"
                     }
                     Icon {
                         anchors.centerIn: parent
@@ -129,6 +129,14 @@ Column {
                     font.capitalization: Font.AllUppercase
                     color: Theme.void_
                     text: order.header.word ?? ""
+                }
+                Mono {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: text !== ""
+                    size: 11
+                    weight: 800
+                    color: Theme.void_
+                    text: order.header.note ?? ""
                 }
             }
         }

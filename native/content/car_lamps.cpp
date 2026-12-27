@@ -333,13 +333,24 @@ std::vector<PartGlow> CarLamps::glow(Memory& memory, const CarReadings& car, con
         case Panel::Mode::Class:
             break;
         case Panel::Mode::Number:
-            strength *= around.pitLimiter ? 0.35 + 0.65 * blink(2.0) : 1.0;
+            strength *= around.pitLimiter                        ? 0.35 + 0.65 * blink(2.0)
+                        : around.place > 0 && around.place <= 3 ? 1.15
+                                                                : 1.0;
             break;
         case Panel::Mode::Flash:
             strength *= blink(around.highBeam ? 6.0 : 2.5) * (around.highBeam ? 1.5 : 1.0);
             break;
         case Panel::Mode::Flag:
-            if (around.pitLimiter) {
+            if (around.flag == CarSurroundings::Flag::DoubleYellow) {
+                colour = {1.0, 0.85, 0.0};
+                strength *= blink(4.0) * 1.4;
+            } else if (around.flag == CarSurroundings::Flag::Yellow) {
+                colour = {1.0, 0.82, 0.0};
+                strength *= blink(2.2) * 1.25;
+            } else if (around.flag == CarSurroundings::Flag::Blue) {
+                colour = {0.1, 0.48, 1.0};
+                strength *= blink(3.0) * 1.3;
+            } else if (around.pitLimiter) {
                 colour = {1.0, 0.52, 0.05};
                 strength *= blink(2.0) * 1.1;
             } else {

@@ -166,7 +166,8 @@ namespace {
 /// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road drawn as
 /// a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`) around the lap's start, which the fit lays
 /// on the collider; terrain beside it `kCopiedTerrainBelow` m under the collider, a gap the seams are filled over; and
-/// a wall collider along the first grid place at `kCopiedWallZ`, through the car's right side
+/// a wall collider along the first grid place at `kCopiedWallZ`, through the car's right side; and a marshal's light as
+/// large as that wall, 9 m from it
 QByteArray colliderModel(double lift) {
     constexpr float kLow = -600.0f;
     constexpr float kHigh = 700.0f;
@@ -227,27 +228,35 @@ QByteArray colliderModel(double lift) {
                             {"material", 0}};
     const QJsonObject barrier{{"attributes", QJsonObject{{"POSITION", 6}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                               {"indices", 3}};
+    const QJsonObject light{{"attributes", QJsonObject{{"POSITION", 6}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
+                            {"indices", 3},
+                            {"material", 2}};
     const QJsonObject ground{{"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                              {"indices", 3},
                              {"material", 1}};
     const QJsonObject gltf{
         {"asset", QJsonObject{{"version", "2.0"}}},
-        {"materials", QJsonArray{QJsonObject{{"name", SelfTest::kCopiedRoadMaterial}}, QJsonObject{{"name", "terrain"}}}},
+        {"materials", QJsonArray{QJsonObject{{"name", SelfTest::kCopiedRoadMaterial}}, QJsonObject{{"name", "terrain"}},
+                                 QJsonObject{{"name", "FIAdigiFLAG"}}}},
         {"meshes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"}, {"primitives", QJsonArray{primitive}}},
                               QJsonObject{{"name", "Road_Asphalt"}, {"primitives", QJsonArray{drawn}}},
                               QJsonObject{{"name", "Terrain"}, {"primitives", QJsonArray{ground}}},
-                              QJsonObject{{"name", "Track_Collider_Wall_Left"}, {"primitives", QJsonArray{barrier}}}}},
+                              QJsonObject{{"name", "Track_Collider_Wall_Left"}, {"primitives", QJsonArray{barrier}}},
+                              QJsonObject{{"name", "Marshal_Light"}, {"primitives", QJsonArray{light}}}}},
         {"nodes", QJsonArray{QJsonObject{{"name", "Track_Collider_Road"},
                                          {"mesh", 0},
                                          {"extras", QJsonObject{{"collider", "road"}, {"hidden", true}}}},
-                             QJsonObject{{"name", "Track_Model"}, {"children", QJsonArray{2, 3}}},
+                             QJsonObject{{"name", "Track_Model"}, {"children", QJsonArray{2, 3, 5}}},
                              QJsonObject{{"name", "Road_Asphalt"},
                                          {"mesh", 1},
                                          {"translation", QJsonArray{0, SelfTest::kCopiedRoadDrawn, 0}}},
                              QJsonObject{{"name", "Terrain"}, {"mesh", 2}},
                              QJsonObject{{"name", "Track_Collider_Wall_Left"},
                                          {"mesh", 3},
-                                         {"extras", QJsonObject{{"collider", "wall"}, {"hidden", true}}}}}},
+                                         {"extras", QJsonObject{{"collider", "wall"}, {"hidden", true}}}},
+                             QJsonObject{{"name", "Marshal_Light"},
+                                         {"mesh", 4},
+                                         {"translation", QJsonArray{0, 0, -9}}}}},
         {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0, 1, 4}}}}},
         {"scene", 0},
         {"bufferViews", views},
@@ -567,10 +576,20 @@ const char* SelfTest::contentStep(int k) {
                 return problem;
             if (const char* problem = tryPits())
                 return problem;
+            // The marshals' light over its two triangles, only while a flag is out
+            const auto lit = [&](std::size_t pieces) {
+                return soon([&] { return scene.state().pitMarks.size() == scene.pitPaint() + pieces; });
+            };
+            if (scene.postFlags().count() != 1 || !lit(0))
+                return "the circuit's marshals have no light, or it shines without a flag";
+            scene.setShownFlag(PostFlag::Yellow);
+            if (!lit(2))
+                return "the marshals' light doesn't show a flag";
         }
         // The guide and the box drawn for a while
         if (pitFrames_++ < 10)
             return nullptr;
+        scene.setShownFlag({});
         scene.setLive(false);
         if (!scene.chooseCar(kDefaultCarId))
             return "the first car couldn't be chosen again";
@@ -807,6 +826,42 @@ const char* SelfTest::tryRaceNotices() {
         back.evaluate();
         if (back.hasError() || !soon([&] { return !item->isVisible(); }))
             return "a notice of race control stays";
+    }
+    return tryFlagNotices();
+}
+
+const char* SelfTest::tryFlagNotices() {
+    QQuickItem* root = window_.overlay()->root();
+    struct Case {
+        const char* name;
+        const char* own;
+        QVariantMap call;
+        double height;
+    };
+    const QVariantMap plate{{"flag", "doubleYellow"}, {"tone", "warn"}, {"badge", "VSC"},
+                            {"spare", "+0.42s"},      {"text", "Slow down"}, {"ring", "bad"},
+                            {"tooFast", false},       {"urgent", true}};
+    const auto chip = [](const char* flag, const char* tone, bool big) {
+        return QVariantMap{{"flag", flag}, {"tone", tone},    {"badge", "Badge"}, {"text", "What to do"},
+                           {"ring", tone}, {"urgent", false}, {"big", big}};
+    };
+    for (const Case& it : {Case{"safetyCarPlate", "hud.race.safetyCar", plate, 36.0},
+                           Case{"flagNotice", "hud.race.flag", chip("yellow", "warn", false), 32.0},
+                           Case{"flagNotice", "hud.race.flag", chip("blue", "info", true), 48.0}}) {
+        auto* item = root->findChild<QQuickItem*>(it.name);
+        if (item == nullptr || item->isVisible())
+            return "a flag's notice is missing, or shows without a flag";
+        item->setProperty("call", it.call);
+        if (!soon([&] {
+                window_.overlay()->polish();
+                return item->isVisible() && item->height() == it.height && item->width() > 150.0;
+            }))
+            return "a flag's notice doesn't show it";
+        QQmlExpression back(qmlContext(item), item,
+                            QStringLiteral("call = Qt.binding(() => %1)").arg(QLatin1String(it.own)));
+        back.evaluate();
+        if (back.hasError() || !soon([&] { return !item->isVisible(); }))
+            return "a flag's notice stays";
     }
     return nullptr;
 }
@@ -2302,7 +2357,8 @@ const char* SelfTest::tryPits() {
     scene.restart();
     if (!comes(3.0, [](const DriveState& car) { return car.pit && !car.pit->limiter; }) || !mfd->hasPit())
         return "a circuit with a pit lane has no pit stops";
-    if (!scene.state().pitMarks.empty())
+    scene.state();
+    if (scene.pitPaint() != 0)
         return "the pit box is painted though nobody was called in";
     press(Qt::Key_Backslash);
     if (!comes(2.0, [](const DriveState& car) { return car.pit->limiter; }) ||
@@ -2338,12 +2394,14 @@ const char* SelfTest::tryPits() {
         if (tyre == nullptr || (tyre->opacity() == 1.0) != (mfd->pit().value("compound").toString() == name))
             return "the Pit tab doesn't mark the next tyres, and only them";
     }
-    if (scene.state().pitMarks.size() < 40)
+    if (scene.state().pitMarks.size() < scene.pitPaint() || scene.pitPaint() < 40)
         return "the pit box or the way into it isn't painted";
     scene.setSettings({{"pitGuide", false}});
-    const std::size_t box = scene.state().pitMarks.size();
+    scene.state();
+    const std::size_t box = scene.pitPaint();
     scene.setSettings({{"pitGuide", true}});
-    if (box == 0 || scene.state().pitMarks.size() <= box)
+    scene.state();
+    if (box == 0 || scene.pitPaint() <= box)
         return "the pit guide's setting doesn't hide the way, or hides the box";
     // Down in the box, it is worked on, repaired and sent out on them
     scene.hitCar("front", 8.0);

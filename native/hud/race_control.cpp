@@ -4,10 +4,25 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace lcd::hud {
 
 namespace {
+
+std::string flagWords(RaceCall::Flag flag) {
+    switch (flag) {
+    case RaceCall::Flag::SafetyCar:
+    case RaceCall::Flag::SafetyCarEnding:
+        return "VSC";
+    case RaceCall::Flag::DoubleYellow:
+        return "double yellow";
+    case RaceCall::Flag::Yellow:
+    case RaceCall::Flag::None:
+        break;
+    }
+    return "yellow";
+}
 
 std::string whyOf(const RaceCall& call, const std::string& other) {
     switch (call.why) {
@@ -27,6 +42,14 @@ std::string whyOf(const RaceCall& call, const std::string& other) {
         return "Track limits";
     case RaceFault::Damage:
         return "Damage";
+    case RaceFault::Passed:
+        return "Overtaking under " + flagWords(call.flag) + " · " + other;
+    case RaceFault::BlueFlag:
+        return "Ignoring blue flag · " + other;
+    case RaceFault::TooFast:
+        return "VSC delta infringement";
+    case RaceFault::TooFastAtEnd:
+        return "VSC delta negative at green flag";
     case RaceFault::None:
         break;
     }
@@ -49,9 +72,31 @@ RaceCallText raceCallText(const RaceCall& call, bool player,
         return {player ? seconds + "time penalty" : name() + " · " + seconds + "penalty", whyOf(call, other)};
     }
     case RaceCall::Kind::Warning:
+        if (call.why == RaceFault::Passed)
+            return {"Overtake under " + flagWords(call.flag), "Give the place back to " + other};
+        if (call.why == RaceFault::BlueFlag)
+            return {"Blue flag warning", "Let " + other + " through"};
         return {player ? "Warning" : name() + " · Warning", whyOf(call, other)};
     case RaceCall::Kind::NoAction:
-        return {"Racing incident", "No further action"};
+        return {call.why == RaceFault::Passed ? "Position handed back" : "Racing incident",
+                "No further action"};
+    case RaceCall::Kind::Flag:
+        switch (call.flag) {
+        case RaceCall::Flag::SafetyCar:
+            return {"Virtual Safety Car", "Maintain positive delta · no overtaking"};
+        case RaceCall::Flag::SafetyCarEnding:
+            return {"VSC ending", "Hold positive delta · prepare for green"};
+        case RaceCall::Flag::DoubleYellow:
+            return {"Double yellow", "Car stopped ahead · slow down, no overtaking"};
+        case RaceCall::Flag::Yellow:
+        case RaceCall::Flag::None:
+            return {"Yellow flag", "Incident ahead · no overtaking"};
+        }
+        break;
+    case RaceCall::Kind::Green:
+        if (call.flag == RaceCall::Flag::SafetyCar)
+            return {"Green flag", "Track clear · racing resumes"};
+        return {"Track clear", {}};
     case RaceCall::Kind::Out:
         return {player ? "You are out of the race" : name() + " is out of the race", whyOf(call, other)};
     }
@@ -60,9 +105,55 @@ RaceCallText raceCallText(const RaceCall& call, bool player,
 
 const RaceCall* firstCall(std::span<const RaceCall> calls, RaceMessages shows) {
     const auto it = std::ranges::find_if(calls, [shows](const RaceCall& call) {
-        return shows == RaceMessages::All || call.kind != RaceCall::Kind::NoAction;
+        return shows == RaceMessages::All ||
+               (call.kind != RaceCall::Kind::NoAction && call.kind != RaceCall::Kind::Flag &&
+                call.kind != RaceCall::Kind::Green);
     });
     return it == calls.end() ? nullptr : &*it;
+}
+
+SafetyCarPlate safetyCarPlate(const SafetyCar::Shown& shown) {
+    constexpr double kDanger = -0.5;
+    SafetyCarPlate out;
+    out.word = shown.ending ? "VSC ending" : "VSC";
+    out.spare = (shown.spare >= 0.0 ? "+" : "−") + js::toFixed(std::abs(shown.spare), 2) + "s";
+    out.tooFast = shown.spare < 0.0;
+    out.danger = shown.spare < kDanger;
+    out.cue = out.danger          ? "Slow down"
+              : shown.grace > 0.0 ? "Slow to target"
+              : shown.ending      ? "Prepare for green"
+                                  : "No overtaking";
+    return out;
+}
+
+std::optional<FlagChip> flagChip(Yellow yellow, const std::optional<BlueFlags::Shown>& blue,
+                                 RaceMessages shows,
+                                 const std::function<std::string(std::size_t)>& nameOf) {
+    if (yellow != Yellow::None && shows == RaceMessages::All) {
+        const bool isDouble = yellow == Yellow::Double;
+        return FlagChip{.flag = isDouble ? FlagChip::Flag::DoubleYellow : FlagChip::Flag::Yellow,
+                        .text = isDouble ? "Slow down · no overtaking" : "No overtaking"};
+    }
+    if (!blue)
+        return std::nullopt;
+    const std::string through = "Let " + nameOf(blue->car) + " through";
+    return FlagChip{.flag = FlagChip::Flag::Blue,
+                    .text = blue->warned ? "Yield now · " + through : through,
+                    .urgent = blue->warned};
+}
+
+bool BlueFlagCue::update(double now, const std::optional<BlueFlags::Shown>& blue) {
+    constexpr double kNotAgainFor = 6.0;
+    const auto before = std::exchange(before_, blue);
+    if (!blue)
+        return false;
+    if (!before || before->car != blue->car) {
+        if (last_ && now - *last_ < kNotAgainFor)
+            return false;
+        last_ = now;
+        return true;
+    }
+    return blue->warned && !before->warned;
 }
 
 namespace {
@@ -98,7 +189,7 @@ std::optional<LimitsMeter> meterOf(const LimitsReading& limits, bool race) {
 } // namespace
 
 std::optional<LimitsNotice> limitsNotice(const LimitsReading& limits, bool offTrack, bool race,
-                                         RaceMessages shows) {
+                                         RaceMessages shows, const std::optional<PassOwed>& owed) {
     using Stage = LimitsReading::Pending::Stage;
     using Call = LimitsCall::Kind;
     const auto& pending = limits.pending;
@@ -112,6 +203,17 @@ std::optional<LimitsNotice> limitsNotice(const LimitsReading& limits, bool offTr
                                      : "Slow down";
         out.left = js::toFixed(pending->left, 1) + " s";
         out.progress = pending->progress;
+        return out;
+    }
+    if (owed) {
+        LimitsNotice out;
+        out.kind = LimitsNotice::Kind::GiveBack;
+        out.place = true;
+        out.passed = owed->pass.isDouble ? Yellow::Double : Yellow::Single;
+        out.badge = "Overtake under yellow";
+        out.text = "Give place back to " + owed->name;
+        out.left = js::toFixed(owed->pass.left, 1) + " s";
+        out.progress = owed->pass.share;
         return out;
     }
     if (const LimitsCall* call = limits.call.get()) {

@@ -169,13 +169,62 @@ void RaceIncidents::decide(const Inquiry& it, double now) {
 }
 
 void RaceIncidents::penalise(double now, std::size_t car, double seconds, RaceFault why, double limit) {
-    penalties_[car] += seconds;
-    say({.kind = RaceCall::Kind::Penalty,
-         .car = car,
-         .why = why,
-         .seconds = seconds,
-         .limit = limit,
-         .at = now});
+    call(now,
+         {.kind = RaceCall::Kind::Penalty, .car = car, .why = why, .seconds = seconds, .limit = limit});
+}
+
+void RaceIncidents::call(double now, RaceCall call) {
+    if (call.kind == RaceCall::Kind::Penalty)
+        penalties_[call.car] += call.seconds;
+    call.at = now;
+    say(call);
+}
+
+void RaceIncidents::show(double now, Yellow flag) {
+    // A zone's edge or two incidents after each other flicker: it has to be out for so long, and to be over
+    // for so long, to be called. One that was only passed by ends without a word (s)
+    constexpr double kOut = 0.35;
+    constexpr double kOver = 1.0;
+    constexpr double kWorthClearing = 2.0;
+    /// Longer than this isn't a step (s)
+    constexpr double kStep = 0.25;
+    using Kind = RaceCall::Kind;
+    const double step = lookedAt_ ? now - *lookedAt_ : kStep;
+    lookedAt_ = now;
+    if (!player_)
+        return;
+    if (flag > shown_) {
+        if (shown_ == Yellow::None && step > 0.0 && step < kStep) {
+            newFor_ += step;
+            if (newFor_ < kOut)
+                return;
+        }
+        newFor_ = 0.0;
+        call(now, {.kind = Kind::Flag,
+                   .car = *player_,
+                   .flag = flag == Yellow::Double ? RaceCall::Flag::DoubleYellow : RaceCall::Flag::Yellow});
+        if (shown_ == Yellow::None)
+            shownAt_ = now;
+        overAt_.reset();
+        shown_ = flag;
+        return;
+    }
+    newFor_ = 0.0;
+    if (flag != Yellow::None) {
+        overAt_.reset();
+        shown_ = flag;
+        return;
+    }
+    if (shown_ == Yellow::None)
+        return;
+    if (!overAt_)
+        overAt_ = now;
+    if (now - *overAt_ < kOver)
+        return;
+    if (*overAt_ - shownAt_ >= kWorthClearing)
+        call(now, {.kind = Kind::Green, .car = *player_});
+    shown_ = Yellow::None;
+    overAt_.reset();
 }
 
 void RaceIncidents::disqualify(double now) {

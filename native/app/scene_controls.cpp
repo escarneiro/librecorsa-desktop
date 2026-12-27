@@ -221,6 +221,15 @@ void SceneControls::setContent(Content content) {
     ground_ = content.ground;
     walls_ = content.walls;
     startLamps_ = content.startLamps;
+    flagPanels_ = content.flagPanels;
+    postFlags_ = {};
+    if (flagPanels_ != nullptr) {
+        std::vector<double> posts;
+        for (const FlagPost& post : flagPanels_->posts())
+            posts.push_back(post.s);
+        postFlags_ = PostFlags(std::move(posts));
+        postFlags_.showAlways(shownFlag_);
+    }
     rig_ = content.car;
     driver_ = {};
     lamps_ = {};
@@ -2014,6 +2023,10 @@ SceneState SceneControls::drawn() {
         startLamps_->add(marks_, raceModel_.phase() == QLatin1String("lights")
                                      ? std::optional(raceModel_.lights())
                                      : std::nullopt);
+    judgePosts(state.frozen ? 0.0 : seconds, car);
+    if (flagPanels_ != nullptr)
+        flagPanels_->add(marks_, postFlags_, std::chrono::duration<double>(now.time_since_epoch()).count(),
+                         lastEye_);
     state.pitMarks = marks_;
     state.roadEdges = lineGuide_.edges();
     state.crowdFlashes = crowdFlashes_;
@@ -2139,6 +2152,42 @@ void SceneControls::moveOthers(double seconds, const CarPose& car) {
         ground_ != nullptr ? *ground_ : *drawnGround_, spray_, seconds);
 }
 
+void SceneControls::judgePosts(double seconds, const CarPose& car) {
+    const double now = std::chrono::duration<double>(since_.time_since_epoch()).count();
+    // It must last as long as its order is looked at
+    const std::shared_ptr<const RaceState> state = live_ ? live_->state().race : nullptr;
+    if (state == nullptr) {
+        PostFlags::Race none;
+        none.s = live_ ? live_->state().place.s : track_->project(lastEye_.x, lastEye_.z).s;
+        // A picture stands still
+        postFlags_.update(shownFlag_ ? 1.0 : seconds, now, none, *track_);
+        return;
+    }
+    const DriveState& mine = live_->state();
+    PostFlags::Race race;
+    race.racing = state->phase == RaceState::Phase::Racing;
+    race.safetyCar = state->safetyCar && !state->safetyCar->ending;
+    race.blue = state->blue.has_value();
+    race.s = mine.place.s;
+    std::vector<PostFlags::Car> cars{{.id = 0,
+                                      .place = car.position,
+                                      .velocity = car.velocity,
+                                      .s = mine.place.s,
+                                      .racing = race.racing}};
+    const std::vector<std::optional<DriveThread::Other>> others = live_->others(since_);
+    for (std::size_t i = 0; i < others.size(); i++)
+        if (others[i])
+            cars.push_back({.id = i + 1,
+                            .place = others[i]->pose.position,
+                            .velocity = others[i]->pose.velocity,
+                            .s = others[i]->state->place.s,
+                            .racing = std::ranges::none_of(state->order, [&](const RaceState::Standing& it) {
+                                return it.car == i && it.finished;
+                            })});
+    race.cars = cars;
+    postFlags_.update(seconds, now, race, *track_);
+}
+
 void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& state) {
     state.particles = &particles_;
     // In a pause it all hangs in the air
@@ -2212,6 +2261,15 @@ CarSurroundings SceneControls::lampsAround() const {
     out.highBeam = flashing_;
     out.rain = sky_.rain;
     out.pitLimiter = live_ && live_->state().pit && live_->state().pit->limiter;
+    if (live_ && live_->state().race != nullptr) {
+        using Flag = CarSurroundings::Flag;
+        const RaceState& race = *live_->state().race;
+        out.flag = race.yellow == Yellow::Double                       ? Flag::DoubleYellow
+                   : race.yellow == Yellow::Single || race.safetyCar ? Flag::Yellow
+                   : race.blue                                       ? Flag::Blue
+                                                                     : Flag::None;
+        out.place = race.position;
+    }
     out.switches = extraSwitches_.on();
     return out;
 }

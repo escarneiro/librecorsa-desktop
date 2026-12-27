@@ -1,5 +1,6 @@
 // What the HUD says about a race against the web's (tests/race_feed_reference.json, from
 // tools/race-feed-reference.ts)
+#include "hud/race_control.hpp"
 #include "hud/race_feed.hpp"
 #include "hud/race_tables.hpp"
 
@@ -45,19 +46,26 @@ RaceState raceIn(const Json& made) {
     out.timeLeft = maybe<double>(made["left"]);
     if (made["forming"].get<bool>())
         out.formation = Formation{};
+    const Json& flags = made["flags"];
+    out.yellow = static_cast<Yellow>(flags["yellow"].get<int>());
+    if (const Json& it = flags["vsc"]; !it.is_null())
+        out.safetyCar = SafetyCar::Shown{
+            .ending = it[1].get<int>() != 0, .spare = it[0].get<double>(), .grace = it[2].get<double>()};
+    if (const Json& it = flags["blue"]; !it.is_null())
+        out.blue = BlueFlags::Shown{it[0].get<std::size_t>(), it[1].get<int>() != 0};
     for (const Json& c : made["cars"]) {
         RaceState::Standing it;
-        const int flags = c[6].get<int>();
+        const int marks = c[6].get<int>();
         it.car = c[0].get<std::size_t>();
         it.player = c[1].get<int>() != 0;
         it.grid = c[2].get<std::size_t>();
         it.lap = c[3].get<int>();
         it.gap = c[4].get<double>();
         it.interval = maybe<double>(c[5]);
-        it.finished = (flags & 1) != 0;
-        it.out = (flags & 2) != 0;
-        it.disqualified = (flags & 4) != 0;
-        it.inPits = (flags & 8) != 0;
+        it.finished = (marks & 1) != 0;
+        it.out = (marks & 2) != 0;
+        it.disqualified = (marks & 4) != 0;
+        it.inPits = (marks & 8) != 0;
         it.best = maybe<double>(c[7]);
         it.last = maybe<double>(c[8]);
         it.penalty = c[9].get<double>();
@@ -207,6 +215,8 @@ TEST_CASE("a race's cards, battles and last lap are the web's") {
 TEST_CASE("the order window and the menu's race sheets say what the web's do") {
     std::size_t windows = 0;
     std::size_t relatives = 0;
+    std::size_t plates = 0;
+    std::size_t chips = 0;
     std::size_t standings = 0;
     int k = 0;
     for (const Json& made : feedReference()["races"]) {
@@ -249,15 +259,37 @@ TEST_CASE("the order window and the menu's race sheets say what the web's do") {
                                                            formatGap(near[1].get<double>())));
                 }
             }
+            const Json& notice = frame["notice"];
+            const auto chip = flagChip(race.yellow, race.blue,
+                                       notice["all"].get<bool>() ? RaceMessages::All : RaceMessages::Penalties,
+                                       [](std::size_t car) { return kCodes[car]; });
+            if (race.safetyCar) {
+                plates++;
+                const SafetyCarPlate plate = safetyCarPlate(*race.safetyCar);
+                CHECK(texts({plate.word, plate.spare, plate.cue}) == notice["texts"]);
+                CHECK(plate.danger == notice["urgent"].get<bool>());
+                CHECK(plate.tooFast == notice["loss"].get<bool>());
+            } else if (chip) {
+                chips++;
+                constexpr std::array kBadges{"Yellow flag", "Double yellow", "Blue flag"};
+                CHECK(texts({kBadges[static_cast<std::size_t>(chip->flag)], chip->text}) == notice["texts"]);
+                CHECK(chip->urgent == notice["urgent"].get<bool>());
+            } else {
+                CHECK(notice["texts"].empty());
+            }
             if (const auto want = frame.find("order"); want != frame.end()) {
                 windows++;
                 const RaceHeader header = raceHeader(race);
-                CHECK(texts({"Race", counter(header.counter), header.of, header.word}) == (*want)["header"]);
+                CHECK(texts({"Race", counter(header.counter), header.of, header.word, header.note}) == (*want)["header"]);
                 using Flag = RaceHeader::Flag;
                 const std::string tone = header.flag == Flag::None    ? ""
                                          : header.flag == Flag::Green ? "bg-lc-green"
                                          : header.flag == Flag::Finish || header.flag == Flag::FinalLap
                                              ? "bg-lc-chalk"
+                                         : header.flag == Flag::Blue ? "bg-lc-cyan"
+                                         : header.flag == Flag::Yellow || header.flag == Flag::DoubleYellow ||
+                                                 header.flag == Flag::SafetyCar
+                                             ? "bg-lc-amber"
                                              : "bg-lc-loss";
                 CHECK(tone == (*want)["tone"].get<std::string>());
                 CHECK(header.lastLap == (*want)["lit"].get<bool>());
@@ -298,6 +330,8 @@ TEST_CASE("the order window and the menu's race sheets say what the web's do") {
     }
     CHECK(windows > 700);
     CHECK(relatives > 700);
+    CHECK(plates > 200);
+    CHECK(chips > 300);
     CHECK(standings > 900);
 }
 

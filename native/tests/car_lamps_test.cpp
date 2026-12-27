@@ -62,6 +62,8 @@ CarSurroundings aroundOf(const Json& from) {
     out.turnRight = from["turnRight"].get<bool>();
     out.hazard = from["hazard"].get<bool>();
     out.pitLimiter = from["pitLimiter"].get<bool>();
+    out.flag = static_cast<CarSurroundings::Flag>(from["flag"].get<int>());
+    out.place = from["place"].get<std::size_t>();
     out.rain = from["rain"].get<double>();
     out.sunElevationDeg = from["sun"].get<double>();
     out.switches = from["switches"].get<std::array<bool, 8>>();

@@ -226,7 +226,7 @@ signals:
 private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
     void updatePit(const DriveState& car);
-    void updateLimits(const DriveState& car);
+    void updateLimits(const DriveState& car, const RaceDrivers& drivers);
     void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
     /// @returns whether any moved
     bool updateMapCars(const RaceState* race, const RaceDrivers& drivers);

@@ -301,7 +301,7 @@ TEST_CASE("a wiper without an animation turns over the glass") {
                 const double x = car.endsOf(wipers, wiper, phase)[1].x;
                 nearest = std::min({nearest, x, kWidth - x});
             }
-            CHECK(nearest == doctest::Approx(0.03).epsilon(0.01));
+            CHECK(nearest == doctest::Approx(0.03).epsilon(0.01).scale(0.0));
         }
     }
     SUBCASE("two that lie flat rise until they stand") {

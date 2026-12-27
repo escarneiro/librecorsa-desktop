@@ -260,9 +260,18 @@ async function referenceOf(file: Buffer, frames: number): Promise<Json> {
       headlights: chance(0.5), highBeam: chance(0.3), lit: chance(0.1), turnLeft: chance(0.2), turnRight: chance(0.2), hazard: chance(0.15),
       pitLimiter: chance(0.15), rain: chance(0.4) ? 0 : chance(0.4) ? 0.22 : round(random()), sun: round(within(-20, 40)),
       switches: Object.keys(switches).map(() => chance(0.3)),
+      // Yellow, double yellow or blue; and the place in a race, 0 for none
+      flag: chance(0.4) ? 1 + Math.floor(random() * 3) : 0,
+      place: Math.floor(random() * 6),
     };
+    // Behind the safety car as under a yellow
+    const safetyCar = chance(0.5);
     const seconds = chance(0.1) ? oneOf([-1, 0, 0.7]) : round(within(0.004, 0.08));
     const telemetry = {
+      race: around.place || around.flag ? {
+        position: around.place || 9, vsc: around.flag === 1 && safetyCar ? {} : undefined, yellow: around.flag === 2 || (around.flag === 1 && !safetyCar),
+        doubleYellow: around.flag === 2, blueFlag: around.flag === 3 ? "ABC" : undefined,
+      } : undefined,
       ...car, tireSlipRatio: [-0.4, car.slip, 0, -0.1], pit: { limiterOn: around.pitLimiter }, mgukPowerKw: 0, brakeTempsC: [20, 20, 20, 20],
     } as unknown as CarTelemetry;
     // As CarExtFxController takes the time

@@ -46,7 +46,7 @@ struct LampFlare {
 /// and ext_config.ini) shine as the web's `car-ext-lights.ts` lights them; and at the car's tail, those that
 /// aren't listed but have a lamp's name shine when it brakes, as in `car-headlights.ts`. The headlights'
 /// beams and glass, and the glare of the head and tail lamps, are Headlamps'. Not ported: glowing brake
-/// discs' own light, and flags on a race number's panel, which need a race.
+/// discs' own light.
 class CarLamps {
 public:
     /// @param middle CarShape::middle, for where the tail begins

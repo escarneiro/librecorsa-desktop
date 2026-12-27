@@ -539,7 +539,7 @@ TEST_CASE("the tones of a rolling start are heard over the car, but not paused o
     CHECK(loud > 0.01);
     CHECK(pitch(count, 880.0) > 0.7 * loud);
     CHECK(pitch(count, 880.0) < 0.95 * loud); // a triangle's: 8 / pi^2
-    CHECK(pitch(count, 2640.0) == doctest::Approx(pitch(count, 880.0) / 9.0).epsilon(0.1));
+    CHECK(pitch(count, 2640.0) == doctest::Approx(pitch(count, 880.0) / 9.0).epsilon(0.1).scale(0.0));
     CHECK(pitch(count, 1760.0) < 0.05 * loud);
     // Gone soon after
     CHECK(loudest(count, 0.3, 0.55) < 0.002 * loud);
@@ -547,14 +547,29 @@ TEST_CASE("the tones of a rolling start are heard over the car, but not paused o
     const std::vector<float> green = added({lcd::RaceCue::Green}, false, false);
     CHECK(pitch(green, 1760.0) > 0.01);
     CHECK(pitch(green, 1319.0) ==
-          doctest::Approx(pitch(green, 1760.0) * 0.22 / (0.44 * 0.8106)).epsilon(0.1));
+          doctest::Approx(pitch(green, 1760.0) * 0.22 / (0.44 * 0.8106)).epsilon(0.1).scale(0.0));
     CHECK(loudest(green, 0.15, 0.2) > 0.3 * loudest(green, 0.0, 0.06));
 
     // Each as loud as the web's gain has it, for as long
-    CHECK(pitch(green, 1760.0) / pitch(count, 880.0) == doctest::Approx(0.44 / 0.42).epsilon(0.05));
-    CHECK(loudest(count, 0.1, 0.1025) / loud == doctest::Approx(std::exp(-(0.1 - 0.0605) / 0.0242)).epsilon(0.12));
+    CHECK(pitch(green, 1760.0) / pitch(count, 880.0) == doctest::Approx(0.44 / 0.42).epsilon(0.05).scale(0.0));
+    CHECK(loudest(count, 0.1, 0.1025) / loud == doctest::Approx(std::exp(-(0.1 - 0.0605) / 0.0242)).epsilon(0.12).scale(0.0));
     CHECK(loudest(green, 0.25, 0.2525) / loudest(green, 0.1, 0.11) ==
-          doctest::Approx(0.44 * std::exp(-(0.25 - 0.154) / 0.0616) / (0.44 + 0.22 * 0.9)).epsilon(0.2));
+          doctest::Approx(0.44 * std::exp(-(0.25 - 0.154) / 0.0616) / (0.44 + 0.22 * 0.9)).epsilon(0.2).scale(0.0));
+
+    // (`scale(0)`: else doctest's tolerance is a share of the number and 1 together)
+    // Two, the second a little after
+    const std::vector<float> blue = added({lcd::RaceCue::Blue}, false, false);
+    CHECK(pitch(blue, 1175.0) / pitch(count, 880.0) == doctest::Approx(0.3 / (0.42 * 0.8106)).epsilon(0.05).scale(0.0));
+    CHECK(pitch(blue, 880.0) < 0.1 * pitch(blue, 1175.0));
+    const std::vector<float> second(blue.begin() + static_cast<std::ptrdiff_t>(0.16 * kRate), blue.end());
+    CHECK(pitch(second, 880.0) == doctest::Approx(pitch(blue, 1175.0)).epsilon(0.05).scale(0.0));
+    CHECK(loudest(blue, 0.32, 0.36) > 0.3 * loudest(blue, 0.0, 0.06));
+    // Each fades from 0.55 of its length on
+    CHECK(loudest(blue, 0.12, 0.1225) / loudest(blue, 0.02, 0.06) ==
+          doctest::Approx(std::exp(-(0.12 - 0.088) / 0.0352)).epsilon(0.06).scale(0.0));
+    CHECK(loudest(blue, 0.4, 0.4025) / loudest(second, 0.03, 0.09) ==
+          doctest::Approx(std::exp(-(0.4 - 0.293) / 0.0572)).epsilon(0.06).scale(0.0));
+    CHECK(loudest(blue, 0.147, 0.1499) < 0.25 * loudest(blue, 0.156, 0.17));
 
     // The next one takes over from the last
     CHECK(added({lcd::RaceCue::Count, lcd::RaceCue::Green}, false, false) == green);

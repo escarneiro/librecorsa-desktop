@@ -147,6 +147,7 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             prepareCircuitModel(model, *mesh);
             out.crowd = placeCrowd(model, out.track, out.ground.get(), crowdSeed(out.id));
             out.startLamps = StartLamps(out.track, &model);
+            out.flagPanels = FlagPanels(placeFlagPosts(model, out.track, out.ground.get()));
             out.scenery = std::move(model);
             out.model = file;
             return out;

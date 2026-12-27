@@ -372,8 +372,8 @@ TEST_CASE("at rest a wheel stands as its data says") {
         CHECK(pose.springLeverage == 1.0);
         CHECK(pose.steeringLeverage == doctest::Approx(1.0));
         // To the left when asked to
-        CHECK(suspension.at(0.0, 0.05, true, 0.33).steer == doctest::Approx(0.05).epsilon(0.05));
-        CHECK(suspension.at(0.0, 0.05, false, 0.33).steer == doctest::Approx(0.05).epsilon(0.05));
+        CHECK(suspension.at(0.0, 0.05, true, 0.33).steer == doctest::Approx(0.05).epsilon(0.05).scale(0.0));
+        CHECK(suspension.at(0.0, 0.05, false, 0.33).steer == doctest::Approx(0.05).epsilon(0.05).scale(0.0));
     }
 }
 

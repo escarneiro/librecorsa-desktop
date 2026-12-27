@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/cars_together.hpp"
+#include "sim/flags.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,7 +14,7 @@
 /// Race control in a race against the computer's drivers: whose fault a contact was, and what that costs (the
 /// web's `race-incidents.ts` and `penalty-ledger.ts`)
 ///
-/// For later: yellow flags, and passes under them (8.14), and stops that weren't made (8.16).
+/// For later: stops that weren't made (8.16).
 namespace lcd {
 
 /// What happened on the road in a step
@@ -54,7 +55,13 @@ enum class RaceFault {
     BigJumpStart,
     PitSpeeding,
     TrackLimits,
-    Damage
+    Damage,
+    /// Under a flag, and didn't give the place back
+    Passed,
+    BlueFlag,
+    // Behind the virtual safety car: for too long, or still as it went in
+    TooFast,
+    TooFastAtEnd
 };
 
 struct ContactBlame {
@@ -67,13 +74,25 @@ ContactBlame blameFor(const Incident& contact);
 
 /// What race control says. The words are the screen's
 struct RaceCall {
-    enum class Kind { Investigation, Penalty, Warning, NoAction, Out };
+    enum class Kind {
+        Investigation,
+        Penalty,
+        Warning,
+        NoAction,
+        Out,
+        // To the player: a flag comes out, or all is well again
+        Flag,
+        Green
+    };
+    /// Which one, or under which
+    enum class Flag { None, Yellow, DoubleYellow, SafetyCar, SafetyCarEnding };
     std::uint64_t id = 0;
     Kind kind = Kind::Investigation;
     /// Whom it is about, and who else was in it
     std::size_t car = 0;
     std::optional<std::size_t> other{};
     RaceFault why = RaceFault::None;
+    Flag flag = Flag::None;
     /// Of a penalty; in the pits, the limit (km/h) is `limit`
     double seconds = 0.0;
     double limit = 0.0;
@@ -92,6 +111,10 @@ public:
     void judge(double now, std::span<const Incident> happened);
     /// From somewhere else
     void penalise(double now, std::size_t car, double seconds, RaceFault why, double limit = 0.0);
+    /// Whatever else it has to say, with a penalty's cost
+    void call(double now, RaceCall call);
+    /// The flag where the player is, in each step after `judge`: says so when that changes
+    void show(double now, Yellow flag);
     /// The player has broken the track limits too often
     void disqualify(double now);
 
@@ -128,6 +151,14 @@ private:
     std::map<std::pair<std::size_t, std::size_t>, double> met_;
     std::vector<RaceCall> calls_;
     std::uint64_t said_ = 0;
+
+    /// The one that was called, since when, and since when it is over (s)
+    Yellow shown_ = Yellow::None;
+    double shownAt_ = 0.0;
+    std::optional<double> overAt_;
+    /// A new one is out for so long (s)
+    double newFor_ = 0.0;
+    std::optional<double> lookedAt_;
 };
 
 } // namespace lcd

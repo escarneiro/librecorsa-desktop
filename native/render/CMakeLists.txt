@@ -93,6 +93,8 @@ add_library(lcd_render STATIC
     rain_look.hpp
     pit_marks_look.cpp
     pit_marks_look.hpp
+    flag_panels_look.cpp
+    flag_panels_look.hpp
     start_lamps_look.cpp
     start_lamps_look.hpp
     racing_line.cpp

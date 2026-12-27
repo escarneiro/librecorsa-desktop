@@ -35,6 +35,10 @@ const char* nameOf(RaceCall::Kind kind) {
         return "nfa";
     case RaceCall::Kind::Out:
         return "retired";
+    case RaceCall::Kind::Flag:
+        return "yellow";
+    case RaceCall::Kind::Green:
+        return "green";
     }
     return "";
 }

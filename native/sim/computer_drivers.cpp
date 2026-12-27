@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <utility>
 
 namespace lcd {
@@ -362,15 +363,16 @@ double ComputerDriver::coldPace() const {
     return std::sqrt(js::round(js::max(0.5, 1.0 - less) * 100.0) / 100.0);
 }
 
-double ComputerDriver::damagedGrip() const {
-    if (damage_.pristine())
+/// The share of its grip that damage has left a car
+static double gripLeft(const CarDamage& damage) {
+    if (damage.pristine())
         return 1.0;
-    const std::array<double, 4> grip = damage_.effects().grip;
+    const std::array<double, 4> grip = damage.effects().grip;
     // The outer wheel of the weaker axle holds the car
     const auto axle = [&grip](std::size_t left) {
         return 0.7 * js::min(grip[left], grip[left + 1]) + 0.3 * js::max(grip[left], grip[left + 1]);
     };
-    return js::min(js::min(1.0 - 0.35 * damage_.overall(), axle(0)), axle(2));
+    return js::min(js::min(1.0 - 0.35 * damage.overall(), axle(0)), axle(2));
 }
 
 RoadCar ComputerDriver::seen() const {
@@ -382,6 +384,7 @@ RoadCar ComputerDriver::seen() const {
     out.retired = retired();
     out.finished = clock_.finishedAt().has_value();
     out.lost = hands_.lost();
+    out.grip = gripLeft(damage_);
     out.racing = hands_.racing();
     out.aside = aside_;
     out.goal = goal_;
@@ -434,13 +437,13 @@ void ComputerDriver::follow(const Course& course, double inWeather, double secon
     // Off its line and behind others a corner is tighter
     const double inWake = 1.0 - 0.05 * js::max(0.0, 1.0 - wakeShare_);
     const double cold = inWeather >= 0.999 ? coldPace() : 1.0;
-    const double planned = pace_ * inWeather * cold * std::sqrt(damagedGrip());
+    const double planned = pace_ * inWeather * cold * std::sqrt(gripLeft(damage_));
     const double far = js::max(0.0, std::abs(aside_) - course.reach);
     Autopilot& driver = car_.autopilot();
     driver.offset = aside_;
     driver.pace = js::min(kMostPace, planned * course.push * course.cutBack) *
-                  ((1.0 - 0.012 * std::abs(aside_)) * (1.0 - 0.015 * far)) * inWake * course.yields *
-                  slipping;
+                  ((1.0 - 0.012 * std::abs(aside_)) * (1.0 - 0.015 * far)) * inWake * course.lift *
+                  course.yields * slipping;
     driver.cap = course.cap;
     driver.steeringGain = 1.0;
     // The car has learnt how fast a corner is
@@ -654,6 +657,11 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
     playerHits_.clear();
     incidents_.clear();
     playerWall.reset();
+    watch.reset();
+    safetyCar_ = {};
+    passes_ = {};
+    blue_ = {};
+    calls_.clear();
     paces_.clear();
     for (const auto& driver : drivers_) {
         driver->ready(seed, races_, standing, damage);
@@ -734,6 +742,7 @@ void DriverField::lookAtRoad() {
         road[i] = drivers_[i]->removed() ? RoadCar{} : drivers_[i]->seen();
         road[i].own = paces_[i];
         road[i].grid = i < grid_.size() ? grid_[i] : 0;
+        road[i].owed = passes_.owes(i);
     }
     if (player_ == nullptr)
         return;
@@ -747,11 +756,143 @@ void DriverField::lookAtRoad() {
     player.retired = playerRetired_;
     player.finished = playerClock_.finishedAt().has_value();
     player.aside = playerAside_.value_or(0.0);
+    player.grip = playerDamage != nullptr ? gripLeft(*playerDamage) : 1.0;
+}
+
+void DriverField::raiseFlags(double seconds, const Watch& with) {
+    constexpr double kPenalty = 5.0;
+    plan_.raiseYellows(seconds, now_);
+    SafetyCar::Moment moment{
+        .seconds = seconds, .now = now_, .racing = with.racing && !rolling_, .closing = with.closing};
+    for (const YellowZones::Zone& zone : plan_.yellows().zones()) {
+        moment.wreck = moment.wreck || plan_.cars()[zone.car].retired;
+        moment.doubleYellow = moment.doubleYellow || zone.isDouble;
+    }
+    if (player_ != nullptr) {
+        moment.speed = player_->place().forwards;
+        moment.own = paces_.back()->at(player_->place().s) * 3.6;
+        moment.judged = !playerRetired_ && !playerClock_.finishedAt() && !player_->autopilotDrives;
+    }
+    using Kind = RaceCall::Kind;
+    using Flag = RaceCall::Flag;
+    for (const SafetyCar::Call call : safetyCar_.update(moment, with.dice)) {
+        RaceCall& out = calls_.emplace_back(RaceCall{.car = drivers_.size(), .flag = Flag::SafetyCar});
+        switch (call) {
+        case SafetyCar::Call::Out:
+            out.kind = Kind::Flag;
+            break;
+        case SafetyCar::Call::Ending:
+            out.kind = Kind::Flag;
+            out.flag = Flag::SafetyCarEnding;
+            break;
+        case SafetyCar::Call::In:
+            out.kind = Kind::Green;
+            break;
+        case SafetyCar::Call::TooFast:
+        case SafetyCar::Call::TooFastAtEnd:
+            out.kind = Kind::Penalty;
+            out.why = call == SafetyCar::Call::TooFast ? RaceFault::TooFast : RaceFault::TooFastAtEnd;
+            out.seconds = kPenalty;
+            break;
+        }
+    }
+    plan_.hold(safetyCar_.isOut());
+    plan_.findSlow(seconds, now_);
+}
+
+Yellow DriverField::playerYellow() const {
+    return player_ != nullptr ? plan_.yellows().at(player_->place().s, drivers_.size()) : Yellow::None;
+}
+
+std::optional<BlueFlags::Shown> DriverField::playerBlue() const {
+    if (player_ == nullptr || blue_.shown())
+        return blue_.shown();
+    // Not judged now, but the flag is out all the same
+    const double length = circuit_.track.length();
+    for (std::size_t i = 0; i < drivers_.size(); i++) {
+        const ComputerDriver& driver = *drivers_[i];
+        const CarPlace& at = driver.car().place();
+        if (!driver.retired() && !driver.clock().finishedAt() &&
+            driver.clock().distance() - playerClock_.distance() >= 0.5 * length &&
+            BlueFlags::shows(wrap(player_->place().s - at.s, length), at.forwards))
+            return BlueFlags::Shown{.car = i};
+    }
+    return std::nullopt;
+}
+
+std::vector<RaceCall> DriverField::judgePlayer(double seconds, bool racing) {
+    // So far past the road's edge nobody races (m)
+    constexpr double kOff = 1.0;
+    using Kind = RaceCall::Kind;
+    std::vector<RaceCall> calls;
+    if (rolling_)
+        blue_.clear();
+    if (rolling_ || player_ == nullptr)
+        return calls;
+    const std::size_t me = drivers_.size();
+    const double length = circuit_.track.length();
+    const double mine = playerClock_.distance();
+    const bool judged = racing && !player_->autopilotDrives;
+    const bool held = safetyCar_.isOut();
+    const Yellow flag = held ? Yellow::Double : racing ? playerYellow() : Yellow::None;
+    lookAtRoad();
+    const std::vector<RoadCar>& road = plan_.cars();
+    const auto gone = [&](std::size_t i) { return !road[i].there || road[i].retired || road[i].finished; };
+    const auto off = [&](std::size_t i) {
+        return std::abs(road[i].lateral) > circuit_.track.sampleAt(road[i].s).width / 2.0 + kOff;
+    };
+
+    // Who may be passed only matters under a flag
+    const bool quiet = flag == Yellow::None && !passes_.owesAny();
+    std::vector<YellowPasses::Rival> rivals;
+    for (std::size_t i = 0; i < me; i++) {
+        YellowPasses::Rival& rival =
+            rivals.emplace_back(YellowPasses::Rival{.car = i, .distance = drivers_[i]->clock().distance()});
+        if (quiet)
+            continue;
+        rival.gone = gone(i);
+        rival.free = rival.gone || off(i) || std::abs(road[i].askew) > std::numbers::pi / 2.0 ||
+                     plan_.standsInWay(i, now_) || plan_.isSlow(i) || road[me].inPits || road[i].inPits;
+    }
+    for (const YellowPasses::Call& call : passes_.update(seconds, mine, rivals, flag, judged)) {
+        using Is = YellowPasses::Call::Kind;
+        calls.push_back({.kind = call.kind == Is::GiveBack   ? Kind::Investigation
+                                 : call.kind == Is::Returned ? Kind::NoAction
+                                                             : Kind::Penalty,
+                         .car = me,
+                         .other = call.car,
+                         .why = RaceFault::Passed,
+                         .flag = call.kind == Is::Returned ? RaceCall::Flag::None
+                                 : held          ? RaceCall::Flag::SafetyCar
+                                 : call.isDouble ? RaceCall::Flag::DoubleYellow
+                                                 : RaceCall::Flag::Yellow,
+                         .seconds = call.seconds});
+    }
+
+    if (!judged || held) {
+        blue_.clear();
+        return calls;
+    }
+    std::vector<BlueFlags::Lapper> lappers;
+    for (std::size_t i = 0; i < me; i++)
+        if (drivers_[i]->clock().distance() - mine >= 0.5 * length && !gone(i) && !off(i) &&
+            !plan_.standsInWay(i, now_))
+            lappers.push_back({.car = i,
+                               .behind = wrap(road[me].s - road[i].s, length),
+                               .speed = js::max(0.0, road[i].speed)});
+    for (const BlueFlags::Call& call : blue_.update(seconds, lappers))
+        calls.push_back({.kind = call.seconds > 0.0 ? Kind::Penalty : Kind::Warning,
+                         .car = me,
+                         .other = call.car,
+                         .why = RaceFault::BlueFlag,
+                         .seconds = call.seconds});
+    return calls;
 }
 
 void DriverField::guidePlayer(const Weather* weather, double seconds) {
     const double inWeather = weather != nullptr ? paceIn(*weather, *player_, circuit_.track) : 1.0;
-    const RoadDriver mind{.caution = drivers_.empty() ? 0.0 : drivers_.front()->skillCaution(),
+    const RoadDriver mind{.aggression = playerBoldness,
+                          .caution = drivers_.empty() ? 0.0 : drivers_.front()->skillCaution(),
                           .manner = player_->vehicle().car().manner,
                           .inWeather = inWeather,
                           .braking = brakesOf(*player_),
@@ -768,9 +909,9 @@ void DriverField::guidePlayer(const Weather* weather, double seconds) {
     driver.offset = aside;
     driver.cap = course.cap;
     // Its pace is the player's own choice
-    if (course.yields < 1.0)
+    if (const double lift = course.lift * course.yields; lift < 1.0)
         driver.cap = js::min(driver.cap, circuit_.track.sampleAt(player_->place().s).plannedSpeed / 3.6 *
-                                             clamp(driver.pace, 0.3, 1.1) * course.yields);
+                                             clamp(driver.pace, 0.3, 1.1) * lift);
 }
 
 void DriverField::keepPlayerOff(double seconds) {
@@ -858,6 +999,7 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
     now_ += seconds;
     playerHits_.clear();
     incidents_.clear();
+    calls_.clear();
     if (weather != nullptr)
         for (const CompoundSlot called = calledFor(weather->lineWater()); const auto& driver : drivers_)
             if (!driver->removed())
@@ -875,6 +1017,9 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
         player_->autopilot().offset = 0.0;
         player_->autopilot().cap = std::numeric_limits<double>::infinity();
     }
+    if (watch)
+        raiseFlags(seconds, *watch);
+    watch.reset();
     plan_.look(now_);
     if (player_ != nullptr && playerRaces)
         plan_.leaveLane(drivers_.size(), now_);

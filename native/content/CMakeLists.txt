@@ -58,6 +58,10 @@ add_library(lcd_content STATIC
     content_browser.hpp
     crowd.cpp
     crowd.hpp
+    flag_posts.cpp
+    flag_posts.hpp
+    marshal_stations.cpp
+    marshal_stations.hpp
     dash_page.cpp
     dash_page.hpp
     extfx_values.cpp

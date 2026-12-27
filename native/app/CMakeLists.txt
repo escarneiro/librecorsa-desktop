@@ -80,6 +80,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/race/ControlNotice.qml
     qml/race/DriverSilhouette.qml
     qml/race/Flag.qml
+    qml/race/FlagNotice.qml
     qml/race/NoticeGlass.qml
     qml/race/OrderWindow.qml
     qml/race/RaceResults.qml

@@ -379,7 +379,7 @@ web's picture of the same place.
   (`refractingHeadlights`), number, class and flash panels (`ledPanels`; no car here has one), and the glare of reversing,
   turning, cornering, number plate and extra lamps. The light is the web's to the last bit on 24 made-up cars. Different
   on purpose: no glare for a lamp in the cabin or left in the middle of the car (the web's Skyline has one burning inside
-  it). Flags on the panels wait for races (milestone 8). An importer's fault seen on the way, in the web too: it reads
+  it). Flags on the panels came with 8.14. An importer's fault seen on the way, in the web too: it reads
   lamps' places as from the model's origin where some mods mean the centre of gravity, so the fuel Bonneville's glare is
   half a metre under its lamps.
   **Not ported: the circuits' own lights** (`circuit-night-lights.ts`, `venue-night-lighting.ts`). They are lists for
@@ -455,8 +455,8 @@ web's picture of the same place.
   night with `--crowd-flashes`; off otherwise, as in the web, where players found them distracting. Who sits where, and
   whom each frame draws, equal the web's to the last bit, on made-up circuits and on the 12 local layouts
   (`tools/crowd-reference.ts`). At Laguna Seca's full stands it costs up to 0.3 ms a frame on High. Otherwise than in the
-  web, nobody flashes by day (there a chance of exactly nought does), and the crowd keeps moving in a pause. Not ported:
-  the flag panels at the posts (race control, milestone 8).
+  web, nobody flashes by day (there a chance of exactly nought does), and the crowd keeps moving in a pause. The flag
+  panels at the posts came with 8.14.
 - **7.15** (2026-12-25): the clouds. On Medium and High they have depth: which kinds there are, how high and where is picked
   anew each time the weather starts (`--cloud-seed N` for the same ones again), and they drift with the wind, the higher
   the faster. Compute shaders find one pixel of each 4 x 4 in a frame and keep the others from the frames before; on High
@@ -479,7 +479,8 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | The driver's view: own field of view (`cockpitFovDeg`), the neck, looking around with the right stick (`head-motion.ts`; the right stick is throttle and brake by default here, so it needs a way round that), the helmet camera, moving the seat (`camera-nudges.ts`) | 7.8 | Done in 8.1, but for looking around (8.2) |
 | The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
-| Flag panels at the marshal posts, flags on the cars' panels, own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 |
+| Flag panels at the marshal posts, flags on the cars' panels | 7.9 to 7.16 | Done in 8.14 |
+| Own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 (8.15) |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
 | The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them |
 | The views beside the track | 7.8 | Milestone 9 |
@@ -511,7 +512,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
 | [x] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
 | [x] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
-| [ ] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
+| [x] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
 | [ ] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
 | [ ] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
 | [ ] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
@@ -767,6 +768,30 @@ field is made of its hosted cars; here it races with the test car and the player
   contact. For upstream
 - Left out: the rules of online races, and flashbacks. Not here yet: passes under yellow and ignored blue flags (8.14),
   stops that a race asks for (8.16)
+
+8.14, flags (`sim/flags`, `sim/post_flags`, `content/flag_posts`, `render/flag_panels_look`, `hud/race_control`,
+`qml/race/FlagNotice.qml`):
+
+- Yellow from 350 m before a car that stands, crawls or lies beside the road to 40 m past it; double where it stands on
+  the road or points the wrong way, or where two are in the way together. The computer's drivers lift, and nobody passes.
+  Green again once the road is clear
+- The virtual safety car, for a wreck or a double yellow that lasts: everybody at a share of their own pace, 60 m/s at
+  most. The HUD's plate has the speed to hold and how much time is in hand. Too fast for too long costs 5 s, or 10 s as
+  it goes in
+- Who passes under yellow has 15 s to give the place back, or gets a penalty. Who is about to be lapped sees the blue
+  flag and hears two tones: a warning after 6 s in the way, 5 s of penalty after 14 s. The computer's drivers make way too
+- On the HUD: the flag in the order window's head, race control's calls, a chip while the player is in a flag's stretch
+- At the marshals' posts: a mod circuit's own lights where it has some by Assetto Corsa's names, else a panel on a pole
+  at each post, or every 250 m or so where it has none, as on all local circuits. The posts judge the cars by themselves,
+  as in the web, so they may light a moment before or after race control's call. Also on the cars' own panels.
+  `--flags yellow` (green, double, blue) lights one to look at
+- The 113 whole races and twelve new ones (cars that stand, spin and are wrecked, a player who is lapped or never leaves
+  the grid) are the web's to the last bit, and so are the posts on 158 made-up circuits, what they show in four drives,
+  and the HUD's words
+- As in the web, cars that stand behind one that never starts don't all find a way round: they are set back every few
+  seconds, and the yellow flag comes and goes with them. For upstream
+- Left out: the spotter's voice, the yellow banner of the GT3 dash and the SimHub outputs, which the port has none of; the
+  hazard flag and the "lapped car ahead" chip of online races. The panels cast no shadow and aren't in the mirrors
 
 8.19, calibration (`input/axis_calibration`, `app/control_bindings`, `qml/settings/WheelAxes.qml`, `AxisCalibrator.qml`,
 `PadCheck.qml`, `PadCurves.qml`):

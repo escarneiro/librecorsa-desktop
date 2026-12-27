@@ -190,6 +190,7 @@ SceneControls::Content RenderWindow::content() const {
             .ground = track_->ground.get(),
             .walls = track_->walls.get(),
             .startLamps = &track_->startLamps,
+            .flagPanels = &track_->flagPanels,
             .car = rig_.get(),
             .dash = &car_->dash,
             .wheels = &car_->wheels,

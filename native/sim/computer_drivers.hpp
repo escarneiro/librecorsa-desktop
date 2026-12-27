@@ -26,8 +26,7 @@
 /// pace, good and bad laps, corners that it brakes too late for, and hands that lose the car after a knock.
 /// Its car's own autopilot finds the way round, and a `TrafficPlan` the way past the others.
 ///
-/// For later: flags (8.14), and stops (8.16). The web's drive plans
-/// are left out: no car that runs here has one.
+/// For later: stops (8.16). The web's drive plans are left out: no car that runs here has one.
 namespace lcd {
 
 struct DriverProfile {
@@ -166,7 +165,6 @@ private:
     void retune();
     void chooseTyres(CompoundSlot called, double seconds);
     double tyreGrip() const;
-    double damagedGrip() const;
     double coldPace() const;
 
     DrivenCar& car_;
@@ -238,6 +236,29 @@ public:
     /// on as before, but for the errors of a driver under pressure
     void drive(double seconds, Weather* weather = nullptr,
                double laps = std::numeric_limits<double>::infinity());
+    /// Race control watches the next `drive`, with flags. In a race it always does
+    struct Watch {
+        /// For when the virtual safety car goes in
+        Dice& dice;
+        /// Not before a rolling start's green flag, and until the player has finished or is out
+        bool racing = true;
+        /// The leader is near its last line
+        bool closing = false;
+    };
+    std::optional<Watch> watch;
+    /// What the player did under the flags. After `drive`
+    /// @param racing the player's race goes on
+    std::vector<RaceCall> judgePlayer(double seconds, bool racing);
+    /// What the last `drive` has to say of the virtual safety car
+    const std::vector<RaceCall>& calls() const { return calls_; }
+    // While the player's race goes on: the flag where its car is, for somebody else's trouble, and who is
+    // about to lap it
+    Yellow playerYellow() const;
+    std::optional<BlueFlags::Shown> playerBlue() const;
+    const SafetyCar& safetyCar() const { return safetyCar_; }
+    const YellowPasses& passes() const { return passes_; }
+    /// All that are out
+    const YellowZones& yellows() const { return plan_.yellows(); }
     /// Everybody rolls up to the start at this speed (m/s), in the order of the grid: no racing yet
     /// @param grid each car's place, the player's last
     void roll(double pace, std::vector<std::size_t> grid);
@@ -255,6 +276,8 @@ public:
     void retirePlayer(bool crashed = true);
     /// The player's own, for the others' touch to break; without one `playerHits` only tells of it
     CarDamage* playerDamage = nullptr;
+    /// Its autopilot's, as `ComputerDriver::boldness`
+    double playerBoldness = 0.0;
     /// What a barrier broke on it in this step, as `CarDamage::Report::severity`. Before `drive`
     std::optional<double> playerWall;
 
@@ -280,6 +303,8 @@ private:
     void keepPlayerOff(double seconds);
     /// Somebody has taken the flag
     bool flagIsOut() const;
+    /// Yellow flags and the virtual safety car
+    void raiseFlags(double seconds, const Watch& with);
     void touch(const CarTouch& touch);
     const OwnPace& paceOf(const CarData& car);
 
@@ -301,6 +326,12 @@ private:
     bool playerRetired_ = false;
     std::vector<CarDamage::Hit> playerHits_;
     std::vector<Incident> incidents_;
+
+    SafetyCar safetyCar_;
+    YellowPasses passes_;
+    BlueFlags blue_;
+    std::vector<RaceCall> calls_;
+
     double now_ = 0.0;
     int races_ = 0;
     /// m/s, before a rolling start's green flag

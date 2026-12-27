@@ -76,8 +76,8 @@ struct CarSoundSource {
     std::optional<double> physicsLimiterRpm;
 };
 
-/// Tones over the engine, as a rolling start comes near and at its green flag
-enum class RaceCue { Count, Green };
+/// Tones over the engine: as a rolling start comes near, at its green flag, and for a blue one
+enum class RaceCue { Count, Green, Blue };
 
 class CarSound {
 public:
@@ -151,7 +151,7 @@ private:
     GainNode* gravelGain_ = nullptr;
     BiquadNode* windFilter_ = nullptr;
     GainNode* windGain_ = nullptr;
-    std::array<std::shared_ptr<const SoundBuffer>, 2> cues_;
+    std::array<std::shared_ptr<const SoundBuffer>, 3> cues_;
     BufferSourceNode* cue_ = nullptr;
     std::vector<SampleLayer> samples_;
     std::unique_ptr<SoundBank> bank_;

@@ -135,6 +135,7 @@ Item {
 
         Flag {
             size: 16
+            pole: Theme.badgeLook(notice.call.tone ?? "neutral", "solid").ink
             kind: notice.call.flag || "black"
         }
     }
@@ -155,6 +156,7 @@ Item {
                 variant: "solid"
                 size: "sm"
                 icon: notice.call.icon ?? ""
+                leading: notice.call.flag ? flag : null
                 text: notice.call.badge ?? ""
             }
             UiText {

@@ -141,7 +141,7 @@ struct SceneState {
     /// The racing line, with its opacity, and the lines along the road's edges, which must last as long
     std::span<const LinePiece> racingLine;
     float racingLineOpacity = 1.0F;
-    /// The way into the pit box, and the box
+    /// The way into the pit box, and the box; the start's lamps and the marshals' panels
     std::span<const LinePiece> pitMarks;
     std::span<const LinePiece> roadEdges;
     /// The rain on the glass before the driver, which must last as long, and that car's body's place in the

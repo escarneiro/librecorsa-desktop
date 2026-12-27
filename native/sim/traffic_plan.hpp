@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/car_data.hpp"
+#include "sim/flags.hpp"
 #include "sim/own_pace.hpp"
 #include "sim/racecraft.hpp"
 #include "sim/track.hpp"
@@ -16,8 +17,10 @@
 /// those alongside, gives up a corner that is another's, covers the inside once, lets those through who are a
 /// lap ahead, and goes round cars that stand in the way. It knows only what `RoadCar` says.
 ///
-/// For later: flags (8.14) and the way into the pits (8.16). The web's lanes for
-/// two cars side by side through a corner are off there too, and left out.
+/// Under a yellow flag or behind the virtual safety car it keeps its place and is slower.
+///
+/// For later: the way into the pits (8.16). The web's lanes for two cars side by side through a corner are off
+/// there too, and left out.
 namespace lcd {
 
 /// A car on the road as the others see it
@@ -56,6 +59,10 @@ struct RoadCar {
     bool finished = false;
     /// Its driver has lost it: it spins, stands, or is just coming back
     bool lost = false;
+    /// Share of its grip that damage has left it
+    double grip = 1.0;
+    /// The player passed it under a flag, and owes it its place
+    bool owed = false;
     /// Its driver isn't busy with anything but racing
     bool racing = true;
 
@@ -100,6 +107,8 @@ struct Course {
     double push = 1.0;
     double cutBack = 1.0;
     double yields = 1.0;
+    /// And under a flag
+    double lift = 1.0;
 
     /// For a driver's errors: none in the first lap, or while it has lost the car anyway
     bool mayErr = false;
@@ -132,6 +141,18 @@ public:
     void roll(std::optional<double> pace) { rolling_ = pace; }
     /// It has just turned green: everybody is slow for a while yet
     void green(double now) { greenAt_ = now; }
+
+    // In a race with flags, before `look`, in this order
+    /// Yellow flags come out for whom the others have to go round, and go in again
+    void raiseYellows(double seconds, double now);
+    /// The virtual safety car is out
+    void hold(bool held) { held_ = held; }
+    /// Who is so slow that something is wrong with it: under a flag anybody may pass it all the same
+    void findSlow(double seconds, double now);
+    const YellowZones& yellows() const { return yellows_; }
+    bool isSlow(std::size_t car) const { return slow_[car]; }
+    /// The same as `blocks`, but as things are now
+    bool standsInWay(std::size_t car, double now) { return judge(car, now); }
 
     /// To be filled in anew for each frame, always in the same order, before `look`
     std::vector<RoadCar>& cars() { return cars_; }
@@ -206,6 +227,8 @@ private:
     double ahead(const RoadCar& from, const RoadCar& to) const;
     bool judge(std::size_t car, double now);
     bool queues(const RoadCar& car) const;
+    bool isTooSlow(std::size_t car, double now) const;
+    bool holdsPlace(const RoadCar& car, const RoadCar& before) const;
     const Path& pathOf(std::size_t car);
     double cornerSpeed(const RoadCar& me, double corner) const;
 
@@ -216,6 +239,7 @@ private:
     void overtake(Work& w);
     void attack(Work& w, double closing, double reactAhead, double roomLeft, double roomRight,
                 double cornerSpeed, double braking);
+    void keepPlace(Work& w) const;
     void backOff(Work& w);
     void leaveStart(Work& w) const;
     void yieldCorner(Work& w) const;
@@ -234,6 +258,11 @@ private:
     std::vector<std::size_t> order_;
     std::optional<double> rolling_;
     std::optional<double> greenAt_;
+    YellowZones yellows_;
+    bool held_ = false;
+    /// For how long each has been slow (s)
+    std::vector<double> slowFor_;
+    std::vector<bool> slow_;
 };
 
 } // namespace lcd

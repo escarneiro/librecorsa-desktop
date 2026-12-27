@@ -7,6 +7,7 @@ Item {
     id: glass
 
     property color ring: Theme.white(0.07)
+    property bool thick: false
     property bool urgent: false
 
     BoxShadow {
@@ -28,7 +29,7 @@ Item {
         anchors.margins: 1
         radius: Theme.rowRadius - 1
         color: "transparent"
-        border.width: 1
+        border.width: glass.thick ? 2 : 1
         border.color: glass.ring
     }
     // Twice each 1.4 s, 5 px round it

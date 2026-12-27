@@ -2,6 +2,7 @@
 
 #include "app/race_drivers.hpp"
 #include "audio/car_sound.hpp"
+#include "hud/race_control.hpp"
 #include "hud/race_feed.hpp"
 #include "hud/race_tables.hpp"
 #include "hud/start_board.hpp"
@@ -48,8 +49,8 @@ class RaceModel : public QObject {
     /// own row
     Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
 
-    /// The order window's header: {flag ("none", "green", "finalLap", "finish", "disqualified", "retired"),
-    /// word, counter, of, lastLap}
+    /// The order window's header: {flag ("none", "green", "finalLap", "finish", "disqualified", "retired",
+    /// "yellow", "doubleYellow", "blue"), word, note, counter, of, lastLap}
     Q_PROPERTY(QVariantMap header READ header NOTIFY orderChanged)
     /// And its rows: {code, colour, player, position, out, finished, penalty, compound, trend, gap, last}
     Q_PROPERTY(QVariantList order READ order NOTIFY orderChanged)
@@ -62,6 +63,11 @@ class RaceModel : public QObject {
     Q_PROPERTY(QVariantMap card READ card NOTIFY cardChanged)
     /// What race control says: {id, kind, tone, icon, flag, urgent, badge, text, detail}, or empty
     Q_PROPERTY(QVariantMap call READ call NOTIFY callChanged)
+    /// Behind the virtual safety car: {flag, tone, badge, spare, tooFast, text, ring, urgent}, or empty
+    Q_PROPERTY(QVariantMap safetyCar READ safetyCar NOTIFY flagsChanged)
+    /// The flag that is out where the player is: {flag, tone, badge, text, ring, urgent, big}, or empty while
+    /// race control says something; a new blue one is big for a moment, whatever it says
+    Q_PROPERTY(QVariantMap flag READ flag NOTIFY flagsChanged)
     /// Two who fight for a place: {id, title, ahead, behind, gap, forecast}, or empty
     Q_PROPERTY(QVariantMap battle READ battle NOTIFY battleChanged)
     /// The leader has just started the last lap
@@ -98,6 +104,8 @@ public:
     bool toLeader() const { return toLeader_; }
     QVariantMap card() const { return card_; }
     QVariantMap call() const { return call_; }
+    QVariantMap safetyCar() const { return safetyCar_; }
+    QVariantMap flag() const { return flag_; }
     QVariantMap battle() const { return battle_; }
     bool finalLap() const { return finalLap_; }
     QString lapLine() const;
@@ -114,6 +122,7 @@ signals:
     void orderChanged();
     void cardChanged();
     void callChanged();
+    void flagsChanged();
     void battleChanged();
     void finalLapChanged();
 
@@ -123,6 +132,9 @@ private:
     void showOrder(const PlayerSettings& settings);
     void showResults();
     void showCall(const PlayerSettings& settings);
+    /// After showCall
+    /// @returns the blue flag chimes
+    bool showFlags(const PlayerSettings& settings, double nowMs);
     /// @param fresh the race has moved on since the last time
     /// @param own the player drives: only their own battles count
     void showFeed(bool fresh, bool cards, bool own, double nowMs);
@@ -141,6 +153,12 @@ private:
     hud::FinalLapCue lastLap_;
     QVariantMap card_;
     QVariantMap call_;
+    QVariantMap safetyCar_;
+    QVariantMap flag_;
+    hud::BlueFlagCue blueCue_;
+    /// Whose blue flag it is, and since when (ms)
+    std::optional<std::size_t> blueFor_;
+    double blueSince_ = 0.0;
     QVariantMap battle_;
     bool finalLap_ = false;
     std::optional<hud::Battle> fight_;

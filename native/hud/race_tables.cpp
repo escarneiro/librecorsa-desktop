@@ -123,7 +123,16 @@ RaceHeader raceHeader(const RaceState& race) {
         else
             say(Flag::Finish, "Finish");
     } else if (!lights) {
-        if (out.lastLap)
+        if (race.safetyCar) {
+            say(Flag::SafetyCar, race.safetyCar->ending ? "VSC ending" : "VSC");
+            out.note = formatDeltaFit(race.safetyCar->spare, 1);
+        } else if (race.yellow == Yellow::Double)
+            say(Flag::DoubleYellow, "Dbl yellow");
+        else if (race.yellow == Yellow::Single)
+            say(Flag::Yellow, "Yellow");
+        else if (race.blue)
+            say(Flag::Blue, "Blue flag");
+        else if (out.lastLap)
             say(Flag::FinalLap, "Final lap");
         else
             say(Flag::Green, "Green");

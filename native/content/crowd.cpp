@@ -1,5 +1,6 @@
 #include "content/crowd.hpp"
 
+#include "content/marshal_stations.hpp"
 #include "content/three_tree.hpp"
 #include "core/jsmath.hpp"
 #include "core/seeded_chance.hpp"
@@ -73,8 +74,6 @@ Named named(const std::string& name) {
         "canopy|roof|dach|frame|scaffold|banner|metal|conc|rail|marsh|food|trailer|windmill|alpha|fence|barr|"
         "light|sign|number|post|flare");
     static const std::regex marshal = made("marshall?s?$|marshal\\d|dmarshal|^marsh_(or|p)\\d|^workers?$");
-    static const std::regex post =
-        made("marshal.?(post|hut|box|orange)|marshbox|^marshh$|^marsh stand$|marshalhutt|v\\d+b_marshal");
     static const std::regex back = made("seat");
     Named out;
     out.standIn = name == "Stand_Crowd";
@@ -83,7 +82,7 @@ Named named(const std::string& name) {
         out.standIn || (!out.crowd && std::regex_search(name, seat) && !std::regex_search(name, noSeat));
     out.backs = std::regex_search(name, back);
     out.marshal = std::regex_search(name, marshal);
-    out.post = !out.marshal && std::regex_search(name, post);
+    out.post = !out.marshal && isMarshalPost(name);
     return out;
 }
 
@@ -93,33 +92,9 @@ double about(SeededChance& chance, double count) {
     return whole + (chance() < count - whole ? 1.0 : 0.0);
 }
 
-/// One material's triangles of a node, in the world
-struct Piece {
-    const MeshPart* part;
-    Matrix world;
-    std::size_t node;
-    bool backs;
-
-    /// Whether it is drawn as in a mirror
-    bool turned() const { return dot(column(world, 0), cross(column(world, 1), column(world, 2))) < 0.0; }
-    std::size_t triangles() const { return part->indices.size() / 3; }
-
-    template <typename Visit> void each(Visit visit) const {
-        const auto corner = [&](std::size_t i) {
-            const std::array<float, 3>& p = part->vertices[part->indices[i]].position;
-            return transformed({p[0], p[1], p[2]}, world);
-        };
-        for (std::size_t t = 0; t < triangles(); t++) {
-            const Vector3 a = corner(3 * t);
-            const Vector3 b = corner(3 * t + 1);
-            visit(a, b, corner(3 * t + 2));
-        }
-    }
-};
-
-double areaOf(const std::vector<Piece>& pieces) {
+double areaOf(const std::vector<ModelPiece>& pieces) {
     double area = 0.0;
-    for (const Piece& piece : pieces)
+    for (const ModelPiece& piece : pieces)
         piece.each([&](const Vector3& a, const Vector3& b, const Vector3& c) {
             area += length(cross(b - a, c - a)) / 2.0;
         });
@@ -158,7 +133,7 @@ private:
     std::vector<Seat> found_;
 };
 
-void findSeats(const Piece& piece, SeededChance& chance, Seats& seats) {
+void findSeats(const ModelPiece& piece, bool backs, SeededChance& chance, Seats& seats) {
     const bool turned = piece.turned();
     piece.each([&](const Vector3& a, const Vector3& b, const Vector3& c) {
         const Vector3 ab = b - a;
@@ -169,7 +144,7 @@ void findSeats(const Piece& piece, SeededChance& chance, Seats& seats) {
             return;
         const double way = turned ? -1.0 : 1.0;
         const double ny = n.y / size * way;
-        if (piece.backs && std::abs(ny) < 0.25) {
+        if (backs && std::abs(ny) < 0.25) {
             // Only its back was modelled: someone sits before it, at its foot
             const double foot = js::min(js::min(a.y, b.y), c.y);
             const double count = about(chance, size / 2.0 * 1.2);
@@ -208,93 +183,6 @@ void findSeats(const Piece& piece, SeededChance& chance, Seats& seats) {
             seats.add(place);
         }
     });
-}
-
-/// Where a marshal post stands, or a marshal
-struct Station {
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
-    double yaw = 0.0;
-};
-
-/// The posts' triangles put together into posts: those in squares of 6 m that touch (the web's
-/// `postsFromMeshes`)
-std::vector<Station> postsOf(const std::vector<Piece>& pieces, const Track& track) {
-    using Square = std::pair<double, double>;
-    struct Heap {
-        double x = 0.0;
-        double z = 0.0;
-        double count = 0.0;
-        double lowest = std::numeric_limits<double>::infinity();
-        bool seen = false;
-    };
-    std::map<Square, Heap> heaps;
-    std::vector<Square> order;
-    for (const Piece& piece : pieces)
-        piece.each([&](const Vector3& a, const Vector3& b, const Vector3& c) {
-            const double x = (a.x + b.x + c.x) / 3.0;
-            const double z = (a.z + b.z + c.z) / 3.0;
-            const Square square(std::floor(x / 6.0), std::floor(z / 6.0));
-            const auto [at, isNew] = heaps.try_emplace(square);
-            if (isNew)
-                order.push_back(square);
-            Heap& heap = at->second;
-            heap.x += x;
-            heap.z += z;
-            heap.count++;
-            heap.lowest = js::min(heap.lowest, js::min(js::min(a.y, b.y), c.y));
-        });
-    std::vector<Station> out;
-    for (const Square& first : order) {
-        if (heaps[first].seen)
-            continue;
-        heaps[first].seen = true;
-        std::vector<Square> next{first};
-        Heap post;
-        while (!next.empty()) {
-            const Square square = next.back();
-            next.pop_back();
-            const Heap& heap = heaps[square];
-            post.x += heap.x;
-            post.z += heap.z;
-            post.count += heap.count;
-            post.lowest = js::min(post.lowest, heap.lowest);
-            for (double dx = -1.0; dx <= 1.0; dx++)
-                for (double dz = -1.0; dz <= 1.0; dz++) {
-                    const Square beside(square.first + dx, square.second + dz);
-                    if (const auto at = heaps.find(beside); at != heaps.end() && !at->second.seen) {
-                        at->second.seen = true;
-                        next.push_back(beside);
-                    }
-                }
-        }
-        Station station{.x = post.x / post.count, .y = post.lowest, .z = post.z / post.count};
-        const Track::Projection beside = track.project(station.x, station.z);
-        const Vector3& road = beside.sample.position;
-        station.yaw = js::atan2(road.x - station.x, road.z - station.z);
-        if (std::abs(beside.lateral) <= 120.0)
-            out.push_back(station);
-    }
-    return out;
-}
-
-/// Along a lap without posts: on both sides in turn, behind the barrier or the run-off
-std::vector<Station> stationsAlong(const Track& track, Ground& ground) {
-    std::vector<Station> out;
-    const double step = js::max(250.0, track.length() / 24.0);
-    double side = 1.0;
-    for (double s = step * 0.5; s < track.length(); s += step, side = -side) {
-        const TrackSample sample = track.sampleAt(s);
-        const double away = sample.width / 2.0 + (side > 0.0 ? sample.wall.right : sample.wall.left) + 2.5;
-        const double x = sample.position.x + sample.binormal.x * away * side;
-        const double z = sample.position.z + sample.binormal.z * away * side;
-        GroundHit hit;
-        if (!ground.at({x, z}, sample.position.y + 6.0, hit) || hit.surface == Surface::Road)
-            continue;
-        out.push_back({x, hit.height, z, js::atan2(sample.position.x - x, sample.position.z - z)});
-    }
-    return out;
 }
 
 /// The people, each with their chances drawn in the web's order
@@ -382,9 +270,9 @@ private:
     std::size_t marshals_ = 0;
 };
 
-void flashFrom(const std::vector<Piece>& crowd, SeededChance& chance, Placer& placer) {
+void flashFrom(const std::vector<ModelPiece>& crowd, SeededChance& chance, Placer& placer) {
     const double each = js::min(1.0 / 3.0, static_cast<double>(kMostFlashes) / js::max(areaOf(crowd), 1.0));
-    for (const Piece& piece : crowd)
+    for (const ModelPiece& piece : crowd)
         piece.each([&](const Vector3& a, const Vector3& b, const Vector3& c) {
             if (placer.flashes() >= kMostFlashes)
                 return;
@@ -408,9 +296,10 @@ Crowd placeCrowd(const Model& model, const Track& track, Ground* ground, std::ui
         names.push_back(named(material.name));
 
     Crowd out;
-    std::vector<Piece> crowd;
-    std::vector<Piece> seated;
-    std::vector<Piece> posts;
+    std::vector<ModelPiece> crowd;
+    /// And whether its upright faces are the seats' backs
+    std::vector<std::pair<ModelPiece, bool>> seated;
+    std::vector<ModelPiece> posts;
     std::size_t people = 0;
     std::size_t marshals = 0;
     const ThreeTree tree = threeTree(model, "CircuitTrack");
@@ -421,7 +310,7 @@ Crowd placeCrowd(const Model& model, const Track& track, Ground* ground, std::ui
         const Mesh& mesh = model.meshes[*object.mesh];
         const MeshPart& part = mesh.parts[object.part];
         const Named what = part.material ? names[*part.material] : Named{};
-        const Piece piece{&part, object.world, *object.node, what.backs};
+        const ModelPiece piece{&part, object.world, *object.node};
         // One that shares its node with others would take them along
         if (what.standIn && mesh.parts.size() == 1)
             out.standIns.push_back(piece.node);
@@ -430,7 +319,7 @@ Crowd placeCrowd(const Model& model, const Track& track, Ground* ground, std::ui
             crowd.push_back(piece);
         }
         if (what.seat)
-            seated.push_back(piece);
+            seated.emplace_back(piece, what.backs);
         if (what.marshal)
             marshals += piece.triangles();
         if (what.post)
@@ -442,25 +331,26 @@ Crowd placeCrowd(const Model& model, const Track& track, Ground* ground, std::ui
     SeededChance chance(seed);
     Placer placer(track, chance, out);
     Seats seats;
-    for (const Piece& piece : seated)
-        findSeats(piece, chance, seats);
+    for (const auto& [piece, backs] : seated)
+        findSeats(piece, backs, chance, seats);
     placer.fill(seats.found());
     if (out.ownCrowd)
         flashFrom(crowd, chance, placer);
     if (out.ownMarshals)
         return out;
     if (!posts.empty()) {
-        for (const Station& post : postsOf(posts, track)) {
+        for (const MarshalStation& post : postsOf(posts, track)) {
             out.posts++;
             const double x = js::sin(post.yaw);
             const double z = js::cos(post.yaw);
             for (const double side : {-1.0, 1.0})
-                placer.marshal(post.x + x * 2.0 + z * side * 1.1, post.y, post.z + z * 2.0 - x * side * 1.1,
+                placer.marshal(post.foot.x + x * 2.0 + z * side * 1.1, post.foot.y,
+                               post.foot.z + z * 2.0 - x * side * 1.1,
                                post.yaw + side * 0.25);
         }
     } else if (ground != nullptr) {
-        for (const Station& at : stationsAlong(track, *ground))
-            placer.marshal(at.x, at.y, at.z, at.yaw);
+        for (const MarshalStation& at : stationsAlong(track, *ground))
+            placer.marshal(at.foot.x, at.foot.y, at.foot.z, at.yaw);
     }
     return out;
 }

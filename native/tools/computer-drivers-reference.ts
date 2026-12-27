@@ -490,6 +490,17 @@ const RACES: Race[] = [
     shoves: Array.from({ length: 13 }, (_, n): [number, number, number, number, number] => [4 + 3.5 * n, (seed + n) % (4 + (seed % 4)), n % 5 === 4 ? 2 : 0, 10 + ((seed * (n + 3) * 7) % 21), ((n % 3) - 1) * (3 + (seed % 5))]),
     raced: { laps: 1, place: seed % 2 ? "back" : "middle", manners: "hard" },
   })),
+  // One is wrecked, others spin: flags, the virtual safety car, and a player who passes, speeds, or gives places back
+  ...[401, 402, 403, 404, 405, 406, 407, 408].map((seed): Race => ({
+    name: `raced: flags ${seed}`, car: [VW, R33, R32][seed % 3], where: (["pad", "padModel"] as const)[seed % 2], seconds: 100, rate: 100, skill: 60 + ((seed * 7) % 40), seed, damage: "full", racers: grid([5, 6, 7, 1, 2, 3, 9, 8].slice(0, 5 + (seed % 4))),
+    player: { car: [R33, R32, VW][seed % 3], breaks: seed % 4 === 0, drives: [[0, [0, 30]], [18, [((seed * 3) % 7) - 3, 24 + (seed % 5) * 3]], [40, [((seed * 5) % 7) - 3, 34 - (seed % 4) * 5]], [48, seed % 3 ? [0, 8] : null], [58, [2, 26]], [75, seed % 2 ? null : [-2, 36]]] },
+    shoves: [[24 + (seed % 3), seed % 5, 0, 0, seed % 2 ? 45 : -45], [30, (seed + 2) % 5, 2.8, -10, 0], [33, (seed + 3) % 5, -2.8, -12, 2], [62, (seed + 1) % 5, 3, -15, 0]],
+    raced: { laps: 3, place: (["back", "middle", "front"] as const)[seed % 3], manners: "hard" },
+  })),
+  // Slow, on a road where nobody gets by: the blue flag, a warning and what follows
+  ...[411, 412].map((seed): Race => ({ name: `raced: in the leaders' way ${seed}`, car: R33, where: "narrow", seconds: 210, rate: 60, skill: 95, seed, racers: grid([0, 1]), player: { car: VW, drives: [[0, [0, 11]], [seed === 411 ? 150 : 1000, [3, 8]]] }, raced: { laps: 4, place: "back" } })),
+  // Never leaves the grid: who starts behind has to find a way round, and the flags are out for it
+  ...[421, 422].map((seed): Race => ({ name: `raced: the player stays on the grid ${seed}`, car: seed === 421 ? VW : R32, where: seed === 421 ? "pad" : "padModel", seconds: 65, rate: 100, skill: 85, seed, racers: grid([5, 6, 7, 1, 2, 3, 9, 8]), player: { car: VW, drives: [[0, [0, 0]]] }, raced: { laps: 3, place: seed === 421 ? "middle" : "front" } })),
   { name: "raced: a second start", car: VW, where: "pad", seconds: 60, skill: 70, seed: 108, race: 2, racers: grid([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), raced: { laps: 1 } },
   { name: "raced: rolling, nobody's", car: R33, where: "pad", seconds: 75, skill: 90, seed: 201, racers: grid([0, 1, 2, 3, 4]), raced: { laps: 1, start: { rolling: true } } },
   { name: "raced: rolling, the player last, limited", car: R33, where: "pad", seconds: 40, rate: 100, skill: 70, seed: 202, racers: grid([5, 1, 2, 3, 4]), player: { car: VW, drives: [[0, [0, 40]], [20, [-2, 30]]] }, raced: { laps: 1, start: { rolling: true, limited: true } } },
@@ -586,10 +597,10 @@ function race(r: Race) {
   }
   type Car = { craft: unknown; control: AiCarControl; clock: { distM: number; lapsDone: number; bestLapMs: number | null }; stats: Record<string, number>; damage: { overall: number }; retired: boolean; removed: boolean; biasM: number };
   const inside = field as unknown as Record<string, (...a: never[]) => unknown> & { cars: Car[]; phase: string; raceLaps: number; raceTimeS: number };
-  // Flags and the safety car are later steps, and without a race nobody is judged
+  // Without a race nobody is judged, and there are no flags
   const control = inside.raceControl as unknown as RaceIncidents;
   if (!r.raced) control.cautionOf = () => 0;
-  for (const name of ["updateVsc", "updateYellows", "judgeYellowPasses", "judgeBlueFlags"]) inside[name] = () => undefined;
+  if (!r.raced) for (const name of ["updateVsc", "updateYellows", "judgeYellowPasses", "judgeBlueFlags"]) inside[name] = () => undefined;
   inside.raceLaps = r.raced?.laps ?? 999;
   let waits = 0;
   const clearBehind = inside.clearBehind.bind(field) as (car: unknown) => boolean;
@@ -664,7 +675,15 @@ function race(r: Race) {
     for (const car of inside.cars as unknown as { code: string }[]) all.push(control.penaltyOf(car.code), control.cautionOf(car.code, inside.raceTimeS));
     const calls = control.live(inside.raceTimeS).slice(0, 2);
     if (calls.length !== (now.raceControl?.length ?? 0)) throw new Error("a call that isn't shown");
-    for (const call of calls) all.push(["investigation", "penalty", "warning", "nfa", "retired"].indexOf(call.kind), call.atS);
+    for (const call of calls) {
+      const words = `${call.text} ${call.detail ?? ""}`;
+      const flag = [/double yellow/i, /VSC ending/, /VSC|Virtual|Green flag/, /yellow/i].findIndex((x) => x.test(words));
+      all.push(["investigation", "penalty", "warning", "nfa", "retired", "yellow", "green"].indexOf(call.kind), call.atS, [0, 2, 4, 3, 1][flag + 1]);
+    }
+    all.push(now.doubleYellow ? 2 : now.yellow ? 1 : 0, carOf(now.blueFlag), number(now.blueFlagWarn), now.vsc ? (now.vsc.phase === "ending" ? 1 : 0) : -1);
+    if (now.vsc) all.push(now.vsc.deltaS, now.vsc.graceS, now.vsc.speedKmh);
+    all.push(carOf(now.giveBack?.code));
+    if (now.giveBack) all.push(number(now.giveBack.double), now.giveBack.remainingS, now.giveBack.progress);
     if (how) {
       const forms = now.rollingFormation;
       const stage = forms ? (forms.stage === "formation" ? 0 : forms.stage === "ready" ? 1 : 5 - forms.countdown!) : -1;

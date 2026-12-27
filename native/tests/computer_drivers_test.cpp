@@ -373,6 +373,21 @@ void look(lcd::Race& race, Hash& hash, bool starts) {
     for (const lcd::RaceCall& call : now.calls) {
         hash.add(static_cast<double>(call.kind));
         hash.add(call.at);
+        hash.add(static_cast<double>(call.flag));
+    }
+    const auto car = [&hash](const auto& of) { hash.add(of ? static_cast<double>(of->car) : -1.0); };
+    hash.add(static_cast<double>(now.yellow));
+    car(now.blue);
+    yes(now.blue && now.blue->warned);
+    hash.add(now.safetyCar ? (now.safetyCar->ending ? 1.0 : 0.0) : -1.0);
+    if (now.safetyCar)
+        for (const double y : {now.safetyCar->spare, now.safetyCar->grace, now.safetyCar->speed})
+            hash.add(y);
+    car(now.owed);
+    if (now.owed) {
+        yes(now.owed->isDouble);
+        hash.add(now.owed->left);
+        hash.add(now.owed->share);
     }
     if (!starts)
         return;

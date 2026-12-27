@@ -135,10 +135,14 @@ void HudModel::updatePit(const DriveState& car) {
     }
 }
 
-void HudModel::updateLimits(const DriveState& car) {
+void HudModel::updateLimits(const DriveState& car, const RaceDrivers& drivers) {
     const bool waits = car.race != nullptr && car.race->phase == RaceState::Phase::Lights;
+    std::optional<hud::PassOwed> owed;
+    if (car.race != nullptr && car.race->owed)
+        owed = {*car.race->owed, drivers.code(car.race->owed->car).toStdString()};
     auto notice = waits ? std::nullopt
-                        : hud::limitsNotice(car.limits, car.place.offTrack, car.race != nullptr, messages_);
+                        : hud::limitsNotice(car.limits, car.place.offTrack, car.race != nullptr, messages_,
+                                            owed);
     hud::LimitsFoot foot = hud::limitsFoot(car.limits);
     if (notice == limits_ && foot == limitsFoot_)
         return;
@@ -161,7 +165,10 @@ QVariantMap HudModel::limits() const {
     };
     const Look look = [&]() -> Look {
         if (n.kind == Kind::GiveBack)
-            return {"warn", n.place ? "overtake" : "trackLimits", ""};
+            return {"warn", n.passed != Yellow::None ? "" : n.place ? "overtake" : "trackLimits",
+                    n.passed == Yellow::Double   ? "doubleYellow"
+                    : n.passed == Yellow::Single ? "yellow"
+                                                 : ""};
         if (n.kind == Kind::OffTrack)
             return {"warn", "trackLimits", ""};
         switch (n.call) {
@@ -297,7 +304,7 @@ QString HudModel::fuelLeft() const {
 void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers) {
     updateNotices(car, runId, nowMs);
     updatePit(car);
-    updateLimits(car);
+    updateLimits(car, drivers);
     updateDamage(car, runId, nowMs);
     const LapTimes& times = car.times;
     // The delta as the web's HUD keeps it: no trace on the out-lap, where no lap is timed

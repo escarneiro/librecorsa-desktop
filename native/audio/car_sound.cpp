@@ -96,6 +96,8 @@ struct CueTone {
     double seconds;
     double level;
     bool triangle;
+    /// After the first (s)
+    double from = 0.0;
 };
 
 /// `cue`'s tones, as an oscillator through a gain would play them
@@ -105,14 +107,15 @@ std::shared_ptr<const SoundBuffer> cueOf(std::span<const CueTone> tones, double 
     constexpr double kRings = 0.25;
     double seconds = 0.0;
     for (const CueTone& tone : tones)
-        seconds = std::max(seconds, tone.seconds + kRings);
+        seconds = std::max(seconds, tone.from + tone.seconds + kRings);
     auto out = std::make_shared<SoundBuffer>();
     out->sampleRate = rate;
     auto& sound = out->channels.emplace_back(static_cast<std::size_t>(seconds * rate));
     for (const CueTone& tone : tones) {
         const auto frames = static_cast<std::size_t>((tone.seconds + kRings) * rate);
         const double falls = tone.seconds * 0.55;
-        for (std::size_t i = 0; i < std::min(frames, sound.size()); i++) {
+        const auto from = static_cast<std::size_t>(tone.from * rate);
+        for (std::size_t i = 0; i < frames && from + i < sound.size(); i++) {
             const double t = static_cast<double>(i) / rate;
             const double level = tone.level * std::min(1.0, t / kRise) *
                                  (t > falls ? std::exp(-(t - falls) / (tone.seconds * 0.22)) : 1.0);
@@ -126,7 +129,7 @@ std::shared_ptr<const SoundBuffer> cueOf(std::span<const CueTone> tones, double 
                     wave += sign * std::sin(turn * k) / (k * k);
                 wave *= 8.0 / (std::numbers::pi * std::numbers::pi);
             }
-            sound[i] += static_cast<float>(level * wave);
+            sound[from + i] += static_cast<float>(level * wave);
         }
     }
     return out;
@@ -184,6 +187,8 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     // A5, and A6 with E6 (`rolling_countdown` and `rolling_green`)
     cues_ = {cueOf(std::array{CueTone{880.0, 0.11, 0.42, true}}, graph.sampleRate()),
              cueOf(std::array{CueTone{1760.0, 0.28, 0.44, true}, CueTone{1319.0, 0.2, 0.22, false}},
+                   graph.sampleRate()),
+             cueOf(std::array{CueTone{1175.0, 0.16, 0.3, false}, CueTone{880.0, 0.26, 0.3, false, 0.15}},
                    graph.sampleRate())};
     cue_ = &graph.add<BufferSourceNode>(cues_[0]);
     cue_->connect(*master_);

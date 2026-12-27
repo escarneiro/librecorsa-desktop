@@ -1108,6 +1108,18 @@ Item {
             slim: hud.model.noticesCompact
             onTowAsked: hud.day.askTow()
         }
+        Race.FlagNotice {
+            objectName: "safetyCarPlate"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.race.safetyCar
+            slim: hud.model.noticesCompact
+        }
+        Race.FlagNotice {
+            objectName: "flagNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.race.flag
+            slim: hud.model.noticesCompact
+        }
         Race.ControlNotice {
             objectName: "raceCall"
             anchors.horizontalCenter: parent.horizontalCenter

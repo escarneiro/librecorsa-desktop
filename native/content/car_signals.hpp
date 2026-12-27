@@ -47,6 +47,11 @@ struct CarSurroundings {
     bool turnRight = false;
     bool hazard = false;
     bool pitLimiter = false;
+    /// In a race: what the driver is shown (the safety car counts as a yellow)
+    enum class Flag { None, Yellow, DoubleYellow, Blue };
+    Flag flag = Flag::None;
+    /// From 1; 0 without a race
+    std::size_t place = 0;
     /// 0 to 1
     double rain = 0.0;
     double sunElevationDeg = 35.0;

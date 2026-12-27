@@ -18,6 +18,7 @@
 #include "content/stand_in_driver.hpp"
 #include "content/windscreen.hpp"
 #include "render/road_surface.hpp"
+#include "render/flag_panels_look.hpp"
 #include "render/start_lamps_look.hpp"
 #include "sim/car_data.hpp"
 #include "sim/mesh_ground.hpp"
@@ -129,6 +130,8 @@ struct LoadedTrack {
     Crowd crowd;
     /// Its lights for a race
     StartLamps startLamps{};
+    /// Where its marshals show flags
+    FlagPanels flagPanels{};
 };
 
 /// The circuit's own model where its data names one (`metadata.mesh.url`, a .glb in its package), made ready as the

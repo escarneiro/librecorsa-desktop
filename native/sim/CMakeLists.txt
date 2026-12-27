@@ -97,6 +97,10 @@ add_library(lcd_sim STATIC
     live_guide.hpp
     lap_delta.cpp
     lap_delta.hpp
+    flags.cpp
+    flags.hpp
+    post_flags.cpp
+    post_flags.hpp
     lap_timer.cpp
     lap_timer.hpp
     mesh_ground.cpp

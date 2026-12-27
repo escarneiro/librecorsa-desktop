@@ -3,7 +3,6 @@
 #include "content/player_settings.hpp"
 #include "core/js_text.hpp"
 #include "hud/hud_format.hpp"
-#include "hud/race_control.hpp"
 #include "sim/drive_state.hpp"
 
 #include <QVariantMap>
@@ -91,6 +90,8 @@ std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array
     if (state_ != before)
         emit changed();
     showCall(settings);
+    if (showFlags(settings, nowMs) && !tone)
+        tone = RaceCue::Blue;
     if (!waits)
         showFeed(state_ != before, settings.raceCards, !car.autopilot && hud::playerDrives(*state_), nowMs);
     return tone;
@@ -133,6 +134,13 @@ void RaceModel::forget() {
     if (!call_.isEmpty()) {
         call_.clear();
         emit callChanged();
+    }
+    blueCue_ = {};
+    blueFor_.reset();
+    if (!safetyCar_.isEmpty() || !flag_.isEmpty()) {
+        safetyCar_.clear();
+        flag_.clear();
+        emit flagsChanged();
     }
     if (std::exchange(finalLap_, false))
         emit finalLapChanged();
@@ -206,22 +214,31 @@ void RaceModel::showCall(const PlayerSettings& settings) {
             const char* tone;
             const char* icon;
         };
-        constexpr std::array<Look, 5> kLooks{{{"investigation", "Investigation", "warn", "search"},
+        constexpr std::array<Look, 7> kLooks{{{"investigation", "Investigation", "warn", "search"},
                                               {"penalty", "Penalty", "bad", "penalty"},
                                               {"warning", "Warning", "warn", ""},
                                               {"noAction", "No action", "neutral", "info"},
-                                              {"out", "Out", "bad", "damage"}}};
+                                              {"out", "Out", "bad", "damage"},
+                                              {"flag", "Yellow flag", "warn", ""},
+                                              {"green", "Green flag", "good", ""}}};
         const Look& look = kLooks[static_cast<std::size_t>(call->kind)];
         const hud::RaceCallText words =
             hud::raceCallText(*call, drivers_.isPlayer(call->car),
                               [this](std::size_t car) { return drivers_.code(car).toStdString(); });
+        const bool isDouble =
+            call->kind == RaceCall::Kind::Flag && call->flag == RaceCall::Flag::DoubleYellow;
+        const char* const flag = call->kind == RaceCall::Kind::Warning ? "blackWhite"
+                                 : call->kind == RaceCall::Kind::Green ? "green"
+                                 : call->kind != RaceCall::Kind::Flag  ? ""
+                                 : isDouble                            ? "doubleYellow"
+                                                                       : "yellow";
         now = {{"id", static_cast<int>(call->id)},
                {"kind", QString::fromLatin1(look.kind)},
                {"tone", QString::fromLatin1(look.tone)},
                {"icon", QString::fromLatin1(look.icon)},
-               {"flag", call->kind == RaceCall::Kind::Warning ? QStringLiteral("blackWhite") : QString()},
+               {"flag", QString::fromLatin1(flag)},
                {"urgent", QString::fromLatin1(look.tone) == "bad"},
-               {"badge", QString::fromLatin1(look.badge)},
+               {"badge", isDouble ? QStringLiteral("Double yellow") : QString::fromLatin1(look.badge)},
                {"text", text(words.text)},
                {"detail", text(words.detail)}};
     }
@@ -229,6 +246,60 @@ void RaceModel::showCall(const PlayerSettings& settings) {
         return;
     call_ = std::move(now);
     emit callChanged();
+}
+
+bool RaceModel::showFlags(const PlayerSettings& settings, double nowMs) {
+    // So long a new blue flag is big
+    constexpr double kFreshMs = 2000.0;
+    const hud::RaceMessages shows =
+        settings.raceMessages == "penalties" ? hud::RaceMessages::Penalties : hud::RaceMessages::All;
+    QVariantMap safety;
+    if (state_->safetyCar) {
+        const hud::SafetyCarPlate plate = hud::safetyCarPlate(*state_->safetyCar);
+        safety = {{"flag", "doubleYellow"},
+                  {"tone", "warn"},
+                  {"badge", text(plate.word)},
+                  {"spare", text(plate.spare)},
+                  {"tooFast", plate.tooFast},
+                  {"text", text(plate.cue)},
+                  {"ring", plate.danger ? "bad" : "warn"},
+                  {"urgent", plate.danger}};
+    }
+    const std::optional<BlueFlags::Shown>& blue = state_->blue;
+    const auto whose = blue ? std::optional(blue->car) : std::nullopt;
+    if (std::exchange(blueFor_, whose) != whose)
+        blueSince_ = nowMs;
+    const bool fresh =
+        blue && nowMs - blueSince_ < kFreshMs && state_->yellow == Yellow::None && !state_->safetyCar;
+    QVariantMap flag;
+    if (fresh || (call_.isEmpty() && !state_->safetyCar))
+        if (const auto chip =
+                hud::flagChip(state_->yellow, blue, shows,
+                              [this](std::size_t car) { return drivers_.code(car).toStdString(); })) {
+            struct Look {
+                const char* flag;
+                const char* badge;
+                const char* tone;
+            };
+            constexpr std::array<Look, 3> kLooks{{{"yellow", "Yellow flag", "warn"},
+                                                  {"doubleYellow", "Double yellow", "warn"},
+                                                  {"blue", "Blue flag", "info"}}};
+            const Look& look = kLooks[static_cast<std::size_t>(chip->flag)];
+            flag = {{"flag", QString::fromLatin1(look.flag)},
+                    {"tone", QString::fromLatin1(look.tone)},
+                    {"badge", QString::fromLatin1(look.badge)},
+                    {"text", text(chip->text)},
+                    {"ring", chip->urgent ? "warn" : look.tone},
+                    {"urgent", chip->urgent},
+                    {"big", fresh}};
+        }
+    if (safety != safetyCar_ || flag != flag_) {
+        safetyCar_ = std::move(safety);
+        flag_ = std::move(flag);
+        emit flagsChanged();
+    }
+    return blueCue_.update(nowMs / 1000.0,
+                           state_->phase == RaceState::Phase::Racing ? blue : std::nullopt);
 }
 
 void RaceModel::showFeed(bool fresh, bool cards, bool own, double nowMs) {
@@ -279,9 +350,11 @@ void RaceModel::showFeed(bool fresh, bool cards, bool own, double nowMs) {
 }
 
 QVariantMap RaceModel::header() const {
-    constexpr std::array kFlags{"none", "green", "finalLap", "finish", "disqualified", "retired"};
+    constexpr std::array kFlags{"none", "green", "finalLap", "finish", "disqualified",
+                                "retired", "yellow", "doubleYellow", "yellow", "blue"};
     return {{"flag", QString::fromLatin1(kFlags[static_cast<std::size_t>(header_.flag)])},
             {"word", text(header_.word)},
+            {"note", text(header_.note)},
             {"counter", text(header_.counter)},
             {"of", text(header_.of)},
             {"lastLap", header_.lastLap}};

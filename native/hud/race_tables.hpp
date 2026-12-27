@@ -21,7 +21,7 @@ std::string formatGap(double seconds, bool precise = false);
 /// What is left of a race over a time ("38:12"), as long as its last lap isn't known
 std::optional<std::string> raceClock(const RaceState& race);
 
-/// The block in the order window's header, and what else it says. For later: yellow and blue flags (8.14)
+/// The block in the order window's header, and what else it says
 struct RaceHeader {
     enum class Flag {
         /// At the lights
@@ -31,10 +31,16 @@ struct RaceHeader {
         FinalLap,
         Finish,
         Disqualified,
-        Retired
+        Retired,
+        SafetyCar,
+        DoubleYellow,
+        Yellow,
+        Blue
     };
     Flag flag = Flag::None;
     std::string word;
+    /// Behind the safety car: the seconds to spare
+    std::string note;
     /// "Lap 3", "5 laps" at the lights, or a clock; and "/ 5" beside it
     std::string counter;
     std::string of;

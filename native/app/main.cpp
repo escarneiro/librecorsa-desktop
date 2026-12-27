@@ -27,6 +27,7 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -134,6 +135,9 @@ int main(int argc, char** argv) {
     const QCommandLineOption crowdFlashes(
         "crowd-flashes", "Cameras flash in the stands at night. Off, as in the web version, whose "
                          "players found them distracting.");
+    const QCommandLineOption flags(
+        "flags", "To look at them: the marshals near the car show this flag: green, yellow, double or blue.",
+        "flag");
     const QCommandLineOption cloudSeed(
         "cloud-seed",
         "Which clouds there are, by a number, instead of others each time the weather "
@@ -182,7 +186,7 @@ int main(int argc, char** argv) {
                         timings,      tone,         carFile,    trackFile, modFolder, view,     at,
                         braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits, crash,
                         settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
-                        fullGarage,   crowdFlashes, cloudSeed, field, fieldApart});
+                        fullGarage,   crowdFlashes, flags,      cloudSeed, field, fieldApart});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -246,6 +250,14 @@ int main(int argc, char** argv) {
     const std::optional<lcd::WeatherKind> sky = lcd::weatherOf(options.value(weather).toStdString());
     if (options.isSet(weather) && !sky)
         return fail("--weather takes clear, overcast, light_rain, heavy_rain, drying or dynamic");
+
+    const std::map<QString, lcd::PostFlag> flagNames{{"green", lcd::PostFlag::Green},
+                                                    {"yellow", lcd::PostFlag::Yellow},
+                                                    {"double", lcd::PostFlag::DoubleYellow},
+                                                    {"blue", lcd::PostFlag::Blue}};
+    const auto flag = flagNames.find(options.value(flags));
+    if (options.isSet(flags) && flag == flagNames.end())
+        return fail("--flags takes green, yellow, double or blue");
 
     std::vector<double> from;
     for (const QString& number : options.value(view).split(',', Qt::SkipEmptyParts)) {
@@ -497,6 +509,8 @@ int main(int argc, char** argv) {
         if (options.isSet(odometer))
             window.scene().setOdometerShown(true);
         window.scene().setCrowdFlashes(options.isSet(crowdFlashes));
+        if (options.isSet(flags))
+            window.scene().setShownFlag(flag->second);
         if (options.isSet(cloudSeed) || options.isSet(view) || options.isSet(drive))
             window.scene().setCloudSeed(options.isSet(cloudSeed) ? options.value(cloudSeed).toUInt() : 1U);
         if (options.isSet(usage))

@@ -91,6 +91,12 @@ struct RaceState {
     /// Of a race over a time (s)
     std::optional<double> timeLeft{};
     Splits splits;
+    // For the player: the flag where it is, who is about to lap it, the virtual safety car, and the place that
+    // it has to give back
+    Yellow yellow = Yellow::None;
+    std::optional<BlueFlags::Shown> blue{};
+    std::optional<SafetyCar::Shown> safetyCar{};
+    std::optional<YellowPasses::Shown> owed{};
     /// What race control says now, the newest first
     std::vector<RaceCall> calls;
     /// Once the player has finished, or is out
@@ -102,8 +108,7 @@ struct RaceState {
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is
 /// where (the race of the web's `AiOpponentField`).
 ///
-/// For later: flags (8.14), fuel (8.15), the others' stops (8.16),
-/// qualifying (8.17).
+/// For later: fuel (8.15), the others' stops (8.16), qualifying (8.17).
 class Race {
 public:
     /// @param field its drivers have their cars, but haven't started. Has to live as long. Its `playerDamage`
@@ -152,6 +157,8 @@ public:
 
 private:
     void lineUp(std::uint32_t seed);
+    /// The leader is near the last line, as far as anybody knows
+    bool isClosing() const;
     /// How many laps there are as far as anybody knows now
     double lapsToRun(double now);
     std::vector<Racer> racers() const;
@@ -166,6 +173,8 @@ private:
     void judgeStart(double seconds, bool lit);
     double distanceOf(std::size_t car) const;
     const DrivenCar& carOf(std::size_t car) const;
+    /// Since the lights went out, until it has finished or is out
+    bool playerRaces() const;
     /// @returns whether it was still racing
     bool retire(OutReason why);
 

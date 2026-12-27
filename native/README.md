@@ -385,6 +385,10 @@ Both judges are compared with the web's:
 npx tsx native/tools/track-limits-reference.ts > native/tests/track_limits_reference.json
 ```
 
+`sim/flags` has the yellow and blue flags, the virtual safety car, and what the player may not do under them. What the
+marshals' posts show is in `sim/post_flags`; `content/flag_posts` finds the posts and `render/flag_panels_look` draws their
+panels. `--flags yellow` (or `green`, `double`, `blue`) lights the next one, to look at it.
+
 `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):
 
@@ -475,8 +479,8 @@ npx tsx native/tools/racing-line-reference.ts > native/tests/racing_line_referen
 
 The people in the stands and the marshals are placed by `content/crowd` when a circuit loads: on the materials named as
 seats or stands, and at its marshal posts. `render/crowd_look` picks those near the camera (none on Low), and
-`render/crowd_view` draws them. `--crowd-flashes` has their cameras flash at night. All but the drawing is compared with the
-web version's own; a circuit's own model can be compared too (see the tool's first lines):
+`render/crowd_view` draws them. `--crowd-flashes` has their cameras flash at night. The posts themselves are found by
+`content/marshal_stations`, for the flags' panels too. All but the drawing is compared with the web version's own; a circuit's own model can be compared too (see the tool's first lines):
 
 ```sh
 npx tsx native/tools/crowd-reference.ts > native/tests/crowd_reference.json

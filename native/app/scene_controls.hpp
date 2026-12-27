@@ -36,7 +36,9 @@
 #include "input/mfd.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
+#include "render/flag_panels_look.hpp"
 #include "render/start_lamps_look.hpp"
+#include "sim/post_flags.hpp"
 #include "sim/car_grime.hpp"
 #include "sim/car_particles.hpp"
 #include "sim/day_clock.hpp"
@@ -193,6 +195,7 @@ public:
         /// Its barriers, met on that ground
         const Walls* walls;
         const StartLamps* startLamps;
+        const FlagPanels* flagPanels;
         const CarRig* car;
         const CarDash* dash;
         const CarWheels* wheels;
@@ -246,6 +249,10 @@ public:
     bool loading() const { return loading_; }
     bool driveWaits() const { return driveWaits_; }
     bool raceWaits() const { return raceWaits_; }
+    /// Pieces of paint in the pits in the last frame
+    std::size_t pitPaint() const { return lineGuide_.pits().size(); }
+    /// What the marshals show
+    const PostFlags& postFlags() const { return postFlags_; }
     bool racing() const { return live_ != nullptr && race_.has_value(); }
     QObject* race() { return &raceModel_; }
     QVariantList raceGrid() const { return RaceModel::grid(settings_); }
@@ -394,6 +401,11 @@ public:
     void setOdometerShown(bool shown);
     /// Cameras flash in the stands at night
     void setCrowdFlashes(bool flash) { crowdFlashes_ = flash; }
+    /// The marshals near the car show it, to be looked at
+    void setShownFlag(std::optional<PostFlag> flag) {
+        shownFlag_ = flag;
+        postFlags_.showAlways(flag);
+    }
     /// Which clouds there are from now on, whatever the weather starts; otherwise it is left to chance
     void setCloudSeed(std::uint32_t seed);
     bool usageShown() const { return usageShown_; }
@@ -661,6 +673,8 @@ private:
                  SceneState& state);
     /// The smoke, the dust and the rest that the tyres leave
     void moveOthers(double seconds, const CarPose& car);
+    /// What the marshals show at their posts
+    void judgePosts(double seconds, const CarPose& car);
     void throwUp(double seconds, const CarPose& car, SceneState& state);
     void lightLamps(double seconds, const CarPose& car, const CarShape& shape, const CarReadings& readings,
                     const CarSurroundings& around, SceneState& state);
@@ -682,6 +696,9 @@ private:
     const Track* track_;
     Ground* ground_ = nullptr;
     const StartLamps* startLamps_ = nullptr;
+    const FlagPanels* flagPanels_ = nullptr;
+    PostFlags postFlags_;
+    std::optional<PostFlag> shownFlag_;
     const Walls* walls_ = nullptr;
     const CarRig* rig_;
     CarDriver::Memory driver_;
@@ -837,7 +854,7 @@ private:
     /// Where the camera was in the last frame
     Vector3 lastEye_;
     LineGuide lineGuide_;
-    /// What it paints in the pits, and the start's lamps
+    /// What it paints in the pits, the start's lamps and the marshals' panels
     std::vector<LinePiece> marks_;
     /// The exhausts always spit
     bool flames_ = false;

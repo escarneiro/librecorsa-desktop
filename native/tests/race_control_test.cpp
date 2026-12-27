@@ -146,3 +146,89 @@ TEST_CASE("the order window's foot counts towards the next penalty") {
     CHECK(hud::limitsFoot(reading(1.0, 6, false)).squares == 6);
     CHECK(hud::limitsFoot(reading(1.0, 7, false)).squares == 0);
 }
+
+TEST_CASE("what race control says of flags") {
+    using Kind = RaceCall::Kind;
+    using Flag = RaceCall::Flag;
+    const auto said = [](Kind kind, Flag flag, RaceFault why = RaceFault::None, double seconds = 0.0) {
+        const RaceCall call{
+            .kind = kind, .car = 0, .other = std::size_t{1}, .why = why, .flag = flag, .seconds = seconds};
+        const hud::RaceCallText out =
+            hud::raceCallText(call, true, [](std::size_t car) { return car == 1 ? "ABA" : "YOU"; });
+        return out.text + " | " + out.detail;
+    };
+    CHECK(said(Kind::Flag, Flag::Yellow) == "Yellow flag | Incident ahead · no overtaking");
+    CHECK(said(Kind::Flag, Flag::DoubleYellow) ==
+          "Double yellow | Car stopped ahead · slow down, no overtaking");
+    CHECK(said(Kind::Flag, Flag::SafetyCar) ==
+          "Virtual Safety Car | Maintain positive delta · no overtaking");
+    CHECK(said(Kind::Flag, Flag::SafetyCarEnding) ==
+          "VSC ending | Hold positive delta · prepare for green");
+    CHECK(said(Kind::Green, Flag::SafetyCar) == "Green flag | Track clear · racing resumes");
+    CHECK(said(Kind::Green, Flag::None) == "Track clear | ");
+    CHECK(said(Kind::Warning, Flag::Yellow, RaceFault::Passed) ==
+          "Overtake under yellow | Give the place back to ABA");
+    CHECK(said(Kind::Warning, Flag::DoubleYellow, RaceFault::Passed) ==
+          "Overtake under double yellow | Give the place back to ABA");
+    CHECK(said(Kind::Warning, Flag::SafetyCar, RaceFault::Passed) ==
+          "Overtake under VSC | Give the place back to ABA");
+    CHECK(said(Kind::NoAction, Flag::None, RaceFault::Passed) ==
+          "Position handed back | No further action");
+    CHECK(said(Kind::NoAction, Flag::None) == "Racing incident | No further action");
+    CHECK(said(Kind::Penalty, Flag::DoubleYellow, RaceFault::Passed, 5.0) ==
+          "5 s time penalty | Overtaking under double yellow · ABA");
+    CHECK(said(Kind::Penalty, Flag::SafetyCar, RaceFault::Passed, 5.0) ==
+          "5 s time penalty | Overtaking under VSC · ABA");
+    CHECK(said(Kind::Warning, Flag::None, RaceFault::BlueFlag) == "Blue flag warning | Let ABA through");
+    CHECK(said(Kind::Penalty, Flag::None, RaceFault::BlueFlag, 5.0) ==
+          "5 s time penalty | Ignoring blue flag · ABA");
+    CHECK(said(Kind::Penalty, Flag::None, RaceFault::TooFast, 5.0) ==
+          "5 s time penalty | VSC delta infringement");
+    CHECK(said(Kind::Penalty, Flag::None, RaceFault::TooFastAtEnd, 5.0) ==
+          "5 s time penalty | VSC delta negative at green flag");
+    for (const Kind kind : {Kind::Flag, Kind::Green}) {
+        const std::vector calls{RaceCall{.kind = kind}, RaceCall{.kind = Kind::Penalty}};
+        CHECK(hud::firstCall(calls, RaceMessages::All) == &calls[0]);
+        CHECK(hud::firstCall(calls, RaceMessages::Penalties) == &calls[1]);
+    }
+}
+
+TEST_CASE("a place taken under a yellow is asked back, after what the track limits ask for") {
+    const hud::PassOwed owed{{.car = 1, .isDouble = false, .left = 6.26, .share = 0.7}, "ABA"};
+    for (const auto shows : {RaceMessages::All, RaceMessages::Penalties}) {
+        const auto notice = hud::limitsNotice(called(Call::Warning), true, true, shows, owed);
+        REQUIRE(notice);
+        CHECK(notice->kind == LimitsNotice::Kind::GiveBack);
+        CHECK(notice->passed == Yellow::Single);
+        CHECK(notice->badge == "Overtake under yellow");
+        CHECK(notice->text == "Give place back to ABA");
+        CHECK(notice->left == "6.3 s");
+        CHECK(notice->progress == 0.7);
+    }
+    hud::PassOwed twice = owed;
+    twice.pass.isDouble = true;
+    CHECK(hud::limitsNotice({}, false, true, RaceMessages::All, twice)->passed == Yellow::Double);
+    const auto theirs = hud::limitsNotice(owing(0.31, 5), false, true, RaceMessages::All, owed);
+    CHECK(theirs->text == "Drop to P5");
+    CHECK(theirs->passed == Yellow::None);
+}
+
+TEST_CASE("the blue flag chimes for a new car, not again soon, and at a warning") {
+    using Shown = BlueFlags::Shown;
+    hud::BlueFlagCue cue;
+    CHECK(!cue.update(0.0, {}));
+    CHECK(cue.update(1.0, Shown{3, false}));
+    CHECK(!cue.update(1.1, Shown{3, false}));
+    CHECK(cue.update(2.0, Shown{3, true}));
+    CHECK(!cue.update(2.1, Shown{3, true}));
+    // It comes straight back
+    CHECK(!cue.update(3.0, {}));
+    CHECK(!cue.update(6.9, Shown{3, false}));
+    // Warned at once with a new car: only the one, and that not soon after the last
+    CHECK(!cue.update(6.95, Shown{4, true}));
+    CHECK(!cue.update(6.97, Shown{4, true}));
+    CHECK(!cue.update(6.98, {}));
+    CHECK(cue.update(7.0, Shown{4, true}));
+    CHECK(!cue.update(7.1, Shown{4, true}));
+    CHECK(cue.update(13.0, Shown{5, false}));
+}
