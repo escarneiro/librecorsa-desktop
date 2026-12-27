@@ -984,6 +984,7 @@ CarData car(const Json& profile) {
     Fields config = from.inside("config");
     out.name = config.text("screenName");
     out.model = from.has("model") ? from.text("model") : from.text("id");
+    out.garageKey = out.model;
     if (from.has("model"))
         from.leaveOut({"id"});
     const bool mod = from.has("model");
@@ -1295,6 +1296,10 @@ std::optional<CarData> carOfModel(const std::filesystem::path& model) {
         CarData car = changedCar(base, contentsOf(folder / file), std::move(plan));
         if (fullGarageOffered())
             car.garage.sheet = fullSheet(base, std::move(car.garage.sheet));
+        // A setup made for one car on this base isn't another's (the web shares them)
+        const Json mod = Json::parse(contentsOf(folder / "mod.json"));
+        if (mod.contains("id") && entry.contains("id"))
+            car.garageKey = "mod:" + mod.at("id").get<std::string>() + "/" + entry.at("id").get<std::string>();
         return car;
     });
 }

@@ -114,14 +114,14 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
             setup_.chassis = chassis;
             if (live_)
                 live_->ask([chassis](DrivenCar& driven) { driven.setChassis(chassis); });
-            keepSetup([&](GarageFile& file) { file.keep(data_->model, chassis); });
+            keepSetup([&](GarageFile& file) { file.keep(data_->garageKey, chassis); });
         },
         .tyres = [this](const TyreSetup& tyres) {
             setup_.tyres = tyres;
             tyresSet_ = true;
             if (live_)
                 live_->ask([tyres](DrivenCar& driven) { driven.setTyres(tyres); });
-            keepSetup([&](GarageFile& file) { file.keep(data_->model, tyres); });
+            keepSetup([&](GarageFile& file) { file.keep(data_->garageKey, tyres); });
         },
         .compound = [this](CompoundSlot compound) {
             compound_ = compound;
@@ -144,7 +144,7 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
         },
         .dials = [this](const GarageTuner& dials) { setDials(dials); },
         .keepPresets = [this](const std::vector<GaragePreset>& presets) {
-            return keepSetup([&](GarageFile& file) { file.keep(data_->model, presets); });
+            return keepSetup([&](GarageFile& file) { file.keep(data_->garageKey, presets); });
         }}, garageFolders());
     loadSetup();
     QObject::connect(this, &SceneControls::settingsChanged, this, &SceneControls::showWornLivery);
@@ -1263,13 +1263,13 @@ void SceneControls::loadSetup() {
     std::vector<GaragePreset> presets;
     if (garageFile_) {
         try {
-            setup_.chassis = clampedToSheet(sheet, garageFile_->chassis(data_->model));
-            const std::optional<TyreSetup> tyres = garageFile_->tyres(data_->model, sheetTyreRanges(sheet));
+            setup_.chassis = clampedToSheet(sheet, garageFile_->chassis(data_->garageKey));
+            const std::optional<TyreSetup> tyres = garageFile_->tyres(data_->garageKey, sheetTyreRanges(sheet));
             setup_.tyres = tyres.value_or(own);
             tyresSet_ = tyres.has_value();
-            presets = garageFile_->presets(data_->model, data_->garage);
+            presets = garageFile_->presets(data_->garageKey, data_->garage);
             // The player's own levels for the car on its preset go on top of the preset's (the web's `onCar`)
-            dials_ = garageFile_->aidLevels(data_->model, settings_.assistPreset, data_->garage);
+            dials_ = garageFile_->aidLevels(data_->garageKey, settings_.assistPreset, data_->garage);
         } catch (const std::exception& e) {
             problem_ = QString::fromUtf8(e.what());
             emit problemChanged();
@@ -1333,7 +1333,7 @@ void SceneControls::setDials(const GarageTuner& dials) {
     }
     if (any)
         keepSetup([&](GarageFile& file) {
-            file.keepAidLevels(data_->model, settings_.assistPreset, touched, data_->garage);
+            file.keepAidLevels(data_->garageKey, settings_.assistPreset, touched, data_->garage);
         });
     garage_->setTuner(setup_.tuner);
 }
@@ -1458,7 +1458,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
         turnForceFeedback(settings_.wheel.ffbEnabled);
     // Another preset chosen: its own levels on the car, now and next time (the web's `presetChosen`)
     if (settings_.assistPreset != before.assistPreset && data_) {
-        keepSetup([&](GarageFile& file) { file.forgetAidLevels(data_->model, settings_.assistPreset, data_->garage); });
+        keepSetup([&](GarageFile& file) { file.forgetAidLevels(data_->garageKey, settings_.assistPreset, data_->garage); });
         for (const TunerDial dial : kAidDials)
             dials_[static_cast<std::size_t>(dial)] = std::nullopt;
     }

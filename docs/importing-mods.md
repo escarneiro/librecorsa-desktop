@@ -200,6 +200,7 @@ One command makes the whole package:
 - **Driver aids:** The car races at Pro with the aids its data gives it, at levels set as the game's own cars' are.
   - Where `electronics.ini` has no ABS or no traction control (`PRESENT=0`, or no section), it has none at Pro, even if its base model does. A player who turns one on in another preset gets the game's driver aid for cars without their own, which stops a little longer than a factory ABS.
   - Where it has one, the Pro level is the level nearest its data's `SLIP_RATIO_LIMIT`. Each level is a share of the car's own tyre's peak slip, read from the tyres it converts. The Audi R8 Hypercar's data (ABS 15 %, TC 20 %) gives ABS 1 and TC 2, as the game's own R8 has.
+  - Its traction control works at Semi-pro too, at the Pro level, where the base model's Semi-pro has less.
   - Its TC levels are built on its own tyre's peak drive slip, with TC 1 at its switch's loosest position (`[TRACTION_CONTROL] CURVE`), so TC 3 means the same on it as on every car in the game.
   - ABS stays off at Pro on an open-wheel base, as the game races that class without it.
 - **What only the desktop version drives:** Some systems of an Assetto Corsa car have no physics in the web game. The import writes them to a `desktop` object beside `profile` in `physics.json`, which the web game passes over:

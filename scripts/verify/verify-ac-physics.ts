@@ -93,6 +93,7 @@ async function main(): Promise<void> {
     check(`a slip target of level ${level} on the car's own tyre gives level ${level}, for ABS and TC`, aidAt(read, 'assistDials.pro.absLevel') === level && aidAt(read, 'assistDials.pro.tcLevel') === level, JSON.stringify({ abs: aidAt(read, 'assistDials.pro.absLevel'), tc: aidAt(read, 'assistDials.pro.tcLevel') }));
   }
   const m1Aided = acPhysicsPatch(variant('m1aided', { 'electronics.ini': () => '[ABS]\nPRESENT=1\nSLIP_RATIO_LIMIT=0.15\n[TRACTION_CONTROL]\nPRESENT=1\nSLIP_RATIO_LIMIT=0.12\n' }), { base: 'bmw-m1-procar' });
+  check("... its own TC at Semi-pro too, where its base has less", m1Aided.profile.assistDials.semi_pro.tcLevel === Math.max(m1Aided.profile.assistDials.pro.tcLevel, VEHICLE_MODELS['bmw-m1-procar'].simProfile!.assistDials.semi_pro.tcLevel) && aidAt(aidValuesFor(amg, { ...amgBare, assistDials: { ...amgBare.assistDials, semi_pro: { ...amg.assistDials.semi_pro, tcLevel: 5 } } }, { tcTarget: amgTc[12 - 5], from: { tc: 'TC' } }), 'assistDials.semi_pro.tcLevel') === undefined && aidAt(aidValuesFor(amg, { ...amgBare, assistDials: { ...amgBare.assistDials, semi_pro: { ...amg.assistDials.semi_pro, tcLevel: 5 } } }, { tcTarget: amgTc[12 - 7], from: { tc: 'TC' } }), 'assistDials.semi_pro.tcLevel') === 7, JSON.stringify(m1Aided.profile.assistDials));
   const m1Peaks = tyrePeakSlips(m1Aided.profile);
   const m1Pro = m1Aided.profile.assistDials.pro;
   const m1Tc = m1Aided.profile.electronics!.tcLevels;

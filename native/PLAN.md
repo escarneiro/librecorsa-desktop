@@ -855,7 +855,10 @@ imported car can drive otherwise than in the web; the game's own cars, and mods 
   wheels' steering, and the brake that turns the car. Tests: `own_systems_test.cpp`, whose "handling probe" brakes and
   floors a car in 24 corners. Spins under braking of 12, Semi-pro: Porsche 10 -> 0, Lotus 8 -> 4, SLS, GT-R and Audi 0.
   Left out: moving wings (SLS, Audi), wings by angle and height, active roll bars.
-- [ ] **A.3 A garage of its own for each imported car**, and its own traction control on Semi-pro.
+- [x] **A.3 A garage of its own for each imported car** (`CarData::garageKey`, "mod:PACKAGE/CAR"; the web keeps one for all
+  cars on a base, so a setup made for one went on the others). What was saved under the base's name stays in the file, for
+  the base. A shared setup still names the base, as the web's does. And the car's own traction control on Semi-pro too,
+  where its base has less.
 - [ ] **A.4 Spins at full throttle**, which none of that solves.
 - [ ] **A.5 The user's cars imported anew.**
 

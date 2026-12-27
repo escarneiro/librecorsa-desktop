@@ -184,7 +184,9 @@ signals:
 private:
     Hooks hooks_;
     const CarData* car_ = nullptr;
+    /// The model it drives as, which a shared setup names
     std::string model_;
+    std::string garageKey_;
     std::vector<SetupGroup> sheet_;
     /// What the pages show of it on the assist preset
     std::vector<SetupGroup> shown_;

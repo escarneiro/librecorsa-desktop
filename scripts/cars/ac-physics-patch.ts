@@ -3888,6 +3888,8 @@ export function aidValuesFor(profile: CarSimProfile, base: CarSimProfile, aids: 
   if (aids?.tcTarget !== undefined && tcLevels?.length === 12) {
     const level = nearest((l) => tcLevels![12 - l], aids.tcTarget);
     out.push({ path: 'assistDials.pro.tcLevel', value: level, from: `${aids.from.tc}: TC ${level}, ${tcLevels[12 - level]} on its tyre's peak drive slip ${round4(peaks.drive)}, the nearest level` });
+    // Semi-pro is the easier preset: never less than the car's own
+    if (base.assistDials.semi_pro.tcLevel < level) out.push({ path: 'assistDials.semi_pro.tcLevel', value: level, from: `${aids.from.tc}: the car's own TC ${level} at Semi-pro too, over its base's ${base.assistDials.semi_pro.tcLevel}` });
   }
   return out;
 }

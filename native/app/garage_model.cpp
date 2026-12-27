@@ -69,9 +69,10 @@ GarageModel::GarageModel(Hooks hooks, Folders folders, QObject* parent)
 }
 
 void GarageModel::setWorld(World world) {
-    const bool newCar = world.car != car_ || (world.car && world.car->model != model_);
+    const bool newCar = world.car != car_ || (world.car && world.car->garageKey != garageKey_);
     car_ = world.car;
     model_ = car_ ? car_->model : std::string();
+    garageKey_ = car_ ? car_->garageKey : std::string();
     ownTyres_ = world.ownTyres;
     state_ = world.setup;
     compound_ = world.compound;

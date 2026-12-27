@@ -612,8 +612,10 @@ struct CarControls {
 
 struct CarData {
     std::string name;
-    /// The model it drives as, which the garage keeps setups by: a mod's is its base car's
+    /// The model it drives as: a mod's is its base car's
     std::string model;
+    /// What the garage keeps its setups by: the model, or a mod's own id ("mod:PACKAGE/CAR")
+    std::string garageKey;
     /// The axle that the engine drives, or drives first
     bool frontWheelDrive = false;
     ChassisData chassis;

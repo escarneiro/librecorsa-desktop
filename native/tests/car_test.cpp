@@ -512,6 +512,9 @@ TEST_CASE("the Bonneville is found from its model, and the game's own car by its
     CHECK(car->compound(lcd::CompoundSlot::Wet).front.force.referenceLoad == 5010.0);
     CHECK(car->compound(lcd::CompoundSlot::Soft).rear.force.referenceLoad == 4100.0);
     CHECK_FALSE(car->autopilot.limits);
+    // A garage of its own, though it drives as the Scirocco
+    CHECK(car->model == "vw-scirocco-gtx");
+    CHECK(car->garageKey == "mod:test.pontiac-1958/bonneville-58");
     // Its steering wheel is the Scirocco's, whose physics it changes, as in the web version; its rev lights are
     // its own, as it never turns at the Scirocco's 5800
     CHECK(car->wheelLock == 900.0);
@@ -520,6 +523,7 @@ TEST_CASE("the Bonneville is found from its model, and the game's own car by its
 
     const lcd::CarData own = lcd::ownCar("vw-scirocco-gtx");
     CHECK(own.name == "Volkswagen Scirocco GTX 16V");
+    CHECK(own.garageKey == "vw-scirocco-gtx");
     CHECK(own.autopilot.limits);
     CHECK(own.startFuel == 22.0);
     CHECK(own.wheelLock == 900.0);
