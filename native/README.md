@@ -59,6 +59,11 @@ The AppImage, what the releases offer, is built by `packaging/appimage/build.sh`
 AlmaLinux 9, whose glibc is old enough for Ubuntu 22.04 and Debian 12, with Qt's own builds. `build.sh test` runs the
 test suites there first. It lands in `build/appimage/`.
 
+The Windows version is made on Linux too: `packaging/windows/build.sh` compiles it in Docker with Fedora's MinGW-w64
+packages and packs a zip in `build/windows/`. After `build.sh test`, `packaging/windows/test.sh` runs the test suites in
+Wine; the comparisons to the last bit fail there wherever Windows' `pow` rounds its last digit otherwise. It has not been
+tried on a real Windows yet.
+
 Releases are numbered `0.MINOR.PATCH`, from the `project()` line of `CMakeLists.txt`, and tagged `native-0.MINOR.PATCH`
 (LibreCorsa's own tags are `v…`, `desktop-v…` and `launcher-v…`): new features raise MINOR, a release of fixes only PATCH.
 

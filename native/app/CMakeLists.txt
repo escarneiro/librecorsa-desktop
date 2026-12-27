@@ -61,6 +61,14 @@ add_executable(librecorsa-desktop
     usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
 target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+if(WIN32)
+    set(LCD_ICON ${PROJECT_SOURCE_DIR}/../launcher/icons/icon.ico)
+    configure_file(windows.rc.in windows.rc @ONLY)
+    target_sources(librecorsa-desktop PRIVATE windows_start.cpp windows_start.hpp ${CMAKE_CURRENT_BINARY_DIR}/windows.rc)
+    target_link_libraries(librecorsa-desktop PRIVATE winmm)
+    # No terminal beside its window
+    set_target_properties(librecorsa-desktop PROPERTIES WIN32_EXECUTABLE ON)
+endif()
 # The content that comes with the program, installed below (see app/content_paths.hpp)
 set(LCD_DATA_DIR ${CMAKE_INSTALL_DATADIR}/librecorsa-desktop)
 cmake_path(RELATIVE_PATH LCD_DATA_DIR BASE_DIRECTORY ${CMAKE_INSTALL_BINDIR} OUTPUT_VARIABLE LCD_DATA_FROM_BIN)
@@ -182,16 +190,30 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
 qt_add_shaders(librecorsa-desktop qml-shaders PREFIX / FILES qml/ui/shaders/box_shadow.frag qml/kit/kit_scene.frag)
 # The HUD's faces, the web version's own (SIL OFL 1.1, licences beside them): Geist Mono, Chakra Petch
 set(LCD_FONTS ${PROJECT_SOURCE_DIR}/../src/app/fonts)
-set_source_files_properties(${LCD_FONTS}/geist-variable.woff2 PROPERTIES QT_RESOURCE_ALIAS geist.woff2)
-set_source_files_properties(${LCD_FONTS}/geist-mono-variable.woff2 PROPERTIES QT_RESOURCE_ALIAS geist-mono.woff2)
-set_source_files_properties(${LCD_FONTS}/chakra-petch-600-italic.woff2 PROPERTIES QT_RESOURCE_ALIAS chakra-petch-600-italic.woff2)
-set_source_files_properties(${LCD_FONTS}/chakra-petch-700-italic.woff2 PROPERTIES QT_RESOURCE_ALIAS chakra-petch-700-italic.woff2)
+set(LCD_FONT_FILES)
+foreach(font geist-variable:geist geist-mono-variable:geist-mono chakra-petch-600-italic:chakra-petch-600-italic
+        chakra-petch-700-italic:chakra-petch-700-italic)
+    string(REPLACE ":" ";" font ${font})
+    list(GET font 0 file)
+    list(GET font 1 name)
+    set(from ${LCD_FONTS}/${file}.woff2)
+    if(WIN32)
+        # Qt can't read WOFF2 there: unpacked, under the same name
+        find_program(LCD_WOFF2_DECOMPRESS woff2_decompress REQUIRED)
+        set(copy ${CMAKE_CURRENT_BINARY_DIR}/fonts/${file}.woff2)
+        set(unpacked ${CMAKE_CURRENT_BINARY_DIR}/fonts/${file}.ttf)
+        add_custom_command(OUTPUT ${unpacked} DEPENDS ${from}
+            COMMAND ${CMAKE_COMMAND} -E copy ${from} ${copy}
+            COMMAND ${LCD_WOFF2_DECOMPRESS} ${copy} VERBATIM)
+        set(from ${unpacked})
+    endif()
+    set_source_files_properties(${from} PROPERTIES QT_RESOURCE_ALIAS ${name}.woff2)
+    list(APPEND LCD_FONT_FILES ${from})
+endforeach()
 set_source_files_properties(${LCD_FONTS}/OFL-Geist.txt PROPERTIES QT_RESOURCE_ALIAS OFL-Geist.txt)
 set_source_files_properties(${LCD_FONTS}/OFL-ChakraPetch.txt PROPERTIES QT_RESOURCE_ALIAS OFL-ChakraPetch.txt)
 qt_add_resources(librecorsa-desktop fonts PREFIX /fonts
-    FILES ${LCD_FONTS}/geist-variable.woff2 ${LCD_FONTS}/geist-mono-variable.woff2
-    ${LCD_FONTS}/chakra-petch-600-italic.woff2 ${LCD_FONTS}/chakra-petch-700-italic.woff2
-    ${LCD_FONTS}/OFL-Geist.txt ${LCD_FONTS}/OFL-ChakraPetch.txt)
+    FILES ${LCD_FONT_FILES} ${LCD_FONTS}/OFL-Geist.txt ${LCD_FONTS}/OFL-ChakraPetch.txt)
 
 # The menus' sounds (audio/ui/README.md says where they come from)
 set(LCD_UI_SOUNDS ${PROJECT_SOURCE_DIR}/audio/ui)

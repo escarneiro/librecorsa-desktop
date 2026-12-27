@@ -1,0 +1,16 @@
+#!/bin/bash
+# build.sh [test]: the zip for Windows of what is committed, into native/build/windows/, made on Linux. Needs Docker and
+# 6 GB for the environment. "test" builds the test programs too (run them with test.sh)
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../.." && pwd)
+out=$repo/native/build/windows
+version=$(sed -n 's/^project(.* VERSION \([0-9.]*\) .*/\1/p' "$repo/native/CMakeLists.txt")
+docker build -t librecorsa-windows - < "$here/Dockerfile"
+rm -rf "$out/source"
+mkdir -p "$out/source" "$out/work"
+git -C "$repo" archive HEAD | tar -x -C "$out/source"
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/work -e VERSION="$version" -e JOBS="${JOBS:-6}" \
+    --memory "${MEMORY:-9g}" -v "$out/source:/source:ro" -v "$out/work:/work" -v "$out:/out" \
+    librecorsa-windows bash /source/native/packaging/windows/make.sh "$@"
+ls -l "$out"/*.zip
