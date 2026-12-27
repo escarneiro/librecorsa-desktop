@@ -79,11 +79,10 @@ struct Finish {
     double roughness;
     double clearcoat;
     double clearcoatRoughness;
-    double flake;
     double peel;
 };
-constexpr Finish kSatinPaint{0.55, 0.15, 0.3, 0.8, 0.6};
-constexpr Finish kSatinCarbon{0.45, 0.2, 0.3, 0.0, 0.4};
+constexpr Finish kSatinPaint{0.55, 0.15, 0.3, 0.6};
+constexpr Finish kSatinCarbon{0.45, 0.2, 0.3, 0.4};
 
 /// No darker than this, a cabin's colour that its picture is multiplied by
 constexpr double kTexturedFloor = 0.45;
@@ -148,7 +147,6 @@ void paint(Material& m, const Finish& finish) {
     m.clearcoat = finish.clearcoat;
     m.clearcoatRoughness = finish.clearcoatRoughness;
     m.clearcoatTexture.reset();
-    m.finish.flake = finish.flake;
     m.finish.peel = finish.peel;
     m.physical = true;
 }
@@ -257,7 +255,7 @@ CarSurface surfaceOf(const Material& m, const Json& extras, bool hidden) {
 }
 
 bool painted(const Material& m) {
-    return m.finish.flake != 0.0 || m.finish.peel != 0.0;
+    return m.finish.peel != 0.0;
 }
 
 /// `cleanPortedCarMaterial` for a car whose converter worked out its finishes (`acFinish`): they stay
@@ -267,7 +265,6 @@ bool keepFinish(Material& m, const Json& extras) {
     const bool isPaint = (say.paint.in(m.name) && !say.interior.in(m.name) && !say.glass.in(m.name)) ||
                          anySays(extras, say.carPaint);
     if (isPaint) {
-        m.finish.flake = kSatinPaint.flake;
         m.finish.peel = kSatinPaint.peel;
         return false;
     }
@@ -365,7 +362,6 @@ bool clean(const Model& model, Material& m, const Json& extras, bool& hidden) {
     }
     const bool trim = !painted(m) && isCabinTrim(m, extras);
     if (!painted(m) && anySays(extras, say.carPaint)) {
-        m.finish.flake = kSatinPaint.flake;
         m.finish.peel = kSatinPaint.peel;
     }
     return trim;

@@ -85,7 +85,7 @@ struct Material {
     // The average colour of a ground's closer picture, which lies in the emissive one's place, and how wide it is; 0 for
     // none
     vec4 closer;
-    // A car's (CarFinish): its flakes, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
+    // A car's (CarFinish): nothing, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
     // dirty, 3 for glass
     vec4 finish;
     // The nap's colour, and 1 if it has one

@@ -1,15 +1,12 @@
 // What a car's surfaces catch of the light seen from nearby, and the dirt on them: ported from the web version's
 // src/lib/render/car-surface.ts. Places are the part's own, in metres, so that all of it rides with the car.
+// Metal flake isn't drawn: it is smaller than a pixel, and shows as white grains that sparkle (the web did until
+// December 2026).
 
 const vec3 DIRT_ON_CAR = vec3(0.16, 0.13, 0.095);
 /// Of the bumps in the lacquer, about as wide as orange peel's (m)
 const float PEEL_WIDTH = 0.0035;
 const float PEEL_HEIGHT = 1.2e-5;
-/// No flake is smaller (m)
-const float LEAST_FLAKE = 0.00025;
-/// From where on flakes fade, and where they are gone (m)
-const float FLAKES_FADE = 12.0;
-const float FLAKES_GONE = 45.0;
 /// The nap of cloth, and how far brushing draws a metal's highlights out
 const float NAP_ROUGHNESS = 0.8;
 const float BRUSHED = 0.6;
@@ -55,25 +52,6 @@ vec3 withHeight(vec3 n, vec3 placeX, vec3 placeY, vec2 change, float face) {
     vec3 slope = sign(area) * (change.x * acrossY + change.y * acrossX);
     vec3 bumped = abs(area) * n - slope;
     return dot(bumped, bumped) > 1e-30 ? normalize(bumped) : n;
-}
-
-struct Flakes {
-    vec3 normal;
-    float amount;
-    vec3 tint;
-};
-
-/// The metal flake that a pixel shows: single ones in cells about its size, each tilted its own way
-/// @param pixel how wide it is on the surface (m)
-Flakes flakesAt(vec3 atPart, vec3 n, float pixel, float distant, float strength, float metallic, vec3 colour) {
-    float cell = LEAST_FLAKE * exp2(ceil(log2(max(pixel * 1.5, LEAST_FLAKE) / LEAST_FLAKE)));
-    vec3 random = hash3(floor(atPart / cell) + 0.5);
-    Flakes f;
-    f.normal = normalize(n + (hash3(random * 91.7) - 0.5) * 0.5);
-    f.amount = strength * (0.25 + 0.75 * metallic) * step(0.6, random.x) *
-               (1.0 - smoothstep(FLAKES_FADE, FLAKES_GONE, distant));
-    f.tint = mix(vec3(1.0), colour / max(max(colour.r, max(colour.g, colour.b)), 1e-3), 0.5);
-    return f;
 }
 
 /// A window lets less through and reflects more at a glancing angle. From inside it stays clear.

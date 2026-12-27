@@ -46,7 +46,7 @@ struct MaterialConstants {
     /// The average colour of the ground's closer picture, which is the emissive one, and how wide it is (m);
     /// 0 for none
     std::array<float, 4> closer;
-    /// CarFinish's flakes, lacquer's bumps, whether it is brushed; 1 for a body, 2 for one that gets dirty, 3
+    /// Nothing, CarFinish's lacquer's bumps, whether it is brushed; 1 for a body, 2 for one that gets dirty, 3
     /// for glass
     std::array<float, 4> finish;
     /// The nap's colour, and whether there is one
@@ -163,8 +163,7 @@ MaterialConstants constantsOf(const Material& m) {
     out.ground[3] = static_cast<float>(m.cable);
     const CarFinish& car = m.finish;
     if (car.surface == CarSurface::Body)
-        out.finish = {static_cast<float>(car.flake), static_cast<float>(car.peel), 0.0F,
-                      car.dirties ? 2.0F : 1.0F};
+        out.finish = {0.0F, static_cast<float>(car.peel), 0.0F, car.dirties ? 2.0F : 1.0F};
     else if (car.surface == CarSurface::Glass)
         out.finish = {0.0F, 0.0F, 0.0F, 3.0F};
     out.finish[2] = car.brushed ? 1.0F : 0.0F;

@@ -84,8 +84,7 @@ struct CarFinish {
     CarSurface surface = CarSurface::None;
     /// Dust and mud stick to it
     bool dirties = false;
-    /// How much its metal flakes glint, and how far its lacquer is from flat ("orange peel"); 0 for neither
-    double flake = 0.0;
+    /// How far its lacquer is from flat ("orange peel"); 0 for none
     double peel = 0.0;
     /// Cloth: the colour of its fibres, seen along the surface
     std::optional<std::array<double, 3>> nap;
