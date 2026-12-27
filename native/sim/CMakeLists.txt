@@ -127,6 +127,8 @@ add_library(lcd_sim STATIC
     race_setup.hpp
     race_timing.cpp
     race_timing.hpp
+    race_fuel.cpp
+    race_fuel.hpp
     racecraft.cpp
     racecraft.hpp
     road_texture.cpp
@@ -188,6 +190,7 @@ add_library(lcd_sim STATIC
     vehicle_gears.cpp
     vehicle_heat.cpp
     vehicle_parts.hpp
+    vehicle_rails.cpp
     vehicle_tyres.cpp
     vehicle_walls.cpp
     walls.cpp
@@ -195,7 +198,16 @@ add_library(lcd_sim STATIC
     pit_crew.cpp
     pit_guide.cpp
     pit_lane.cpp
+    driver_stops.cpp
     pit_plans.cpp
+    pit_run.cpp
+    pit_run.hpp
+    qualifying.cpp
+    qualifying.hpp
+    race_stops.cpp
+    race_stops.hpp
+    tyre_calls.cpp
+    tyre_calls.hpp
     pit_plans.hpp
     player_limits.cpp
     player_limits.hpp
@@ -207,6 +219,10 @@ add_library(lcd_sim STATIC
     wheel_debris.cpp
     wheel_debris.hpp
     walls.hpp
+    forecast.cpp
+    forecast.hpp
+    road_rubber.cpp
+    road_rubber.hpp
     weather.cpp
     weather.hpp
     wet_tyre.cpp

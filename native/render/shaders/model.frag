@@ -201,7 +201,6 @@ void main() {
     if (FINISHES && clearcoat > 0.0)
         clearcoat *= texture(clearcoatMap, laid(m.coatAt, m.coatPlus.xy)).r;
     vec3 coatNormal = surface;
-    Flakes flakes = Flakes(n, 0.0, vec3(0.0));
     float dirt = finished && m.finish.w == 2.0 && grime.x > 1e-3 ? dirtOnCar(atPart, place) : 0.0;
     if (dirt > 0.0) {
         colour.rgb = mix(colour.rgb, DIRT_ON_CAR, dirt * 0.85);
@@ -222,8 +221,6 @@ void main() {
         vec2 slope = vec2(dFdx(bumps), -dFdy(bumps));
         if (peel > 0.0 && clearcoat > 0.0)
             coatNormal = withHeight(surface, placeX, placeY, slope, face);
-        if (finished && m.finish.x > 0.0 && distant < FLAKES_GONE)
-            flakes = flakesAt(atPart, n, pixel, distant, m.finish.x * (1.0 - dirt), metallic, colour.rgb);
         if (WET && finished && grime.y > 0.0 && (m.finish.w == 1.0 || m.finish.w == 2.0) &&
             !keptDry(place)) {
             float level = dot(n, groundUnderCar().xyz);
@@ -344,8 +341,6 @@ void main() {
             here *= 1.0 - napMost * max(napSeen, napAround(nl));
             overNap += lit * nap * napHighlight(nl, nv, clamp(dot(n, between), 0.0, 1.0));
         }
-        if (FINISHES && flakes.amount > 0.0)
-            here += lit * flakes.tint * flakes.amount * 5.0 * pow(clamp(dot(flakes.normal, between), 0.0, 1.0), 900.0);
         direct += here;
         if (clearcoat > 0.0)
             onCoat += clamp(nlC, 0.0, 1.0) * lightHere *

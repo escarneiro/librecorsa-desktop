@@ -445,6 +445,15 @@ double PitLane::trackSAt(double laneM) const {
     return wrapPos(s, trackLength_);
 }
 
+PitLane::Nearest PitLane::nearest(double x, double z, double mostM) const {
+    const LanePlace at = projectPolyline(*this, x, z, 0, std::min(px.size() - 1, indexAt(cum, mostM) + 1));
+    return {at.laneM, at.offset};
+}
+
+double PitLane::entryS(double before) const {
+    return wrapPos(leaveTrackS - before, trackLength_);
+}
+
 PitLanePoint PitLane::pointAt(double laneM) const {
     const double m = js::max(0.0, js::min(length, laneM));
     const std::size_t i = std::min(px.size() - 2, indexAt(cum, m));

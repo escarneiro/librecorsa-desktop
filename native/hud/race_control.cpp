@@ -38,6 +38,11 @@ std::string whyOf(const RaceCall& call, const std::string& other) {
         return "Jump start · well out of grid box";
     case RaceFault::PitSpeeding:
         return "Pit lane speeding (over " + js::toFixed(call.limit, 0) + " km/h)";
+    case RaceFault::MissedStops:
+        return call.limit == 1.0 ? "Missed required pit stop"
+                                 : "Missed " + js::toFixed(call.limit, 0) + " required pit stops";
+    case RaceFault::MissedCompound:
+        return "Two dry tyre compounds not used";
     case RaceFault::TrackLimits:
         return "Track limits";
     case RaceFault::Damage:

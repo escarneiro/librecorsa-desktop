@@ -39,7 +39,10 @@ PitSheet pitSheet(const PitReading& pit, const PitPlans& plans) {
     const double repair = damaged ? repairSeconds(pit.damage, 0) : 0.0;
     out.repairs = pit.orders.repair && damaged;
     out.repair = !pit.orders.repair ? "Off" : damaged ? "On +" + js::toFixed(repair, 1) + " s" : "On";
-    out.stops = stopsText(pit.stops);
+    out.stops = pit.required > 0 ? js::text(pit.stops) + " of " + js::text(pit.required) + " stops"
+                                 : stopsText(pit.stops);
+    out.owes = pit.required > pit.stops;
+    out.twoCompounds = pit.twoCompounds;
     out.damage = damaged ? whole(pit.damage * 100.0) + "% damage" + kDot + "repair adds " +
                                js::toFixed(repair, 1) + " s"
                          : "No damage to repair";
@@ -52,7 +55,8 @@ std::string pitSummary(const PitReading& pit) {
     return pit.orders.boxing ? "Boxing" : stopsText(pit.stops);
 }
 
-std::optional<PitPill> pitPill(const PitReading& pit, double kmh, SpeedUnit unit, const std::string& limiterKey) {
+std::optional<PitPill> pitPill(const PitReading& pit, double kmh, SpeedUnit unit, const std::string& limiterKey,
+                               bool lastLaps) {
     using Tone = PitPill::Tone;
     PitPill out;
     const std::string box = "Box " + js::text(static_cast<double>(pit.box) + 1.0);
@@ -116,10 +120,20 @@ std::optional<PitPill> pitPill(const PitReading& pit, double kmh, SpeedUnit unit
     case PitPhase::Track:
         break;
     }
-    if (!pit.limiter)
+    if (pit.limiter) {
+        limiter();
+        out.ring = Tone::Info;
+        return out;
+    }
+    if (pit.required <= pit.stops)
         return std::nullopt;
-    limiter();
-    out.ring = Tone::Info;
+    out.badge = "Pit " + js::text(pit.stops) + "/" + js::text(pit.required);
+    if (lastLaps) {
+        const int left = pit.required - pit.stops;
+        out.tone = out.ring = Tone::Warn;
+        out.urgent = true;
+        out.line = std::string("Box") + kDot + js::text(left) + (left == 1 ? " stop" : " stops") + " required";
+    }
     return out;
 }
 
@@ -145,6 +159,11 @@ std::optional<RecoveryWords> recoveryWords(const RecoveryReading& recovery) {
     case Immobile::Stuck:
         out.title = "Car stuck";
         out.detail = "The car is not moving";
+        out.alarm = true;
+        break;
+    case Immobile::NoFuel:
+        out.title = "Out of fuel";
+        out.detail = "The tank is empty";
         out.alarm = true;
         break;
     case Immobile::OffRoad:

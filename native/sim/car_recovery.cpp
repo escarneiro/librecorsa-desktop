@@ -66,6 +66,9 @@ std::optional<ImmobileWatch::Found> ImmobileWatch::update(const Frame& f) {
         }
     }
 
+    // One that is spared an empty tank goes on
+    if (f.ranDry && stopped_ >= kStandingOffer)
+        return Found{Immobile::NoFuel, true};
     if (f.stalled)
         return Found{Immobile::Stalled, stopped_ >= kStandingOffer && stalled_ >= kStalledOffer};
     if (stuck_)

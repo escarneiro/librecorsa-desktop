@@ -8,6 +8,7 @@
 #include "sim/live_guide.hpp"
 #include "sim/own_pace.hpp"
 #include "sim/pit_lane.hpp"
+#include "sim/race_fuel.hpp"
 #include "sim/race_start.hpp"
 #include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
@@ -119,6 +120,11 @@ public:
     /// The same on the lane itself, or on the lap this far before the lane leaves it. For trials
     /// @param laneM along the lane (m), negative before it
     void toPitLane(double laneM);
+    /// Moved down the lane along a path, with no forces: here now. Nothing without a pit lane
+    /// @param laneM, offset the same place against the lane, as `PitSpot`
+    void carryInPits(GroundPoint where, double heading, double speed, double laneM, double offset);
+    /// Back on the road there, and driving
+    void leavePits(GroundPoint where, double heading, double speed);
     /// At a standstill at the back of the grid, on the tyres it has. Spoils the lap
     void toBackOfGrid();
     /// The circuit's, if it has one
@@ -126,6 +132,17 @@ public:
 
     /// kg in the tank
     void refuel(double mass);
+    /// A race's fuel goes in now, and is burnt until the car's next start
+    void setRaceFuel(const RaceFuel& race);
+    /// What a lap of a race takes at most, driven by a copy of the car as it comes: some hundredths of a second's
+    /// work, more for a very long lap
+    std::optional<FuelLap> fuelLap() const;
+    /// A new one of the kind on the same circuit, as it comes
+    DrivenCar another() const;
+    /// Its engine needs it
+    bool ranDry() const { return burns() && !(fuel_ > 0.0); }
+    /// As much as its engine burns in this time, moved along its line (`driveFuelLap`)
+    void burnOnRails(double throttle, double seconds);
 
     /// The garage's changes to the car, put on it now (the web's `applyChassisSetup`): springs, bars, dampers, ride
     /// heights and the rest. A new fuel load goes in the tank now and at every start; other changes leave the fuel
@@ -152,7 +169,7 @@ public:
     GarageTuner tuner() const;
 
     /// The hour and the weather, from now on. They go on with the drive, and make the air, the wind and the
-    /// road under each wheel (the web's `TrackEnvironment`, but for the rubber on the road). Tyres already on
+    /// road under each wheel (the web's `TrackEnvironment`). Tyres already on
     /// the car keep their heat. Without them it is dry and still, and as warm as at the golden hour.
     void setWeather(const Weather& weather);
     const std::optional<Weather>& weather() const { return weather_; }
@@ -160,7 +177,9 @@ public:
     std::optional<Weather>& weather() { return weather_; }
     /// The weather of now around the car, which has none of its own: another looks after it
     void feel(const Weather& weather);
-    /// The same, once its tyres have swept some water off the road
+    /// Its tyres lay rubber on the road, before it feels the weather there
+    void layRubber(Weather& weather, double seconds) const;
+    /// The same, once its tyres have swept some water off the road and laid their rubber
     void dry(Weather& weather, double seconds);
 
     /// The air behind other cars that it drives in, from its next step on
@@ -223,7 +242,7 @@ public:
     bool automaticClutch = true;
     /// A car that is placed at rest waits out of gear
     bool restsInNeutral = false;
-    /// Off in every one of the web's modes: the races are short
+    /// Also outside of a race with fuel. Off in every one of the web's modes
     bool burnsFuel = false;
     /// Cars without tyre blankets leave the garage cold
     bool coldStarts = true;
@@ -246,6 +265,12 @@ public:
     std::function<void(const DriverInput&)> onStep;
 
 private:
+    /// A place of the road, as `CarPlace`
+    struct RoadPlace {
+        double s = 0.0;
+        double lateral = 0.0;
+    };
+    RoadPlace wheelPlace(std::size_t wheel, const TrackSample& here) const;
     void putAt(double s, double lateral, double speed, bool keepTyres);
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
     /// @param inPits it stands in the pit lane
@@ -259,10 +284,16 @@ private:
     AssistedCar assisted(double brake) const;
     void stepOnce(DriverInput input);
     void burnFuel(double throttle);
+    /// kg/s at full throttle, now
+    double fuelFlow() const;
+    bool burns() const { return burnsFuel || raceFuel_.has_value(); }
+    std::size_t engineMap() const;
+    /// The garage's load, for a start
+    void fillUp();
     bool recoverIfLost();
     bool turnsGently() const;
     void recoverIfStuck(double seconds);
-    void putBack(GroundPoint where, double heading, double s, bool inPits);
+    void putBack(GroundPoint where, double heading, double s, double speed, bool inPits);
     void findPlace();
     /// The car against the pit lane, once `place_` is known
     void followPitLane(double roadWidth);
@@ -292,6 +323,8 @@ private:
     std::optional<PitLaneTracker> pitTracker_;
     /// Just put down in the pit lane
     bool placedInPits_ = false;
+    /// Moved down the pit lane by `carryInPits`
+    bool carried_ = false;
     bool outside_ = false;
     /// It has been in the pit lane, and not back on the track yet: on the pit road it is on its way out
     bool pitVisit_ = false;
@@ -311,6 +344,8 @@ private:
     /// psi, at the tyres' own temperature for cold pressures: front left, front right, rear left, rear right
     std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;
+    /// In a race that burns fuel
+    std::optional<FuelLoad> raceFuel_;
     std::optional<Weather> weather_;
     Wake wake_;
     ContactBox contactBox_;

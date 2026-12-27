@@ -8,7 +8,7 @@
 /// The warnings at the top centre of the HUD, in every layout, for a car driven alone: when the web version
 /// shows them (its `wrong-way.ts`, `low-fuel.ts` and `useFuelUse`). Clocks are the caller's, in milliseconds.
 ///
-/// Only races burn fuel (`DrivenCar::burnsFuel`, from 8.15): until then it is never low.
+/// Only a race with "Fuel use" on burns fuel: elsewhere it is never low.
 namespace lcd::hud {
 
 /// Whether a car is driving the wrong way, a slide or a spin aside

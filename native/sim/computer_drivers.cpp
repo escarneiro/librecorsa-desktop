@@ -203,7 +203,8 @@ double ComputerDriver::lineHere() const {
     return lineOffset(circuit_.track.sampleAt(car_.place().s), drivenLine(car_.vehicle().car()));
 }
 
-void ComputerDriver::ready(std::uint32_t seed, int race, bool standing, DamageLevel damage) {
+void ComputerDriver::ready(std::uint32_t seed, int race, bool standing, DamageLevel damage, RaceStops* stops,
+                           std::size_t box) {
     Autopilot& driver = car_.autopilot();
     driver.cap = std::numeric_limits<double>::infinity();
     const std::uint32_t own = seedOf(profile_.code);
@@ -222,6 +223,12 @@ void ComputerDriver::ready(std::uint32_t seed, int race, bool standing, DamageLe
     car_.vehicle().damage = {};
     retiredAt_.reset();
     removed_ = false;
+    race_ = stops;
+    stops_ = {};
+    stops_.box = box;
+    stops_.used.start(car_.compound());
+    if (race_ != nullptr)
+        stops_.planned = plannedStops(race_->expected, race_->required, dice_);
     wallHits_ = car_.wallImpacts();
     hands_.become(skill_, dice_());
     hands_.reset();
@@ -255,6 +262,7 @@ void ComputerDriver::newLap() {
         tally_.mistakes++;
     }
     retune();
+    planStop();
 }
 
 void ComputerDriver::retune() {
@@ -286,6 +294,7 @@ void ComputerDriver::feel(Weather& weather, std::optional<CompoundSlot> called, 
     const double speed = std::abs(car_.place().forwards);
     if (speed > kRolling)
         weather.sweep(car_.place().s, car_.place().lateral - lineHere(), speed, seconds);
+    car_.layRubber(weather, seconds);
     car_.feel(weather);
     if (called && car_.autopilotDrives)
         chooseTyres(*called, seconds);
@@ -299,6 +308,12 @@ void ComputerDriver::chooseTyres(CompoundSlot called, double seconds) {
     TyreCall& call = *tyres_;
     if (!forRain(now))
         call.slick = now;
+    // It stops for them
+    if (!atOnce && race_ != nullptr && !clock_.finishedAt()) {
+        call.wanted = now;
+        call.waited = 0.0;
+        return;
+    }
     const CompoundSlot wanted = forRain(called) ? called : call.slick;
     // Another call waits a time of its own
     if (wanted == now || wanted != call.wanted)
@@ -354,7 +369,7 @@ double ComputerDriver::tyreGrip() const {
 /// Times its pace, on tyres that aren't warm yet
 double ComputerDriver::coldPace() const {
     const double length = js::max(1.0, circuit_.track.length());
-    const double laps = clock_.laps() + clamp(car_.place().s / length, 0.0, 1.0);
+    const double laps = clock_.laps() - stops_.since + clamp(car_.place().s / length, 0.0, 1.0);
     const double grip = tyreGrip();
     if (laps >= kWarmLaps || grip >= kWarmGrip)
         return 1.0;
@@ -433,6 +448,7 @@ void ComputerDriver::follow(const Course& course, double inWeather, double secon
     if (hands_.racing())
         aside_ =
             clamp(aside_, js::min(0.0, -course.half - course.line), js::max(0.0, course.half - course.line));
+    aside_ = asideForPits(seconds, now).value_or(aside_);
 
     // Off its line and behind others a corner is tighter
     const double inWake = 1.0 - 0.05 * js::max(0.0, 1.0 - wakeShare_);
@@ -488,6 +504,17 @@ HandledCar ComputerDriver::handled() const {
             .brake = car_.vehicle().lastInput().brake};
 }
 
+void ComputerDriver::noteWake() {
+    const Surroundings& around = car_.vehicle().surroundings;
+    const VehicleDamage& broken = car_.vehicle().damage;
+    // With what damage took off the car's own wings, as in the web version
+    const bool whole = broken.frontDownforce == 1.0 && broken.rearDownforce == 1.0 && broken.drag == 1.0;
+    const double left = whole ? 0.46 * around.wakeFrontDownforce + 0.54 * around.wakeRearDownforce
+                              : 0.5 * (around.wakeFrontDownforce * broken.frontDownforce +
+                                       around.wakeRearDownforce * broken.rearDownforce);
+    wakeShare_ = js::round(left * 1000.0) / 1000.0;
+}
+
 void ComputerDriver::drive(double seconds, double now, bool clear) {
     using Mode = DriverHands::Mode;
     const auto drives = [](Mode mode) { return mode == Mode::Racing || mode == Mode::Rejoining; };
@@ -503,14 +530,7 @@ void ComputerDriver::drive(double seconds, double now, bool clear) {
         tally_.spins++;
         learning_.interrupt();
     }
-    const Surroundings& around = car_.vehicle().surroundings;
-    const VehicleDamage& broken = car_.vehicle().damage;
-    // With what damage took off the car's own wings, as in the web version
-    const bool whole = broken.frontDownforce == 1.0 && broken.rearDownforce == 1.0 && broken.drag == 1.0;
-    const double left = whole ? 0.46 * around.wakeFrontDownforce + 0.54 * around.wakeRearDownforce
-                              : 0.5 * (around.wakeFrontDownforce * broken.frontDownforce +
-                                       around.wakeRearDownforce * broken.rearDownforce);
-    wakeShare_ = js::round(left * 1000.0) / 1000.0;
+    noteWake();
     car_.autopilotDrives = !how.byHand;
     PlayerInput input;
     if (how.byHand) {
@@ -580,6 +600,11 @@ ComputerDriver::Broken ComputerDriver::judge(double seconds, double now, const L
     };
     if (removed_)
         return out;
+    if (inPits()) {
+        count();
+        car_.vehicle().racing = !clock_.finishedAt();
+        return out;
+    }
     if (car_.wallImpacts() != std::exchange(wallHits_, car_.wallImpacts()) && car_.lastImpact()) {
         const WallImpact& hit = *car_.lastImpact();
         if (hit.speed >= DriverHands::kWallKnock)
@@ -663,8 +688,14 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
     blue_ = {};
     calls_.clear();
     paces_.clear();
+    if (stops) {
+        stops->calls.reset(seed + static_cast<std::uint32_t>(races_) * 0x9e37u);
+        stops->nextLook = 0.0;
+    }
     for (const auto& driver : drivers_) {
-        driver->ready(seed, races_, standing, damage);
+        driver->ready(seed, races_, standing, damage, stops ? &*stops : nullptr,
+                      stops ? boxOf(*stops->lane, paces_.size() + 1, drivers_.size() + (player != nullptr ? 1 : 0))
+                            : 0);
         paces_.push_back(&paceOf(driver->car().vehicle().car()));
     }
     if (player != nullptr) {
@@ -721,8 +752,9 @@ void DriverField::stirAir() {
 
 bool DriverField::clearBehind(const DrivenCar& car) const {
     const CarPlace& me = car.place();
-    for (const DrivenCar* other : cars_) {
-        if (other == nullptr || other == &car)
+    for (std::size_t i = 0; i < cars_.size(); i++) {
+        const DrivenCar* other = cars_[i];
+        if (other == &car || !onRoad(i))
             continue;
         const CarPlace& it = other->place();
         const double ahead = wrapHalf(it.s - me.s, circuit_.track.length());
@@ -736,10 +768,51 @@ bool DriverField::clearBehind(const DrivenCar& car) const {
     return true;
 }
 
+bool DriverField::onRoad(std::size_t car) const {
+    return car >= drivers_.size() || (!drivers_[car]->removed() && !drivers_[car]->inPits());
+}
+
+bool DriverField::pitExitClear(const DrivenCar& car) const {
+    // Up to so far behind, faster than this (m, m/s)
+    constexpr double kBehind = 140.0;
+    constexpr double kMoves = 8.0;
+    for (std::size_t i = 0; i < cars_.size(); i++) {
+        if (cars_[i] == &car || !onRoad(i) || (i < drivers_.size() ? drivers_[i]->retired() : playerRetired_))
+            continue;
+        const CarPlace& it = cars_[i]->place();
+        if (wrap(stops->lane->rejoinTrackS - it.s, circuit_.track.length()) < kBehind && it.forwards > kMoves)
+            return false;
+    }
+    return true;
+}
+
+void DriverField::lookAtWeather(const Weather* weather) {
+    constexpr double kEvery = 0.25;
+    if (!stops || now_ < stops->nextLook)
+        return;
+    stops->nextLook = now_ + kEvery;
+    for (std::size_t rank = 0; rank < order.size(); rank++)
+        if (order[rank] < drivers_.size())
+            drivers_[order[rank]]->hearWeather(weather != nullptr ? weather->lineWater() : 0.0, rank, now_);
+}
+
+double DriverField::lapSeconds() {
+    constexpr double kEvery = 10.0;
+    constexpr double kSlowest = 5.0;
+    // Nobody drives like that
+    constexpr double kAllowance = 1.04;
+    const double length = circuit_.track.length();
+    const OwnPace& pace = paceOf(drivers_.front()->car().vehicle().car());
+    double seconds = 0.0;
+    for (double s = 0.0; s < length; s += kEvery)
+        seconds += js::min(kEvery, length - s) / js::max(kSlowest, pace.at(s));
+    return seconds * kAllowance;
+}
+
 void DriverField::lookAtRoad() {
     std::vector<RoadCar>& road = plan_.cars();
     for (std::size_t i = 0; i < drivers_.size(); i++) {
-        road[i] = drivers_[i]->removed() ? RoadCar{} : drivers_[i]->seen();
+        road[i] = onRoad(i) ? drivers_[i]->seen() : RoadCar{};
         road[i].own = paces_[i];
         road[i].grid = i < grid_.size() ? grid_[i] : 0;
         road[i].owed = passes_.owes(i);
@@ -1007,6 +1080,7 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
     if (weather != nullptr && player_ != nullptr && !player_->weather())
         player_->dry(*weather, seconds);
     stirAir();
+    lookAtWeather(weather);
 
     heat_.cool(seconds);
     lookAtRoad();
@@ -1032,7 +1106,7 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
             continue;
         }
         ComputerDriver& driver = *drivers_[i];
-        if (driver.removed())
+        if (!onRoad(i))
             continue;
         const RoadDriver mind = driver.mind(weather);
         if (rolling_)
@@ -1046,6 +1120,10 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
         ComputerDriver& driver = *drivers_[i];
         if (driver.removed())
             continue;
+        if (driver.inPits() || driver.turnsIn(now_)) {
+            driver.drivePits(seconds, now_, pitExitClear(driver.car()));
+            continue;
+        }
         const int spins = driver.tally().spins;
         driver.drive(seconds, now_, clearBehind(driver.car()));
         if (driver.tally().spins > spins) {
@@ -1053,15 +1131,22 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
             incidents_.push_back({.kind = Incident::Kind::Spin, .car = i});
         }
     }
-    for (const CarTouch& cars : together_.part(cars_, now_))
+    // Nobody touches one in the pits
+    std::vector<DrivenCar*> solid = cars_;
+    for (std::size_t i = 0; i < drivers_.size(); i++)
+        if (!onRoad(i))
+            solid[i] = nullptr;
+    for (const CarTouch& cars : together_.part(solid, now_))
         touch(cars);
     for (std::size_t i = 0; i < drivers_.size(); i++) {
         ComputerDriver& driver = *drivers_[i];
-        if (driver.removed() || !driver.stuck(seconds) || !clearBehind(driver.car()))
+        if (!onRoad(i) || !driver.stuck(seconds) || !clearBehind(driver.car()))
             continue;
         lookAtRoad();
         driver.moved(plan_.setDown(i, now_));
     }
+    if (stops)
+        stops->laps = raceLaps;
     for (std::size_t i = 0; i < drivers_.size(); i++) {
         const ComputerDriver::Broken did =
             drivers_[i]->judge(seconds, now_, {.laps = laps, .flag = flagIsOut()}, heat_);

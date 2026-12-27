@@ -26,6 +26,8 @@ public:
     double at(const TrackSample& sample, double offset) const;
     /// How far left and right of the centreline the middle of the car may go
     std::array<double, 2> range(const TrackSample& sample) const;
+    /// The same for a line that was planned, and not only for as far as its own driver goes onto them
+    std::array<double, 2> widest(const TrackSample& sample) const;
     /// And without the kerbs
     std::array<double, 2> road(const TrackSample& sample) const;
     /// What the car can do (m/s), straight between the even places of the lap that have a speed
@@ -69,6 +71,8 @@ private:
     /// @param kerbs onto them, where the car takes them
     Bends bends(const Track& track, bool kerbs) const;
     std::array<double, 2> onKerbs(const TrackSample& sample, const std::array<double, 2>& road) const;
+    /// The most that `onKerbs` may take of them
+    std::array<double, 2> withKerbs(const TrackSample& sample, const std::array<double, 2>& road) const;
     void planMeasured(const Bends& bends, std::span<const float> shares);
     std::vector<float> plannedByBrakes(const Bends& bends) const;
     double cornering(double speed) const;

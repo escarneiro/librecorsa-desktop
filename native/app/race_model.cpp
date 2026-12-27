@@ -3,6 +3,7 @@
 #include "content/player_settings.hpp"
 #include "core/js_text.hpp"
 #include "hud/hud_format.hpp"
+#include "hud/qualifying_words.hpp"
 #include "sim/drive_state.hpp"
 
 #include <QVariantMap>
@@ -415,6 +416,27 @@ QVariantMap RaceModel::launch() const {
             {"clutchIn", cue_->clutchIn},
             {"revs", cue_->revs},
             {"revsUp", cue_->revsUp}};
+}
+
+int RaceModel::startsIn() const {
+    return state_ && state_->gridFor ? static_cast<int>(std::ceil(*state_->gridFor)) : 0;
+}
+
+QVariantList RaceModel::qualifiers() const {
+    QVariantList out;
+    if (startsIn() == 0)
+        return out;
+    std::vector<std::optional<double>> laps;
+    for (const RaceState::Qualifier& of : state_->qualifiers)
+        laps.push_back(of.lap);
+    const std::vector<std::string> words = hud::qualifierLaps(laps);
+    for (std::size_t i = 0; i < words.size(); i++) {
+        const RaceState::Qualifier& of = state_->qualifiers[i];
+        out.append(QVariantMap{{"code", drivers_.code(of.car)},
+                               {"player", of.player},
+                               {"lap", QString::fromStdString(words[i])}});
+    }
+    return out;
 }
 
 int RaceModel::jumpPenalty() const {

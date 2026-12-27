@@ -1036,6 +1036,16 @@ Item {
         transformOrigin: Item.Top
         scale: hud.fit
 
+        Race.QualifyingClock {
+            objectName: "qualifyingClock"
+            anchors.horizontalCenter: parent.horizontalCenter
+            now: hud.model.qualifying
+        }
+        Race.QualifyingGrid {
+            objectName: "qualifyingGrid"
+            anchors.horizontalCenter: parent.horizontalCenter
+            rows: hud.race.qualifiers
+        }
         // The race's last lap, as the leader starts it
         Rectangle {
             objectName: "finalLapNotice"

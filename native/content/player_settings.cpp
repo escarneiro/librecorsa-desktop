@@ -111,12 +111,15 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.rounded({"race", "opponents"}, race.opponents, 1.0, RaceSetup::kMostOpponents);
     visit.choice({"race", "grid"}, race.grid, {"back", "middle", "front", "random"});
     visit.choice({"race", "aiGrid"}, race.aiGrid, {"pace", "qualifying", "reversed"});
+    visit.oneOf({"race", "qualifying"}, race.qualifying, {0.0, 5.0, 10.0, 15.0});
     visit.choice({"race", "damage"}, race.damage, {"off", "reduced", "full"});
     visit.choice({"race", "aggression"}, race.aggression, {"clean", "normal", "hard"});
     visit.choice({"race", "startMode"}, race.start, {"auto", "standing", "rolling"});
     visit.choice({"race", "launch"}, race.launch, {"assisted", "manual"});
     visit.choice({"race", "rulePreset"}, race.rulePreset, {"auto", "open_wheel", "endurance_sprint"});
     visit.choice({"race", "trackLimits"}, race.trackLimits, {"auto", "off"});
+    visit.rounded({"race", "pitStops"}, race.pitStops, 0.0, RaceSetup::kMostStops);
+    visit.boolean({"race", "fuelUse"}, race.fuelUse);
     visit.rounded({"aiSkill"}, s.aiSkill, 0.0, 100.0);
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
     visit.boolean({"autoGearbox"}, s.autoGearbox);
@@ -239,6 +242,12 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"conditions", "weather"}, s.weather,
                  {"clear", "overcast", "light_rain", "heavy_rain", "drying", "dynamic"});
     visit.number({"conditions", "seed"}, s.weatherSeed, 0.0, 1e6);
+    visit.forecast({"conditions", "weatherNodes"}, s.forecast);
+    visit.number({"conditions", "weatherDurationS"}, s.forecastSeconds, 300.0, 86400.0);
+    visit.choice({"conditions", "surfacePreset"}, s.grip,
+                 {"green", "light", "medium", "natural", "heavy", "saturated"});
+    visit.oneOf({"conditions", "surfaceTimeScale"}, s.gripPace, {0.0, 0.5, 1.0, 2.0, 5.0});
+    visit.choice({"realism"}, s.realism, {"casual", "standard", "full"});
     visit.boolean({"timeOfDayChosen"}, s.timeOfDayChosen);
     visit.choice({"ui", "units", "temperature"}, s.temperatureUnit, {"c", "f"});
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});
@@ -410,6 +419,25 @@ Json jsonOf(const TunerPreset& preset) {
         patch["driveMode"] = *preset.driveMode;
     return {{"id", preset.id}, {"name", preset.name},       {"shortLabel", preset.shortLabel},
             {"patch", patch},  {"tcScale", kTractionScale}, {"absScale", kAbsScale}};
+}
+
+/// A moment of a forecast, with the usual for what it doesn't say (the web's `sanitizeWeatherNode`)
+ForecastNode forecastNodeIn(const Json& raw) {
+    ForecastNode out;
+    if (const Json* sky = field(raw, "sky"); sky && sky->is_string())
+        out.sky = skyCoverOf(sky->get<std::string>()).value_or(0);
+    const auto number = [&raw](const char* key, double other) {
+        const Json* v = field(raw, key);
+        const double x = v && v->is_number() ? v->get<double>() : NAN;
+        return std::isfinite(x) ? x : other;
+    };
+    out.rainChance = clamp(js::round(number("rainChance", kSkyCovers[out.sky].rainChance)), 0.0, 100.0);
+    out.air = clamp(number("temperatureC", out.air), -5.0, 50.0);
+    out.humidity = clamp(js::round(number("humidityPct", kSkyCovers[out.sky].humidity)), 0.0, 100.0);
+    out.wind = clamp(number("windSpeedKmh", out.wind), 0.0, 100.0);
+    const double from = std::fmod(js::round(number("windDirectionOctant", out.windFrom)), 8.0);
+    out.windFrom = static_cast<int>(from < 0.0 ? from + 8.0 : from);
+    return out;
 }
 
 /// Reads each field from a document, as `parsePlayerSettings` does
@@ -631,6 +659,17 @@ struct Reader {
             plans[i].repair = repair != plan.end() && repair->is_boolean() && repair->get<bool>();
         }
     }
+    void forecast(Path path, Forecast& nodes) const {
+        const Json* v = at(doc, path);
+        nodes.clear();
+        if (!v || !v->is_array() || v->size() > kMostForecastNodes)
+            return;
+        for (const Json& node : *v)
+            if (node.is_object() || node.is_array())
+                nodes.push_back(forecastNodeIn(node));
+        if (nodes.size() < 2)
+            nodes.clear();
+    }
     void presets(Path path, TunerPresets& presets) const {
         const Json* v = at(doc, path);
         for (std::size_t i = 0; i < kTunerPresets; i++)
@@ -747,6 +786,23 @@ struct Writer {
                            {"repair", plan.repair}});
         placeOf(doc, path) = out;
     }
+    /// Left out for none, as in the web
+    void forecast(Path path, const Forecast& nodes) const {
+        if (nodes.empty()) {
+            if (const auto group = doc.find(*path.begin()); group != doc.end() && group->is_object())
+                group->erase(*(path.begin() + 1));
+            return;
+        }
+        Json out = Json::array();
+        for (const ForecastNode& node : nodes)
+            out.push_back({{"sky", kSkyCovers[node.sky].id},
+                           {"rainChance", node.rainChance},
+                           {"temperatureC", node.air},
+                           {"humidityPct", node.humidity},
+                           {"windSpeedKmh", node.wind},
+                           {"windDirectionOctant", node.windFrom}});
+        placeOf(doc, path) = out;
+    }
     void presets(Path path, const TunerPresets& presets) const {
         Json out = Json::array();
         for (const TunerPreset& preset : presets)
@@ -811,6 +867,7 @@ struct Lister {
     void wheelRim(Path, const std::optional<WheelRim>&) const {}
     void pitPlans(Path, const PitPlans&) const {}
     void presets(Path, const TunerPresets&) const {}
+    void forecast(Path, const Forecast&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
 };
 
@@ -905,6 +962,7 @@ struct Setter {
     void wheelRim(Path, std::optional<WheelRim>&) const {}
     void pitPlans(Path, PitPlans&) const {}
     void presets(Path, TunerPresets&) const {}
+    void forecast(Path, Forecast&) const {}
     void wheelType(WheelSettings& wheel) const {
         const std::string* v = std::get_if<std::string>(&value);
         if (key == "wheel.type" && v && (*v == "direct_drive" || *v == "belt_gear")) {
@@ -985,6 +1043,14 @@ PlayerSettings parsePlayerSettings(const std::string& text) {
     }
 }
 
+RealismLevel realismOf(std::string_view level) {
+    if (level == "casual")
+        return {{.tyreWear = 0.0, .tyreHeat = 0.25, .wet = 0.5}, false};
+    if (level == "standard")
+        return {{.tyreWear = 1.0, .tyreHeat = 0.5, .wet = 0.75}, false};
+    return {{.tyreWear = 1.0, .tyreHeat = 1.0, .wet = 1.0}, true};
+}
+
 RaceSetup raceSetup(const PlayerSettings& settings, std::string_view carClass) {
     const RacePlan& plan = settings.race;
     RaceSetup out;
@@ -1007,6 +1073,9 @@ RaceSetup raceSetup(const PlayerSettings& settings, std::string_view carClass) {
     out.start = plan.start == "rolling" ? RaceSetup::Start::Rolling : RaceSetup::Start::Standing;
     out.byHand = plan.launch == "manual" && !settings.autoGearbox;
     out.limits = limitsRules(carClass, plan.rulePreset, plan.trackLimits);
+    out.stops = static_cast<int>(plan.pitStops);
+    out.twoCompounds = openWheelRules(carClass, plan.rulePreset);
+    out.fuel = plan.fuelUse;
     return out;
 }
 

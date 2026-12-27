@@ -530,8 +530,10 @@ void SceneControls::setLive(bool live) {
         applySettings();
         putSetupOn();
         live_->askCrew([](PitCrew& crew) { crew.newRun(); });
-        if (race_)
-            live_->startRace(race_->seed, race_->setup);
+        if (qualifying_)
+            live_->startQualifying(settings_.race.qualifying * 60.0, race_->seed, race_->setup);
+        else if (race_)
+            live_->startRace(race_->seed, race_->setup, race_->qualified);
         else
             startOthers();
         stopsSeen_ = 0;
@@ -553,6 +555,7 @@ void SceneControls::setLive(bool live) {
         // Practice is alone on the circuit
         if (race_) {
             race_.reset();
+            qualifying_ = false;
             others_.setContent({}, 0, *track_);
         }
         stopFeeling();
@@ -612,6 +615,22 @@ void SceneControls::startOthers() {
         live_->startOthers(std::random_device{}(), damageLevelNamed(settings_.practiceDamage));
 }
 
+void SceneControls::raceBegins(const RaceState& race) {
+    qualifying_ = false;
+    race_->qualified = race.qualified;
+    // resetRun: as `startRun`, but the drive has started it already
+    runId_++;
+    autopilot_ = false;
+    restartHeld_ = false;
+    controls_.reset();
+    extraSwitches_.shut();
+    grime_ = {};
+    camera_.reset();
+    emit autopilotChanged();
+    // The menu is a race's now
+    emit liveChanged();
+}
+
 std::size_t SceneControls::othersMoving() const {
     if (!live_)
         return 0;
@@ -628,7 +647,10 @@ void SceneControls::startRun(bool flying) {
     closeSeatPanel();
     runId_++;
     autopilot_ = false;
-    live_->askCrew([flying, toGrid = race_.has_value()](PitCrew& crew) {
+    // The grid of qualifying stays for its race's next starts, unless there is to be none
+    if (race_ && settings_.race.qualifying == 0.0)
+        race_->qualified.reset();
+    live_->askCrew([flying, toGrid = racing()](PitCrew& crew) {
         crew.car().autopilotDrives = false;
         // Repaired before it is put down
         crew.newRun();
@@ -639,9 +661,9 @@ void SceneControls::startRun(bool flying) {
         else
             crew.car().toGrid();
     });
-    if (race_)
-        live_->startRace(race_->seed, race_->setup);
-    else
+    if (racing())
+        live_->startRace(race_->seed, race_->setup, race_->qualified);
+    else if (!qualifying_)
         startOthers();
     restartHeld_ = false;
     controls_.reset();
@@ -921,6 +943,8 @@ std::vector<SceneControls::MenuItem> SceneControls::menu() const {
     using enum MenuItem;
     if (racing())
         return {Resume, GridStart, RaceSettings, Garage, Conditions, Settings, MainMenu};
+    if (qualifying())
+        return {Resume, GridStart, EndQualifying, Garage, Conditions, Settings, MainMenu};
     return {Resume, GridStart, Garage, Conditions, Settings, MainMenu};
 }
 
@@ -935,6 +959,9 @@ QStringList SceneControls::menuItems() const {
             out.append(!racing()       ? QStringLiteral("Grid start")
                        : raceChanges() ? QStringLiteral("Apply & restart race")
                                        : QStringLiteral("Restart race"));
+            break;
+        case MenuItem::EndQualifying:
+            out.append(QStringLiteral("End qualifying"));
             break;
         case MenuItem::RaceSettings:
             out.append(QStringLiteral("Race settings"));
@@ -964,8 +991,13 @@ void SceneControls::restartRace() {
         restart();
         return;
     }
+    RunningRace again = *race_;
+    // Another field doesn't line up by the times of this one
+    if (settings_.race.qualifying == 0.0 || raceSetup(settings_).opponents != again.setup.opponents)
+        again.qualified.reset();
     // Another field may be on its way: as from the title screen
     toTitle();
+    again_ = std::move(again);
     startRace();
 }
 
@@ -1006,6 +1038,10 @@ void SceneControls::choose(int item) {
             emit restartAsked();
         else
             restart();
+        break;
+    case MenuItem::EndQualifying:
+        live_->endQualifying();
+        setPaused(false);
         break;
     case MenuItem::RaceSettings:
         emit raceSettingsAsked();
@@ -1071,7 +1107,10 @@ void SceneControls::raceReady() {
     if (!data_ || !others_.about())
         return;
     setAutopilot(false);
-    race_ = {raceSetup(settings_, carClass_), std::random_device{}()};
+    const std::optional<RunningRace> again = std::exchange(again_, std::nullopt);
+    race_ = {raceSetup(settings_, carClass_), again && again->qualified ? again->seed : std::random_device{}(),
+             again ? again->qualified : std::nullopt};
+    qualifying_ = !again && settings_.race.qualifying > 0.0;
     setLive(true);
 }
 
@@ -1086,6 +1125,7 @@ void SceneControls::drive() {
     }
     if (!data_)
         return;
+    again_.reset();
     setAutopilot(false);
     setLive(true);
 }
@@ -1377,6 +1417,8 @@ void SceneControls::applySettings() {
         car.automaticClutch = clutch;
         car.stickAssist = stick;
     });
+    const RealismLevel level = realismOf(settings_.realism);
+    live_->setRealism(level.physics, level.coldStarts);
     // A race has its own
     if (!race_)
         live_->askCrew([level = damageLevelNamed(settings_.practiceDamage)](PitCrew& crew) {
@@ -1476,7 +1518,9 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     if (settings_.timeOfDay != before.timeOfDay || settings_.timeScale != before.timeScale ||
         settings_.timeOfDayChosen != before.timeOfDayChosen || settings_.weather != before.weather ||
-        settings_.weatherSeed != before.weatherSeed)
+        settings_.weatherSeed != before.weatherSeed || settings_.forecast != before.forecast ||
+        settings_.forecastSeconds != before.forecastSeconds || settings_.grip != before.grip ||
+        settings_.gripPace != before.gripPace)
         startDay();
     applySettings();
     saveSettings();
@@ -1623,6 +1667,8 @@ void SceneControls::chooseWeather(const QString& name) {
         return;
     PlayerSettings next = settings_;
     next.weather = name.toStdString();
+    // In place of the player's own forecast
+    next.forecast.clear();
     // Other weather each time it is chosen
     if (next.weather == "dynamic")
         next.weatherSeed = 1 + QRandomGenerator::global()->bounded(9999);
@@ -1632,6 +1678,26 @@ void SceneControls::chooseWeather(const QString& name) {
     if (next == settings_ && given)
         startDay();
     changeSettings(next);
+}
+
+QVariantList SceneControls::forecast() const {
+    const Forecast nodes =
+        settings_.forecast.empty() || givenWeather_
+            ? usualForecast(givenWeather_.value_or(weatherOf(settings_.weather).value_or(WeatherKind::Clear)),
+                            startHour(), settings_.weatherSeed)
+            : settings_.forecast;
+    QVariantList out;
+    for (const ForecastNode& node : nodes) {
+        const std::string_view sky = kSkyCovers[node.sky].label;
+        out.append(QVariantMap{{"sky", QString::fromUtf8(sky.data(), static_cast<qsizetype>(sky.size()))},
+                               {"rain", node.rainChance},
+                               {"air", node.air}});
+    }
+    return out;
+}
+
+bool SceneControls::ownForecast() const {
+    return !givenWeather_ && !settings_.forecast.empty();
 }
 
 void SceneControls::startIn(WeatherKind kind) {
@@ -1644,7 +1710,11 @@ Weather SceneControls::startWeather() const {
             {.kind = givenWeather_.value_or(weatherOf(settings_.weather).value_or(WeatherKind::Clear)),
              .hour = startHour(),
              .pace = settings_.timeScale,
-             .seed = settings_.weatherSeed}};
+             .seed = settings_.weatherSeed,
+             .forecast = givenWeather_ ? Forecast{} : settings_.forecast,
+             .forecastSeconds = settings_.forecastSeconds,
+             .rubber = rubberOf(settings_.grip).value_or(kUsualRubber),
+             .rubberPace = settings_.gripPace}};
 }
 
 void SceneControls::startDay() {
@@ -1963,6 +2033,8 @@ SceneState SceneControls::drawn() {
         car = live_->pose(now);
         shape = live_->shape();
         readInstruments(live_->state());
+        if (qualifying_ && live_->state().race != nullptr)
+            raceBegins(*live_->state().race);
         const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
         const RaceDrivers drivers = RaceDrivers::of(
             settings_, live_->state().race != nullptr ? live_->state().race->order.size() : 0);
@@ -1997,6 +2069,7 @@ SceneState SceneControls::drawn() {
     SceneState state;
     state.sky = sky_;
     state.water = {weather_.water, weather_.lineWater, weather_.rain};
+    state.rubber = weather_.rubber;
     state.wind = {weather_.wind.x, weather_.wind.z};
     state.sprayAhead = live_ ? live_->state().spray : 0.0;
     state.cabin = cabin_;

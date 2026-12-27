@@ -13,8 +13,6 @@
 
 /// Race control in a race against the computer's drivers: whose fault a contact was, and what that costs (the
 /// web's `race-incidents.ts` and `penalty-ledger.ts`)
-///
-/// For later: stops that weren't made (8.16).
 namespace lcd {
 
 /// What happened on the road in a step
@@ -54,6 +52,9 @@ enum class RaceFault {
     JumpStart,
     BigJumpStart,
     PitSpeeding,
+    // At the flag: how many of the stops asked for weren't made (`limit`), and only one compound used
+    MissedStops,
+    MissedCompound,
     TrackLimits,
     Damage,
     /// Under a flag, and didn't give the place back
@@ -93,7 +94,7 @@ struct RaceCall {
     std::optional<std::size_t> other{};
     RaceFault why = RaceFault::None;
     Flag flag = Flag::None;
-    /// Of a penalty; in the pits, the limit (km/h) is `limit`
+    /// Of a penalty; for speeding in the pits, the limit (km/h) is `limit`
     double seconds = 0.0;
     double limit = 0.0;
     /// Seconds since the start

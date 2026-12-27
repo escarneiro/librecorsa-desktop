@@ -642,7 +642,18 @@ const char* SelfTest::contentStep(int k) {
             return since > kLoadFrames ? "the rolling race never started" : nullptr;
         if (const char* problem = tryRollingStart())
             return problem;
+        // Another, with a grid to qualify for
+        scene.setSettings({{"race.startMode", "standing"}, {"race.qualifying", 5.0}});
+        scene.startRace();
+        next();
+        return nullptr;
+    case 7:
+        if (!scene.qualifying())
+            return since > kLoadFrames ? "qualifying never started" : nullptr;
+        if (const char* problem = tryQualifying())
+            return problem;
         // The next drive is alone again
+        scene.setSettings({{"race.qualifying", 0.0}});
         scene.drive();
         next();
         return nullptr;
@@ -664,6 +675,8 @@ const char* SelfTest::askForRace() {
                        {"race.laps", 1.0},
                        {"race.grid", "back"},
                        {"race.damage", "off"},
+                       {"race.fuelUse", true},
+                       {"race.pitStops", 1.0},
                        {"race.startMode", "standing"},
                        {"race.launch", "manual"},
                        {"autoGearbox", false}});
@@ -671,6 +684,9 @@ const char* SelfTest::askForRace() {
         return "the race's grid isn't as its settings have it";
     auto* title = window_.overlay()->root()->findChild<QQuickItem*>("titleScreen");
     QMetaObject::invokeMethod(title, "openPanel", Q_ARG(QVariant, QStringLiteral("race")));
+    QQuickItem* stops = shownItem(title, "control-pitStops");
+    if (stops == nullptr || stops->property("value").toString() != "1")
+        return "the race's panel doesn't say how many stops it asks for";
     QQuickItem* start = shownItem(title, "startRace");
     if (start == nullptr)
         return "the race's panel has no start";
@@ -1008,6 +1024,60 @@ const char* SelfTest::tryRollingStart() {
     return nullptr;
 }
 
+const char* SelfTest::tryQualifying() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.qualifying && car.qualifying->left < 299.0; }) ||
+        scene.racing() || scene.liveState()->race || scene.othersMoving() > 0)
+        return "the player doesn't qualify alone";
+    scene.state();
+    const QQuickItem* line = visibleItem(root, "qualifyingLine");
+    if (line == nullptr || !line->property("text").toString().startsWith("4:"))
+        return "qualifying's clock isn't shown";
+    pressKey(Qt::Key_Escape);
+    if (!scene.paused() || scene.menuItems().size() != 7 || scene.menuItems()[2] != "End qualifying")
+        return "the pause menu can't end qualifying";
+    pressKey(Qt::Key_Down);
+    pressKey(Qt::Key_Down);
+    pressKey(Qt::Key_Return);
+    if (scene.paused())
+        return "the pause menu stayed after qualifying";
+    const auto stands = [](const DriveState& car) { return car.race && car.race->gridFor.has_value(); };
+    if (!driveUntil(30.0, stands))
+        return "no grid came of qualifying";
+    scene.state();
+    const auto laps = [&] {
+        std::vector<std::optional<double>> out;
+        for (const RaceState::Qualifier& of : scene.liveState()->race->qualifiers)
+            out.push_back(of.lap);
+        return out;
+    };
+    const std::vector<std::optional<double>> made = laps();
+    if (!scene.racing() || scene.qualifying() || made.size() != 4 || !made.front() || made.back() ||
+        !scene.liveState()->race->order.back().player)
+        return "the grid isn't as qualifying had it";
+    if (!showsOfRace("raceStartsIn") || visibleItem(root, "qualifyingGrid") == nullptr ||
+        visibleItem(root, "qualifyingClock") != nullptr)
+        return "the grid that qualifying made isn't shown";
+    if (scene.menuItems()[1] != "Restart race" || scene.raceChanges())
+        return "the pause menu isn't a race's after qualifying";
+    // The same grid again: at once, and with other settings
+    scene.restart();
+    if (!driveUntil(20.0, stands) || laps() != made)
+        return "the race started again on another grid than qualifying's";
+    scene.setSettings({{"race.laps", 3.0}});
+    scene.restartRace();
+    if (scene.qualifying() || !driveUntil(20.0, stands) || laps() != made)
+        return "a race with other settings lost its grid from qualifying";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights == 1; }))
+        return "the lights didn't come on after the grid was read";
+    scene.state();
+    if (visibleItem(root, "qualifyingGrid") != nullptr || showsOfRace("raceStartsIn"))
+        return "qualifying's grid stayed under the lights";
+    scene.toTitle();
+    return nullptr;
+}
+
 bool SelfTest::noWindowManager() const {
     return QGuiApplication::platformName() == "xcb" && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") &&
            qEnvironmentVariableIsEmpty("XDG_CURRENT_DESKTOP");
@@ -1177,6 +1247,23 @@ const char* SelfTest::tryInput() {
             };
             if (word("hudSurface") != "flooded" || word("hudClock") != "14:00")
                 return "the HUD doesn't show the weather";
+            // What it is to bring, opened; and a green road, which the drive then has
+            if (QQuickItem* moments = shownItem(conditions, "forecast"))
+                moments->setProperty("open", true);
+            window_.overlay()->polish();
+            const QQuickItem* sky = shownItem(conditions, "forecastSky4");
+            if (scene.forecast().size() != 5 || scene.ownForecast() || sky == nullptr ||
+                sky->property("text").toString() != scene.forecast().last().toMap().value("sky").toString())
+                return "Conditions doesn't show what heavy rain is to bring";
+            scene.setSettings({{"conditions.surfacePreset", "green"}, {"realism", "casual"}});
+            for (int i = 0; i < 100 && scene.state().rubber > 0.3; i++)
+                QThread::msleep(10);
+            if (scene.state().rubber > 0.3)
+                return "a green road chosen in Conditions didn't come";
+            if (QQuickItem* moments = shownItem(conditions, "forecast"))
+                moments->setProperty("open", false);
+            window_.overlay()->polish();
+            scene.setSettings({{"conditions.surfacePreset", "natural"}, {"realism", "full"}});
             scene.chooseWeather("clear");
             // Down to the times, four or two in a row
             for (int i = 0; i < 4 && !on("time-dawn") && !on("time-morning"); i++)

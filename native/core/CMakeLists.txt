@@ -19,3 +19,7 @@ add_library(lcd_core STATIC
 target_include_directories(lcd_core PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_core PUBLIC lcd_options)
 target_link_libraries(lcd_core PRIVATE v8_math)
+if(WIN32)
+    # The processors' times (system_load.cpp)
+    target_link_libraries(lcd_core PRIVATE ntdll)
+endif()

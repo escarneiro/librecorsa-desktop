@@ -442,6 +442,43 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
     askedRate_ = 0.0;
 }
 
+void Vehicle::carry(GroundPoint where, double heading, double speed) {
+    constexpr double kLookFromAbove = 3.0;
+    Vector3& at = state_.position;
+    GroundHit hit;
+    if (!carriedAt_) {
+        const double under = ground_->at({at.x, at.z}, at.y + kLookFromAbove, hit) ? hit.height
+                                                                                  : at.y - car_.chassis.gravityHeight;
+        carriedAt_ = at.y - under;
+    }
+    const double height = ground_->at(where, at.y + kLookFromAbove, hit) ? hit.height : at.y - *carriedAt_;
+    const Slope road = slopeAt(where, heading, height);
+    state_.orientation = fromAngles(js::asin(staticPitchSine()) - road.grade, heading, road.bank);
+    const double up = height + *carriedAt_ - at.y;
+    at = {where.x, height + *carriedAt_, where.z};
+    const double v = js::max(0.0, speed);
+    state_.velocity = {js::sin(heading) * v, 0.0, js::cos(heading) * v};
+    state_.turning = {};
+    for (VehicleWheel& wheel : state_.wheels) {
+        wheel.spin = v / js::max(kLeastRadius, orElse(wheel.rollingRadius, 0.35));
+        wheel.hubHeight += up;
+        wheel.contactHeight += up;
+        wheel.hubSpeed = 0.0;
+        wheel.mountPlace = rotated(wheel.mount, state_.orientation) + at;
+    }
+    state_.drive.gear = gearForSpeed(js::max(1.0, v));
+    state_.drive.engineSpeed = js::max(car_.engine.idle * kFromRpm, drivenSpin() * ratio());
+    findAxes();
+}
+
+double Vehicle::tyreWear() const {
+    double most = 0.0;
+    for (const VehicleWheel& wheel : state_.wheels)
+        for (const double strip : wheel.wear.strips)
+            most = js::max(most, strip / tyre(wheel).wearCliff);
+    return most;
+}
+
 bool Vehicle::isSane() const {
     const VehicleState& s = state_;
     if (!std::isfinite(s.position.x + s.position.y + s.position.z + s.velocity.x + s.velocity.y +

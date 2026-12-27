@@ -19,8 +19,7 @@
 ///
 /// Under a yellow flag or behind the virtual safety car it keeps its place and is slower.
 ///
-/// For later: the way into the pits (8.16). The web's lanes for two cars side by side through a corner are off
-/// there too, and left out.
+/// The web's lanes for two cars side by side through a corner are off there too, and left out.
 namespace lcd {
 
 /// A car on the road as the others see it

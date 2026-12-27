@@ -54,6 +54,7 @@ import {
   raceEventCards,
   raceMessages,
   RACING_LINE_OPTION_ROWS,
+  realism,
   racingLine,
   renderScale,
   roadDetailBlur,
@@ -109,6 +110,7 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
   // SettingsScreen says what the chosen one does
+  realism: { hint: null, why: "it changes with the choice, and rows are written once" },
   practiceDamage: { hint: null, why: "it changes with the choice, and rows are written once" },
   // The fourth is made in the browser, for when its files do not load
   uiSoundSet: { options: ["felt", "desk", "marimba"], why: "the port has the recorded sets only" },
@@ -266,7 +268,7 @@ add(assistLevel, "assistLevel");
 const levelWrites = Object.fromEntries(
   optionsOf(assistLevel).map((o) => [o.id, writes(assistLevel, o.id)]),
 );
-for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, pitGuide, autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength, practiceDamage]) add(row);
+for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, pitGuide, autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength, realism, practiceDamage]) add(row);
 for (const row of [...assistSliders("keyboard"), ...assistSliders("controller")]) add(row);
 // Controls
 for (const row of keyboardFeel) add(row);
@@ -359,6 +361,7 @@ const texts = {
   // The port has no time trial yet
   maxVisibleCars: settingsText.rows.maxVisibleCars.options,
   profile: settingsText.profile.driver,
+  realism: { casual: gameText.realism.casualDetail, standard: gameText.realism.standardDetail, full: gameText.realism.fullDetail },
   practiceDamage: { ...settingsText.rows.practiceDamage.hints, off: settingsText.rows.practiceDamage.hints.off.replace(" or time trial", "") },
   steeringPreset: settingsText.rows.steeringPreset,
   steeringFeel: setupText.steeringFeel,

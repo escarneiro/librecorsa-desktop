@@ -434,6 +434,8 @@ void MfdModel::showPit() {
                {"repair", text(sheet.repair)},
                {"repairs", sheet.repairs},
                {"stops", text(sheet.stops)},
+               {"owes", sheet.owes},
+               {"compounds", !sheet.twoCompounds ? 0 : *sheet.twoCompounds ? 1 : 2},
                {"damage", text(sheet.damage)},
                {"foot", text(sheet.foot)}};
         for (std::size_t i = 0; i < plans.size(); i++)

@@ -71,8 +71,15 @@ Column {
             label: "Car"
             hint: (panel.car.title || "") + " (entire field)"
         }
+        SettingRow {
+            objectName: "gridByQualifying"
+            visible: rules.qualifies
+            label: "Grid"
+            hint: "Set by qualifying, " + panel.cars + " cars"
+        }
         Disclosure {
             objectName: "showGrid"
+            visible: !rules.qualifies
             width: parent.width
             moreLabel: "Show grid (" + panel.cars + " cars)"
             lessLabel: "Hide grid"

@@ -30,7 +30,7 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 roadSquares;
     // How many squares along x and z, and 1 over the size of the marks' picture
     vec4 roadPicture;
-    // x: a square's pixels
+    // x: a square's pixels; y: how strongly the rubber line shows
     vec4 roadSquare;
     // The water on the road (WetRoad): how wet it is, off the racing line and on it, and how high its puddles stand there
     vec4 roadWater;
@@ -85,7 +85,7 @@ struct Material {
     // The average colour of a ground's closer picture, which lies in the emissive one's place, and how wide it is; 0 for
     // none
     vec4 closer;
-    // A car's (CarFinish): its flakes, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
+    // A car's (CarFinish): nothing, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
     // dirty, 3 for glass
     vec4 finish;
     // The nap's colour, and 1 if it has one

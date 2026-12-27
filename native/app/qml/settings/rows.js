@@ -345,6 +345,29 @@ var rows = {
    "100%"
   ]
  },
+ "realism": {
+  "id": "realism",
+  "kind": "segmented",
+  "label": "Simulation realism",
+  "hint": null,
+  "advanced": false,
+  "key": "realism",
+  "def": "full",
+  "options": [
+   {
+    "id": "casual",
+    "label": "Casual"
+   },
+   {
+    "id": "standard",
+    "label": "Standard"
+   },
+   {
+    "id": "full",
+    "label": "Full"
+   }
+  ]
+ },
  "practiceDamage": {
   "id": "practiceDamage",
   "kind": "segmented",
@@ -5532,6 +5555,11 @@ var texts = {
    "silver": "Silver",
    "lime": "Lime"
   }
+ },
+ "realism": {
+  "casual": "No tyre wear, forgiving tyre temperatures, milder rain",
+  "standard": "Tyre wear on, gentler tyre temperatures, slightly reduced rain",
+  "full": "Complete tyre and wet-weather model, cold tyres and brakes out of the garage"
  },
  "practiceDamage": {
   "off": "No damage in practice",

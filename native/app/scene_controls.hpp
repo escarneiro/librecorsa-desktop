@@ -138,6 +138,10 @@ class SceneControls : public QObject {
     /// The weather that drives start in, one of `kWeatherNames`
     Q_PROPERTY(QString weather READ weather NOTIFY conditionsChanged)
     /// The hour now, and whole °C: of the driven car's surroundings, or of a drive's start
+    /// What the drive starts with is to bring, as moments through it: { sky, rain (%), air (°C) }
+    Q_PROPERTY(QVariantList forecast READ forecast NOTIFY conditionsChanged)
+    /// That is the player's own, from the settings file, not `weather`'s
+    Q_PROPERTY(bool ownForecast READ ownForecast NOTIFY conditionsChanged)
     Q_PROPERTY(double hour READ hour NOTIFY conditionsChanged)
     Q_PROPERTY(double airTemperature READ airTemperature NOTIFY conditionsChanged)
     Q_PROPERTY(double roadTemperature READ roadTemperature NOTIFY conditionsChanged)
@@ -179,7 +183,7 @@ class SceneControls : public QObject {
 public:
     using Seat = DrivingView;
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
-    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu, RaceSettings };
+    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu, RaceSettings, EndQualifying };
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
@@ -253,7 +257,9 @@ public:
     std::size_t pitPaint() const { return lineGuide_.pits().size(); }
     /// What the marshals show
     const PostFlags& postFlags() const { return postFlags_; }
-    bool racing() const { return live_ != nullptr && race_.has_value(); }
+    /// Not while the player still qualifies for it
+    bool racing() const { return live_ != nullptr && race_.has_value() && !qualifying_; }
+    bool qualifying() const { return live_ != nullptr && qualifying_; }
     QObject* race() { return &raceModel_; }
     QVariantList raceGrid() const { return RaceModel::grid(settings_); }
     QString loadProblem() const { return loadProblem_; }
@@ -292,6 +298,8 @@ public:
     void setLive(bool live);
     /// The computer's cars start anew from where the player is, as every run does by itself. Only while live
     void startOthers();
+    /// Qualifying is over: its race has lined up
+    void raceBegins(const RaceState& race);
     /// How many of them are on their way
     std::size_t othersMoving() const;
     /// The autopilot drives the live car, which starts it. Without it the player drives, and the player taking
@@ -454,6 +462,8 @@ public:
     bool timePasses() const { return settings_.timeScale > 0.0; }
     bool fahrenheit() const { return settings_.temperatureUnit == "f"; }
     QString weather() const;
+    QVariantList forecast() const;
+    bool ownForecast() const;
     /// The hour of a time of day, by its name
     Q_INVOKABLE double hourOfTime(const QString& id) const;
     /// Picks when drives start, by its name, kept in the settings; one under way goes on from there at once
@@ -748,8 +758,14 @@ private:
     struct RunningRace {
         RaceSetup setup;
         std::uint32_t seed = 0;
+        /// What its grid is made of, after qualifying
+        std::optional<Qualified> qualified{};
     };
     std::optional<RunningRace> race_;
+    /// The player still qualifies for it
+    bool qualifying_ = false;
+    /// To start anew with other settings: without another qualifying, on the last one's grid
+    std::optional<RunningRace> again_;
     RaceModel raceModel_;
     bool loading_ = false;
     QString loadProblem_;

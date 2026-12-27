@@ -7,7 +7,9 @@
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
 #include "sim/lap_clock.hpp"
+#include "sim/pit_run.hpp"
 #include "sim/race_incidents.hpp"
+#include "sim/race_stops.hpp"
 #include "sim/racecraft.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/traffic_plan.hpp"
@@ -26,7 +28,7 @@
 /// pace, good and bad laps, corners that it brakes too late for, and hands that lose the car after a knock.
 /// Its car's own autopilot finds the way round, and a `TrafficPlan` the way past the others.
 ///
-/// For later: stops (8.16). The web's drive plans are left out: no car that runs here has one.
+/// The web's drive plans are left out: no car that runs here has one.
 namespace lcd {
 
 struct DriverProfile {
@@ -69,14 +71,43 @@ public:
     /// Before its first frame, once its car is where it starts from: at rest on the grid, or rolling anywhere
     /// @param seed of the race. The same one makes the same race
     /// @param standing it waits for a start, and takes its time to react
-    void ready(std::uint32_t seed, int race, bool standing, DamageLevel damage);
+    /// @param stops the race's, with a pit lane. Has to live until the next start
+    /// @param box of the lane's, for its own
+    void ready(std::uint32_t seed, int race, bool standing, DamageLevel damage, RaceStops* stops = nullptr,
+               std::size_t box = 0);
     /// Its lap's form. After `ready`, once the car feels the weather
     void newLap();
 
     /// The weather around the car, which sweeps the road dry; and which tyres it calls for. Those go on at
-    /// once, at the start or later on (for 8.16: in the pits)
+    /// once at the start; later on in the pits, or without a race's pit lane once they were called for long enough
     /// @param called what the water on the line calls for
     void feel(Weather& weather, std::optional<CompoundSlot> called, double seconds);
+    // With a race's pit lane
+    /// What the water on the line calls for, in the order of the race: 0 for the leader
+    void hearWeather(double lineWater, std::size_t rank, double now);
+    /// Whether it turns into the lane now, and is off the road from here on
+    bool turnsIn(double now);
+    /// Through the lane, instead of `drive`
+    /// @param clear nobody comes up to where the lane rejoins the road
+    void drivePits(double seconds, double now, bool clear);
+    /// Until it is back on the road nobody races it, or touches it
+    bool inPits() const { return stops_.run.has_value(); }
+    struct Stops {
+        /// In these laps, of those that the race asks for
+        std::vector<int> planned;
+        /// It comes in the next time round
+        std::optional<StopOrder> wanted;
+        std::optional<PitRun> run;
+        int made = 0;
+        /// The laps it had done as it last left the pits
+        int since = 0;
+        CompoundsUsed used;
+        /// `Vehicle::tyreWear` as its lap began
+        double wear = 0.0;
+        std::size_t box = 0;
+    };
+    const Stops& stops() const { return stops_; }
+
     /// The car as the others see it
     RoadCar seen() const;
     /// For its plan among them
@@ -166,6 +197,16 @@ private:
     void chooseTyres(CompoundSlot called, double seconds);
     double tyreGrip() const;
     double coldPace() const;
+    /// What others' wakes leave of its downforce
+    void noteWake();
+    /// As its lap begins
+    void planStop();
+    /// With the one it is on; and those in which it can still stop
+    int lapsLeft() const;
+    int stopLapsLeft() const;
+    CompoundSlot nextTyres() const;
+    /// Over to the side of the way in, as `aside`
+    std::optional<double> asideForPits(double seconds, double now) const;
 
     DrivenCar& car_;
     const Circuit& circuit_;
@@ -204,6 +245,8 @@ private:
     /// Another car touched it in this frame
     bool touched_ = false;
     std::optional<TyreCall> tyres_;
+    RaceStops* race_ = nullptr;
+    Stops stops_;
     /// The last step's downforce behind other cars, of its own
     double wakeShare_ = 1.0;
     std::uint64_t wallHits_ = 0;
@@ -236,6 +279,16 @@ public:
     /// on as before, but for the errors of a driver under pressure
     void drive(double seconds, Weather* weather = nullptr,
                double laps = std::numeric_limits<double>::infinity());
+    /// A race's, with a pit lane: its drivers make them. Before `start`
+    std::optional<RaceStops> stops;
+    /// The drivers look at the weather in the next `drive`: `order` is wanted for it, the cars as the race has them,
+    /// the leader first, the player's last of the numbers
+    bool looksAtWeather(double seconds) const { return stops && now_ + seconds >= stops->nextLook; }
+    std::vector<std::size_t> order;
+    /// How many laps there are, as far as anybody knows in the next `drive`
+    int raceLaps = 0;
+    /// How long a lap may take the first of the drivers (s)
+    double lapSeconds();
     /// Race control watches the next `drive`, with flags. In a race it always does
     struct Watch {
         /// For when the virtual safety car goes in
@@ -294,6 +347,11 @@ public:
 private:
     /// Nobody is beside the car, or comes up behind it
     bool clearBehind(const DrivenCar& car) const;
+    /// Nobody comes up to where the pit lane rejoins the road
+    bool pitExitClear(const DrivenCar& car) const;
+    /// Not taken away, and not in the pits
+    bool onRoad(std::size_t car) const;
+    void lookAtWeather(const Weather* weather);
     /// Who is on the road, and the air behind them
     void stirAir();
     void lookAtRoad();

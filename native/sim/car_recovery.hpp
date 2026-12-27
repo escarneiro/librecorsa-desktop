@@ -4,7 +4,7 @@
 
 /// A car that can't go on, and the way out: a tow to its pit box (the web's `immobile-car.ts` and `car-recovery.ts`).
 ///
-/// For later, as only a race has them: damage as the reason, an empty tank, and retiring (8.10, 8.15).
+/// For later, as only a race has them: damage as the reason, and retiring.
 namespace lcd {
 
 enum class Immobile {
@@ -13,7 +13,9 @@ enum class Immobile {
     /// The driver tries, and it doesn't move
     Stuck,
     /// It stands off the road, whatever it could do
-    OffRoad
+    OffRoad,
+    /// Its tank is empty, in a race that burns fuel
+    NoFuel
 };
 
 /// Finds out why the car doesn't move
@@ -32,6 +34,7 @@ public:
         double clutch = 0.0;
         int gear = 0;
         bool stalled = false;
+        bool ranDry = false;
         bool offTrack = false;
     };
     struct Found {

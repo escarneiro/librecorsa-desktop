@@ -1,5 +1,7 @@
 #include "sim/drive_thread.hpp"
 
+#include "core/jsmath.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <random>
@@ -96,20 +98,82 @@ void DriveThread::askCrew(std::function<void(PitCrew&)> change) {
 void DriveThread::startOthers(std::uint32_t seed, DamageLevel damage) {
     const std::lock_guard lock(orders_);
     asked_.push_back([this, seed, damage] {
+        session_.reset();
         others_.start(car_, seed, damage);
         othersOut_ = true;
     });
 }
 
-void DriveThread::startRace(std::uint32_t seed, const RaceSetup& setup) {
+void DriveThread::setRealism(const Realism& realism, bool coldStarts) {
     const std::lock_guard lock(orders_);
-    asked_.push_back([this, seed, setup] {
-        crew_.newRun();
-        crew_.damage().level = setup.damage;
-        others_.startRace(car_, seed, setup);
-        othersOut_ = true;
-        race_.reset();
+    asked_.push_back([this, realism, coldStarts] {
+        car_.vehicle().realism = realism;
+        car_.coldStarts = coldStarts;
+        others_.setRealism(realism);
     });
+}
+
+void DriveThread::startRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, seed, setup, qualified] { beginRace(seed, setup, qualified); });
+}
+
+void DriveThread::beginRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified) {
+    session_.reset();
+    crew_.newRun();
+    crew_.damage().level = setup.damage;
+    others_.startRace(car_, seed, setup, qualified);
+    othersOut_ = true;
+    race_.reset();
+}
+
+void DriveThread::startQualifying(double seconds, std::uint32_t seed, const RaceSetup& setup) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, seconds, seed, setup] {
+        // Alone, where nobody has to start anew for a scratch
+        crew_.damage().level = DamageLevel::Off;
+        crew_.newRun();
+        car_.toFlyingStart();
+        session_.reset(new Session{
+            .clock = QualifyingClock(seconds), .usual = UsualLap(car_), .seed = seed, .setup = setup});
+    });
+}
+
+void DriveThread::endQualifying() {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this] {
+        if (!session_)
+            return;
+        session_->clock.end();
+        session_->ended = true;
+    });
+}
+
+void DriveThread::qualify() {
+    if (!session_)
+        return;
+    // A frame of it for each of the player's steps is some four times as fast
+    session_->usual.drive(1);
+    const LapTimes& times = car_.times();
+    if (session_->clock.update(kVehicleStep, {.laps = times.lap,
+                                              .last = times.last,
+                                              .lastCounts = times.lastCounts,
+                                              .now = times.now,
+                                              .deleted = !times.counts,
+                                              .autopilot = car_.autopilotDrives}) == QualifyingClock::Stage::Done)
+        session_->ended = true;
+}
+
+void DriveThread::finishQualifying() {
+    // Of the others' lap at once: some milliseconds
+    constexpr int kFrames = 40;
+    if (!session_->usual.drive(kFrames))
+        return;
+    Qualified made{.best = session_->clock.best(), .usual = session_->usual.time()};
+    // That lap is a dry one: in the rain they are slower
+    if (made.usual && car_.weather())
+        made.usual = js::round(*made.usual / js::max(0.5, paceIn(*car_.weather(), car_, track_)));
+    beginRace(session_->seed, RaceSetup(session_->setup), made);
 }
 
 void DriveThread::setPaused(bool paused) {
@@ -173,20 +237,28 @@ bool DriveThread::takeOrders() {
 
 void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment) {
     for (std::uint64_t i = 0; i < steps; i++) {
+        if (session_ && session_->ended) {
+            // The car stands still meanwhile
+            finishQualifying();
+            feel(std::nullopt);
+            return;
+        }
         Race* const race = others_.race();
         const bool over = race != nullptr && race->phase() == RaceState::Phase::Finished;
         coolDown_.update(car_, track_, over, over && race->playerIsOut(), kVehicleStep);
         const bool held = race != nullptr && race->holdsPlayer();
-        car_.heldOnGrid = held && race->byHand();
+        car_.heldOnGrid = held && race->byHand() && !race->gridStands();
         if (race != nullptr)
             race->pedals = {.throttle = input_.throttle, .clutch = input_.clutch};
         rollUp(race);
+        crew_.stops().inRace(stopsAskedBy(race));
         if (coolDown_.active())
             crew_.drive(kVehicleStep, coolDown_.input());
         else if (!held || car_.heldOnGrid)
             crew_.drive(kVehicleStep, input_, towHeld_);
         others_.drive(kVehicleStep, held ? std::nullopt : crew_.wallBroke());
         judge();
+        qualify();
         steps_++;
         feel(moment(i));
         clearShifts(input_);
@@ -201,6 +273,16 @@ void DriveThread::followRun() {
     limits_.newRun(race != nullptr ? std::optional(race->setup().limits) : std::nullopt);
 }
 
+std::optional<PitStops::Asked> DriveThread::stopsAskedBy(const Race* race) const {
+    if (race == nullptr || !race->stops())
+        return std::nullopt;
+    const RaceStops& asked = *race->stops();
+    return PitStops::Asked{.required = asked.required,
+                           .twoCompounds = asked.asksTwoCompounds(),
+                           .box = boxOf(*asked.lane, 0, race->grid().size()),
+                           .tyres = car_.compound()};
+}
+
 void DriveThread::judge() {
     // s
     constexpr double kSpeedingInPits = 5.0;
@@ -208,6 +290,8 @@ void DriveThread::judge() {
     Race* const race = others_.race();
     if (race != nullptr && crew_.speeding() && !race->holdsPlayer())
         race->penalise(kSpeedingInPits, RaceFault::PitSpeeding, crew_.pit().value_or(PitReading{}).limitKmh);
+    if (race != nullptr)
+        race->judgeStops(crew_.stops().made(), crew_.stops().used());
     if (crew_.placed())
         limits_.moved();
     limits_.judge(kVehicleStep, race);
@@ -321,6 +405,12 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     next.drive.damage = crew_.damaged();
     lookAtRace();
     next.drive.race = race_;
+    next.drive.qualifying.reset();
+    if (session_)
+        next.drive.qualifying = QualifyingReading{.left = session_->clock.left(),
+                                                  .lastLap = session_->clock.stage() == QualifyingClock::Stage::LastLap,
+                                                  .counts = session_->clock.counts(),
+                                                  .best = session_->clock.best()};
     followRun();
     next.drive.limits = limits_.reading();
     next.drive.coolsDown = coolDown_.active();

@@ -50,21 +50,36 @@ std::vector<std::string> raceCodes(std::size_t drivers, std::string_view player)
     return out;
 }
 
-void Race::lineUp(std::uint32_t seed) {
+void Race::lineUp(std::uint32_t seed, const std::optional<Qualified>& qualified) {
     Dice dice(seed ^ 0x9e3779b9u);
     const auto& drivers = field_.drivers();
     std::vector<double> pace;
     for (const auto& driver : drivers)
-        pace.push_back(setup_.order == RaceSetup::Order::Qualifying
+        pace.push_back(qualified || setup_.order == RaceSetup::Order::Qualifying
                            ? driver->usualPace() * (1.0 + dice.around() * kLuck)
                            : driver->usualPace());
     std::vector<std::size_t> order(drivers.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::ranges::stable_sort(order, [&pace](std::size_t a, std::size_t b) { return pace[a] > pace[b]; });
-    if (setup_.order == RaceSetup::Order::Reversed)
+    if (setup_.order == RaceSetup::Order::Reversed && !qualified)
         std::ranges::reverse(order);
 
     grid_.assign(drivers.size() + (player_ != nullptr ? 1 : 0), 0);
+    qualifiers_.clear();
+    if (qualified && qualified->usual) {
+        std::vector<std::optional<double>> laps;
+        for (const std::size_t driver : order)
+            laps.emplace_back(qualifyingLap(*qualified->usual, pace[driver]));
+        if (player_ != nullptr) {
+            order.push_back(drivers.size());
+            laps.push_back(qualified->best);
+        }
+        for (const std::size_t i : qualifyingOrder(laps)) {
+            grid_[order[i]] = qualifiers_.size();
+            qualifiers_.push_back({.car = order[i], .player = order[i] == drivers.size(), .lap = laps[i]});
+        }
+        return;
+    }
     std::optional<std::size_t> mine;
     if (player_ != nullptr) {
         const std::size_t last = drivers.size();
@@ -92,13 +107,20 @@ void Race::lineUp(std::uint32_t seed) {
     }
 }
 
-void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, DrivenCar* player) {
+void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, DrivenCar* player,
+                 const std::optional<Qualified>& qualified) {
+    // To read the grid (s)
+    constexpr double kGridStands = 8.0;
     setup_ = setup;
     player_ = player;
+    // The road's rubber too
+    if (weather != nullptr)
+        weather->restart();
     if (seed_ != seed)
         dice_ = Dice(seed);
     seed_ = seed;
-    lineUp(seed);
+    qualified_ = qualified;
+    lineUp(seed, qualified);
     field_.playerBoldness = boldness(setup_.manners);
     const bool rolling = setup_.start == RaceSetup::Start::Rolling;
     for (std::size_t i = 0; i < field_.drivers().size(); i++) {
@@ -115,6 +137,9 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
         else
             player_->toGrid(grid_.back(), true);
     }
+    if (setup_.fuel)
+        fillUp();
+    askForStops();
     field_.start(seed, !rolling, setup_.damage, weather, player_);
     if (player_ != nullptr)
         player_->vehicle().racing = true;
@@ -126,6 +151,7 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     playerSplits_.clear();
     phase_ = rolling ? RaceState::Phase::Racing : RaceState::Phase::Lights;
     lightsFor_ = 0.0;
+    gridFor_ = !rolling && !qualifiers_.empty() ? kGridStands : 0.0;
     hold_ = kLeastHold + dice_() * kMoreHold;
     pedals = {};
     jumpWaits_ = false;
@@ -141,12 +167,72 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
         formUp(weather);
 }
 
+void Race::askForStops() {
+    stopsJudged_.assign(grid_.size(), false);
+    const PitLane* lane = player_ != nullptr           ? player_->pitLane()
+                          : field_.drivers().empty() ? nullptr
+                                                     : field_.drivers().front()->car().pitLane();
+    if (lane == nullptr) {
+        field_.stops.reset();
+        return;
+    }
+    const int minutes = setup_.timeLimit() ? setup_.minutes : 0;
+    RaceStops asked{.lane = lane, .twoCompounds = setup_.twoCompounds};
+    asked.expected = minutes > 0 ? (field_.drivers().empty() ? 1 : lapsIn(minutes, field_.lapSeconds())) : setup_.laps;
+    asked.required = possibleStops(setup_.stops, asked.expected, minutes);
+    if (minutes > 0)
+        asked.required = std::min(asked.required, std::max(0, asked.expected - 2));
+    asked.laps = field_.raceLaps = asked.expected;
+    field_.stops = std::move(asked);
+}
+
+void Race::judgeStops(std::size_t car, int made, const CompoundsUsed& used) {
+    if (!field_.stops || stopsJudged_[car])
+        return;
+    stopsJudged_[car] = true;
+    if (const int missed = field_.stops->required - made; missed > 0)
+        stewards_.penalise(now_, car, kMissedStop * missed, RaceFault::MissedStops, missed);
+    else if (field_.stops->asksTwoCompounds() && !used.satisfied())
+        stewards_.penalise(now_, car, kMissedCompound, RaceFault::MissedCompound);
+}
+
+void Race::judgeStops(int made, const CompoundsUsed& used) {
+    if (player_ != nullptr && field_.playerClock().finishedAt())
+        judgeStops(grid_.size() - 1, made, used);
+}
+
 const DrivenCar& Race::carOf(std::size_t car) const {
     return car < field_.drivers().size() ? field_.drivers()[car]->car() : *player_;
 }
 
 double Race::distanceOf(std::size_t car) const {
     return (car < field_.drivers().size() ? field_.drivers()[car]->clock() : field_.playerClock()).distance();
+}
+
+void Race::fillUp() {
+    const std::optional<double> minutes =
+        setup_.timeLimit() ? std::optional(static_cast<double>(setup_.minutes)) : std::nullopt;
+    std::vector<std::pair<DrivenCar*, double>> loads;
+    const auto add = [&](DrivenCar& car) {
+        const CarData& data = car.vehicle().car();
+        auto known = fuelLaps_.find(data.garageKey);
+        if (known == fuelLaps_.end())
+            known = fuelLaps_.emplace(data.garageKey, car.fuelLap()).first;
+        if (!known->second)
+            return false;
+        const FuelLap& lap = *known->second;
+        const double needed =
+            fuelNeeded(lap, fuelLaps(setup_.laps, minutes, lap), shareToLine(car.place().s, track_.length()));
+        loads.emplace_back(&car, needed);
+        return needed <= data.garage.mostFuel;
+    };
+    for (const auto& driver : field_.drivers())
+        if (!add(driver->car()))
+            return;
+    if (player_ != nullptr && !add(*player_))
+        return;
+    for (const auto& [car, needed] : loads)
+        car->setRaceFuel({.needed = needed, .ownChange = car == player_});
 }
 
 void Race::formUp(const Weather* weather) {
@@ -293,6 +379,11 @@ int Race::mostLaps() const {
 }
 
 void Race::drive(double seconds, Weather* weather) {
+    if (gridStands()) {
+        gridFor_ = js::max(0.0, gridFor_ - seconds);
+        field_.hold();
+        return;
+    }
     if (phase_ == RaceState::Phase::Lights) {
         lightsFor_ += seconds;
         field_.hold();
@@ -307,7 +398,20 @@ void Race::drive(double seconds, Weather* weather) {
     for (std::size_t i = 0; i < field_.drivers().size(); i++)
         field_.drivers()[i]->careful = stewards_.caution(i, now_);
     field_.watch.emplace(dice_, phase_ == RaceState::Phase::Racing, isClosing());
-    field_.drive(seconds, weather, lapsToRun(now_));
+    if (field_.looksAtWeather(seconds)) {
+        field_.order.clear();
+        for (const Racer& racer : racers())
+            field_.order.push_back(racer.car);
+    }
+    const double laps = lapsToRun(now_);
+    if (field_.stops)
+        field_.raceLaps = setup_.timeLimit() ? lastLap_.value_or(field_.stops->expected) : setup_.laps;
+    field_.drive(seconds, weather, laps);
+    for (std::size_t i = 0; i < field_.drivers().size(); i++) {
+        const ComputerDriver& driver = *field_.drivers()[i];
+        if (driver.clock().finishedAt())
+            judgeStops(i, driver.stops().made, driver.stops().used);
+    }
     // Again, for a first car that has just got there
     watchFormation(0.0);
     std::vector<Incident> happened = field_.incidents();
@@ -416,7 +520,7 @@ std::vector<Racer> Race::racers() const {
 }
 
 int Race::lights() const {
-    return phase_ == RaceState::Phase::Lights
+    return phase_ == RaceState::Phase::Lights && lightsFor_ > 0.0
                ? std::min(5, 1 + static_cast<int>(std::floor(lightsFor_ / kLightEvery)))
                : 0;
 }
@@ -427,6 +531,10 @@ RaceState Race::state() {
     RaceState out;
     out.phase = phase_;
     out.lights = lights();
+    if (gridStands())
+        out.gridFor = gridFor_;
+    out.qualifiers = qualifiers_;
+    out.qualified = qualified_;
     out.now = now_;
     out.formation = formation_;
     // By the formation's own speed, which doesn't flicker
@@ -477,10 +585,18 @@ RaceState Race::state() {
             standing.interval = standing.gap - before;
         before = standing.gap;
         const DrivenCar& car = racer.player ? *player_ : field_.drivers()[racer.car]->car();
-        standing.inPits = car.place().pit.has_value();
         standing.tyres = car.compound();
-        if (racer.player)
+        if (racer.player) {
+            standing.inPits = car.place().pit.has_value();
             out.position = i + 1;
+        } else {
+            const ComputerDriver::Stops& stops = field_.drivers()[racer.car]->stops();
+            standing.inPits = stops.run.has_value();
+            standing.stops = stops.made;
+            if (stops.run && stops.run->phase() == PitRun::Phase::Service)
+                standing.box = {.done = js::round((stops.run->total() - stops.run->left()) * 100.0) / 100.0,
+                                .total = stops.run->total()};
+        }
     }
     out.calls = stewards_.calls(now_);
     if (out.calls.size() > kMostCalls)

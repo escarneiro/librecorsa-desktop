@@ -64,6 +64,7 @@ Item {
                 role: "title"
                 size: 15
                 lineHeightFactor: 1
+                color: pill.pit.urgent ? Theme.caution : Theme.chalk
                 text: pill.pit.line ?? ""
             }
         }

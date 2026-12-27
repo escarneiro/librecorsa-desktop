@@ -42,7 +42,7 @@ public:
         std::array<float, 4> squares{};
         /// How many squares along x and z, and 1 over the picture's size across and down
         std::array<float, 4> picture{};
-        /// A square's pixels
+        /// A square's pixels, and how strongly the racing line's rubber shows
         std::array<float, 4> square{};
     };
 
@@ -57,6 +57,8 @@ public:
     /// @param water on the road
     void advance(VkCommandBuffer commands, std::size_t frame, bool kept, double seconds,
                  const RoadMarks::Car* car, const WetRoad& water);
+    /// @param rubber on the racing line, 0 to 1 (`Weather`)
+    void setRubber(double rubber);
     /// RoadMarks::drying, if marks are left
     bool drying() const { return kept_ && laid_->drying(); }
 
@@ -66,6 +68,7 @@ public:
 
 private:
     std::array<float, 4> rubberPlace_;
+    float strength_ = 1.0F;
     SmoothSampler smooth_;
     std::optional<TextureImage> rubber_;
     std::optional<TextureImage> index_;

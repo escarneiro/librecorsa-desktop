@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/vector3.hpp"
+#include "sim/forecast.hpp"
+#include "sim/road_rubber.hpp"
 
 #include <array>
 #include <cstddef>
@@ -9,11 +11,10 @@
 
 /// A session's weather and what it does to the road (the web's `sim/weather.ts`): the hour, clouds, rain,
 /// wind, the air's and the road's temperatures, and the water on the road, which rain brings and which runs
-/// off, dries and is swept off the racing line by the cars. All of it follows from what the session starts
-/// with.
+/// off, dries and is swept off the racing line by the cars; and the rubber there, which rain washes off. All of
+/// it follows from what the session starts with.
 ///
-/// Clouds, rain and wetness go from 0 to 1, water is in mm, temperatures in °C. For later (milestone 8):
-/// forecasts of the player's own.
+/// Clouds, rain and wetness go from 0 to 1, water is in mm, temperatures in °C.
 
 namespace lcd {
 
@@ -42,10 +43,22 @@ public:
         double pace = 0.0;
         /// Of dynamic weather
         double seed = 1.0;
+        /// Of the player's own, in place of the kind's changes
+        Forecast forecast{};
+        /// How long that takes (s of the weather)
+        double forecastSeconds = kForecastSeconds;
+        /// On the road at the start, and how fast that changes (`RoadRubber`)
+        double rubber = kUsualRubber;
+        double rubberPace = 1.0;
     };
     /// @param length the lap's, in metres
     Weather(double length, const Start& start);
 
+    /// The rubber on the road, which the cars change
+    RoadRubber rubber;
+
+    /// As it began
+    void restart();
     void advance(double seconds);
     /// A car passes and takes some of the racing line's water with it
     /// @param fromLine metres
@@ -72,6 +85,7 @@ private:
     /// The line dries by itself in each part of the lap
     static constexpr std::size_t kParts = 64;
     std::size_t part(double s) const;
+    void follow(const ForecastNow& now);
 
     double length_;
     Start start_;
@@ -80,6 +94,8 @@ private:
     double passed_ = 0.0;
     double cloud_ = 0.0;
     double rain_ = 0.0;
+    /// Times how fast the road dries
+    double drying_ = 1.0;
     double air_ = 0.0;
     double road_ = 0.0;
     Vector3 wind_;
@@ -87,6 +103,10 @@ private:
     /// Of `water_`, on the racing line
     std::array<double, kParts> onLine_{};
 };
+
+/// What each kind of weather brings through a session, for showing it: five moments
+/// @param hour of the start
+Forecast usualForecast(WeatherKind kind, double hour, double seed);
 
 /// What there is to see of it at one moment
 struct WeatherNow {
@@ -96,6 +116,8 @@ struct WeatherNow {
     // On the road, away from the racing line and on it
     double water = 0.0;
     double lineWater = 0.0;
+    /// On the racing line, over the whole lap
+    double rubber = kUsualRubber;
     Vector3 wind;
 };
 WeatherNow weatherNow(const Weather& weather);

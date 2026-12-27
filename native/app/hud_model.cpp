@@ -5,6 +5,7 @@
 #include "core/jsmath.hpp"
 #include "hud/damage_words.hpp"
 #include "hud/pit_sheets.hpp"
+#include "hud/qualifying_words.hpp"
 #include "hud/race_feed.hpp"
 #include "hud/race_tables.hpp"
 #include "sim/drive_state.hpp"
@@ -102,7 +103,8 @@ void HudModel::updatePit(const DriveState& car) {
     };
     QVariantMap pit;
     if (const auto pill = car.pit
-                              ? hud::pitPill(*car.pit, car.place.forwards * 3.6, unit_, limiterKey_)
+                              ? hud::pitPill(*car.pit, car.place.forwards * 3.6, unit_, limiterKey_,
+                                             car.race && car.race->laps && *car.race->laps - car.race->lap <= 1)
                               : std::nullopt) {
         const std::string_view compound = kCompoundSlotNames[static_cast<std::size_t>(pill->compound)];
         pit = {{"tone", tone(pill->tone)},
@@ -113,12 +115,25 @@ void HudModel::updatePit(const DriveState& car) {
                {"side", text(pill->side)},
                {"key", text(pill->key)},
                {"fault", pill->fault},
+               {"urgent", pill->urgent},
                {"work", pill->work.value_or(-1.0)},
                {"compound", pill->work ? text(std::string(compound)) : QString()}};
     }
     if (pit != pit_) {
         pit_ = std::move(pit);
         emit pitChanged();
+    }
+    QVariantMap qualifying;
+    if (car.qualifying) {
+        const hud::QualifyingLine line = hud::qualifyingLine(*car.qualifying);
+        qualifying = {{"lastLap", car.qualifying->lastLap},
+                      {"line", text(line.line)},
+                      {"best", text(line.best)},
+                      {"hasBest", car.qualifying->best.has_value()}};
+    }
+    if (qualifying != qualifying_) {
+        qualifying_ = std::move(qualifying);
+        emit qualifyingChanged();
     }
     QVariantMap recovery;
     if (const auto words = car.recovery ? hud::recoveryWords(*car.recovery) : std::nullopt)

@@ -57,11 +57,53 @@ It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer)
 1. Download `LibreCorsaDesktop-0.1.0-windows-x86_64.zip` and extract all of it to a folder.
 2. Open `librecorsa-desktop.exe` there. It isn't signed, so Windows may warn about it: "More info", then "Run anyway".
 
+To add cars and circuits of your own, see [below](#adding-cars-and-circuits-on-windows).
+
 Both need a graphics card and driver with Vulkan 1.3.
 
 It is an early version for testing: [tell us what goes wrong](https://github.com/escarneiro/librecorsa-desktop/issues),
 with your graphics card, your system and your wheel or gamepad. If it doesn't start, run it from a terminal and send what
 it prints.
+
+### Adding cars and circuits on Windows
+
+The program has no import button yet: Assetto Corsa mods are converted with this repository's tools, from the command
+line. These steps have not been tried on a real Windows yet: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues)
+where they fail.
+
+1. Install [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) (the LTS version) and
+   [uv](https://docs.astral.sh/uv/getting-started/installation/). uv fetches the Python it needs at the first conversion.
+2. Open **Command Prompt** (not PowerShell, which can lose the `--` in the commands below) and get the tools, once:
+
+   ```bat
+   cd /d "%USERPROFILE%"
+   git clone --depth 1 -b feat/native-port https://github.com/escarneiro/librecorsa-desktop.git
+   cd librecorsa-desktop
+   npm ci --ignore-scripts
+   ```
+
+3. Convert a car or a circuit. Give its unpacked folder, the one inside `content\cars` or `content\tracks`, with no `\` at
+   the end:
+
+   ```bat
+   npm run mod -- import ac-car "C:\path\to\content\cars\CAR" --base vw-scirocco-gtx
+   npm run mod -- import ac-track "C:\path\to\content\tracks\CIRCUIT"
+   ```
+
+   A car needs `--base` with `vw-scirocco-gtx`, `nissan-r33-jgtc` or `nissan-r32-jtcc`: on any other it is listed but can't
+   be driven. A car takes about a minute, a circuit a few minutes for each layout, and a very long one far more (the
+   Nordschleife: about half an hour, and over 6 GB of memory).
+4. The packages are now in the clone's `public\mods`. In the folder where you extracted the game, start it with them:
+
+   ```bat
+   librecorsa-desktop.exe --mods "%USERPROFILE%\librecorsa-desktop\public\mods"
+   ```
+
+   Or make the folder `%APPDATA%\librecorsa-desktop\mods` and copy the packages' folders into it: the game then finds them
+   however it is started. It reads folders, not zips.
+
+To get later fixes to the tools, run `git pull` and `npm ci --ignore-scripts` in the clone. More about the converters is in
+[docs/importing-mods.md](docs/importing-mods.md). What you convert from a game you own is for your own use: don't share it.
 
 ## Where it stands
 
@@ -108,8 +150,7 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- In racing: qualifying, pit stops by the computer's drivers, fuel worked out for the race's length, rubber building up on
-  the road, and the show before and after the race.
+- In racing: the show before and after the race.
 - The HUD's other layouts and its editor.
 - Replays and ghosts, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.

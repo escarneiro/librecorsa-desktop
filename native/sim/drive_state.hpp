@@ -5,6 +5,7 @@
 #include "sim/car_recovery.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/pit_stop.hpp"
+#include "sim/qualifying.hpp"
 #include "sim/surface.hpp"
 #include "sim/track_limits.hpp"
 #include "sim/tyre_marks.hpp"
@@ -116,6 +117,8 @@ struct DriveState {
 
     /// The race that it is in. Looked at some twenty times a second; the lights each time that they change
     std::shared_ptr<const RaceState> race;
+    /// The qualifying before it, until the race lines up
+    std::optional<QualifyingReading> qualifying;
     /// The player's track limits
     LimitsReading limits{};
     /// Its race is over: the autopilot takes it round, or stops it, whatever the player does

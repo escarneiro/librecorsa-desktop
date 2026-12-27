@@ -2,6 +2,7 @@
 
 #include "sim/computer_drivers.hpp"
 #include "sim/dice.hpp"
+#include "sim/qualifying.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/race_order.hpp"
 #include "sim/race_setup.hpp"
@@ -10,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,6 +32,19 @@ struct RaceState {
     Phase phase = Phase::Lights;
     /// Red ones, of five
     int lights = 0;
+    /// After qualifying the grid stands for a while before the first of them, to be read: so long yet (s)
+    std::optional<double> gridFor{};
+    struct Qualifier {
+        /// As `Standing`'s
+        std::size_t car = 0;
+        bool player = false;
+        /// ms
+        std::optional<double> lap{};
+    };
+    /// Who qualified where, the first on the grid first; nobody without qualifying
+    std::vector<Qualifier> qualifiers{};
+    /// What the grid was made of
+    std::optional<Qualified> qualified{};
     /// Seconds since the start
     double now = 0.0;
     /// On the way to a rolling start's green flag
@@ -70,7 +85,6 @@ struct RaceState {
         double distance = 0.0;
         /// Where it started from, 0 for the front
         std::size_t grid = 0;
-        // Of the player only, until the others stop too (8.16)
         int stops = 0;
         struct Box {
             /// The crew's work (s)
@@ -107,8 +121,6 @@ struct RaceState {
 
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is
 /// where (the race of the web's `AiOpponentField`).
-///
-/// For later: fuel (8.15), the others' stops (8.16), qualifying (8.17).
 class Race {
 public:
     /// @param field its drivers have their cars, but haven't started. Has to live as long. Its `playerDamage`
@@ -118,13 +130,16 @@ public:
     /// Everybody goes to the grid
     /// @param seed the same one makes the same grid and the same race
     /// @param player nullptr without one. Has to live until the next start
+    /// @param qualified makes the grid, whatever the setup says of it
     void start(const RaceSetup& setup, std::uint32_t seed, Weather* weather = nullptr,
-               DrivenCar* player = nullptr);
+               DrivenCar* player = nullptr, const std::optional<Qualified>& qualified = {});
     /// The player's car stands on the grid in its next step: under the lights
     bool holdsPlayer() const { return phase_ == RaceState::Phase::Lights; }
     /// But with its engine running, for its driver to let go of (`DrivenCar::heldOnGrid`). Otherwise it
     /// makes no step at all
     bool byHand() const { return setup_.byHand && setup_.start == RaceSetup::Start::Standing; }
+    /// The grid stands to be read, before the lights: nobody drives yet, by hand or not
+    bool gridStands() const { return gridFor_ > 0.0; }
     /// Before a rolling start's green flag, how fast everybody goes (m/s)
     std::optional<double> formationPace() const;
     /// The player's own, before each step
@@ -138,6 +153,10 @@ public:
     /// Another penalty for the player
     /// @param limit km/h, for speeding in the pits
     void penalise(double seconds, RaceFault why, double limit = 0.0);
+    /// What it asks of everybody's stops; none on a circuit without a pit lane
+    const std::optional<RaceStops>& stops() const { return field_.stops; }
+    /// The player's so far. At its flag, those that it still owes cost it time
+    void judgeStops(int made, const CompoundsUsed& used);
     /// 1 for the leader
     std::optional<std::size_t> playerPosition() const;
     /// More care of a driver after a mistake that was called
@@ -156,7 +175,9 @@ public:
     RaceState state();
 
 private:
-    void lineUp(std::uint32_t seed);
+    void lineUp(std::uint32_t seed, const std::optional<Qualified>& qualified);
+    /// Everybody gets the fuel for it, unless somebody's tank is too small or can't be told
+    void fillUp();
     /// The leader is near the last line, as far as anybody knows
     bool isClosing() const;
     /// How many laps there are as far as anybody knows now
@@ -165,6 +186,9 @@ private:
     Racer racer(std::size_t car) const;
     /// As much of a race as anybody drives
     int mostLaps() const;
+    void askForStops();
+    /// At a car's flag
+    void judgeStops(std::size_t car, int made, const CompoundsUsed& used);
     void formUp(const Weather* weather);
     /// Until the first car is at the line, or something is wrong
     void watchFormation(double seconds);
@@ -187,6 +211,9 @@ private:
     Dice dice_;
     RaceState::Phase phase_ = RaceState::Phase::Lights;
     double lightsFor_ = 0.0;
+    double gridFor_ = 0.0;
+    std::optional<Qualified> qualified_;
+    std::vector<RaceState::Qualifier> qualifiers_;
     /// All five are lit for so long (s)
     double hold_ = 0.0;
     double now_ = 0.0;
@@ -194,6 +221,10 @@ private:
     /// Of a race over a time, once that is up
     std::optional<int> lastLap_;
     std::vector<std::size_t> grid_;
+    /// Of whom the stops were judged
+    std::vector<bool> stopsJudged_;
+    /// By the car's own name: a restart measures nothing again
+    std::map<std::string, std::optional<FuelLap>> fuelLaps_;
     std::optional<Formation> formation_;
     /// The first car hardly moves, for so long (s), and the longest that this may take
     double stalled_ = 0.0;

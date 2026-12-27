@@ -2,7 +2,7 @@ import QtQuick
 import LibreCorsa.Native
 
 // The pause menu while the live car stands: the web version's actions for a drive alone or a race (PauseMenu.tsx) as
-// far as they are ported: Resume, Grid start or Restart race, Race settings in a race, Garage, Conditions and Settings
+// far as they are ported: Resume, Grid start or Restart race, End qualifying, Race settings in a race, Garage, Conditions and Settings
 // (their screens over it), and Main menu back to the title screen. In the HUD's hard style: plates,
 // no radius, the highlighted item in volt. Mouse, keys (↑ ↓, Enter, Esc) and a gamepad's D-pad, ✕ and ○ work it
 // (SceneControls).

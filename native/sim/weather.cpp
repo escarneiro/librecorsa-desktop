@@ -37,12 +37,6 @@ struct SkyState {
     double from = 2.0;
 };
 
-/// From 0 to 1, by a seed
-double chance(double seed, double k) {
-    const double x = js::sin(seed * 127.1 + k * 311.7) * 43758.5453;
-    return x - std::floor(x);
-}
-
 struct Sky {
     double cloud;
     double rain;
@@ -54,8 +48,8 @@ Sky changingSky(double seed, double seconds) {
     double waves = 0.0;
     for (std::size_t i = 0; i < 3; i++)
         waves += kSizes[i] * js::sin((2.0 * std::numbers::pi * seconds) / kPeriods[i] +
-                                     2.0 * std::numbers::pi * chance(seed, static_cast<double>(i)));
-    const double lean = (chance(seed, 7.0) - 0.5) * 0.3;
+                                     2.0 * std::numbers::pi * weatherChance(seed, static_cast<double>(i)));
+    const double lean = (weatherChance(seed, 7.0) - 0.5) * 0.3;
     const double cloud = js::min(1.0, js::max(0.0, 0.55 + lean + 0.75 * waves));
     return {cloud, js::pow(js::min(1.0, js::max(0.0, (cloud - 0.65) / 0.35)), 1.3)};
 }
@@ -83,8 +77,8 @@ SkyState stateOf(WeatherKind kind, double seed) {
         return {.cloud = sky.cloud,
                 .rain = sky.rain,
                 .water = standingWater(sky.rain),
-                .wind = js::round(10.0 + 24.0 * chance(seed, 21.0)),
-                .from = std::fmod(std::floor(chance(seed, 31.0) * 8.0), 8.0)};
+                .wind = js::round(10.0 + 24.0 * weatherChance(seed, 21.0)),
+                .from = std::fmod(std::floor(weatherChance(seed, 31.0) * 8.0), 8.0)};
     }
     }
     return {};
@@ -117,8 +111,20 @@ double puddleShare(double s, double lateral, double banking, double slope, doubl
 }
 
 Weather::Weather(double length, const Start& start)
-    : length_(js::max(100.0, length)), start_(start), hour_(start.hour) {
+    : rubber(length, start.rubber, start.rubberPace), length_(js::max(100.0, length)), start_(start),
+      hour_(start.hour) {
     const SkyState sky = stateOf(start.kind, start.seed);
+    if (start.forecast.size() >= 2) {
+        const ForecastNow now = forecastAt(start.forecast, 0.0, start.seed);
+        follow(now);
+        // The water that the kind starts with, unless the first rain stands deeper
+        const double stands = standingWater(rain_);
+        const bool kinds = start.kind != WeatherKind::Dynamic && sky.water > stands;
+        water_ = kinds ? sky.water : stands;
+        onLine_.fill(kinds ? sky.onLine : 1.0);
+        road_ = roadTemperature(hour_, cloud_, rain_, wetness(water_));
+        return;
+    }
     cloud_ = sky.cloud;
     rain_ = sky.rain;
     water_ = sky.water;
@@ -129,6 +135,18 @@ Weather::Weather(double length, const Start& start)
     wind_ = {(sky.wind / 3.6) * js::sin(bearing), 0.0, (sky.wind / 3.6) * js::cos(bearing)};
 }
 
+void Weather::follow(const ForecastNow& now) {
+    cloud_ = now.cloud;
+    rain_ = now.rain;
+    air_ = now.air;
+    wind_ = now.wind;
+    drying_ = (1.35 - 0.7 * (now.humidity / 100.0)) * (0.85 + 0.012 * now.windSpeed);
+}
+
+void Weather::restart() {
+    *this = Weather(length_, Start(start_));
+}
+
 void Weather::advance(double seconds) {
     if (!(seconds > 0.0) || !std::isfinite(seconds))
         return;
@@ -136,7 +154,11 @@ void Weather::advance(double seconds) {
     passed_ += passed;
     if (start_.pace > 0.0)
         hour_ = std::fmod(std::fmod(hour_ + (seconds * start_.pace) / 3600.0, 24.0) + 24.0, 24.0);
-    if (start_.kind == WeatherKind::Dynamic) {
+    const bool foreseen = start_.forecast.size() >= 2;
+    if (foreseen) {
+        follow(forecastAt(start_.forecast,
+                          js::min(1.0, passed_ / js::max(300.0, start_.forecastSeconds)), start_.seed));
+    } else if (start_.kind == WeatherKind::Dynamic) {
         const Sky sky = changingSky(start_.seed, passed_);
         cloud_ = sky.cloud;
         rain_ = sky.rain;
@@ -149,7 +171,7 @@ void Weather::advance(double seconds) {
         const double sun = js::max(0.0, js::sin(sunAt(hour_).elevation * kDegree));
         const double dries = water_ > 0.0
                                  ? (0.25 + 0.025 * js::max(0.0, road_ - 10.0) + 0.9 * sun * (1.0 - cloud_)) *
-                                       (1.0 - 0.8 * rain_)
+                                       (1.0 - 0.8 * rain_) * drying_
                                  : 0.0;
         water_ = js::max(0.0, water_ + ((falls - runsOff - dries) * passed) / 3600.0);
         if (rain_ > 0.0) {
@@ -161,9 +183,11 @@ void Weather::advance(double seconds) {
     if (water_ <= 0.0)
         onLine_.fill(1.0);
 
-    air_ = airTemperature(hour_, cloud_, rain_);
+    if (!foreseen)
+        air_ = airTemperature(hour_, cloud_, rain_);
     road_ += (roadTemperature(hour_, cloud_, rain_, wetness(water_)) - road_) *
              (1.0 - js::exp(-passed / kRoadSeconds));
+    rubber.wash(rain_, seconds);
 }
 
 std::size_t Weather::part(double s) const {
@@ -196,9 +220,50 @@ double Weather::waterAt(double s, double lateral, double line) const {
     return water_ * (1.0 - near * (1.0 - onLine_[part(s)]));
 }
 
+Forecast usualForecast(WeatherKind kind, double hour, double seed) {
+    const auto node = [hour](std::string_view id, double chance, double humidity, double wind, int from) {
+        const std::size_t sky = skyCoverOf(id).value_or(0);
+        const double air = js::round(airTemperature(hour, kSkyCovers[sky].cloud, kSkyCovers[sky].rain));
+        return ForecastNode{sky, chance, air, humidity, wind, from};
+    };
+    switch (kind) {
+    case WeatherKind::Clear:
+        break;
+    case WeatherKind::Overcast:
+        return {node("mostly_cloudy", 10, 65, 14, 6), node("overcast", 15, 70, 16, 6),
+                node("overcast", 20, 72, 18, 6), node("overcast", 15, 70, 15, 6),
+                node("mostly_cloudy", 10, 66, 13, 6)};
+    case WeatherKind::LightRain:
+        return {node("overcast_light_rain", 85, 86, 18, 5), node("cloudy_light_rain", 80, 84, 20, 5),
+                node("overcast_light_rain", 90, 88, 22, 5), node("cloudy_light_rain", 75, 83, 18, 5),
+                node("cloudy_drizzle", 65, 80, 15, 5)};
+    case WeatherKind::HeavyRain:
+        return {node("overcast_rain", 95, 92, 26, 6), node("overcast_heavy_rain", 100, 96, 32, 6),
+                node("overcast_storm", 100, 98, 38, 7), node("overcast_heavy_rain", 100, 96, 30, 6),
+                node("overcast_rain", 90, 92, 24, 6)};
+    case WeatherKind::Drying:
+        return {node("overcast", 10, 78, 16, 3), node("mostly_cloudy", 5, 68, 18, 3),
+                node("partially_cloudy", 0, 58, 16, 3), node("light_clouds", 0, 50, 14, 3),
+                node("clear", 0, 45, 12, 3)};
+    case WeatherKind::Dynamic: {
+        Forecast out;
+        for (int i = 0; i < 5; i++) {
+            const Sky at = changingSky(seed, 0.25 * i * kForecastSeconds);
+            const SkyCover& sky = kSkyCovers[nearestSkyCover(at.cloud, at.rain)];
+            out.push_back(node(sky.id, sky.rainChance, sky.humidity,
+                               js::round(10.0 + 24.0 * weatherChance(seed, i + 21)),
+                               static_cast<int>(std::floor(weatherChance(seed, i + 31) * 8.0)) % 8));
+        }
+        return out;
+    }
+    }
+    return {node("clear", 0, 45, 8, 2), node("clear", 0, 45, 9, 2), node("light_clouds", 0, 48, 10, 2),
+            node("clear", 0, 46, 9, 2), node("clear", 0, 45, 8, 2)};
+}
+
 WeatherNow weatherNow(const Weather& weather) {
     return {weather.hour(),  weather.cloud(),     weather.rain(),
-            weather.water(), weather.lineWater(), weather.wind()};
+            weather.water(), weather.lineWater(), weather.rubber.onLine(), weather.wind()};
 }
 
 } // namespace lcd

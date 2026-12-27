@@ -217,8 +217,6 @@ function drive(d: Together) {
     if (env) {
       env.setSimRealism(realism);
       sim.aiAutoTyres = false;
-      const feel = sim.setTrackEvolutionSample.bind(sim);
-      sim.setTrackEvolutionSample = () => feel({ ...DEFAULT_TRACK_EVOLUTION_SAMPLE, trackTempC: env.weather.trackTempC });
     }
     sim.aiPaceScale = c.autopilot ?? 0.8;
     sim.aiSelfRecovery = true;

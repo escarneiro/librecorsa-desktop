@@ -4,8 +4,10 @@
 #include "content/tuner_presets.hpp"
 #include "sim/camera_feel.hpp"
 #include "sim/driver_seat.hpp"
+#include "sim/forecast.hpp"
 #include "sim/pit_plans.hpp"
 #include "sim/race_setup.hpp"
+#include "sim/vehicle.hpp"
 
 #include <filesystem>
 #include <map>
@@ -180,6 +182,8 @@ struct RacePlan {
     std::string grid = "back";
     /// The others': "pace", "qualifying" or "reversed"
     std::string aiGrid = "qualifying";
+    /// Minutes of qualifying before it, which makes the grid; 0 for none
+    double qualifying = 0.0;
     /// "off", "reduced" or "full"
     std::string damage = "reduced";
     /// "clean", "normal" or "hard"
@@ -192,6 +196,10 @@ struct RacePlan {
     std::string rulePreset = "auto";
     /// "auto", by those rules, or "off"
     std::string trackLimits = "auto";
+    /// Every car has to make so many
+    double pitStops = 0.0;
+    /// The cars burn fuel
+    bool fuelUse = false;
 
     bool operator==(const RacePlan&) const = default;
 };
@@ -304,6 +312,16 @@ struct PlayerSettings {
     /// One of `kWeatherNames` (`conditions.weather`), and what dynamic weather follows (`conditions.seed`)
     std::string weather = "clear";
     double weatherSeed = 1.0;
+    /// The player's own weather in place of that (`conditions.weatherNodes`), empty for none, and how long it takes
+    /// (s, `conditions.weatherDurationS`)
+    Forecast forecast;
+    double forecastSeconds = kForecastSeconds;
+    /// The rubber on the road, one of `kRubberStarts` (`conditions.surfacePreset`), and how fast that changes, 0 for not
+    /// at all (`conditions.surfaceTimeScale`)
+    std::string grip = "natural";
+    double gripPace = 1.0;
+    /// How strict tyres and rain are: "casual", "standard" or "full"
+    std::string realism = "full";
     /// "c" or "f" (`ui.units.temperature`)
     std::string temperatureUnit = "c";
     /// "bar" or "psi" (`ui.units.pressure`): the garage's tyre pressures
@@ -339,6 +357,14 @@ using SettingValue = std::variant<double, bool, std::string>;
 /// The race that the settings ask for
 /// @param carClass of the player's car (`ModCar::classId`), for its rules
 RaceSetup raceSetup(const PlayerSettings& settings, std::string_view carClass = "road");
+
+/// What one of the web's `SIM_REALISM_LEVELS` asks of a car
+struct RealismLevel {
+    Realism physics;
+    /// Out of the garage on cold tyres and brakes, for a car that races without tyre blankets
+    bool coldStarts = true;
+};
+RealismLevel realismOf(std::string_view level);
 
 /// When a drive starts on a circuit (the web's `resolveTimeOfDay`)
 /// @param circuits the circuit's own time of day, if it has one

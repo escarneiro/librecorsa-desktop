@@ -2,16 +2,15 @@
 
 #include "sim/driven_car.hpp"
 #include "sim/pit_lane.hpp"
+#include "sim/race_stops.hpp"
 #include "sim/setup_data.hpp"
 
 #include <cstddef>
 #include <functional>
 #include <optional>
 
-/// The player's pit stops (the web's `pit-stop.ts`): the limiter, the box and its crew.
-///
-/// For later, with races (8.10, 8.13, 8.16): the stops a race requires, its rule of two dry compounds, and what a
-/// speeding call costs. Until then a call is only counted.
+/// The player's pit stops (the web's `pit-stop.ts`): the limiter, the box and its crew. What a speeding call or a missed
+/// stop costs is the race's to say.
 namespace lcd {
 
 enum class PitPhase {
@@ -59,6 +58,10 @@ struct PitReading {
     double damage = 0.0;
     PitOrders orders;
     int stops = 0;
+    /// Asked for by the race
+    int required = 0;
+    /// It asks for two different compounds, too: whether they were used
+    std::optional<bool> twoCompounds;
 
     bool operator==(const PitReading&) const = default;
 };
@@ -68,7 +71,7 @@ struct PitReading {
 double tyreChangeSeconds(const std::function<double()>& chance);
 /// And to repair (s): nothing for a scratch
 double repairSeconds(double damage, int punctures);
-/// Which box is the player's: the middle one, as long as nobody else drives
+/// Which box is the player's: the middle one, as long as nobody races
 std::size_t playersBox(const PitLane& lane);
 /// Whether the painted box shows: once called in or in the lane, and while the crew would have something to repair
 bool pitBoxShown(const PitReading& pit);
@@ -131,6 +134,18 @@ public:
     /// @param compound on the car now
     void reset(CompoundSlot compound);
 
+    /// What a race asks for, before each `update` in one
+    struct Asked {
+        int required = 0;
+        bool twoCompounds = false;
+        std::size_t box = 0;
+        /// It drives on these now
+        CompoundSlot tyres = CompoundSlot::Soft;
+    };
+    void inRace(const std::optional<Asked>& asked);
+    int made() const { return stops_; }
+    const CompoundsUsed& used() const { return used_; }
+
     const PitLane* lane() const { return lane_; }
     /// None without a lane
     const PitBox* box() const;
@@ -160,6 +175,8 @@ private:
     double repair_ = 0.0;
     int calls_ = 0;
     int stops_ = 0;
+    std::optional<Asked> asked_;
+    CompoundsUsed used_;
     std::optional<Tow> tow_;
 };
 

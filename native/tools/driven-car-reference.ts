@@ -43,7 +43,6 @@ import { pitLaneWallExcluder, TrackColliderQuery, TrackWallQuery } from "../../s
 import { roadFacing, trackColliders } from "../../src/lib/sim/track-colliders";
 import { bonnevilleProfile, profileOf } from "./trace-recorder/scenarios";
 import { TrackEnvironment } from "../../src/lib/sim/track-environment";
-import { DEFAULT_TRACK_EVOLUTION_SAMPLE } from "../../src/lib/sim/track-evolution";
 import type { TimeOfDayId, WeatherPresetId } from "../../src/lib/sim/weather";
 import { StateReader } from "./trace-recorder/state-reader";
 import { packTrace, writeTrace } from "./trace-recorder/trace-format";
@@ -111,7 +110,7 @@ interface Drive {
   engineMap?: number;
   warm?: boolean;
   blankets?: boolean;
-  /** The circuit's weather goes on around it (TrackEnvironment), but for the rubber on the road */
+  /** The circuit's weather goes on around it (TrackEnvironment) */
   weather?: { weather: WeatherPresetId; timeOfDay: TimeOfDayId; timeScale: number; seed: number };
   water?: number;
   wetness?: number;
@@ -631,9 +630,6 @@ function run(drive: Drive, index: number) {
   if (env) {
     env.setSimRealism(realism);
     sim.aiAutoTyres = false;
-    // The rubber on the road isn't ported yet: it stays as new, at the road's own temperature
-    const feel = sim.setTrackEvolutionSample.bind(sim);
-    sim.setTrackEvolutionSample = () => feel({ ...DEFAULT_TRACK_EVOLUTION_SAMPLE, trackTempC: env.weather.trackTempC });
   }
   const t = sim.telemetry;
   if (d.aids) [sim.tcLevel, sim.tc2Level, sim.absLevel] = [d.aids.traction, d.aids.tractionCut, d.aids.abs];

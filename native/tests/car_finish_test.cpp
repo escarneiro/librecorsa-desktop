@@ -57,7 +57,7 @@ const char* nameOf(const Material& m) {
     if (m.finish.surface == CarSurface::Glass)
         return "glass";
     if (m.finish.surface == CarSurface::Body)
-        return m.finish.flake != 0.0 || m.finish.peel != 0.0 ? "paint" : "body";
+        return m.finish.peel != 0.0 ? "paint" : "body";
     return "";
 }
 
@@ -118,7 +118,7 @@ void compare(const Model& model, const Json& expected, Met& met, double slack = 
             CHECK(*m.finish.nap == e.at("nap").get<std::array<double, 3>>());
         CHECK(m.finish.brushed == e.at("brushed").get<bool>());
         CHECK(m.finish.reflection == e.at("reflection").get<double>());
-        CHECK(m.finish.flake == e.at("flake").get<double>());
+        // Not its "flake": the web draws none any more
         CHECK(m.finish.peel == e.at("peel").get<double>());
         CHECK(nameOf(m) == e.at("surface").get<std::string>());
         met.materials++;
@@ -126,7 +126,7 @@ void compare(const Model& model, const Json& expected, Met& met, double slack = 
         met.naps += m.finish.nap ? 1 : 0;
         met.brushed += m.finish.brushed ? 1 : 0;
         met.glass += m.finish.surface == CarSurface::Glass ? 1 : 0;
-        met.painted += m.finish.flake > 0.0 ? 1 : 0;
+        met.painted += m.finish.peel > 0.0 ? 1 : 0;
         met.fillers +=
             m.metallicRoughnessTexture && !(m.metalnessFromTexture && m.roughnessFromTexture) ? 1 : 0;
     }
@@ -196,7 +196,7 @@ TEST_CASE("a name as long as a book is only a name") {
     Model model;
     model.materials.emplace_back().name = std::string(2'000'000, 'x') + "paint";
     finishCar(model);
-    CHECK(model.materials[0].finish.flake == 0.0);
+    CHECK(model.materials[0].finish.peel == 0.0);
 }
 
 TEST_CASE("a car gathers dirt and water as in the web") {

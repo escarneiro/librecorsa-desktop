@@ -252,7 +252,7 @@ web's picture of the same place.
 | [x] | **7.3** Graphics settings: Quality (Low, Medium, High), Render resolution, Sharpen, Driver body, each saved as the web's, and what each turns off (`adaptive-quality.ts`: `presetPlan`); the scene drawn at its own size and scaled up. Automatic quality only if a real card needs it | M | Each preset looks and costs what it should; changing one while driving is seamless |
 | [x] | **7.4** The road and the ground: the asphalt's grain and rubbered line, `surface-detail.ts`, `ground-detail.ts`, `asphalt-sheen.ts` and `track-state-map.ts`' dry half (the marks that tyres leave), Road detail blur | L | The road reads as a road from the cockpit at speed, on the Test Pad and on imported circuits |
 | [x] | **7.5** After-effects: the glow round bright things (bloom), ambient occlusion (`screen-ao.ts`), the low sun's glare (`sun-glare.ts`), the blur at speed; each with its place before the tone mapping. Also cables kept a pixel wide (`wire-aa.ts`) | M | Pictures beside the web's agree; the cost of each is known |
-| [x] | **7.6** Paint and glass: metal flake and orange peel (`paint-finish.ts`, `car-surface.ts`), cloth, brushed metal, glass at grazing angles, dirt; what the web corrects in cars' materials and dark cabins (`ported-car-materials.ts`, `cabin-albedo-floor.ts`) | M | The cars beside the web's from four sides |
+| [x] | **7.6** Paint and glass: orange peel (`paint-finish.ts`, `car-surface.ts`; the metal flake, too, until upstream took it out as a fault, `c9e99c29c`), cloth, brushed metal, glass at grazing angles, dirt; what the web corrects in cars' materials and dark cabins (`ported-car-materials.ts`, `cabin-albedo-floor.ts`) | M | The cars beside the web's from four sides |
 | [x] | **7.7** Live reflections: the surroundings drawn into the car's cube as it drives (`car-reflection-probe.ts`), a face or so a frame | M | Kerbs, walls and trees pass over the paint; no late frames |
 | [x] | **7.8** Wheels, driver and cameras: blurred rims (`wheel-blur.ts`), flattened tyres (`tyre-deformation.ts`), the stand-in driver for cars without one (`driver-figure.ts`), the rest of the driving cameras (`camera-modes.ts`) and their shake, with its slider (`cameraBuffet`). Two commits: the wheels, tyres and driver, then the cameras | L | A lap in each camera on the Scirocco and a converted car |
 | [x] | **7.9** Mirrors: the cars' own (`wing-mirrors.ts`) and the HUD's (`virtual-mirror.ts`), with the setting | M | The road behind shows the right way round, at a known cost |
@@ -482,7 +482,7 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
 | Flag panels at the marshal posts, flags on the cars' panels | 7.9 to 7.16 | Done in 8.14 |
-| Own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 (8.15) |
+| Own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Done in 8.15 |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
 | The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them (H.7 to H.10) |
 | The views beside the track | 7.8 | Milestone 9 |
@@ -515,9 +515,9 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
 | [x] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
 | [x] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
-| [ ] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
-| [ ] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
-| [ ] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
+| [x] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
+| [x] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
+| [x] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
 | [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`), the full-screen podium and its row (`PodiumOverlay.tsx`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
 | [x] | **8.19** Calibrating a wheel, its pedals, a clutch and a handbrake of any make (`WheelStep.tsx`, `device-input.ts`), and a check of the gamepad; asked for by the user on 2026-12-27, done before 8.14 | M | The axes found are the web's in made-up runs; an unknown wheel drives the car |
 
@@ -668,7 +668,7 @@ field is made of its hosted cars; here it races with the test car and the player
 - Each drives as if it were alone on the road (until 8.9)
 - Left out: the web's plans of a whole lap's driving (`aiPlan`, `ai-mpc.ts`). Only some of its hosted cars have one, and no
   car that runs here reaches that code. So no plans had to be made beside the simulation
-- Not here yet: flags and the safety car (8.14), stops (8.16), a rolling formation (8.11). A race whose leader starts past
+- Later steps: flags and the safety car (8.14), stops (8.16), a rolling formation (8.11). A race whose leader starts past
   half the lap is a rolling start in the web, so the made-up ones don't
 
 8.9, traffic (`sim/racecraft`, `sim/traffic_plan`, and the field in `sim/computer_drivers`):
@@ -693,7 +693,7 @@ field is made of its hosted cars; here it races with the test car and the player
   that come up to it together can each wait for the other for good. Both are for upstream
 - A bunch of twelve goes through the Test Pad's first corners in a line. Twenty cars at Spa take 0.43 ms of each 2 ms step
 - Left out: what only cars with a drive plan do (side lanes, the local planner, hybrid boost), which none here has. Not
-  here yet: judging blue flags, yellow flags and the safety car (8.14), the way to the pits (8.16)
+  here yet: judging blue flags, yellow flags and the safety car (8.14); the way to the pits came with 8.16
 
 8.10, the race (`sim/race`, `sim/race_order`, `sim/race_timing`, `sim/lap_clock`, `sim/race_setup`, `app/race_model`):
 
@@ -708,8 +708,7 @@ field is made of its hosted cars; here it races with the test car and the player
   once all are in, or some time after the leader
 - 16 whole races are the web's to the last bit, with all that a race says of itself every quarter of a second: over laps
   and over time, a player who drives, lets the autopilot drive, is lapped, or goes out
-- Not here yet: flags (8.14), fuel (8.15), stops (8.16), a real qualifying (8.17). Other models among the opponents have
-  only `--field`
+- Qualifying came with 8.17. Other models among the opponents have only `--field`
 
 8.11, the start (`sim/race_start`, `sim/flying_start`, `hud/start_board`, `render/start_lamps_look`, `qml/StartLights.qml`,
 `qml/LaunchCue.qml`):
@@ -768,8 +767,8 @@ field is made of its hosted cars; here it races with the test car and the player
   for it
 - As in the web, what a first touch breaks doesn't count in what is made of that touch: the damage is told before the
   contact. For upstream
-- Left out: the rules of online races, and flashbacks. Not here yet: passes under yellow and ignored blue flags (8.14),
-  stops that a race asks for (8.16)
+- Left out: the rules of online races, and flashbacks. Not here yet: passes under yellow and ignored blue flags (8.14);
+  stops that a race asks for came with 8.16
 
 8.14, flags (`sim/flags`, `sim/post_flags`, `content/flag_posts`, `render/flag_panels_look`, `hud/race_control`,
 `qml/race/FlagNotice.qml`):
@@ -794,6 +793,52 @@ field is made of its hosted cars; here it races with the test car and the player
   seconds, and the yellow flag comes and goes with them. For upstream
 - Left out: the spotter's voice, the yellow banner of the GT3 dash and the SimHub outputs, which the port has none of; the
   hazard flag and the "lapped car ahead" chip of online races. The panels cast no shadow and aren't in the mirrors
+
+8.15, what changes during a race (`sim/race_fuel`, `sim/road_rubber`, `sim/forecast`, `render/road_surface`,
+`qml/conditions/ConditionsSheet.qml`):
+
+- Race panel › Fuel use: each car starts with the fuel for the race and burns it. How much a lap takes is found by driving
+  one on rails with a copy of the car, once a model. Where a race asks for more than a tank holds, nobody burns any, as in
+  the web. An empty tank stops the car, "Out of fuel" says so, and the crew offers the tow
+- The road gets rubber where tyres slide, and marbles beside the line; rain washes both off. The line darkens with it, and
+  the road is warmer and holds better there. Every start of a race begins the weather and the rubber again, which it didn't
+  before this step
+- Conditions: a forecast of one's own, a sky and a time each, instead of the chosen weather; the road's grip at the start
+  (green to saturated) and how fast it changes; and how strict tyres, their heat and rain are (Simulation realism, in
+  Settings › Driving too), for every car
+- Compared with the web's to the last bit: six more whole races with fuel (over laps and time, rolling, more than fits, too
+  little, a second start), the fuel laps and loads by themselves, the weather with rubber, and the older races on the new road
+- Left out: the groove meshes of converted circuits don't fade with the rubber (`setGrooveRubber`), and retiring from the
+  prompt of an empty tank
+
+8.16, the stops (`sim/pit_run`, `sim/tyre_calls`, `sim/race_stops`, `sim/driver_stops.cpp`):
+
+- The others stop for new tyres when theirs are worn, for repairs, for the weather (rain tyres, and back to dry ones as
+  the road dries), and as often as the race asks. They leave the road, keep to the limit, take turns at the boxes and
+  come out when the road is clear. A race in rain with a dry spell sends them in as the web's does
+- Race panel › Pit stops: none, 1 or 2 required. Some rules also ask for two dry compounds. The pill at the top and
+  the Pit tab say what the player still owes; at the flag each missing stop costs 30 s, and so does a missing compound
+- Compared with the web's to the last bit: 60 made-up runs through the lane by themselves, and fourteen whole races with
+  stops (required, two compounds, over time, worn tyres, wrecks, repairs, changing weather, rain that dries, a restart
+  with cars in the pits)
+- Left out: qualifying tyres, which no car here has, and the stops of online races
+
+8.17, qualifying (`sim/qualifying`, `hud/qualifying_words`, `qml/race/QualifyingClock.qml`, `QualifyingGrid.qml`):
+
+- Race panel › Qualifying: 5, 10 or 15 minutes. The player drives alone, from a flying start and without damage; a pill
+  at the top shows the time left and the best lap that counts. A clean lap under way when the time is up may be
+  finished. The pause menu has "End qualifying". Laps driven by the autopilot don't count
+- The others' laps come from one that the autopilot drives in the player's car model, out of sight and beside the
+  session, and from each driver's pace; in the rain they are slower
+- The grid then stands for 8 s with everybody's lap before the lights ("Race starts in"). Restarting the race keeps it
+  and never qualifies anew; with other settings too, unless qualifying was turned off or the number of opponents
+  changed: then the setup's grid counts. "Grid slot" and "AI grid" are hidden while it is on
+- Compared with the web's to the last bit: 30 made-up sessions, the others' laps and the order, that usual lap for 3 cars
+  on 2 circuits, the pill's and the grid's words, and five whole races after a qualifying (without a lap of one's own,
+  by the clutch, rolling, when the usual lap was never finished)
+- One difference: the web gives the usual lap up when it isn't done a moment after the session, and lines up by the
+  setup; here the car waits those milliseconds until it is
+- Left out: laps checked beforehand for the web's own circuits, the career's show of the grid, energy allowances, online
 
 8.19, calibration (`input/axis_calibration`, `app/control_bindings`, `qml/settings/WheelAxes.qml`, `AxisCalibrator.qml`,
 `PadCheck.qml`, `PadCurves.qml`):
@@ -839,8 +884,8 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
 | [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
 
-The rest of the web's HUD belongs to other milestones: the full-screen podium and its row (8.18), qualifying's clock and grid (8.17),
-the career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
+The rest of the web's HUD belongs to other milestones: the full-screen podium and its row (8.18), the
+career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
 is the online leaderboard, and the players' list (11). Not planned: the phones' HUD and touch controls; the energy cell, DRS beeps and
 the F1 wheel's screen, until a car here has them.
 

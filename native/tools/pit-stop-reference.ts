@@ -255,7 +255,7 @@ function breaths() {
     return steps.flatMap(([times, throttle]) =>
       Array.from({ length: times }, () => {
         const found = watch.update({ dtS: 0.02, eligible: throttle >= 0, speedKmh: 0, throttle, brake: 0, handbrake: 0, clutch: 0, gear: 1, engineStalled: false, terminal: false, fuelEmpty: false, offTrack: false });
-        return [0.02, throttle >= 0, 0, throttle, 0, 0, 0, 1, false, false, found ? [found.cause, found.actions] : null];
+        return [0.02, throttle >= 0, 0, throttle, 0, 0, 0, 1, false, false, found ? [found.cause, found.actions] : null, false];
       })
     );
   });
@@ -271,16 +271,17 @@ function immobile() {
   const gear = held(() => pick([1, 1, 2, -1, 0]));
   const stalled = held(() => pick([0, 0, 0, 1]));
   const off = held(() => pick([0, 1, 1]));
+  const dry = held(() => pick([0, 0, 0, 0, 0, 1]));
   const watched = held(() => (rnd() < 0.93 ? 1 : 0));
   const frames: unknown[] = [];
   for (let i = 0; i < 5000; i++) {
     const dtS = pick([0.02, 0.05, 0.1, 0.25]);
     const f = {
       dtS, eligible: watched(dtS) === 1, speedKmh: kmh(dtS), throttle: throttle(dtS), brake: brake(dtS), handbrake: handbrake(dtS), clutch: clutch(dtS),
-      gear: gear(dtS), engineStalled: stalled(dtS) === 1, terminal: false, fuelEmpty: false, offTrack: off(dtS) === 1,
+      gear: gear(dtS), engineStalled: stalled(dtS) === 1, terminal: false, fuelEmpty: dry(dtS) === 1, offTrack: off(dtS) === 1,
     };
     const found = watch.update(f);
-    frames.push([f.dtS, f.eligible, f.speedKmh, f.throttle, f.brake, f.handbrake, f.clutch, f.gear, f.engineStalled, f.offTrack, found ? [found.cause, found.actions] : null]);
+    frames.push([f.dtS, f.eligible, f.speedKmh, f.throttle, f.brake, f.handbrake, f.clutch, f.gear, f.engineStalled, f.offTrack, found ? [found.cause, found.actions] : null, f.fuelEmpty]);
   }
   return frames;
 }

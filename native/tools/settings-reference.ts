@@ -10,7 +10,8 @@
  *   npx tsx native/tools/settings-reference.ts > native/tests/settings_reference.json
  */
 import { parsePlayerSettings, pushLibraryRecent, toggleLibraryFavorite, type ContentLibrary, type LibraryKind } from "../../src/lib/settings/player-settings";
-import { TIME_OF_DAY_PRESETS, applyConditionsChoice, resolveTimeOfDay, DEFAULT_SESSION_CONDITIONS } from "../../src/lib/sim/weather";
+import { TIME_OF_DAY_PRESETS, applyConditionsChoice, resolveTimeOfDay, DEFAULT_SESSION_CONDITIONS, SKY_COVER_IDS, WEATHER_PRESETS } from "../../src/lib/sim/weather";
+import { SURFACE_GRIP_PRESETS, SURFACE_TIME_SCALES } from "../../src/lib/sim/track-evolution";
 import { DRIVING_CAMERA_MODES } from "../../src/lib/render/camera-modes";
 
 import { DEFAULT_KEY_BINDINGS, DEFAULT_PAD_PEDAL_SOURCES, KEY_ACTIONS, KEY_LAYOUTS, PAD_ACTIONS, PAD_LAYOUTS, PAD_PEDAL_SETS, RETIRED_FORMULA_STYLE_BUTTONS, RETIRED_GT_STYLE_BUTTONS } from "../../src/lib/input/bindings";
@@ -42,7 +43,7 @@ const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "nodes"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -64,12 +65,21 @@ const FIELDS: Field[] = [
   [["race", "opponents"], "rounded", 1, 11],
   [["race", "grid"], "choice", ["back", "middle", "front", "random"]],
   [["race", "aiGrid"], "choice", ["pace", "qualifying", "reversed"]],
+  [["race", "qualifying"], "oneOf", [0, 5, 10, 15]],
   [["race", "damage"], "choice", ["off", "reduced", "full"]],
   [["race", "aggression"], "choice", ["clean", "normal", "hard"]],
   [["race", "startMode"], "choice", ["auto", "standing", "rolling"]],
   [["race", "launch"], "choice", ["assisted", "manual"]],
   [["race", "rulePreset"], "choice", ["auto", "open_wheel", "endurance_sprint"]],
   [["race", "trackLimits"], "choice", ["auto", "off"]],
+  [["race", "pitStops"], "rounded", 0, 3],
+  [["race", "fuelUse"], "boolean"],
+  [["realism"], "choice", ["casual", "standard", "full"]],
+  [["conditions", "weather"], "choice", WEATHER_PRESETS],
+  [["conditions", "weatherNodes"], "nodes"],
+  [["conditions", "weatherDurationS"], "number", 300, 86400],
+  [["conditions", "surfacePreset"], "choice", SURFACE_GRIP_PRESETS],
+  [["conditions", "surfaceTimeScale"], "oneOf", SURFACE_TIME_SCALES],
   [["aiSkill"], "rounded", 0, 100],
   [["gamepadAssist"], "boolean"],
   [["autoGearbox"], "boolean"],
@@ -227,9 +237,22 @@ function pedalsIn(): unknown {
   return out;
 }
 
+/** Moments of a forecast: a few, too many, or not such */
+function nodesIn(): unknown {
+  if (chance(0.1)) return value([[], null, "clear"]);
+  const count = pick([0, 1, 2, 2, 5, 5, 5, 8, 9]);
+  const part = (lo: number, hi: number) => (chance(0.1) ? value([TOO_BIG, "3", null]) : within(lo, hi));
+  return Array.from({ length: count }, () => (chance(0.05) ? value([[], null, "clear"]) : {
+    ...(chance(0.9) ? { sky: chance(0.9) ? pick(SKY_COVER_IDS) : value(["Clear"]) } : {}), ...(chance(0.8) ? { rainChance: part(-20, 130) } : {}),
+    ...(chance(0.8) ? { temperatureC: part(-10, 60) } : {}), ...(chance(0.8) ? { humidityPct: part(-20, 130) } : {}),
+    ...(chance(0.8) ? { windSpeedKmh: part(-20, 130) } : {}), ...(chance(0.8) ? { windDirectionOctant: part(-20, 20) } : {}),
+  }));
+}
+
 /** A value for a field: often of its kind, in its range, at its ends or past them */
 function fieldValue(f: Field): unknown {
   if (f[1] === "seats") return seatsOf();
+  if (f[1] === "nodes") return nodesIn();
   if (f[1] === "keys") return keysIn();
   if (f[1] === "padButtons") return padButtonsIn();
   if (f[1] === "pedals") return pedalsIn();
@@ -395,6 +418,8 @@ for (let i = 0; i < COUNT; i++) {
       if (theirs) place(fields, f[0], v);
       continue;
     }
+    // What the web leaves out where the file doesn't say, the program writes as it is then
+    if (v === undefined) continue;
     if (chosenType ? typeChosen(raw) : !Object.is(v, readOf(DEFAULTS, f[0]))) place(fields, f[0], v);
   }
   if (JSON.stringify(s.library) !== JSON.stringify(DEFAULTS.library)) fields.library = s.library;

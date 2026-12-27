@@ -791,12 +791,23 @@ Item {
                         text: "Plans"
                     }
                     Data {
+                        id: stopsMade
+
                         anchors.right: parent.right
                         anchors.rightMargin: 4
                         anchors.bottom: parent.bottom
                         size: 10
-                        color: Theme.slate
+                        color: pit.stop.owes ? Theme.caution : Theme.slate
                         text: pit.stop.stops ?? ""
+                    }
+                    // Two dry compounds are asked for: whether they were used
+                    Lbl {
+                        visible: (pit.stop.compounds ?? 0) > 0
+                        anchors.right: stopsMade.left
+                        anchors.rightMargin: 8
+                        anchors.bottom: parent.bottom
+                        color: pit.stop.compounds === 1 ? Theme.gain : Theme.caution
+                        text: "2 DRY"
                     }
                 }
                 Repeater {

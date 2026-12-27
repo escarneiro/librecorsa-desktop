@@ -1,5 +1,6 @@
 #include "render/road_surface.hpp"
 
+#include "core/jsmath.hpp"
 #include "core/chance.hpp"
 #include "render/barrier.hpp"
 #include "render/rendering.hpp"
@@ -126,6 +127,11 @@ std::array<VkDescriptorImageInfo, 3> RoadSurface::descriptors() const {
             VkDescriptorImageInfo{smooth_.handle(), marks_.view(), kShaderRead.layout}};
 }
 
+void RoadSurface::setRubber(double rubber) {
+    // At the usual it is as the line was painted; a green road barely shows it
+    strength_ = static_cast<float>(js::min(1.0, js::max(0.12, rubber / 0.65)));
+}
+
 RoadSurface::Constants RoadSurface::constants() const {
     Constants out;
     out.rubber = rubberPlace_;
@@ -137,7 +143,7 @@ RoadSurface::Constants RoadSurface::constants() const {
                    static_cast<float>(1.0 / tiles.side), static_cast<float>(tiles.side / tiles.pixels)};
     out.picture = {static_cast<float>(tiles.across), static_cast<float>(tiles.down),
                    static_cast<float>(1.0 / tiles.width), static_cast<float>(1.0 / tiles.height)};
-    out.square = {static_cast<float>(tiles.pixels)};
+    out.square = {static_cast<float>(tiles.pixels), strength_};
     return out;
 }
 

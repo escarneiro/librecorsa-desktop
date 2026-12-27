@@ -4,9 +4,8 @@ import QtQuick
 import LibreCorsa.Native
 import "../ui"
 
-// The weather and the hour on the circuit (the web's ConditionsPanel, but for its forecast, grip and realism, which come
-// with milestone 8): what a drive starts in, and how fast time passes; over the paused car, also what it is like there
-// now
+// The weather, the hour and the grip on the circuit (the web's ConditionsPanel): what a drive starts in, what the weather
+// is to bring, and how fast time passes; over the paused car, also what it is like there now
 Column {
     id: sheet
 
@@ -33,6 +32,23 @@ Column {
         { id: "night", label: "Night", icon: "night" }
     ]
     readonly property var paces: [0, 1, 5, 15, 60]
+    readonly property var grips: [
+        { id: "green", label: "Green", detail: "Freshly washed tarmac, minimal rubber" },
+        { id: "light", label: "Light", detail: "Early weekend rubber buildup" },
+        { id: "medium", label: "Medium", detail: "Moderate rubbered-in groove" },
+        { id: "natural", label: "Natural", detail: "Standard race-ready rubber groove" },
+        { id: "heavy", label: "Heavy", detail: "Well-rubbered endurance racing line" },
+        { id: "saturated", label: "Saturated", detail: "Fully saturated dark rubber groove" }
+    ]
+    readonly property var gripPaces: [0, 0.5, 1, 2, 5]
+    readonly property var realisms: [
+        { id: "casual", label: "Casual", detail: "No tyre wear, forgiving tyre temperatures, milder rain" },
+        { id: "standard", label: "Standard", detail: "Tyre wear on, gentler tyre temperatures, slightly reduced rain" },
+        { id: "full", label: "Full", detail: "Complete tyre and wet-weather model, cold tyres and brakes out of the garage" }
+    ]
+    function detailOf(list, id) {
+        return (list.find(entry => entry.id === id) ?? { detail: "" }).detail;
+    }
     readonly property var surfaces: ({ dry: "Dry", damp: "Damp", wet: "Wet", flooded: "Flooded" })
 
     function clock(hour) {
@@ -70,8 +86,70 @@ Column {
                     title: modelData.label
                     icon: modelData.icon
                     description: modelData.detail
-                    checked: sheet.scene.weather === modelData.id
+                    // The player's own forecast takes the place of all of them
+                    checked: sheet.scene.weather === modelData.id && !sheet.scene.ownForecast
                     onSelected: sheet.scene.chooseWeather(modelData.id)
+                }
+            }
+        }
+        Disclosure {
+            objectName: "forecast"
+            width: parent.width
+            moreLabel: "Show forecast"
+            lessLabel: "Hide forecast"
+
+            Row {
+                id: moments
+
+                readonly property var nodes: sheet.scene.forecast
+                readonly property real cell: (width - (nodes.length - 1) * spacing) / Math.max(1, nodes.length)
+
+                width: parent.width
+                topPadding: 4
+                spacing: 6
+
+                Repeater {
+                    model: moments.nodes.length
+
+                    Well {
+                        id: moment
+
+                        required property int index
+                        readonly property var node: moments.nodes[index]
+                        readonly property int last: moments.nodes.length - 1
+
+                        width: moments.cell
+                        height: 84
+
+                        Column {
+                            anchors.centerIn: parent
+                            width: parent.width - 12
+                            spacing: 2
+
+                            component Word: UiText {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.Wrap
+                            }
+
+                            Word {
+                                role: "hint"
+                                text: moment.index === 0 ? "Start" : moment.index === moment.last ? "Finish" : Math.round(100 * moment.index / moment.last) + "%"
+                            }
+                            Word {
+                                objectName: "forecastSky" + moment.index
+                                size: 12
+                                weight: 600
+                                text: moment.node.sky
+                            }
+                            Word {
+                                role: "mono"
+                                size: 11
+                                color: Theme.fog
+                                text: moment.node.rain > 0 ? Math.round(moment.node.rain) + "% rain" : sheet.warmth(moment.node.air)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -127,6 +205,47 @@ Column {
 
     Card {
         width: sheet.width
+        title: "Track"
+
+        SettingRow {
+            objectName: "row-grip"
+            label: "Grip"
+            hint: sheet.detailOf(sheet.grips, sheet.scene.settingValues["conditions.surfacePreset"])
+
+            Select {
+                objectName: "control-grip"
+                value: sheet.scene.settingValues["conditions.surfacePreset"]
+                options: sheet.grips
+                onChosen: id => sheet.scene.setSettings({ "conditions.surfacePreset": id })
+            }
+        }
+        SettingRow {
+            objectName: "row-gripPace"
+            label: "Grip evolution"
+
+            Segmented {
+                objectName: "control-gripPace"
+                value: String(sheet.scene.settingValues["conditions.surfaceTimeScale"])
+                options: sheet.gripPaces.map(pace => ({ id: String(pace), label: pace === 0 ? "Static" : pace + "x" }))
+                onChosen: id => sheet.scene.setSettings({ "conditions.surfaceTimeScale": Number(id) })
+            }
+        }
+        SettingRow {
+            objectName: "row-realism"
+            label: "Simulation realism"
+            hint: sheet.detailOf(sheet.realisms, sheet.scene.settingValues["realism"])
+
+            Segmented {
+                objectName: "control-realism"
+                value: sheet.scene.settingValues["realism"]
+                options: sheet.realisms
+                onChosen: id => sheet.scene.setSettings({ "realism": id })
+            }
+        }
+    }
+
+    Card {
+        width: sheet.width
         visible: sheet.session
         title: "On track now"
 
@@ -164,6 +283,6 @@ Column {
         visible: sheet.session
         role: "hint"
         wrapMode: Text.Wrap
-        text: "Changes start the weather and the time of day again."
+        text: "Changes reset current weather and track grip."
     }
 }

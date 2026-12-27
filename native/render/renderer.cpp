@@ -414,6 +414,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
         environment_.renew(commands, moment_, daylight_, plan_.physicalSky);
     const auto cascades = sunCascades(scene.camera, aspect, toSun, shadow_.shape());
     const WetRoad water(scene.water);
+    road_->setRubber(scene.rubber);
     road_->advance(commands, frame_, plan_.groundDetail, scene.seconds,
                    scene.rolling ? &*scene.rolling : nullptr, water);
     rings_.advance(scene.seconds, water.rain);

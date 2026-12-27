@@ -4,8 +4,8 @@ import QtQuick
 import LibreCorsa.Native
 import "../ui"
 
-// How a race against the computer's drivers is run (the web's RaceRules): the field, the race and its rules. For
-// later: fuel (8.15), pit stops (8.16) and qualifying (8.17).
+// How a race against the computer's drivers is run (the web's RaceRules): the field, the race and its
+// rules.
 Item {
     id: rules
 
@@ -18,6 +18,8 @@ Item {
     readonly property int laps: values["race.laps"]
     readonly property int opponents: values["race.opponents"]
     readonly property bool automatic: values["autoGearbox"] === true
+    /// Which makes the grid: its slot and the others' order count only without
+    readonly property bool qualifies: values["race.qualifying"] > 0
     readonly property bool wide: width >= 732
     readonly property real cell: wide ? (width - 12) / 2 : width
 
@@ -123,13 +125,27 @@ Item {
                 }
             }
             SettingRow {
-                id: lastOfRules
-
                 label: "Damage"
 
                 Choice {
                     field: "damage"
                     options: [{ id: "off", label: "Off" }, { id: "reduced", label: "Reduced" }, { id: "full", label: "Full" }]
+                }
+            }
+            SettingRow {
+                id: lastOfRules
+
+                readonly property bool burns: rules.values["race.fuelUse"] === true
+
+                label: "Fuel use"
+                hint: burns ? "Races only: every car starts with fuel for the distance plus one lap and gets lighter as it burns. Lower Starting fuel in the garage to run lighter, at the risk of running dry. Practice and races longer than a full tank keep a fixed load"
+                            : "Every car carries a fixed fuel load and burns none"
+
+                Segmented {
+                    objectName: "control-fuelUse"
+                    value: lastOfRules.burns ? "on" : "off"
+                    options: [{ id: "off", label: "Off" }, { id: "on", label: "On" }]
+                    onChosen: id => rules.set("race.fuelUse", id === "on")
                 }
             }
         }
@@ -176,6 +192,33 @@ Item {
             }
         }
         SettingRow {
+            id: stops
+
+            readonly property int asked: Math.min(2, rules.values["race.pitStops"])
+
+            label: "Pit stops"
+            hint: asked > 0 ? "Every car must stop for new tyres. Worn tyres or damage can still force extra stops." : ""
+
+            Segmented {
+                objectName: "control-pitStops"
+                value: String(stops.asked)
+                options: [{ id: "0", label: "None" }, { id: "1", label: "1" }, { id: "2", label: "2" }]
+                onChosen: id => rules.set("race.pitStops", Number(id))
+            }
+        }
+        SettingRow {
+            label: "Qualifying"
+            hint: rules.qualifies ? "Solo session; best clean lap sets grid position" : ""
+
+            Segmented {
+                objectName: "control-qualifying"
+                value: String(rules.values["race.qualifying"])
+                options: [{ id: "0", label: "Off" }].concat([5, 10, 15].map(m => ({ id: String(m), label: m + " min" })))
+                onChosen: id => rules.set("race.qualifying", Number(id))
+            }
+        }
+        SettingRow {
+            visible: !rules.qualifies
             label: "Grid slot"
 
             Choice {
@@ -184,6 +227,7 @@ Item {
             }
         }
         SettingRow {
+            visible: !rules.qualifies
             label: "AI grid"
             hint: rules.values["race.aiGrid"] === "qualifying" ? "Pace order with qualifying variance" : ""
 
