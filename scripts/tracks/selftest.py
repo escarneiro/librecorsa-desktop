@@ -1629,6 +1629,107 @@ def test_crest_keeps_its_shape():
     assert np.abs(rough - lap)[flat].max() < 0.02, np.abs(rough - lap)[flat].max()
 
 
+def _layered_ground():
+    """A white carrier under grass, earth and asphalt details whose alphas are near 0, as Kunos's grass is made"""
+    from PIL import Image
+
+    def png(rgba, size=64):
+        buf = io.BytesIO()
+        Image.new('RGBA', (size, size), rgba).save(buf, 'PNG')
+        return buf.getvalue()
+
+    def speckled(rgb):
+        a = np.zeros((64, 64, 4), np.uint8)
+        a[..., :3] = rgb
+        a[::8, ::8, :3] = 255
+        a[::8, ::8, 3] = 255
+        buf = io.BytesIO()
+        Image.fromarray(a, 'RGBA').save(buf, 'PNG')
+        return buf.getvalue()
+
+    mask = np.zeros((512, 512, 4), np.uint8)
+    mask[:, :300, 0] = 255
+    mask[:, 300:400, 1] = 255
+    mask[:, 400:, 3] = 255
+    buf = io.BytesIO()
+    Image.fromarray(mask, 'RGBA').save(buf, 'PNG')
+    tex = {'white': png((240, 240, 240, 60)), 'mask': buf.getvalue(), 'grass': speckled((80, 90, 50)),
+           'earth': speckled((90, 80, 55)), 'asphalt': speckled((140, 139, 138)), 'red': png((200, 40, 40, 255)),
+           'grey': png((100, 100, 100, 255))}
+    mat = {'name': 'Grass', 'shader': 'ksMultilayer_fresnel_nm', 'props': {'multR': 0.2, 'multG': 0.5, 'multA': 0.8, 'magicMult': 1.0},
+           'maps': {'txDiffuse': 'white', 'txMask': 'mask', 'txDetailR': 'grass', 'txDetailG': 'earth', 'txDetailA': 'asphalt'}}
+    return tex, mat
+
+
+def test_layered_ground_colour():
+    """The colour of a mod's layered grass is its details', whatever their alpha says, and not the white carrier's"""
+    import port_ac_track as pat
+    from PIL import Image
+
+    tex, mat = _layered_ground()
+    near = lambda a, b, tol: np.abs(np.asarray(a, float) - b).max() < tol
+    assert near(pat.small_rgb(tex['grass']).mean((0, 1)) * 255, [82.7, 92.6, 53.2], 1.5), pat.small_rgb(tex['grass']).mean((0, 1)) * 255
+    layers = pat.layer_colours(mat, tex)
+    assert [t for t, *_ in layers] == ['grass', 'asphalt', 'earth'] and near([w for _, _, w, _ in layers], [300 / 512, 112 / 512, 100 / 512], 1e-3), layers
+    assert pat.coloured_by_layers(layers) and pat.layer_grain(layers) == ('grass', 5.0), pat.layer_grain(layers)
+    tint = pat.multilayer_tint(mat, tex, {})
+    assert near(tint[:3], [0.360, 0.374, 0.270], 0.006), tint
+    linear = pat.multilayer_tint(mat, tex, {}, linear=True)
+    assert max(linear[:3]) < 0.16 and linear[1] > linear[2], (tint, linear)
+    # Baked: each patch in its own place, a white carrier as AC draws it and a grey one doubled
+    def baked(m):
+        return np.asarray(Image.open(io.BytesIO(pat.bake_multilayer(m, tex, {}, gain=None))).convert('RGB'), float)
+    b = baked(mat)
+    grass, earth, asphalt = b[256, 150], b[256, 350], b[256, 450]
+    assert near(grass, [78, 87, 50], 3) and near(earth, [87, 78, 54], 3) and near(asphalt, [133, 133, 132], 3), (grass, earth, asphalt)
+    grey = baked({**mat, 'maps': {**mat['maps'], 'txDiffuse': 'grey'}})[256, 150]
+    assert near(grey, [65, 73, 42], 3), grey
+    # Asphalt alone is grain, not colour; earth and sand get no grass over them
+    paved = {**mat, 'maps': {**mat['maps'], 'txDetailR': 'asphalt', 'txDetailG': 'asphalt'}}
+    assert not pat.coloured_by_layers(pat.layer_colours(paved, tex))
+    earthy = {**mat, 'maps': {**mat['maps'], 'txDetailR': 'earth', 'txDetailG': 'grass'}}
+    assert pat.coloured_by_layers(pat.layer_colours(earthy, tex)) and pat.layer_grain(pat.layer_colours(earthy, tex)) is None
+    assert pat.layer_colours({**mat, 'shader': 'ksPerPixel'}, tex) == [] and pat.layer_grain([]) is None
+
+
+def test_layered_ground_in_a_mods_model():
+    """write_ac_glb bakes a mod's layered grass and gives it its close-up grain; not the lap's road, not what the mod's
+    settings turn off, and not the game's own circuits"""
+    import port_ac_track as pat
+
+    def model(cfg, skip=(), names=('Grass',), shader=None):
+        tex, mat = _layered_ground()
+        mats = [{**mat, 'name': n, 'blend': 0, 'alpha_tested': False, 'maps': dict(mat['maps'])} for n in names]
+        if len(names) > 1:
+            mats[1]['maps'].update(txDetailR='earth', txDetailG='grass')
+        if shader:
+            mats[0]['shader'] = shader
+        square = np.array([[0, 0, 0], [0, 0, 9], [9, 0, 0], [9, 0, 9]], np.float32)
+        items = [{'name': f'g{i}', 'pos': square + [20 * i, 0, 0], 'nrm': np.tile(np.float32([0, 1, 0]), (4, 1)), 'uv': square[:, [0, 2]] / 9,
+                  'idx': np.array([0, 1, 2, 2, 1, 3], np.uint32), 'mat': i} for i in range(len(names))]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, 'm.glb')
+            with contextlib.redirect_stdout(io.StringIO()):
+                pat.write_ac_glb(items, tex, mats, {}, 1.0, np.zeros(3), [], out, skip_bake=skip, cfg=cfg)
+            b = open(out, 'rb').read()
+        g = json.loads(b[20:20 + struct.unpack('<I', b[12:16])[0]])
+        return {m['name']: m for m in g['materials']}, g
+
+    m, g = model({'_auto': {}})
+    detail = m['Grass'].get('extras', {}).get('groundDetail')
+    assert detail and detail['tileM'] == 5.0 and max(detail['mean']) < 0.16, m
+    assert 'baseColorFactor' not in m['Grass']['pbrMetallicRoughness'] and len(g['images']) == 2, m
+    for cfg, skip in (({'_auto': {}}, ('Grass',)), ({'_auto': {}, 'bakeMultilayerMasks': False}, ()), ({}, ())):
+        m, g = model(cfg, skip)
+        assert 'groundDetail' not in m['Grass'].get('extras', {}) and len(g['images']) == 1, (cfg, skip, m)
+    # A building's layers are laid by its own shape: its colours, without a ground's grain
+    m, g = model({'_auto': {}}, shader='ksMultilayer_objsp')
+    assert 'groundDetail' not in m['Grass'].get('extras', {}) and 'baseColorFactor' not in m['Grass']['pbrMetallicRoughness'], m
+    # Two models' materials of one name keep each its own colours
+    m, g = model({'_auto': {}}, names=('Grass', 'Grass'))
+    assert len(g['images']) == 3, [i.get('name') for i in g['images']]
+
+
 def test_banked_turn_eases():
     """A bank of 0.45 with a bowl 0.2 m deep across it, both easing out over the 150 m either side: the road keeps its
     bowl as long as it is curved across and still leans 0.1 a metre, so nothing drops where the bank passes the cap;
@@ -1661,7 +1762,8 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_leaning_wall_on_a_bowls_profile, test_bands_short_of_other_road, test_runoff_up_a_banking, test_walls_round_corners,
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope, test_off_track_meshes, test_road_beside_the_lap,
          test_only_the_road_beside_the_lap,
-         test_crest_keeps_its_shape, test_banked_turn_eases]
+         test_crest_keeps_its_shape, test_banked_turn_eases,
+         test_layered_ground_colour, test_layered_ground_in_a_mods_model]
 
 if __name__ == '__main__':
     failed = 0

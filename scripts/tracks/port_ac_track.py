@@ -2981,9 +2981,80 @@ def decode_rgba(raw_bytes):
     return im.convert('RGBA')
 
 
-def multilayer_tint(mat, tex_pool, img_cache):
+def small_rgb(raw):
+    """A texture's colour at 64 x 64, 0 to 1. Without its alpha: Pillow weighs an RGBA image's colour by its alpha when
+    resizing it, and a detail texture's alpha is its gloss, near 0 on grass, whose colour then comes out almost white"""
+    return np.asarray(decode_rgba(raw).convert('RGB').resize((64, 64), Image.BILINEAR), np.float32) / 255.0
+
+
+def srgb_to_linear(c):
+    c = np.asarray(c, float)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+# A colour is one when its channels differ by over this share of the largest: grass and earth do (0.35 to 0.5), asphalt,
+# concrete and gravel details don't (under 0.06)
+COLOURED_SHARE = 0.15
+
+
+def is_coloured(rgb):
+    return float(max(rgb) - min(rgb)) > COLOURED_SHARE * max(float(max(rgb)), 1e-3)
+
+
+def layer_colours(mat, tex_pool):
+    """What a ksMultilayer* material's mask lays where: for each detail texture its mean colour and the mask's mean
+    weight of it, as [(texture, colour, weight, tiles per metre)], heaviest first; [] without a mask or details"""
+    maps, props = mat['maps'], mat['props']
+    if 'multilayer' not in mat['shader'].lower() or maps.get('txMask') not in tex_pool:
+        return []
+    out = []
+    try:
+        mask = decode_rgba(tex_pool[maps['txMask']])
+        for i, k in enumerate('RGBA'):
+            t = maps.get('txDetail' + k)
+            if t in tex_pool:
+                w = float(np.asarray(mask.getchannel(k), np.float32).mean()) / 255.0
+                out.append((t, small_rgb(tex_pool[t]).mean((0, 1)), w, float(props.get('mult' + k, 0.0))))
+    except MemoryError:
+        raise
+    except Exception:
+        return []
+    return sorted(out, key=lambda e: -e[2])
+
+
+def coloured_by_layers(layers):
+    """Whether a material's colour is its details': grass and earth over a white carrier, but not asphalt's grain"""
+    total = sum(w for _, _, w, _ in layers)
+    return total > 1e-3 and is_coloured(sum(w * c for _, c, w, _ in layers) / total)
+
+
+def is_green(rgb):
+    return is_coloured(rgb) and rgb[1] == max(rgb)
+
+
+def layer_grain(layers):
+    """The detail to draw close up over a baked ground (`groundDetail`, which lays scanned grass on it too): on a mostly
+    green one, the green texture that covers the most of it, and the metres it repeats at, which is how a mod's own
+    shader lays it. None on sand, earth and paint"""
+    total = sum(w for _, _, w, _ in layers)
+    if total <= 1e-3 or not is_green(sum(w * c for _, c, w, _ in layers) / total):
+        return None
+    share = {}
+    for t, c, w, mult in layers:
+        if is_green(c) and mult > 0:
+            was = share.get(t, (0.0, mult))
+            share[t] = (was[0] + w, was[1])
+    if not share:
+        return None
+    t, (_, mult) = max(share.items(), key=lambda e: e[1][0])
+    return t, round(min(max(1.0 / mult, 1.0), 20.0), 2)
+
+
+def multilayer_tint(mat, tex_pool, img_cache, linear=False):
     """For ksMultilayer* shaders whose txDiffuse is an uncoloured white carrier (like Spielberg's grass_base1.dds),
-    compute the average detail colour weighted by txMask so the glTF PBR material renders in its true ground colour."""
+    compute the average detail colour weighted by txMask so the glTF PBR material renders in its true ground colour.
+    `linear`: as glTF counts a factor, in linear light, and the details' part alone, as the texture brings the carrier's
+    (a mod's coloured ground; the game's own circuits keep the brighter tint they were judged with)"""
     shader = mat['shader'].lower()
     if 'multilayer' not in shader:
         return None
@@ -2995,8 +3066,7 @@ def multilayer_tint(mat, tex_pool, img_cache):
     def get_small_rgb(tname):
         if tname not in img_cache:
             try:
-                im = decode_rgba(tex_pool[tname]).resize((64, 64), Image.BILINEAR)
-                img_cache[tname] = np.asarray(im, np.float32)[..., :3] / 255.0
+                img_cache[tname] = small_rgb(tex_pool[tname])
             except Exception:
                 img_cache[tname] = None
         return img_cache[tname]
@@ -3022,8 +3092,7 @@ def multilayer_tint(mat, tex_pool, img_cache):
     tmask = maps.get('txMask')
     if tmask and tmask in tex_pool:
         try:
-            m_im = decode_rgba(tex_pool[tmask]).resize((64, 64), Image.BILINEAR)
-            mw = np.asarray(m_im, np.float32).mean((0, 1))
+            mw = np.asarray(decode_rgba(tex_pool[tmask]), np.float32).mean((0, 1))
             if mw.sum() > 1e-3:
                 weights = mw
         except Exception:
@@ -3036,16 +3105,24 @@ def multilayer_tint(mat, tex_pool, img_cache):
             den += w
     if den <= 1e-6:
         return None
-    col = (num / den) * mean_base * float(mat['props'].get('magicMult', 1.0))
-    col = np.clip(col, 0.08, 1.0)
+    magic = float(mat['props'].get('magicMult', 1.0))
+    if linear and is_coloured(num / den):
+        col = np.clip(srgb_to_linear(np.clip((num / den) * magic, 0.0, 1.0)), 0.005, 1.0)
+    else:
+        col = np.clip((num / den) * mean_base * magic, 0.08, 1.0)
     return [round(float(col[0]), 4), round(float(col[1]), 4), round(float(col[2]), 4), 1.0]
+
+
+# A carrier under this mean is a grey one, over it a white one (`bake_multilayer`)
+WHITE_CARRIER = 0.6
 
 
 def bake_multilayer(mat, tex_pool, img_cache, gain=2.0):
     """For a ksMultilayer* material whose look comes from a large txMask (LilSki's terrain: a blank `null.dds` carrier,
     a 4096 px mask blending sand, sand and grass details), the colour AC draws, baked into one texture: the carrier
     times the mask-weighted mean colour of each detail texture. The details' fine grain is lost, the mask's patches of
-    sand, dirt and grass are kept. Returns PNG bytes, or None when the material has no such mask"""
+    sand, dirt and grass are kept. `gain` None goes by the carrier: 2 for a grey one, 1 for a white one, as AC draws it.
+    Returns PNG bytes, or None when the material has no such mask"""
     if 'multilayer' not in mat['shader'].lower():
         return None
     maps = mat['maps']
@@ -3090,6 +3167,8 @@ def bake_multilayer(mat, tex_pool, img_cache, gain=2.0):
     mean = base.reshape(-1, 3).mean(0)
     if (mean.max() - mean.min()) / max(mean.max(), 1e-3) > 0.15:
         return None
+    if gain is None:
+        gain = 1.0 if mean.mean() >= WHITE_CARRIER else 2.0
     # A 2x detail blend by default (LilSki's 0.39 grey carrier times details times two); white-carrier terrains pass
     # `multilayerGain` (~0.95) so grass and aerial photos keep natural exposure without clipping
     out = np.clip(float(gain) * base * combined * float(mat['props'].get('magicMult', 1.0)), 0.0, 1.0)
@@ -3677,25 +3756,49 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
 
     # `bakeMultilayerMasks`: terrain drawn from a mask over a blank carrier gets the colour AC draws baked into its
     # diffuse (the road's materials are left alone: the game draws them with its own asphalt shader)
-    if bake_masks:
+    auto = cfg is not None and '_auto' in cfg
+    # A mod's ground whose colour is its details' (white grass otherwise) is baked without being asked for, unless its
+    # settings say `bakeMultilayerMasks` false; asphalt and concrete, whose details are only grain, stay as they are
+    layered = {}
+    if auto and cfg.get('bakeMultilayerMasks') is None:
+        for old_mi in used_mats:
+            m = materials[old_mi]
+            if m['name'] not in (skip_bake or ()):
+                layers = layer_colours(m, tex_pool)
+                if coloured_by_layers(layers):
+                    layered[old_mi] = layers
+        multilayer_gain = float(cfg['multilayerGain']) if 'multilayerGain' in cfg else None
+    baked_layers = {}
+    if bake_masks or layered:
         bake_cache = {}
         n_baked = 0
         for old_mi in used_mats:
             m = materials[old_mi]
-            if m['name'] in (skip_bake or ()):
+            if m['name'] in (skip_bake or ()) or (not bake_masks and old_mi not in layered):
                 continue
             png = bake_multilayer(m, tex_pool, bake_cache, gain=multilayer_gain)
             if png is None:
                 continue
             key = f"{m['name']}__baked.png"
+            # Two of a mod's models may each have a material of this name
+            n = 2
+            while auto and tex_pool.get(key, png) != png:
+                key, n = f"{m['name']}__baked{n}.png", n + 1
             tex_pool[key] = png
             m['maps'] = {**m['maps'], 'txDiffuse': key}
             m['baked'] = True
             n_baked += 1
+            if old_mi in layered and 'objsp' not in m['shader'].lower():
+                baked_layers[old_mi] = layered[old_mi]
         log(f'  multilayer masks baked into {n_baked} materials')
 
     # Resolve optional world-tiled `groundDetailMaterials` (carried in emissiveTexture with emissiveFactor=[0,0,0] for ground-detail.ts)
     mat_ground_detail = {}
+    for old_mi, layers in baked_layers.items():
+        grain = layer_grain(layers)
+        if grain and old_mi not in mat_emissive and not ground_detail_rules:
+            mean_lin = srgb_to_linear(small_rgb(tex_pool[grain[0]])).mean((0, 1))
+            mat_ground_detail[old_mi] = {'tex': grain[0], 'tileM': grain[1], 'mean': [round(float(c), 4) for c in mean_lin]}
     if ground_detail_rules:
         for old_mi in used_mats:
             if old_mi in mat_emissive:
@@ -3809,7 +3912,7 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
         pbr = {'metallicFactor': 0.0, 'roughnessFactor': 0.78}
         if tname and tname in tex_to_gltf_idx:
             pbr['baseColorTexture'] = {'index': tex_to_gltf_idx[tname]}
-        tint = None if m.get('baked') else multilayer_tint(m, tex_pool, img_cache)
+        tint = None if m.get('baked') else multilayer_tint(m, tex_pool, img_cache, linear=auto)
         if tint is not None:
             pbr['baseColorFactor'] = tint
         for rx, rgb in base_color_rules:

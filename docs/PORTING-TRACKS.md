@@ -52,7 +52,7 @@ Optional override keys let you work around quirks in individual mods (see inline
 - `hideTextures`, `hideNodes`, `hideMaterials`: Exclude unwanted visual geometry.
 - `sectionSkip`, `sectionNames`: Clean up or supply corner names.
 - `closeBranches`, `openWalls`: Manage barriers where multiple layouts share asphalt.
-- `bakeMultilayerMasks`: Bake splat/blend masks over blank base textures (common on LilSki circuits).
+- `bakeMultilayerMasks`: Bake splat/blend masks over blank base textures (common on LilSki circuits). For a mod imported with `npm run mod -- import ac-track` this is on for ground whose colour comes from its detail textures (Kunos's grass and sand), and its green detail is drawn close up; `false` turns it off.
 - `texturePatches`: Paint over specific regions of a billboard or sign atlas.
 - `extraModels`: Import visual-only props from additional `.kn5` files (never added to physics colliders).
 - `driftingObjects`: Import animated `DYNAMIC_OBJECT_n` balloons or blimps from `models.ini` (rendered via `src/lib/render/drifting-objects.ts`).
