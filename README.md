@@ -5,7 +5,7 @@
 </div>
 
 A native desktop version of [LibreCorsa](https://github.com/librecorsa/librecorsa), the open-source racing simulator,
-written in C++20 with Qt 6, Vulkan and SDL3. It runs on Linux first; Windows and macOS come later.
+written in C++20 with Qt 6, Vulkan and SDL3. It is made on Linux, and there is an experimental version for Windows.
 
 <p align="center">
   <img src="docs/media/desktop/chase.jpg" alt="A Porsche 911 GT3 RS behind the computer's cars at Spa, on the way down to Eau Rouge" width="100%" />
@@ -41,15 +41,23 @@ which has one car, the 1958 Pontiac Bonneville, and one circuit, the Test Pad.</
 
 ## Download
 
-**[LibreCorsa Desktop 0.1.0](https://github.com/escarneiro/librecorsa-desktop/releases/tag/native-0.1.0)**, the first test release, is an AppImage for 64-bit Linux:
+**[LibreCorsa Desktop 0.1.0](https://github.com/escarneiro/librecorsa-desktop/releases/tag/native-0.1.0)**, the first test release:
+
+**Linux** (64-bit, an AppImage)
 
 1. Download `LibreCorsaDesktop-0.1.0-x86_64.AppImage`.
 2. Allow it to run: in the file's properties, or with `chmod +x LibreCorsaDesktop-0.1.0-x86_64.AppImage`.
 3. Open it. Nothing is installed; to remove it, delete the file.
 
-It needs a graphics card and driver with Vulkan 1.3, and a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or
-newer). Its settings are kept in `~/.config/librecorsa-desktop/`; cars and circuits you converted yourself go in
-`~/.local/share/librecorsa-desktop/mods/`.
+It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer). Its settings are kept in
+`~/.config/librecorsa-desktop/`; cars and circuits you converted yourself go in `~/.local/share/librecorsa-desktop/mods/`.
+
+**Windows** (64-bit, experimental: tried only in Wine so far, not on a real Windows)
+
+1. Download `LibreCorsaDesktop-0.1.0-windows-x86_64.zip` and extract all of it to a folder.
+2. Open `librecorsa-desktop.exe` there. It isn't signed, so Windows may warn about it: "More info", then "Run anyway".
+
+Both need a graphics card and driver with Vulkan 1.3.
 
 It is an early version for testing: [tell us what goes wrong](https://github.com/escarneiro/librecorsa-desktop/issues),
 with your graphics card, your system and your wheel or gamepad. If it doesn't start, run it from a terminal and send what
@@ -104,7 +112,7 @@ compared with what the web version gives for the same inputs.
   the road, and the show before and after the race.
 - The HUD's other layouts and its editor.
 - Replays and ghosts, the other cars' sound, online play, triple screens and VR.
-- Windows and macOS builds.
+- A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the
 G29, has not been tried on real hardware yet. The [plan](native/PLAN.md#7-the-steps) has every step, what it left out
@@ -126,7 +134,7 @@ build/default/app/librecorsa-desktop
 It needs a graphics card with Vulkan 1.3. It opens on the title screen: Drive puts you on the grid. `--player` starts
 there straight away; `--autopilot` lets the autopilot drive; `--dev` opens the test panel instead of the title screen
 (the scene's controls, the devices, the sound and force feedback tests). [native/README.md](native/README.md) has the
-other options, the presets and the tests, and how to build the AppImage, or a Flatpak.
+other options, the presets and the tests, and how to build the AppImage, the Windows version or a Flatpak.
 
 ## Controls
 
