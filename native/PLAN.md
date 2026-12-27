@@ -482,7 +482,7 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | Flag panels at the marshal posts, flags on the cars' panels | 7.9 to 7.16 | Done in 8.14 |
 | Own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 (8.15) |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
-| The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them |
+| The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them (H.7 to H.10) |
 | The views beside the track | 7.8 | Milestone 9 |
 | Automatic quality | 7.3 | If a weaker card asks for it |
 | The gear shift paddles don't move | | Any time |
@@ -516,7 +516,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [ ] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
 | [ ] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
 | [ ] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
-| [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
+| [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`), the full-screen podium and its row (`PodiumOverlay.tsx`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
 | [x] | **8.19** Calibrating a wheel, its pedals, a clutch and a handbrake of any make (`WheelStep.tsx`, `device-input.ts`), and a check of the gamepad; asked for by the user on 2026-12-27, done before 8.14 | M | The axes found are the web's in made-up runs; an unknown wheel drives the car |
 
 8.1, the driver's view (`sim/driver_seat`, `sim/driver_head`, `app/qml/SeatPanel.qml`):
@@ -817,15 +817,40 @@ field is made of its hosted cars; here it races with the test car and the player
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 
+### The HUD
+
+Asked for by the user on 2026-12-27, after comparing with the web at `0c8c1a1db`. The web has 16 layouts to choose from (and one for
+phones) and 19 rows under Settings › Display › HUD, beside the layout's picker, its editor and three layouts' own options.
+The port has one layout, Blade, without all its cells, and 7 of the rows: virtual mirror, race event cards, notice size, race
+messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first, then the picker, then the layouts.
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **H.1** Blade whole (`BladeHud.tsx`): the tyres' cell (compound, wear, puncture, the four temperatures), fuel, the electronics (TC, ABS, brake bias, engine map, lit while they cut), and the three sectors under the lap times | M | Texts, tones and marks are the web's over made-up cars and laps; side by side with its picture |
+| [ ] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
+| [ ] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
+| [ ] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
+| [ ] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
+| [ ] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
+| [ ] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
+| [ ] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`) | L | The same |
+| [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
+| [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
+
+The rest of the web's HUD belongs to other milestones: the full-screen podium and its row (8.18), qualifying's clock and grid (8.17),
+the career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
+is the online leaderboard, and the players' list (11). Not planned: the phones' HUD and touch controls; the energy cell, DRS beeps and
+the F1 wheel's screen, until a car here has them.
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **9. Laps and replay** | Ghosts, telemetry analysis, replay, TV cameras, career, UDP telemetry | 8 |
+| **9. Laps and replay** | Ghosts, telemetry analysis, replay and its HUD, TV cameras, career and its pre-race show, UDP telemetry | 8 |
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
-| **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards, accounts | 8, constraint 4 |
+| **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards (and the HUD's lap board), accounts | 8, constraint 4 |
 | **12. Hardware** | Triple screens, HDR output, DualShock 4 and DualSense extras (rumble, light bar, gyro steering, touchpad, DualSense triggers), other wheel brands, OpenXR | 7 |
 | **Packaging** | Linux Flatpak done (P.1, above); releases, Windows and macOS builds in CI so portability doesn't rot | 4, constraint 2 |
 
@@ -840,7 +865,7 @@ Split into steps of the same size when we reach them.
 | Wheel hurts someone or gets stuck | Force limit, ramp-in and stop key exist before the physics drives it |
 | Linux force feedback updates slower than 500 Hz | Measure in 1.6; average the samples to the rate the driver takes |
 | macOS lacks native Vulkan | Use MoltenVK; keep to features it supports and check in CI |
-| HUD scope: 15 layouts | Port one well, then go by use |
+| HUD scope: 16 layouts | Port one well (H.1 to H.4), then the others a few at a time (H.5 to H.10), the most used first |
 
 ## 9. How we work
 
