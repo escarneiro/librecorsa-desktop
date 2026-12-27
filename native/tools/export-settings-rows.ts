@@ -385,7 +385,10 @@ const texts = {
     hud: { title: settingsText.display.hud.title },
     graphics: { title: settingsText.display.graphics.title },
   },
-  pedals: { title: setupText.pedals.title },
+  pedals: setupText.pedals,
+  calibration: setupText.calibration,
+  inputCheck: setupText.inputCheck,
+  tuning: setupText.tuning,
   forces: setupText.forces,
   freeLook: { title: setupText.freeLook.title, offStickPedals: settingsText.rows.freeLook.offStickPedals, offSteerStick: settingsText.rows.freeLook.offSteerStick, off: settingsText.rows.freeLookRange.off },
   // The bindings' cards

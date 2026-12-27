@@ -1350,7 +1350,7 @@ void SceneControls::applySettings() {
     controls_.keys = keyTuning(settings_.keyboard, settings_.assistPreset);
     controls_.keys.hasClutch = !keysOf(settings_.keys, KeyAction::Clutch).empty();
     keyActions_ = keyLookup(settings_.keys);
-    controls_.wheel.tuning = wheelTuning(playerWheel(), controls_.wheel.tuning);
+    controls_.wheel.tuning = wheelTuning(playerWheel());
     if (!live_)
         return;
     live_->ask([assist = assistSettings(controls_.pad, controls_.keys),

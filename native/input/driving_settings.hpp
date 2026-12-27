@@ -15,8 +15,8 @@ AssistTuning assistTuning(const AssistSliders& sliders);
 PadTuning padTuning(const PadSettings& pad);
 /// @param preset the aids' ("pro", "semi_pro", "assisted"): on pro the keys' pedals get no help
 KeyTuning keyTuning(const KeyboardSettings& keys, const std::string& preset);
-/// The wheel's rotation, dead zone, filter and brake curve; its axes as they were
-WheelTuning wheelTuning(const WheelSettings& wheel, WheelTuning axes = {});
+/// The wheel's rotation, dead zone, filter and brake curve
+WheelTuning wheelTuning(const WheelSettings& wheel);
 FfbSettings ffbSettings(const WheelSettings& wheel);
 
 /// The wheel's settings for a base of this type where the player chose none: each field the file leaves at the

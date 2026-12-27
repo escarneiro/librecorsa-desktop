@@ -100,8 +100,9 @@ struct WheelSettings {
     bool ffbCollisionGuard = true;
     /// What its buttons do, and those of other devices beside it (`desktop.wheelButtons`)
     WheelButtons buttons = defaultWheelButtons();
-    /// A handbrake lever on an axis (`desktop.wheelHandbrake`)
-    std::optional<WheelAxis> handbrake;
+    /// The rim, the pedals and a handbrake lever as the player calibrated them (`desktop.wheelSteer`,
+    /// `desktop.wheelThrottle` and so on)
+    WheelAxes axes;
 
     bool operator==(const WheelSettings&) const = default;
 };

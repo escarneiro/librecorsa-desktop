@@ -302,6 +302,39 @@ struct WheelAxis {
     bool operator==(const WheelAxis&) const = default;
 };
 
+/// The rim's axis: where it rests with the rim straight, and whether turning left raises it
+struct WheelRim {
+    std::string device;
+    int axis = 0;
+    double center = 0.0;
+    bool invert = false;
+
+    bool operator==(const WheelRim&) const = default;
+};
+
+enum class WheelPart { Steer, Throttle, Brake, Clutch, Handbrake };
+inline constexpr std::array kWheelParts{WheelPart::Steer, WheelPart::Throttle, WheelPart::Brake,
+                                        WheelPart::Clutch, WheelPart::Handbrake};
+/// "steer", "throttle" and so on
+const char* idOf(WheelPart part);
+
+/// What the player calibrated, each on whichever device. Without one, a wheel we know has its own.
+struct WheelAxes {
+    std::optional<WheelRim> steer;
+    std::optional<WheelAxis> throttle;
+    std::optional<WheelAxis> brake;
+    std::optional<WheelAxis> clutch;
+    std::optional<WheelAxis> handbrake;
+
+    /// Of a part that isn't the rim
+    const std::optional<WheelAxis>& pedal(WheelPart part) const;
+    std::optional<WheelAxis>& pedal(WheelPart part);
+    /// The part's own is forgotten
+    void clear(WheelPart part);
+
+    bool operator==(const WheelAxes&) const = default;
+};
+
 struct WheelRebound {
     WheelButtons buttons;
     /// Who had it

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/input_status.hpp"
+#include "content/bindings.hpp"
 #include "input/force_feedback.hpp"
 
 #include <QElapsedTimer>
@@ -34,16 +35,21 @@ public:
     /// Lets go at once. Does nothing when it isn't running.
     void stop(const QString& why);
     /// Once a frame, after the input's
-    void update();
+    /// @param axes the player's own, for the wheel that is driven with
+    void update(const WheelAxes& axes);
 
 signals:
     void changed();
 
 private:
-    const InputDevice* wheel() const;
     void setStatus(const QString& status);
 
+    const InputDevice* device(std::uint32_t id) const;
+
     const InputStatus& input_;
+    /// The wheel there is to try, as of the last update()
+    std::optional<std::uint32_t> wheel_;
+    WheelAxes axes_;
     std::unique_ptr<ForceFeedback> feedback_;
     std::uint32_t deviceId_ = 0;
     QElapsedTimer time_;

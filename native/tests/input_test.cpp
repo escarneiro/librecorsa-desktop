@@ -47,6 +47,7 @@ public:
         joystick_ = nullptr;
     }
     void axis(int which, Sint16 value) { SDL_SetJoystickVirtualAxis(joystick_, which, value); }
+    SDL_JoystickID id() const { return id_; }
     void button(int which, bool down) { SDL_SetJoystickVirtualButton(joystick_, which, down); }
 
 private:
@@ -192,6 +193,128 @@ TEST_CASE("a G29 is read for driving with its pedals at rest until heard, and it
     CHECK(bare.throttle == 1.0);
     // Nor is a G29 a gamepad to drive with
     CHECK_FALSE(lcd::readPad({wheel}));
+}
+
+TEST_CASE("what the player calibrated goes before a known wheel's axes, on whichever devices") {
+    lcd::InputDevice wheel = g29(-0.5, 0.25, -1.0, 0.0);
+    wheel.id = 4;
+    wheel.name = "G29";
+    lcd::InputDevice other;
+    other.id = 9;
+    other.name = "Pedals";
+    other.vendor = 0x0eb7;
+    other.product = 0x1;
+    other.rotation = 1080.0;
+    other.axes = {{0.4, true}, {-0.6, true}, {0.0, false}};
+    // Alone, it is a wheel only once its rim is known
+    lcd::WheelAxes own;
+    own.throttle = lcd::WheelAxis{"0eb7:0001", 1, -0.9, 0.3};
+    CHECK_FALSE(lcd::readWheel({other}, own));
+    CHECK_FALSE(lcd::isWheel(other, own));
+    CHECK(lcd::isWheel(wheel, own));
+
+    lcd::WheelReading read = lcd::readWheel({wheel, other}, own).value();
+    CHECK(read.device == 4);
+    CHECK(read.steer == -0.5);
+    CHECK(read.throttle == -0.6);
+    CHECK(read.throttleAxis.idle == -0.9);
+    CHECK(read.throttleAxis.full == 0.3);
+    CHECK(read.brake == 0.0);
+    CHECK(read.brakeAxis.idle == 1.0);
+    CHECK(read.brakeAxis.full == -1.0);
+    CHECK_FALSE(read.ownClutch);
+    // Unplugged, the known wheel's own again
+    CHECK(lcd::readWheel({wheel}, own)->throttle == -1.0);
+    CHECK(lcd::readWheel({wheel}, own)->throttleAxis.idle == 1.0);
+
+    own.steer = lcd::WheelRim{"0eb7:0001", 0, 0.1, true};
+    own.clutch = lcd::WheelAxis{"0eb7:0001", 2, 0.8, -0.8};
+    read = lcd::readWheel({wheel, other}, own).value();
+    CHECK(read.device == 9);
+    CHECK(read.rotation == 1080.0);
+    CHECK(read.steer == 0.4);
+    CHECK(read.steerAxis.center == 0.1);
+    CHECK(read.steerAxis.invert);
+    CHECK(read.steerHeard);
+    CHECK(read.ownClutch);
+    // Not heard: let go, wherever that is
+    CHECK(read.clutch == 0.8);
+    other.axes[0].heard = false;
+    read = lcd::readWheel({other}, own).value();
+    CHECK(read.steer == 0.1);
+    CHECK_FALSE(read.steerHeard);
+    // No brake anywhere: it is up
+    CHECK(lcd::pedalValue(read.brake, read.brakeAxis) == 0.0);
+    CHECK(lcd::isWheel(other, own));
+    // An axis that the device hasn't got
+    own.steer->axis = 7;
+    CHECK(lcd::readWheel({other}, own)->steer == 0.1);
+    // A gamepad of the same make is none
+    other.gamepad = true;
+    CHECK_FALSE(lcd::readWheel({other}, own));
+    CHECK_FALSE(lcd::isWheel(other, own));
+
+    // A known wheel's axis given to another part has no other work
+    lcd::WheelAxes moved;
+    moved.handbrake = lcd::WheelAxis{"046d:c24f", 1, 1.0, -1.0};
+    CHECK_FALSE(lcd::readWheel({wheel}, moved)->clutch);
+    CHECK(lcd::leverPulled({wheel}, moved.handbrake) == lcd::pedalValue(0.25, {1.0, -1.0}));
+    moved.throttle = lcd::WheelAxis{"046d:c24f", 3, 1.0, -1.0};
+    read = lcd::readWheel({wheel}, moved).value();
+    CHECK(read.throttle == 0.0);
+    CHECK(read.brake == 1.0);
+    moved.brake = lcd::WheelAxis{"046d:c24f", 0, 1.0, -1.0};
+    CHECK_FALSE(lcd::readWheel({wheel}, moved));
+}
+
+TEST_CASE("where each part of the wheel is read is told, for the settings") {
+    lcd::InputDevice wheel = g29(0.0, 1.0, 1.0, 1.0);
+    wheel.name = "G29";
+    lcd::WheelAxes own;
+    int axis = 0;
+    for (const auto& [part, usual] : {std::pair{lcd::WheelPart::Steer, 0},
+                                      {lcd::WheelPart::Throttle, 2},
+                                      {lcd::WheelPart::Brake, 3},
+                                      {lcd::WheelPart::Clutch, 1}}) {
+        CAPTURE(usual);
+        const lcd::WheelPlace place = lcd::placeOf(part, {wheel}, own).value();
+        CHECK(place.name == "G29");
+        CHECK(place.axis == usual);
+        CHECK_FALSE(place.own);
+        CHECK_FALSE(lcd::placeOf(part, {}, own));
+        lcd::WheelAxes mine;
+        axis++;
+        if (part == lcd::WheelPart::Steer)
+            mine.steer = lcd::WheelRim{"0eb7:0001", axis, 0.0, false};
+        else
+            mine.pedal(part) = lcd::WheelAxis{"0eb7:0001", axis, 0.0, 1.0};
+        // Calibrated, and not plugged in
+        const lcd::WheelPlace away = lcd::placeOf(part, {wheel}, mine).value();
+        CHECK(away.name.empty());
+        CHECK(away.axis == axis);
+        CHECK(away.own);
+        mine.clear(part);
+        CHECK(mine == lcd::WheelAxes{});
+    }
+    CHECK_FALSE(lcd::placeOf(lcd::WheelPart::Handbrake, {wheel}, own));
+    own.handbrake = lcd::WheelAxis{"046d:c24f", 1, 1.0, -1.0};
+    CHECK(lcd::placeOf(lcd::WheelPart::Handbrake, {wheel}, own)->name == "G29");
+    CHECK_FALSE(lcd::placeOf(lcd::WheelPart::Clutch, {wheel}, own));
+}
+
+TEST_CASE("a wheel that SDL takes for a gamepad is read as the wheel it is") {
+    lcd::InputDevices devices;
+    VirtualJoystick rim(SDL_JOYSTICK_TYPE_WHEEL, 4, 6, "Mapped wheel");
+    char guid[33];
+    SDL_GUIDToString(SDL_GetJoystickGUIDForID(rim.id()), guid, sizeof guid);
+    const std::string mapping = std::string(guid) + ",Mapped wheel,a:b0,b:b1,leftx:a0,righttrigger:a2,";
+    REQUIRE(SDL_AddGamepadMapping(mapping.c_str()) >= 0);
+    REQUIRE(SDL_IsGamepad(rim.id()));
+    devices.poll();
+    const lcd::InputDevice* found = named(devices, "Mapped wheel");
+    REQUIRE(found != nullptr);
+    CHECK_FALSE(found->gamepad);
+    CHECK(found->axes.size() == 4);
 }
 
 TEST_CASE("a wheel's rotation is read where its Linux driver keeps it") {

@@ -23,6 +23,8 @@ add_library(lcd_input STATIC
     headlight_switch.hpp
     extra_switches.cpp
     extra_switches.hpp
+    axis_calibration.cpp
+    axis_calibration.hpp
     input_capture.cpp
     input_capture.hpp
     keys_down.cpp

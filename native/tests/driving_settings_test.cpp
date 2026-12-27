@@ -145,15 +145,11 @@ TEST_CASE("each setting reaches its place") {
     w.ffbAbs = 0.9;
     w.ffbSlip = 0.3;
     w.ffbShift = 0.45;
-    WheelTuning axes;
-    axes.steer.invert = true;
-    const WheelTuning wheel = wheelTuning(w, axes);
+    const WheelTuning wheel = wheelTuning(w);
     CHECK(wheel.rotation == 540.0);
     CHECK(wheel.deadzone == 0.05);
     CHECK(wheel.smoothing == 0.1);
     CHECK(wheel.brakeGamma == 1.3);
-    // The axes stay the wheel's
-    CHECK(wheel.steer.invert);
     checkSame(ffbSettings(w), {.gain = 1.5,
                                .minForce = 0.15,
                                .curve = 1.7,

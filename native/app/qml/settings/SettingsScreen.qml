@@ -37,7 +37,9 @@ FocusScope {
     readonly property int carFieldOfView: Math.round(scene.carFieldOfView)
 
     function open(categoryId, tabId) {
-        opener = Window.activeFocusItem;
+        // Open already, the focus is on something of its own
+        if (!visible)
+            opener = Window.activeFocusItem;
         screen.categoryId = categoryId || "driving";
         if (tabId)
             setTab(tabId);
@@ -136,17 +138,19 @@ FocusScope {
             ] },
             { id: "controller", label: texts.screen.tabs.controls.controller, cards: [
                 { title: texts.steeringFeel.title, rows: ["padSensitivity", "steerStick"] },
+                { title: texts.inputCheck.title, description: () => bindings.livePad.name === undefined ? texts.inputCheck.noController : "",
+                  bindings: "check", rows: [] },
                 { title: texts.padButtons.title, description: padDescription, bindings: "pad", rows: [] },
                 { title: texts.freeLook.title, rows: ["freeLook", "freeLookRange", "freeLookInvertY"] },
                 { title: texts.fineTuning.title, rows: ["steeringRate", "deadzone", "outerDeadzone", "linearity", "throttleGamma", "brakeGamma",
-                    "stickPedalDeadzone"] }
+                    "stickPedalDeadzone"], extra: "curves" }
             ] },
             { id: "wheel", label: texts.screen.tabs.controls.wheel, cards: [
-                { title: texts.wheel.title, description: () => screen.force.available ? "" : texts.wheel.noWheel,
-                  rows: ["wheelType", "rotation", "customRotation"] },
-                { title: texts.wheelButtons.title, description: () => texts.wheelButtons.description, bindings: "wheel", rows: [] },
-                { title: texts.pedals.title, rows: ["wheelBrakeGamma"] },
-                { title: texts.wheel.steeringFilters, rows: ["steerDeadzone", "steerSmoothingS"] }
+                { title: texts.wheel.title, description: wheelDescription, bindings: "rim", bindingsLast: true,
+                  rows: ["wheelType"], after: ["rotation", "customRotation"] },
+                { title: texts.pedals.title, bindings: "pedals", rows: ["wheelBrakeGamma"] },
+                { title: texts.wheel.steeringFilters, rows: ["steerDeadzone", "steerSmoothingS"] },
+                { title: texts.wheelButtons.title, description: () => texts.wheelButtons.description, bindings: "wheel", rows: [] }
             ] }
         ] },
         { id: "ffb", label: texts.screen.categories.ffb, icon: "forceFeedback", tabs: [
@@ -246,8 +250,27 @@ FocusScope {
              : bindings.pedalSet === "triggers" ? (right ? t.descriptionTriggersRight : t.descriptionTriggers)
              : right ? t.descriptionCustomRight : t.descriptionCustom;
     }
+    /// What a wheel still needs, once
+    function wheelDescription() {
+        const axes = bindings.wheelAxes;
+        return !bindings.axesPlugged ? texts.wheel.noWheel
+             : axes.throttle.axis === undefined || axes.brake.axis === undefined ? texts.wheel.pedalsNotCalibrated : "";
+    }
+    readonly property var pedalAxes: ["throttle", "brake", "clutch", "handbrake"]
     function ownBindings(which) {
-        return which === "keys" ? bindings.keysChanged : which === "pad" ? bindings.padChanged : which === "wheel" && bindings.wheelChanged;
+        switch (which) {
+        case "keys":
+            return bindings.keysChanged;
+        case "pad":
+            return bindings.padChanged;
+        case "wheel":
+            return bindings.wheelChanged;
+        case "rim":
+            return bindings.wheelAxes.steer.own === true;
+        case "pedals":
+            return pedalAxes.some(part => bindings.wheelAxes[part].own === true);
+        }
+        return false;
     }
     function resetBindings(which) {
         if (which === "keys")
@@ -256,6 +279,10 @@ FocusScope {
             bindings.resetPad();
         else if (which === "wheel")
             bindings.resetWheel();
+        else if (which === "rim")
+            bindings.clearWheelAxis("steer");
+        else if (which === "pedals")
+            bindings.resetPedals();
     }
 
     function allRows(card) {
@@ -702,9 +729,9 @@ FocusScope {
 
                                 Loader {
                                     width: parent.width
-                                    active: !!card.modelData.bindings
+                                    active: !!card.modelData.bindings && !card.modelData.bindingsLast
                                     visible: active
-                                    sourceComponent: ({ keys: keysKind, pad: padKind, wheel: wheelKind, fixed: fixedKind })[card.modelData.bindings]
+                                    sourceComponent: screen.partKinds[card.modelData.bindings] || null
                                 }
                                 Repeater {
                                     model: card.shown
@@ -714,6 +741,12 @@ FocusScope {
 
                                         row: modelData
                                     }
+                                }
+                                Loader {
+                                    width: parent.width
+                                    active: !!card.modelData.extra || !!card.modelData.bindingsLast
+                                    visible: active
+                                    sourceComponent: screen.partKinds[card.modelData.extra || card.modelData.bindings] || null
                                 }
                                 Disclosure {
                                     objectName: "moreRows"
@@ -818,6 +851,51 @@ FocusScope {
             onSaid: text => toasts.show(text, "info")
             objectName: "wheelBindings"
             bindings: screen.bindings
+        }
+    }
+    /// A card's part that isn't made of rows
+    readonly property var partKinds: ({ keys: keysKind, pad: padKind, wheel: wheelKind, fixed: fixedKind, rim: rimKind, pedals: pedalsKind,
+                                        check: checkKind, curves: curvesKind })
+    // What the wheel and the gamepad say is followed only for someone to see
+    Binding {
+        target: screen.bindings
+        property: "watched"
+        value: screen.visible && screen.categoryId === "controls"
+    }
+
+    Component {
+        id: rimKind
+
+        WheelAxes {
+            objectName: "wheelRim"
+            bindings: screen.bindings
+        }
+    }
+    Component {
+        id: pedalsKind
+
+        WheelAxes {
+            objectName: "wheelPedals"
+            bindings: screen.bindings
+            pedals: true
+        }
+    }
+    Component {
+        id: checkKind
+
+        PadCheck {
+            objectName: "padCheck"
+            bindings: screen.bindings
+        }
+    }
+    Component {
+        id: curvesKind
+
+        PadCurves {
+            objectName: "padCurves"
+            bindings: screen.bindings
+            values: screen.values
+            family: screen.bindings.family || Navigation.family
         }
     }
     Component {

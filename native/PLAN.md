@@ -516,6 +516,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [ ] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
 | [ ] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
 | [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
+| [x] | **8.19** Calibrating a wheel, its pedals, a clutch and a handbrake of any make (`WheelStep.tsx`, `device-input.ts`), and a check of the gamepad; asked for by the user on 2026-12-27, done before 8.14 | M | The axes found are the web's in made-up runs; an unknown wheel drives the car |
 
 8.1, the driver's view (`sim/driver_seat`, `sim/driver_head`, `app/qml/SeatPanel.qml`):
 
@@ -543,8 +544,7 @@ field is made of its hosted cars; here it races with the test car and the player
   (button boxes, shifters, handbrakes) counts too
 - Beside a wheel a gamepad's buttons that don't drive the car (pause, view, HUD) still work; in the web none does
 - A gamepad's button taken from another action says so, as keys do; in the web only the wheel's and the keys' say it
-- Left out: the drawing of a gamepad with its actions on it (`PadMap`), and calibrating a wheel's rim and pedals, whose
-  axes the port knows for the G29 only
+- Left out: the drawing of a gamepad with its actions on it (`PadMap`). Calibrating a wheel came with 8.19
 
 8.3, the in-car menu and the car's extra switches (`input/mfd`, `input/extra_switches`, `content/tuner_presets`,
 `content/car_extras`, `hud/mfd_sheets`, `app/mfd_model`, `app/qml/Mfd.qml`):
@@ -767,6 +767,28 @@ field is made of its hosted cars; here it races with the test car and the player
   contact. For upstream
 - Left out: the rules of online races, and flashbacks. Not here yet: passes under yellow and ignored blue flags (8.14),
   stops that a race asks for (8.16)
+
+8.19, calibration (`input/axis_calibration`, `app/control_bindings`, `qml/settings/WheelAxes.qml`, `AxisCalibrator.qml`,
+`PadCheck.qml`, `PadCurves.qml`):
+
+- Settings › Controls › Wheel: "Calibrate all" goes through steering, throttle and brake; the clutch and the handbrake
+  have their own. At rest, Continue, move it, and it saves itself once a pedal is let go (or by Save). A live bar under
+  each shows what the car gets. Esc or the Back button ends one
+- The calibrator is compared with the web's own component, frame by frame, over 160 made-up runs
+  (`axis-calibration-reference.ts`)
+- Kept in `desktop.wheelSteer`, `wheelThrottle`, `wheelBrake`, `wheelClutch` and `wheelHandbrake`, by the device's USB
+  numbers; the web's `wheel` is left alone, as SDL numbers axes otherwise than a browser. Each can be on another device
+  (pedals with a plug of their own)
+- The G29 still works without it: its known axes count until the player's own replace them, one by one, and again when
+  the calibrated device isn't plugged in
+- Linux tells an axis's place only once it moves: a pedal not heard of before is measured from where it comes back to,
+  once it has stood still for 0.3 s
+- Other than in the web: a gamepad's axes are never taken for a wheel's (its layout is known, and one on the desk is
+  easily knocked). A calibrated clutch is the player's at once, not from half way. Wheels that SDL also offers as
+  gamepads are read as wheels
+- Settings › Controls › Controller has the web's "Input check", and in Advanced the stick's curve with a live dot
+- Left out: the web's table of other known wheels and its guess of axis 0 for unknown ones, its notice about a wheel in
+  start-up mode, the steering lock for each car, and an axis used as a button
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

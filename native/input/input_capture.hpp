@@ -9,7 +9,7 @@
 #include <optional>
 #include <vector>
 
-/// Waits for the button, stick or lever that the player gives to an action in the settings (the web's
+/// Waits for the button or stick that the player gives to an action in the settings (the web's
 /// `button-capture.ts`)
 namespace lcd {
 
@@ -29,22 +29,23 @@ public:
         PadPedal,
         /// A button or hat of a wheel or of what is plugged in beside it
         DeviceButton,
-        /// An axis pulled all the way and let go: a handbrake lever
-        Lever,
     };
     struct Caught {
         std::optional<int> padButton;
         std::optional<PedalSource> pedal;
         std::optional<WheelButton> button;
-        std::optional<WheelAxis> lever;
     };
 
     /// With nothing pressed for this long it gives up: every button of a gamepad can be bound, so none is
     /// left to cancel with
     static constexpr double kGivesUpMs = 6000.0;
+    /// The menus wait no longer than this for buttons to be let go
+    static constexpr double kWaitsAtMostMs = 2000.0;
 
     void start(Wants wants, const std::vector<InputDevice>& devices, double nowMs);
     void stop(double nowMs);
+    /// Something else was measured, and is done: the menus wait as after a capture
+    void settle(double nowMs) { waitsUntil_ = nowMs + kWaitsAtMostMs; }
     bool running() const { return wants_.has_value(); }
 
     /// Once a frame. What was pressed may be refused: it goes on until stop(), or until the time is up.
@@ -58,13 +59,8 @@ private:
     struct Device {
         std::vector<bool> buttons;
         std::vector<std::uint8_t> hats;
-        /// Where each axis rested, once it has said so
-        std::vector<std::optional<double>> rest;
-        /// The furthest each went from there
-        std::vector<double> furthest;
     };
     std::optional<WheelButton> deviceButton(const std::vector<InputDevice>& devices);
-    std::optional<WheelAxis> lever(const std::vector<InputDevice>& devices, double nowMs);
 
     std::optional<Wants> wants_;
     double givesUpAt_ = 0.0;

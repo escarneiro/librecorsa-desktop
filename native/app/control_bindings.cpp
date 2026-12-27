@@ -2,6 +2,7 @@
 
 #include "app/key_codes.hpp"
 #include "input/controls.hpp"
+#include "input/driving_settings.hpp"
 #include "input/menu_pad.hpp"
 #include "input/mfd.hpp"
 
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace lcd {
@@ -58,8 +60,6 @@ const char* kindId(InputCapture::Wants wants) {
         return "pedal";
     case InputCapture::Wants::DeviceButton:
         return "wheel";
-    case InputCapture::Wants::Lever:
-        return "lever";
     }
     return "";
 }
@@ -231,13 +231,23 @@ QVariantMap ControlBindings::wheelButtons() const {
     return out;
 }
 
-QVariantMap ControlBindings::lever() const {
-    const auto& lever = now().wheel.handbrake;
-    return lever ? QVariantMap{{"axis", lever->axis}, {"other", otherDevice(lever->device)}} : QVariantMap{};
+bool ControlBindings::wheelChanged() const {
+    return now().wheel.buttons != defaultWheelButtons();
 }
 
-bool ControlBindings::wheelChanged() const {
-    return now().wheel.buttons != defaultWheelButtons() || now().wheel.handbrake.has_value();
+QVariantMap ControlBindings::wheelAxes() const {
+    return wheelAxes_;
+}
+
+QVariantMap ControlBindings::calibration() const {
+    if (!calibration_)
+        return {};
+    const char* stage = calibration_->stage() == AxisCalibration::Stage::Rest  ? "rest"
+                        : calibration_->stage() == AxisCalibration::Stage::Act ? "act"
+                                                                               : "locked";
+    return {{"part", QString::fromLatin1(idOf(calibration_->part()))},
+            {"stage", QString::fromLatin1(stage)},
+            {"all", calibratesAll_}};
 }
 
 QVariantMap ControlBindings::waiting() const {
@@ -254,8 +264,6 @@ QVariantMap ControlBindings::waiting() const {
     case InputCapture::Wants::PadButton:
     case InputCapture::Wants::DeviceButton:
         action = QString::fromLatin1(idOf(static_cast<PadAction>(asked_->action)));
-        break;
-    case InputCapture::Wants::Lever:
         break;
     }
     return {{"kind", QString::fromLatin1(kindId(asked_->wants))},
@@ -288,8 +296,6 @@ void ControlBindings::ask(const QString& kind, const QString& action, int slot) 
             return;
         next.wants = kind == "pad" ? InputCapture::Wants::PadButton : InputCapture::Wants::DeviceButton;
         next.action = static_cast<int>(*button);
-    } else if (kind == "lever") {
-        next.wants = InputCapture::Wants::Lever;
     } else {
         return;
     }
@@ -298,6 +304,7 @@ void ControlBindings::ask(const QString& kind, const QString& action, int slot) 
         cancel();
         return;
     }
+    endCalibration();
     asked_ = next;
     holdsMenus_ = true;
     notice_.clear();
@@ -305,9 +312,9 @@ void ControlBindings::ask(const QString& kind, const QString& action, int slot) 
 }
 
 void ControlBindings::cancel() {
-    if (!asked_)
-        return;
-    finish();
+    endCalibration();
+    if (asked_)
+        finish();
 }
 
 void ControlBindings::finish(const QVariantMap& notice) {
@@ -334,7 +341,7 @@ void ControlBindings::update(const std::vector<InputDevice>& devices, double now
                          : of == PadFamily::Xbox      ? QStringLiteral("xbox")
                                                       : QStringLiteral("generic");
             }
-        } else if (!drivesWheel(device, 0)) {
+        } else if (!isWheel(device, now().wheel.axes)) {
             others.try_emplace(deviceKey(device), QString::fromStdString(device.name));
         }
     }
@@ -344,6 +351,25 @@ void ControlBindings::update(const std::vector<InputDevice>& devices, double now
         emit devicesChanged();
         emit changed();
     }
+    const bool axes = std::ranges::any_of(
+        devices, [](const InputDevice& device) { return !isPad(device) && !device.axes.empty(); });
+    if (axes != axesPlugged_) {
+        axesPlugged_ = axes;
+        emit devicesChanged();
+    }
+    measure(devices);
+    QVariantMap places;
+    for (const WheelPart part : kWheelParts) {
+        QVariantMap one;
+        if (const auto place = placeOf(part, devices, now().wheel.axes))
+            one = {{"axis", place->axis}, {"name", QString::fromStdString(place->name)}, {"own", place->own}};
+        places.insert(QString::fromLatin1(idOf(part)), one);
+    }
+    if (places != wheelAxes_) {
+        wheelAxes_ = places;
+        emit changed();
+    }
+    watch(devices);
     if (asked_) {
         if (!asked_->begun) {
             asked_->begun = true;
@@ -354,7 +380,170 @@ void ControlBindings::update(const std::vector<InputDevice>& devices, double now
         if (asked_ && !capture_.running())
             finish();
     }
-    holdsMenus_ = capture_.holdsMenus(devices, nowMs);
+    // The wheel and pedals move, and a button of the wheel is easily pressed meanwhile
+    holdsMenus_ = capture_.holdsMenus(devices, nowMs) ||
+                  (calibration_ && calibration_->stage() != AxisCalibration::Stage::Rest);
+}
+
+// ---- Calibrating ----
+
+void ControlBindings::calibrate(const QString& part, bool all) {
+    const auto which =
+        std::ranges::find_if(kWheelParts, [&](WheelPart one) { return part == QLatin1String(idOf(one)); });
+    if (which == kWheelParts.end())
+        return;
+    // The same one again: never mind
+    if (calibration_ && calibration_->part() == *which) {
+        cancel();
+        return;
+    }
+    cancel();
+    calibratesAll_ = all;
+    calibration_.emplace(*which, now().wheel.axes);
+    emit calibrationChanged();
+    emit calibrationMeterChanged();
+}
+
+void ControlBindings::proceed() {
+    if (!calibration_ || calibration_->stage() != AxisCalibration::Stage::Rest)
+        return;
+    calibration_->proceed();
+    // The button that says so is no wish to go back
+    backHeld_ = true;
+    holdsMenus_ = true;
+    emit calibrationChanged();
+}
+
+void ControlBindings::saveCalibration() {
+    if (const auto result = calibration_ ? calibration_->save() : std::nullopt)
+        calibrated(*result);
+}
+
+void ControlBindings::endCalibration() {
+    if (!calibration_)
+        return;
+    if (calibration_->stage() != AxisCalibration::Stage::Rest)
+        capture_.settle(nowMs_);
+    calibration_.reset();
+    calibratesAll_ = false;
+    emit calibrationChanged();
+    emit calibrationMeterChanged();
+}
+
+void ControlBindings::calibrated(const AxisCalibration::Result& result) {
+    const WheelPart part = calibration_->part();
+    // A clutch and a handbrake are not among all: many sets have neither
+    const bool goesOn = calibratesAll_ && (part == WheelPart::Steer || part == WheelPart::Throttle);
+    edit([&](PlayerSettings& next) {
+        if (const auto* rim = std::get_if<WheelRim>(&result))
+            next.wheel.axes.steer = *rim;
+        else
+            next.wheel.axes.pedal(part) = std::get<WheelAxis>(result);
+    });
+    endCalibration();
+    if (goesOn)
+        calibrate(
+            QString::fromLatin1(idOf(part == WheelPart::Steer ? WheelPart::Throttle : WheelPart::Brake)),
+            true);
+}
+
+void ControlBindings::measure(const std::vector<InputDevice>& devices) {
+    if (!calibration_)
+        return;
+    const bool back = std::ranges::any_of(devices, [](const InputDevice& device) {
+        const auto menu = menuButtonsOf(device);
+        return menu && (*menu)[static_cast<std::size_t>(MenuButton::Back)];
+    });
+    const bool backPressed = back && !backHeld_;
+    backHeld_ = back;
+    if (calibration_->stage() == AxisCalibration::Stage::Rest)
+        return;
+    if (backPressed) {
+        endCalibration();
+        return;
+    }
+    const AxisCalibration::Stage stage = calibration_->stage();
+    const double meter = calibration_->meter();
+    if (const auto result = calibration_->update(devices, nowMs_)) {
+        calibrated(*result);
+        return;
+    }
+    if (calibration_->stage() != stage)
+        emit calibrationChanged();
+    if (calibration_->meter() != meter)
+        emit calibrationMeterChanged();
+}
+
+void ControlBindings::watch(const std::vector<InputDevice>& devices) {
+    if (!watched_)
+        return;
+    // With no type chosen, as the car gets it (SceneControls::playerWheel)
+    const WheelSettings w = wheelForBase(now().wheel, "belt_gear");
+    QVariantMap wheel;
+    if (const auto read = readWheel(devices, w.axes)) {
+        const double rotation = read->rotation.value_or(w.rotationDeg);
+        wheel = {{"steer", wheelSteerValue(read->steer, read->steerAxis, rotation, w.steerDeadzone)},
+                 {"degrees", wheelRimAngle(read->steer, read->steerAxis, rotation)}};
+        const auto pedal = [&](WheelPart part, double raw, const PedalAxis& axis, double gamma) {
+            const auto place = placeOf(part, devices, w.axes);
+            if (place && !place->name.empty())
+                wheel.insert(QString::fromLatin1(idOf(part)), pedalValue(raw, axis, gamma));
+        };
+        pedal(WheelPart::Throttle, read->throttle, read->throttleAxis, 1.0);
+        pedal(WheelPart::Brake, read->brake, read->brakeAxis, w.brakeGamma);
+        if (read->clutch)
+            pedal(WheelPart::Clutch, *read->clutch, read->clutchAxis, 1.0);
+    }
+    if (const auto lever = placeOf(WheelPart::Handbrake, devices, w.axes); lever && !lever->name.empty())
+        wheel.insert(QStringLiteral("handbrake"), leverPulled(devices, w.axes.handbrake));
+
+    QVariantMap pad;
+    const auto device = std::ranges::find_if(devices, isPad);
+    if (const auto read = readPad(devices); read && device != devices.end()) {
+        const PadSettings& p = now().pad;
+        const PadTuning tuning = padTuning(p);
+        const double stick = tuning.steersRight ? read->rightX : read->leftX;
+        const auto pedal = [&](const std::optional<PedalSource>& source) {
+            return std::clamp(padPedal(*read, source, tuning.pedalDeadzone), 0.0, 1.0);
+        };
+        const double throttle = pedal(tuning.pedals.throttle);
+        const double brake = pedal(tuning.pedals.brake);
+        pad = {{"name", QString::fromStdString(device->name)},
+               {"stick", stick},
+               {"steer", shapeStick(stick, tuning.deadzone, tuning.outerDeadzone, tuning.linearity)},
+               {"throttle", throttle},
+               {"brake", brake},
+               {"throttleShaped", std::pow(throttle, tuning.throttleGamma)},
+               {"brakeShaped", std::pow(brake, tuning.brakeGamma)}};
+        if (tuning.pedals.clutch)
+            pad.insert(QStringLiteral("clutch"), pedal(tuning.pedals.clutch));
+    }
+    if (wheel != liveWheel_ || pad != livePad_) {
+        liveWheel_ = wheel;
+        livePad_ = pad;
+        emit liveChanged();
+    }
+}
+
+QVariantList ControlBindings::stickCurve(double deadzone, double outer, double linearity, int steps) const {
+    QVariantList out;
+    for (int i = 0; i <= steps; i++)
+        out.append(shapeStick(-1.0 + 2.0 * i / steps, deadzone, outer, linearity));
+    return out;
+}
+
+void ControlBindings::clearWheelAxis(const QString& part) {
+    for (const WheelPart one : kWheelParts)
+        if (part == QLatin1String(idOf(one)))
+            edit([&](PlayerSettings& next) { next.wheel.axes.clear(one); });
+}
+
+void ControlBindings::resetPedals() {
+    edit([](PlayerSettings& next) {
+        for (const WheelPart part :
+             {WheelPart::Throttle, WheelPart::Brake, WheelPart::Clutch, WheelPart::Handbrake})
+            next.wheel.axes.clear(part);
+    });
 }
 
 void ControlBindings::takeKey(const QKeyEvent& press) {
@@ -452,9 +641,6 @@ void ControlBindings::take(const InputCapture::Caught& caught) {
                     {"action", QString::fromLatin1(idOf(*done.movedFrom))}};
         edit([&](PlayerSettings& next) { next.wheel.buttons = done.buttons; });
         finish(said);
-    } else if (caught.lever) {
-        edit([&](PlayerSettings& next) { next.wheel.handbrake = caught.lever; });
-        finish();
     }
 }
 
@@ -505,10 +691,6 @@ void ControlBindings::clearWheelButton(const QString& action) {
         edit([&](PlayerSettings& next) { next.wheel.buttons[static_cast<std::size_t>(*button)].reset(); });
 }
 
-void ControlBindings::clearLever() {
-    edit([](PlayerSettings& next) { next.wheel.handbrake.reset(); });
-}
-
 void ControlBindings::resetKeys() {
     chooseKeyLayout(QStringLiteral("wasd"));
 }
@@ -521,10 +703,7 @@ void ControlBindings::resetPad() {
 }
 
 void ControlBindings::resetWheel() {
-    edit([](PlayerSettings& next) {
-        next.wheel.buttons = defaultWheelButtons();
-        next.wheel.handbrake.reset();
-    });
+    edit([](PlayerSettings& next) { next.wheel.buttons = defaultWheelButtons(); });
 }
 
 } // namespace lcd

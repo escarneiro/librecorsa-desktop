@@ -5628,7 +5628,59 @@ var texts = {
   }
  },
  "pedals": {
-  "title": "Pedals"
+  "title": "Pedals",
+  "throttle": "Throttle",
+  "throttleMeter": "Throttle",
+  "brake": "Brake",
+  "brakeMeter": "Brake",
+  "clutch": "Clutch",
+  "clutchMeter": "Clutch",
+  "clutchOptional": "Optional clutch pedal",
+  "handbrake": "Handbrake",
+  "handbrakeMeter": "Handbrake",
+  "handbrakeOptional": "Optional analogue handbrake axis. Bind a handbrake button under Buttons",
+  "remove": "Remove"
+ },
+ "calibration": {
+  "steer": {
+   "rest": "Centre the wheel, then press Continue.",
+   "act": "Turn the wheel about 90° left and hold it."
+  },
+  "throttle": {
+   "rest": "Release the throttle, then press Continue.",
+   "act": "Press the throttle fully, then release."
+  },
+  "brake": {
+   "rest": "Release the brake, then press Continue.",
+   "act": "Press the brake fully, then release."
+  },
+  "clutch": {
+   "rest": "Release the clutch, then press Continue.",
+   "act": "Press the clutch fully, then release."
+  },
+  "handbrake": {
+   "rest": "Release the handbrake, then press Continue.",
+   "act": "Pull the handbrake fully, then release."
+  },
+  "continue": "Continue",
+  "save": "Save",
+  "cancel": "Cancel"
+ },
+ "inputCheck": {
+  "title": "Input check",
+  "noController": "No controller detected. Connect one and press any button.",
+  "connected": "Connected",
+  "steer": "Steer",
+  "throttle": "Throttle",
+  "brake": "Brake",
+  "clutch": "Clutch"
+ },
+ "tuning": {
+  "stickResponse": "Stick response",
+  "stickResponseCurve": "Stick response curve",
+  "pedalTrigger": "{pedal} trigger",
+  "pedalSource": "{pedal}, {source}",
+  "pedalReadout": "{raw}% in, {shaped}% out"
  },
  "forces": {
   "title": "Forces",

@@ -120,7 +120,11 @@ TEST_CASE("the port's own bindings are kept in its own part of the file") {
     mine.wheel.buttons =
         rebindWheelButton(mine.wheel.buttons, PadAction::Camera, {"1234:abcd", -1, 1, 8}).buttons;
     mine.wheel.buttons[static_cast<std::size_t>(PadAction::Boost)].reset();
-    mine.wheel.handbrake = WheelAxis{"1234:abcd", 2, -1.0, 0.75};
+    mine.wheel.axes = {.steer = WheelRim{"1234:abcd", 0, 0.03, true},
+                       .throttle = WheelAxis{"0eb7:0001", 1, 1.0, -0.9},
+                       .brake = WheelAxis{"0eb7:0001", 2, 0.1, 0.4},
+                       .clutch = WheelAxis{"0eb7:0001", 0, -1.0, 1.0},
+                       .handbrake = WheelAxis{"1234:abcd", 2, -1.0, 0.75}};
     const Json doc = written(mine, folder.path);
     CHECK(doc["desktop"]["keys"]["usage"] == Json::array({"KeyU"}));
     CHECK(doc["keys"]["headlights"] == Json::array({"F9"}));
@@ -150,10 +154,19 @@ TEST_CASE("the port's own bindings are kept in its own part of the file") {
           R"({"device": "a", "hat": 0, "direction": 3})", R"({"device": "a", "hat": 0})", "3"})
         CHECK(wheelOf((std::string(R"({"wheelButtons": {"camera": )") + button + "}}").c_str()).buttons ==
               WheelButtons{});
-    CHECK(wheelOf(R"({"wheelHandbrake": {"device": "a", "axis": 5, "idle": -3, "full": 1}})").handbrake ==
-          WheelAxis{"a", 5, -1.0, 1.0});
-    CHECK_FALSE(wheelOf(R"({"wheelHandbrake": {"device": "a", "axis": 5, "full": 1}})").handbrake);
-    CHECK_FALSE(wheelOf(R"({"wheelHandbrake": {"axis": 5, "idle": -1, "full": 1}})").handbrake);
+    CHECK(
+        wheelOf(R"({"wheelHandbrake": {"device": "a", "axis": 5, "idle": -3, "full": 1}})").axes.handbrake ==
+        WheelAxis{"a", 5, -1.0, 1.0});
+    CHECK_FALSE(wheelOf(R"({"wheelHandbrake": {"device": "a", "axis": 5, "full": 1}})").axes.handbrake);
+    CHECK_FALSE(wheelOf(R"({"wheelHandbrake": {"axis": 5, "idle": -1, "full": 1}})").axes.handbrake);
+    CHECK(wheelOf(R"({"wheelSteer": {"device": "a", "axis": 3, "center": -2, "invert": true}})").axes.steer ==
+          WheelRim{"a", 3, -1.0, true});
+    CHECK(wheelOf(R"({"wheelSteer": {"device": "a", "axis": 3, "center": 0.1, "invert": 1}})").axes.steer ==
+          WheelRim{"a", 3, 0.1, false});
+    for (const char* rim :
+         {R"({"axis": 3, "center": 0})", R"({"device": "a", "center": 0})", R"({"device": "a", "axis": 3})",
+          R"({"device": "a", "axis": -1, "center": 0})", "7"})
+        CHECK_FALSE(wheelOf((std::string(R"({"wheelSteer": )") + rim + "}").c_str()).axes.steer);
 }
 
 TEST_CASE("a car whose seat isn't moved isn't kept") {
@@ -440,7 +453,8 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     // What the keys and buttons do is no setting of one value either, nor the car's dials' presets or the pit plans
     for (const char* bindings : {"keys", "padButtons", "tunerPresets"})
         CHECK(settingsOnly.erase(bindings) == 1);
-    for (const char* bindings : {"keys", "wheelButtons", "wheelHandbrake", "pitPlans"})
+    for (const char* bindings : {"keys", "wheelButtons", "wheelSteer", "wheelThrottle", "wheelBrake",
+                                 "wheelClutch", "wheelHandbrake", "pitPlans"})
         CHECK(settingsOnly["desktop"].erase(bindings) == 1);
     CHECK(settingsOnly["padTuning"].erase("pedalSources") == 1);
     count(settingsOnly);

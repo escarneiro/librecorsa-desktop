@@ -193,7 +193,11 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"wheel", "ffbDownforceComp"}, w.ffbDownforceComp, 0.0, 1.0);
     visit.boolean({"wheel", "ffbCollisionGuard"}, w.ffbCollisionGuard);
     visit.wheelButtons({"desktop", "wheelButtons"}, w.buttons);
-    visit.wheelAxis({"desktop", "wheelHandbrake"}, w.handbrake);
+    visit.wheelRim({"desktop", "wheelSteer"}, w.axes.steer);
+    visit.wheelAxis({"desktop", "wheelThrottle"}, w.axes.throttle);
+    visit.wheelAxis({"desktop", "wheelBrake"}, w.axes.brake);
+    visit.wheelAxis({"desktop", "wheelClutch"}, w.axes.clutch);
+    visit.wheelAxis({"desktop", "wheelHandbrake"}, w.axes.handbrake);
 
     visit.number({"audio", "volume"}, s.audio.volume, 0.0, 1.0);
     visit.number({"audio", "kerbs"}, s.audio.kerbs, 0.0, 1.5);
@@ -599,6 +603,18 @@ struct Reader {
             axis = WheelAxis{deviceIn(*v), *number, clamp(end("idle"), -1.0, 1.0),
                              clamp(end("full"), -1.0, 1.0)};
     }
+    void wheelRim(Path path, std::optional<WheelRim>& rim) const {
+        rim.reset();
+        const Json* v = at(doc, path);
+        if (v == nullptr || deviceIn(*v).empty())
+            return;
+        const auto number = indexIn(field(*v, "axis"), kMostAxes);
+        const Json* center = field(*v, "center");
+        const Json* invert = field(*v, "invert");
+        if (number && center && center->is_number() && std::isfinite(center->get<double>()))
+            rim = WheelRim{deviceIn(*v), *number, clamp(center->get<double>(), -1.0, 1.0),
+                           invert && invert->is_boolean() && invert->get<bool>()};
+    }
     void pitPlans(Path path, PitPlans& plans) const {
         const Json* v = at(doc, path);
         for (std::size_t i = 0; i < kPitPlans; i++) {
@@ -717,6 +733,13 @@ struct Writer {
                                          {"full", axis->full}}
                                   : Json(nullptr);
     }
+    void wheelRim(Path path, const std::optional<WheelRim>& rim) const {
+        placeOf(doc, path) = rim ? Json{{"device", rim->device},
+                                        {"axis", rim->axis},
+                                        {"center", rim->center},
+                                        {"invert", rim->invert}}
+                                 : Json(nullptr);
+    }
     void pitPlans(Path path, const PitPlans& plans) const {
         Json out = Json::array();
         for (const PitPlan& plan : plans)
@@ -785,6 +808,7 @@ struct Lister {
     }
     void wheelButtons(Path, const WheelButtons&) const {}
     void wheelAxis(Path, const std::optional<WheelAxis>&) const {}
+    void wheelRim(Path, const std::optional<WheelRim>&) const {}
     void pitPlans(Path, const PitPlans&) const {}
     void presets(Path, const TunerPresets&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
@@ -878,6 +902,7 @@ struct Setter {
     }
     void wheelButtons(Path, WheelButtons&) const {}
     void wheelAxis(Path, std::optional<WheelAxis>&) const {}
+    void wheelRim(Path, std::optional<WheelRim>&) const {}
     void pitPlans(Path, PitPlans&) const {}
     void presets(Path, TunerPresets&) const {}
     void wheelType(WheelSettings& wheel) const {

@@ -433,6 +433,10 @@ bool RenderWindow::event(QEvent* event) {
             scene_.bindings().takeKey(press);
             return true;
         }
+        if (scene_.bindings().calibrates() && press.key() == Qt::Key_Escape) {
+            scene_.bindings().cancel();
+            return true;
+        }
     }
     // F11 or Alt+Enter, anywhere: before the interface or the scene has a say
     if (event->type() == QEvent::KeyPress) {
@@ -553,9 +557,9 @@ bool RenderWindow::tryDrawFrame() {
     // The game has this frame's buttons before the menus act on them: Start on the title screen starts the car,
     // and the game must see that press as held already, not as a new one that pauses it
     scene_.setGamepad(readPad(input_.all()));
-    scene_.setWheel(readWheel(input_.all()));
     const WheelSettings& bound = scene_.settings().wheel;
-    scene_.setDeviceButtons(readButtons(input_.all(), bound.buttons, bound.handbrake));
+    scene_.setWheel(readWheel(input_.all(), bound.axes));
+    scene_.setDeviceButtons(readButtons(input_.all(), bound.buttons, bound.axes.handbrake));
     const double nowMs =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch())
             .count();
@@ -563,7 +567,7 @@ bool RenderWindow::tryDrawFrame() {
     Navigation::instance().hold(scene_.bindings().holdsMenus());
     if (overlay_)
         overlay_->menuPads(input_.all(), nowMs);
-    force_.update();
+    force_.update(bound.axes);
     scene_.setWheelBusy(force_.running());
     sound_.update();
     pacer_.setCap(scene_.settings().fpsCap);

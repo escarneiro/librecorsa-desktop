@@ -27,12 +27,23 @@ struct DriverControls {
 /// @returns nothing for other devices, whose axes could be anything
 std::optional<DriverControls> readControls(const InputDevice& device);
 
-/// Whether the steering readControls() gives is real, rather than taken as centred for want of news
-bool steeringHeard(const InputDevice& device);
+/// The wheel to drive with: the rim and pedals that the player calibrated, on whichever devices they are, and
+/// for what they didn't the axes of the first wheel we know. An axis that hasn't said anything is at its
+/// rest, and a pedal that isn't there is up. Nothing without a rim.
+std::optional<WheelReading> readWheel(const std::vector<InputDevice>& devices, const WheelAxes& own = {});
 
-/// The first wheel we know, for driving: its rim, its pedals (as raw axes, resting at 1 and fully down at
-/// -1), and the rotation its driver is set to. Nothing without one.
-std::optional<WheelReading> readWheel(const std::vector<InputDevice>& devices);
+/// The axis that a part of the wheel is read from
+struct WheelPlace {
+    /// Of the device: empty while it isn't plugged in
+    std::string name;
+    int axis = 0;
+    /// The player calibrated it
+    bool own = false;
+};
+std::optional<WheelPlace> placeOf(WheelPart part, const std::vector<InputDevice>& devices,
+                                  const WheelAxes& own);
+/// How far the handbrake's lever is pulled, 0 to 1
+double leverPulled(const std::vector<InputDevice>& devices, const std::optional<WheelAxis>& lever);
 
 /// The first gamepad that isn't a wheel we know, for driving: its sticks, triggers and buttons. Nothing
 /// without one.
@@ -40,8 +51,8 @@ std::optional<PadReading> readPad(const std::vector<InputDevice>& devices);
 
 /// A gamepad to drive with, not a wheel that says it is one
 bool isPad(const InputDevice& device);
-/// The axis turns a wheel we know, or is one of its pedals
-bool drivesWheel(const InputDevice& device, std::size_t axis);
+/// The wheel to drive with: one we know, or the one whose rim the player calibrated
+bool isWheel(const InputDevice& device, const WheelAxes& own);
 
 /// What the settings call a device: its USB vendor and product, "046d:c24f"
 std::string deviceKey(const InputDevice& device);

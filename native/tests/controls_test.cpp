@@ -129,15 +129,15 @@ lcd::SteeringAxis steeringAxis(Draw& d) {
     return out;
 }
 
-lcd::WheelTuning wheelSettings(Draw& d) {
+lcd::WheelTuning wheelSettings(Draw& d, lcd::WheelReading& axes) {
     lcd::WheelTuning out;
     out.rotation = d.chance(0.5) ? 900.0 : d.in.around(-100.0, 1500.0);
     out.deadzone = d.chance(0.5) ? 0.01 : d.in.around(-0.05, 0.2);
     out.smoothing = d.chance(0.3) ? 0.0 : d.chance(0.5) ? 0.025 : d.in.around(-0.02, 0.2);
     out.brakeGamma = d.chance(0.5) ? 2.4 : d.in.around(0.2, 4.0);
-    out.steer = steeringAxis(d);
-    out.throttle = pedalAxis(d);
-    out.brake = pedalAxis(d);
+    axes.steerAxis = steeringAxis(d);
+    axes.throttleAxis = pedalAxis(d);
+    axes.brakeAxis = pedalAxis(d);
     return out;
 }
 
@@ -301,10 +301,10 @@ std::map<std::string, std::function<std::vector<double>(Draw&, int)>> functions(
         Rim& s = *rim;
         if (i == 0) {
             s = Rim{};
-            s.controls.tuning = wheelSettings(d);
+            s.controls.tuning = wheelSettings(d, s.reading);
         }
         if (d.chance(0.001))
-            s.controls.tuning = wheelSettings(d);
+            s.controls.tuning = wheelSettings(d, s.reading);
         if (d.chance(0.001))
             s.car = vehicle(d);
         lcd::WheelReading& wheel = s.reading;

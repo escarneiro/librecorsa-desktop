@@ -513,6 +513,29 @@ const WheelButtons& defaultWheelButtons() {
     return buttons;
 }
 
+const char* idOf(WheelPart part) {
+    static constexpr std::array kIds{"steer", "throttle", "brake", "clutch", "handbrake"};
+    return kIds[static_cast<std::size_t>(part)];
+}
+
+const std::optional<WheelAxis>& WheelAxes::pedal(WheelPart part) const {
+    return part == WheelPart::Throttle ? throttle
+           : part == WheelPart::Brake  ? brake
+           : part == WheelPart::Clutch ? clutch
+                                       : handbrake;
+}
+
+std::optional<WheelAxis>& WheelAxes::pedal(WheelPart part) {
+    return const_cast<std::optional<WheelAxis>&>(std::as_const(*this).pedal(part));
+}
+
+void WheelAxes::clear(WheelPart part) {
+    if (part == WheelPart::Steer)
+        steer.reset();
+    else
+        pedal(part).reset();
+}
+
 WheelRebound rebindWheelButton(const WheelButtons& buttons, PadAction action, const WheelButton& button) {
     WheelRebound out{.buttons = buttons, .movedFrom = std::nullopt};
     const auto at = [](PadAction a) { return static_cast<std::size_t>(a); };

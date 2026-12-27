@@ -45,8 +45,8 @@ What works now (milestones 0 to 4, "first drive"):
   its own (stands, trees, kerbs, paint) is drawn from it, as the web version draws it.
 - **Physics**: the web version's 500 Hz vehicle model in full (tyres, suspension, brakes, aero, gearbox, walls), on a
   thread of its own, and its autopilot.
-- **Controls**: keyboard, gamepads (the DualShock 4 among them) and the Logitech G29 wheel, with the web version's
-  steering assist, pedal curves and force feedback.
+- **Controls**: keyboard, gamepads (the DualShock 4 among them) and the Logitech G29 wheel, or another
+  one once calibrated in Settings, with the web version's steering assist, pedal curves and force feedback.
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
   web version does in Chrome; soft sounds in the menus, if you turn them on.
 - **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times, the delta to the best lap,

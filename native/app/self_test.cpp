@@ -1407,6 +1407,82 @@ const char* SelfTest::tryInput() {
             return "a button box's button couldn't be chosen";
         if (const QQuickItem* row = shownItem(screen, "wheel-hud"); row->property("hint") != "Button box")
             return "the Settings screen doesn't say which device a button is on";
+
+        // Calibrating a wheel that isn't known, all by the keys: the rim to the left, then the throttle and
+        // the brake pressed and let go
+        InputDevice rim = box;
+        rim.id = 9003;
+        rim.name = "Wheel";
+        rim.product = 0x9abc;
+        rim.axes = {{0.0, true}, {1.0, true}, {-1.0, true}};
+        double now = 1000.0;
+        const auto at = [&](std::size_t axis, double value, int frames) {
+            rim.axes[axis].value = value;
+            for (int i = 0; i < frames; i++)
+                bindings.update({pad, rim}, now += 20.0);
+            // The page's own late calls only: a real frame would come with the devices that are really there
+            QCoreApplication::sendPostedEvents();
+            window_.overlay()->polish();
+        };
+        const auto measures = [&](const char* part, const char* stage) {
+            const QVariantMap c = bindings.calibration();
+            return c.value("part") == QLatin1String(part) && c.value("stage") == QLatin1String(stage);
+        };
+        // The button with the focus, by its name
+        const auto focused = [&] {
+            const QQuickItem* on = screen->window()->activeFocusItem();
+            return on != nullptr ? on->objectName() : QString();
+        };
+        at(0, 0.0, 1);
+        open("wheel");
+        QQuickItem* all = shownItem(shownItem(screen, "axes-all"), "calibrate");
+        if (all == nullptr || bindings.wheelAxes().value("steer").toMap().contains("axis"))
+            return "the Settings screen has no way to calibrate a wheel";
+        all->forceActiveFocus();
+        press(Qt::Key_Return);
+        at(0, 0.0, 1);
+        if (!measures("steer", "rest") || focused() != "continue" || bindings.holdsMenus())
+            return "Calibrate all didn't start with the wheel's rim";
+        press(Qt::Key_Return);
+        at(0, 0.0, 1);
+        if (!measures("steer", "act") || focused() != "cancel" || !bindings.holdsMenus())
+            return "Continue didn't start to measure the rim";
+        at(0, -0.3, 20);
+        const auto& axes = scene.settings().wheel.axes;
+        if (axes.steer != WheelRim{"1234:9abc", 0, 0.0, false} || !measures("throttle", "rest") ||
+            focused() != "continue")
+            return "the rim turned to the left wasn't found, or the throttle didn't follow";
+        press(Qt::Key_Return);
+        at(1, 1.0, 1);
+        at(1, -0.8, 1);
+        if (!measures("throttle", "locked") || focused() != "save" || bindings.calibrationMeter() != 1.0)
+            return "the throttle pressed wasn't found";
+        at(1, 1.0, 1);
+        if (axes.throttle != WheelAxis{"1234:9abc", 1, 1.0, -0.8} || !measures("brake", "rest"))
+            return "the throttle let go wasn't saved, or the brake didn't follow";
+        press(Qt::Key_Return);
+        at(2, -1.0, 1);
+        at(2, 0.5, 1);
+        // Held down, and saved by the button that has the focus
+        press(Qt::Key_Return);
+        at(2, 0.5, 1);
+        if (axes.brake != WheelAxis{"1234:9abc", 2, -1.0, 0.5} || !bindings.calibration().isEmpty() ||
+            focused() != "calibrate")
+            return "Save didn't end the calibration with the brake";
+        const QQuickItem* live = shownItem(shownItem(screen, "axis-brake"), "live");
+        if (live == nullptr || live->property("value") != 1.0)
+            return "the brake held down doesn't show under its row";
+        at(2, -1.0, 1);
+        // Esc ends one and leaves the screen open; Delete puts back what there was
+        press(Qt::Key_Return);
+        at(2, -1.0, 1);
+        press(Qt::Key_Escape);
+        if (!bindings.calibration().isEmpty() || !screen->isVisible() || focused() != "calibrate" ||
+            !axes.brake)
+            return "Esc didn't end a calibration";
+        press(Qt::Key_Delete);
+        if (axes.brake || !axes.throttle)
+            return "Delete on the brake's row didn't take its calibration away";
         bindings.update({}, 30.0);
         QMetaObject::invokeMethod(screen, "close");
         scene.changeSettings(before);

@@ -465,6 +465,19 @@ TEST_CASE("a wheel's pedals are calibrated, the brake has its curve, and the gam
     CHECK(input.throttle == doctest::Approx(0.48 / 0.98));
     CHECK(input.brake == doctest::Approx(std::pow(0.58 / 0.98, 2.4)));
     CHECK(!input.stick);
+    // Pedals measured otherwise, and a rim that rests aside and turns the other way
+    lcd::DrivingControls measured;
+    measured.wheel.tuning.smoothing = 0.0;
+    lcd::WheelReading mine = g29(0.3);
+    mine.steerAxis = {.center = 0.1, .invert = true};
+    mine.throttle = 0.2;
+    mine.throttleAxis = {.idle = 0.1, .full = 0.3};
+    mine.brake = 0.2;
+    mine.brakeAxis = {.idle = 0.3, .full = -0.1};
+    const lcd::DrivingControls::Frame drives = onWheel(measured, 1, mine);
+    CHECK(drives.input.throttle == doctest::Approx(0.48 / 0.98));
+    CHECK(drives.input.brake == doctest::Approx(std::pow(0.23 / 0.98, 2.4)));
+    CHECK(drives.rim == doctest::Approx(-90.0));
     // Resting pedals read nothing, even a little pressed
     wheel.throttle = 0.97;
     wheel.brake = 1.0;
@@ -497,6 +510,17 @@ TEST_CASE("the wheel's clutch is the player's once pressed, and the car works it
     // Pedals without a clutch
     wheel.clutch.reset();
     CHECK(!onWheel(controls, 1, wheel).input.hasClutch);
+
+    // Calibrated, it is theirs at once, between the ends they measured
+    lcd::DrivingControls own;
+    wheel.clutch = 0.5;
+    wheel.clutchAxis = {.idle = 0.6, .full = 0.4};
+    wheel.ownClutch = true;
+    input = onWheel(own, 1, wheel).input;
+    CHECK(input.hasClutch);
+    CHECK(input.clutch == doctest::Approx(0.48 / 0.98));
+    wheel.clutchAxis = {};
+    wheel.ownClutch = false;
 
     // First seen down: turned round in its maker's software, or held. Never the player's.
     lcd::DrivingControls held;

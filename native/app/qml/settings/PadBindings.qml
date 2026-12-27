@@ -4,6 +4,7 @@ import QtQuick
 import LibreCorsa.Native
 import "../ui"
 import "rows.js" as Defs
+import "padplaces.js" as Places
 
 // A gamepad's buttons and pedals (the web's ControllerButtonsCard): layouts for all of them, where the pedals are, and
 // each action's button. A place is pressed, then the button, or for a pedal a stick's push.
@@ -25,17 +26,11 @@ Column {
     readonly property string gearHint: noGearUp && noGearDown ? texts.noGears : noGearUp ? texts.noGearUp : noGearDown ? texts.noGearDown : ""
 
     function nameOf(button) {
-        const own = Defs.texts.padButtonNames[family][button];
-        return own || Defs.texts.padButtonLabels[button] || "";
+        return Places.nameOf(button, family);
     }
     /// Where a pedal is
     function placeOf(source) {
-        if (source.axis === undefined)
-            return "";
-        if (!source.axis)
-            return nameOf(source.number);
-        const way = source.number % 2 === 0 ? (source.sign < 0 ? "left" : "right") : source.sign < 0 ? "up" : "down";
-        return `${source.number < 2 ? "Left" : "Right"} stick ${way}`;
+        return Places.placeOf(source, family);
     }
     /// A text of the web's that says a pedal its own way
     function withPedal(text, pedal) {

@@ -88,6 +88,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/race/Trend.qml
     qml/Kit.qml
     qml/SeatPanel.qml
+    qml/settings/AxisCalibrator.qml
     qml/settings/BindingRow.qml
     qml/settings/BindingSlot.qml
     qml/settings/BindingStatus.qml
@@ -95,8 +96,13 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/settings/FixedKeys.qml
     qml/settings/KeyBindings.qml
     qml/settings/PadBindings.qml
+    qml/settings/PadCheck.qml
+    qml/settings/PadCurves.qml
     qml/settings/SettingsScreen.qml
+    qml/settings/WheelAxes.qml
+    qml/settings/WheelAxisRow.qml
     qml/settings/WheelBindings.qml
+    qml/settings/padplaces.js
     qml/settings/rows.js
     qml/title/ContentBrowser.qml
     qml/title/CreditsPanel.qml
@@ -167,6 +173,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/ToastRegion.qml
     qml/ui/Theme.qml
     qml/ui/Toggle.qml
+    qml/ui/TrackMeter.qml
     qml/ui/TrackOutline.qml
     qml/ui/UiText.qml
     qml/ui/Well.qml)

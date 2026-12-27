@@ -43,12 +43,11 @@ KeyTuning keyTuning(const KeyboardSettings& k, const std::string& preset) {
     return out;
 }
 
-WheelTuning wheelTuning(const WheelSettings& w, WheelTuning axes) {
-    axes.rotation = w.rotationDeg;
-    axes.deadzone = w.steerDeadzone;
-    axes.smoothing = w.steerSmoothingS;
-    axes.brakeGamma = w.brakeGamma;
-    return axes;
+WheelTuning wheelTuning(const WheelSettings& w) {
+    return {.rotation = w.rotationDeg,
+            .deadzone = w.steerDeadzone,
+            .smoothing = w.steerSmoothingS,
+            .brakeGamma = w.brakeGamma};
 }
 
 FfbSettings ffbSettings(const WheelSettings& w) {

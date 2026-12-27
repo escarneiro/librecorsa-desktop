@@ -40,7 +40,7 @@ double heardValue(const InputDevice& device, std::size_t axis, double otherwise)
     return axis < device.axes.size() && device.axes[axis].heard ? device.axes[axis].value : otherwise;
 }
 
-DriverControls readWheel(const InputDevice& device, const WheelLayout& layout) {
+DriverControls readKnown(const InputDevice& device, const WheelLayout& layout) {
     const auto pedal = [&](std::size_t axis) {
         const double rest = layout.pedalRest;
         return std::clamp((rest - heardValue(device, axis, rest)) / (2.0 * rest), 0.0, 1.0);
@@ -65,33 +65,116 @@ const WheelLayout* layoutOf(const InputDevice& device) {
     return found != kWheels.end() ? &*found : nullptr;
 }
 
+/// The device that the settings call this, unless it is a gamepad
+const InputDevice* plugged(const std::vector<InputDevice>& devices, const std::string& key) {
+    const auto found =
+        std::ranges::find_if(devices, [&](const InputDevice& d) { return !isPad(d) && deviceKey(d) == key; });
+    return found != devices.end() ? &*found : nullptr;
+}
+
+/// The first wheel we know that is plugged in
+struct Known {
+    const InputDevice* device = nullptr;
+    const WheelLayout* layout = nullptr;
+
+    /// This axis of it isn't another part by the player's own word
+    bool has(std::size_t axis, const WheelAxes& own) const {
+        const std::string key = deviceKey(*device);
+        const auto is = [&](const std::string& other, int number) {
+            return other == key && static_cast<std::size_t>(number) == axis;
+        };
+        return !(own.steer && is(own.steer->device, own.steer->axis)) &&
+               std::ranges::none_of(std::array{&own.throttle, &own.brake, &own.clutch, &own.handbrake},
+                                    [&](const std::optional<WheelAxis>* part) {
+                                        return *part && is((*part)->device, (*part)->axis);
+                                    });
+    }
+};
+Known knownWheel(const std::vector<InputDevice>& devices) {
+    for (const InputDevice& device : devices)
+        if (const WheelLayout* layout = layoutOf(device))
+            return {&device, layout};
+    return {};
+}
+
 } // namespace
 
 std::optional<DriverControls> readControls(const InputDevice& device) {
     if (const WheelLayout* layout = layoutOf(device))
-        return readWheel(device, *layout);
+        return readKnown(device, *layout);
     if (device.gamepad)
         return readGamepad(device);
     return std::nullopt;
 }
 
-std::optional<WheelReading> readWheel(const std::vector<InputDevice>& devices) {
-    for (const InputDevice& device : devices) {
-        const WheelLayout* layout = layoutOf(device);
-        if (layout == nullptr)
-            continue;
-        // As WheelReading has them, resting at 1
-        const auto pedal = [&](std::size_t axis) {
-            return heardValue(device, axis, layout->pedalRest) * layout->pedalRest;
-        };
-        return WheelReading{.device = device.id,
-                            .steer = heardValue(device, layout->steer, 0.0),
-                            .throttle = pedal(layout->throttle),
-                            .brake = pedal(layout->brake),
-                            .clutch = pedal(layout->clutch),
-                            .rotation = device.rotation};
+std::optional<WheelReading> readWheel(const std::vector<InputDevice>& devices, const WheelAxes& own) {
+    const Known known = knownWheel(devices);
+    WheelReading out;
+    const InputDevice* rim = nullptr;
+    std::size_t rimAxis = 0;
+    if (const InputDevice* device = own.steer ? plugged(devices, own.steer->device) : nullptr) {
+        rim = device;
+        rimAxis = static_cast<std::size_t>(own.steer->axis);
+        out.steerAxis = {.center = own.steer->center, .invert = own.steer->invert};
+    } else if (known.layout && known.has(known.layout->steer, own)) {
+        rim = known.device;
+        rimAxis = known.layout->steer;
+    } else {
+        return std::nullopt;
     }
-    return std::nullopt;
+    out.device = rim->id;
+    out.rotation = rim->rotation;
+    out.steer = heardValue(*rim, rimAxis, out.steerAxis.center);
+    out.steerHeard = rimAxis < rim->axes.size() && rim->axes[rimAxis].heard;
+
+    /// Nothing where there is none
+    const auto pedal = [&](const std::optional<WheelAxis>& mine, std::size_t WheelLayout::* usual,
+                           PedalAxis& ends) -> std::optional<double> {
+        if (const InputDevice* device = mine ? plugged(devices, mine->device) : nullptr) {
+            ends = {.idle = mine->idle, .full = mine->full};
+            return heardValue(*device, static_cast<std::size_t>(mine->axis), mine->idle);
+        }
+        if (known.layout == nullptr || !known.has(known.layout->*usual, own))
+            return std::nullopt;
+        ends = {.idle = known.layout->pedalRest, .full = -known.layout->pedalRest};
+        return heardValue(*known.device, known.layout->*usual, ends.idle);
+    };
+    out.throttle =
+        pedal(own.throttle, &WheelLayout::throttle, out.throttleAxis).value_or(out.throttleAxis.idle);
+    out.brake = pedal(own.brake, &WheelLayout::brake, out.brakeAxis).value_or(out.brakeAxis.idle);
+    out.clutch = pedal(own.clutch, &WheelLayout::clutch, out.clutchAxis);
+    out.ownClutch = own.clutch && plugged(devices, own.clutch->device) != nullptr;
+    return out;
+}
+
+std::optional<WheelPlace> placeOf(WheelPart part, const std::vector<InputDevice>& devices,
+                                  const WheelAxes& own) {
+    const auto mine = [&](const std::string& key, int axis) {
+        const InputDevice* device = plugged(devices, key);
+        return WheelPlace{.name = device != nullptr ? device->name : "", .axis = axis, .own = true};
+    };
+    if (part == WheelPart::Steer && own.steer)
+        return mine(own.steer->device, own.steer->axis);
+    if (const auto& pedal = own.pedal(part); part != WheelPart::Steer && pedal)
+        return mine(pedal->device, pedal->axis);
+    const Known known = knownWheel(devices);
+    if (!known.layout || part == WheelPart::Handbrake)
+        return std::nullopt;
+    const std::size_t axis = part == WheelPart::Steer      ? known.layout->steer
+                             : part == WheelPart::Throttle ? known.layout->throttle
+                             : part == WheelPart::Brake    ? known.layout->brake
+                                                           : known.layout->clutch;
+    if (!known.has(axis, own))
+        return std::nullopt;
+    return WheelPlace{.name = known.device->name, .axis = static_cast<int>(axis)};
+}
+
+double leverPulled(const std::vector<InputDevice>& devices, const std::optional<WheelAxis>& lever) {
+    const InputDevice* device = lever ? plugged(devices, lever->device) : nullptr;
+    if (device == nullptr)
+        return 0.0;
+    return pedalValue(heardValue(*device, static_cast<std::size_t>(lever->axis), lever->idle),
+                      {lever->idle, lever->full});
 }
 
 std::optional<PadReading> readPad(const std::vector<InputDevice>& devices) {
@@ -124,10 +207,9 @@ bool isPad(const InputDevice& device) {
     return device.gamepad && layoutOf(device) == nullptr;
 }
 
-bool drivesWheel(const InputDevice& device, std::size_t axis) {
-    const WheelLayout* layout = layoutOf(device);
-    return layout != nullptr && (axis == layout->steer || axis == layout->throttle || axis == layout->brake ||
-                                 axis == layout->clutch);
+bool isWheel(const InputDevice& device, const WheelAxes& own) {
+    return layoutOf(device) != nullptr ||
+           (own.steer && !isPad(device) && deviceKey(device) == own.steer->device);
 }
 
 std::string deviceKey(const InputDevice& device) {
@@ -137,6 +219,7 @@ std::string deviceKey(const InputDevice& device) {
 DeviceButtons readButtons(const std::vector<InputDevice>& devices, const WheelButtons& buttons,
                           const std::optional<WheelAxis>& lever) {
     DeviceButtons out;
+    out.lever = leverPulled(devices, lever);
     for (const InputDevice& device : devices) {
         if (isPad(device))
             continue;
@@ -152,21 +235,11 @@ DeviceButtons readButtons(const std::vector<InputDevice>& devices, const WheelBu
                     : number < device.hats.size() && (device.hats[number] & bound->direction) != 0)
                 out.held.set(i);
         }
-        if (lever && lever->device == key)
-            out.lever = std::max(
-                out.lever, pedalValue(heardValue(device, static_cast<std::size_t>(lever->axis), lever->idle),
-                                      {lever->idle, lever->full}));
         if (const auto menu = menuButtonsOf(device))
             for (std::size_t i = 0; i < kMenuButtons; i++)
                 out.menu[i] = out.menu[i] || (*menu)[i];
     }
     return out;
-}
-
-bool steeringHeard(const InputDevice& device) {
-    const WheelLayout* layout = layoutOf(device);
-    const std::size_t axis = layout != nullptr ? layout->steer : static_cast<std::size_t>(GamepadAxis::LeftX);
-    return axis < device.axes.size() && device.axes[axis].heard;
 }
 
 } // namespace lcd

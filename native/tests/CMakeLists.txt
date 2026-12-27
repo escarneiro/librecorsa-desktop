@@ -33,6 +33,7 @@ if(LCD_BUILD_APP)
     add_test(NAME audio COMMAND lcd_audio_tests)
 
     add_executable(lcd_input_tests
+        axis_calibration_test.cpp
         controls_test.cpp
         button_actions_test.cpp
         input_capture_test.cpp

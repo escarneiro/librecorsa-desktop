@@ -47,7 +47,8 @@ std::string gamepadButtonName(SDL_Gamepad* gamepad, SDL_GamepadButton button) {
 } // namespace
 
 InputDevices::Handle InputDevices::open(std::uint32_t id) {
-    if (SDL_IsGamepad(id))
+    // SDL takes some wheels for gamepads too, their pedals for triggers: as they are, they can be calibrated
+    if (SDL_IsGamepad(id) && SDL_GetJoystickTypeForID(id) != SDL_JOYSTICK_TYPE_WHEEL)
         return {SDL_OpenGamepad(id), nullptr};
     return {nullptr, SDL_OpenJoystick(id)};
 }

@@ -1,4 +1,4 @@
-// Waiting for the button, stick or lever that the player gives to an action: what counts as pressed against
+// Waiting for the button or stick that the player gives to an action: what counts as pressed against
 // the web version (tests/bindings_reference.json, from tools/bindings-reference.ts), and the rest with
 // made-up devices
 #include "input/controls.hpp"
@@ -186,43 +186,4 @@ TEST_CASE("a wheel's and other devices' buttons and hats are caught, a gamepad's
     CHECK(capture.holdsMenus({pad, rim, lever}, 100.0));
     rim.hats = {0};
     CHECK_FALSE(capture.holdsMenus({pad, rim, lever}, 110.0));
-}
-
-TEST_CASE("a handbrake lever is caught once pulled and let go, with how far it goes") {
-    InputDevice pad = gamepad();
-    InputDevice rim = wheel();
-    InputDevice lever = handbrake();
-    InputCapture capture;
-    capture.start(Wants::Lever, {pad, rim, lever}, 0.0);
-    // The rim, the pedals and a gamepad's sticks are no levers
-    for (InputAxis& axis : rim.axes)
-        axis.value = -1.0;
-    pad.axes[0].value = 1.0;
-    CHECK_FALSE(capture.update({pad, rim, lever}, 10.0).lever);
-    rim.axes = wheel().axes;
-    pad.axes[0].value = 0.0;
-    CHECK_FALSE(capture.update({pad, rim, lever}, 20.0).lever);
-    // An axis that hadn't said anything: its made-up 0 is no rest
-    lever.axes[0] = {-0.98, true};
-    CHECK_FALSE(capture.update({pad, rim, lever}, 30.0).lever);
-    // A nudge isn't a pull
-    lever.axes[0].value = -0.6;
-    CHECK_FALSE(capture.update({pad, rim, lever}, 40.0).lever);
-    lever.axes[0].value = -0.98;
-    CHECK_FALSE(capture.update({pad, rim, lever}, 50.0).lever);
-    lever.axes[0].value = 0.3;
-    CHECK_FALSE(capture.update({pad, rim, lever}, 5900.0).lever);
-    lever.axes[0].value = 0.82;
-    // Pulled further, it has its time again
-    CHECK_FALSE(capture.update({pad, rim, lever}, 5950.0).lever);
-    lever.axes[0].value = 0.4;
-    CHECK_FALSE(capture.update({pad, rim, lever}, 6100.0).lever);
-    lever.axes[0].value = -0.9;
-    CHECK(capture.update({pad, rim, lever}, 6200.0).lever == WheelAxis{"0eb7:0001", 0, -0.98, 0.82});
-    // One that goes down as it is pulled
-    capture.start(Wants::Lever, {lever}, 10000.0);
-    lever.axes[1].value = -0.9;
-    CHECK_FALSE(capture.update({lever}, 10010.0).lever);
-    lever.axes[1].value = 0.1;
-    CHECK(capture.update({lever}, 10020.0).lever == WheelAxis{"0eb7:0001", 1, 0.1, -0.9});
 }

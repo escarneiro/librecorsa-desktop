@@ -13,11 +13,6 @@ namespace {
 constexpr double kStickPushed = 0.6;
 constexpr double kStickReleased = 0.3;
 constexpr double kStickMoved = 0.4;
-/// Of an axis' whole way, 2, how far a lever goes: a short one gives less than its axis has
-constexpr double kLeverPulled = 0.5;
-/// Of its own way, where it counts as let go
-constexpr double kLeverReleased = 0.2;
-constexpr double kWaitsAtMostMs = 2000.0;
 
 bool cardinal(int direction) {
     return direction == 1 || direction == 2 || direction == 4 || direction == 8;
@@ -58,14 +53,13 @@ void InputCapture::start(Wants wants, const std::vector<InputDevice>& devices, d
     before_.clear();
     // What is held already is no press
     deviceButton(devices);
-    lever(devices, nowMs);
 }
 
 void InputCapture::stop(double nowMs) {
     if (!wants_)
         return;
     wants_.reset();
-    waitsUntil_ = nowMs + kWaitsAtMostMs;
+    settle(nowMs);
 }
 
 InputCapture::Caught InputCapture::update(const std::vector<InputDevice>& devices, double nowMs) {
@@ -97,9 +91,6 @@ InputCapture::Caught InputCapture::update(const std::vector<InputDevice>& device
     case Wants::DeviceButton:
         out.button = deviceButton(devices);
         break;
-    case Wants::Lever:
-        out.lever = lever(devices, nowMs);
-        break;
     }
     return out;
 }
@@ -127,36 +118,6 @@ std::optional<WheelButton> InputCapture::deviceButton(const std::vector<InputDev
         before.hats = device.hats;
     }
     return out;
-}
-
-std::optional<WheelAxis> InputCapture::lever(const std::vector<InputDevice>& devices, double nowMs) {
-    for (const InputDevice& device : devices) {
-        if (isPad(device))
-            continue;
-        Device& before = before_[device.id];
-        before.rest.resize(device.axes.size());
-        before.furthest.resize(device.axes.size());
-        for (std::size_t i = 0; i < device.axes.size(); i++) {
-            // The wheel's rim and pedals have their work. An axis that hasn't said anything has no rest yet:
-            // its first word is as good as one.
-            if (!device.axes[i].heard || drivesWheel(device, i))
-                continue;
-            const double v = device.axes[i].value;
-            if (!before.rest[i])
-                before.rest[i] = before.furthest[i] = v;
-            const double rest = *before.rest[i];
-            double& furthest = before.furthest[i];
-            if (std::abs(v - rest) > std::abs(furthest - rest)) {
-                furthest = v;
-                givesUpAt_ = nowMs + kGivesUpMs;
-            }
-            const double way = std::abs(furthest - rest);
-            if (way >= kLeverPulled && std::abs(v - rest) <= kLeverReleased * way)
-                return WheelAxis{
-                    .device = deviceKey(device), .axis = static_cast<int>(i), .idle = rest, .full = furthest};
-        }
-    }
-    return std::nullopt;
 }
 
 bool InputCapture::holdsMenus(const std::vector<InputDevice>& devices, double nowMs) {

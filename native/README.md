@@ -121,7 +121,9 @@ These are the ones it starts with. Settings › Controls gives each action other
 place, then press the key or button; one that did something else is swapped with it or taken from it, and the line under
 the table says so. Keys can drive on the arrows instead of W, A, S and D; a gamepad has six layouts, its pedals go on the
 triggers, on a stick or anywhere else, one by one, with a clutch if wanted; and the wheel's page takes the buttons of whatever
-else is plugged in (a button box, a shifter) and a handbrake's lever, pulled once to show how far it goes. The keys are
+else is plugged in (a button box, a shifter). A wheel other than the G29, pedals with a plug of their own, a clutch or a
+handbrake's lever are calibrated there: "Calibrate all", or one part at a time, asks to leave it at rest, then to turn or
+press it, and shows live what the car gets. The keys are
 kept by their place on the keyboard and shown as it prints them. Esc, F11 and / stay as they are. `content/bindings` has the
 rules, the web version's (`lib/input/bindings.ts`), and `app/control_bindings` what the screens ask of them. With no pedal
 on the right stick (and the left one steering) it turns the driver's head in the views from inside the car.
@@ -280,7 +282,7 @@ LCD_DRIVE_SECONDS=3600 build/gcc/tests/lcd_content_tests -tc="a long drive*"
 "Play the recorded lap" shows the web version's car driving the Test Pad, from a trace that
 [tools/trace-recorder](tools/trace-recorder/README.md) makes (`--recording FILE` for another one); C changes the view:
 cockpit, dash, T-cam, hood, bumper, chase close, chase, chase far, around the car; the shoulder, low chase and helicopter views are in Settings. `--drive chase,30` keeps it still 30 seconds in, for pictures. The panel has live bars for each controller plugged in:
-wheels (so far the Logitech G29), gamepads, where the left stick steers and the right one is the throttle (up) and the
+wheels (the Logitech G29, and others once calibrated), gamepads, where the left stick steers and the right one is the throttle (up) and the
 brake (down), and the plain axes of anything else. "Play tone" plays a quiet test tone and counts gaps in the sound;
 `--tone` starts with it on. "Test force feedback" makes a wheel pull gently right, then left, after three seconds; any
 key or click stops it. `--timings` prints the frame rate and how long the graphics card takes for a frame, every second.

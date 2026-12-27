@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/player_settings.hpp"
+#include "input/axis_calibration.hpp"
 #include "input/input_capture.hpp"
 
 #include <QObject>
@@ -20,7 +21,8 @@ namespace lcd {
 
 /// What each key and button does, for the settings' screens (the web's KeyboardStep, ControllerStep and
 /// WheelStep), and giving an action another: the screen asks for one, and the next key, button, stick or
-/// lever is it. Only the actions that this version has are shown.
+/// lever is it. Only the actions that this version has are shown. A wheel's rim, its pedals and a handbrake's
+/// lever are calibrated (AxisCalibration), and what the wheel and the gamepad say now can be seen.
 class ControlBindings : public QObject {
     Q_OBJECT
     /// The actions' ids, in the web's order
@@ -58,12 +60,29 @@ class ControlBindings : public QObject {
     /// Each action's button on a wheel or another device by its id: {button, direction, other}: `button` -1
     /// for a hat's `direction` ("up"...), `other` the name of a device that isn't the wheel; empty for none
     Q_PROPERTY(QVariantMap wheelButtons READ wheelButtons NOTIFY changed)
-    /// The handbrake lever, {axis, other}, or empty
-    Q_PROPERTY(QVariantMap lever READ lever NOTIFY changed)
     Q_PROPERTY(bool wheelChanged READ wheelChanged NOTIFY changed)
 
-    /// What waits for a press now, {kind, action, slot}: `kind` is "key", "pad", "pedal", "wheel" or "lever";
+    /// Where the wheel's parts are read, by "steer", "throttle", "brake", "clutch" and "handbrake": {axis,
+    /// name, own}: the device's `name`, "" while it isn't plugged in, and whether the player calibrated it;
     /// or empty
+    Q_PROPERTY(QVariantMap wheelAxes READ wheelAxes NOTIFY changed)
+    /// Something is plugged in that could be a wheel, pedals or a lever
+    Q_PROPERTY(bool axesPlugged READ axesPlugged NOTIFY devicesChanged)
+    /// The part being calibrated, {part, stage, all}: `stage` "rest", "act" or "locked", `all` when others
+    /// follow; or empty
+    Q_PROPERTY(QVariantMap calibration READ calibration NOTIFY calibrationChanged)
+    /// How far that part is moved, 0 to 1
+    Q_PROPERTY(double calibrationMeter READ calibrationMeter NOTIFY calibrationMeterChanged)
+    /// Someone looks at `liveWheel` and `livePad`: they are kept up only then
+    Q_PROPERTY(bool watched MEMBER watched_)
+    /// What the wheel says now by its parts, 0 to 1, but `steer` from -1, left, and `degrees`; without what
+    /// isn't there
+    Q_PROPERTY(QVariantMap liveWheel READ liveWheel NOTIFY liveChanged)
+    /// The same of the gamepad: {name, stick, steer, throttle, brake, clutch, throttleShaped, brakeShaped}:
+    /// the steering stick as it is and as the car gets it, the pedals before and after their curves; or empty
+    Q_PROPERTY(QVariantMap livePad READ livePad NOTIFY liveChanged)
+
+    /// What waits for a press now, {kind, action, slot}: `kind` is "key", "pad", "pedal" or "wheel"; or empty
     Q_PROPERTY(QVariantMap waiting READ waiting NOTIFY waitingChanged)
     /// What came of the last press, {kind, why, ...}, or empty. `why`: "reserved" (key), "moved" (key, button
     /// or bound, and action, who had it), "pedal" (button, pedal: it works that one), "gear" (button: neutral
@@ -87,6 +106,8 @@ public:
     /// Something is waited for: every key comes here, before anything else has it
     bool waits() const { return asked_.has_value(); }
     void takeKey(const QKeyEvent& press);
+    /// A part of the wheel is being calibrated: Esc ends it, and the other keys work the buttons beside it
+    bool calibrates() const { return calibration_.has_value(); }
 
     QStringList keyActions() const;
     QStringList padActions() const;
@@ -107,14 +128,33 @@ public:
     bool padChanged() const;
     QString family() const { return family_; }
     QVariantMap wheelButtons() const;
-    QVariantMap lever() const;
     bool wheelChanged() const;
+    QVariantMap wheelAxes() const;
+    bool axesPlugged() const { return axesPlugged_; }
+    QVariantMap calibration() const;
+    double calibrationMeter() const { return calibration_ ? calibration_->meter() : 0.0; }
+    QVariantMap liveWheel() const { return liveWheel_; }
+    QVariantMap livePad() const { return livePad_; }
     QVariantMap waiting() const;
     QVariantMap notice() const { return notice_; }
 
     /// Waits for what will do this action, or stops waiting for it
     Q_INVOKABLE void ask(const QString& kind, const QString& action, int slot = 0);
+    /// Stops the calibration too
     Q_INVOKABLE void cancel();
+
+    /// Begins to calibrate this part of the wheel
+    /// @param all the throttle and the brake after it
+    Q_INVOKABLE void calibrate(const QString& part, bool all = false);
+    /// The part is let go
+    Q_INVOKABLE void proceed();
+    /// A pedal was pressed as far as it goes, though it wasn't let go or has a short way
+    Q_INVOKABLE void saveCalibration();
+    /// A known wheel's own axis again, or none
+    Q_INVOKABLE void clearWheelAxis(const QString& part);
+    Q_INVOKABLE void resetPedals();
+    /// The steering stick's curve in this many steps from -1 to 1
+    Q_INVOKABLE QVariantList stickCurve(double deadzone, double outer, double linearity, int steps) const;
 
     Q_INVOKABLE void clearKey(const QString& action, int slot);
     Q_INVOKABLE void chooseKeyLayout(const QString& id);
@@ -123,7 +163,6 @@ public:
     Q_INVOKABLE void choosePedalSet(const QString& id);
     Q_INVOKABLE void clearClutch();
     Q_INVOKABLE void clearWheelButton(const QString& action);
-    Q_INVOKABLE void clearLever();
     Q_INVOKABLE void resetKeys();
     Q_INVOKABLE void resetPad();
     Q_INVOKABLE void resetWheel();
@@ -132,6 +171,9 @@ signals:
     void changed();
     void devicesChanged();
     void waitingChanged();
+    void calibrationChanged();
+    void calibrationMeterChanged();
+    void liveChanged();
 
 private:
     struct Asked {
@@ -152,6 +194,10 @@ private:
     void finish(const QVariantMap& notice = {});
     /// It goes on, with this to say
     void refuse(const QVariantMap& notice);
+    void measure(const std::vector<InputDevice>& devices);
+    void calibrated(const AxisCalibration::Result& result);
+    void endCalibration();
+    void watch(const std::vector<InputDevice>& devices);
 
     Hooks hooks_;
     std::optional<Asked> asked_;
@@ -163,6 +209,16 @@ private:
     /// them
     std::map<std::string, QString> others_;
     double nowMs_ = 0.0;
+
+    std::optional<AxisCalibration> calibration_;
+    bool calibratesAll_ = false;
+    /// The menus' Back, held in the frame before
+    bool backHeld_ = true;
+    bool axesPlugged_ = false;
+    QVariantMap wheelAxes_;
+    bool watched_ = false;
+    QVariantMap liveWheel_;
+    QVariantMap livePad_;
 };
 
 } // namespace lcd
