@@ -112,6 +112,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"race", "aiGrid"}, race.aiGrid, {"pace", "qualifying", "reversed"});
     visit.choice({"race", "damage"}, race.damage, {"off", "reduced", "full"});
     visit.choice({"race", "aggression"}, race.aggression, {"clean", "normal", "hard"});
+    visit.choice({"race", "startMode"}, race.start, {"auto", "standing", "rolling"});
+    visit.choice({"race", "launch"}, race.launch, {"assisted", "manual"});
     visit.rounded({"aiSkill"}, s.aiSkill, 0.0, 100.0);
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
     visit.boolean({"autoGearbox"}, s.autoGearbox);
@@ -859,6 +861,9 @@ PlayerSettings parsed(const Json& raw) {
     if (const Json* camera = field(raw, "camera"); camera && camera->is_string() &&
                                                     isCameraKept(camera->get<std::string>()))
         settings.camera = camera->get<std::string>();
+    // Where older files have it
+    if (const Json* start = at(raw, {"race", "start"}); start && *start == "rolling")
+        settings.race.start = "rolling";
     eachField(settings, Reader{raw});
     // The web's rule for a save that doesn't say: any other than the default of that time was the player's
     // pick. (A file with no conditions at all is this program's own from before it had them: nothing was
@@ -925,6 +930,8 @@ RaceSetup raceSetup(const PlayerSettings& settings) {
                                               : RaceSetup::Manners::Normal;
     out.damage = damageLevelNamed(plan.damage);
     out.skill = settings.aiSkill;
+    out.start = plan.start == "rolling" ? RaceSetup::Start::Rolling : RaceSetup::Start::Standing;
+    out.byHand = plan.launch == "manual" && !settings.autoGearbox;
     return out;
 }
 

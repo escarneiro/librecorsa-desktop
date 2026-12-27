@@ -47,6 +47,7 @@ Item {
         day: root.scene
         odometerShown: root.scene.odometerShown
         mirror: root.scene.mirrorPlace
+        startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
@@ -55,10 +56,15 @@ Item {
     }
 
     RaceBoard {
+        id: raceBoard
+
         objectName: "raceBoard"
         anchors.fill: parent
         race: root.scene.race
-        topTaken: hud.mirror.height > 0 ? hud.mirror.y + hud.mirror.height : 0
+        topTaken: Math.max(hud.topTaken, hud.mirrorEnd)
+        fit: hud.fit
+        bindings: root.scene.bindings
+        autopilot: root.scene.autopilot
         visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
     }
 

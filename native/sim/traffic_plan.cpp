@@ -1,6 +1,7 @@
 #include "sim/traffic_plan.hpp"
 
 #include "core/jsmath.hpp"
+#include "sim/flying_start.hpp"
 #include "sim/lap_ring.hpp"
 #include "sim/own_line.hpp"
 #include "sim/vehicle_parts.hpp"
@@ -59,6 +60,7 @@ constexpr double kGoing = 12.0;
 constexpr double kGoesBy = 40.0;
 constexpr double kStands = 2.0;
 constexpr double kStandsFrom = 8.0;
+constexpr double kGreenSeconds = 8.0;
 /// Turned farther from the road than this (rad)
 constexpr double kAcross = 1.2;
 
@@ -192,6 +194,8 @@ void TrafficPlan::start(std::size_t cars, bool launched) {
     blocking_.assign(cars, false);
     paths_.assign(cars, {});
     order_.clear();
+    rolling_.reset();
+    greenAt_.reset();
 }
 
 void TrafficPlan::forget(std::size_t car) {
@@ -227,7 +231,7 @@ void TrafficPlan::look(double now) {
     for (Path& path : paths_)
         path.known = false;
     for (std::size_t i = 0; i < cars_.size(); i++)
-        blocking_[i] = judge(i, now);
+        blocking_[i] = !rolling_ && judge(i, now);
     order_.resize(cars_.size());
     std::iota(order_.begin(), order_.end(), 0U);
     std::ranges::stable_sort(order_, std::ranges::greater{},
@@ -250,8 +254,12 @@ bool TrafficPlan::judge(std::size_t i, double now) {
     const RoadCar& car = cars_[i];
     if (!car.there || car.inPits)
         return false;
+    if (rolling_)
+        return car.retired;
     if (car.retired || car.lost)
         return true;
+    if (greenAt_ && now - *greenAt_ < kGreenSeconds)
+        return false;
     if (now < kStartSeconds || car.driven < kStartMetres)
         return false;
     const double own = car.own->eased(car.s);
@@ -848,6 +856,51 @@ void TrafficPlan::checkPath(Work& w) {
         w.out.goal = *goal;
     if (evades)
         w.out.rate = js::max(w.out.rate, kEvades);
+}
+
+Course TrafficPlan::formUp(std::size_t index, const RoadDriver& driver) const {
+    // Cars so near are beside it, and so near ahead count (m)
+    constexpr double kBeside = kRacerLength + 1.5;
+    constexpr double kLooks = 80.0;
+    // Those that started before it stay so far ahead (m): the next one, and the one before that in its own
+    // line
+    constexpr double kNext = 10.0;
+    constexpr double kOwnLine = 12.0;
+    constexpr double kEases = 8.0;
+    constexpr double kMostAside = 6.0;
+    const RoadCar& me = cars_[index];
+    const TrackSample here = track_.sampleAt(me.s);
+    Course out;
+    out.line = lineOffset(here, me.line);
+    out.half = here.width / 2.0 - kRoadEdge;
+    const double wet = clamp((1.0 - driver.inWeather) / 0.25, 0.0, 1.0);
+    const double grip = clamp(js::pow(driver.inWeather, 2.0), 0.3, 1.0);
+    const FollowBrakes brakes{
+        .dry = driver.braking, .now = driver.braking * grip, .lostToTow = driver.lostToTow};
+    out.rate = kSideways * (1.0 - 0.45 * wet);
+    out.cap = *rolling_;
+    double to = clamp(out.line + rollingAside(me.grid), -out.half, out.half);
+    for (const RoadCar& other : cars_) {
+        if (&other == &me || !other.there)
+            continue;
+        const double gap = ahead(me, other);
+        const double right = other.lateral - me.lateral;
+        const double more = other.player ? 0.5 * kForPlayer : 0.0;
+        if (std::abs(gap) < kBeside && std::abs(right) < kBesideSpacing + more)
+            to = clamp(other.lateral + (right <= 0.0 ? 1.0 : -1.0) * (kBesideSpacing + more), -out.half,
+                       out.half);
+        if (gap > 0.0 && gap < kLooks && std::abs(right) < kRacerWidth + 0.35 + more)
+            out.cap = js::min(out.cap,
+                              followingSpeed(other.speed, other.gaining,
+                                             gap - kRacerLength - (other.player ? kForPlayer : 0.0), brakes));
+        if (other.grid < me.grid && !other.retired && other.speed > 5.0 && gap > -15.0 && gap < 35.0) {
+            const double least = other.grid + 1 == me.grid ? kNext : kOwnLine;
+            if (gap < least + kEases)
+                out.cap = js::min(out.cap, js::max(0.0, other.speed + js::min(0.0, (gap - least) * 0.5)));
+        }
+    }
+    out.goal = clamp(to - out.line, -kMostAside, kMostAside);
+    return out;
 }
 
 Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double calm) {

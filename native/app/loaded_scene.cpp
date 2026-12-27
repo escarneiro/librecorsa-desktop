@@ -146,6 +146,7 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             findCircuitCasters(model, *mesh);
             prepareCircuitModel(model, *mesh);
             out.crowd = placeCrowd(model, out.track, out.ground.get(), crowdSeed(out.id));
+            out.startLamps = StartLamps(out.track, &model);
             out.scenery = std::move(model);
             out.model = file;
             return out;
@@ -154,6 +155,7 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
                          data.string().c_str(), e.what());
         }
     }
+    out.startLamps = StartLamps(out.track, nullptr);
     out.scenery = makeTrackScenery(out.track, paintTrackPictures());
     return out;
 }

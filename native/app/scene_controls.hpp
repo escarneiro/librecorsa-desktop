@@ -36,6 +36,7 @@
 #include "input/mfd.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
+#include "render/start_lamps_look.hpp"
 #include "sim/car_grime.hpp"
 #include "sim/car_particles.hpp"
 #include "sim/day_clock.hpp"
@@ -186,6 +187,7 @@ public:
         Ground* ground;
         /// Its barriers, met on that ground
         const Walls* walls;
+        const StartLamps* startLamps;
         const CarRig* car;
         const CarDash* dash;
         const CarWheels* wheels;
@@ -658,6 +660,7 @@ private:
 
     const Track* track_;
     Ground* ground_ = nullptr;
+    const StartLamps* startLamps_ = nullptr;
     const Walls* walls_ = nullptr;
     const CarRig* rig_;
     CarDriver::Memory driver_;
@@ -809,6 +812,8 @@ private:
     /// Where the camera was in the last frame
     Vector3 lastEye_;
     LineGuide lineGuide_;
+    /// What it paints in the pits, and the start's lamps
+    std::vector<LinePiece> marks_;
     /// The exhausts always spit
     bool flames_ = false;
     QString problem_;

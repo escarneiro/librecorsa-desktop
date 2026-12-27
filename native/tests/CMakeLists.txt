@@ -67,6 +67,7 @@ if(LCD_BUILD_APP)
         headlamp_light_test.cpp
         mirrors_shown_test.cpp
         pit_marks_look_test.cpp
+        start_lamps_look_test.cpp
         racing_line_look_test.cpp
         rain_look_test.cpp
         reflection_pace_test.cpp
@@ -91,6 +92,7 @@ add_executable(lcd_hud_tests
     main.cpp
     mfd_sheets_test.cpp
     pit_sheets_test.cpp
+    start_board_test.cpp
     tyre_card_test.cpp)
 target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)

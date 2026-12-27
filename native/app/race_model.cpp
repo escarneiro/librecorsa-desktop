@@ -2,6 +2,7 @@
 
 #include "content/player_settings.hpp"
 #include "hud/hud_format.hpp"
+#include "sim/drive_state.hpp"
 
 #include <QVariantMap>
 
@@ -9,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <numeric>
+#include <utility>
 
 namespace lcd {
 
@@ -48,11 +50,83 @@ QString timeOf(const RaceResult& result) {
 
 } // namespace
 
-void RaceModel::update(const std::shared_ptr<const RaceState>& state) {
-    if (state == state_)
-        return;
-    state_ = state;
-    emit changed();
+std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array<double, 2>& launchRevs,
+                                         hud::SpeedUnit unit) {
+    using Phase = RaceState::Phase;
+    const std::shared_ptr<const RaceState> before = state_;
+    state_ = car.race;
+    auto board = state_ && state_->phase == Phase::Racing && state_->formation
+                     ? std::optional(hud::rollingBoard(*state_->formation, std::abs(car.place.forwards) * 3.6,
+                                                       state_->limited, unit))
+                     : std::nullopt;
+    const auto cue = state_ && state_->phase == Phase::Lights && state_->byHand && !car.autopilot
+                         ? std::optional(hud::launchCue(car.clutch, car.engineRpm, launchRevs))
+                         : std::nullopt;
+    std::optional<RaceCue> tone;
+    if (board && board->count && (!board_ || board_->count != board->count))
+        tone = RaceCue::Count;
+    else if (board_ && !board && state_ && before && before->formation && state_->phase == Phase::Racing)
+        tone = RaceCue::Green;
+    if (board != board_ || cue != cue_) {
+        board_ = std::move(board);
+        cue_ = cue;
+        emit startChanged();
+    }
+    if (state_ != before)
+        emit changed();
+    return tone;
+}
+
+void RaceModel::clear() {
+    if (board_ || cue_) {
+        board_.reset();
+        cue_.reset();
+        emit startChanged();
+    }
+    if (std::exchange(state_, nullptr))
+        emit changed();
+}
+
+QVariantMap RaceModel::rolling() const {
+    if (!board_)
+        return {};
+    constexpr std::array kZones{"slow", "hold", "fast"};
+    return {{"limit", board_->limit},
+            {"unit", QString::fromStdString(board_->unit)},
+            {"headline", QString::fromStdString(board_->headline)},
+            {"line", QString::fromStdString(board_->line)},
+            {"speed", QString::fromStdString(board_->speed)},
+            {"zone", QString::fromLatin1(kZones[static_cast<std::size_t>(board_->gauge.zone)])},
+            {"filled", board_->gauge.filled},
+            {"mark", FormationGauge::kMark},
+            {"count", board_->count.value_or(0)},
+            {"limited", board_->limited}};
+}
+
+QVariantMap RaceModel::launch() const {
+    if (!cue_)
+        return {};
+    return {{"clutch", cue_->clutch},
+            {"clutchIn", cue_->clutchIn},
+            {"revs", cue_->revs},
+            {"revsUp", cue_->revsUp}};
+}
+
+int RaceModel::jumpPenalty() const {
+    if (!state_ || !state_->jumped)
+        return 0;
+    return static_cast<int>(state_->bigPenalty ? kBigJumpPenalty : kJumpPenalty);
+}
+
+QVariantMap RaceModel::out() const {
+    if (!state_ || state_->phase != RaceState::Phase::Finished)
+        return {};
+    for (const RaceState::Standing& it : state_->order)
+        if (it.player && (it.out || it.disqualified))
+            return {{"title",
+                     it.disqualified ? QStringLiteral("Disqualified") : QStringLiteral("Retired \u00b7 DNF")},
+                    {"why", it.why ? QString::fromStdString(hud::outWords(*it.why)) : QString()}};
+    return {};
 }
 
 QString RaceModel::phase() const {

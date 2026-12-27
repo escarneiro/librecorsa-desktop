@@ -365,6 +365,10 @@ AidDials Autopilot::dials(const CarData& car, double wet) const {
     return out;
 }
 
+double Autopilot::revs(const Vehicle& vehicle, double wet) {
+    return clamp((launchRpm(vehicle.car(), wet) - vehicle.engineRpm()) / 1400.0, 0.12, 0.9);
+}
+
 /// On the brakes with the clutch open and the engine at the speed to start off with
 DriverInput Autopilot::waitForStart(const Vehicle& vehicle, DriverAids& aids, const Seen& seen, double along,
                                     double sideways) {
@@ -373,7 +377,7 @@ DriverInput Autopilot::waitForStart(const Vehicle& vehicle, DriverAids& aids, co
     pedal_ = 0.0;
     throttle_ = 0.0;
     DriverInput input;
-    input.throttle = clamp((launchRpm(vehicle.car(), seen.wet) - vehicle.engineRpm()) / 1400.0, 0.12, 0.9);
+    input.throttle = revs(vehicle, seen.wet);
     input.brake = 1.0;
     aids.apply(input, vehicle, dials(vehicle.car(), seen.wet), along, sideways);
     input.clutch = 1.0;

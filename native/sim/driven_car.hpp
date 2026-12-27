@@ -8,6 +8,7 @@
 #include "sim/live_guide.hpp"
 #include "sim/own_pace.hpp"
 #include "sim/pit_lane.hpp"
+#include "sim/race_start.hpp"
 #include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
 #include "sim/vehicle.hpp"
@@ -87,8 +88,6 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
 
 /// A car on a circuit with its driver: the player with the aids, or the autopilot; and the lap it drives (the
 /// web's `F12026CarSim.ts`). For any frame time, it moves in steps of `kVehicleStep`.
-///
-/// For later: rolling starts (8).
 class DrivenCar {
 public:
     /// On the first place of the grid
@@ -109,6 +108,9 @@ public:
     /// The same, but already moving before the lap's last corners; at rest on a hill climb's start, which has no
     /// flying lap
     void toFlyingStart();
+    /// In a race's rolling start, behind the others, at the one speed for all of them. On a hill climb's
+    /// start as `toGrid`
+    void toRollingStart(std::size_t slot, std::size_t cars);
     /// Puts it elsewhere on the circuit, which spoils the lap
     void toPlace(double s, double speed = 0.0, double lateral = 0.0, bool keepTyres = false);
 
@@ -158,6 +160,8 @@ public:
     std::optional<Weather>& weather() { return weather_; }
     /// The weather of now around the car, which has none of its own: another looks after it
     void feel(const Weather& weather);
+    /// The same, once its tyres have swept some water off the road
+    void dry(Weather& weather, double seconds);
 
     /// The air behind other cars that it drives in, from its next step on
     void setWake(const Wake& wake);
@@ -223,6 +227,9 @@ public:
     /// A speed limiter that is on, and its speed (m/s): it eases the throttle, brakes and cuts the ignition. Not
     /// for the autopilot
     std::optional<double> limiter;
+    /// Held on the grid under the lights with its engine running, until its driver lets the clutch out
+    /// (`GridHold`). The autopilot waits
+    bool heldOnGrid = false;
 
     /// After each step of the vehicle, for recording
     std::function<void(const DriverInput&)> onStep;
@@ -232,6 +239,8 @@ private:
     void put(GroundPoint where, double heading, double s, double speed, bool keepTyres);
     /// @param inPits it stands in the pit lane
     void settle(bool inPits = false);
+    /// The speeds that the car's own line allows at a place of the lap (m/s)
+    double plainSpeedAt(double s);
     void followWetGuide(bool tyresChanged);
     /// A cold pressure at the tyres' temperature as the setup sheet states it, or back
     double sheetPressure(double pressure, bool toSheet) const;
@@ -299,6 +308,7 @@ private:
     WallImpact lastImpact_;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;
+    GridHold hold_;
     SteeringAssist assist_;
     // Of the last step (m/s²)
     double along_ = 0.0;

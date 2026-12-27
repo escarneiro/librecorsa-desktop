@@ -12,7 +12,7 @@ import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { ownPaceFor, ownSpeedAt } from "../../src/lib/sim/own-pace";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
-import { hotLapStartPoint, startHandsOffRunM, startPose } from "../../src/lib/sim/simulator-car";
+import { flyingStartPoint, hotLapStartPoint, rollingStartSlots, rollingStartSpeedMs, startHandsOffRunM, startPose } from "../../src/lib/sim/simulator-car";
 import { getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 
 let seed = 4207;
@@ -114,8 +114,19 @@ const starts = Array.from({ length: 300 }, (_, k) => {
   const first = Math.floor(random() * 360);
   const scale = within(0.145, k % 3 ? 0.6 : 1.4);
   setActiveTrack(`start_${k}`, madeTrack(base, first, scale));
-  const start = hotLapStartPoint(getActiveTrackData());
-  return { base, first, scale, start: [start.s, start.maxSpeedMs ?? -1] };
+  const track = getActiveTrackData();
+  const start = hotLapStartPoint(track);
+  // A race's rolling start there, of a car with a made-up speed of its own
+  const from = flyingStartPoint(track);
+  const own = (s: number) => 12 + 30 * Math.abs(Math.sin(s / 90 + k));
+  const reserved = (s: number, kmh: number) => Math.min(75, 0.9 * Math.min(own(s), kmh / 3.6));
+  const spot = (s: number) => {
+    const at = track.getSampleAtDistance(s);
+    return reserved(s, at.brakeLimitKmh ?? at.optimalSpeedKmh);
+  };
+  const exit = from.cornerS === null ? 0 : reserved(from.cornerS, track.getSampleAtDistance(from.cornerS).optimalSpeedKmh);
+  const speeds = [1, 3, 12].map((n) => rollingStartSpeedMs(track, from, n, spot, exit));
+  return { base, first, scale, start: [start.s, start.maxSpeedMs ?? -1], rolling: { corner: from.cornerS ?? -1, places: rollingStartSlots(track, from, 12), speeds } };
 });
 const poses = circuits.flatMap((c) => c.poses);
 console.error(`${circuits.filter((c) => c.start[1] > 0).length} at a crawl, ${poses.filter((p) => p.moved).length} of ${poses.length} moved`);

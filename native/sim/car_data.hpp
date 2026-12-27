@@ -577,6 +577,8 @@ struct CarData {
     /// Where its rev lights come on, the first and then all of them (rpm): the dash, the shift warning in the
     /// wheel and the HUD call for a shift at the second. A car without a figure has a formula car's.
     std::array<double, 2> revLights{10500.0, 12350.0};
+    /// Engine speeds to hold through a start's lights (rpm), where somebody has tried: see `launchRevs`
+    std::optional<std::array<double, 2>> launchRevs = std::nullopt;
     ElectronicsData electronics;
     // For the web's presets of the driver aids
     AidLevels pro;

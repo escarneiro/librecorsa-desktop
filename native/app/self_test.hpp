@@ -61,6 +61,9 @@ private:
     /// A race from the title screen: its panel's start, then its lights, and the same race once more
     const char* askForRace();
     const char* tryRace();
+    const char* tryRollingStart();
+    /// Of the race's start
+    bool showsOfRace(const char* name);
     /// Drives on until something is so, for this long at most
     /// @returns whether it came about
     bool driveUntil(double seconds, const std::function<bool(const DriveState&)>& so);

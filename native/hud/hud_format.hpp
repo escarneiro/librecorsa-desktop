@@ -33,6 +33,8 @@ int deltaDigits(double seconds, int digits = 3);
 std::string formatDeltaFit(double seconds, int digits = 3);
 
 enum class SpeedUnit { Kmh, Mph };
+/// km/h in a mile an hour (`units.ts`)
+inline constexpr double kKmhPerMph = 1.609344;
 
 /// A speed in km/h as a whole number in the unit (`formatSpeed`)
 std::string formatSpeed(double kmh, SpeedUnit unit = SpeedUnit::Kmh);

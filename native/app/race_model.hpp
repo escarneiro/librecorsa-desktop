@@ -1,15 +1,21 @@
 #pragma once
 
+#include "audio/car_sound.hpp"
+#include "hud/start_board.hpp"
 #include "sim/race.hpp"
 
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
+#include <array>
 #include <memory>
+#include <optional>
 
 namespace lcd {
 
+struct DriveState;
 struct PlayerSettings;
 
 /// The race against the computer's drivers as the screens show it: the lights, where the player is, and the
@@ -22,6 +28,17 @@ class RaceModel : public QObject {
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
     /// Red ones, of five
     Q_PROPERTY(int lights READ lights NOTIFY changed)
+    /// A rolling start's board: {limit, unit, headline, line, speed, zone ("slow", "hold", "fast"), filled,
+    /// mark, count (0 for none), limited}, empty without one
+    Q_PROPERTY(QVariantMap rolling READ rolling NOTIFY startChanged)
+    /// Before a start by the clutch: {clutch, clutchIn, revs, revsUp}, empty otherwise
+    Q_PROPERTY(QVariantMap launch READ launch NOTIFY startChanged)
+    /// Seconds for moving before the lights went out, 0 for none
+    Q_PROPERTY(int jumpPenalty READ jumpPenalty NOTIFY changed)
+    /// From the lights to the player's first move (ms), -1 for none
+    Q_PROPERTY(int reaction READ reaction NOTIFY changed)
+    /// The player's race ended without the flag: {title, why}, else empty
+    Q_PROPERTY(QVariantMap out READ out NOTIFY changed)
     /// Once the player has finished or is out: {place, code, colour, player, time, best, out}, the winner
     /// first
     Q_PROPERTY(QVariantList results READ results NOTIFY changed)
@@ -31,13 +48,22 @@ class RaceModel : public QObject {
 public:
     using QObject::QObject;
 
-    /// A frame of the driven car's race
-    /// @param state nullptr while it is in none
-    void update(const std::shared_ptr<const RaceState>& state);
+    /// A frame of the driven car, in a race or in none
+    /// @param launchRevs `launchRevs` of the car
+    /// @returns the tone that is due
+    std::optional<RaceCue> update(const DriveState& car, const std::array<double, 2>& launchRevs,
+                                  hud::SpeedUnit unit);
+    /// No car is driven
+    void clear();
 
     bool shown() const { return state_ != nullptr; }
     QString phase() const;
     int lights() const { return state_ ? state_->lights : 0; }
+    QVariantMap rolling() const;
+    QVariantMap launch() const;
+    int jumpPenalty() const;
+    int reaction() const { return state_ && state_->reaction ? static_cast<int>(*state_->reaction) : -1; }
+    QVariantMap out() const;
     QVariantList results() const;
     bool closed() const { return state_ && state_->closed; }
 
@@ -47,9 +73,12 @@ public:
 
 signals:
     void changed();
+    void startChanged();
 
 private:
     std::shared_ptr<const RaceState> state_;
+    std::optional<hud::RollingBoard> board_;
+    std::optional<hud::LaunchCue> cue_;
 };
 
 } // namespace lcd

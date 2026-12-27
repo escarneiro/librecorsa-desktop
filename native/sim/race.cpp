@@ -96,15 +96,22 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
         dice_ = Dice(seed);
     seed_ = seed;
     lineUp(seed);
+    const bool rolling = setup_.start == RaceSetup::Start::Rolling;
     for (std::size_t i = 0; i < field_.drivers().size(); i++) {
         field_.drivers()[i]->boldness = boldness(setup_.manners);
-        field_.drivers()[i]->car().toGrid(grid_[i], true);
+        if (rolling)
+            field_.drivers()[i]->car().toRollingStart(grid_[i], grid_.size());
+        else
+            field_.drivers()[i]->car().toGrid(grid_[i], true);
     }
     if (player_ != nullptr) {
         player_->autopilotDrives = false;
-        player_->toGrid(grid_.back(), true);
+        if (rolling)
+            player_->toRollingStart(grid_.back(), grid_.size());
+        else
+            player_->toGrid(grid_.back(), true);
     }
-    field_.start(seed, true, setup_.damage, weather, player_);
+    field_.start(seed, !rolling, setup_.damage, weather, player_);
     if (player_ != nullptr)
         player_->vehicle().racing = true;
     playerOut_.reset();
@@ -113,9 +120,129 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     gaps_.clear();
     splits_.start(grid_.size());
     playerSplits_.clear();
-    phase_ = RaceState::Phase::Lights;
+    phase_ = rolling ? RaceState::Phase::Racing : RaceState::Phase::Lights;
     lightsFor_ = 0.0;
     hold_ = kLeastHold + dice_() * kMoreHold;
+    pedals = {};
+    jumpWaits_ = false;
+    jump_.clear();
+    reaction_.clear();
+    tooFast_.clear();
+    penalty_ = 0.0;
+    formation_.reset();
+    if (rolling)
+        formUp(weather);
+}
+
+const DrivenCar& Race::carOf(std::size_t car) const {
+    return car < field_.drivers().size() ? field_.drivers()[car]->car() : *player_;
+}
+
+double Race::distanceOf(std::size_t car) const {
+    return (car < field_.drivers().size() ? field_.drivers()[car]->clock() : field_.playerClock()).distance();
+}
+
+void Race::formUp(const Weather* weather) {
+    // Slower cars than this don't set the pace, and a start slower or nearer than this isn't one (m/s, m)
+    constexpr double kMoves = 5.0;
+    constexpr double kNear = 5.0;
+    // The longest that it may take: at least this, or so long after it should be there (s)
+    constexpr double kLeastWait = 12.0;
+    constexpr double kLate = 8.0;
+    constexpr double kSlowestInRain = 0.72;
+    if (track_.data().pointToPoint || grid_.empty())
+        return;
+    const auto first = static_cast<std::size_t>(std::ranges::find(grid_, std::size_t{0}) - grid_.begin());
+    const DrivenCar& leader = carOf(first);
+    const double inRain =
+        weather != nullptr ? clamp(paceIn(*weather, leader, track_), kSlowestInRain, 1.0) : 1.0;
+    const std::optional<PitLaneData>& pits = track_.data().pitLane;
+    double pace = (pits ? pits->limitKmh.value_or(60.0) : 60.0) / 3.6 * inRain;
+    bool anyMoves = false;
+    for (std::size_t i = 0; i < grid_.size(); i++) {
+        if (const double speed = carOf(i).place().forwards; speed > kMoves) {
+            pace = js::min(pace, speed);
+            anyMoves = true;
+        }
+    }
+    const double toLine = -distanceOf(first);
+    if (!anyMoves || pace <= kMoves || toLine <= kNear)
+        return;
+    formation_ =
+        Formation{.stage = formationStage(toLine, leader.place().forwards, pace, Formation::Stage::Rolling),
+                  .pace = pace,
+                  .toLine = toLine};
+    stalled_ = 0.0;
+    formsFor_ = js::max(kLeastWait, toLine / js::max(kMoves, pace) + kLate);
+    field_.roll(pace, grid_);
+}
+
+std::optional<double> Race::formationPace() const {
+    return formation_ ? std::optional(formation_->pace) : std::nullopt;
+}
+
+void Race::green(bool atOnce) {
+    formation_.reset();
+    field_.green(now_, atOnce);
+}
+
+void Race::watchFormation(double seconds) {
+    // Put elsewhere (m)
+    constexpr double kMoved = 40.0;
+    // The first car hardly moves: slower than this (m/s) or this share of the pace, for so long (s)
+    constexpr double kHardly = 4.0;
+    constexpr double kHardlyShare = 0.35;
+    constexpr double kStalls = 6.0;
+    if (!formation_)
+        return;
+    const double length = track_.length();
+    const std::size_t drivers = field_.drivers().size();
+    const auto since = [&](std::size_t i) {
+        const LapClock& clock = i < drivers ? field_.drivers()[i]->clock() : field_.playerClock();
+        return wrapHalf(carOf(i).place().s - clock.lastPlace(), length);
+    };
+    for (std::size_t i = 0; i < grid_.size(); i++) {
+        if ((i == drivers || !field_.drivers()[i]->removed()) && std::abs(since(i)) > kMoved) {
+            green(true);
+            return;
+        }
+    }
+    const auto first = static_cast<std::size_t>(std::ranges::find(grid_, std::size_t{0}) - grid_.begin());
+    if (first < drivers ? field_.drivers()[first]->retired() : playerOut_.has_value()) {
+        green();
+        return;
+    }
+    const double distance = distanceOf(first) + since(first);
+    formation_->toLine = js::max(0.0, -distance);
+    if (distance >= 0.0) {
+        green();
+        return;
+    }
+    const double speed = carOf(first).place().forwards;
+    formation_->stage = formationStage(formation_->toLine, speed, formation_->pace, formation_->stage);
+    if (seconds > 0.0)
+        stalled_ = speed < js::max(kHardly, kHardlyShare * formation_->pace) ? stalled_ + seconds : 0.0;
+    if (stalled_ >= kStalls || now_ >= formsFor_)
+        green();
+}
+
+void Race::judgeStart(double seconds, bool lit) {
+    if (player_ == nullptr || playerOut_)
+        return;
+    if (lit && byHand()) {
+        jumpWaits_ = true;
+        const std::vector<Racer> order = racers();
+        const auto me = std::ranges::find(order, true, &Racer::player);
+        jump_.watch(player_->place().s, track_.length(), static_cast<std::size_t>(me - order.begin()) + 1);
+    }
+    if (!lit && jumpWaits_) {
+        penalty_ += jump_.penalty();
+        jumpWaits_ = false;
+    }
+    if (!player_->autopilotDrives)
+        penalty_ += tooFast_.watch(seconds, formationPace(), std::abs(player_->place().forwards) * 3.6);
+    if (setup_.start == RaceSetup::Start::Standing)
+        reaction_.watch(seconds, lit, byHand(), pedals);
 }
 
 double Race::lapsToRun(double now) {
@@ -146,11 +273,16 @@ void Race::drive(double seconds, Weather* weather) {
         field_.hold();
         if (lightsFor_ >= kLights * kLightEvery + hold_)
             phase_ = RaceState::Phase::Racing;
+        judgeStart(seconds, phase_ == RaceState::Phase::Lights);
         return;
     }
     now_ += seconds;
+    watchFormation(seconds);
     field_.playerRaces = phase_ == RaceState::Phase::Racing;
     field_.drive(seconds, weather, lapsToRun(now_));
+    // Again, for a first car that has just got there
+    watchFormation(0.0);
+    judgeStart(seconds, false);
     if (player_ != nullptr && field_.playerClock().finishedAt()) {
         phase_ = RaceState::Phase::Finished;
         player_->vehicle().racing = false;
@@ -173,6 +305,7 @@ void Race::playerOut(OutReason why) {
     field_.retirePlayer();
     player_->vehicle().racing = false;
     phase_ = RaceState::Phase::Finished;
+    watchFormation(0.0);
 }
 
 Racer Race::racer(std::size_t car) const {
@@ -188,6 +321,7 @@ Racer Race::racer(std::size_t car) const {
               .grid = grid_[car]};
     if (player) {
         out.speed = player_->place().forwards;
+        out.penalty = penalty_;
         out.out = playerOut_.has_value();
         out.why = playerOut_;
     } else {
@@ -221,6 +355,17 @@ RaceState Race::state() {
     out.phase = phase_;
     out.lights = lights();
     out.now = now_;
+    out.formation = formation_;
+    // By the formation's own speed, which doesn't flicker
+    if (out.formation)
+        out.formation->stage =
+            formationStage(formation_->toLine, formation_->pace, formation_->pace, formation_->stage);
+    out.byHand = byHand();
+    out.jumped = jump_.jumped();
+    out.startPenalty = penalty_;
+    out.bigPenalty = jump_.big() || tooFast_.big();
+    if (!out.jumped)
+        out.reaction = reaction_.time();
     out.laps = setup_.timeLimit() ? lastLap_ : std::optional(setup_.laps);
     if (const std::optional<double> limit = setup_.timeLimit())
         out.timeLeft = js::max(0.0, *limit - now_);

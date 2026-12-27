@@ -25,7 +25,7 @@
 /// pace, good and bad laps, corners that it brakes too late for, and hands that lose the car after a knock.
 /// Its car's own autopilot finds the way round, and a `TrafficPlan` the way past the others.
 ///
-/// For later: the race with its laps, start and flags (8.10 to 8.14), and stops (8.16). The web's drive plans
+/// For later: flags (8.14), and stops (8.16). The web's drive plans
 /// are left out: no car that runs here has one.
 namespace lcd {
 
@@ -85,6 +85,13 @@ public:
     /// @param course from its `mind`
     /// @param now seconds since the start
     void follow(const Course& course, double inWeather, double seconds, double now);
+    /// The same before a rolling start's green flag
+    /// @param course from `TrafficPlan::formUp`
+    void formUp(const Course& course, double inWeather, double seconds);
+    /// The flag is green: goes on as before until it reacts
+    /// @param pace of the rolling start (m/s)
+    /// @param grid where it started from, 0 for the front
+    void green(double now, double pace, std::size_t grid);
     /// @param now seconds since the start
     /// @param clear as `DriverHands::drive`
     void drive(double seconds, double now, bool clear);
@@ -175,6 +182,11 @@ private:
     BrakingBySpeed braking_{};
     /// Seconds after the start
     double reacts_ = 0.0;
+    struct Rolling {
+        double pace;
+        double until;
+    };
+    std::optional<Rolling> rolling_;
     double aside_ = 0.0;
     double goal_ = 0.0;
     double rate_ = 0.0;
@@ -216,6 +228,13 @@ public:
     /// on as before, but for the errors of a driver under pressure
     void drive(double seconds, Weather* weather = nullptr,
                double laps = std::numeric_limits<double>::infinity());
+    /// Everybody rolls up to the start at this speed (m/s), in the order of the grid: no racing yet
+    /// @param grid each car's place, the player's last
+    void roll(double pace, std::vector<std::size_t> grid);
+    /// And is let go
+    /// @param now of the race (s)
+    /// @param atOnce somebody was put elsewhere, so there is no start to speak of
+    void green(double now, bool atOnce);
     /// Instead of `drive`, while everybody waits for the start: the player's autopilot, if that is to drive,
     /// stays in its lane
     void hold();
@@ -266,6 +285,9 @@ private:
     std::vector<CarDamage::Hit> playerHits_;
     double now_ = 0.0;
     int races_ = 0;
+    /// m/s, before a rolling start's green flag
+    std::optional<double> rolling_;
+    std::vector<std::size_t> grid_;
 };
 
 } // namespace lcd

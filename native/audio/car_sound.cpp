@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
 
 // Ported from the web version's src/lib/sim/CarAudio.ts (CarAudioEngine: buildGraph, loadEngineSounds,
 // loadRealSamples, setEngineVoice, setPaused, setMuted, update, tyreSqueal, bodyworkLevel), in the same order of
@@ -90,6 +91,47 @@ BufferSourceNode& loop(SoundGraph& graph, const std::shared_ptr<const SoundBuffe
     return node;
 }
 
+struct CueTone {
+    double hertz;
+    double seconds;
+    double level;
+    bool triangle;
+};
+
+/// `cue`'s tones, as an oscillator through a gain would play them
+std::shared_ptr<const SoundBuffer> cueOf(std::span<const CueTone> tones, double rate) {
+    // Risen after so long, and heard so long after its end (s)
+    constexpr double kRise = 0.006;
+    constexpr double kRings = 0.25;
+    double seconds = 0.0;
+    for (const CueTone& tone : tones)
+        seconds = std::max(seconds, tone.seconds + kRings);
+    auto out = std::make_shared<SoundBuffer>();
+    out->sampleRate = rate;
+    auto& sound = out->channels.emplace_back(static_cast<std::size_t>(seconds * rate));
+    for (const CueTone& tone : tones) {
+        const auto frames = static_cast<std::size_t>((tone.seconds + kRings) * rate);
+        const double falls = tone.seconds * 0.55;
+        for (std::size_t i = 0; i < std::min(frames, sound.size()); i++) {
+            const double t = static_cast<double>(i) / rate;
+            const double level = tone.level * std::min(1.0, t / kRise) *
+                                 (t > falls ? std::exp(-(t - falls) / (tone.seconds * 0.22)) : 1.0);
+            const double turn = 2.0 * std::numbers::pi * tone.hertz * t;
+            double wave = std::sin(turn);
+            if (tone.triangle) {
+                // As many of its partials as the rate can carry
+                wave = 0.0;
+                double sign = 1.0;
+                for (int k = 1; k * tone.hertz < rate / 2.0; k += 2, sign = -sign)
+                    wave += sign * std::sin(turn * k) / (k * k);
+                wave *= 8.0 / (std::numbers::pi * std::numbers::pi);
+            }
+            sound[i] += static_cast<float>(level * wave);
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFiles& files, CarSoundSource source,
@@ -138,6 +180,13 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     axleOsc_->start(0.0);
 
     noise_ = pinkNoise(graph.sampleRate(), 2.5, random_);
+
+    // A5, and A6 with E6 (`rolling_countdown` and `rolling_green`)
+    cues_ = {cueOf(std::array{CueTone{880.0, 0.11, 0.42, true}}, graph.sampleRate()),
+             cueOf(std::array{CueTone{1760.0, 0.28, 0.44, true}, CueTone{1319.0, 0.2, 0.22, false}},
+                   graph.sampleRate())};
+    cue_ = &graph.add<BufferSourceNode>(cues_[0]);
+    cue_->connect(*master_);
 
     // The tyres' squeal, a tone, and their scrub, noise (`calculateTyreSound`)
     squealOsc_ = &oscillator(graph, 920.0f);
@@ -213,6 +262,13 @@ void CarSound::setVoice(Voice voice) {
         turboGain_->gain.setTarget(0.0f, now, 0.05);
         axleGain_->gain.setTarget(0.0f, now, 0.05);
     }
+}
+
+void CarSound::play(RaceCue cue) noexcept {
+    if (paused_ || muted_)
+        return;
+    cue_->renew(cues_[static_cast<std::size_t>(cue)]);
+    cue_->startAt(graph_.now());
 }
 
 void CarSound::setPaused(bool paused) {

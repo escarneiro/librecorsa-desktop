@@ -5,7 +5,7 @@ import LibreCorsa.Native
 import "../ui"
 
 // How a race against the computer's drivers is run (the web's RaceRules): the field, the race and its rules. For
-// later: the start and its launch (8.11), track limits and the rules' presets (8.13), fuel (8.15), pit stops (8.16)
+// later: track limits and the rules' presets (8.13), fuel (8.15), pit stops (8.16)
 // and qualifying (8.17).
 Item {
     id: rules
@@ -18,6 +18,7 @@ Item {
     readonly property string length: values["race.length"]
     readonly property int laps: values["race.laps"]
     readonly property int opponents: values["race.opponents"]
+    readonly property bool automatic: values["autoGearbox"] === true
     readonly property bool wide: width >= 732
     readonly property real cell: wide ? (width - 12) / 2 : width
 
@@ -162,14 +163,36 @@ Item {
             }
         }
         SettingRow {
-            id: lastOfRace
-
             label: "AI grid"
             hint: rules.values["race.aiGrid"] === "qualifying" ? "Pace order with qualifying variance" : ""
 
             Choice {
                 field: "aiGrid"
                 options: [{ id: "qualifying", label: "Qualifying" }, { id: "pace", label: "By pace" }, { id: "reversed", label: "Reversed" }]
+            }
+        }
+        SettingRow {
+            label: "Start"
+            hint: rules.values["race.startMode"] === "auto" ? "Set by rules" : ""
+
+            Choice {
+                field: "startMode"
+                options: [{ id: "auto", label: "Auto" }, { id: "standing", label: "Standing" }, { id: "rolling", label: "Rolling" }]
+            }
+        }
+        SettingRow {
+            id: lastOfRace
+
+            label: "Launch"
+            hint: rules.values["race.startMode"] === "rolling" ? "Standing starts only"
+                : rules.automatic ? "Requires manual gearbox"
+                : rules.values["race.launch"] === "manual" ? "Hold clutch and revs, release at lights out (+5 s / +10 s jump penalty)"
+                : "Held on the grid until lights out"
+
+            Choice {
+                field: "launch"
+                value: rules.automatic ? "assisted" : rules.values["race.launch"]
+                options: [{ id: "assisted", label: "Assisted" }, { id: "manual", label: "Manual", disabled: rules.automatic }]
             }
         }
     }

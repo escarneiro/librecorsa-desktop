@@ -19,6 +19,9 @@ struct RaceSetup {
     /// How hard they race
     enum class Manners { Clean, Normal, Hard };
 
+    /// From a stand by the lights, or rolling up to a green flag
+    enum class Start { Standing, Rolling };
+
     Length length = Length::Laps;
     int laps = 5;
     int minutes = 15;
@@ -28,6 +31,9 @@ struct RaceSetup {
     Manners manners = Manners::Normal;
     DamageLevel damage = DamageLevel::Reduced;
     double skill = kUsualSkill;
+    Start start = Start::Standing;
+    /// From a stand the player holds the clutch and the revs; rolling, the speed
+    bool byHand = false;
 
     static constexpr int kMostLaps = 50;
     static constexpr int kMostOpponents = 11;

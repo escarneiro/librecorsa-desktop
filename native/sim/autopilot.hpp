@@ -57,6 +57,9 @@ public:
     /// Speeds at even places along the lap to drive in place of its line's (m/s); none without any
     std::vector<double> speeds;
 
+    /// To hold the engine at the speed to start off with
+    static double revs(const Vehicle& vehicle, double wet);
+
 private:
     /// The car as seen from itself
     struct Seen {

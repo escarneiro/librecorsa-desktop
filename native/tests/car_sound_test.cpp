@@ -477,3 +477,87 @@ TEST_CASE("the player's volume scales the car's sound, and changes only when it 
     CHECK(worst < 0.05 * loud);
     CHECK(heard(1.0, false) == full);
 }
+
+TEST_CASE("the tones of a rolling start are heard over the car, but not paused or muted") {
+    constexpr double kRate = 48000.0;
+    constexpr int kStep = 1024;
+    lcd::CarSoundFiles loops;
+    for (std::size_t i = 0; i < loops.loops.size(); i++)
+        loops.loops[i] = madeUpLoop(i, 48000, kRate);
+    lcd::CarSoundSource source;
+    source.limiterRpm = 7000.0;
+    // What a tone adds to a quiet car, on the left (0.6 s from when it starts)
+    const auto added = [&](const std::vector<lcd::RaceCue>& cues, bool paused, bool muted) {
+        std::array<std::vector<float>, 2> heard;
+        for (const bool with : {false, true}) {
+            lcd::CarSoundInputs in;
+            in.rpm = 900.0;
+            in.volume = 0.1;
+            in.paused = paused;
+            in.muted = muted;
+            lcd::SoundGraph graph(kRate);
+            lcd::CarSound sound(graph, graph.destination(), loops, source, 7);
+            Driver driver(sound, std::vector<lcd::CarSoundInputs>(60, in), kStep, kRate);
+            graph.start(&driver);
+            std::vector<float> stereo(static_cast<std::size_t>(kStep) * 2);
+            for (int k = 0; k < 48; k++) {
+                if (with && k == 20)
+                    for (const lcd::RaceCue cue : cues)
+                        sound.play(cue);
+                graph.render(stereo);
+                if (k >= 20)
+                    for (std::size_t i = 0; i < stereo.size(); i += 2)
+                        heard[with].push_back(stereo[i]);
+            }
+        }
+        for (std::size_t i = 0; i < heard[0].size(); i++)
+            heard[1][i] -= heard[0][i];
+        return heard[1];
+    };
+    const auto loudest = [](const std::vector<float>& sound, double from, double to) {
+        double most = 0.0;
+        for (auto i = static_cast<std::size_t>(from * kRate); i < static_cast<std::size_t>(to * kRate); i++)
+            most = std::max(most, std::abs(static_cast<double>(sound.at(i))));
+        return most;
+    };
+    // How much of a pitch is in it, before it fades
+    const auto pitch = [](const std::vector<float>& sound, double hertz) {
+        double a = 0.0;
+        double b = 0.0;
+        constexpr std::size_t kFrom = 960;
+        constexpr std::size_t kFrames = 1920;
+        for (std::size_t i = kFrom; i < kFrom + kFrames; i++) {
+            const double turn = 2.0 * std::numbers::pi * hertz * static_cast<double>(i) / kRate;
+            a += static_cast<double>(sound.at(i)) * std::cos(turn);
+            b += static_cast<double>(sound.at(i)) * std::sin(turn);
+        }
+        return 2.0 * std::hypot(a, b) / kFrames;
+    };
+
+    const std::vector<float> count = added({lcd::RaceCue::Count}, false, false);
+    const double loud = loudest(count, 0.0, 0.06);
+    CHECK(loud > 0.01);
+    CHECK(pitch(count, 880.0) > 0.7 * loud);
+    CHECK(pitch(count, 880.0) < 0.95 * loud); // a triangle's: 8 / pi^2
+    CHECK(pitch(count, 2640.0) == doctest::Approx(pitch(count, 880.0) / 9.0).epsilon(0.1));
+    CHECK(pitch(count, 1760.0) < 0.05 * loud);
+    // Gone soon after
+    CHECK(loudest(count, 0.3, 0.55) < 0.002 * loud);
+
+    const std::vector<float> green = added({lcd::RaceCue::Green}, false, false);
+    CHECK(pitch(green, 1760.0) > 0.01);
+    CHECK(pitch(green, 1319.0) ==
+          doctest::Approx(pitch(green, 1760.0) * 0.22 / (0.44 * 0.8106)).epsilon(0.1));
+    CHECK(loudest(green, 0.15, 0.2) > 0.3 * loudest(green, 0.0, 0.06));
+
+    // Each as loud as the web's gain has it, for as long
+    CHECK(pitch(green, 1760.0) / pitch(count, 880.0) == doctest::Approx(0.44 / 0.42).epsilon(0.05));
+    CHECK(loudest(count, 0.1, 0.1025) / loud == doctest::Approx(std::exp(-(0.1 - 0.0605) / 0.0242)).epsilon(0.12));
+    CHECK(loudest(green, 0.25, 0.2525) / loudest(green, 0.1, 0.11) ==
+          doctest::Approx(0.44 * std::exp(-(0.25 - 0.154) / 0.0616) / (0.44 + 0.22 * 0.9)).epsilon(0.2));
+
+    // The next one takes over from the last
+    CHECK(added({lcd::RaceCue::Count, lcd::RaceCue::Green}, false, false) == green);
+    CHECK(loudest(added({lcd::RaceCue::Count}, true, false), 0.0, 0.55) == 0.0);
+    CHECK(loudest(added({lcd::RaceCue::Green}, false, true), 0.0, 0.55) == 0.0);
+}

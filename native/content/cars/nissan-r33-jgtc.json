@@ -1920,6 +1920,7 @@
   "startFuelKg": 30,
   "wheelLockDeg": 500,
   "revLightsRpm": [ 5000, 6700 ],
+  "launchRpm": [ 3500, 5500 ],
   "racecraft": {
    "pullOutScale": 1.06,
    "brakingShareAdd": 0.06,

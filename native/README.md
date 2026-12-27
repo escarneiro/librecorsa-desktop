@@ -373,7 +373,8 @@ learns each corner from the laps before, and `sim/dice` is the web's chance. `si
 others and the player (follow, pass, cover, give room, go round what stands there), by the rules in `sim/racecraft`.
 
 `sim/race` makes a race of them ("Race AI" on the title screen): the grid, the lights, everybody's laps, and who is where
-(`sim/race_order`, `sim/race_timing`).
+(`sim/race_order`, `sim/race_timing`). `sim/race_start` has its lights, its rolling start and what moving too soon costs; the
+lamps at the circuit are `render/start_lamps_look`.
 `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):
 

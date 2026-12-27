@@ -114,6 +114,7 @@ add_library(lcd_sim STATIC
     race.cpp
     race.hpp
     race_order.cpp
+    race_start.cpp
     race_order.hpp
     race_setup.hpp
     race_timing.cpp

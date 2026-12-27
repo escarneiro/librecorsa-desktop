@@ -603,6 +603,17 @@ const char* SelfTest::contentStep(int k) {
             return since > kLoadFrames ? "the race never started" : nullptr;
         if (const char* problem = tryRace())
             return problem;
+        // Another, rolling
+        scene.setSettings(
+            {{"race.startMode", "rolling"}, {"race.launch", "assisted"}, {"autoGearbox", true}});
+        scene.startRace();
+        next();
+        return nullptr;
+    case 6:
+        if (!scene.racing())
+            return since > kLoadFrames ? "the rolling race never started" : nullptr;
+        if (const char* problem = tryRollingStart())
+            return problem;
         // The next drive is alone again
         scene.drive();
         next();
@@ -621,8 +632,13 @@ const char* SelfTest::contentStep(int k) {
 const char* SelfTest::askForRace() {
     SceneControls& scene = window_.scene();
     scene.toTitle();
-    scene.setSettings(
-        {{"race.opponents", 3.0}, {"race.laps", 1.0}, {"race.grid", "back"}, {"race.damage", "off"}});
+    scene.setSettings({{"race.opponents", 3.0},
+                       {"race.laps", 1.0},
+                       {"race.grid", "back"},
+                       {"race.damage", "off"},
+                       {"race.startMode", "standing"},
+                       {"race.launch", "manual"},
+                       {"autoGearbox", false}});
     if (scene.raceGrid().size() != 4 || !scene.raceGrid().last().toMap().value("player").toBool())
         return "the race's grid isn't as its settings have it";
     auto* title = window_.overlay()->root()->findChild<QQuickItem*>("titleScreen");
@@ -651,6 +667,9 @@ const char* SelfTest::tryRace() {
     const QQuickItem* lights = board != nullptr ? board->findChild<QQuickItem*>("startLights") : nullptr;
     if (lights == nullptr || !lights->isVisible())
         return "the race's lights aren't shown";
+    if (!showsOfRace("launchCue") || !showsOfRace("launchClutch") || showsOfRace("jumpStart") ||
+        showsOfRace("holdThrottle"))
+        return "what to do before a start by the clutch isn't shown";
     if (static_cast<HudModel*>(scene.hud())->session() != "Race" ||
         !static_cast<HudModel*>(scene.hud())->lapWord().contains("P4/4"))
         return "the HUD doesn't say that it is a race";
@@ -673,6 +692,38 @@ const char* SelfTest::tryRace() {
     scene.toTitle();
     if (scene.live() || scene.racing())
         return "the race went on after it was left";
+    return nullptr;
+}
+
+bool SelfTest::showsOfRace(const char* name) {
+    const auto* board = window_.overlay()->root()->findChild<QQuickItem*>("raceBoard");
+    const auto* item = board != nullptr ? board->findChild<QQuickItem*>(QLatin1String(name)) : nullptr;
+    return item != nullptr && item->isVisible();
+}
+
+const char* SelfTest::tryRollingStart() {
+    SceneControls& scene = window_.scene();
+    using Stage = Formation::Stage;
+    const auto stage = [](const DriveState& car, Stage from) {
+        return car.race && car.race->formation && car.race->formation->stage >= from;
+    };
+    if (!driveUntil(20.0, [&](const DriveState& car) { return stage(car, Stage::Rolling); }))
+        return "the race didn't roll to its start";
+    scene.state();
+    if (!showsOfRace("rollingBoard") || showsOfRace("rollingCount") || showsOfRace("launchCue") ||
+        showsOfRace("startLights"))
+        return "the rolling start's board isn't shown";
+    if (!driveUntil(20.0, [&](const DriveState& car) { return stage(car, Stage::Three); }))
+        return "the rolling start didn't count";
+    scene.state();
+    if (!showsOfRace("rollingCount"))
+        return "the rolling start's count isn't shown";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && !car.race->formation; }))
+        return "the rolling start had no green flag";
+    scene.state();
+    if (showsOfRace("rollingBoard"))
+        return "the rolling start's board stayed";
+    scene.toTitle();
     return nullptr;
 }
 

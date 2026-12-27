@@ -66,6 +66,8 @@ const FIELDS: Field[] = [
   [["race", "aiGrid"], "choice", ["pace", "qualifying", "reversed"]],
   [["race", "damage"], "choice", ["off", "reduced", "full"]],
   [["race", "aggression"], "choice", ["clean", "normal", "hard"]],
+  [["race", "startMode"], "choice", ["auto", "standing", "rolling"]],
+  [["race", "launch"], "choice", ["assisted", "manual"]],
   [["aiSkill"], "rounded", 0, 100],
   [["gamepadAssist"], "boolean"],
   [["autoGearbox"], "boolean"],
@@ -260,6 +262,8 @@ function documentOf(): unknown {
     doc.padTuning = pick<unknown>([[], "x", 3, null, true, [0.2]]);
     doc.padSensitivity = pick(["smooth", "sharp", "default"]);
   }
+  // Where the race's start was before (`startMode`)
+  if (chance(0.2)) put(doc, ["race", "start"], pick<unknown>(["rolling", "rolling", "standing", 3]));
   // A group that isn't one
   if (chance(0.05)) doc[pick(["wheel", "padTuning", "keyboardTuning", "audio", "ui"])] = value([]);
   // The fields where they don't belong: nothing reads them there

@@ -935,6 +935,8 @@ void tables(CarData& out, Fields& from) {
         if (!(out.revLights[0] > 0.0 && out.revLights[1] > out.revLights[0]))
             throw std::runtime_error(from.where("revLightsRpm") + " has to rise from more than 0");
     }
+    if (from.has("launchRpm"))
+        out.launchRevs = from.numbers<2>("launchRpm");
     const auto measured = [](Fields& limits) {
         MeasuredLimits read{limits.numbers("speedsMs"), limits.numbers("latG"), limits.numbers("brakeG"),
                           limits.numbers("accelG")};

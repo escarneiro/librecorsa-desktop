@@ -76,6 +76,9 @@ struct CarSoundSource {
     std::optional<double> physicsLimiterRpm;
 };
 
+/// Tones over the engine, as a rolling start comes near and at its green flag
+enum class RaceCue { Count, Green };
+
 class CarSound {
 public:
     /// Builds its nodes into `graph` (before the graph starts) and plays into `destination`
@@ -92,6 +95,9 @@ public:
 
     /// After a seek, a restart or a car put back: the next frame takes the gear and pedal as they are
     void resync() noexcept;
+
+    /// Heard at once, but not while paused or muted (on the sound thread, between quanta)
+    void play(RaceCue cue) noexcept;
 
     /// The bank plays the engine (else the bundled loops, or the synthesised voices)
     bool usesBank() const { return voice_ == Voice::Bank; }
@@ -145,6 +151,8 @@ private:
     GainNode* gravelGain_ = nullptr;
     BiquadNode* windFilter_ = nullptr;
     GainNode* windGain_ = nullptr;
+    std::array<std::shared_ptr<const SoundBuffer>, 2> cues_;
+    BufferSourceNode* cue_ = nullptr;
     std::vector<SampleLayer> samples_;
     std::unique_ptr<SoundBank> bank_;
     Voice voice_ = Voice::Loading;

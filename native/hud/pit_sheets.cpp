@@ -14,7 +14,6 @@ constexpr const char* kDot = " \u00b7 ";
 constexpr double kLeastDamage = 0.03;
 /// What a clean change of tyres takes (s)
 constexpr double kUsualChange = 2.6;
-constexpr double kKmhPerMph = 1.609344;
 constexpr double kFeetPerMetre = 3.280839895;
 
 std::string whole(double value) {

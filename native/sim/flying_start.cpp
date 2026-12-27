@@ -1,11 +1,14 @@
 #include "sim/flying_start.hpp"
 
 #include "core/jsmath.hpp"
+#include "sim/lap_ring.hpp"
+#include "sim/race_start.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -195,6 +198,117 @@ FlyingStart flyingStart(const Track& track) {
         if (bendAhead(d) < bendAhead(straightest) - 1e-4)
             straightest = d;
     return {length - straightest, kCrawl};
+}
+
+namespace {
+
+struct RunUp {
+    double s;
+    std::optional<double> corner;
+};
+
+/// The final straight, or as much of it as a car needs
+RunUp runUp(const Track& track) {
+    constexpr double kRunUp = 450.0;
+    // A slower stretch than this on a fast straight is the last corner, or one where the speed rises towards
+    // the line's (km/h)
+    constexpr double kSlow = 200.0;
+    constexpr double kRises = 1.0;
+    // From the corner's exit (m)
+    constexpr double kAfter = 20.0;
+    constexpr double kBefore = 5.0;
+    constexpr double kLeast = 40.0;
+    constexpr double kNoStraight = 25.0;
+    const double length = track.length();
+    const auto at = [&](double d) { return track.sampleAt(length - d); };
+    const double atLine = at(kStep).plannedSpeed;
+    double straight = 0.0;
+    double before = atLine;
+    for (double d = kStep; d <= kRunUp; d += kStep) {
+        const TrackSample here = at(d);
+        if (std::abs(here.curvature) > kStraight ||
+            (atLine >= kSlow ? here.plannedSpeed < kSlow : here.plannedSpeed > before + kRises))
+            break;
+        before = here.plannedSpeed;
+        straight = d;
+    }
+    if (straight >= kRunUp)
+        return {length - kRunUp, {}};
+    if (straight >= kNoStraight)
+        return {length - js::max(js::min(kLeast, straight - kBefore), straight - kAfter),
+                length - straight - kBefore};
+    // The line is in a corner, or just after one: the straightest place near it
+    constexpr double kFrom = 15.0;
+    double best = kAfter;
+    double least = std::numeric_limits<double>::infinity();
+    for (double d = kFrom; d <= kLeast; d += kStep) {
+        const double bend = std::abs(at(d).curvature);
+        if (bend < least - 1e-4) {
+            least = bend;
+            best = d;
+        }
+    }
+    return {length - best, length - best};
+}
+
+} // namespace
+
+double rollingAside(std::size_t slot) {
+    return slot == 0 ? 0.0 : slot % 2 == 1 ? -2.6 : 2.6;
+}
+
+RollingStart rollingStart(const Track& track, std::size_t cars) {
+    // The first car this far before the line at most, and the others so far apart; nobody in a hairpin, but
+    // for that nobody farther back than this (m)
+    constexpr double kLead = 165.0;
+    constexpr double kApart = 14.0;
+    constexpr double kBack = 120.0;
+    constexpr double kHairpin = 0.03;
+    const double length = track.length();
+    const auto bends = [&](double s) {
+        for (double d = -10.0; d <= 10.0; d += kStep)
+            if (std::abs(track.sampleAt(wrap(s + d, length)).curvature) > kHairpin)
+                return true;
+        return false;
+    };
+    const RunUp from = runUp(track);
+    const double toLine = wrap(length - from.s, length);
+    const double first = length - js::min(toLine > 0.0 ? toLine : kLead, kLead);
+    RollingStart out{.corner = from.corner, .places = {}};
+    double s = first;
+    for (std::size_t i = 0; i < cars; i++) {
+        if (i > 0) {
+            s -= kApart;
+            // Not round the whole of a short lap
+            for (double back = 0.0; back < kBack && first - s < length / 2.0 && bends(s); back += kStep)
+                s -= kStep;
+        }
+        out.places.push_back(wrap(s, length));
+    }
+    return out;
+}
+
+double rollingSpeed(const Track& track, const RollingStart& start, const std::function<double(double)>& own) {
+    /// Out of a corner (m/s²)
+    constexpr double kGains = 0.5 * 9.81;
+    const double length = track.length();
+    // With something in reserve. The web's own ceiling here is far over any formation's speed
+    const auto within = [&](double s, double limit) { return 0.9 * js::min(own(s), limit / 3.6); };
+    const double exit =
+        start.corner ? within(*start.corner, track.sampleAt(*start.corner).plannedSpeed) : 0.0;
+    const std::optional<PitLaneData>& pits = track.data().pitLane;
+    double speed = formationLimit(pits ? pits->limitKmh : std::nullopt);
+    for (const double s : start.places) {
+        const TrackSample here = track.sampleAt(s);
+        const double bend = js::max(1e-4, std::abs(here.curvature));
+        speed = js::min(speed, js::min(within(s, here.brakingLimit), (0.9 * here.plannedSpeed) / 3.6));
+        speed = js::min(speed, std::sqrt(9.81 / bend));
+        if (start.corner)
+            speed =
+                js::min(speed, std::sqrt(exit * exit +
+                                         2.0 * kGains * js::max(0.0, wrapHalf(s - *start.corner, length))));
+    }
+    return speed;
 }
 
 StartPlace startPlace(const Track& track, Ground* ground, const Walls* walls, double s, const StartCar& car) {

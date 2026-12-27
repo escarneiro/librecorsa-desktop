@@ -16,7 +16,7 @@
 /// those alongside, gives up a corner that is another's, covers the inside once, lets those through who are a
 /// lap ahead, and goes round cars that stand in the way. It knows only what `RoadCar` says.
 ///
-/// For later: a rolling formation (8.11), flags (8.14) and the way into the pits (8.16). The web's lanes for
+/// For later: flags (8.14) and the way into the pits (8.16). The web's lanes for
 /// two cars side by side through a corner are off there too, and left out.
 namespace lcd {
 
@@ -47,6 +47,8 @@ struct RoadCar {
     double distance = 0.0;
     double driven = 0.0;
     int laps = 0;
+    /// Where it started from, 0 for the front
+    std::size_t grid = 0;
     /// Share of the car's limits that it drives at
     double pace = 1.0;
     bool retired = false;
@@ -117,8 +119,17 @@ public:
     void holdLane(std::size_t car, double lateral) { memories_[car].startLane = lateral; }
     /// The same for a car that this doesn't plan for now: out of that lane, once it is past the start
     void leaveLane(std::size_t car, double now);
+    std::optional<double> lane(std::size_t car) const { return memories_[car].startLane; }
+    /// Out of it at once
+    void freeLane(std::size_t car) { memories_[car].startLane.reset(); }
     /// What it was about to do
     void forget(std::size_t car);
+
+    /// From now on, how fast they roll up to the start (m/s): each keeps its place in two lines, as `formUp`
+    /// has it. None once the flag is green
+    void roll(std::optional<double> pace) { rolling_ = pace; }
+    /// It has just turned green: everybody is slow for a while yet
+    void green(double now) { greenAt_ = now; }
 
     /// To be filled in anew for each frame, always in the same order, before `look`
     std::vector<RoadCar>& cars() { return cars_; }
@@ -129,6 +140,8 @@ public:
 
     /// @param calm added to everybody's caution (`IncidentHeat`)
     Course plan(std::size_t car, const RoadDriver& driver, double calm);
+    /// The same before a rolling start's green flag: only `line`, `half`, `goal`, `rate` and `cap`
+    Course formUp(std::size_t car, const RoadDriver& driver) const;
     /// What the driver made of it, for those behind
     void moves(std::size_t car, double aside, double goal, double rate);
 
@@ -217,6 +230,8 @@ private:
     std::vector<bool> blocking_;
     std::vector<Path> paths_;
     std::vector<std::size_t> order_;
+    std::optional<double> rolling_;
+    std::optional<double> greenAt_;
 };
 
 } // namespace lcd

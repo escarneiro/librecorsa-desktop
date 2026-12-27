@@ -70,6 +70,8 @@ struct DriveState {
     /// The pedals as the car took them, 0 to 1 (the aids' cuts come after)
     double throttle = 0.0;
     double brake = 0.0;
+    /// The player's pedal, whatever the car makes of it: 1 when it is down
+    double clutch = 0.0;
     bool stalled = false;
     /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
     double shaftSpeed = 0.0;

@@ -1,13 +1,16 @@
 #include "content/car_file.hpp"
 #include "content/track_file.hpp"
+#include "core/jsmath.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/flying_start.hpp"
 #include "sim/own_pace.hpp"
+#include "sim/race_start.hpp"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -135,9 +138,28 @@ TEST_CASE("flying laps start where and as fast as in the web") {
     }
     CHECK(moved > 50);
     REQUIRE(made.at("starts").size() == 300);
+    std::size_t slowed = 0;
+    int k = 0;
     for (const Json& circuit : made.at("starts")) {
         CAPTURE(circuit.dump());
-        const lcd::FlyingStart start = lcd::flyingStart(madeTrack(circuit));
+        const lcd::Track track = madeTrack(circuit);
+        const lcd::FlyingStart start = lcd::flyingStart(track);
         CHECK(Json{start.s, start.fastest.value_or(-1.0)} == circuit["start"]);
+        // A race's rolling start, of a car with a made-up speed of its own
+        const Json& rolling = circuit["rolling"];
+        const auto own = [k](double s) { return 12.0 + 30.0 * std::abs(lcd::js::sin(s / 90.0 + k)); };
+        lcd::RollingStart from = lcd::rollingStart(track, 12);
+        CHECK(from.corner.value_or(-1.0) == rolling["corner"].get<double>());
+        CHECK(Json(from.places) == rolling["places"]);
+        const double all = lcd::rollingSpeed(track, from, own);
+        CHECK(all == rolling["speeds"][2].get<double>());
+        from.places.resize(3);
+        CHECK(lcd::rollingSpeed(track, from, own) == rolling["speeds"][1].get<double>());
+        from.places.resize(1);
+        CHECK(lcd::rollingSpeed(track, from, own) == rolling["speeds"][0].get<double>());
+        slowed += all < lcd::formationLimit(std::nullopt) ? 1 : 0;
+        k++;
     }
+    CHECK(slowed > 100);
+    CHECK(slowed < 300);
 }

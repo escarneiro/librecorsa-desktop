@@ -23,6 +23,7 @@ import { AiCarControl, aiControlTraits } from "../../src/lib/sim/ai-car-control"
 import { AI_DRIVERS, AI_RESERVE_DRIVERS } from "../../src/lib/sim/ai-drivers";
 import { CoolDown } from "../../src/lib/sim/cool-down";
 import { type AiGridOrder, type PlayerGridSlot, RACE_AGGRESSION_OFFSET, type RaceAggression } from "../../src/lib/sim/race-setup";
+import { applySpeedLimiter, JumpStartWatch, launchWindow, ReactionWatch, rollingFormationStep, rollingSpeedGauge, rollingStartLimitMs, RollingStartSpeedWatch } from "../../src/lib/sim/race-start";
 import { AiSectionLearner } from "../../src/lib/sim/ai-learning";
 import { AiOpponentField, DEFAULT_RACECRAFT, followCapMs } from "../../src/lib/sim/ai-opponents";
 import * as craft from "../../src/lib/sim/ai-racecraft";
@@ -361,7 +362,49 @@ function calming() {
   });
 }
 
+/** Everything of `race-start.ts` that has no car: on numbers by chance */
+function starts() {
+  const rng = seededRng(77);
+  const within = (a: number, b: number) => a + (b - a) * rng();
+  const revs = [undefined, "vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc"].map((id) => launchWindow(id, 7777));
+  const limits = [undefined, 20, 30, 80, 120, 121].map((kmh) => rollingStartLimitMs(kmh));
+  const stages = new Hash();
+  const gauges = new Hash();
+  for (let i = 0; i < 3000; i++) {
+    const [toLine, speed, pace, before] = [within(-5, 120), within(-2, 30), within(0, 25), Math.floor(within(0, 5))];
+    stages.add(rollingFormationStep(toLine, speed, pace, before).stageOrder);
+    const gauge = rollingSpeedGauge(speed * 3.6, pace);
+    gauges.add(["slow", "hold", "fast"].indexOf(gauge.zone));
+    gauges.add(gauge.fillFraction);
+  }
+  const watched = new Hash();
+  const [tooFast, reaction, jumps] = [new RollingStartSpeedWatch(), new ReactionWatch(), new JumpStartWatch()];
+  for (let start = 0; start < 400; start++) {
+    tooFast.reset();
+    reaction.reset();
+    jumps.reset();
+    let speed = within(50, 75);
+    let [throttle, clutch, s] = [within(0, 0.2), within(0.4, 1), within(0, 1000)];
+    const [lights, green, byHand, to] = [within(0.2, 2), within(2, 5), rng() < 0.5, within(0.2, 3)];
+    let position = 3;
+    for (let t = 0; t < 7; t += 0.05) {
+      speed += within(-4, 4.2);
+      if (rng() < 0.03) throttle = within(0, 1);
+      if (rng() < 0.03) clutch = within(0, 1);
+      const moves = t > to && rng() < 0.4 ? within(0, 0.5) : 0;
+      s = (s + moves) % 1000;
+      if (rng() < 0.005) position--;
+      tooFast.update(0.05, t < green, speed, 60 / 3.6, true);
+      reaction.update(0.05, t < lights, byHand, throttle, clutch);
+      jumps.update(0.05, t < green, moves / 0.05, position, s, 1000);
+      for (const y of [tooFast.penaltyS, reaction.ms ?? -1, t < green ? 0 : jumps.penaltyS, jumps.jumped ? 1 : 0, jumps.big ? 1 : 0]) watched.add(y);
+    }
+  }
+  return { revs, limits, stages: stages.text, gauges: gauges.text, watched: watched.text };
+}
+
 const makings = () => ({
+  starts: starts(),
   rules: Object.keys(RULES).map((name, i) => rules(name, 100 + i)),
   calming: calming(),
   drivers: [...AI_DRIVERS, ...AI_RESERVE_DRIVERS].map((d) => [d.code, parseInt(d.teamColorHex.slice(1), 16), d.pace, d.aggression ?? 0, d.consistencyBias ?? 0]),
@@ -415,7 +458,17 @@ interface Race {
   /** At (s), which racer (the player last), turned (rad/s), and pushed along the road and across it to the right (m/s) */
   shoves?: [number, number, number, number, number][];
   /** A whole race, from the lights: over laps, or minutes. Otherwise nobody counts them */
-  raced?: { laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number };
+  raced?: { laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number; start?: Start };
+}
+/** How a race starts, where that isn't from a stand with the player's car stopped until the lights go out */
+interface Start {
+  rolling?: boolean;
+  /** The player's limiter holds it to the formation's speed */
+  limited?: boolean;
+  /** At (s) the player's car is put elsewhere (m) */
+  moved?: [number, number];
+  /** By the player's clutch: throttle while it is held, when it comes out (s from the start of the lights, or after they went out), and from when it is in again (s after that) */
+  clutch?: { revs: number; at?: number; after?: number; again?: number };
 }
 const bunch = (drivers: number[], from: number, apart: number, speed: number, cars: string[] = []): Racer[] => drivers.map((driver, i) => ({ driver, at: [from - i * apart, i % 2 ? 1.5 : -1.5, speed], ...(cars.length ? { car: cars[i % cars.length] } : {}) }));
 const grid = (drivers: number[]): Racer[] => drivers.map((driver) => ({ driver }));
@@ -428,6 +481,30 @@ const RACES: Race[] = [
   { name: "raced: hard, with wrecks", car: R32, where: "padModel", seconds: 240, skill: 80, seed: 106, damage: "full", racers: grid([10, 3, 5, 7, 2, 0]), shoves: [[30, 0, 0, 0, 40], [55, 3, 0, 0, -40], [70, 1, 2.5, 0, 0]], raced: { laps: 2, manners: "hard" } },
   { name: "raced: against the clock", car: R33, where: "pad", seconds: 430, rate: 60, skill: 95, seed: 107, racers: grid([1, 8]), player: { car: R32, drives: [[0, [0, 27]], [200, null]] }, raced: { minutes: 5, place: "random" } },
   { name: "raced: a second start", car: VW, where: "pad", seconds: 60, skill: 70, seed: 108, race: 2, racers: grid([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), raced: { laps: 1 } },
+  { name: "raced: rolling, nobody's", car: R33, where: "pad", seconds: 75, skill: 90, seed: 201, racers: grid([0, 1, 2, 3, 4]), raced: { laps: 1, start: { rolling: true } } },
+  { name: "raced: rolling, the player last, limited", car: R33, where: "pad", seconds: 40, rate: 100, skill: 70, seed: 202, racers: grid([5, 1, 2, 3, 4]), player: { car: VW, drives: [[0, [0, 40]], [20, [-2, 30]]] }, raced: { laps: 1, start: { rolling: true, limited: true } } },
+  { name: "raced: rolling, the player first and too fast", car: R32, where: "pad", seconds: 100, rate: 100, skill: 60, seed: 203, racers: grid([5, 1, 2]), player: { car: VW, drives: [[0, [0, 25]]] }, raced: { laps: 1, place: "front", start: { rolling: true } } },
+  { name: "raced: rolling, a little too fast through the middle", car: R32, where: "pad", seconds: 30, rate: 100, skill: 60, seed: 204, racers: grid([5, 1, 2, 9]), player: { car: R33, drives: [[0, [3, 18.2]]] }, raced: { laps: 1, place: "middle", start: { rolling: true } } },
+  { name: "raced: rolling, the player's autopilot", car: R33, where: "padModel", seconds: 60, rate: 100, skill: 95, seed: 205, racers: grid([5, 6, 7, 8, 0, 1]), player: { car: R33, drives: [[0, null]] }, raced: { laps: 1, place: "middle", start: { rolling: true } } },
+  { name: "raced: rolling, the player's autopilot for a while", car: VW, where: "pad", seconds: 30, rate: 100, skill: 50, seed: 206, racers: grid([5, 6, 7]), player: { car: VW, drives: [[0, [-4, 14]], [3, null], [8, [2, 17]], [14, null]] }, raced: { laps: 1, start: { rolling: true } } },
+  { name: "raced: rolling, the first hardly moves", car: R33, where: "pad", seconds: 40, rate: 100, skill: 85, seed: 207, racers: grid([5, 6, 7, 1]), player: { car: R33, drives: [[0, [0, 2]], [15, [0, 20]]] }, raced: { laps: 1, place: "front", start: { rolling: true } } },
+  { name: "raced: rolling, the first dawdles", car: R33, where: "pad", seconds: 40, rate: 100, skill: 85, seed: 208, racers: grid([5, 6, 7, 1]), player: { car: R33, drives: [[0, [2, 6.5]], [25, [0, 20]]] }, raced: { laps: 1, place: "front", start: { rolling: true } } },
+  { name: "raced: rolling, the first is out", car: R33, where: "pad", seconds: 25, rate: 100, skill: 85, seed: 209, racers: grid([5, 6, 7, 1]), player: { car: R33, drives: [[0, [0, 16]]] }, raced: { laps: 1, place: "front", out: 4, start: { rolling: true } } },
+  { name: "raced: rolling, the player is put elsewhere", car: R33, where: "pad", seconds: 25, rate: 100, skill: 85, seed: 210, racers: grid([5, 6, 7, 1]), player: { car: R33, drives: [[0, [0, 16]]] }, raced: { laps: 1, place: "back", start: { rolling: true, moved: [4, 500] } } },
+  { name: "raced: rolling, in heavy rain", car: R32, where: "pad", seconds: 40, skill: 75, seed: 211, weather: "heavy_rain", racers: grid([5, 6, 7, 1]), player: { car: R32, drives: [[0, null]] }, raced: { laps: 1, place: "back", start: { rolling: true } } },
+  { name: "raced: rolling, knocked about", car: R33, where: "pad", seconds: 40, skill: 75, seed: 212, damage: "full", racers: grid([5, 6, 7, 1, 2, 3]), shoves: [[2, 1, 1.5, 0, 2], [3, 0, 0, -6, 0], [5, 4, 0, 0, 40]], raced: { laps: 1, start: { rolling: true } } },
+  ...[221, 222, 223, 224].map((seed): Race => ({ name: `raced: rolling, ${seed}`, car: [VW, R33, R32][seed % 3], where: seed % 2 ? "narrow" : "padModel", seconds: 24, skill: (seed * 37) % 100, seed, racers: grid([10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].slice(0, 5 + (seed % 7))), raced: { laps: 1, order: (["qualifying", "pace", "reversed"] as const)[seed % 3], start: { rolling: true } } })),
+  // The player across the road and at another speed than theirs, dry and wet
+  ...[231, 232, 233, 234, 235, 236].map((seed): Race => ({
+    name: `raced: rolling, a wandering player ${seed}`, car: [VW, R33, R32][seed % 3], where: seed % 2 ? "narrow" : "pad", seconds: 18, rate: 100, skill: (seed * 53) % 100, seed, ...(seed % 3 ? { weather: "heavy_rain" as const } : {}),
+    racers: grid([10, 9, 8, 7, 6, 5, 4, 3].slice(0, 4 + (seed % 5))), player: { car: R33, drives: [[0, [((seed * 7) % 9) - 4, 12 + (seed % 7)]], [3, [((seed * 5) % 9) - 4, 19]], [6, [((seed * 3) % 9) - 4, 8]], [9, [((seed * 11) % 9) - 4, 21]]] },
+    raced: { laps: 1, place: (["front", "middle", "back"] as const)[(seed >> 1) % 3], start: { rolling: true } },
+  })),
+  { name: "raced: by the clutch", car: R33, where: "pad", seconds: 20, rate: 200, skill: 85, seed: 231, racers: grid([5, 6, 7, 1]), player: { car: R33, drives: [[0, [0, 40]]] }, raced: { laps: 1, place: "middle", start: { clutch: { revs: 0.5, after: 0.24 } } } },
+  { name: "raced: by the clutch, far too soon", car: R32, where: "pad", seconds: 60, rate: 200, skill: 85, seed: 232, racers: grid([5, 6]), player: { car: VW, drives: [[0, [0, 40]]] }, raced: { laps: 1, start: { clutch: { revs: 0.6, at: 3.4 } } } },
+  { name: "raced: by the clutch, a little too soon", car: R32, where: "pad", seconds: 12, rate: 200, skill: 85, seed: 233, racers: grid([5, 6]), player: { car: VW, drives: [[0, [0, 40]]] }, raced: { laps: 1, start: { clutch: { revs: 0.45, at: 4.2, again: 0.75 } } } },
+  { name: "raced: by the clutch, one who sleeps", car: R32, where: "pad", seconds: 14, rate: 200, skill: 85, seed: 234, racers: grid([5, 6]), player: { car: R33, drives: [[0, [0, 40]]] }, raced: { laps: 1, start: { clutch: { revs: 0, after: 3.2 } } } },
+  { name: "raced: by the clutch, the autopilot's", car: R32, where: "pad", seconds: 15, rate: 200, skill: 85, seed: 235, racers: grid([5, 6]), player: { car: R33, drives: [[0, null]] }, raced: { laps: 1, start: { clutch: { revs: 0.5, after: 0.2 } } } },
   ...[111, 112, 113, 114, 115, 116, 117, 118].map((seed): Race => ({ name: `raced: off the grid, ${seed}`, car: [VW, R33, R32][seed % 3], where: "pad", seconds: 10, skill: 50, seed, racers: grid([0, 1, 2, 3, 4, 5, 6].slice(0, 3 + (seed % 5))), player: { car: R33, drives: [[0, seed % 2 ? null : [0, 20]]] }, raced: { laps: 1, place: (["random", "random", "middle", "back"] as const)[seed % 4], order: (["qualifying", "pace", "reversed"] as const)[seed % 3] } })),
 
   ...[61, 62, 63].map((seed): Race => ({ name: `eight off the grid, ${seed}`, car: [VW, R33, R32][seed % 3], where: "pad", seconds: 130, skill: [100, 80, 60][seed % 3], seed, racers: [4, 2, 7, 0, 5, 1, 3, 6].map((driver) => ({ driver })) })),
@@ -510,7 +587,7 @@ function race(r: Race) {
     if (!clear && car.control.mode === "stopped") waits++;
     return clear;
   }) as never;
-  const standing = !r.racers[0].at;
+  const standing = !r.racers[0].at && !r.raced?.start?.rolling;
   const slots = sims.map((_, i) => i);
   if (!r.raced) inside.assignGrid = (() => inside.cars.forEach((c, i) => ((c as unknown as { gridSlot: number }).gridSlot = slots[i]))) as never;
   if (r.raced) {
@@ -518,6 +595,11 @@ function race(r: Race) {
     field.gridOrder = r.raced.order ?? "qualifying";
     field.playerGrid = r.raced.place ?? "back";
     field.aggressionAdd = RACE_AGGRESSION_OFFSET[r.raced.manners ?? "normal"];
+  }
+  if (r.raced?.start?.clutch) {
+    first.autoGearbox = false;
+    first.autoClutch = false;
+    first.restInNeutral = true;
   }
   for (let n = 0; n < (r.race ?? 1); n++) field.startRace(standing);
   if (!r.raced) field.phase = "racing";
@@ -531,20 +613,29 @@ function race(r: Race) {
     };
     first.setDamageEffects = () => undefined;
     first.assistPreset = "pro";
-    first.autoGearbox = true;
-    first.autoClutch = true;
+    first.autoGearbox = first.autoClutch = !r.raced?.start?.clutch;
     first.aiSelfRecovery = false;
     first.aiPaceScale = 0.93;
     first.aiSkill = 80;
   }
   const drives = [...(r.player?.drives ?? [])];
   let byHand: [number, number] | null = null;
+  // (each `status()` counts for its gaps' changes)
+  const forms = () => (inside.rollingFormationStatus as unknown as () => { paceMs: number } | undefined).call(field);
   let lastLateral = 0;
-  // Behind the line (past half the lap) the web forms up for a rolling start, a later step
-  if ((inside as unknown as { rollingFormation: boolean }).rollingFormation) throw new Error(`${r.name}: starts behind the line`);
+  let pedals = [0, 0];
+  const how = r.raced?.start;
+  // Behind the line (past half the lap) the web forms up for a rolling start
+  if ((inside as unknown as { rollingFormation: boolean }).rollingFormation !== (how?.rolling ?? false)) throw new Error(`${r.name}: starts behind the line`);
   const dt = 1 / (r.rate ?? 60);
   const hash = new Hash();
   const coolDown = new CoolDown();
+  const jumps = new JumpStartWatch();
+  const tooFast = new RollingStartSpeedWatch();
+  const reaction = new ReactionWatch();
+  let penalty = 0;
+  let moved = how?.moved;
+  let lightsOutAt: number | null = null;
   const cars = inside.cars as unknown as { label: string }[];
   /** All that a race says of itself */
   const say = () => {
@@ -558,6 +649,11 @@ function race(r: Race) {
     for (const x of now.standings) all.push(carOf(x.driverCode), x.lap, x.gapToLeaderS, number(x.intervalS), number(x.finished), number(x.retired), number(x.bestLapMs), number(x.lastLapMs), number(x.trackS), number(x.inPit));
     for (const x of now.results ?? []) all.push(carOf(x.driverCode), number(x.finishTimeS), number(x.gapS), x.lapsDown, x.lapsCompleted, number(x.bestLapMs), number(x.dnf), why(x.dnfReason), number(x.gridPosition));
     if (now.results) all.push(number(now.resultsFinal));
+    if (how) {
+      const forms = now.rollingFormation;
+      const stage = forms ? (forms.stage === "formation" ? 0 : forms.stage === "ready" ? 1 : 5 - forms.countdown!) : -1;
+      all.push(stage, forms?.paceMs ?? -1, forms?.distanceToLineM ?? -1, penalty, number(jumps.jumped), number(jumps.big || tooFast.big), (jumps.jumped ? null : reaction.ms) ?? -1);
+    }
     for (const y of all) hash.add(y);
     return now;
   };
@@ -586,10 +682,42 @@ function race(r: Race) {
       if (r.raced) coolDown.update(first, { finished: inside.phase === "finished", retired: mine.retired, roadHalfWidthM: track.getSampleAtDistance(first.sMeters).width / 2 }, dt);
       if (r.raced) first.aiPaceScale = 0.93 * coolDown.paceScale;
       if (r.raced) first.inRace = field.raceRulesActive;
-      if (!field.playerFrozen) first.step(dt, coolDown.active ? (coolDown.inputs() as ControlInputs) : { ...EMPTY, analogSteer: to(0.012 * (lane - first.lateralOffsetM) - 0.02 * across + 6 * bend, 0.5), throttle: Math.max(0, to(0.3 * (speed - first.vxMs), 1)), brake: Math.max(0, to(0.15 * (first.vxMs - speed), 1)) } as ControlInputs);
+      if (moved && moved[0] <= k * dt) {
+        first.teleportToDistance(moved[1], 16, 0);
+        moved = undefined;
+      }
+      const frozen = field.playerFrozen;
+      if (!frozen) lightsOutAt ??= k * dt;
+      const inputs = { ...EMPTY, analogSteer: to(0.012 * (lane - first.lateralOffsetM) - 0.02 * across + 6 * bend, 0.5), throttle: Math.max(0, to(0.3 * (speed - first.vxMs), 1)), brake: Math.max(0, to(0.15 * (first.vxMs - speed), 1)) } as ControlInputs;
+      if (how?.clutch) {
+        const { revs, at, after, again } = how.clutch;
+        const from = at ?? (lightsOutAt === null ? Infinity : lightsOutAt + after!);
+        const out = k * dt - from;
+        inputs.clutch = again !== undefined && out > again ? 1 : 1 - Math.max(0, Math.min(1, out / 0.3));
+        (inputs as unknown as { clutchBound: boolean }).clutchBound = true;
+        if (out < 0) inputs.throttle = revs;
+      }
+      if (how?.limited) {
+        const pace = byHand ? forms()?.paceMs : undefined;
+        first.speedLimiterMs = pace;
+        if (pace !== undefined) Object.assign(inputs, (({ throttle, brake }) => ({ throttle, brake }))(applySpeedLimiter(Math.abs(first.vxMs), pace, inputs.throttle, inputs.brake)));
+      }
+      first.gridHold = frozen && how?.clutch !== undefined;
+      if (!frozen || first.gridHold) first.step(dt, coolDown.active ? (coolDown.inputs() as ControlInputs) : inputs);
+      pedals = [inputs.throttle, inputs.clutch ?? 0];
     }
     hits.length = 0;
     field.update(dt);
+    if (how && r.player) {
+      const lit = inside.phase === "lights";
+      const add = (seconds: number) => {
+        penalty += seconds;
+        field.penalisePlayer(seconds, "jump_start", "");
+      };
+      if (jumps.update(dt, lit && how.clutch !== undefined, first.vxMs, lit ? field.status().position : undefined, first.sMeters, L) === "verdict") add(jumps.penaltyS);
+      if (!first.aiAutopilot && tooFast.update(dt, forms() !== undefined, Math.abs(first.vxMs) * 3.6, forms()?.paceMs ?? 0, true) === "penalty") add(tooFast.lastAddedS);
+      if (!how.rolling) reaction.update(dt, lit, how.clutch !== undefined, pedals[0], pedals[1]);
+    }
     for (const [i, sim] of sims.entries()) {
       const car = inside.cars[i];
       if (car.removed) continue;

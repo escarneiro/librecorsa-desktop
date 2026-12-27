@@ -4,6 +4,7 @@
 #include "sim/dice.hpp"
 #include "sim/race_order.hpp"
 #include "sim/race_setup.hpp"
+#include "sim/race_start.hpp"
 #include "sim/race_timing.hpp"
 
 #include <cstddef>
@@ -30,6 +31,19 @@ struct RaceState {
     int lights = 0;
     /// Seconds since the start
     double now = 0.0;
+    /// On the way to a rolling start's green flag
+    std::optional<Formation> formation{};
+    /// The player holds the car at the lights by the clutch
+    bool byHand = false;
+    /// The player's limiter holds the car to the formation's speed
+    bool limited = false;
+    /// Added to the player's race for the start so far (s), and whether it was far too soon or too fast
+    double startPenalty = 0.0;
+    bool bigPenalty = false;
+    /// The player moved before the lights went out. Its penalty comes once they are
+    bool jumped = false;
+    /// From the lights to the player's first move (whole ms)
+    std::optional<double> reaction{};
 
     struct Standing {
         /// Its place in the field: the computer's drivers in their order, then the player
@@ -72,8 +86,8 @@ struct RaceState {
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is
 /// where (the race of the web's `AiOpponentField`).
 ///
-/// For later: rolling starts and those by the player's own clutch (8.11), penalties (8.13), flags (8.14),
-/// fuel (8.15), the others' stops (8.16), qualifying (8.17).
+/// For later: other penalties than the start's (8.13), flags (8.14), fuel (8.15), the others' stops (8.16),
+/// qualifying (8.17).
 class Race {
 public:
     /// @param field its drivers have their cars, but haven't started. Has to live as long
@@ -84,14 +98,22 @@ public:
     /// @param player nullptr without one. Has to live until the next start
     void start(const RaceSetup& setup, std::uint32_t seed, Weather* weather = nullptr,
                DrivenCar* player = nullptr);
-    /// The player's car stands still in its next step
+    /// The player's car stands on the grid in its next step: under the lights
     bool holdsPlayer() const { return phase_ == RaceState::Phase::Lights; }
+    /// But with its engine running, for its driver to let go of (`DrivenCar::heldOnGrid`). Otherwise it
+    /// makes no step at all
+    bool byHand() const { return setup_.byHand && setup_.start == RaceSetup::Start::Standing; }
+    /// Before a rolling start's green flag, how fast everybody goes (m/s)
+    std::optional<double> formationPace() const;
+    /// The player's own, before each step
+    LaunchPedals pedals;
     /// One step for all but the player, whose car has made its own
     void drive(double seconds, Weather* weather = nullptr);
     /// The player's car can't go on
     void playerOut(OutReason why);
 
     RaceState::Phase phase() const { return phase_; }
+    const RaceSetup& setup() const { return setup_; }
     /// Red ones, of five
     int lights() const;
     bool playerIsOut() const { return playerOut_.has_value(); }
@@ -110,6 +132,14 @@ private:
     Racer racer(std::size_t car) const;
     /// As much of a race as anybody drives
     int mostLaps() const;
+    void formUp(const Weather* weather);
+    /// Until the first car is at the line, or something is wrong
+    void watchFormation(double seconds);
+    void green(bool atOnce = false);
+    /// A frame of the player's own start
+    void judgeStart(double seconds, bool lit);
+    double distanceOf(std::size_t car) const;
+    const DrivenCar& carOf(std::size_t car) const;
 
     DriverField& field_;
     const Track& track_;
@@ -127,6 +157,16 @@ private:
     /// Of a race over a time, once that is up
     std::optional<int> lastLap_;
     std::vector<std::size_t> grid_;
+    std::optional<Formation> formation_;
+    /// The first car hardly moves, for so long (s), and the longest that this may take
+    double stalled_ = 0.0;
+    double formsFor_ = 0.0;
+    JumpWatch jump_;
+    /// Its penalty comes after the lights
+    bool jumpWaits_ = false;
+    ReactionWatch reaction_;
+    FormationWatch tooFast_;
+    double penalty_ = 0.0;
     GapTimer gaps_{10.0};
     SplitTimer splits_;
     PlayerSplits playerSplits_;

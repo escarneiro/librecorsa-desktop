@@ -108,6 +108,15 @@ public:
     /// By the driver's key. Where the speed limit holds it is on by itself
     void toggleLimiter();
     bool limiterOn() const { return zoneLimiter_ || ownLimiter_; }
+    /// Before a rolling start's green flag the limiter knows its speed, where that is slower
+    struct Formation {
+        double pace = 0.0;
+        /// It is on without the driver's key
+        bool assisted = false;
+    };
+    std::optional<Formation> formation;
+    /// At the green flag, where the driver's key had it on
+    void releaseLimiter() { ownLimiter_ = false; }
     /// What it holds the car to (m/s), if it is on
     std::optional<double> limiter() const;
     /// The crew or a tow holds the car

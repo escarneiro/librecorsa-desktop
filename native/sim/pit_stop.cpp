@@ -194,8 +194,9 @@ void PitStops::hold(PlayerInput& input, double speed) const {
 
 std::optional<double> PitStops::limiter() const {
     if (!limiterOn())
-        return std::nullopt;
-    return (lane_ != nullptr ? lane_->limitKmh : kLimitKmhDefault) / 3.6;
+        return formation && formation->assisted ? std::optional(formation->pace) : std::nullopt;
+    const double limit = (lane_ != nullptr ? lane_->limitKmh : kLimitKmhDefault) / 3.6;
+    return formation ? js::min(limit, formation->pace) : limit;
 }
 
 PitReading PitStops::reading(const Frame& f, bool inLane) const {

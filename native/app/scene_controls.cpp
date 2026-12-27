@@ -209,6 +209,7 @@ void SceneControls::setContent(Content content) {
     track_ = content.track;
     ground_ = content.ground;
     walls_ = content.walls;
+    startLamps_ = content.startLamps;
     rig_ = content.car;
     driver_ = {};
     lamps_ = {};
@@ -1275,7 +1276,10 @@ void SceneControls::applySettings() {
     live_->ask([assist = assistSettings(controls_.pad, controls_.keys),
                 aids = aidLevels(*data_, settings_.assistPreset), gearbox = settings_.autoGearbox,
                 clutch = settings_.autoClutch, stick = settings_.gamepadAssist, dials = dials_,
-                pro = settings_.assistPreset == "pro"](DrivenCar& car) {
+                pro = settings_.assistPreset == "pro",
+                neutral = !settings_.autoGearbox &&
+                          (!settings_.autoClutch || settings_.race.launch == "manual")](DrivenCar& car) {
+        car.restsInNeutral = neutral;
         car.steeringAssist().settings = assist;
         car.aids = aids;
         car.onPro = pro;
@@ -1872,7 +1876,11 @@ SceneState SceneControls::drawn() {
                     std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
         mfd_->update(live_->state(), runId_,
                      std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
-        raceModel_.update(live_->state().race);
+        const auto tone =
+            raceModel_.update(live_->state(), launchRevs(data_->launchRevs, data_->gearbox.limiter),
+                              settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
+        if (tone && sound_)
+            sound_->play(*tone);
         takeFitted(live_->state());
         // A wreck starts anew by itself, once: the car says so for a moment longer
         const bool wrecked = live_->state().wrecked;
@@ -1888,7 +1896,7 @@ SceneState SceneControls::drawn() {
     // Below it is where the model's origin is: its axles are where the car's data says
     shape.middle -= rig_->axlesAhead();
     if (!live_) {
-        raceModel_.update(nullptr);
+        raceModel_.clear();
         hud_.hide();
         mfd_->hide();
         garage_->setLive(std::nullopt);
@@ -1918,7 +1926,12 @@ SceneState SceneControls::drawn() {
         lineGuide_.hide();
     state.racingLine = lineGuide_.line();
     state.racingLineOpacity = static_cast<float>(settings_.line.opacity);
-    state.pitMarks = lineGuide_.pits();
+    marks_.assign(lineGuide_.pits().begin(), lineGuide_.pits().end());
+    if (startLamps_ != nullptr)
+        startLamps_->add(marks_, raceModel_.phase() == QLatin1String("lights")
+                                     ? std::optional(raceModel_.lights())
+                                     : std::nullopt);
+    state.pitMarks = marks_;
     state.roadEdges = lineGuide_.edges();
     state.crowdFlashes = crowdFlashes_;
     const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;

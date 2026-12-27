@@ -111,6 +111,8 @@ private:
     void drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment);
     /// After a step, or with none
     void feel(std::optional<double> moment);
+    /// The limiter before a rolling start's green flag, and let go of there
+    void rollUp(const Race* race);
     void releaseForce();
     void publish(Clock::time_point moment, bool waits);
     void lookAtRace();

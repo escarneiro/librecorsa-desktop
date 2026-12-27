@@ -226,6 +226,7 @@ void ComputerDriver::ready(std::uint32_t seed, int race, bool standing, DamageLe
     const double chance = dice_();
     const double reacts = launchReaction(skill_, chance, dice_());
     reacts_ = standing ? reacts : 0.0;
+    rolling_.reset();
     slip_.reset();
     calmUntil_ = 0.0;
     touched_ = false;
@@ -445,6 +446,30 @@ void ComputerDriver::follow(const Course& course, double inWeather, double secon
         retune();
 }
 
+void ComputerDriver::formUp(const Course& course, double inWeather, double seconds) {
+    goal_ = course.goal;
+    rate_ = course.rate;
+    aside_ = nearer(aside_, goal_, rate_ * seconds);
+    Autopilot& driver = car_.autopilot();
+    driver.offset = aside_;
+    driver.pace = js::min(0.999, pace_ * inWeather);
+    driver.cap = course.cap;
+    driver.steeringGain = 1.0;
+    if (ownVersion_ != driver.line().version())
+        retune();
+}
+
+void ComputerDriver::green(double now, double pace, std::size_t grid) {
+    // One row after another, and the better the driver the sooner (s)
+    constexpr double kRow = 0.045;
+    constexpr double kLastRow = 8.0;
+    constexpr double kLeast = 0.04;
+    constexpr double kUnskilled = 0.14;
+    const double row = kRow * js::min(static_cast<double>(grid), kLastRow);
+    rolling_ = {.pace = pace,
+                .until = now + (row + (kLeast + kUnskilled * (1.0 - skill_ / 100.0)) * dice_())};
+}
+
 HandledCar ComputerDriver::handled() const {
     const CarPlace& at = car_.place();
     return {.forwards = at.forwards,
@@ -489,6 +514,8 @@ void ComputerDriver::drive(double seconds, double now, bool clear) {
         input.steer = how.byHand->steer;
     } else {
         driver.cap = now < reacts_ ? 0.0 : js::min(driver.cap, how.cap);
+        if (rolling_ && now < rolling_->until)
+            driver.cap = js::min(driver.cap, rolling_->pace);
     }
     car_.drive(seconds, input);
 }
@@ -602,6 +629,8 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
                         DrivenCar* player) {
     now_ = 0.0;
     races_++;
+    rolling_.reset();
+    grid_.clear();
     heat_ = {};
     player_ = player;
     playerAside_.reset();
@@ -630,6 +659,28 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
     for (const auto& driver : drivers_)
         driver->newLap();
     stirAir();
+}
+
+void DriverField::roll(double pace, std::vector<std::size_t> grid) {
+    rolling_ = pace;
+    grid_ = std::move(grid);
+    plan_.roll(rolling_);
+}
+
+void DriverField::green(double now, bool atOnce) {
+    if (!rolling_)
+        return;
+    plan_.roll({});
+    plan_.green(now);
+    for (std::size_t i = 0; i < drivers_.size(); i++) {
+        if (atOnce) {
+            plan_.freeLane(i);
+            continue;
+        }
+        plan_.holdLane(i, drivers_[i]->car().place().lateral);
+        drivers_[i]->green(now, *rolling_, grid_[i]);
+    }
+    rolling_.reset();
 }
 
 void DriverField::stirAir() {
@@ -663,11 +714,13 @@ void DriverField::lookAtRoad() {
     for (std::size_t i = 0; i < drivers_.size(); i++) {
         road[i] = drivers_[i]->removed() ? RoadCar{} : drivers_[i]->seen();
         road[i].own = paces_[i];
+        road[i].grid = i < grid_.size() ? grid_[i] : 0;
     }
     if (player_ == nullptr)
         return;
     RoadCar& player = road.back() = seenOf(*player_, circuit_.track);
     player.player = true;
+    player.grid = grid_.empty() ? 0 : grid_.back();
     player.own = paces_.back();
     player.distance = playerClock_.distance();
     player.driven = playerClock_.distance() - playerClock_.startedAt();
@@ -712,7 +765,7 @@ void DriverField::keepPlayerOff(double seconds) {
     aside = std::abs(aside) < kThere ? 0.0 : aside * js::exp(-seconds / kEases);
     Autopilot& driver = player_->autopilot();
     driver.offset = aside;
-    driver.cap = std::numeric_limits<double>::infinity();
+    driver.cap = rolling_.value_or(std::numeric_limits<double>::infinity());
     const RoadCar& me = plan_.cars().back();
     const double goal = lineOffset(circuit_.track.sampleAt(me.s), me.line) + aside;
     for (const RoadCar& other : plan_.cars()) {
@@ -747,8 +800,10 @@ void DriverField::hold() {
         return;
     }
     const CarPlace& at = player_->place();
+    // Of its place on the grid, not of the car, which moves a little as it settles
+    const double lane = plan_.lane(drivers_.size()).value_or(at.lateral);
     playerAside_ =
-        clamp(at.lateral - lineOffset(circuit_.track.sampleAt(at.s), drivenLine(player_->vehicle().car())),
+        clamp(lane - lineOffset(circuit_.track.sampleAt(at.s), drivenLine(player_->vehicle().car())),
               -kMostAside, kMostAside);
     player_->autopilot().offset = *playerAside_;
     player_->autopilot().cap = 0.0;
@@ -776,6 +831,8 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
         for (const CompoundSlot called = calledFor(weather->lineWater()); const auto& driver : drivers_)
             if (!driver->removed())
                 driver->feel(*weather, called, seconds);
+    if (weather != nullptr && player_ != nullptr && !player_->weather())
+        player_->dry(*weather, seconds);
     stirAir();
 
     heat_.cool(seconds);
@@ -790,11 +847,11 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
     plan_.look(now_);
     if (player_ != nullptr && playerRaces)
         plan_.leaveLane(drivers_.size(), now_);
-    if (playerAside_ && !playerRaces)
+    if (playerAside_ && (!playerRaces || rolling_))
         keepPlayerOff(seconds);
     for (const std::size_t i : plan_.order()) {
         if (i == drivers_.size()) {
-            if (playerAside_ && playerRaces)
+            if (playerAside_ && playerRaces && !rolling_)
                 guidePlayer(weather, seconds);
             continue;
         }
@@ -802,7 +859,10 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
         if (driver.removed())
             continue;
         const RoadDriver mind = driver.mind(weather);
-        driver.follow(plan_.plan(i, mind, heat_.caution()), mind.inWeather, seconds, now_);
+        if (rolling_)
+            driver.formUp(plan_.formUp(i, mind), mind.inWeather, seconds);
+        else
+            driver.follow(plan_.plan(i, mind, heat_.caution()), mind.inWeather, seconds, now_);
         plan_.moves(i, driver.aside(), driver.goal(), driver.rate());
     }
 

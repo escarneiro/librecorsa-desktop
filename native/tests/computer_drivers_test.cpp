@@ -221,9 +221,26 @@ public:
             byHand_ = drives_[next_][1];
         car.autopilotDrives = byHand_.is_null();
     }
+    /// Its start by the clutch, as `Start` in the tool
+    void byClutch(const Json& how, double now, bool lit, lcd::PlayerInput& input) {
+        if (!lit && !lightsOutAt_)
+            lightsOutAt_ = now;
+        const double from = how.contains("at") ? how["at"].get<double>()
+                            : lightsOutAt_     ? *lightsOutAt_ + how.at("after").get<double>()
+                                               : 1e9;
+        const double out = now - from;
+        input.clutch =
+            how.contains("again") && out > how["again"] ? 1.0 : 1.0 - std::clamp(out / 0.3, 0.0, 1.0);
+        if (out < 0.0)
+            input.throttle = how.at("revs");
+    }
+
     /// @param held it stands on the grid
     /// @param other what it is driven with instead
-    void drive(double now, double step, bool held, const std::optional<lcd::PlayerInput>& other) {
+    /// @param race with a start of its own
+    /// @returns the pedals before a limiter
+    void drive(double now, double step, bool held, const std::optional<lcd::PlayerInput>& other,
+               lcd::Race* race = nullptr, const Json& start = {}) {
         const lcd::CarPlace& at = car.place();
         const double across = now > 0.0 ? (at.lateral - last_) / step : 0.0;
         last_ = at.lateral;
@@ -231,11 +248,29 @@ public:
         const double speed = byHand_.is_null() ? 0.0 : byHand_[1].get<double>();
         const double bend =
             track_.curvatureAt(std::fmod(at.s + 0.3 * std::max(0.0, at.forwards), track_.length()));
+        if (start.contains("moved") && !moved_ && start["moved"][0] <= now) {
+            moved_ = true;
+            car.toPlace(start["moved"][1], 16.0, 0.0, false);
+        }
         lcd::PlayerInput input;
         input.steer = std::clamp(0.012 * (lane - at.lateral) - 0.02 * across + 6.0 * bend, -0.5, 0.5);
         input.throttle = std::clamp(0.3 * (speed - at.forwards), 0.0, 1.0);
         input.brake = std::clamp(0.15 * (at.forwards - speed), 0.0, 1.0);
-        if (!held)
+        if (start.contains("clutch"))
+            byClutch(start["clutch"], now, held, input);
+        if (start.contains("limited")) {
+            car.limiter = car.autopilotDrives ? std::nullopt : race->formationPace();
+            if (car.limiter) {
+                const lcd::LimitedPedals pedals = lcd::limitedPedals(
+                    std::abs(car.place().forwards), *car.limiter, input.throttle, input.brake);
+                input.throttle = pedals.throttle;
+                input.brake = pedals.brake;
+            }
+        }
+        if (race != nullptr)
+            race->pedals = {.throttle = input.throttle, .clutch = input.clutch};
+        car.heldOnGrid = held && start.contains("clutch");
+        if (!held || car.heldOnGrid)
             car.drive(step, other.value_or(input));
     }
 
@@ -247,6 +282,8 @@ private:
     std::size_t next_ = 0;
     Json byHand_;
     double last_ = 0.0;
+    bool moved_ = false;
+    std::optional<double> lightsOutAt_;
 };
 
 lcd::RaceSetup setupOf(const Json& r) {
@@ -272,11 +309,16 @@ lcd::RaceSetup setupOf(const Json& r) {
                                                         {"normal", Setup::Manners::Normal},
                                                         {"hard", Setup::Manners::Hard}}
                       .at(raced.value("manners", "normal"));
+    const Json start = raced.value("start", Json::object());
+    if (start.value("rolling", false))
+        out.start = Setup::Start::Rolling;
+    out.byHand = start.contains("clutch");
     return out;
 }
 
 /// All that a race says of itself, as `say` in the tool
-void look(const lcd::RaceState& now, Hash& hash) {
+/// @param starts with what it says of its start
+void look(const lcd::RaceState& now, Hash& hash, bool starts) {
     const auto number = [&hash](const std::optional<double>& y) { hash.add(y.value_or(-1.0)); };
     const auto yes = [&hash](bool y) { hash.add(y ? 1.0 : -1.0); };
     const auto split = [&](const std::optional<lcd::Split>& of) {
@@ -319,6 +361,15 @@ void look(const lcd::RaceState& now, Hash& hash) {
     }
     if (!now.results.empty())
         yes(now.closed);
+    if (!starts)
+        return;
+    hash.add(now.formation ? static_cast<double>(now.formation->stage) : -1.0);
+    hash.add(now.formation ? now.formation->pace : -1.0);
+    hash.add(now.formation ? lcd::js::round(now.formation->toLine) : -1.0);
+    hash.add(now.startPenalty);
+    yes(now.jumped);
+    yes(now.bigPenalty);
+    number(now.reaction);
 }
 
 void race(const Json& r, const Circuit& circuit) {
@@ -337,6 +388,7 @@ void race(const Json& r, const Circuit& circuit) {
     std::optional<lcd::Race> raced;
     if (r.contains("raced"))
         raced.emplace(field, track);
+    const Json start = raced ? r["raced"].value("start", Json::object()) : Json::object();
     lcd::CoolDown coolDown;
     for (int n = 0; n < r.value("race", 1); n++) {
         weather = std::make_unique<lcd::Weather>(
@@ -355,6 +407,11 @@ void race(const Json& r, const Circuit& circuit) {
             player.emplace(r["player"], circuit, nullptr);
             if (!raced)
                 player->car.feel(*weather);
+            if (start.contains("clutch")) {
+                player->car.automaticGearbox = false;
+                player->car.automaticClutch = false;
+                player->car.restsInNeutral = true;
+            }
         }
         if (raced) {
             raced->start(setupOf(r), r.at("seed").get<std::uint32_t>(), weather.get(),
@@ -393,13 +450,12 @@ void race(const Json& r, const Circuit& circuit) {
             const bool over = raced && raced->phase() == lcd::RaceState::Phase::Finished;
             coolDown.update(player->car, track, over, over && raced->playerIsOut(), step);
             player->drive(now, step, raced && raced->holdsPlayer(),
-                          coolDown.active() ? std::optional(coolDown.input()) : std::nullopt);
+                          coolDown.active() ? std::optional(coolDown.input()) : std::nullopt,
+                          raced ? &*raced : nullptr, start);
         }
         // The hour stands still until the start
         if (!raced || !raced->holdsPlayer()) {
             weather->advance(step);
-            if (player)
-                player->car.feel(*weather);
         }
         if (raced)
             raced->drive(step, weather.get());
@@ -431,7 +487,7 @@ void race(const Json& r, const Circuit& circuit) {
                 hash.add(std::min(999.0, car.autopilot().cap));
         }
         if (raced && k % 15 == 0)
-            look(raced->state(), hash);
+            look(raced->state(), hash, !start.empty());
         if ((k + 1) % chunk == 0)
             REQUIRE_MESSAGE(hash.text() == hashes.at((k + 1) / chunk - 1).get<std::string>(),
                             "in the frames to ", now, " s");
@@ -591,6 +647,78 @@ TEST_CASE("computer drivers: the same dice as the web's") {
         CHECK(dice.around() == roll[4].get<double>());
         CHECK(dice() == roll[5].get<double>());
     }
+}
+
+TEST_CASE("computer drivers: a race's start in numbers, as the web's") {
+    const Json& of = reference().at("makings").at("starts");
+    lcd::Dice dice(77);
+    const auto within = [&dice](double a, double b) { return a + (b - a) * dice(); };
+    const char* const cars[] = {nullptr, "vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc"};
+    REQUIRE(of.at("revs").size() == std::size(cars));
+    for (std::size_t i = 0; i < std::size(cars); i++) {
+        const auto measured = cars[i] == nullptr ? std::nullopt : lcd::ownCar(cars[i]).launchRevs;
+        CHECK(measured.has_value() == (cars[i] != nullptr));
+        const std::array<double, 2> revs = lcd::launchRevs(measured, 7777.0);
+        CHECK(revs[0] == of["revs"][i][0].get<double>());
+        CHECK(revs[1] == of["revs"][i][1].get<double>());
+    }
+    const std::optional<double> pits[] = {{}, 20.0, 30.0, 80.0, 120.0, 121.0};
+    for (std::size_t i = 0; i < std::size(pits); i++)
+        CHECK(lcd::formationLimit(pits[i]) == of.at("limits").at(i).get<double>());
+
+    Hash stages;
+    Hash gauges;
+    for (int i = 0; i < 3000; i++) {
+        const double toLine = within(-5, 120);
+        const double speed = within(-2, 30);
+        const double pace = within(0, 25);
+        const auto before = static_cast<lcd::Formation::Stage>(within(0, 5));
+        stages.add(static_cast<double>(lcd::formationStage(toLine, speed, pace, before)));
+        const lcd::FormationGauge gauge = lcd::formationGauge(speed * 3.6, pace);
+        gauges.add(static_cast<double>(gauge.zone));
+        gauges.add(gauge.filled);
+    }
+    CHECK(stages.text() == of.at("stages").get<std::string>());
+    CHECK(gauges.text() == of.at("gauges").get<std::string>());
+
+    Hash watched;
+    lcd::FormationWatch tooFast;
+    lcd::ReactionWatch reaction;
+    lcd::JumpWatch jumps;
+    for (int start = 0; start < 400; start++) {
+        tooFast.clear();
+        reaction.clear();
+        jumps.clear();
+        double speed = within(50, 75);
+        double throttle = within(0, 0.2);
+        double clutch = within(0.4, 1);
+        double s = within(0, 1000);
+        const double lights = within(0.2, 2);
+        const double green = within(2, 5);
+        const bool byHand = dice() < 0.5;
+        const double to = within(0.2, 3);
+        std::size_t position = 3;
+        for (double t = 0.0; t < 7.0; t += 0.05) {
+            speed += within(-4, 4.2);
+            if (dice() < 0.03)
+                throttle = within(0, 1);
+            if (dice() < 0.03)
+                clutch = within(0, 1);
+            const double moves = t > to && dice() < 0.4 ? within(0, 0.5) : 0.0;
+            s = std::fmod(s + moves, 1000.0);
+            if (dice() < 0.005)
+                position--;
+            tooFast.watch(0.05, t < green ? std::optional(60.0 / 3.6) : std::nullopt, speed);
+            reaction.watch(0.05, t < lights, byHand, {throttle, clutch});
+            if (t < green)
+                jumps.watch(s, 1000.0, position);
+            for (const double y :
+                 {tooFast.penalty(), reaction.time().value_or(-1.0), t < green ? 0.0 : jumps.penalty(),
+                  jumps.jumped() ? 1.0 : 0.0, jumps.big() ? 1.0 : 0.0})
+                watched.add(y);
+        }
+    }
+    CHECK(watched.text() == of.at("watched").get<std::string>());
 }
 
 TEST_CASE("computer drivers: a lap in corners, and a car's own speeds as they take them") {

@@ -182,6 +182,10 @@ struct RacePlan {
     std::string damage = "reduced";
     /// "clean", "normal" or "hard"
     std::string aggression = "normal";
+    /// "auto" (from a stand), "standing" or "rolling"
+    std::string start = "auto";
+    /// "assisted", or "manual": the player lets the clutch out, or holds a rolling start's speed
+    std::string launch = "assisted";
 
     bool operator==(const RacePlan&) const = default;
 };

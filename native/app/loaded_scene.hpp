@@ -18,6 +18,7 @@
 #include "content/stand_in_driver.hpp"
 #include "content/windscreen.hpp"
 #include "render/road_surface.hpp"
+#include "render/start_lamps_look.hpp"
 #include "sim/car_data.hpp"
 #include "sim/mesh_ground.hpp"
 #include "sim/track.hpp"
@@ -126,6 +127,8 @@ struct LoadedTrack {
     std::shared_ptr<const Walls> walls;
     /// The people in its stands and at its marshal posts
     Crowd crowd;
+    /// Its lights for a race
+    StartLamps startLamps{};
 };
 
 /// The circuit's own model where its data names one (`metadata.mesh.url`, a .glb in its package), made ready as the

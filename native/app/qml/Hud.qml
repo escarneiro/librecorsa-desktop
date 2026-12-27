@@ -22,7 +22,9 @@ Item {
     property real topTaken: 0
     /// The mirror at the top of the screen, which the scene draws (SceneControls::mirrorPlace)
     property rect mirror
-    /// Under it
+    /// Down to where a race's start has the top centre (px)
+    property real startEnd: 0
+    /// Under the mirror
     readonly property real mirrorEnd: mirror.height > 0 ? mirror.y + mirror.height + 10 : 0
 
     /// Of the odometer
@@ -955,7 +957,7 @@ Item {
     Column {
         objectName: "hudNotices"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.max(20, hud.topTaken, hud.mirrorEnd, hud.odometerShown ? hud.odometerTop + 44 * hud.fit : 0)
+        y: Math.max(20, hud.topTaken, hud.mirrorEnd, hud.startEnd, hud.odometerShown ? hud.odometerTop + 44 * hud.fit : 0)
         spacing: 12
         transformOrigin: Item.Top
         scale: hud.fit

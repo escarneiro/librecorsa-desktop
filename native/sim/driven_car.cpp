@@ -144,15 +144,10 @@ void DrivenCar::toFlyingStart() {
     const double s = wrap(start.s, track_.length());
     const TrackSample sample = track_.sampleAt(s);
     const OwnLine& own = autopilot_.line();
-    if (!pace_) {
+    if (!pace_)
         pace_.emplace(track_, own.line(), base_.autopilot.paceLimits);
-        plainSpeeds_ = own.plainSpeeds(track_);
-    }
-    const std::vector<float>& speeds = plainSpeeds_;
-    const double n = static_cast<double>(speeds.size());
-    const auto i = static_cast<std::size_t>(std::floor(s / (track_.length() / n))) % speeds.size();
     StartCar car;
-    car.speed = js::min(75.0, 0.9 * js::min(static_cast<double>(speeds[i]), sample.brakingLimit / 3.6));
+    car.speed = js::min(75.0, 0.9 * js::min(plainSpeedAt(s), sample.brakingLimit / 3.6));
     if (start.fastest)
         car.speed = js::min(car.speed, *start.fastest);
     car.speed = js::min(car.speed, pace_->at(s));
@@ -172,6 +167,34 @@ void DrivenCar::toFlyingStart() {
     put(at.at, at.heading, s, car.speed, false);
     settle();
     timer_.start(place_.s, false);
+}
+
+double DrivenCar::plainSpeedAt(double s) {
+    if (plainSpeeds_.empty())
+        plainSpeeds_ = autopilot_.line().plainSpeeds(track_);
+    const double step = track_.length() / static_cast<double>(plainSpeeds_.size());
+    const auto i = static_cast<std::size_t>(std::floor(wrap(s, track_.length()) / step));
+    return static_cast<double>(plainSpeeds_[i % plainSpeeds_.size()]);
+}
+
+void DrivenCar::toRollingStart(std::size_t slot, std::size_t cars) {
+    if (track_.data().pointToPoint) {
+        toGrid(slot, true);
+        return;
+    }
+    refuel(startingFuel(base_.garage, chassis_));
+    vehicle_.refit();
+    const RollingStart start = rollingStart(track_, std::max(cars, slot + 1));
+    const double speed = rollingSpeed(track_, start, [this](double s) { return plainSpeedAt(s); });
+    const double s = start.places[slot];
+    const TrackSample sample = track_.sampleAt(s);
+    const OwnLine& own = autopilot_.line();
+    const auto [least, most] = own.road(sample);
+    putAt(s,
+          clamp(lineOffset(sample, own.line()) + rollingAside(slot), js::min(0.0, least), js::max(0.0, most)),
+          speed, false);
+    settle();
+    timer_.start(place_.s, true);
 }
 
 void DrivenCar::toPlace(double s, double speed, double lateral, bool keepTyres) {
@@ -451,6 +474,12 @@ void DrivenCar::setWeather(const Weather& weather) {
     followWetGuide(false);
 }
 
+void DrivenCar::dry(Weather& weather, double seconds) {
+    weather.sweep(place_.s, place_.lateral - lineOffset(track_.sampleAt(place_.s), drivenLine(base_)),
+                  std::abs(place_.forwards), seconds);
+    feel(weather);
+}
+
 void DrivenCar::feel(const Weather& weather) {
     Surroundings& around = vehicle_.surroundings;
     around.air = weather.air();
@@ -563,10 +592,7 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     const double driven = steps * kVehicleStep;
     if (weather_) {
         weather_->advance(driven);
-        const double speed = std::abs(place_.forwards);
-        weather_->sweep(place_.s, place_.lateral - lineOffset(track_.sampleAt(place_.s), drivenLine(base_)),
-                        speed, driven);
-        feel(*weather_);
+        dry(*weather_, driven);
         followWetGuide(false);
     }
 
@@ -586,6 +612,13 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     const Shifts shifts = shifts_;
     if (steps > 0)
         shifts_ = {};
+
+    const Drivetrain& gears = vehicle_.state().drive;
+    if (!heldOnGrid)
+        hold_.begin();
+    const bool keptOnGrid =
+        heldOnGrid && (autopilotDrives || hold_.keeps(length(vehicle_.state().velocity), gears.gear != 0,
+                                                      {input.throttle, input.clutch}));
 
     vehicle_.kickdown = autopilotKicksDown && autopilotDrives && turnsGently();
     vehicle_.setup.automaticGearbox = automaticGearbox || autopilotDrives;
@@ -607,7 +640,10 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
             now = playerInput(input, wheel ? std::optional(from + ((*to - from) * (k + 1)) / steps) : to);
             now.neutral = shifts.neutral;
             now.select = shifts.select;
-            if (limiter && std::isfinite(*limiter) && *limiter > 0.0) {
+            if (heldOnGrid) {
+                now.neutral = false;
+                now.select = restsInNeutral && gears.gear == 0 ? 1 : 0;
+            } else if (limiter && std::isfinite(*limiter) && *limiter > 0.0) {
                 const LimitedPedals held = limitedPedals(vehicle_.speed(), *limiter, now.throttle, now.brake);
                 now.throttle = held.throttle;
                 now.brake = held.brake;
@@ -615,8 +651,16 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
                     now.ignition = 0.0;
             }
         }
-        now.shiftUp = shifts.up;
-        now.shiftDown = shifts.down;
+        now.shiftUp = shifts.up && !heldOnGrid;
+        now.shiftDown = shifts.down && !heldOnGrid;
+        if (keptOnGrid) {
+            now.brake = now.clutch = 1.0;
+            now.brakes = {1.0, 1.0, 1.0, 1.0};
+            if (autopilotDrives) {
+                now.steer = 0.0;
+                now.throttle = Autopilot::revs(vehicle_, clamp(vehicle_.surroundings.wetness, 0.0, 1.0));
+            }
+        }
         stepOnce(now);
     }
     if (!wheel)

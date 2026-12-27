@@ -508,7 +508,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
 | [x] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
 | [x] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
-| [ ] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
+| [x] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
 | [ ] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
 | [ ] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
 | [ ] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
@@ -707,8 +707,24 @@ field is made of its hosted cars; here it races with the test car and the player
 - 16 whole races are the web's to the last bit, with all that a race says of itself every quarter of a second: over laps
   and over time, a player who drives, lets the autopilot drive, is lapped, or goes out
 - Not here yet: who is where on the HUD beyond "P2/4", messages, a full result page (8.12, for now a plain table), penalties
-  (8.13), flags (8.14), fuel (8.15), stops (8.16), a real qualifying (8.17). In a race the player starts by the lights, with
-  the car let go of when they go out (8.11). Other models among the opponents have only `--field`
+  (8.13), flags (8.14), fuel (8.15), stops (8.16), a real qualifying (8.17). Other models among the opponents have only
+  `--field`
+
+8.11, the start (`sim/race_start`, `sim/flying_start`, `hud/start_board`, `render/start_lamps_look`, `qml/StartLights.qml`,
+`qml/LaunchCue.qml`):
+
+- Standing: five pairs of lights at the top of the screen and the circuit's own lamps, "Lights out", and the time that the
+  player took to answer them
+- By the clutch (Launch: Manual, without the automatic gearbox): the car stands in first with its engine running, and the
+  player holds clutch and revs, each shown until it is right. Moving too soon costs 5 s, driving off or gaining a place 10
+- Rolling: the field comes round in two lines at the pit lane's speed, with a board for the speed to hold, 3, 2, 1 with a
+  tone each, and "Green flag". Too fast costs 5 or 10 s. The player's own limiter or the autopilot holds the speed
+- The circuit's lamps: where a converted circuit has some by Assetto Corsa's names (Spa, Laguna Seca, Monza, Imola), those;
+  else five of the web's on the gantry or on our bridge. On a circuit with neither they hang in the air, as in the web, but
+  only while a race waits for them
+- 27 more whole races are the web's to the last bit (rolling, by the clutch, too soon, asleep, in rain, the player wandering
+  across the road), and the places and the speed of a rolling start on 300 made-up circuits
+- Not here yet: the penalties' own messages (8.12, 8.13); the web's tips before the lights, which only a countdown shows
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

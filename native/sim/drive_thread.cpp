@@ -175,9 +175,14 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
         Race* const race = others_.race();
         const bool over = race != nullptr && race->phase() == RaceState::Phase::Finished;
         coolDown_.update(car_, track_, over, over && race->playerIsOut(), kVehicleStep);
+        const bool held = race != nullptr && race->holdsPlayer();
+        car_.heldOnGrid = held && race->byHand();
+        if (race != nullptr)
+            race->pedals = {.throttle = input_.throttle, .clutch = input_.clutch};
+        rollUp(race);
         if (coolDown_.active())
             crew_.drive(kVehicleStep, coolDown_.input());
-        else if (race == nullptr || !race->holdsPlayer())
+        else if (!held || car_.heldOnGrid)
             crew_.drive(kVehicleStep, input_, towHeld_);
         others_.drive(kVehicleStep);
         for (const CarDamage::Hit& hit : others_.playerHits())
@@ -188,6 +193,17 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
         feel(moment(i));
         clearShifts(input_);
     }
+}
+
+void DriveThread::rollUp(const Race* race) {
+    PitStops& stops = crew_.stops();
+    const std::optional<double> pace =
+        race != nullptr && !coolDown_.active() && !car_.place().pit ? race->formationPace() : std::nullopt;
+    if (stops.formation && !pace && !car_.place().pit)
+        stops.releaseLimiter();
+    stops.formation.reset();
+    if (pace)
+        stops.formation = {.pace = *pace, .assisted = !race->setup().byHand && !car_.autopilotDrives};
 }
 
 void DriveThread::feel(std::optional<double> moment) {
@@ -263,9 +279,11 @@ void DriveThread::lookAtRace() {
         return;
     }
     if (race_ && steps_ < raceSeen_ + kEvery && race_->phase == race->phase() &&
-        race_->lights == race->lights())
+        race_->lights == race->lights() && race_->formation.has_value() == race->formationPace().has_value())
         return;
-    race_ = std::make_shared<const RaceState>(race->state());
+    RaceState now = race->state();
+    now.limited = !car_.autopilotDrives && crew_.stops().limiter().has_value();
+    race_ = std::make_shared<const RaceState>(std::move(now));
     raceSeen_ = steps_;
 }
 
@@ -273,6 +291,7 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     Published& next = published_.next();
     next.drive = stateOf(car_);
     next.drive.steps = steps_;
+    next.drive.clutch = input_.clutch;
     next.drive.pit = crew_.pit();
     next.drive.recovery = crew_.recovery();
     next.drive.damage = crew_.damaged();

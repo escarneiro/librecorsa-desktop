@@ -336,3 +336,106 @@ TEST_CASE("a race on the drive's thread: lights, the player's lap, its result, a
     drive.startOthers(5, lcd::DamageLevel::Off);
     CHECK(until(drive, {}, [](const auto& car) { return car.race == nullptr; }));
 }
+
+TEST_CASE("a race on the drive's thread: a start by the clutch") {
+    lcd::DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr,
+                           lcd::Traffic::Wish{.kinds = {scirocco()}, .cars = 2, .skill = 90.0});
+    lcd::RaceSetup setup;
+    setup.laps = 1;
+    setup.opponents = 2;
+    setup.damage = lcd::DamageLevel::Off;
+    setup.byHand = true;
+    drive.ask([](lcd::DrivenCar& car) {
+        car.automaticGearbox = car.automaticClutch = false;
+        car.restsInNeutral = true;
+    });
+    drive.startRace(5, setup);
+    lcd::PlayerInput held;
+    held.throttle = 0.6;
+    held.clutch = 1.0;
+    held.hasClutch = true;
+    held.shiftUp = true;
+    REQUIRE(until(drive, held, [](const auto& car) { return car.race && car.race->lights == 4; }));
+    const lcd::DriveState grid = drive.state();
+    CHECK(grid.race->byHand);
+    CHECK(!grid.race->formation);
+    // First gear is in, no other goes in, and the engine turns freely
+    CHECK(grid.gear == 1);
+    CHECK(grid.engineRpm > 2500.0);
+    CHECK(std::abs(grid.place.forwards) < 0.1);
+    held.shiftUp = false;
+
+    lcd::PlayerInput released = held;
+    released.clutch = 0.0;
+    SUBCASE("as the lights go out") {
+        REQUIRE(
+            until(drive, held, [](const auto& car) { return phase(car) == lcd::RaceState::Phase::Racing; }));
+        CHECK(!until(drive, held, [](const auto& car) { return std::abs(car.place.forwards) > 0.2; }, 0.1));
+        REQUIRE(until(drive, released, [](const auto& car) { return car.place.forwards > 5.0; }));
+        REQUIRE(until(drive, released, [](const auto& car) { return car.race->reaction.has_value(); }));
+        CHECK(*drive.state().race->reaction >= 0.0);
+        CHECK(drive.state().race->startPenalty == 0.0);
+        CHECK(!drive.state().race->jumped);
+    }
+    SUBCASE("too soon") {
+        REQUIRE(until(drive, released, [](const auto& car) { return car.race->jumped; }));
+        CHECK(phase(drive.state()) == lcd::RaceState::Phase::Lights);
+        REQUIRE(until(drive, released,
+                      [](const auto& car) { return phase(car) == lcd::RaceState::Phase::Racing; }));
+        REQUIRE(until(drive, released, [](const auto& car) { return car.race->startPenalty > 0.0; }));
+        CHECK(!drive.state().race->reaction);
+    }
+}
+
+TEST_CASE("a race on the drive's thread: a rolling start") {
+    lcd::DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr,
+                           lcd::Traffic::Wish{.kinds = {scirocco()}, .cars = 2, .skill = 90.0});
+    lcd::RaceSetup setup;
+    setup.laps = 1;
+    setup.opponents = 2;
+    setup.damage = lcd::DamageLevel::Off;
+    setup.start = lcd::RaceSetup::Start::Rolling;
+    setup.place = lcd::RaceSetup::Place::Front;
+    lcd::PlayerInput floored;
+    floored.throttle = 1.0;
+    const auto rolls = [](const lcd::DriveState& car) { return car.race && car.race->formation; };
+    const auto green = [](const lcd::DriveState& car) { return car.race && !car.race->formation; };
+
+    SUBCASE("the limiter is on by itself, and off at the green flag") {
+        drive.startRace(5, setup);
+        REQUIRE(until(drive, floored, rolls));
+        const double pace = drive.state().race->formation->pace;
+        CHECK(phase(drive.state()) == lcd::RaceState::Phase::Racing);
+        CHECK(drive.state().race->limited);
+        double fastest = 0.0;
+        REQUIRE(until(drive, floored, [&](const auto& car) {
+            if (rolls(car))
+                fastest = std::max(fastest, car.place.forwards);
+            return green(car);
+        }));
+        CHECK(fastest < pace + 0.5);
+        CHECK(fastest > pace - 1.5);
+        REQUIRE(until(drive, floored, [&](const auto& car) { return car.place.forwards > pace + 5.0; }));
+        CHECK(!drive.state().race->limited);
+        CHECK(drive.state().race->startPenalty == 0.0);
+    }
+    SUBCASE("its driver holds the speed, or doesn't") {
+        setup.byHand = true;
+        drive.startRace(5, setup);
+        REQUIRE(until(drive, floored, rolls));
+        CHECK(!drive.state().race->limited);
+        CHECK(!drive.state().race->byHand);
+        REQUIRE(until(drive, floored, green));
+        REQUIRE(until(drive, floored, [](const auto& car) { return car.race->startPenalty > 0.0; }));
+        CHECK(drive.state().race->bigPenalty);
+    }
+    SUBCASE("its driver has the pit limiter do it") {
+        setup.byHand = true;
+        drive.startRace(5, setup);
+        drive.askCrew([](lcd::PitCrew& crew) { crew.stops().toggleLimiter(); });
+        REQUIRE(until(drive, floored, [&](const auto& car) { return rolls(car) && car.race->limited; }));
+        REQUIRE(until(drive, floored, green));
+        CHECK(drive.state().race->startPenalty == 0.0);
+        REQUIRE(until(drive, floored, [](const auto& car) { return car.race && !car.race->limited; }));
+    }
+}

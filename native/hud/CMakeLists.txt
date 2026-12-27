@@ -16,6 +16,8 @@ add_library(lcd_hud STATIC
     mfd_sheets.hpp
     pit_sheets.cpp
     pit_sheets.hpp
+    start_board.cpp
+    start_board.hpp
     tyre_card.cpp
     tyre_card.hpp)
 target_include_directories(lcd_hud PUBLIC ${PROJECT_SOURCE_DIR})

@@ -264,6 +264,18 @@ TEST_CASE("the limiter works without a pit lane, and nothing else does") {
     CHECK(input.throttle == 0.0);
     CHECK(input.brake == 0.5);
     CHECK(stops.box() == nullptr);
+
+    // Before a rolling start's green flag
+    stops.formation = {.pace = 15.0, .assisted = false};
+    CHECK(*stops.limiter() == 15.0);
+    stops.formation->pace = 20.0;
+    CHECK(*stops.limiter() == doctest::Approx(60.0 / 3.6));
+    stops.releaseLimiter();
+    CHECK(!stops.limiterOn());
+    CHECK(!stops.limiter());
+    stops.formation->assisted = true;
+    CHECK(*stops.limiter() == 20.0);
+    CHECK(!stops.limiterOn());
 }
 
 TEST_CASE("the crew's times are the web's") {

@@ -157,7 +157,12 @@ Column {
             return s["race.minutes"] + " min, " + drivers;
         return (s["race.laps"] === 1 ? "1 lap" : s["race.laps"] + " laps") + ", " + rules.distance + ", " + drivers;
     }
-    readonly property string drivers: rules.skillWord(scene.settingValues["aiSkill"]) + " AI"
+    readonly property string drivers: {
+        const s = scene.settingValues;
+        const start = s["race.startMode"];
+        return rules.skillWord(s["aiSkill"]) + " AI" + (start === "auto" ? "" : ", " + start + " start")
+            + (start !== "rolling" && s["race.launch"] === "manual" && !rules.automatic ? ", manual launch" : "");
+    }
 
     property Component footer: Component {
         Rectangle {
