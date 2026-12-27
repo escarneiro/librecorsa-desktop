@@ -202,6 +202,10 @@ One command makes the whole package:
   - Where it has one, the Pro level is the level nearest its data's `SLIP_RATIO_LIMIT`. Each level is a share of the car's own tyre's peak slip, read from the tyres it converts. The Audi R8 Hypercar's data (ABS 15 %, TC 20 %) gives ABS 1 and TC 2, as the game's own R8 has.
   - Its TC levels are built on its own tyre's peak drive slip, with TC 1 at its switch's loosest position (`[TRACTION_CONTROL] CURVE`), so TC 3 means the same on it as on every car in the game.
   - ABS stays off at Pro on an open-wheel base, as the game races that class without it.
+- **What only the desktop version drives:** Some systems of an Assetto Corsa car have no physics in the web game. The import writes them to a `desktop` object beside `profile` in `physics.json`, which the web game passes over:
+  - Static toe (`TOE_OUT`, a change of the steering link's length, turned into an angle by the link's arm).
+  - The brake on a spinning driven wheel (`electronics.ini` `[EDL]`), unless the base model has a place for it in its profile.
+  - The electronic differential lock (`ctrl_single_lock.ini`), brake balance (`ctrl_ebb.ini`), rear-wheel steering (`ctrl_4ws.ini`) and steering brake (`steer_brake_controller.ini`).
 - **Locked physics**: a car whose author locked its data (Content Manager's or an extension's data protection, or a `data.acd` locked with another key) still imports, with its own body, liveries and sound. It drives as the base model its `ui_car.json` (class, tags, power, weight) matches it to, with none of its own physics, and the import warns that it does.
 - **Name and id**: from `ui/ui_car.json` (name, brand, year, power). The package id is made from its author and the car's name, or from its folder's name when another folder's car already has that id (as for circuits, above). `--package`, `--name` and `--id` change them.
 

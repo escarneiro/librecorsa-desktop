@@ -42,6 +42,7 @@ import { WET_TYRE_TRAITS, type WetTyreTraits } from '../../src/lib/sim/wet-tyres
 import type { VehicleModelId } from '../../src/types/f1';
 import { lutAt, ModData, type Lut, type Table2d } from '../lib/mod-data';
 import { readUiCar, type UiCar } from './ac-car-info';
+import { acBrakeLock, acDesktopSystems, DESKTOP_INPUTS, type DesktopInput, type DesktopStage, type DesktopSystems } from './ac-desktop-systems';
 
 const G = 9.81;
 const RHO = 1.225;
@@ -1698,7 +1699,12 @@ const UNLIMITED_BATTERY_J = 1e12;
  * stages alongside valid controllers are bypassed so they never zero out the motor, while other unknown inputs read 0
  */
 function acDeliveryControl(mod: ModData, file: string): { control: DeliveryStage[]; dropped: string[]; readsZero: string[] } {
-  const control: DeliveryStage[] = [];
+  return acControl(mod, file, AC_DELIVERY_INPUTS);
+}
+
+/** `acDeliveryControl` with the inputs that a file's name for them stands for */
+function acControl<Input extends DesktopInput>(mod: ModData, file: string, inputs: Readonly<Record<string, Input>>): { control: (Omit<DeliveryStage, 'input'> & { input: Input | 'none' })[]; dropped: string[]; readsZero: string[] } {
+  const control: (Omit<DeliveryStage, 'input'> & { input: Input | 'none' })[] = [];
   const dropped: string[] = [];
   const readsZero: string[] = [];
   const secs: string[] = [];
@@ -1706,7 +1712,7 @@ function acDeliveryControl(mod: ModData, file: string): { control: DeliveryStage
   const parsedMeta = secs.map((sec) => {
     const raw = (mod.text(file, sec, 'INPUT') ?? '').toUpperCase().trim();
     const comb = (mod.text(file, sec, 'COMBINATOR') ?? '').toUpperCase().trim();
-    const knownValid = !isScriptInput(raw) && (Boolean(AC_DELIVERY_INPUTS[raw]) || raw === 'CONST' || isChargeInput(raw) || isTurboInput(raw));
+    const knownValid = !isScriptInput(raw) && (Boolean(inputs[raw]) || raw === 'CONST' || isChargeInput(raw) || isTurboInput(raw));
     return { input: raw, add: comb === 'ADD', knownValid, comb };
   });
   const canBypassScript = canBypassScriptSteps(
@@ -1725,7 +1731,7 @@ function acDeliveryControl(mod: ModData, file: string): { control: DeliveryStage
       dropped.push(`${sec} (${raw}: script-driven stage bypassed so remaining controllers stay active)`);
       continue;
     }
-    let input: DeliveryInput = AC_DELIVERY_INPUTS[raw] ?? 'none';
+    let input: Input | 'none' = inputs[raw] ?? 'none';
     let lut: [number, number][];
     if (raw === 'CONST') {
       const c = mod.num(file, sec, 'CONST_VALUE');
@@ -1746,7 +1752,7 @@ function acDeliveryControl(mod: ModData, file: string): { control: DeliveryStage
       if (maxTurboBoost > 0 && rawLut.length >= 2) {
         lut = rising(rawLut.map(([x, y]) => [x / maxTurboBoost!, y]));
         if (lut.length === 1) lut = [lut[0], [lut[0][0] + 1, lut[0][1]]];
-        input = 'throttle';
+        input = inputs.GAS ?? 'none';
       } else {
         const v = rawLut.length ? lutAt(rawLut, 0) : 0;
         lut = [[0, v], [1, v]];
@@ -1757,7 +1763,7 @@ function acDeliveryControl(mod: ModData, file: string): { control: DeliveryStage
       // An empty table is 0 everywhere, a one-point table that point's value
       if (lut.length === 0) lut = [[0, 0], [1, 0]];
       else if (lut.length === 1) lut = [lut[0], [lut[0][0] + 1, lut[0][1]]];
-      if (!AC_DELIVERY_INPUTS[raw]) readsZero.push(`${sec} (${raw || 'no input'})`);
+      if (!inputs[raw]) readsZero.push(`${sec} (${raw || 'no input'})`);
     }
     const lo = mod.num(file, sec, 'DOWN_LIMIT');
     const hi = mod.num(file, sec, 'UP_LIMIT');
@@ -3714,8 +3720,8 @@ function mapPlanning(mod: ModData, m: Mapper, base: CarSimProfile, ride: ReturnT
 export interface AcPhysicsPatch {
   base: VehicleModelId;
   why: string;
-  /** `{ format, profile }`: what cars/<id>/physics.json holds */
-  file: { format: number; profile: Record<string, unknown> };
+  /** What cars/<id>/physics.json holds; `desktop` is for the desktop version alone (`acDesktopSystems`) */
+  file: { format: number; profile: Record<string, unknown>; desktop?: DesktopSystems };
   mapped: MappedValue[];
   /** Every value of the car's data the patch leaves out or approximates, each once, with why */
   unmapped: Unmapped[];
@@ -3898,6 +3904,14 @@ export function acPhysicsPatch(dir: string, opts: { base?: VehicleModelId; ui?: 
   const baseProfile = VEHICLE_MODELS[choice.base]?.simProfile;
   if (!baseProfile) throw new Error(`${choice.base} takes no physics file; the bases are ${BASE_MODELS.join(', ')}`);
   const mapper = acPhysicsValues(mod, baseProfile);
+  const desktop = acDesktopSystems(mod, (file) => acControl<DesktopStage['input']>(mod, file, { ...AC_DELIVERY_INPUTS, ...DESKTOP_INPUTS }), (from, why) => mapper.skip(from, why));
+  // The brake on a spinning wheel: a base with one of its own has a place for the car's, and must not keep its own on a
+  // car without
+  const lock = acBrakeLock(mod);
+  if (mapper.owns('config.differential.brakeLock')) {
+    const none = { torqueNm: 0, deadZone: 0, fullSpin: 1 };
+    mapper.set('config.differential.brakeLock', lock ?? { power: none, coast: none }, lock ? 'electronics.ini [EDL]' : 'electronics.ini [EDL] PRESENT: the car has none');
+  } else if (lock) desktop.brakeLock = lock;
   // A brake balance moved forward by the import (`drivablePhysics`), in place of the data's
   if (opts.frontBias) mapper.set('config.brakes.front_bias', opts.frontBias.share, opts.frontBias.why);
   let values = mapper.values;
@@ -3926,7 +3940,7 @@ export function acPhysicsPatch(dir: string, opts: { base?: VehicleModelId; ui?: 
         continue;
       }
     }
-    if (result.ok) return { ...choice, file, mapped: values, unmapped, notCarried: groupNotCarried(unmapped), warnings: [...mapper.warnings], profile: result.profile };
+    if (result.ok) return { ...choice, file: Object.keys(desktop).length ? { ...file, desktop } : file, mapped: values, unmapped, notCarried: groupNotCarried(unmapped), warnings: [...mapper.warnings], profile: result.profile };
     const refused = new Set<MappedValue>();
     for (const err of result.errors) {
       const at = /^profile\.(\S+?):/.exec(err)?.[1] ?? '';

@@ -15,6 +15,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <numbers>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -579,18 +580,20 @@ DifferentialData plates(Fields& set) {
     return made;
 }
 
+DifferentialData::ByBrakes lockByBrakes(Fields& lock) {
+    const auto map = [](Fields& one) {
+        return DifferentialData::ByBrakes::Map{one.number("torqueNm"), one.number("deadZone"), one.number("fullSpin")};
+    };
+    return {need(lock, "power", map), need(lock, "coast", map)};
+}
+
 DifferentialData differential(Fields& from) {
     from.leaveOut({"type"}); // There is only one
     DifferentialData out = need(from, "settings", plates);
     out.shafts = maybe(from, "halfshaft", [](Fields& shaft) {
         return DifferentialData::Shafts{shaft.number("stiffnessNmPerRad"), shaft.number("dampingNmsPerRad")};
     });
-    out.byBrakes = maybe(from, "brakeLock", [](Fields& lock) {
-        const auto map = [](Fields& one) {
-            return DifferentialData::ByBrakes::Map{one.number("torqueNm"), one.number("deadZone"), one.number("fullSpin")};
-        };
-        return DifferentialData::ByBrakes{need(lock, "power", map), need(lock, "coast", map)};
-    });
+    out.byBrakes = maybe(from, "brakeLock", lockByBrakes);
     return out;
 }
 
@@ -1051,6 +1054,85 @@ CarData car(const Json& profile) {
     return out;
 }
 
+// ---- What only the desktop version has
+
+constexpr std::size_t kMostStages = 16;
+constexpr double kToRadians = std::numbers::pi / 180.0;
+/// More than any car's rear wheels steer (rad)
+constexpr double kMostRearSteer = 15.0 * kToRadians;
+
+ControlTables control(Fields& from, const char* name) {
+    if (!from.has(name))
+        return {};
+    const Json& stages = from.at(name);
+    if (!stages.is_array() || stages.empty() || stages.size() > kMostStages)
+        throw std::runtime_error(from.where(name) + " has to be a list of 1 to " + std::to_string(kMostStages) +
+                                 " tables");
+    ControlTables out;
+    for (const Json& one : stages) {
+        Fields stage(one, from.where(name));
+        ControlStage made;
+        made.input = stage.word<ControlInput>("input", {{"none", ControlInput::None},
+                                                        {"throttle", ControlInput::Throttle},
+                                                        {"brake", ControlInput::Brake},
+                                                        {"gear", ControlInput::Gear},
+                                                        {"speedKmh", ControlInput::Speed},
+                                                        {"rpm", ControlInput::Rpm},
+                                                        {"slipRatioMax", ControlInput::MostSlipRatio},
+                                                        {"slipRatioAvg", ControlInput::MeanSlipRatio},
+                                                        {"latG", ControlInput::LateralG},
+                                                        {"steerDeg", ControlInput::SteeringAngle},
+                                                        {"oversteer", ControlInput::Oversteer},
+                                                        {"frontSlipAngleMax", ControlInput::MostFrontSlip},
+                                                        {"frontSlipAngleAvg", ControlInput::MeanFrontSlip},
+                                                        {"rearSlipAngleMax", ControlInput::MostRearSlip},
+                                                        {"rearSlipAngleAvg", ControlInput::MeanRearSlip},
+                                                        {"rearSpeedRatio", ControlInput::RearSpeedRatio},
+                                                        {"leftLoadShare", ControlInput::LeftLoadShare},
+                                                        {"rightLoadShare", ControlInput::RightLoadShare}});
+        made.multiplies = stage.word<bool>("combine", {{"add", false}, {"mult", true}});
+        made.table = stage.curve("lut");
+        if (std::ranges::adjacent_find(made.table, [](const CurvePoint& a, const CurvePoint& b) {
+                return !(b.x > a.x);
+            }) != made.table.end())
+            throw std::runtime_error(stage.where("lut") + " has to rise");
+        made.least = stage.number("min");
+        made.most = stage.number("max");
+        if (made.least > made.most)
+            throw std::runtime_error(stage.where("min") + " is above max");
+        made.lag = stage.number("filterS", 0.0);
+        stage.done();
+        out.push_back(std::move(made));
+    }
+    return out;
+}
+
+/// The importer's `desktop` in a mod's `physics.json`, which the web version passes over: systems of an Assetto
+/// Corsa car that it has no physics for
+void addDesktopParts(CarData& car, Fields& from) {
+    if (from.has("toeDeg")) {
+        Fields toe = from.inside("toeDeg");
+        car.front.toe = toe.number("front") * kToRadians;
+        car.rear.toe = toe.number("rear") * kToRadians;
+        toe.done();
+    }
+    if (from.has("brakeLock")) {
+        Fields lock = from.inside("brakeLock");
+        car.differential.byBrakes = lockByBrakes(lock);
+        lock.done();
+    }
+    car.controls.locking = control(from, "diffLockNm");
+    // They set it in place of the car's own
+    if (!car.controls.locking.empty())
+        car.differential.preload = 0.0;
+    car.controls.brakeShare = control(from, "frontBrakeShare");
+    car.controls.rearSteer = control(from, "rearSteerDeg");
+    if (!car.controls.rearSteer.empty())
+        car.controls.rearSteer.push_back({.multiplies = true, .table = {{0.0, kToRadians}}, .least = -kMostRearSteer, .most = kMostRearSteer});
+    car.controls.turningBrake = control(from, "turningBrakeNm");
+    from.done();
+}
+
 // ---- Files
 
 /// Those the desktop version has
@@ -1130,8 +1212,10 @@ CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan)
     own.erase("tables");
     std::vector<std::string> problems;
     Json profile;
+    Json file;
     try {
-        profile = patchedProfile(own, Json::parse(physics), problems);
+        file = Json::parse(physics);
+        profile = patchedProfile(own, file, problems);
     } catch (const Json::exception& error) {
         throw std::runtime_error(std::string("The car's physics file isn't JSON: ") + error.what());
     }
@@ -1148,6 +1232,10 @@ CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan)
     const double usualShift = own.at("config").at("gearbox").at("gears").at("upshift_rpm").get<double>();
     profile["tables"] = std::move(tables);
     CarData out = car(profile);
+    if (file.contains("desktop")) {
+        Fields desktop(file.at("desktop"), "desktop");
+        addDesktopParts(out, desktop);
+    }
     moveRevLights(out, usualShift);
     if (!plan.empty())
         out.chassis.plan = std::move(plan);

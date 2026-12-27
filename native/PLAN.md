@@ -842,6 +842,23 @@ the career's pre-race show and its row, the replay's bar and HUD, and the lap te
 is the online leaderboard, and the players' list (11). Not planned: the phones' HUD and touch controls; the energy cell, DRS beeps and
 the F1 wheel's screen, until a car here has them.
 
+### Assetto Corsa's cars as Assetto Corsa drives them
+
+Asked for by the user (2026-12-27): an imported Porsche 911 GT3 RS spun in nearly every corner. The port drove it as the
+web does, to the last bit; what was missing were systems that the importer dropped without a word. From A.2 on an
+imported car can drive otherwise than in the web; the game's own cars, and mods without a `desktop` part, stay the web's.
+
+- [x] **A.1 The car's own traction control and ABS.** Upstream's newer importer already had it; brought over.
+- [x] **A.2 The systems the web has no physics for.** `scripts/cars/ac-desktop-systems.ts` writes them to `desktop` in
+  `physics.json`, which the web passes over: static toe, the brake on a spinning wheel (`[EDL]`; the physics had it
+  already), and four controllers, worked out in `sim/car_control`: the differential's lock, the brakes' share, the rear
+  wheels' steering, and the brake that turns the car. Tests: `own_systems_test.cpp`, whose "handling probe" brakes and
+  floors a car in 24 corners. Spins under braking of 12, Semi-pro: Porsche 10 -> 0, Lotus 8 -> 4, SLS, GT-R and Audi 0.
+  Left out: moving wings (SLS, Audi), wings by angle and height, active roll bars.
+- [ ] **A.3 A garage of its own for each imported car**, and its own traction control on Semi-pro.
+- [ ] **A.4 Spins at full throttle**, which none of that solves.
+- [ ] **A.5 The user's cars imported anew.**
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.

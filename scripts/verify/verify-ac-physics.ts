@@ -165,6 +165,43 @@ async function main(): Promise<void> {
   const level = acPhysicsPatch(variant('level'), { base: 'vw-scirocco-gtx' });
   check('... and pickups above it left as they are', !level.unmapped.some((u) => /PICKUP/.test(u.from)));
 
+  {
+    console.log('\n== What only the desktop version drives');
+    const own = (name: string, edits: Record<string, (text: string) => string>, base: VehicleModelId = 'bmw-m1-procar') => acPhysicsPatch(variant(name, edits), { base });
+    check('a car without such systems: no "desktop" in its file', plain.file.desktop === undefined);
+    // The links stand 0.12 m ahead of the front axis and behind the rear one: a longer one is toe-out there, toe-in here
+    const toed = own('toe', { 'suspensions.ini': (t) => t.replace('TYPE=DWB', 'TYPE=DWB\nTOE_OUT=0.0012').replace('[REAR]\nTYPE=DWB', '[REAR]\nTYPE=DWB\nTOE_OUT=0.0024') });
+    const toe = toed.file.desktop?.toeDeg;
+    check('TOE_OUT is the link\'s length: the angle by its arm, its side by where the link stands', !!toe && near(toe.front, -0.572967, 1e-4) && near(toe.rear, 1.145992, 1e-4), JSON.stringify(toe));
+    const live = own('toelive', { 'suspensions.ini': (t) => t.replace('[REAR]\nTYPE=DWB', '[REAR]\nTYPE=AXLE\nTOE_OUT=0.002') });
+    check('... on an axle without links: none, said why', live.file.desktop?.toeDeg === undefined && live.unmapped.some((u) => /\[REAR\] TOE_OUT/.test(u.from)));
+    const EDL = '[EDL]\nPRESENT=1\nMAX_SPIN_POWER=0.3\nMAX_SPIN_COAST=0.2\nBRAKE_TORQUE_POWER=100\nBRAKE_TORQUE_COAST=40\nDEAD_ZONE_POWER=0.015\nDEAD_ZONE_COAST=0.02\n';
+    const LOCK = { power: { torqueNm: 100, deadZone: 0.015, fullSpin: 0.3 }, coast: { torqueNm: 40, deadZone: 0.02, fullSpin: 0.2 } };
+    const edl = own('edl', { 'electronics.ini': () => EDL });
+    check('[EDL] on a base without a brake lock: beside the profile', JSON.stringify(edl.file.desktop?.brakeLock) === JSON.stringify(LOCK) && edl.profile.config.differential.brakeLock === undefined);
+    const awd = { 'drivetrain.ini': (t: string) => t.replace('TYPE=RWD', 'TYPE=AWD\n[AWD]\nFRONT_SHARE=40\nFRONT_DIFF_POWER=0.1\nFRONT_DIFF_COAST=0.1\nFRONT_DIFF_PRELOAD=0\nCENTRE_DIFF_POWER=0.2\nCENTRE_DIFF_COAST=0.2\nCENTRE_DIFF_PRELOAD=0\nREAR_DIFF_POWER=0.3\nREAR_DIFF_COAST=0.2\nREAR_DIFF_PRELOAD=10') };
+    const r32 = own('edl32', { ...awd, 'electronics.ini': () => EDL }, 'nissan-r32-jtcc');
+    check('... on a base with one: in the profile, for the web too', JSON.stringify(r32.profile.config.differential.brakeLock) === JSON.stringify(LOCK) && r32.file.desktop?.brakeLock === undefined);
+    const r32None = own('noedl32', awd, 'nissan-r32-jtcc');
+    check("... and a car without [EDL] doesn't keep the base's", r32None.profile.config.differential.brakeLock?.power.torqueNm === 0 && r32None.profile.config.differential.brakeLock?.coast.torqueNm === 0);
+    const stage = (n: number, input: string, how: string, lut: string, more = '') => `[CONTROLLER_${n}]\nINPUT=${input}\nCOMBINATOR=${how}\nLUT=(${lut})\nFILTER=0\nUP_LIMIT=1000\nDOWN_LIMIT=-1000\n${more}`;
+    const controls = own('controls', {
+      'ctrl_single_lock.ini': () => stage(0, 'GEAR', 'ADD', '1=20|2=40') + stage(1, 'GAS', 'MULT', '0=1|1=2') + stage(20, 'BRAKE', 'MULT', '0=0|1=0'),
+      'ctrl_ebb.ini': () => stage(0, 'LOAD_SPREAD_LF', 'ADD', '0=0.6|0.5=0.55|1=0.6'),
+      'ctrl_4ws.ini': () => stage(0, 'STEER_DEG', 'ADD', '-100=-0.01|100=0.01'),
+      'steer_brake_controller.ini': () => stage(0, 'STEER_DEG', 'ADD', '-100=-1|100=1') + stage(1, 'CONST', 'MULT', '', 'CONST_VALUE=250\n'),
+    });
+    const d = controls.file.desktop;
+    check('the differential\'s controller: its tables in turn, up to the first number missing', d?.diffLockNm?.length === 2 && d.diffLockNm[0].input === 'gear' && d.diffLockNm[1].combine === 'mult', JSON.stringify(d?.diffLockNm?.map((x) => x.input)));
+    check("the brakes' by the front left wheel's share of the load", d?.frontBrakeShare?.[0].input === 'leftLoadShare' && d.frontBrakeShare[0].lut[1][1] === 0.55);
+    const turn = d?.rearSteerDeg?.at(-1);
+    check('the rear links\' metres become degrees by their arm, behind the axis to the right', d?.rearSteerDeg?.[0].input === 'steerDeg' && turn?.combine === 'mult' && near(turn.lut[0][1], 180 / Math.PI / 0.12, 1e-4), JSON.stringify(turn));
+    check('the turning brake: the steering in degrees, times its constant', d?.turningBrakeNm?.[0].input === 'steerDeg' && d.turningBrakeNm[1].lut[0][1] === 250);
+    const odd = own('oddcontrol', { 'ctrl_ebb.ini': () => stage(0, 'MOON', 'ADD', '0=0.6|1=0.6') });
+    check("a controller that reads what the game hasn't: left out whole, said why", odd.file.desktop?.frontBrakeShare === undefined && odd.unmapped.some((u) => u.from === 'ctrl_ebb.ini' && /MOON/.test(u.why)));
+    check('... and the web takes the file as it did', modSimProfile(VEHICLE_MODELS['bmw-m1-procar'].simProfile!, controls.file, 'mod:x/y').ok);
+  }
+
   console.log('\n== The tyre law the data states');
   // Data of versions before 10 often state both laws; DX0 is then sometimes 0 or a leftover
   const v7 = acPhysicsPatch(variant('v7', { 'tyres.ini': (t) => t.replace('VERSION=10', 'VERSION=7').replace(/DX_REF=1.45/g, 'DX_REF=1.45\nDX0=0\nDX1=-0.05').replace(/DY_REF=1.4/g, 'DY_REF=1.4\nDY0=3.3\nDY1=-0.05') }), { base: 'bmw-m1-procar' });

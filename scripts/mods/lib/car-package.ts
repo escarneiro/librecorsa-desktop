@@ -50,6 +50,8 @@ export interface CarPackageOptions {
      * cars/<id>/physics.json. Absent: it drives exactly as the base
      */
     physicsPatch?: Record<string, unknown>;
+    /** What only the desktop version drives, beside it in the same file (scripts/cars/ac-desktop-systems.ts) */
+    desktopPhysics?: object;
     /** Its body's outline at barrier height, [x, z] metres (scripts/cars/measure-car-plans.ts) */
     bodyPlan?: [number, number][];
     credit?: ModCredit;
@@ -143,7 +145,7 @@ export function packageCar(opts: CarPackageOptions): PackagedCar {
 
   let physics: ModCar["physics"] = car.base;
   if (car.physicsPatch && Object.keys(car.physicsPatch).length) {
-    writeFileSync(join(target, "physics.json"), `${JSON.stringify({ format: MOD_PHYSICS_FORMAT, profile: car.physicsPatch }, null, 2)}\n`);
+    writeFileSync(join(target, "physics.json"), `${JSON.stringify({ format: MOD_PHYSICS_FORMAT, profile: car.physicsPatch, ...(car.desktopPhysics ? { desktop: car.desktopPhysics } : {}) }, null, 2)}\n`);
     physics = { base: car.base, file: `${folder}/physics.json` };
   }
 

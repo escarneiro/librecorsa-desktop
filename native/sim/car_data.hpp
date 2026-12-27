@@ -136,6 +136,8 @@ struct AxleData {
     double wheelInertia = 0.0;
     /// At rest (degrees): negative with the tops inwards
     double camber = 0.0;
+    /// Of each wheel at rest, on top of what the links give (rad): positive with the fronts inwards
+    double toe = 0.0;
     /// With each metre the wheel goes up (degrees). Only for the steering's gyroscopic torque: what the wheel
     /// does comes from `links`.
     double camberGain = 0.0;
@@ -545,6 +547,69 @@ struct RacingManner {
     double covers = 0.92;
 };
 
+/// What a car's own electronics can go by
+enum class ControlInput {
+    /// 0, for a table that is one number
+    None,
+    // Pedals, 0 to 1
+    Throttle,
+    Brake,
+    /// 0 is neutral, -1 reverse
+    Gear,
+    /// km/h
+    Speed,
+    Rpm,
+    // Of the driven wheels
+    MostSlipRatio,
+    MeanSlipRatio,
+    /// g, whichever way
+    LateralG,
+    /// Of the steering wheel, from the middle: positive to the right (degrees)
+    SteeringAngle,
+    /// How much larger the slip angles are at the rear than at the front (degrees)
+    Oversteer,
+    // Slip angles (degrees)
+    MostFrontSlip,
+    MeanFrontSlip,
+    MostRearSlip,
+    MeanRearSlip,
+    /// The rear wheels' over the front ones'
+    RearSpeedRatio,
+    // One front wheel's share of the load on both
+    LeftLoadShare,
+    RightLoadShare,
+};
+inline constexpr std::size_t kControlInputs = 18;
+
+/// One table of a `ControlTables`
+struct ControlStage {
+    ControlInput input = ControlInput::None;
+    /// The value so far, instead of adding to it
+    bool multiplies = false;
+    CurvePoints table;
+    // The value so far is kept between these
+    double least = 0.0;
+    double most = 0.0;
+    /// How long the table's value takes to follow (s); at once when 0
+    double lag = 0.0;
+};
+
+/// A value that a car's own electronics set as it drives, as Assetto Corsa's cars have them: tables one after the
+/// other, from 0. Empty: it has no such thing.
+using ControlTables = std::vector<ControlStage>;
+
+/// Not in the web version. The importer puts them beside what the web reads (`desktop` in `physics.json`).
+struct CarControls {
+    /// Nm that hold the driven wheels together, besides what the engine's torque adds
+    ControlTables locking;
+    /// The front's share of the brakes
+    ControlTables brakeShare;
+    /// Of both rear wheels (rad): positive to the right
+    ControlTables rearSteer;
+    /// Brakes one rear wheel to turn the car (Nm): the right one when positive
+    ControlTables turningBrake;
+};
+
 struct CarData {
     std::string name;
     /// The model it drives as, which the garage keeps setups by: a mod's is its base car's
@@ -561,6 +626,7 @@ struct CarData {
     /// Missing: two wheels are driven
     std::optional<FourWheelDrive> fourWheelDrive = std::nullopt;
     BrakeData brakes;
+    CarControls controls;
     AeroData aero;
     std::vector<Compound> compounds;
     /// For each CompoundSlot, which of `compounds`
