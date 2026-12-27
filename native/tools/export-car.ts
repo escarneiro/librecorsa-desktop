@@ -10,6 +10,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { GGV_TABLES } from "../../src/lib/sim/ai/ggv";
 import { carWheelLockDeg } from "../../src/lib/input/device-input";
+import { racecraftStyleFor } from "../../src/lib/sim/ai-racecraft";
 import { revRangeFor } from "../../src/lib/sim/rev-range";
 import { DEFAULT_CHASSIS_SETUP, startingFuelKg } from "../../src/lib/sim/car-setup";
 import { garageTables } from "./garage-tables";
@@ -39,6 +40,8 @@ const car = {
     wheelLockDeg: carWheelLockDeg(id),
     // Where the rev lights come on, the first and all of them: the shift warning in the wheel sits at the second
     revLightsRpm: revRangeFor(id),
+    // How its drivers race others, in the class of closed cars
+    racecraft: racecraftStyleFor("gt3", id),
     limits: { speedsMs, latG, brakeG, accelG },
     // The engineer's garage
     garage: garageTables(id),

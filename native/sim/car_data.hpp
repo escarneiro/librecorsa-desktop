@@ -533,6 +533,18 @@ struct AutopilotData {
     std::vector<double> tractionSlips;
 };
 
+/// How the drivers of such cars race each other, against a usual one. As it is for road cars
+struct RacingManner {
+    /// Times how far behind they leave another's tow to pass
+    double pullOut = 1.02;
+    /// How much more of the braking they take for a pass, as a share of it
+    double lateBraking = 0.04;
+    /// From 0.5 up they go wide into a corner to come back on its inside
+    double cutsBack = 0.85;
+    /// Times how hard they cover the inside
+    double covers = 0.92;
+};
+
 struct CarData {
     std::string name;
     /// The model it drives as, which the garage keeps setups by: a mod's is its base car's
@@ -571,6 +583,7 @@ struct CarData {
     AidLevels semiPro;
     AidLevels assisted;
     AutopilotData autopilot;
+    RacingManner manner;
     /// For the braking guide. Missing: that of a Formula 1 car
     std::optional<SpeedModel> planning = std::nullopt;
     /// The grip that the steering assist plans with, times the road's: sideways m/s² for each 9.81

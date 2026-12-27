@@ -181,6 +181,8 @@ public:
     const DriverAids& electronics() const { return electronics_; }
     Autopilot& autopilot() { return autopilot_; }
     const Autopilot& autopilot() const { return autopilot_; }
+    /// Gained forwards in its last step (m/s²)
+    double gaining() const { return along_; }
     /// DriveState::chassisG
     double chassisG() const { return chassisG_; }
     /// The driver's last, from -1 to 1

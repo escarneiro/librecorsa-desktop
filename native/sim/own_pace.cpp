@@ -15,6 +15,8 @@ namespace {
 
 /// Of the limits, what the drivers plan on
 constexpr double kGripUsed = 0.97;
+/// Of its braking, what a car that is still racing uses at least
+constexpr double kEasyBraking = 0.35;
 /// About this far between the places (m)
 constexpr double kStep = 2.0;
 
@@ -191,16 +193,25 @@ OwnPace::OwnPace(const Track& track, RacingLine line, const std::optional<Measur
         speedUp();
         brake();
     }
+    eased_ = speeds;
+    for (std::size_t step = 0; step < 2 * n; step++) {
+        const std::size_t i = (2 * n - 1 - step) % n;
+        const double v = eased_[around(i, 1, n)];
+        eased_[i] = js::min(eased_[i],
+                            std::sqrt(v * v + 2.0 * kEasyBraking * limits.braking(v, kGravity) * step_));
+    }
 }
 
 double OwnPace::at(double s) const {
-    const double place = s / step_;
-    const double before = std::floor(place);
-    const double t = place - before;
-    const std::size_t i = around(0, static_cast<int>(before), speeds_.size());
-    const double a = speeds_[i];
-    const double b = speeds_[around(i, 1, speeds_.size())];
-    return t == 0.0 || a == b ? a : a + (b - a) * t;
+    return alongRing(std::span<const double>(speeds_), s, step_);
+}
+
+double OwnPace::eased(double s) const {
+    return alongRing(std::span<const double>(eased_), s, step_);
+}
+
+double hardestBraking(const MeasuredLimits& limits, double speed) {
+    return js::max(0.5, between(limits.speeds, limits.braking, speed, false) * kGravity);
 }
 
 } // namespace lcd

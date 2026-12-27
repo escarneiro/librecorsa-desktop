@@ -11,6 +11,7 @@
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
 #include "sim/mesh_ground.hpp"
+#include "sim/racecraft.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/track.hpp"
 #include "sim/weather.hpp"
@@ -26,12 +27,15 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /// The computer's drivers against the web's own code to the last bit (tools/computer-drivers-reference.ts)
@@ -78,7 +82,8 @@ private:
     std::uint32_t b_ = 0x1234567u;
 };
 
-/// The Test Pad, or its made-up model's circuit, whose lines swing out onto the kerbs
+/// The Test Pad, also with a narrow road, or its made-up model's circuit, whose lines swing out onto the
+/// kerbs
 struct Circuit {
     std::unique_ptr<lcd::Track> track;
     std::unique_ptr<lcd::MeshGround> ground;
@@ -87,7 +92,12 @@ struct Circuit {
 
 Circuit circuitOf(const std::string& where) {
     Json data = Json::parse(text(kRepository / "test-content/tracks/test_pad/track_data.json"));
-    const bool model = where != "pad";
+    const bool model = where == "padModel" || where == "tallKerbs";
+    if (where == "narrow")
+        for (const Json& narrow : reference().at("narrows"))
+            for (Json& sample : data["samples"])
+                if (sample["s"] >= narrow[0] && sample["s"] < narrow[1])
+                    sample["w"] = narrow[2];
     if (model)
         for (Json& sample : data["samples"]) {
             const double s = sample["s"];
@@ -187,17 +197,60 @@ void dialled(const Json& d, const Circuit& circuit) {
     }
 }
 
+/// The player's car in a race: on its autopilot, or steered along the road, as in the tool
+class Player {
+public:
+    Player(const Json& how, const Circuit& circuit, std::shared_ptr<const lcd::AutopilotEdges> edges)
+        : car(lcd::ownCar(how.at("car").get<std::string>()), *circuit.track, circuit.ground.get(),
+              circuit.walls.get(), std::move(edges)),
+          track_(*circuit.track), drives_(how.at("drives")) {
+        car.autopilotRecovers = false;
+        car.onPro = true;
+        car.aids = car.vehicle().car().pro;
+        car.autopilot().pace = 0.93;
+        car.autopilot().skill = 80.0;
+        car.toPlace(how.at("at")[0], how.at("at")[2], how.at("at")[1]);
+    }
+
+    void drive(double now, double step) {
+        for (; next_ < drives_.size() && drives_[next_][0] <= now; next_++)
+            byHand_ = drives_[next_][1];
+        car.autopilotDrives = byHand_.is_null();
+        const lcd::CarPlace& at = car.place();
+        const double across = now > 0.0 ? (at.lateral - last_) / step : 0.0;
+        last_ = at.lateral;
+        const double lane = byHand_.is_null() ? 0.0 : byHand_[0].get<double>();
+        const double speed = byHand_.is_null() ? 0.0 : byHand_[1].get<double>();
+        const double bend =
+            track_.curvatureAt(std::fmod(at.s + 0.3 * std::max(0.0, at.forwards), track_.length()));
+        lcd::PlayerInput input;
+        input.steer = std::clamp(0.012 * (lane - at.lateral) - 0.02 * across + 6.0 * bend, -0.5, 0.5);
+        input.throttle = std::clamp(0.3 * (speed - at.forwards), 0.0, 1.0);
+        input.brake = std::clamp(0.15 * (at.forwards - speed), 0.0, 1.0);
+        car.drive(step, input);
+    }
+
+    lcd::DrivenCar car;
+
+private:
+    const lcd::Track& track_;
+    const Json& drives_;
+    std::size_t next_ = 0;
+    Json byHand_;
+    double last_ = 0.0;
+};
+
 void race(const Json& r, const Circuit& circuit) {
     const lcd::Track& track = *circuit.track;
     lcd::DriverField field(track);
-    const lcd::CarData data = lcd::ownCar(r.at("car").get<std::string>());
     std::vector<std::unique_ptr<lcd::DrivenCar>> cars;
     for (const Json& racer : r.at("racers")) {
+        const lcd::CarData data = lcd::ownCar(racer.value("car", r.at("car").get<std::string>()));
         lcd::DrivenCar& car = *cars.emplace_back(
-            std::make_unique<lcd::DrivenCar>(data, track, circuit.ground.get(), circuit.walls.get(),
-                                             cars.empty() ? nullptr : cars[0]->edges()));
+            std::make_unique<lcd::DrivenCar>(data, track, circuit.ground.get(), circuit.walls.get()));
         field.add(car, lcd::driverProfiles()[racer.at("driver").get<std::size_t>()], r.at("skill"));
     }
+    std::optional<Player> player;
     std::unique_ptr<lcd::Weather> weather;
     const bool standing = !r.at("racers")[0].contains("at");
     for (int n = 0; n < r.value("race", 1); n++) {
@@ -213,8 +266,13 @@ void race(const Json& r, const Circuit& circuit) {
             else
                 cars[i]->toGrid(i, true);
         }
+        if (r.contains("player")) {
+            player.emplace(r["player"], circuit, nullptr);
+            player->car.feel(*weather);
+        }
         field.start(r.at("seed").get<std::uint32_t>(), standing,
-                    lcd::damageLevelNamed(r.value("damage", "reduced")), weather.get());
+                    lcd::damageLevelNamed(r.value("damage", "reduced")), weather.get(),
+                    player ? &player->car : nullptr);
     }
     const double step = 1.0 / r.value("rate", 60.0);
     const std::size_t chunk = reference().at("chunk");
@@ -235,7 +293,11 @@ void race(const Json& r, const Circuit& circuit) {
                                     at.tangent.z * along + at.binormal.z * across},
                        .turning = by[2]});
         }
+        if (player)
+            player->drive(now, step);
         weather->advance(step);
+        if (player)
+            player->car.feel(*weather);
         field.drive(step, weather.get());
         for (const auto& driver : field.drivers()) {
             if (driver->removed())
@@ -247,6 +309,18 @@ void race(const Json& r, const Circuit& circuit) {
                                    static_cast<double>(driver->clock().laps()), driver->damage().overall(),
                                    static_cast<double>(driver->car().compound())})
                 hash.add(y);
+        }
+        if (player) {
+            const lcd::DrivenCar& car = player->car;
+            look(car, hash);
+            for (const double y : {car.autopilot().offset, field.playerClock().distance(),
+                                   static_cast<double>(field.playerClock().laps())})
+                hash.add(y);
+            for (const lcd::CarDamage::Hit& hit : field.playerHits())
+                for (const double y : {hit.left, hit.forward, hit.speed})
+                    hash.add(y);
+            if (car.autopilotDrives)
+                hash.add(std::min(999.0, car.autopilot().cap));
         }
         if ((k + 1) % chunk == 0)
             REQUIRE_MESSAGE(hash.text() == hashes.at((k + 1) / chunk - 1).get<std::string>(),
@@ -387,6 +461,8 @@ TEST_CASE("computer drivers: who they are, and what a skill means") {
         CHECK(level.brakeSpread == of[5].get<double>());
         CHECK(level.mistakes == of[6].get<double>());
         CHECK(level.field == of[7].get<double>());
+        CHECK(level.caution == of[8].get<double>());
+        CHECK(level.covering == of[9].get<double>());
         skills++;
     }
     CHECK(skills == 11);
@@ -481,7 +557,7 @@ TEST_CASE("computer drivers: an autopilot with a field's dials drives as in the 
     CHECK(drives > 20);
 }
 
-TEST_CASE("computer drivers: a field without traffic races as in the web") {
+TEST_CASE("computer drivers: a field races as in the web") {
     std::map<std::string, Circuit> circuits;
     int races = 0;
     for (const Json& r : reference().at("races")) {
@@ -494,4 +570,198 @@ TEST_CASE("computer drivers: a field without traffic races as in the web") {
         races++;
     }
     CHECK(races > 20);
+}
+
+TEST_CASE("computer drivers: what they make of the cars around") {
+    // Each rule on numbers by chance, in the same order as in the tool. (Braces go from left to right)
+    lcd::Dice dice;
+    const auto some = [&dice](double from, double to) { return from + (to - from) * dice(); };
+    const auto side = [&dice] { return std::floor(dice() * 3.0) - 1.0; };
+    const auto corner = [&dice] {
+        return dice() < 0.2 ? std::numeric_limits<double>::infinity() : 300.0 * dice();
+    };
+    Hash hash;
+    const auto says = [&hash](bool yes) { hash.add(yes ? 1.0 : 0.0); };
+    const std::map<std::string, std::function<void()>, std::less<>> rules{
+        {"alongside",
+         [&] {
+             const bool before = dice() < 0.5;
+             const double ahead = some(-7, 7);
+             says(lcd::alongside(before, ahead, some(-5, 5)));
+         }},
+        {"ownsCorner",
+         [&] {
+             const std::array<double, 4> x{some(-6, 6), some(-4, 4), some(-4, 4), side()};
+             says(lcd::ownsCorner(x[0], x[1], x[2], x[3]));
+         }},
+        {"brakingDistance",
+         [&] {
+             const std::array<double, 3> x{some(5, 80), some(5, 80), some(0, 20)};
+             hash.add(lcd::brakingDistance(x[0], x[1], x[2]));
+         }},
+        {"canPass",
+         [&] {
+             says(lcd::canPass({.gap = some(-2, 25),
+                                .closing = some(-1, 12),
+                                .speed = some(0, 70),
+                                .corner = corner(),
+                                .braking = some(0, 150),
+                                .gained = some(-5, 25),
+                                .share = some(0.1, 0.9)}));
+         }},
+        {"crawls",
+         [&] {
+             const double speed = some(0, 30);
+             says(lcd::crawls(speed, some(0, 80)));
+         }},
+        {"blockedHalf", [&] { hash.add(lcd::blockedHalf(some(-3.2, 3.2))); }},
+        {"wayPast",
+         [&] {
+             std::vector<lcd::Blocked> cars(static_cast<std::size_t>(dice() * 5.0));
+             for (lcd::Blocked& car : cars)
+                 car = {some(-8, 8), some(0.9, 2.9)};
+             const double half = some(2.5, 8);
+             const auto way = lcd::wayPast(cars, half, some(-5, 5));
+             hash.add(way ? way->lateral : -99.0);
+             if (way)
+                 hash.add(way->width);
+         }},
+        {"travelled",
+         [&] {
+             const std::array<double, 3> x{some(-2, 60), some(-25, 10), some(0, 2)};
+             hash.add(lcd::travelled(x[0], x[1], x[2]));
+         }},
+        {"attackSide",
+         [&] {
+             hash.add(lcd::attackSide({.roomLeft = some(0, 8),
+                                       .roomRight = some(0, 8),
+                                       .spacing = some(2.3, 3),
+                                       .inside = side(),
+                                       .corner = corner(),
+                                       .braking = some(0, 150),
+                                       .offset = some(-2, 2)}));
+         }},
+        {"coverAt",
+         [&] {
+             hash.add(lcd::coverAt({.line = some(-4, 4),
+                                    .mine = some(-4, 4),
+                                    .attacker = some(-5, 5),
+                                    .halfRoad = some(0.6, 8),
+                                    .inside = side(),
+                                    .strength = some(-0.1, 1.2),
+                                    .inStartLane = dice() < 0.3}));
+         }},
+        {"canStillCover",
+         [&] {
+             const double gap = some(0, 25);
+             says(lcd::canStillCover(gap, some(-3, 20)));
+         }},
+        {"pressureFrom",
+         [&] {
+             const double gap = some(-1, 26);
+             hash.add(lcd::pressureFrom(gap, some(-4, 8)));
+         }},
+        {"slipUnder",
+         [&] {
+             const double seconds = some(0, 60);
+             const double now = some(0, 100);
+             lcd::UnderPressure of{.pressure = some(0, 1), .steadiness = some(0, 1.1), .skill = some(0, 100)};
+             of.inCorner = dice() < 0.5;
+             of.cornerNear = dice() < 0.6;
+             of.braking = dice() < 0.6;
+             of.leavingCorner = dice() < 0.6;
+             of.speed = some(10, 60);
+             of.inside = side();
+             const auto slip = lcd::slipUnder(of, seconds, now, dice);
+             hash.add(slip ? static_cast<double>(slip->kind) : -1.0);
+             if (!slip)
+                 return;
+             for (const double y : {slip->seconds, slip->severity, slip->inside})
+                 hash.add(y);
+             for (const double part : {-0.1, 0.2, 0.5, 0.9, 1.2}) {
+                 const auto then = slip->at(slip->from + part * slip->seconds);
+                 hash.add(then ? then->pace : -1.0);
+                 if (then)
+                     hash.add(then->right);
+             }
+         }},
+        {"tightness",
+         [&] {
+             const std::array<double, 3> x{some(2, 8), some(0, 0.05), some(5, 50)};
+             hash.add(lcd::tightness(x[0], x[1], x[2]));
+         }},
+        {"startsCutBack",
+         [&] {
+             says(lcd::startsCutBack({.inside = side(),
+                                      .corner = some(5, 200),
+                                      .braking = some(0, 80),
+                                      .cornerSpeed = some(20, 50),
+                                      .insideRoom = some(0, 4),
+                                      .outsideRoom = some(2, 8),
+                                      .spacing = some(2.3, 3),
+                                      .gap = some(3, 25),
+                                      .skill = some(40, 100),
+                                      .liking = some(0.4, 1.2)}));
+         }},
+        {"cutBack",
+         [&] {
+             const lcd::CutBack to = lcd::cutBack({.wide = dice() < 0.7,
+                                                   .inside = side(),
+                                                   .halfRoad = some(0.8, 8),
+                                                   .ahead = some(-5, 5),
+                                                   .gap = some(0, 20),
+                                                   .spacing = some(2.3, 3),
+                                                   .inCorner = dice() < 0.3,
+                                                   .corner = corner()});
+             says(to.wide);
+             hash.add(to.lateral);
+             hash.add(to.pace);
+         }},
+        {"followingSpeed",
+         [&] {
+             const double speed = some(-3, 80);
+             const double gaining = some(-2.5, 1) * 9.81;
+             const double gap = some(-3, 80);
+             lcd::FollowBrakes brakes{.dry = some(8, 34)};
+             brakes.now = dice() < 0.5 ? brakes.dry : brakes.dry * some(0.2, 1);
+             brakes.lostToTow = dice() < 0.5 ? 0.0 : some(-1, 6);
+             hash.add(lcd::followingSpeed(speed, gaining, gap, brakes));
+         }},
+        {"giveWay",
+         [&] {
+             const lcd::GiveWay to = lcd::giveWay({.line = some(-4, 4),
+                                                   .halfRoad = some(0.6, 8),
+                                                   .inside = side(),
+                                                   .mine = some(-4, 4),
+                                                   .lateral = some(-4, 4),
+                                                   .gap = some(5, 100),
+                                                   .speed = some(5, 70)});
+             for (const double y : {to.lateral, to.pace, std::min(999.0, to.cap)})
+                 hash.add(y);
+         }},
+    };
+    const Json& expected = reference().at("makings").at("rules");
+    REQUIRE(expected.size() == rules.size());
+    std::uint32_t seed = 100;
+    for (const Json& rule : expected) {
+        const auto name = rule[0].get<std::string>();
+        INFO(name);
+        dice = lcd::Dice(seed++);
+        hash = {};
+        const std::function<void()>& ask = rules.at(name);
+        for (std::size_t k = 1; k <= 1000 * rule[1].size(); k++) {
+            ask();
+            if (k % 1000 == 0 && hash.text() != rule[1][k / 1000 - 1].get<std::string>()) {
+                FAIL_CHECK("in the calls to ", k);
+                break;
+            }
+        }
+    }
+
+    lcd::IncidentHeat heat;
+    for (const Json& step : reference().at("makings").at("calming")) {
+        heat.note(step[0]);
+        heat.cool(step[1]);
+        CHECK(heat.caution() == step[2].get<double>());
+    }
 }

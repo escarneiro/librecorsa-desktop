@@ -73,6 +73,8 @@ public:
 
     Mode mode() const { return mode_; }
     bool racing() const { return mode_ == Mode::Racing; }
+    /// The car goes where it wants, or stands, or is just coming back: the others go round it
+    bool lost() const;
     /// Waits to be moved
     bool needsMarshals() const { return needsMarshals_; }
 

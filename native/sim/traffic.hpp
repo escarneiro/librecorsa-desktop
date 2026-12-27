@@ -6,13 +6,14 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace lcd {
 
 /// The computer's cars out on the circuit with the player, each with a driver, and no race between them: they
-/// lap at their own pace, rolling from the start, and don't make way for anybody yet (for 8.9). The player
-/// feels the air behind them, and their touch.
+/// lap at their own pace, rolling from the start, and pass, give room and go round each other and the player
+/// as in one. The player feels the air behind them, and their touch.
 class Traffic {
 public:
     struct Wish {
@@ -30,10 +31,13 @@ public:
             std::shared_ptr<const AutopilotEdges> edges);
 
     /// From the player's car on, each on its line and as new
+    /// @param player has to live as long as this, or until the next start
     /// @param seed the same one makes the same drive
     void start(DrivenCar& player, std::uint32_t seed, DamageLevel damage);
     /// After the player's own step, in the weather that its car has
-    void drive(double seconds, DrivenCar& player);
+    void drive(double seconds);
+    /// What their touch did to the player's car in the last step
+    std::span<const CarDamage::Hit> playerHits() const { return field_.playerHits(); }
 
     /// In the order of the cars. Those that the marshals took away stay in it (`ComputerDriver::removed`)
     const std::vector<std::unique_ptr<ComputerDriver>>& drivers() const { return field_.drivers(); }
@@ -43,7 +47,8 @@ private:
     std::vector<std::unique_ptr<DrivenCar>> cars_;
     DriverField field_;
     std::optional<double> apart_;
-    bool started_ = false;
+    /// None before the start
+    DrivenCar* player_ = nullptr;
 };
 
 } // namespace lcd

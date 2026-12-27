@@ -28,6 +28,9 @@ struct SkillLevel {
     double mistakes = 0.0;
     /// Times how far each driver is from the best
     double field = 1.0;
+    /// Added to how careful a driver is with others, and times how hard it covers the inside
+    double caution = 0.0;
+    double covering = 1.0;
 };
 inline constexpr double kUsualSkill = 95.0;
 SkillLevel skillLevel(double skill);

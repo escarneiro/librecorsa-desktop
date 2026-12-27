@@ -17,10 +17,10 @@ struct Anchor {
     SkillLevel level;
 };
 constexpr std::array kAnchors{
-    Anchor{0.0, {0.94, 0.14, 0.965, 0.05, 0.5, 0.3, 1.0}},
-    Anchor{35.0, {0.97, 0.06, 0.985, 0.03, 0.3, 0.1, 1.0}},
-    Anchor{70.0, {1.0, 0.0, 1.0, 0.012, 0.1, 0.0, 1.0}},
-    Anchor{100.0, {1.022, 0.0, 1.02, 0.0025, 0.015, 0.0, 0.65}},
+    Anchor{0.0, {0.94, 0.14, 0.965, 0.05, 0.5, 0.3, 1.0, 0.35, 0.3}},
+    Anchor{35.0, {0.97, 0.06, 0.985, 0.03, 0.3, 0.1, 1.0, 0.15, 0.7}},
+    Anchor{70.0, {1.0, 0.0, 1.0, 0.012, 0.1, 0.0, 1.0, 0.0, 1.0}},
+    Anchor{100.0, {1.022, 0.0, 1.02, 0.0025, 0.015, 0.0, 0.65, -0.15, 1.4}},
 };
 
 /// Corners closer than this are one (m)
@@ -49,7 +49,7 @@ SkillLevel skillLevel(double skill) {
     SkillLevel out;
     for (const auto of :
          {&SkillLevel::pace, &SkillLevel::brakeReserve, &SkillLevel::corners, &SkillLevel::lapSpread,
-          &SkillLevel::brakeSpread, &SkillLevel::mistakes, &SkillLevel::field})
+          &SkillLevel::brakeSpread, &SkillLevel::mistakes, &SkillLevel::field, &SkillLevel::caution, &SkillLevel::covering})
         out.*of = a.*of + (b.*of - a.*of) * u;
     return out;
 }

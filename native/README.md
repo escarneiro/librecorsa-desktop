@@ -369,8 +369,9 @@ npx tsx native/tools/cars-together-reference.ts > native/tests/cars_together_ref
 
 In a drive the computer drives them (`sim/traffic`), on the simulation's thread. `sim/computer_drivers` is one driver and a
 field of them; `sim/driver_tuning` sets a car's pace for its driver, `sim/driver_hands` works its controls, `sim/section_learning`
-learns each corner from the laps before, and `sim/dice` is the web's chance. They lap at their own pace and don't look out for
-each other or for the player yet. `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
+learns each corner from the laps before, and `sim/dice` is the web's chance. `sim/traffic_plan` plans each one's way among the
+others and the player (follow, pass, cover, give room, go round what stands there), by the rules in `sim/racecraft`.
+`--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):
 
 ```sh

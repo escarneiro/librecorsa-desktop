@@ -47,13 +47,13 @@ void Traffic::start(DrivenCar& player, std::uint32_t seed, DamageLevel damage) {
                     lineOffset(track_.sampleAt(s), drivenLine(car.vehicle().car())));
     }
     Weather* weather = player.weather() ? &*player.weather() : nullptr;
-    field_.start(seed, false, damage, weather);
-    started_ = true;
+    field_.start(seed, false, damage, weather, &player);
+    player_ = &player;
 }
 
-void Traffic::drive(double seconds, DrivenCar& player) {
-    if (started_)
-        field_.drive(seconds, player.weather() ? &*player.weather() : nullptr, &player);
+void Traffic::drive(double seconds) {
+    if (player_ != nullptr)
+        field_.drive(seconds, player_->weather() ? &*player_->weather() : nullptr);
 }
 
 } // namespace lcd

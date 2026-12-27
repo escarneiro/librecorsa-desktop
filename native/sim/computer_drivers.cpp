@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace lcd {
 
@@ -34,15 +35,31 @@ constexpr double kMostPace = 1.035;
 /// Between places in the table of corners (m)
 constexpr double kCornerGrid = 5.0;
 
-// Across the road (m), and how fast it goes there (m/s)
-constexpr double kRoadEdge = 1.2;
+/// From its line, at the start (m)
 constexpr double kMostAside = 6.0;
-constexpr double kSideways = 2.2;
-/// A bend and a tight one (1/m)
-constexpr double kBend = 0.006;
-constexpr double kTightBend = 0.012;
-/// Everyone leaves the start's lanes after this (m)
-constexpr double kStartLanes = 900.0;
+/// As near to the road's edge as an error under pressure takes it (m)
+constexpr double kSlipEdge = 0.55;
+/// Between two errors (s)
+constexpr double kCalm = 14.0;
+
+// What another car's touch has to do to startle a driver: turn the car (rad/s), push it sideways, or hit it
+// so hard (m/s). Twice that is a strong one
+constexpr double kKnockTurn = 0.18;
+constexpr double kKnockSideways = 0.9;
+constexpr double kKnock = 3.0;
+constexpr double kStrongKnock = 4.0;
+// How much an accident adds to everybody's care: a car lost, one in a wall, and two that touch, harder than
+// some speeds (m/s)
+constexpr double kHotLoss = 1.0;
+constexpr double kHotWall = 0.6;
+constexpr double kHotTouch = 0.3;
+constexpr double kHotCrash = 0.75;
+constexpr double kTouches = 1.5;
+constexpr double kCrashes = 3.5;
+/// Slower ones break nothing (m/s)
+constexpr double kBreaks = 1.0;
+/// Brakes that others count on in a car that nobody has measured (m/s²)
+constexpr double kUsualBraking = 12.0;
 
 /// Once the weather has called for other tyres so long (s), they go on
 constexpr double kTyreChange = 25.0;
@@ -58,7 +75,6 @@ constexpr double kWarmGrip = 0.96;
 // Out of the race from this much damage, and taken away after some seconds
 constexpr double kWrecked = 0.85;
 constexpr double kTakenAway = 20.0;
-constexpr double kCarLength = 5.0;
 
 /// The tyres' grip in the wet as the drivers judge it, not each car's own
 WetTraits usualTraits(CompoundSlot compound) {
@@ -85,6 +101,50 @@ double launchReaction(double skill, double chance, double mess) {
     const double reacts = 0.3 - 0.13 * k + (chance - 0.5) * 0.1;
     const double messes = 0.17 - 0.13 * k;
     return reacts + (mess < messes ? 0.2 + 0.3 * (mess / messes) : 0.0);
+}
+
+struct HeadedCar {
+    /// In the world, and against the road (rad)
+    double heading = 0.0;
+    double askew = 0.0;
+};
+HeadedCar headedOf(const DrivenCar& car, const Track& track) {
+    const Vector3 road = track.sampleAt(car.place().s).tangent;
+    const Quaternion& q = car.vehicle().state().orientation;
+    const double heading = js::atan2(2.0 * (q.x * q.z + q.w * q.y), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+    const double off = heading - js::atan2(road.x, road.z);
+    return {.heading = heading, .askew = js::atan2(js::sin(off), js::cos(off))};
+}
+
+/// From one place to another, no farther than so much
+double nearer(double from, double to, double most) {
+    return from + js::max(-most, js::min(most, to - from));
+}
+
+RoadCar seenOf(const DrivenCar& car, const Track& track) {
+    const CarPlace& at = car.place();
+    const VehicleState& state = car.vehicle().state();
+    const Vector3 right = track.sampleAt(at.s).binormal;
+    const HeadedCar headed = headedOf(car, track);
+    return {.there = true,
+            .s = at.s,
+            .lateral = at.lateral,
+            .speed = at.forwards,
+            .across = (state.velocity.x * right.x + state.velocity.z * right.z) /
+                      orElse(js::hypot(right.x, right.z), 1.0),
+            // As the web's cars state it, in g
+            .gaining = car.gaining() / kGravity * kGravity,
+            .heading = headed.heading,
+            .askew = headed.askew,
+            .throttle = car.vehicle().lastInput().throttle,
+            .brake = car.vehicle().lastInput().brake,
+            .inPits = at.pit.has_value(),
+            .line = drivenLine(car.vehicle().car())};
+}
+
+double brakesOf(const DrivenCar& car) {
+    const std::optional<MeasuredLimits>& limits = car.vehicle().car().autopilot.paceLimits;
+    return limits ? hardestBraking(*limits, js::max(15.0, car.place().forwards)) : kUsualBraking;
 }
 
 } // namespace
@@ -186,8 +246,10 @@ void ComputerDriver::ready(std::uint32_t seed, int race, bool standing, DamageLe
     const double chance = dice_();
     const double reacts = launchReaction(skill_, chance, dice_());
     reacts_ = standing ? reacts : 0.0;
-    // Off the grid in its own lane, rather than across the others to the line
-    startLane_ = car_.place().lateral;
+    slip_.reset();
+    calmUntil_ = 0.0;
+    touched_ = false;
+    // From where it stands, rather than across the others to the line
     aside_ = clamp(car_.place().lateral - lineHere(), -kMostAside, kMostAside);
     driver.offset = aside_;
     stuck_ = 0.0;
@@ -267,15 +329,14 @@ void ComputerDriver::chooseTyres(CompoundSlot called, double seconds) {
     }
 }
 
-double ComputerDriver::paceIn(const Weather& weather) const {
-    const CompoundSlot compound = car_.compound();
+double paceIn(const Weather& weather, const DrivenCar& car, const Track& track) {
+    const CompoundSlot compound = car.compound();
     if (!(weather.water() > 0.0) && !forRain(compound))
         return 1.0;
-    const CarPlace& at = car_.place();
-    const double water =
-        weather.waterAt(at.s, at.lateral, lineOffset(circuit_.track.sampleAt(at.s), RacingLine::F1));
+    const CarPlace& at = car.place();
+    const double water = weather.waterAt(at.s, at.lateral, lineOffset(track.sampleAt(at.s), RacingLine::F1));
     const WetTraits tyre = usualTraits(compound);
-    const double severity = car_.vehicle().realism.wet;
+    const double severity = car.vehicle().realism.wet;
     const auto gripAt = [&](double speed) {
         return tyre.dryGrip * wetGrip(tyre, water, speed, severity, 0.0);
     };
@@ -329,40 +390,73 @@ double ComputerDriver::damagedGrip() const {
     return js::min(js::min(1.0 - 0.35 * damage_.overall(), axle(0)), axle(2));
 }
 
-void ComputerDriver::plan(const Weather* weather, double seconds) {
-    const CarPlace& at = car_.place();
-    const Track& track = circuit_.track;
-    const double inWeather = weather != nullptr ? paceIn(*weather) : 1.0;
-    const double wet = clamp((1.0 - inWeather) / 0.25, 0.0, 1.0);
-    const TrackSample here = track.sampleAt(at.s);
-    const double line = lineOffset(here, drivenLine(car_.vehicle().car()));
-    const double half = here.width / 2.0 - kRoadEdge;
+RoadCar ComputerDriver::seen() const {
+    RoadCar out = seenOf(car_, circuit_.track);
+    out.distance = clock_.distance();
+    out.driven = clock_.distance() - clock_.startedAt();
+    out.laps = clock_.laps();
+    out.pace = pace_;
+    out.retired = retired();
+    out.lost = hands_.lost();
+    out.racing = hands_.racing();
+    out.aside = aside_;
+    out.goal = goal_;
+    out.rate = rate_;
+    return out;
+}
 
-    // As far as it needs to brake: no corner is met far from the line
-    double bend = std::abs(here.curvature);
-    const double looks = 30.0 + (at.forwards * at.forwards) / 60.0;
-    for (double d = 10.0; d <= looks; d += 10.0)
-        bend = js::max(bend, std::abs(track.curvatureAt(std::fmod(at.s + d, track.length()))));
-    const double most = bend > kTightBend ? 1.2 : bend > kBend ? 2.5 : kMostAside;
-    if (startLane_ && (bend > kBend || clock_.distance() - clock_.startedAt() > kStartLanes))
-        startLane_.reset();
-    const double wanted = startLane_ ? clamp(clamp(*startLane_, -half, half) - line, -most, most) : 0.0;
-    const double step = kSideways * (1.0 - 0.45 * wet) * seconds;
-    aside_ += js::max(-step, js::min(step, wanted - aside_));
+RoadDriver ComputerDriver::mind(const Weather* weather) const {
+    return {.skill = skill_,
+            .aggression = profile_.aggression,
+            .caution = level_.caution,
+            .covering = level_.covering,
+            .manner = car_.vehicle().car().manner,
+            .inWeather = weather != nullptr ? paceIn(*weather, car_, circuit_.track) : 1.0,
+            .braking = brakesOf(car_),
+            .lostToTow = car_.vehicle().brakingLostToTow()};
+}
+
+void ComputerDriver::follow(const Course& course, double inWeather, double seconds, double now) {
+    if (course.mayErr && !slip_ && now >= calmUntil_ && course.nerves.pressure > 0.15) {
+        UnderPressure nerves = course.nerves;
+        nerves.steadiness = clamp(kSteadiness + profile_.steadiness, 0.0, 1.0);
+        slip_ = slipUnder(nerves, seconds, now, dice_);
+        if (slip_) {
+            calmUntil_ = now + kCalm;
+            tally_.mistakes++;
+        }
+    }
+    goal_ = course.goal;
+    double slipping = 1.0;
+    if (slip_) {
+        if (const std::optional<Slip::Now> how = slip_->at(now)) {
+            slipping = how->pace;
+            if (course.alone && how->right != 0.0)
+                goal_ = clamp(course.line + course.goal + how->right, -(course.half - kSlipEdge),
+                              course.half - kSlipEdge) -
+                        course.line;
+        } else {
+            slip_.reset();
+        }
+    }
+    rate_ = course.rate;
+    aside_ = nearer(aside_, goal_, rate_ * seconds);
     // Where the line comes to the road's edge, not over it
     if (hands_.racing())
-        aside_ = clamp(aside_, js::min(0.0, -half - line), js::max(0.0, half - line));
+        aside_ =
+            clamp(aside_, js::min(0.0, -course.half - course.line), js::max(0.0, course.half - course.line));
 
     // Off its line and behind others a corner is tighter
     const double inWake = 1.0 - 0.05 * js::max(0.0, 1.0 - wakeShare_);
     const double cold = inWeather >= 0.999 ? coldPace() : 1.0;
     const double planned = pace_ * inWeather * cold * std::sqrt(damagedGrip());
-    const double far = js::max(0.0, std::abs(aside_) - most);
+    const double far = js::max(0.0, std::abs(aside_) - course.reach);
     Autopilot& driver = car_.autopilot();
     driver.offset = aside_;
-    driver.pace =
-        js::min(kMostPace, planned) * ((1.0 - 0.012 * std::abs(aside_)) * (1.0 - 0.015 * far)) * inWake;
-    driver.cap = std::numeric_limits<double>::infinity();
+    driver.pace = js::min(kMostPace, planned * course.push * course.cutBack) *
+                  ((1.0 - 0.012 * std::abs(aside_)) * (1.0 - 0.015 * far)) * inWake * course.yields *
+                  slipping;
+    driver.cap = course.cap;
     driver.steeringGain = 1.0;
     // The car has learnt how fast a corner is
     if (ownVersion_ != driver.line().version())
@@ -371,15 +465,11 @@ void ComputerDriver::plan(const Weather* weather, double seconds) {
 
 HandledCar ComputerDriver::handled() const {
     const CarPlace& at = car_.place();
-    const TrackSample here = circuit_.track.sampleAt(at.s);
-    const Quaternion& q = car_.vehicle().state().orientation;
-    const double heading = js::atan2(2.0 * (q.x * q.z + q.w * q.y), 1.0 - 2.0 * (q.x * q.x + q.y * q.y)) -
-                           js::atan2(here.tangent.x, here.tangent.z);
     return {.forwards = at.forwards,
             .sideways = at.sideways,
             .turning = at.turning,
-            .roadTurning = at.forwards * here.curvature,
-            .heading = js::atan2(js::sin(heading), js::cos(heading)),
+            .roadTurning = at.forwards * circuit_.track.sampleAt(at.s).curvature,
+            .heading = headedOf(car_, circuit_.track).askew,
             .lateral = at.lateral,
             .steer = car_.steering(),
             .throttle = car_.vehicle().lastInput().throttle,
@@ -432,24 +522,36 @@ bool ComputerDriver::stuck(double seconds) {
     return hands_.needsMarshals();
 }
 
-void ComputerDriver::moved() {
-    // On the tyres it had
+void ComputerDriver::touched(const CarTouch::Side& how, double speed, const ComputerDriver& held) {
+    touched_ = true;
+    const auto more = [&how, speed](double times, double hit) {
+        return std::abs(how.turned) > times * kKnockTurn || how.sideways > times * kKnockSideways ||
+               speed > hit;
+    };
+    if (more(1.0, kKnock))
+        hands_.knock(held.handled(), more(2.0, kStrongKnock));
+    if (speed > kBreaks)
+        damage_.hit({.left = how.left, .forward = how.forward, .speed = speed, .wall = false});
+}
+
+void ComputerDriver::moved(double lateral) {
     const double line = lineHere();
-    car_.toPlace(car_.place().s, 0.0, line, true);
+    // On the tyres it had
+    car_.toPlace(car_.place().s, 0.0, lateral, true);
     // Settling moved it a little
-    if (const double off = line - car_.place().lateral; off != 0.0) {
+    if (const double off = lateral - car_.place().lateral; off != 0.0) {
         const Vector3 right = circuit_.track.sampleAt(car_.place().s).binormal;
         const double size = js::hypot(right.x, right.z);
         car_.shove({.move = {.x = right.x / size * off, .z = right.z / size * off}, .velocity = {}});
     }
-    aside_ = 0.0;
+    aside_ = lateral - line;
     tally_.recoveries++;
     tally_.marshals++;
     learning_.interrupt();
     hands_.moved();
 }
 
-void ComputerDriver::judge(double seconds, double now) {
+void ComputerDriver::judge(double seconds, double now, IncidentHeat& heat) {
     if (removed_)
         return;
     const CarPlace& at = car_.place();
@@ -458,13 +560,15 @@ void ComputerDriver::judge(double seconds, double now) {
         const WallImpact& hit = car_.lastImpact();
         if (hit.speed >= DriverHands::kWallKnock)
             hands_.knock(handled());
-        damage_.hit({.left = hit.place.x, .forward = hit.place.z, .speed = hit.speed});
+        if (damage_.hit({.left = hit.place.x, .forward = hit.place.z, .speed = hit.speed}))
+            heat.note(kHotWall);
     }
     if (!damage_.pristine()) {
         car_.vehicle().damage = damage_.effects();
         if ((damage_.out() || damage_.overall() >= kWrecked) && !retired()) {
             retiredAt_ = now;
             hands_.retire();
+            heat.note(kHotLoss);
         }
         if (retired() && now - *retiredAt_ > kTakenAway && std::abs(at.forwards) < 1.0) {
             removed_ = true;
@@ -490,28 +594,64 @@ void ComputerDriver::judge(double seconds, double now) {
                      .away = std::abs(at.lateral - aim),
                      .slip = slip,
                      .locked = car_.vehicle().lastInput().brake > 0.2 && locked < -0.2,
-                     .aside = aside_});
+                     .aside = aside_,
+                     .touched = std::exchange(touched_, false)});
     if (clock_.update(at.s, now))
         newLap();
 }
 
-DriverField::DriverField(const Track& track) : circuit_(track), together_(track) {}
+DriverField::DriverField(const Track& track)
+    : circuit_(track), together_(track), plan_(track), playerClock_(track.length()) {}
 
 ComputerDriver& DriverField::add(DrivenCar& car, const DriverProfile& profile, double skill) {
     return *drivers_.emplace_back(std::make_unique<ComputerDriver>(car, circuit_, profile, skill));
 }
 
-void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, Weather* weather) {
+const OwnPace& DriverField::paceOf(const CarData& car) {
+    const auto known = pacesByModel_.find(car.model);
+    if (known != pacesByModel_.end())
+        return known->second;
+    return pacesByModel_.try_emplace(car.model, circuit_.track, drivenLine(car), car.autopilot.paceLimits)
+        .first->second;
+}
+
+void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, Weather* weather,
+                        DrivenCar* player) {
     now_ = 0.0;
     races_++;
-    for (const auto& driver : drivers_)
+    heat_ = {};
+    player_ = player;
+    playerAside_.reset();
+    playerHits_.clear();
+    paces_.clear();
+    for (const auto& driver : drivers_) {
         driver->ready(seed, races_, standing, damage);
+        paces_.push_back(&paceOf(driver->car().vehicle().car()));
+    }
+    if (player != nullptr) {
+        paces_.push_back(&paceOf(player->vehicle().car()));
+        playerClock_.start(player->place().s);
+    }
+    plan_.start(paces_.size(), !standing);
+    // Off the start in its own lane
+    for (std::size_t i = 0; i < drivers_.size(); i++)
+        plan_.holdLane(i, drivers_[i]->car().place().lateral);
     if (weather != nullptr)
         for (const CompoundSlot called = calledFor(weather->lineWater()); const auto& driver : drivers_)
             driver->feel(*weather, called, 0.0);
     // On the tyres for it
     for (const auto& driver : drivers_)
         driver->newLap();
+    stirAir();
+}
+
+void DriverField::stirAir() {
+    cars_.clear();
+    for (const auto& driver : drivers_)
+        cars_.push_back(driver->removed() ? nullptr : &driver->car());
+    if (player_ != nullptr)
+        cars_.push_back(player_);
+    together_.stirAir(cars_);
 }
 
 bool DriverField::clearBehind(const DrivenCar& car) const {
@@ -522,7 +662,7 @@ bool DriverField::clearBehind(const DrivenCar& car) const {
         const CarPlace& it = other->place();
         const double ahead = wrapHalf(it.s - me.s, circuit_.track.length());
         // Not one that stands close by, or two that wait for each other never go
-        if (std::abs(ahead) < kCarLength && std::abs(it.lateral - me.lateral) < 3.0 &&
+        if (std::abs(ahead) < kRacerLength && std::abs(it.lateral - me.lateral) < 3.0 &&
             std::abs(it.forwards) > 3.0)
             return false;
         if (ahead < 0.0 && it.forwards > 3.0 && -ahead < js::max(40.0, it.forwards * 3.5))
@@ -531,29 +671,116 @@ bool DriverField::clearBehind(const DrivenCar& car) const {
     return true;
 }
 
-void DriverField::drive(double seconds, Weather* weather, DrivenCar* player) {
-    now_ += seconds;
-    cars_.assign(1, player);
-    for (const auto& driver : drivers_)
-        cars_.push_back(driver->removed() ? nullptr : &driver->car());
+void DriverField::lookAtRoad() {
+    std::vector<RoadCar>& road = plan_.cars();
+    for (std::size_t i = 0; i < drivers_.size(); i++) {
+        road[i] = drivers_[i]->removed() ? RoadCar{} : drivers_[i]->seen();
+        road[i].own = paces_[i];
+    }
+    if (player_ == nullptr)
+        return;
+    RoadCar& player = road.back() = seenOf(*player_, circuit_.track);
+    player.player = true;
+    player.own = paces_.back();
+    player.distance = playerClock_.distance();
+    player.driven = playerClock_.distance() - playerClock_.startedAt();
+    player.laps = playerClock_.laps();
+    player.aside = playerAside_.value_or(0.0);
+}
 
+void DriverField::guidePlayer(const Weather* weather, double seconds) {
+    const double inWeather = weather != nullptr ? paceIn(*weather, *player_, circuit_.track) : 1.0;
+    const RoadDriver mind{.caution = drivers_.empty() ? 0.0 : drivers_.front()->skillCaution(),
+                          .manner = player_->vehicle().car().manner,
+                          .inWeather = inWeather,
+                          .braking = brakesOf(*player_),
+                          .lostToTow = player_->vehicle().brakingLostToTow(),
+                          .forPlayer = true};
+    const std::size_t place = drivers_.size();
+    const Course course = plan_.plan(place, mind, heat_.caution());
+    const double aside =
+        clamp(nearer(*playerAside_, course.goal, course.rate * seconds),
+              js::min(0.0, -course.half - course.line), js::max(0.0, course.half - course.line));
+    playerAside_ = aside;
+    plan_.moves(place, aside, course.goal, course.rate);
+    Autopilot& driver = player_->autopilot();
+    driver.offset = aside;
+    driver.cap = course.cap;
+    // Its pace is the player's own choice
+    if (course.yields < 1.0)
+        driver.cap = js::min(driver.cap, circuit_.track.sampleAt(player_->place().s).plannedSpeed / 3.6 *
+                                             clamp(driver.pace, 0.3, 1.1) * course.yields);
+}
+
+void DriverField::touch(const CarTouch& touch) {
+    for (std::size_t side = 0; side < 2; side++) {
+        const CarTouch::Side& how = touch.sides[side];
+        // As in the web, where one place keeps what both hold: the second's
+        const std::size_t second = touch.cars[1];
+        if (const std::size_t car = touch.cars[side]; car < drivers_.size())
+            drivers_[car]->touched(how, touch.speed, *drivers_[second < drivers_.size() ? second : car]);
+        else if (touch.speed > kBreaks)
+            playerHits_.push_back(
+                {.left = how.left, .forward = how.forward, .speed = touch.speed, .wall = false});
+    }
+    if (touch.speed >= kTouches)
+        heat_.note(touch.speed >= kCrashes ? kHotCrash : kHotTouch);
+}
+
+void DriverField::drive(double seconds, Weather* weather) {
+    now_ += seconds;
+    playerHits_.clear();
     if (weather != nullptr)
         for (const CompoundSlot called = calledFor(weather->lineWater()); const auto& driver : drivers_)
             if (!driver->removed())
                 driver->feel(*weather, called, seconds);
-    together_.stirAir(cars_);
+    stirAir();
+
+    heat_.cool(seconds);
+    lookAtRoad();
+    if (player_ != nullptr && player_->autopilotDrives != playerAside_.has_value()) {
+        // Taken over by the autopilot, or handed back
+        plan_.forget(drivers_.size());
+        playerAside_ = player_->autopilotDrives ? std::optional(0.0) : std::nullopt;
+        player_->autopilot().offset = 0.0;
+        player_->autopilot().cap = std::numeric_limits<double>::infinity();
+    }
+    plan_.look(now_);
+    for (const std::size_t i : plan_.order()) {
+        if (i == drivers_.size()) {
+            if (playerAside_)
+                guidePlayer(weather, seconds);
+            continue;
+        }
+        ComputerDriver& driver = *drivers_[i];
+        if (driver.removed())
+            continue;
+        const RoadDriver mind = driver.mind(weather);
+        driver.follow(plan_.plan(i, mind, heat_.caution()), mind.inWeather, seconds, now_);
+        plan_.moves(i, driver.aside(), driver.goal(), driver.rate());
+    }
+
+    for (const auto& driver : drivers_) {
+        if (driver->removed())
+            continue;
+        const int spins = driver->tally().spins;
+        driver->drive(seconds, now_, clearBehind(driver->car()));
+        if (driver->tally().spins > spins)
+            heat_.note(kHotLoss);
+    }
+    for (const CarTouch& cars : together_.part(cars_, now_))
+        touch(cars);
+    for (std::size_t i = 0; i < drivers_.size(); i++) {
+        ComputerDriver& driver = *drivers_[i];
+        if (driver.removed() || !driver.stuck(seconds) || !clearBehind(driver.car()))
+            continue;
+        lookAtRoad();
+        driver.moved(plan_.setDown(i, now_));
+    }
     for (const auto& driver : drivers_)
-        if (!driver->removed())
-            driver->plan(weather, seconds);
-    for (const auto& driver : drivers_)
-        if (!driver->removed())
-            driver->drive(seconds, now_, clearBehind(driver->car()));
-    together_.part(cars_, now_);
-    for (const auto& driver : drivers_)
-        if (!driver->removed() && driver->stuck(seconds) && clearBehind(driver->car()))
-            driver->moved();
-    for (const auto& driver : drivers_)
-        driver->judge(seconds, now_);
+        driver->judge(seconds, now_, heat_);
+    if (player_ != nullptr)
+        playerClock_.update(player_->place().s, now_);
 }
 
 } // namespace lcd

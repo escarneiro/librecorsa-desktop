@@ -46,7 +46,7 @@ struct Out {
     void drive(double seconds, const lcd::PlayerInput& input = {}) {
         for (int i = 0; i < static_cast<int>(seconds / lcd::kVehicleStep); i++) {
             player.drive(lcd::kVehicleStep, input);
-            traffic.drive(lcd::kVehicleStep, player);
+            traffic.drive(lcd::kVehicleStep);
         }
     }
     std::vector<double> places() const {
@@ -173,6 +173,82 @@ TEST_CASE("traffic: the player feels the spray of a car just ahead") {
     CHECK(out.player.vehicle().surroundings.wakeDrag < 1.0);
 }
 
+TEST_CASE("traffic: a hit costs the player's car something") {
+    lcd::Traffic::Wish wish = threeCars();
+    wish.cars = 1;
+    // Into the back of the one ahead, which rolls off slowly
+    const auto crash = [&wish](lcd::DamageLevel damage) {
+        wish.apart = 40.0;
+        lcd::DriveThread drive(wish.kinds[1], testPad(), 4.0, nullptr, nullptr, wish);
+        drive.askCrew([damage](lcd::PitCrew& crew) { crew.damage().level = damage; });
+        drive.startOthers(7, damage);
+        drive.ask([](lcd::DrivenCar& car) { car.toPlace(car.place().s + 5.0, 45.0); });
+        lcd::PlayerInput full;
+        full.throttle = 1.0;
+        for (int i = 0; i < 5'000 && drive.state().steps < 1'500; i++) {
+            drive.set(full);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return drive.state().damage.has_value();
+    };
+    CHECK(crash(lcd::DamageLevel::Full));
+    CHECK_FALSE(crash(lcd::DamageLevel::Off));
+}
+
+TEST_CASE("traffic: they go round a player who stands on the road") {
+    lcd::Traffic::Wish wish = threeCars();
+    wish.apart = 14.0;
+    lcd::DrivenCar player(wish.kinds[1], testPad());
+    player.toPlace(100.0, 20.0);
+    lcd::Traffic traffic(wish, testPad(), nullptr, nullptr, player.edges());
+    traffic.start(player, 7, lcd::DamageLevel::Full);
+    // (On its middle, two that come up together wait for each other for good, in the web too)
+    player.toPlace(1000.0, 0.0, 3.0);
+    std::size_t hits = 0;
+    lcd::PlayerInput still;
+    still.brake = 1.0;
+    for (int i = 0; i < 45'000; i++) {
+        player.drive(lcd::kVehicleStep, still);
+        traffic.drive(lcd::kVehicleStep);
+        hits += traffic.playerHits().size();
+    }
+    CHECK(hits == 0);
+    for (const auto& driver : traffic.drivers()) {
+        CAPTURE(driver->car().place().s);
+        CAPTURE(driver->clock().laps());
+        CHECK(driver->clock().distance() - driver->clock().startedAt() > 2200.0);
+        CHECK(driver->damage().overall() == 0.0);
+        CHECK(driver->tally().spins == 0);
+    }
+}
+
+TEST_CASE("traffic: the player's autopilot keeps behind others, and lets go of them when the player drives") {
+    lcd::Traffic::Wish wish = threeCars();
+    wish.apart = 15.0;
+    wish.skill = 0.0;
+    lcd::DrivenCar player(wish.kinds[0], testPad());
+    player.autopilotDrives = true;
+    player.toPlace(100.0, 25.0);
+    lcd::Traffic traffic(wish, testPad(), nullptr, nullptr, player.edges());
+    traffic.start(player, 7, lcd::DamageLevel::Full);
+    double cap = 1000.0;
+    std::size_t hits = 0;
+    for (int i = 0; i < 20'000; i++) {
+        player.drive(lcd::kVehicleStep, {});
+        traffic.drive(lcd::kVehicleStep);
+        cap = std::min(cap, player.autopilot().cap);
+        hits += traffic.playerHits().size();
+    }
+    // It follows, on their speed
+    CHECK(cap < 40.0);
+    CHECK(hits == 0);
+    CHECK(player.place().forwards > 10.0);
+    player.autopilotDrives = false;
+    traffic.drive(lcd::kVehicleStep);
+    CHECK(player.autopilot().offset == 0.0);
+    CHECK(std::isinf(player.autopilot().cap));
+}
+
 TEST_CASE("traffic: nobody laps a hill climb") {
     lcd::TrackData data = testPad().data();
     data.pointToPoint = lcd::PointToPoint{.finishS = 2100.0, .endS = 2500.0, .startS = 6000.0};
@@ -181,7 +257,7 @@ TEST_CASE("traffic: nobody laps a hill climb") {
     lcd::Traffic traffic(threeCars(), hill, nullptr, nullptr, player.edges());
     CHECK(traffic.drivers().empty());
     traffic.start(player, 1, lcd::DamageLevel::Off);
-    traffic.drive(lcd::kVehicleStep, player);
+    traffic.drive(lcd::kVehicleStep);
 }
 
 TEST_CASE("traffic: on the drive's thread as without one") {

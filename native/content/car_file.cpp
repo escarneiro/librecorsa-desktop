@@ -943,6 +943,14 @@ void tables(CarData& out, Fields& from) {
             throw std::runtime_error(limits.where("speedsMs") + " and the others aren't equally long");
         return read;
     };
+    if (from.has("racecraft")) {
+        Fields own = from.inside("racecraft");
+        out.manner = {.pullOut = own.number("pullOutScale"),
+                      .lateBraking = own.number("brakingShareAdd"),
+                      .cutsBack = own.number("switchbackBias"),
+                      .covers = own.number("defendScale")};
+        own.done();
+    }
     out.autopilot.limits = maybe(from, "limits", measured);
     out.autopilot.paceLimits = from.has("baseLimits") ? maybe(from, "baseLimits", measured) : out.autopilot.limits;
 }

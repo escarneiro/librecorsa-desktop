@@ -4,11 +4,15 @@
  *   for others, a firmer hand, waiting for the start) and the lighter physics of a field's cars, on the Test Pad and on
  *   its made-up model;
  * - what makes a driver: skill, dice, the corners of a lap, target speeds, hands and learning, on made-up numbers;
- * - its field (`AiOpponentField`) in races where every driver plans as if alone on the road.
+ * - its judgements about other cars (`ai-racecraft.ts`), on numbers by chance;
+ * - its field (`AiOpponentField`) in races, with the player's car or without.
+ *
+ * The races are shared out among some processes of the tool (`PART=`).
  *
  * In a checkout of upstream's main with this folder and `native/tests` copied into it, from the repository's root:
  *   npx tsx native/tools/computer-drivers-reference.ts > native/tests/computer_drivers_reference.json
  */
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
@@ -18,8 +22,10 @@ import { pitLaneWallExcluder, TrackColliderQuery, TrackWallQuery } from "../../s
 import { AiCarControl, aiControlTraits } from "../../src/lib/sim/ai-car-control";
 import { AI_DRIVERS, AI_RESERVE_DRIVERS } from "../../src/lib/sim/ai-drivers";
 import { AiSectionLearner } from "../../src/lib/sim/ai-learning";
-import { AiOpponentField } from "../../src/lib/sim/ai-opponents";
+import { AiOpponentField, DEFAULT_RACECRAFT, followCapMs } from "../../src/lib/sim/ai-opponents";
+import * as craft from "../../src/lib/sim/ai-racecraft";
 import { aiSkillModifiers, buildTargetSpeedProfile, cornerSections, decelEnvelope, gaussian, hashString, inSection, seededRng } from "../../src/lib/sim/ai-tuning";
+import { blueFlagYieldTarget } from "../../src/lib/sim/blue-flags";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 import { roadFacing } from "../../src/lib/sim/track-colliders";
 import { DEFAULT_TRACK_EVOLUTION_SAMPLE } from "../../src/lib/sim/track-evolution";
@@ -28,6 +34,7 @@ import { getActiveSurfaceTable, getActiveTrackData, type RawTrackJson, setActive
 import type { ControlInputs } from "../../src/types/f1";
 
 const CHUNK = 250;
+const PARTS = 7;
 const DT = 0.002;
 const CARS: Record<string, CarSimProfile> = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE };
 const [VW, R33, R32] = Object.keys(CARS);
@@ -66,14 +73,17 @@ function lookAt(sim: F12026CarSim, hash: Hash): void {
 const SWINGS = [[380, 480, -9], [790, 860, -7], [900, 1300, -6.5], [1420, 1620, 7.5]];
 
 /** `tallKerbs`: the model's, where the circuit says how tall its kerbs may stand, so that cars keep off the tallest */
-type Where = "pad" | "padModel" | "tallKerbs";
+type Where = "pad" | "padModel" | "tallKerbs" | "narrow";
+/** Its road from here to there (m), and how wide (m) */
+const NARROWS = [[0, 1800, 12.4], [380, 1650, 9], [700, 960, 5.8]];
 const RAW = readFileSync("test-content/tracks/test_pad/track_data.json", "utf8");
 const grounds: Partial<Record<Where, TrackColliderQuery>> = {};
 let padWalls: TrackWallQuery;
 const PAD_BARRIERS = ["Pad_Armco"];
 function circuit(where: Where) {
   const raw = JSON.parse(RAW);
-  if (where !== "pad")
+  if (where === "narrow") for (const [from, to, width] of NARROWS) for (const p of raw.samples) if (p.s >= from && p.s < to) p.w = width;
+  if (where === "padModel" || where === "tallKerbs")
     for (const p of raw.samples) {
       const swing = SWINGS.find(([from, to]) => p.s > from && p.s < to);
       if (swing) for (const key of ["ro", "roGt3", "roRoad"]) if (key === "ro" || key in p) p[key] = swing[2] * Math.sin((Math.PI * (p.s - swing[0])) / (swing[1] - swing[0]));
@@ -272,11 +282,90 @@ function learning(seed: number) {
   return { seed, hash: hash.text };
 }
 
+// What a driver makes of others: each rule on numbers by chance, in the same order as in the test
+type Roll = () => number;
+const LEN = 5;
+const WID = 1.95;
+const RULES: Record<string, (rng: Roll, some: (from: number, to: number) => number, side: () => number, corner: () => number) => (number | boolean)[]> = {
+  alongside: (rng, some) => [craft.overlapNow(rng() < 0.5, some(-7, 7), some(-5, 5), LEN, WID)],
+  ownsCorner: (_, some, side) => [craft.ownsCorner(some(-6, 6), some(-4, 4), some(-4, 4), side(), LEN)],
+  brakingDistance: (_, some) => [craft.brakingDistanceM(some(5, 80), some(5, 80), some(0, 20))],
+  canPass: (_, some, __, corner) => [craft.passFeasible({ gapM: some(-2, 25), closingMs: some(-1, 12), speedMs: some(0, 70), distToCornerM: corner(), brakingZoneM: some(0, 150), brakeGainM: some(-5, 25), brakingShare: some(0.1, 0.9) })],
+  crawls: (_, some) => [craft.isHazardSpeed(some(0, 30), some(0, 80))],
+  blockedHalf: (_, some) => [craft.hazardHalfWidthM(some(-3.2, 3.2), LEN, WID)],
+  wayPast: (rng, some) => {
+    const n = Math.floor(rng() * 5);
+    const cars = Array.from({ length: n }, () => ({ latM: some(-8, 8), halfM: some(0.9, 2.9) }));
+    const way = craft.hazardGapLine(cars, some(2.5, 8), WID, some(-5, 5));
+    return way ? [way.latM, way.roomM] : [-99];
+  },
+  travelled: (_, some) => [craft.travelM(some(-2, 60), some(-25, 10), some(0, 2))],
+  attackSide: (_, some, side, corner) => [craft.chooseAttackSide({ roomLeftM: some(0, 8), roomRightM: some(0, 8), passSpacingM: some(2.3, 3), insideSign: side(), distToCornerM: corner(), brakingZoneM: some(0, 150), myLatM: some(-2, 2), aheadLatM: 0 })],
+  coverAt: (rng, some, side) => [craft.chooseDefenseTarget({ lineLatM: some(-4, 4), myLatM: some(-4, 4), attackerLatM: some(-5, 5), halfRoadM: some(0.6, 8), insideSign: side(), defendReachM: DEFAULT_RACECRAFT.defendReachM, defendStrength: some(-0.1, 1.2), onStartLane: rng() < 0.3 })],
+  canStillCover: (_, some) => [craft.canStartDefenseMove({ alreadyDefending: false, defendMoves: 0, brake: 0, anyAlongside: false, attackerGapM: some(0, 25), attackerClosingMs: some(-3, 20), carLenM: LEN, defendRoomS: DEFAULT_RACECRAFT.defendRoomS })],
+  pressureFrom: (_, some) => [craft.pressureFactor(some(-1, 26), some(-4, 8))],
+  slipUnder: (rng, some, side) => {
+    const event = craft.rollPressureMistake({ dt: some(0, 60), nowS: some(0, 100), pressure: some(0, 1), consistency: some(0, 1.1), skill: some(0, 100), inCorner: rng() < 0.5, approachingCorner: rng() < 0.6, braking: rng() < 0.6, acceleratingExit: rng() < 0.6, speedMs: some(10, 60), highDownforce: false, insideSign: side(), rng });
+    if (!event) return [-1];
+    return [["lockup", "missed_apex", "exit_snap"].indexOf(event.kind), event.durationS, event.severity, event.cornerSide, ...[-0.1, 0.2, 0.5, 0.9, 1.2].flatMap((part) => {
+      const now = craft.mistakeModifiersAt(event, event.startedAtS + part * event.durationS);
+      return now.active ? [now.paceMult, now.latOffsetM] : [-1];
+    })];
+  },
+  tightness: (_, some) => [craft.tightCorridorFactor({ halfWidthM: some(2, 8), curvatureAbs: some(0, 0.05), refSpeedMs: some(5, 50) })],
+  startsCutBack: (_, some, side) => [craft.shouldStartSwitchback({ insideSign: side(), distToCornerM: some(5, 200), brakingZoneM: some(0, 80), cornerSpeedMs: some(20, 50), insideRoomM: some(0, 4), outsideRoomM: some(2, 8), passSpacingM: some(2.3, 3), aheadGapM: some(3, 25), carLenM: LEN, skill: some(40, 100), switchbackBias: some(0.4, 1.2) })],
+  cutBack: (rng, some, side, corner) => {
+    const to = craft.switchbackTarget({ phase: rng() < 0.7 ? "wide" : "cutback", insideSign: side(), halfRoadM: some(0.8, 8), aheadLatM: some(-5, 5), aheadGapM: some(0, 20), carLenM: LEN, passSpacingM: some(2.3, 3), inCorner: rng() < 0.3, distToCornerM: corner() });
+    return [to.phase === "wide", to.targetLatM, to.paceMult];
+  },
+  followingSpeed: (rng, some) => {
+    const ahead = { vxMs: some(-3, 80), telemetry: { longitudinalG: some(-2.5, 1) } } as unknown as Parameters<typeof followCapMs>[0];
+    const gap = some(-3, 80);
+    const dry = some(8, 34);
+    return [followCapMs(ahead, gap, DEFAULT_RACECRAFT, rng() < 0.5 ? dry : dry * some(0.2, 1), dry, rng() < 0.5 ? 0 : some(-1, 6))];
+  },
+  giveWay: (_, some, side) => {
+    const to = blueFlagYieldTarget({ lineLatM: some(-4, 4), halfRoadM: some(0.6, 8), insideSign: side(), myLatM: some(-4, 4), lapperLatM: some(-4, 4), gapM: some(5, 100), lapperSpeedMs: some(5, 70) });
+    return [to.targetLatM, to.paceScale, Math.min(999, to.speedCapMs)];
+  },
+};
+function rules(name: string, seed: number) {
+  const rng = seededRng(seed);
+  const some = (from: number, to: number) => from + (to - from) * rng();
+  const side = () => Math.floor(rng() * 3) - 1;
+  const corner = () => (rng() < 0.2 ? Infinity : 300 * rng());
+  const hash = new Hash();
+  const hashes: string[] = [];
+  const seen = new Set<string>();
+  for (let k = 1; k <= 20000; k++) {
+    const out = RULES[name](rng, some, side, corner).map(Number);
+    for (const y of out) hash.add(y);
+    if (k <= 2000) seen.add(out.join());
+    if (k % 1000 === 0) hashes.push(hash.text);
+  }
+  console.error(`${name}: ${seen.size} answers in 2000`);
+  return [name, hashes];
+}
+/** Accidents, and how the field calms down after them */
+function calming() {
+  const calm = new craft.SessionCalmTracker();
+  const rng = seededRng(9);
+  return Array.from({ length: 60 }, (_, i) => {
+    const weight = i % 3 ? 0 : 2 * rng() - 0.2;
+    const seconds = i > 40 ? 150 : 40 * rng();
+    calm.noteIncident(weight);
+    calm.update(seconds);
+    return [weight, seconds, calm.cautionBoost()];
+  });
+}
+
 const makings = () => ({
+  rules: Object.keys(RULES).map((name, i) => rules(name, 100 + i)),
+  calming: calming(),
   drivers: [...AI_DRIVERS, ...AI_RESERVE_DRIVERS].map((d) => [d.code, parseInt(d.teamColorHex.slice(1), 16), d.pace, d.aggression ?? 0, d.consistencyBias ?? 0]),
   skills: [-5, 0, 12.5, 35, 50, 69, 70, 85, 95, 100, 130].map((skill) => {
     const m = aiSkillModifiers(skill);
-    return [skill, m.paceMult, m.brakeMarginAdd, m.apexMult, m.lapPaceSigma, m.cornerBrakeSigma, m.mistakesPerLap, m.spread];
+    return [skill, m.paceMult, m.brakeMarginAdd, m.apexMult, m.lapPaceSigma, m.cornerBrakeSigma, m.mistakesPerLap, m.spread, m.cautionAdd, m.defendMult];
   }),
   dice: [0, 1, 77, 0xffffffff, hashString("KIG"), hashString("a longer name")].map((seed) => {
     const rng = seededRng(seed);
@@ -287,13 +376,22 @@ const makings = () => ({
   learning: [5, 6].map(learning),
 });
 
-// --- Races of the web's field, in which each driver plans as if it were alone
+// --- Races of the web's field
 
 interface Racer {
   /** By its place among the drivers */
   driver: number;
   /** Metres along the lap, right of the middle, m/s; none: from the grid */
   at?: [number, number, number];
+  /** Otherwise the race's */
+  car?: string;
+}
+/** The player's car: on its autopilot, or steered along the road by `byHand` */
+interface Player {
+  car: string;
+  at: [number, number, number];
+  /** From when (s): metres right of the middle and m/s to drive by hand, or null for the autopilot */
+  drives: [number, [number, number] | null][];
 }
 interface Race {
   name: string;
@@ -310,10 +408,30 @@ interface Race {
   weatherSeed?: number;
   damage?: "off" | "reduced" | "full";
   racers: Racer[];
-  /** At (s), which racer, turned (rad/s), and pushed along the road and across it to the right (m/s) */
+  player?: Player;
+  /** At (s), which racer (the player last), turned (rad/s), and pushed along the road and across it to the right (m/s) */
   shoves?: [number, number, number, number, number][];
 }
+const bunch = (drivers: number[], from: number, apart: number, speed: number, cars: string[] = []): Racer[] => drivers.map((driver, i) => ({ driver, at: [from - i * apart, i % 2 ? 1.5 : -1.5, speed], ...(cars.length ? { car: cars[i % cars.length] } : {}) }));
 const RACES: Race[] = [
+  ...[61, 62, 63].map((seed): Race => ({ name: `eight off the grid, ${seed}`, car: [VW, R33, R32][seed % 3], where: "pad", seconds: 130, skill: [100, 80, 60][seed % 3], seed, racers: [4, 2, 7, 0, 5, 1, 3, 6].map((driver) => ({ driver })) })),
+  ...[64, 65, 66].map((seed): Race => ({ name: `a bunch, the fast ones behind, ${seed}`, car: [VW, R33, R32][seed % 3], where: seed === 65 ? "padModel" : "pad", seconds: 200, skill: [95, 100, 72][seed % 3], seed, racers: bunch([9, 8, 6, 5, 3, 1, 0], 330, 14, 30) })),
+  { name: "rookies in a bunch", car: R33, where: "pad", seconds: 240, skill: 20, seed: 71, damage: "full", racers: bunch([10, 9, 7, 8, 5, 1], 300, 13, 25) },
+  { name: "amateurs in a bunch", car: VW, where: "padModel", seconds: 240, skill: 45, seed: 72, racers: bunch([8, 5, 9, 10, 1], 300, 13, 25) },
+  { name: "slow cars among fast ones", car: R33, where: "pad", seconds: 300, skill: 92, seed: 73, racers: bunch([9, 0, 8, 1, 2], 300, 16, 25, [VW, R33, VW, R33, R32]) },
+  { name: "lapped on a model", car: R33, where: "padModel", seconds: 260, skill: 85, seed: 74, racers: [{ driver: 9, at: [850, 0, 20], car: VW }, { driver: 0, at: [60, 0, 30] }, { driver: 2, at: [30, 1, 30] }] },
+  { name: "a narrow road", car: R33, where: "narrow", seconds: 200, skill: 95, seed: 75, racers: bunch([9, 8, 1, 0, 3], 300, 14, 25, [VW, R33, R32]) },
+  { name: "a bunch in heavy rain", car: R33, where: "pad", seconds: 150, skill: 85, seed: 76, weather: "heavy_rain", racers: bunch([8, 6, 1, 0, 4], 300, 14, 25) },
+  { name: "a bunch in light rain, on a model", car: R32, where: "padModel", seconds: 150, skill: 70, seed: 77, weather: "light_rain", racers: bunch([8, 6, 1, 0, 4], 300, 14, 25) },
+  { name: "cars left standing in a bunch's way", car: R32, where: "padModel", seconds: 170, skill: 85, seed: 78, damage: "full", racers: bunch([4, 3, 1, 0, 2, 7], 330, 15, 25), shoves: [[14, 0, 0, 0, 40], [30, 1, 3, 0, 0], [31, 2, 3, 0, 6], [70, 3, -4, -10, 0], [70.2, 4, 2, -20, -3], [100, 5, 0, 0, 35]] },
+  { name: "spun in a crowd", car: VW, where: "pad", seconds: 160, skill: 75, seed: 79, damage: "reduced", racers: bunch([4, 3, 1, 0, 2, 7], 330, 9, 25), shoves: Array.from({ length: 18 }, (_, i): [number, number, number, number, number] => [16 + i * 7.5, i % 6, i % 2 ? 2.5 : -1.8, -6, (i % 5) - 2]) },
+  { name: "side by side", car: R33, where: "pad", seconds: 60, skill: 97, seed: 80, racers: [[0, 200, -3], [1, 200, 0], [2, 200, 3], [3, 192, -1.6], [4, 193, 1.7]].map(([driver, s, lateral]) => ({ driver, at: [s, lateral, 30] })) },
+  { name: "wheel to wheel, by the step", car: R33, where: "pad", seconds: 20, rate: 500, skill: 95, seed: 81, racers: bunch([3, 1, 0, 2], 300, 8, 30) },
+  { name: "the player in a bunch", car: R33, where: "pad", seconds: 150, skill: 88, seed: 82, rate: 100, player: { car: VW, at: [250, 1, 25], drives: [[0, [1, 25]], [40, [-3, 20]], [80, [3, 27]], [110, [0, 22]]] }, racers: bunch([4, 1, 0, 3, 2], 320, 14, 25) },
+  { name: "the player stops on the road", car: R32, where: "pad", seconds: 130, skill: 80, seed: 83, rate: 100, player: { car: R33, at: [330, 0, 25], drives: [[0, [0, 22]], [16, [2, 0]], [60, [-2, 18]], [90, [-4, 0]]] }, racers: bunch([4, 1, 0, 3, 2], 300, 14, 25) },
+  { name: "the player's autopilot in a bunch", car: R33, where: "pad", seconds: 170, skill: 90, seed: 84, rate: 100, player: { car: R33, at: [280, 1, 25], drives: [[0, null], [70, [0, 20]], [90, null]] }, racers: bunch([9, 8, 0, 1, 2], 330, 14, 25) },
+  { name: "the player's autopilot, slower than all, in the way of leaders", car: R33, where: "padModel", seconds: 220, skill: 98, seed: 85, rate: 100, player: { car: VW, at: [700, 0, 20], drives: [[0, null]] }, racers: bunch([0, 1, 2, 3], 250, 16, 30) },
+
   { name: "five laps of the best", car: R33, where: "pad", seconds: 230, skill: 100, seed: 4, racers: [{ driver: 0 }] },
   { name: "a rookie's laps, with mistakes", car: VW, where: "pad", seconds: 270, skill: 0, seed: 11, racers: [{ driver: 10 }] },
   { name: "an amateur on a model", car: R32, where: "padModel", seconds: 200, skill: 35, seed: 5, racers: [{ driver: 1 }] },
@@ -341,9 +459,10 @@ const RACES: Race[] = [
 function race(r: Race) {
   const track = circuit(r.where);
   const L = track.totalLengthM;
-  const first = new F12026CarSim(track, null, CARS[r.car], { aiLite: true });
+  const first = new F12026CarSim(track, null, CARS[r.player?.car ?? r.car], { aiLite: !r.player });
   const drivers = r.racers.map((x) => [...AI_DRIVERS, ...AI_RESERVE_DRIVERS][x.driver]);
-  const sims = r.racers.map(() => first.createAiPeerCar());
+  const sims = r.racers.map((x) => new F12026CarSim(track, null, CARS[x.car ?? r.car], { aiLite: true }).createAiPeerCar());
+  if (r.player) sims.push(first);
   for (const sim of sims) {
     putOn(sim, r.where);
     if (!grounds[r.where]) continue;
@@ -351,7 +470,7 @@ function race(r: Race) {
     for (const wheel of sim.vehicle.wheels) wheel.rotationRad = 0;
     sim.resetToStartGrid();
   }
-  const field = new AiOpponentField(track, first, drivers, undefined, { spectate: true, peers: sims, seed: r.seed, skill: r.skill, damage: r.damage ?? "reduced", gridOrder: "pace" });
+  const field = new AiOpponentField(track, first, drivers, undefined, { spectate: !r.player, peers: sims.slice(0, drivers.length), classId: "gt3", seed: r.seed, skill: r.skill, damage: r.damage ?? "reduced", gridOrder: "pace" });
   const env = (field as unknown as { environment: import("../../src/lib/sim/track-environment").TrackEnvironment }).environment;
   env.setConditions({ weather: r.weather ?? "clear", timeOfDay: "midday", timeScale: 1, seed: r.weatherSeed ?? 3 });
   env.setSimRealism({ tyreWearScale: 1, thermalGripScale: 1, wetSeverity: 1, fuelUse: false, coldGarageStart: true });
@@ -359,23 +478,14 @@ function race(r: Race) {
     // The rubber on the road comes with step 8.15
     const feel = sim.setTrackEvolutionSample.bind(sim);
     sim.setTrackEvolutionSample = () => feel({ ...DEFAULT_TRACK_EVOLUTION_SAMPLE, trackTempC: env.weather.trackTempC });
-    const at = r.racers[i].at;
+    const at = sim === first ? r.player!.at : r.racers[i].at;
     if (at) sim.resetToStartGrid = () => sim.teleportToDistance(at[0], at[2], at[1]);
   }
   type Car = { craft: unknown; control: AiCarControl; clock: { distM: number; lapsDone: number; bestLapMs: number | null }; stats: Record<string, number>; damage: { overall: number }; retired: boolean; removed: boolean; biasM: number };
   const inside = field as unknown as Record<string, (...a: never[]) => unknown> & { cars: Car[]; phase: string; raceLaps: number; raceTimeS: number };
-  // Flags and the safety car are later steps
+  // Flags, the safety car and race control are later steps
+  (inside.raceControl as unknown as { cautionOf(): number }).cautionOf = () => 0;
   for (const name of ["updateVsc", "updateYellows", "judgeYellowPasses", "judgeBlueFlags"]) inside[name] = () => undefined;
-  // Each plans alone
-  const plan = inside.planTraffic.bind(field) as (dt: number) => void;
-  inside.planTraffic = ((dt: number) => {
-    const all = inside.cars;
-    for (const car of all) {
-      inside.cars = [car];
-      plan(dt);
-    }
-    inside.cars = all;
-  }) as never;
   inside.raceLaps = 999;
   let waits = 0;
   const clearBehind = inside.clearBehind.bind(field) as (car: unknown) => boolean;
@@ -385,10 +495,28 @@ function race(r: Race) {
     return clear;
   }) as never;
   const standing = !r.racers[0].at;
-  const slots = r.racers.map((_, i) => i);
+  const slots = sims.map((_, i) => i);
   inside.assignGrid = (() => inside.cars.forEach((c, i) => ((c as unknown as { gridSlot: number }).gridSlot = slots[i]))) as never;
   for (let n = 0; n < (r.race ?? 1); n++) field.startRace(standing);
   field.phase = "racing";
+  // The crew of the player's car keeps its damage
+  const hits: number[] = [];
+  if (r.player) {
+    const mine = inside.cars.at(-1)! as unknown as { damage: { registerImpact(hit: { localX: number; localZ: number; speedMs: number; source: string }): null } };
+    mine.damage.registerImpact = (hit) => {
+      if (hit.source === "car") hits.push(hit.localX, hit.localZ, hit.speedMs);
+      return null;
+    };
+    first.assistPreset = "pro";
+    first.autoGearbox = true;
+    first.autoClutch = true;
+    first.aiSelfRecovery = false;
+    first.aiPaceScale = 0.93;
+    first.aiSkill = 80;
+  }
+  const drives = [...(r.player?.drives ?? [])];
+  let byHand: [number, number] | null = null;
+  let lastLateral = 0;
   // Behind the line (past half the lap) the web forms up for a rolling start, a later step
   if ((inside as unknown as { rollingFormation: boolean }).rollingFormation) throw new Error(`${r.name}: starts behind the line`);
   const dt = 1 / (r.rate ?? 60);
@@ -405,20 +533,35 @@ function race(r: Race) {
       const at = track.getSampleAtDistance(sims[i].sMeters);
       sims[i].applyRigidBodyCollision(0, 0, at.tangent.x * along + at.binormal.x * across, at.tangent.z * along + at.binormal.z * across, turn);
     }
+    if (r.player) {
+      while (drives.length && drives[0][0] <= k * dt) byHand = drives.shift()![1];
+      first.aiAutopilot = byHand === null;
+      const across = k ? (first.lateralOffsetM - lastLateral) / dt : 0;
+      lastLateral = first.lateralOffsetM;
+      const [lane, speed] = byHand ?? [0, 0];
+      const bend = track.sampleCurvatureAtDistance!((first.sMeters + 0.3 * Math.max(0, first.vxMs)) % L);
+      const to = (y: number, most: number) => Math.max(-most, Math.min(most, y));
+      first.step(dt, { ...EMPTY, analogSteer: to(0.012 * (lane - first.lateralOffsetM) - 0.02 * across + 6 * bend, 0.5), throttle: Math.max(0, to(0.3 * (speed - first.vxMs), 1)), brake: Math.max(0, to(0.15 * (first.vxMs - speed), 1)) } as ControlInputs);
+    }
+    hits.length = 0;
     field.update(dt);
     for (const [i, sim] of sims.entries()) {
       const car = inside.cars[i];
       if (car.removed) continue;
       lookAt(sim, hash);
+      if (sim === first) {
+        for (const y of [car.biasM, car.clock.distM, car.clock.lapsDone, ...hits]) hash.add(y);
+        if (sim.aiAutopilot) hash.add(Math.min(999, sim.aiSpeedCapMs));
+        continue;
+      }
       for (const y of [modes.indexOf(car.control.mode), car.biasM, sim.aiPaceScale, Math.min(999, sim.aiSpeedCapMs), car.clock.distM, car.clock.lapsDone, car.damage.overall, tyres.indexOf(sim.tireCompound)]) hash.add(y);
       seen[car.control.mode] = (seen[car.control.mode] ?? 0) + dt;
       if (!changes.endsWith(`${i}${sim.tireCompound} `)) changes += sims.length > 1 && changes.includes(`${i}${sim.tireCompound}`) ? "" : `${(k * dt).toFixed(0)}s:${i}${sim.tireCompound} `;
     }
     if ((k + 1) % CHUNK === 0) hashes.push(hash.text);
   }
-  const ends = inside.cars.map((c) => ({ laps: c.clock.lapsDone, best: c.clock.bestLapMs, spins: c.stats.spins, mistakes: c.stats.mistakes, recoveries: c.stats.stuckRecoveries, marshals: c.stats.marshalRecoveries, contacts: c.stats.contacts, retired: c.retired, removed: c.removed }));
+  const ends = inside.cars.slice(0, drivers.length).map((c) => ({ laps: c.clock.lapsDone, best: c.clock.bestLapMs, spins: c.stats.spins, mistakes: c.stats.mistakes, recoveries: c.stats.stuckRecoveries, marshals: c.stats.marshalRecoveries, contacts: c.stats.contacts, retired: c.retired, removed: c.removed }));
   console.error(`${r.name}: ${Object.entries(seen).map(([m, s]) => `${m} ${s.toFixed(1)}`).join(", ")}, waits ${waits}; ${changes}\n  ${ends.map((e) => JSON.stringify(e)).join("\n  ")}`);
-  if (ends.some((e) => e.contacts > 0)) throw new Error(`${r.name}: cars touched`);
   return { ...r, ends, hashes };
 }
 
@@ -433,5 +576,20 @@ void (async () => {
   }
   padWalls = TrackWallQuery.fromTrackRoot(root, PAD_BARRIERS, roadFacing, pitLaneWallExcluder(getActiveTrackData(1200).pitLane));
   const only = new RegExp(process.env.ONLY ?? "");
-  process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/computer-drivers-reference.ts", chunk: CHUNK, barriers: PAD_BARRIERS, swings: SWINGS, makings: makings(), races: RACES.filter((d) => only.test(d.name)).map(race), dialled: DIALLED.filter((d) => only.test(d.name)).map(dialled) })}\n`);
+  const races = RACES.filter((d) => only.test(d.name));
+  type Raced = [number, ReturnType<typeof race>][];
+  if (process.env.PART) {
+    // The longest first, so that each part gets some of them
+    const cost = (d: Race) => (d.racers.length + (d.player ? 1 : 0)) * d.seconds * Math.max(1, (d.rate ?? 60) / 200);
+    const order = races.map((d, i) => [cost(d), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    process.stdout.write(JSON.stringify(order.flatMap(([, i], k): Raced => (k % PARTS === Number(process.env.PART) ? [[i, race(races[i])]] : []))));
+    return;
+  }
+  const shared = await Promise.all(Array.from({ length: PARTS }, (_, k) => new Promise<Raced>((done, failed) => {
+    const child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { env: { ...process.env, PART: String(k) }, stdio: ["ignore", "pipe", "inherit"] });
+    const text: Buffer[] = [];
+    child.stdout.on("data", (some: Buffer) => text.push(some));
+    child.on("close", (code) => (code === 0 ? done(JSON.parse(Buffer.concat(text).toString())) : failed(new Error(`part ${k} ended with ${code}`))));
+  })));
+  process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/computer-drivers-reference.ts", chunk: CHUNK, barriers: PAD_BARRIERS, swings: SWINGS, makings: makings(), narrows: NARROWS, races: shared.flat().sort((a, b) => a[0] - b[0]).map(([, r]) => r), dialled: DIALLED.filter((d) => only.test(d.name)).map(dialled) })}\n`);
 })();

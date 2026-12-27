@@ -1920,6 +1920,12 @@
   "startFuelKg": 30,
   "wheelLockDeg": 500,
   "revLightsRpm": [ 5000, 6700 ],
+  "racecraft": {
+   "pullOutScale": 1.06,
+   "brakingShareAdd": 0.06,
+   "switchbackBias": 1,
+   "defendScale": 1.08
+  },
   "limits": {
    "speedsMs": [ 15, 25, 35, 45, 55, 65, 75, 85 ],
    "latG": [ 1.37, 1.46, 1.6, 1.77, 1.94, 2.14, 2.33, 2.49 ],

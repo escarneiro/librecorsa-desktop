@@ -56,6 +56,10 @@ void DriverHands::knock(const HandledCar& car, bool strong) {
     held_ = {.throttle = js::min(car.throttle, 0.3), .brake = car.brake, .steer = car.steer};
 }
 
+bool DriverHands::lost() const {
+    return mode_ == Mode::Spinning || mode_ == Mode::Stopped || (mode_ == Mode::Rejoining && timer_ < 2.0);
+}
+
 void DriverHands::waitToRejoin(Mode mode) {
     mode_ = mode;
     timer_ = 0.0;

@@ -107,6 +107,8 @@ add_library(lcd_sim STATIC
     own_pace.hpp
     rev_range.cpp
     rev_range.hpp
+    racecraft.cpp
+    racecraft.hpp
     road_texture.cpp
     road_texture.hpp
     setup_data.hpp
@@ -131,6 +133,8 @@ add_library(lcd_sim STATIC
     puddles.cpp
     puddles.hpp
     traffic.cpp
+    traffic_plan.cpp
+    traffic_plan.hpp
     traffic.hpp
     track.cpp
     track.hpp

@@ -161,7 +161,9 @@ bool DriveThread::takeOrders() {
 void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment) {
     for (std::uint64_t i = 0; i < steps; i++) {
         crew_.drive(kVehicleStep, input_, towHeld_);
-        others_.drive(kVehicleStep, car_);
+        others_.drive(kVehicleStep);
+        for (const CarDamage::Hit& hit : others_.playerHits())
+            crew_.damage().hit(hit);
         steps_++;
         feel(moment(i));
         clearShifts(input_);

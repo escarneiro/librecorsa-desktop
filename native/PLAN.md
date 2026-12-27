@@ -506,7 +506,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.6** Many cars in the picture (`opponent-instanced-pool.ts`, `car-lod.ts`, `visible-cars.ts`): each with its wheels, livery, driver, lamps, shadow and spray, plainer far away; in the mirrors and reflections; Auto for the HUD's mirror | L | Twenty cars at Spa on High at a known cost, without late frames |
 | [x] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
 | [x] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
-| [ ] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
+| [x] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
 | [ ] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
 | [ ] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
 | [ ] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
@@ -663,12 +663,35 @@ field is made of its hosted cars; here it races with the test car and the player
   wipers' pace. A restart starts them anew
 - Twenty cars at Spa take 0.34 ms of each 2 ms step, the player's alone 0.03. Putting them on the road, at the start and
   at each restart, took 0.55 s on a busy computer
-- They don't look out for each other or for the player: in a bunch they run into each other at the first corner (8.9). The
-  knocks and damage of such hits come with it, and mistakes under pressure
+- Each drives as if it were alone on the road (until 8.9)
 - Left out: the web's plans of a whole lap's driving (`aiPlan`, `ai-mpc.ts`). Only some of its hosted cars have one, and no
   car that runs here reaches that code. So no plans had to be made beside the simulation
 - Not here yet: flags and the safety car (8.14), stops (8.16), a rolling formation (8.11). A race whose leader starts past
   half the lap is a rolling start in the web, so the made-up ones don't
+
+8.9, traffic (`sim/racecraft`, `sim/traffic_plan`, and the field in `sim/computer_drivers`):
+
+- Each driver looks at the cars around in every step: it follows without running into the one ahead, uses its tow, passes
+  where the pass can work before the corner, backs off otherwise, goes wide to cut back under a car that holds the inside,
+  covers the inside once, leaves room to a car beside it, lets by who laps it, and goes round what stands on the road. It
+  looks a second and a half ahead for where its way and another's would meet
+- The skill now also says how careful a driver is and how hard it covers, each car's data how its drivers race
+  (`racecraft` in its tables). Under pressure from behind a driver makes errors: a wheel locked, an apex missed, a slide on
+  the way out. Accidents make everybody more careful for some minutes
+- Cars that touch are knocked and damaged, the player's too (with Practice damage on), and a startled driver takes a moment
+  to react. The marshals put a stuck car down where there is room
+- The player counts as a car like the others, but one that nobody can read: they leave it more room. On autopilot its car
+  keeps behind others and makes room, and doesn't pass, as in the web
+- 64 races in the web's own code are the same here to the last bit, all with traffic now: bunches of up to eight, off the
+  grid, at any skill, slow cars among fast ones, leaders lapping others, a narrow road, rain, cars that stand or spin in the
+  way, and a player who drives, stops, or lets the autopilot drive. 18 rules are compared one by one on 20,000 numbers by
+  chance each
+- Two ways of the web's are kept as they are. When two of the computer's cars touch, the first one's startled driver holds
+  on to the *second* one's wheel and pedals (one buffer serves both). And where a car stands in the middle of the road, two
+  that come up to it together can each wait for the other for good. Both are for upstream
+- A bunch of twelve goes through the Test Pad's first corners in a line. Twenty cars at Spa take 0.43 ms of each 2 ms step
+- Left out: what only cars with a drive plan do (side lanes, the local planner, hybrid boost), which none here has. Not
+  here yet: judging blue flags, yellow flags and the safety car (8.14), the way to the pits (8.16)
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 
