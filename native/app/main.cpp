@@ -3,6 +3,9 @@
 #include "app/loaded_scene.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
+#ifdef _WIN32
+#include "app/windows_start.hpp"
+#endif
 #include "content/full_garage.hpp"
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
@@ -41,12 +44,18 @@ constexpr const char* kQtsOwnMistake = "VUID-VkImageCreateInfo-initialLayout-124
 
 int fail(const QString& why) {
     std::fprintf(stderr, "%s\n", qPrintable(why));
+#ifdef _WIN32
+    lcd::showProblem(why);
+#endif
     return 1;
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    lcd::startOnWindows();
+#endif
     QGuiApplication app(argc, argv);
     // Qt has taken the system's locale, where C functions may write and expect "0,5". Our files and output
     // have "0.5".

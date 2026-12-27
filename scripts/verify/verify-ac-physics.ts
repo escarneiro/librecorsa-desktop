@@ -14,7 +14,9 @@ import { join } from 'node:path';
 import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import type { VehicleModelId } from '../../src/types/f1';
 import { modSimProfile } from '../../src/lib/mods/mod-physics';
-import { acPhysicsPatch, chooseBaseModel, drivablePhysics, driveCheck, fallbackBases, launchRpmFor, notCarriedLines, valueAt, type AcCarFacts, type DriveCheck } from '../cars/ac-physics-patch';
+import { acPhysicsPatch, aidValuesFor, chooseBaseModel, drivablePhysics, driveCheck, fallbackBases, launchRpmFor, tyrePeakSlips, notCarriedLines, valueAt, type AcCarFacts, type DriveCheck } from '../cars/ac-physics-patch';
+import { ABS_LEVEL_PEAK_SHARE } from '../../src/lib/sim/abs-levels';
+import { tcLevelsForPeak } from '../../src/lib/sim/tc-levels';
 import { lutAt, parseInlineLut, parseLut, readNumber } from '../lib/mod-data';
 
 let failed = 0;
@@ -62,6 +64,46 @@ async function main(): Promise<void> {
   const negative = acPhysicsPatch(variant('negsteer', { 'car.ini': (t) => t.replace('STEER_RATIO=15', 'STEER_RATIO=-15') }), { base: 'bmw-m1-procar' });
   const nv = (path: string) => valueAt(negative.file.profile, path);
   check('a negative steer ratio: its size, the lock the same as a positive one', nv('steerRatio') === 15 && near(nv('config.chassis.maxRoadWheelDeg'), 18), `${nv('steerRatio')} ${nv('config.chassis.maxRoadWheelDeg')}`);
+
+  // The aids the real car races with at Pro, from electronics.ini PRESENT (the AMG GT3 base has both)
+  const amgPro = VEHICLE_MODELS['amg-gt3'].simProfile!.assistDials.pro;
+  const aids = (name: string, ini: string) => acPhysicsPatch(variant(name, { 'electronics.ini': () => ini }), { base: 'amg-gt3' }).profile.assistDials;
+  const noAids = aids('noaids', '[ABS]\nPRESENT=0\n[TRACTION_CONTROL]\nPRESENT=0\n');
+  const both = aids('bothaids', '[ABS]\nPRESENT=1\nSLIP_RATIO_LIMIT=0.12\n[TRACTION_CONTROL]\nPRESENT=1\nSLIP_RATIO_LIMIT=0.1\n');
+  const tcOnly = aids('tconly', '[TRACTION_CONTROL]\nPRESENT=1\n');
+  check(
+    "a car without ABS or TC in its data races without them at Pro, on a base that has both",
+    amgPro.absLevel > 0 && amgPro.tcLevel > 0 && noAids.pro.absLevel === 0 && noAids.pro.tcLevel === 0,
+    JSON.stringify(noAids.pro),
+  );
+  check("... one with both has them at Pro (at the levels its data gives), and the other presets stay the base's", both.pro.absLevel > 0 && both.pro.tcLevel > 0 && JSON.stringify(noAids.semi_pro) === JSON.stringify(VEHICLE_MODELS['amg-gt3'].simProfile!.assistDials.semi_pro), JSON.stringify(both.pro));
+  check("... one with TC and no [ABS] section: TC kept, no ABS at Pro (a GTE's)", tcOnly.pro.tcLevel === amgPro.tcLevel && tcOnly.pro.absLevel === 0, JSON.stringify(tcOnly.pro));
+  const m1Aids = acPhysicsPatch(variant('m1abs', { 'electronics.ini': () => '[ABS]\nPRESENT=1\n' }), { base: 'bmw-m1-procar' });
+  check("... one with ABS on a base without it at Pro: none there, said why", m1Aids.profile.assistDials.pro.absLevel === 0 && m1Aids.unmapped.some((u) => /\[ABS\] PRESENT/.test(u.from)));
+
+  // An aid its base lacks at Pro: the level its own tyre's peaks make nearest its data's slip target
+  // On the AMG GT3: a slip target on one of its own tyre's levels gives that level back, whatever its base races with
+  const amg = VEHICLE_MODELS['amg-gt3'].simProfile!;
+  const amgPeaks = tyrePeakSlips(amg);
+  const amgBare = { ...amg, assistDials: { ...amg.assistDials, pro: { ...amg.assistDials.pro, tcLevel: 0, absLevel: 0 } } };
+  const amgTc = tcLevelsForPeak(amgPeaks.drive, amg.electronics?.tc1PeakShare);
+  const aidAt = (vals: { path: string; value: unknown }[], path: string) => vals.find((v) => v.path === path)?.value;
+  for (const level of [1, 2, 7, 12]) {
+    const read = aidValuesFor(amg, amgBare, { absTarget: ABS_LEVEL_PEAK_SHARE[level - 1] * amgPeaks.brake, tcTarget: amgTc[12 - level], from: { abs: 'ABS', tc: 'TC' } });
+    check(`a slip target of level ${level} on the car's own tyre gives level ${level}, for ABS and TC`, aidAt(read, 'assistDials.pro.absLevel') === level && aidAt(read, 'assistDials.pro.tcLevel') === level, JSON.stringify({ abs: aidAt(read, 'assistDials.pro.absLevel'), tc: aidAt(read, 'assistDials.pro.tcLevel') }));
+  }
+  const m1Aided = acPhysicsPatch(variant('m1aided', { 'electronics.ini': () => '[ABS]\nPRESENT=1\nSLIP_RATIO_LIMIT=0.15\n[TRACTION_CONTROL]\nPRESENT=1\nSLIP_RATIO_LIMIT=0.12\n' }), { base: 'bmw-m1-procar' });
+  check("... its own TC at Semi-pro too, where its base has less", m1Aided.profile.assistDials.semi_pro.tcLevel === Math.max(m1Aided.profile.assistDials.pro.tcLevel, VEHICLE_MODELS['bmw-m1-procar'].simProfile!.assistDials.semi_pro.tcLevel) && aidAt(aidValuesFor(amg, { ...amgBare, assistDials: { ...amgBare.assistDials, semi_pro: { ...amg.assistDials.semi_pro, tcLevel: 5 } } }, { tcTarget: amgTc[12 - 5], from: { tc: 'TC' } }), 'assistDials.semi_pro.tcLevel') === undefined && aidAt(aidValuesFor(amg, { ...amgBare, assistDials: { ...amgBare.assistDials, semi_pro: { ...amg.assistDials.semi_pro, tcLevel: 5 } } }, { tcTarget: amgTc[12 - 7], from: { tc: 'TC' } }), 'assistDials.semi_pro.tcLevel') === 7, JSON.stringify(m1Aided.profile.assistDials));
+  const m1Peaks = tyrePeakSlips(m1Aided.profile);
+  const m1Pro = m1Aided.profile.assistDials.pro;
+  const m1Tc = m1Aided.profile.electronics!.tcLevels;
+  const nearestAbs = [...Array(12).keys()].map((i) => i + 1).reduce((b, l) => (Math.abs(ABS_LEVEL_PEAK_SHARE[l - 1] * m1Peaks.brake - 0.15) < Math.abs(ABS_LEVEL_PEAK_SHARE[b - 1] * m1Peaks.brake - 0.15) ? l : b), 1);
+  check(
+    "a car with ABS and TC on a base without either at Pro (the M1) gets the levels its tyres make nearest its data",
+    m1Pro.absLevel === nearestAbs && m1Pro.tcLevel > 0 && Math.abs(m1Tc[12 - m1Pro.tcLevel] - 0.12) <= Math.min(...m1Tc.map((x) => Math.abs(x - 0.12))) + 1e-9,
+    `ABS ${m1Pro.absLevel} (${(ABS_LEVEL_PEAK_SHARE[m1Pro.absLevel - 1] * m1Peaks.brake).toFixed(3)}), TC ${m1Pro.tcLevel} (${m1Tc[12 - m1Pro.tcLevel]})`,
+  );
+  check("... its TC levels are built on its own tyre's peak drive slip", JSON.stringify(m1Tc) === JSON.stringify(tcLevelsForPeak(m1Peaks.drive, VEHICLE_MODELS['bmw-m1-procar'].simProfile!.electronics?.tc1PeakShare)));
 
   const heave = acPhysicsPatch(
     variant('heave', { 'suspensions.ini': (t) => `${t.replace('SPRING_RATE=120000', 'SPRING_RATE=0')}\n[HEAVE_FRONT]\nSPRING_RATE=900000\n` }),
@@ -123,6 +165,43 @@ async function main(): Promise<void> {
   check('pickups under the road, a base without a plank: raised to 2 cm clear', near(Math.min(front, rear), 0.02, 1e-3) && sunk.unmapped.some((u) => /PICKUP/.test(u.from) && /raised/.test(u.why)), `${front} ${rear}`);
   const level = acPhysicsPatch(variant('level'), { base: 'vw-scirocco-gtx' });
   check('... and pickups above it left as they are', !level.unmapped.some((u) => /PICKUP/.test(u.from)));
+
+  {
+    console.log('\n== What only the desktop version drives');
+    const own = (name: string, edits: Record<string, (text: string) => string>, base: VehicleModelId = 'bmw-m1-procar') => acPhysicsPatch(variant(name, edits), { base });
+    check('a car without such systems: no "desktop" in its file', plain.file.desktop === undefined);
+    // The links stand 0.12 m ahead of the front axis and behind the rear one: a longer one is toe-out there, toe-in here
+    const toed = own('toe', { 'suspensions.ini': (t) => t.replace('TYPE=DWB', 'TYPE=DWB\nTOE_OUT=0.0012').replace('[REAR]\nTYPE=DWB', '[REAR]\nTYPE=DWB\nTOE_OUT=0.0024') });
+    const toe = toed.file.desktop?.toeDeg;
+    check('TOE_OUT is the link\'s length: the angle by its arm, its side by where the link stands', !!toe && near(toe.front, -0.572967, 1e-4) && near(toe.rear, 1.145992, 1e-4), JSON.stringify(toe));
+    const live = own('toelive', { 'suspensions.ini': (t) => t.replace('[REAR]\nTYPE=DWB', '[REAR]\nTYPE=AXLE\nTOE_OUT=0.002') });
+    check('... on an axle without links: none, said why', live.file.desktop?.toeDeg === undefined && live.unmapped.some((u) => /\[REAR\] TOE_OUT/.test(u.from)));
+    const EDL = '[EDL]\nPRESENT=1\nMAX_SPIN_POWER=0.3\nMAX_SPIN_COAST=0.2\nBRAKE_TORQUE_POWER=100\nBRAKE_TORQUE_COAST=40\nDEAD_ZONE_POWER=0.015\nDEAD_ZONE_COAST=0.02\n';
+    const LOCK = { power: { torqueNm: 100, deadZone: 0.015, fullSpin: 0.3 }, coast: { torqueNm: 40, deadZone: 0.02, fullSpin: 0.2 } };
+    const edl = own('edl', { 'electronics.ini': () => EDL });
+    check('[EDL] on a base without a brake lock: beside the profile', JSON.stringify(edl.file.desktop?.brakeLock) === JSON.stringify(LOCK) && edl.profile.config.differential.brakeLock === undefined);
+    const awd = { 'drivetrain.ini': (t: string) => t.replace('TYPE=RWD', 'TYPE=AWD\n[AWD]\nFRONT_SHARE=40\nFRONT_DIFF_POWER=0.1\nFRONT_DIFF_COAST=0.1\nFRONT_DIFF_PRELOAD=0\nCENTRE_DIFF_POWER=0.2\nCENTRE_DIFF_COAST=0.2\nCENTRE_DIFF_PRELOAD=0\nREAR_DIFF_POWER=0.3\nREAR_DIFF_COAST=0.2\nREAR_DIFF_PRELOAD=10') };
+    const r32 = own('edl32', { ...awd, 'electronics.ini': () => EDL }, 'nissan-r32-jtcc');
+    check('... on a base with one: in the profile, for the web too', JSON.stringify(r32.profile.config.differential.brakeLock) === JSON.stringify(LOCK) && r32.file.desktop?.brakeLock === undefined);
+    const r32None = own('noedl32', awd, 'nissan-r32-jtcc');
+    check("... and a car without [EDL] doesn't keep the base's", r32None.profile.config.differential.brakeLock?.power.torqueNm === 0 && r32None.profile.config.differential.brakeLock?.coast.torqueNm === 0);
+    const stage = (n: number, input: string, how: string, lut: string, more = '') => `[CONTROLLER_${n}]\nINPUT=${input}\nCOMBINATOR=${how}\nLUT=(${lut})\nFILTER=0\nUP_LIMIT=1000\nDOWN_LIMIT=-1000\n${more}`;
+    const controls = own('controls', {
+      'ctrl_single_lock.ini': () => stage(0, 'GEAR', 'ADD', '1=20|2=40') + stage(1, 'GAS', 'MULT', '0=1|1=2') + stage(20, 'BRAKE', 'MULT', '0=0|1=0'),
+      'ctrl_ebb.ini': () => stage(0, 'LOAD_SPREAD_LF', 'ADD', '0=0.6|0.5=0.55|1=0.6'),
+      'ctrl_4ws.ini': () => stage(0, 'STEER_DEG', 'ADD', '-100=-0.01|100=0.01'),
+      'steer_brake_controller.ini': () => stage(0, 'STEER_DEG', 'ADD', '-100=-1|100=1') + stage(1, 'CONST', 'MULT', '', 'CONST_VALUE=250\n'),
+    });
+    const d = controls.file.desktop;
+    check('the differential\'s controller: its tables in turn, up to the first number missing', d?.diffLockNm?.length === 2 && d.diffLockNm[0].input === 'gear' && d.diffLockNm[1].combine === 'mult', JSON.stringify(d?.diffLockNm?.map((x) => x.input)));
+    check("the brakes' by the front left wheel's share of the load", d?.frontBrakeShare?.[0].input === 'leftLoadShare' && d.frontBrakeShare[0].lut[1][1] === 0.55);
+    const turn = d?.rearSteerDeg?.at(-1);
+    check('the rear links\' metres become degrees by their arm, behind the axis to the right', d?.rearSteerDeg?.[0].input === 'steerDeg' && turn?.combine === 'mult' && near(turn.lut[0][1], 180 / Math.PI / 0.12, 1e-4), JSON.stringify(turn));
+    check('the turning brake: the steering in degrees, times its constant', d?.turningBrakeNm?.[0].input === 'steerDeg' && d.turningBrakeNm[1].lut[0][1] === 250);
+    const odd = own('oddcontrol', { 'ctrl_ebb.ini': () => stage(0, 'MOON', 'ADD', '0=0.6|1=0.6') });
+    check("a controller that reads what the game hasn't: left out whole, said why", odd.file.desktop?.frontBrakeShare === undefined && odd.unmapped.some((u) => u.from === 'ctrl_ebb.ini' && /MOON/.test(u.why)));
+    check('... and the web takes the file as it did', modSimProfile(VEHICLE_MODELS['bmw-m1-procar'].simProfile!, controls.file, 'mod:x/y').ok);
+  }
 
   console.log('\n== The tyre law the data states');
   // Data of versions before 10 often state both laws; DX0 is then sometimes 0 or a leftover

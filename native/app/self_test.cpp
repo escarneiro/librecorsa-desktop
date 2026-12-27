@@ -1670,7 +1670,7 @@ const char* SelfTest::tryInput() {
         GarageFile garage(std::filesystem::path(garageFolder.path().toStdString()) / "garage.json");
         ChassisSetup lighter;
         lighter[ChassisField::FuelDeltaKg] = -kLessFuel;
-        garage.keep(car->model, lighter);
+        garage.keep(car->garageKey, lighter);
         scene.useGarage(garage);
     }
     scene.setAutopilot(true);
@@ -1705,7 +1705,7 @@ const char* SelfTest::tryInput() {
             call("savePreset", "Self test");
             if (raised <= base || presets().size() != 1 ||
                 presets().front().toMap().value("name").toString() != "Self test" ||
-                file.presets(car->model, car->garage).size() != 1)
+                file.presets(car->garageKey, car->garage).size() != 1)
                 return "the Garage didn't save a setup by name";
             const QString id = presets().front().toMap().value("id").toString();
             call("resetAll");
@@ -1716,13 +1716,13 @@ const char* SelfTest::tryInput() {
                 return "the Garage's Undo didn't bring the setup back";
             call("resetAll");
             call("loadPreset", id);
-            if (value("psiFL") != raised || !file.tyres(car->model, sheetTyreRanges(car->garage.sheet)))
+            if (value("psiFL") != raised || !file.tyres(car->garageKey, sheetTyreRanges(car->garage.sheet)))
                 return "the Garage didn't load a saved setup";
             call("deletePreset", id);
-            if (!presets().empty() || !file.presets(car->model, car->garage).empty())
+            if (!presets().empty() || !file.presets(car->garageKey, car->garage).empty())
                 return "the Garage didn't delete a saved setup";
             call("undo");
-            if (presets().size() != 1 || file.presets(car->model, car->garage).size() != 1)
+            if (presets().size() != 1 || file.presets(car->garageKey, car->garage).size() != 1)
                 return "the Garage's Undo didn't bring a deleted setup back";
             // Shared: the setup exported to a file, found and read back, applied and saved under its name (then
             // "Name (2)"), and its code on the clipboard

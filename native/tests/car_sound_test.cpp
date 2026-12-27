@@ -309,6 +309,9 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
           "in the bank's folder\n  engine.int[0].layer: neither \"on\" nor \"off\"\n  engine.int[0].rpm: not above 0");
     CHECK(refusal(R"({"engine": {"ext": [{"file": "a.ogg", "layer": "on"}], "int": []}})")
               .find("engine.ext[0].rpm: missing\n") != std::string::npos);
+    // On another drive, on Windows
+    CHECK(refusal(R"({"engine": {"ext": [], "int": [{"file": "c:x.ogg", "layer": "on", "rpm": 1000}]}})")
+              .find("engine.int[0].file: not a file name in the bank's folder") != std::string::npos);
     // Where the web version tells a table given from none, an empty one is refused
     CHECK(refusal("{" + engine + R"(, "tractionControl": {"file": "c.ogg", "release": []}})")
               .ends_with("tractionControl.release: an empty table"));

@@ -195,6 +195,8 @@ Can run alongside milestone 2. Each step has its own trace or function test.
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **P.1** Linux package: a Flatpak. `cmake --install` puts the program, the test car and circuit (`share/librecorsa-desktop/`, which the installed program reads from beside itself: `app/content_paths`), the desktop entry, AppStream data, icon and licences in place, under the app ID `io.github.escarneiro.LibreCorsaDesktop`. `packaging/flatpak/` builds on the KDE runtime 6.11 with SDL 3.4.20 (the version wheels, gamepads and force feedback were checked with; the runtime has 3.2), meshoptimizer, nlohmann/json and stb from pinned commits, and this repository as committed. A package has no recorded lap, so the panel has no button for one. Left for later: building it in CI and offering the bundle on GitHub Releases, Flathub, an RPM | M | It installs and drives. It does: the self-test passes in the Flatpak on the RX 6600 (the system's validation layer lent to it), 0 validation messages and 0 sound gaps; built with the SDK's GCC 15, every test passes, once the car-sound test's Bonneville drives played its manifest with made-up files: libvorbis builds with `-ffast-math`, so each build of it decodes a little differently (within 2e-7 of Chromium's FFmpeg), and those drives, near the compressor's knee, turned that into up to 3e-5. Decoding Ogg is checked apart, against `decodeAudioData`; the desktop entry and AppStream data pass their validators |
+| [x] | **P.1b** An AppImage for the releases (`packaging/appimage/`), built in Docker on AlmaLinux 9 with Qt 6.12.1; the first is `native-0.1.0`. Built by hand for now: P.2 moves it to CI | S | It starts on a system without Qt |
+| [x] | **P.1c** A zip for Windows (`packaging/windows/`), cross-compiled in Docker with MinGW-w64 and tried in Wine only: wheels, gamepads, sound and Direct Input force feedback on a real Windows are left | M | It drives in Wine; the suites pass there but for the last digit of Windows' `pow` |
 | [ ] | **P.2** Built in CI on every tag, the bundle on GitHub Releases; then Flathub | S | A player installs it from the release page |
 | [ ] | **P.3** Windows and macOS builds in CI, so portability doesn't rot | M | Both build and pass the tests |
 
@@ -841,6 +843,32 @@ The rest of the web's HUD belongs to other milestones: the full-screen podium an
 the career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
 is the online leaderboard, and the players' list (11). Not planned: the phones' HUD and touch controls; the energy cell, DRS beeps and
 the F1 wheel's screen, until a car here has them.
+
+### Assetto Corsa's cars as Assetto Corsa drives them
+
+Asked for by the user (2026-12-27): an imported Porsche 911 GT3 RS spun in nearly every corner. The port drove it as the
+web does, to the last bit; what was missing were systems that the importer dropped without a word. From A.2 on an
+imported car can drive otherwise than in the web; the game's own cars, and mods without a `desktop` part, stay the web's.
+
+- [x] **A.1 The car's own traction control and ABS.** Upstream's newer importer already had it; brought over.
+- [x] **A.2 The systems the web has no physics for.** `scripts/cars/ac-desktop-systems.ts` writes them to `desktop` in
+  `physics.json`, which the web passes over: static toe, the brake on a spinning wheel (`[EDL]`; the physics had it
+  already), and four controllers, worked out in `sim/car_control`: the differential's lock, the brakes' share, the rear
+  wheels' steering, and the brake that turns the car. Tests: `own_systems_test.cpp`, whose "handling probe" brakes and
+  floors a car in 24 corners. Spins under braking of 12, Semi-pro: Porsche 10 -> 0, Lotus 8 -> 4, SLS, GT-R and Audi 0.
+  Left out: moving wings (SLS, Audi), wings by angle and height, active roll bars.
+- [x] **A.3 A garage of its own for each imported car** (`CarData::garageKey`, "mod:PACKAGE/CAR"; the web keeps one for all
+  cars on a base, so a setup made for one went on the others). What was saved under the base's name stays in the file, for
+  the base. A shared setup still names the base, as the web's does. And the car's own traction control on Semi-pro too,
+  where its base has less.
+- [x] **A.4 Spins at full throttle.** Nothing in the physics to mend: the trial held the steering still while the car sped up
+  from 100 to 126 km/h, past what its tyres hold, and nobody caught the slide. With a driver who eases the steering and
+  countersteers (`LCD_HANDLING_DRIVER=catches`), spins of 12 with the car's own traction control: Porsche 1, SLS 0, Lotus 0,
+  GT-R 0; without it Porsche 2, SLS 3. The Porsche's last one is full power in second gear at 0.9 g, which takes more grip
+  than its rear tyres have. Tried without gain: a race car's faster traction control, one that watches for a slide,
+  deeper cuts, a slower gear change, and each of the car's systems taken away in turn.
+- [x] **A.5 The user's cars imported anew** (Porsche 911 GT3 RS, SLS, Exige S, GT-R Nismo): the models, liveries and sounds
+  came out the same, only the physics changed. Each drives itself round Spa as before. Not driven by a person yet.
 
 ### Later milestones
 

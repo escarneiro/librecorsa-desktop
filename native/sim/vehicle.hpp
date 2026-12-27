@@ -6,6 +6,7 @@
 #include "sim/auto_gearbox.hpp"
 #include "sim/brake_disc.hpp"
 #include "sim/brake_pressure.hpp"
+#include "sim/car_control.hpp"
 #include "sim/car_data.hpp"
 #include "sim/ground.hpp"
 #include "sim/kerb_hits.hpp"
@@ -576,6 +577,12 @@ private:
     bool shiftTo(int gear);
     bool wantsKickdown(const AutoShiftInput& car) const;
 
+    // vehicle_controls.cpp
+    /// What the car's own electronics set for the next step
+    void runControls(const DriverInput& input);
+    ControlReadings controlReadings(const DriverInput& input) const;
+    void resetControls();
+
     // vehicle_drive.cpp
     void drive(double time, const DriverInput& input, const PerWheel& roadTorque);
     /// Whether the driver works the clutch
@@ -651,6 +658,13 @@ private:
     std::optional<Curve> torqueForGear_;
     /// `FourWheelDrive::mostByGear`
     std::optional<Curve> couplingByGear_;
+    struct Controls {
+        RunningControl locking;
+        RunningControl brakeShare;
+        RunningControl rearSteer;
+        RunningControl turningBrake;
+    };
+    Controls controls_;
     struct Wing {
         Curve lift;
         Curve drag;
@@ -698,6 +712,14 @@ private:
     /// While `place` lets the suspension settle
     bool held_ = false;
     bool placed_ = false;
+    /// By the car's own electronics in this step. Missing: as the car's data has it
+    struct Controlled {
+        std::optional<double> locking = std::nullopt;
+        std::optional<double> brakeShare = std::nullopt;
+        double rearSteer = 0.0;
+        double turningBrake = 0.0;
+    };
+    Controlled controlled_;
     /// Asked of the steering in the step before. NaN without one
     double lastAsked_ = std::numeric_limits<double>::quiet_NaN();
     DriverInput lastInput_;

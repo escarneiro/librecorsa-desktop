@@ -264,7 +264,7 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     car.front.camber = vehicle_.car().front.camber;
     car.rear.camber = vehicle_.car().rear.camber;
     vehicle_.changeCar(car);
-    // On top of none of its own: the cars' data has no static toe
+    // On top of what the car's data has (`AxleData::toe`)
     live.frontToe = (0.0 + s[F::ToeFrontDeg]) * kRadians;
     live.rearToe = (0.0 + s[F::ToeRearDeg]) * kRadians;
     // Never past the engine's whole overrun (1 / the coast torque scale of the RAC mode, which is 1 on every car

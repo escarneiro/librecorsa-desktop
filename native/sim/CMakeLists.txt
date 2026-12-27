@@ -15,6 +15,8 @@ add_library(lcd_sim STATIC
     brush_tyre.cpp
     brush_tyre.hpp
     car_contact.cpp
+    car_control.cpp
+    car_control.hpp
     car_contact.hpp
     car_damage.cpp
     car_damage.hpp
@@ -181,6 +183,7 @@ add_library(lcd_sim STATIC
     vehicle.cpp
     vehicle.hpp
     vehicle_air.cpp
+    vehicle_controls.cpp
     vehicle_drive.cpp
     vehicle_gears.cpp
     vehicle_heat.cpp

@@ -347,8 +347,12 @@ void Vehicle::brake(double time, const DriverInput& input, double engineBraking)
                              js::min(0.3, data.frontShare), js::max(0.88, data.frontShare));
     BrakeMigration migration = data.migration;
     migration.most = setup.brakeMigration.value_or(data.migration.most);
+    // Electronics that share out the brakes take the driver's steps on top
     const double front =
-        data.byWire || migration.most > 0.0 ? frontBrakeShare(set, input.brake, migration) : set;
+        controlled_.brakeShare
+            ? std::clamp(*controlled_.brakeShare + data.shareStep * setup.brakeShareSteps, 0.0, 1.0)
+        : data.byWire || migration.most > 0.0 ? frontBrakeShare(set, input.brake, migration)
+                                              : set;
     state_.drive.brakeShare = front;
     for (std::size_t i = 0; i < state_.wheels.size(); i++) {
         VehicleWheel& wheel = state_.wheels[i];
@@ -373,6 +377,8 @@ void Vehicle::brake(double time, const DriverInput& input, double engineBraking)
         const double handbrake = wheel.front ? 0.0 : input.handbrake * data.handbrake;
         wheel.brakeTorque = wheel.discTorque + handbrake + wheel.load * rolling * wheel.rollingRadius;
     }
+    if (controlled_.turningBrake != 0.0)
+        state_.wheels[controlled_.turningBrake > 0.0 ? 3 : 2].brakeTorque += std::abs(controlled_.turningBrake);
 }
 
 void Vehicle::lockByBrakes(bool power) {
@@ -482,7 +488,9 @@ void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const
     double bySides = 0.0;
     const double mostClutch = car_.clutch.most * clutch;
     const bool connected = mostClutch > 0.0 && gear != 0.0;
-    out.locking = data.preload;
+    // The garage's change to the preload stays on top of what electronics set
+    const double preload = data.preload + controlled_.locking.value_or(0.0);
+    out.locking = preload;
     for (int round = 0; round < kRounds; round++) {
         for (std::size_t i = 0; i < wheels.size(); i++) {
             const double most = wheels[i].brakeTorque * time;
@@ -515,7 +523,7 @@ void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const
         double torque = (-byClutch / time) * gear;
         if (four)
             torque -= coupling / time;
-        out.locking = data.preload + std::abs(torque) * (torque >= 0.0 ? powerLock : coastLock);
+        out.locking = preload + std::abs(torque) * (torque >= 0.0 ? powerLock : coastLock);
         const double slip = spin[left] - spin[right];
         const double most = out.locking * time;
         const double before = bySides;

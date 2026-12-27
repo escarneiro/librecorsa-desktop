@@ -173,6 +173,8 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
                           maybeCurve(wing.dragForYaw)});
     if (const std::optional<AeroMap>& map = car_.aero.map)
         mapLeans_ = {MapLean(map->roll), MapLean(map->yaw)};
+    controls_ = {RunningControl(car_.controls.locking), RunningControl(car_.controls.brakeShare),
+                 RunningControl(car_.controls.rearSteer), RunningControl(car_.controls.turningBrake)};
     setTwist();
     for (std::size_t i = 0; i < state_.wheels.size(); i++)
         state_.wheels[i] = makeWheel(car_, i);
@@ -347,6 +349,7 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
     state_.orientation = fromAngles(pitch - road.grade, heading, road.bank);
     state_.position = {where.x, height + car_.chassis.gravityHeight + setup.rideHeight, where.z};
     clearMovement();
+    resetControls();
     if (!keepTyres || !tyresAreSane())
         resetTyres();
     findAxes();
@@ -465,6 +468,7 @@ void Vehicle::step(const DriverInput& given) {
     askedRate_ = std::isfinite(lastAsked_) ? (asked - lastAsked_) / kVehicleStep : 0.0;
     lastAsked_ = asked;
     shift(input);
+    runControls(input);
     state_.walls.inStep = false;
     state_.walls.hardestInStep = 0.0;
 
@@ -566,7 +570,10 @@ void Vehicle::part(double time, const DriverInput& input, const Looking& looking
         wheel.scrub = on.stance.scrub;
         pressTyre(wheel, on, time);
         wheel.steer = on.stance.steer + (wheel.left ? -1.0 : 1.0) *
-                                            ((wheel.front ? setup.frontToe : setup.rearToe) + damage.toe[i]);
+                                            (axle(wheel).toe + (wheel.front ? setup.frontToe : setup.rearToe) +
+                                             damage.toe[i]);
+        if (!wheel.front && controls_.rearSteer.exists())
+            wheel.steer -= controlled_.rearSteer;
         pointWheel(wheel, on, time);
         slipTyre(wheel, on, time);
         gripTyre(wheel, on, i, time);

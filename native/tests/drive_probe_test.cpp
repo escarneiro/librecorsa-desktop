@@ -126,19 +126,19 @@ TEST_CASE("drive probe: dump") {
         lcd::loadModel(std::filesystem::path(circuit).parent_path().parent_path() / track.data().mesh->url);
     const lcd::CircuitColliders colliders = lcd::circuitColliders(model, track);
     const std::filesystem::path out(folder);
-    std::FILE* samples = std::fopen((out / "samples.csv").c_str(), "w");
+    std::FILE* samples = std::fopen((out / "samples.csv").string().c_str(), "w");
     for (const lcd::TrackSample& q : track.samples())
         std::fprintf(samples, "%.3f,%.3f,%.3f,%.3f,%.5f,%.5f,%.3f\n", q.s, q.position.x, q.position.y, q.position.z,
                      q.binormal.x, q.binormal.z, q.width);
     std::fclose(samples);
-    std::FILE* faces = std::fopen((out / "faces.csv").c_str(), "w");
+    std::FILE* faces = std::fopen((out / "faces.csv").string().c_str(), "w");
     for (const lcd::WallFace& f : colliders.walls->faces())
         std::fprintf(faces, "%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", f.ax, f.az, f.bx, f.bz, f.low, f.high);
     std::fclose(faces);
     if (const char* box = std::getenv("LCD_DRIVE_BOX")) {
         double x0, z0, x1, z1;
         REQUIRE(std::sscanf(box, "%lf,%lf,%lf,%lf", &x0, &z0, &x1, &z1) == 4);
-        std::FILE* grid = std::fopen((out / "ground.csv").c_str(), "w");
+        std::FILE* grid = std::fopen((out / "ground.csv").string().c_str(), "w");
         for (double z = z0; z <= z1; z += 0.5)
             for (double x = x0; x <= x1; x += 0.5) {
                 lcd::GroundHit hit;
@@ -221,7 +221,7 @@ TEST_CASE("drive probe: sweep") {
     lcd::DrivenCar car(lcd::ownCar("vw-scirocco-gtx"), track, colliders.ground.get(), colliders.walls.get());
     // LCD_DRIVE_DUMP: where each started and ended, and whether it met a wall (sweep.csv)
     std::FILE* sweep = std::getenv("LCD_DRIVE_DUMP")
-                           ? std::fopen((std::filesystem::path(std::getenv("LCD_DRIVE_DUMP")) / "sweep.csv").c_str(), "w")
+                           ? std::fopen((std::filesystem::path(std::getenv("LCD_DRIVE_DUMP")) / "sweep.csv").string().c_str(), "w")
                            : nullptr;
     for (double s = from; s <= to; s += step) {
         std::string row;

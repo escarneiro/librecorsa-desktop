@@ -8,8 +8,12 @@
  *   0.19 → 0.10 g rms of vertical bumps on the racing line at 150 km/h, Watkins Glen 0.18 → 0.08). A closed circuit's
  *   only: a point-to-point course keeps its rows.
  * - An oval's banking as steep as it is (`maxCrossfall` 0.7, about 35°, where the road was held to 15°), its flat apron
- *   below the banking (`roadResidualM` 1.5) and its outside wall judged against the banking's plane (`bankedWalls`):
- *   Daytona's 31° banking needed all three.
+ *   below the banking (`roadResidualM` 1.5) and its walls judged against the banking's plane (`bankedWalls`):
+ *   Daytona's 31° banking needed all three. The road follows the mod's own across each row, with points on the crease
+ *   between apron and banking (`modRoadSurface` "rows"), smoothed along the lap (`modRoadSmooth`) as the game's own
+ *   Daytona is: a road that cut the crease threw the cars about on both banked turns. The ground beside it lies on the
+ *   mod's own from the road's edge (`scanRunoff`; off the road's slope carried on, a ditch 0.4 m deep ran along the
+ *   apron) and is filled in as far as the inside wall across the infield (`fillGround`).
  *
  * A key in the modder's settings wins over the default (`"colliderRowsPerSample": 1` builds the old 5 m rows).
  *
@@ -28,7 +32,15 @@ import { runTsx } from "./toolchain";
 export const CIRCUIT_DEFAULTS: Readonly<Record<string, unknown>> = { colliderRowsPerSample: 5 };
 
 /** And an oval's (its type `oval`: AC's tags, Speed Dreams' speedways) */
-export const OVAL_DEFAULTS: Readonly<Record<string, unknown>> = { maxCrossfall: 0.7, roadResidualM: 1.5, bankedWalls: true };
+export const OVAL_DEFAULTS: Readonly<Record<string, unknown>> = {
+  maxCrossfall: 0.7,
+  roadResidualM: 1.5,
+  bankedWalls: true,
+  modRoadSurface: "rows",
+  modRoadSmooth: { facetM: 1.5, waveM: 12, toleranceM: 0.02, roundM: 3 },
+  scanRunoff: true,
+  fillGround: 100,
+};
 
 /** The settings a circuit builder is given: the defaults, with the source's and the modder's own over them */
 export function withCircuitDefaults(own: Readonly<Record<string, unknown>> | undefined, opts: { oval?: boolean } = {}): Record<string, unknown> {

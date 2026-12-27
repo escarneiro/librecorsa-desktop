@@ -4,13 +4,15 @@ include(GNUInstallDirs)
 
 set(LCD_REPOSITORY ${PROJECT_SOURCE_DIR}/..)
 
-configure_file(librecorsa-desktop.desktop.in ${LCD_APP_ID}.desktop @ONLY)
-configure_file(librecorsa-desktop.metainfo.xml.in ${LCD_APP_ID}.metainfo.xml @ONLY)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${LCD_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${LCD_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
-# LibreCorsa's own icon, used with its author's permission (see README.md)
-install(FILES ${LCD_REPOSITORY}/public/branding/icon-512.png
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps RENAME ${LCD_APP_ID}.png)
+if(NOT WIN32)
+    configure_file(librecorsa-desktop.desktop.in ${LCD_APP_ID}.desktop @ONLY)
+    configure_file(librecorsa-desktop.metainfo.xml.in ${LCD_APP_ID}.metainfo.xml @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${LCD_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${LCD_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+    # LibreCorsa's own icon, used with its author's permission (see README.md)
+    install(FILES ${LCD_REPOSITORY}/public/branding/icon-512.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps RENAME ${LCD_APP_ID}.png)
+endif()
 
 # The program's licence, its credits, and the licences of the code and fonts built into it
 set(LCD_LICENCE_DIR ${CMAKE_INSTALL_DATADIR}/licenses/librecorsa-desktop CACHE STRING "Where the licences go")
