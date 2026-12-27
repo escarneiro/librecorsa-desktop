@@ -138,6 +138,10 @@ class SceneControls : public QObject {
     /// The weather that drives start in, one of `kWeatherNames`
     Q_PROPERTY(QString weather READ weather NOTIFY conditionsChanged)
     /// The hour now, and whole °C: of the driven car's surroundings, or of a drive's start
+    /// What the drive starts with is to bring, as moments through it: { sky, rain (%), air (°C) }
+    Q_PROPERTY(QVariantList forecast READ forecast NOTIFY conditionsChanged)
+    /// That is the player's own, from the settings file, not `weather`'s
+    Q_PROPERTY(bool ownForecast READ ownForecast NOTIFY conditionsChanged)
     Q_PROPERTY(double hour READ hour NOTIFY conditionsChanged)
     Q_PROPERTY(double airTemperature READ airTemperature NOTIFY conditionsChanged)
     Q_PROPERTY(double roadTemperature READ roadTemperature NOTIFY conditionsChanged)
@@ -454,6 +458,8 @@ public:
     bool timePasses() const { return settings_.timeScale > 0.0; }
     bool fahrenheit() const { return settings_.temperatureUnit == "f"; }
     QString weather() const;
+    QVariantList forecast() const;
+    bool ownForecast() const;
     /// The hour of a time of day, by its name
     Q_INVOKABLE double hourOfTime(const QString& id) const;
     /// Picks when drives start, by its name, kept in the settings; one under way goes on from there at once

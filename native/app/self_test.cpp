@@ -664,6 +664,7 @@ const char* SelfTest::askForRace() {
                        {"race.laps", 1.0},
                        {"race.grid", "back"},
                        {"race.damage", "off"},
+                       {"race.fuelUse", true},
                        {"race.startMode", "standing"},
                        {"race.launch", "manual"},
                        {"autoGearbox", false}});
@@ -1177,6 +1178,23 @@ const char* SelfTest::tryInput() {
             };
             if (word("hudSurface") != "flooded" || word("hudClock") != "14:00")
                 return "the HUD doesn't show the weather";
+            // What it is to bring, opened; and a green road, which the drive then has
+            if (QQuickItem* moments = shownItem(conditions, "forecast"))
+                moments->setProperty("open", true);
+            window_.overlay()->polish();
+            const QQuickItem* sky = shownItem(conditions, "forecastSky4");
+            if (scene.forecast().size() != 5 || scene.ownForecast() || sky == nullptr ||
+                sky->property("text").toString() != scene.forecast().last().toMap().value("sky").toString())
+                return "Conditions doesn't show what heavy rain is to bring";
+            scene.setSettings({{"conditions.surfacePreset", "green"}, {"realism", "casual"}});
+            for (int i = 0; i < 100 && scene.state().rubber > 0.3; i++)
+                QThread::msleep(10);
+            if (scene.state().rubber > 0.3)
+                return "a green road chosen in Conditions didn't come";
+            if (QQuickItem* moments = shownItem(conditions, "forecast"))
+                moments->setProperty("open", false);
+            window_.overlay()->polish();
+            scene.setSettings({{"conditions.surfacePreset", "natural"}, {"realism", "full"}});
             scene.chooseWeather("clear");
             // Down to the times, four or two in a row
             for (int i = 0; i < 4 && !on("time-dawn") && !on("time-morning"); i++)

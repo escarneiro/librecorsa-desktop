@@ -101,6 +101,15 @@ void DriveThread::startOthers(std::uint32_t seed, DamageLevel damage) {
     });
 }
 
+void DriveThread::setRealism(const Realism& realism, bool coldStarts) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, realism, coldStarts] {
+        car_.vehicle().realism = realism;
+        car_.coldStarts = coldStarts;
+        others_.setRealism(realism);
+    });
+}
+
 void DriveThread::startRace(std::uint32_t seed, const RaceSetup& setup) {
     const std::lock_guard lock(orders_);
     asked_.push_back([this, seed, setup] {

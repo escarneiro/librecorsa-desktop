@@ -292,8 +292,8 @@ TEST_CASE("the crew's times are the web's") {
 TEST_CASE("a car that can't go on is found out as in the web") {
     if (ownCircuit())
         return;
-    const std::array<std::string, 3> causes{"stalled", "stuck", "off_road"};
-    std::array<int, 3> seen{};
+    const std::array<std::string, 4> causes{"stalled", "stuck", "off_road", "fuel"};
+    std::array<int, 4> seen{};
     lcd::ImmobileWatch watch;
     const Json& frames = reference().at("immobile");
     for (std::size_t i = 0; i < frames.size(); i++) {
@@ -308,6 +308,7 @@ TEST_CASE("a car that can't go on is found out as in the web") {
                                          .clutch = f[6].get<double>(),
                                          .gear = f[7].get<int>(),
                                          .stalled = f[8].get<bool>(),
+                                         .ranDry = f[11].get<bool>(),
                                          .offTrack = f[9].get<bool>()});
         REQUIRE(found.has_value() == !f[10].is_null());
         if (!found)

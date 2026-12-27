@@ -468,7 +468,23 @@ public:
     /// The wheels that the engine drives, left and right: of the main axle, with four-wheel drive
     std::array<std::size_t, 2> driven() const;
 
+    /// A place along a line that the car is moved to, instead of being driven there
+    struct RailStep {
+        /// m/s
+        double speed = 0.0;
+        // rad, and rad/s
+        double heading = 0.0;
+        double slope = 0.0;
+        double turning = 0.0;
+    };
+    /// Only what its use of fuel follows from: speed, air, loads, the tyres' warmth, gear and revs
+    void rideOnRails(const RailStep& to, double time);
+    /// Of the engine's power, what it takes to go on like that. After `rideOnRails`
+    /// @param gaining, sideways m/s²
+    double shareOnRails(double speed, double gaining, double sideways, double slope) const;
+
 private:
+    double limiterOnRails() const;
     /// The body's, in the world
     struct Axes {
         Vector3 left;

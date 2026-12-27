@@ -121,7 +121,7 @@ FocusScope {
                               "racingLineShape", "racingLineWarning", "trackEdges", "trackEdgeColour"] },
                   after: ["pitGuide", "autoGearbox", "autoClutch", "gamepadAssist"] },
                 { title: texts.driving.pedalHelp, rows: ["exitAssist", "brakeAssist"] },
-                { title: texts.driving.onTrack, rows: ["practiceDamage"] }
+                { title: texts.driving.onTrack, rows: ["realism", "practiceDamage"] }
             ] },
             { id: "steering", label: texts.screen.tabs.driving.steering, advancedOnly: texts.screen.steeringInAdvanced, cards: [
                 { title: texts.driving.keyboardSteering, rows: ["keyboard-preset", "keyboard-selfSteerStrength", "keyboard-dampingStrength",
@@ -424,6 +424,8 @@ FocusScope {
         // Not in the row itself: another key would make every row anew, and the cursor would lose its place
         if (row.id === "adjustSeat")
             return seatKeysIn(texts.display.camera.adjustSeatHint);
+        if (row.id === "realism")
+            return texts.realism[values.realism] ?? "";
         if (row.id === "practiceDamage")
             return texts.practiceDamage[values.practiceDamage] ?? "";
         if (row.id === "muted")

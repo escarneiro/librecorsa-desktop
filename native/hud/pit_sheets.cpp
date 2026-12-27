@@ -147,6 +147,11 @@ std::optional<RecoveryWords> recoveryWords(const RecoveryReading& recovery) {
         out.detail = "The car is not moving";
         out.alarm = true;
         break;
+    case Immobile::NoFuel:
+        out.title = "Out of fuel";
+        out.detail = "The tank is empty";
+        out.alarm = true;
+        break;
     case Immobile::OffRoad:
         out.title = "Off the road";
         out.detail = "Stopped off the road";

@@ -31,14 +31,15 @@ import * as craft from "../../src/lib/sim/ai-racecraft";
 import { aiSkillModifiers, buildTargetSpeedProfile, cornerSections, decelEnvelope, gaussian, hashString, inSection, seededRng } from "../../src/lib/sim/ai-tuning";
 import { blueFlagYieldTarget } from "../../src/lib/sim/blue-flags";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
+import { FUEL_LOAD } from "../../src/lib/sim/car-setup";
+import { leadInLaps, raceFuelLaps, raceFuelNeedKg, raceStartFuel } from "../../src/lib/sim/race-fuel";
 import { roadFacing } from "../../src/lib/sim/track-colliders";
-import { DEFAULT_TRACK_EVOLUTION_SAMPLE } from "../../src/lib/sim/track-evolution";
 import type { WeatherPresetId } from "../../src/lib/sim/weather";
 import { getActiveSurfaceTable, getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
 import type { ControlInputs } from "../../src/types/f1";
 
 const CHUNK = 250;
-const PARTS = 7;
+const PARTS = 10;
 const DT = 0.002;
 const CARS: Record<string, CarSimProfile> = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE };
 const [VW, R33, R32] = Object.keys(CARS);
@@ -102,6 +103,41 @@ function putOn(sim: F12026CarSim, where: Where): void {
   sim.vehicle.setGround(ground);
   sim.vehicle.setWalls(padWalls);
   Object.assign(sim, { walls: padWalls, collider: ground });
+}
+
+/** A copy of a car, made to measure its fuel, drives on the same model */
+function onOwnGround(sim: F12026CarSim, where: Where): void {
+  const made = sim.createAiPeerCar.bind(sim);
+  sim.createAiPeerCar = () => {
+    const peer = made();
+    putOn(peer, where);
+    return peer;
+  };
+}
+
+/** What a lap at a race's fastest pace burns, on rails */
+function fuelLaps() {
+  const out = [];
+  for (const where of ["pad", "padModel", "tallKerbs", "narrow"] as const)
+    for (const [car, profile] of Object.entries(CARS)) {
+      const track = circuit(where);
+      const sim = new F12026CarSim(track, null, profile);
+      putOn(sim, where);
+      onOwnGround(sim, where);
+      const field = new AiOpponentField(track, sim, [AI_DRIVERS[0]], undefined, { spectate: true, peers: [sim], classId: "gt3", seed: 1, skill: 90, damage: "off", gridOrder: "pace" });
+      out.push({ car, where, lap: (field as unknown as { raceFuelLapOf(sim: F12026CarSim): unknown }).raceFuelLapOf(sim) });
+    }
+  const lap = { kgPerLap: 1.7, lapS: 41.3, tankKg: 60 };
+  const loads = [];
+  const tank = FUEL_LOAD["vw-scirocco-gtx"];
+  for (const needKg of [0, 3, 20.5, 55, 90, 300]) for (const ownOffset of [false, true]) for (const change of [0, -4, 6.5, 80, NaN]) loads.push([needKg, Number(ownOffset), change, ...Object.values(raceStartFuel({ needKg, ownOffset }, change, tank)).map(Number)]);
+  return {
+    laps: out,
+    counts: [[5, undefined, 41.3], [0, undefined, 41.3], [5, 10, 41.3], [5, 10, 600], [5, 10, 0], [5, 15, 100.5]].map(([laps, minutes, s]) => [laps, minutes ?? null, s, raceFuelLaps(laps!, minutes, s!)]),
+    leads: [[0, 1800], [1790, 1800], [900, 1800], [900.5, 1800], [-10, 1800], [5, 0]].map(([s, length]) => [s, length, leadInLaps(s, length)]),
+    needs: [[1, 0], [5, 0.02], [0, 0], [-2, -1], [30, 0.3]].map(([laps, lead]) => [laps, lead, raceFuelNeedKg(lap, laps, lead)]),
+    lap, loads,
+  };
 }
 
 // --- One car and what a field sets on its autopilot
@@ -461,7 +497,7 @@ interface Race {
   /** At (s), which racer (the player last), turned (rad/s), and pushed along the road and across it to the right (m/s) */
   shoves?: [number, number, number, number, number][];
   /** A whole race, from the lights: over laps, or minutes. Otherwise nobody counts them */
-  raced?: { laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number; start?: Start };
+  raced?: { /** Burning fuel, and what the player's garage adds to it (kg) */ fuel?: boolean; ownFuel?: number; laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number; start?: Start };
 }
 /** How a race starts, where that isn't from a stand with the player's car stopped until the lights go out */
 interface Start {
@@ -501,6 +537,13 @@ const RACES: Race[] = [
   ...[411, 412].map((seed): Race => ({ name: `raced: in the leaders' way ${seed}`, car: R33, where: "narrow", seconds: 210, rate: 60, skill: 95, seed, racers: grid([0, 1]), player: { car: VW, drives: [[0, [0, 11]], [seed === 411 ? 150 : 1000, [3, 8]]] }, raced: { laps: 4, place: "back" } })),
   // Never leaves the grid: who starts behind has to find a way round, and the flags are out for it
   ...[421, 422].map((seed): Race => ({ name: `raced: the player stays on the grid ${seed}`, car: seed === 421 ? VW : R32, where: seed === 421 ? "pad" : "padModel", seconds: 65, rate: 100, skill: 85, seed, racers: grid([5, 6, 7, 1, 2, 3, 9, 8]), player: { car: VW, drives: [[0, [0, 0]]] }, raced: { laps: 3, place: seed === 421 ? "middle" : "front" } })),
+  // Burning fuel: for its laps, for a time, too little and too much from the garage, more than a tank holds
+  { name: "raced: with fuel", car: R33, where: "pad", seconds: 180, skill: 90, seed: 501, racers: [{ driver: 0 }, { driver: 1, car: VW }, { driver: 2, car: R32 }], player: { car: VW, drives: [[0, [0, 24]], [60, null]] }, raced: { laps: 3, fuel: true } },
+  { name: "raced: with fuel, over a time", car: VW, where: "padModel", seconds: 60, skill: 80, seed: 502, racers: grid([3, 4]), player: { car: R32, drives: [[0, [0, 24]]] }, raced: { minutes: 10, fuel: true, ownFuel: 5, place: "front" } },
+  { name: "raced: with fuel, a second start", car: VW, where: "pad", seconds: 60, skill: 80, seed: 506, race: 2, racers: [{ driver: 3 }, { driver: 4, car: R32 }], raced: { laps: 20, fuel: true } },
+  { name: "raced: with fuel, rolling", car: R32, where: "narrow", seconds: 40, skill: 80, seed: 503, racers: grid([3, 4]), player: { car: R33, drives: [[0, null]] }, raced: { laps: 40, fuel: true, ownFuel: -3, place: "middle", start: { rolling: true } } },
+  { name: "raced: with fuel, more than fits", car: R32, where: "pad", seconds: 30, skill: 80, seed: 504, racers: grid([3]), player: { car: VW, drives: [[0, [0, 24]]] }, raced: { laps: 500, fuel: true } },
+  { name: "raced: with fuel, not enough of it", car: R33, where: "pad", seconds: 560, skill: 80, seed: 505, racers: grid([3]), player: { car: R33, drives: [[0, [0, 60]]] }, raced: { laps: 12, fuel: true, ownFuel: -100 } },
   { name: "raced: a second start", car: VW, where: "pad", seconds: 60, skill: 70, seed: 108, race: 2, racers: grid([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), raced: { laps: 1 } },
   { name: "raced: rolling, nobody's", car: R33, where: "pad", seconds: 75, skill: 90, seed: 201, racers: grid([0, 1, 2, 3, 4]), raced: { laps: 1, start: { rolling: true } } },
   { name: "raced: rolling, the player last, limited", car: R33, where: "pad", seconds: 40, rate: 100, skill: 70, seed: 202, racers: grid([5, 1, 2, 3, 4]), player: { car: VW, drives: [[0, [0, 40]], [20, [-2, 30]]] }, raced: { laps: 1, start: { rolling: true, limited: true } } },
@@ -589,9 +632,6 @@ function race(r: Race) {
   env.setConditions({ weather: r.weather ?? "clear", timeOfDay: "midday", timeScale: 1, seed: r.weatherSeed ?? 3 });
   env.setSimRealism({ tyreWearScale: 1, thermalGripScale: 1, wetSeverity: 1, fuelUse: false, coldGarageStart: true });
   for (const [i, sim] of sims.entries()) {
-    // The rubber on the road comes with step 8.15
-    const feel = sim.setTrackEvolutionSample.bind(sim);
-    sim.setTrackEvolutionSample = () => feel({ ...DEFAULT_TRACK_EVOLUTION_SAMPLE, trackTempC: env.weather.trackTempC });
     const at = sim === first ? r.player?.at : r.racers[i].at;
     if (at) sim.resetToStartGrid = () => sim.teleportToDistance(at[0], at[2], at[1]);
   }
@@ -617,6 +657,9 @@ function race(r: Race) {
     field.gridOrder = r.raced.order ?? "qualifying";
     field.playerGrid = r.raced.place ?? "back";
     field.aggressionAdd = RACE_AGGRESSION_OFFSET[r.raced.manners ?? "normal"];
+    field.fuelUse = r.raced.fuel ?? false;
+    if (r.raced.ownFuel) first.applyChassisSetup({ ...first.chassisSetup, fuelDeltaKg: r.raced.ownFuel });
+    for (const sim of sims) onOwnGround(sim, r.where);
   }
   if (r.raced?.start?.clutch) {
     first.autoGearbox = false;
@@ -701,6 +744,8 @@ function race(r: Race) {
   for (let k = 0; k * dt < r.seconds; k++) {
     while (shoves.length && shoves[0][0] <= k * dt) {
       const [, i, turn, along, across] = shoves.shift()!;
+      // Nothing touches one that the marshals took away
+      if (inside.cars[i].removed) continue;
       const at = track.getSampleAtDistance(sims[i].sMeters);
       sims[i].applyRigidBodyCollision(0, 0, at.tangent.x * along + at.binormal.x * across, at.tangent.z * along + at.binormal.z * across, turn);
     }
@@ -757,6 +802,7 @@ function race(r: Race) {
       const car = inside.cars[i];
       if (car.removed) continue;
       lookAt(sim, hash);
+      if (r.raced?.fuel) hash.add(sim.fuelKg);
       if (sim === first) {
         for (const y of [car.biasM, car.clock.distM, car.clock.lapsDone, ...hits]) hash.add(y);
         if (sim.aiAutopilot) hash.add(Math.min(999, sim.aiSpeedCapMs));
@@ -769,6 +815,7 @@ function race(r: Race) {
     if (r.raced && k % 15 === 0) say();
     if ((k + 1) % CHUNK === 0) hashes.push(hash.text);
   }
+  if (r.raced?.fuel) console.error(`  fuel left: ${sims.map((x) => x.fuelKg.toFixed(2)).join(", ")}`);
   const ends = inside.cars.slice(0, drivers.length).map((c) => ({ laps: c.clock.lapsDone, best: c.clock.bestLapMs, spins: c.stats.spins, mistakes: c.stats.mistakes, recoveries: c.stats.stuckRecoveries, marshals: c.stats.marshalRecoveries, contacts: c.stats.contacts, retired: c.retired, removed: c.removed }));
   console.error(`${r.name}: ${Object.entries(seen).map(([m, s]) => `${m} ${s.toFixed(1)}`).join(", ")}, waits ${waits}; ${changes}\n  ${ends.map((e) => JSON.stringify(e)).join("\n  ")}`);
   if (r.raced) console.error(`  ${control.messages.map((m) => `${m.atS.toFixed(1)} ${m.text}, ${m.detail ?? ""}`).join("; ")}`);
@@ -802,5 +849,5 @@ void (async () => {
     child.stdout.on("data", (some: Buffer) => text.push(some));
     child.on("close", (code) => (code === 0 ? done(JSON.parse(Buffer.concat(text).toString())) : failed(new Error(`part ${k} ended with ${code}`))));
   })));
-  process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/computer-drivers-reference.ts", chunk: CHUNK, barriers: PAD_BARRIERS, swings: SWINGS, makings: makings(), narrows: NARROWS, races: shared.flat().sort((a, b) => a[0] - b[0]).map(([, r]) => r), dialled: DIALLED.filter((d) => only.test(d.name)).map(dialled) })}\n`);
+  process.stdout.write(`${JSON.stringify({ madeBy: "native/tools/computer-drivers-reference.ts", chunk: CHUNK, barriers: PAD_BARRIERS, swings: SWINGS, makings: makings(), fuel: fuelLaps(), narrows: NARROWS, races: shared.flat().sort((a, b) => a[0] - b[0]).map(([, r]) => r), dialled: DIALLED.filter((d) => only.test(d.name)).map(dialled) })}\n`);
 })();

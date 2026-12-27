@@ -70,6 +70,9 @@ public:
     void askCrew(std::function<void(PitCrew&)> change);
     /// The computer's cars go on, or start anew, all round the lap from the player's car. In one order with `ask`
     void startOthers(std::uint32_t seed, DamageLevel damage);
+    /// How strict tyres and rain are, for the player's car and the others
+    /// @param coldStarts `DrivenCar::coldStarts`, of the player's car
+    void setRealism(const Realism& realism, bool coldStarts);
     /// All to the grid, for a race. In one order with `ask`
     /// @param seed the same one makes the same grid
     void startRace(std::uint32_t seed, const RaceSetup& setup);

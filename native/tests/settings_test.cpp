@@ -528,6 +528,19 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     CHECK(again == before);
 }
 
+TEST_CASE("how strict tyres and rain are goes by the level chosen (SIM_REALISM_LEVELS)") {
+    const auto same = [](const RealismLevel& level, double wear, double heat, double wet, bool cold) {
+        CHECK(level.physics.tyreWear == wear);
+        CHECK(level.physics.tyreHeat == heat);
+        CHECK(level.physics.wet == wet);
+        CHECK(level.coldStarts == cold);
+    };
+    same(realismOf("casual"), 0.0, 0.25, 0.5, false);
+    same(realismOf("standard"), 1.0, 0.5, 0.75, false);
+    same(realismOf("full"), 1.0, 1.0, 1.0, true);
+    CHECK(PlayerSettings{}.realism == "full");
+}
+
 TEST_CASE("a race's rules go by the player's car, unless the settings pick them") {
     using Scoring = lcd::LimitsRules::Scoring;
     lcd::PlayerSettings settings;
@@ -542,4 +555,7 @@ TEST_CASE("a race's rules go by the player's car, unless the settings pick them"
           lcd::LimitsRules{.scoring = Scoring::Strikes, .allowed = 4});
     settings.race.trackLimits = "off";
     CHECK(lcd::raceSetup(settings).limits.scoring == Scoring::Off);
+    CHECK_FALSE(lcd::raceSetup(settings).fuel);
+    settings.race.fuelUse = true;
+    CHECK(lcd::raceSetup(settings).fuel);
 }

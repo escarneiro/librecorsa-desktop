@@ -119,7 +119,7 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
 void DrivenCar::toGrid(std::size_t slot, bool race) {
     const double length = track_.length();
     vehicle_.setup.coldStart = coldStarts && !race && !track_.data().pointToPoint && !autopilotDrives;
-    refuel(startingFuel(base_.garage, chassis_));
+    fillUp();
     vehicle_.refit();
     const std::vector<GridSlot>& grid = track_.data().grid;
     if (grid.empty()) {
@@ -138,7 +138,7 @@ void DrivenCar::toFlyingStart() {
         toGrid();
         return;
     }
-    refuel(startingFuel(base_.garage, chassis_));
+    fillUp();
     vehicle_.refit();
     const FlyingStart start = flyingStart(track_);
     const double s = wrap(start.s, track_.length());
@@ -182,7 +182,7 @@ void DrivenCar::toRollingStart(std::size_t slot, std::size_t cars) {
         toGrid(slot, true);
         return;
     }
-    refuel(startingFuel(base_.garage, chassis_));
+    fillUp();
     vehicle_.refit();
     const RollingStart start = rollingStart(track_, std::max(cars, slot + 1));
     const double speed = rollingSpeed(track_, start, [this](double s) { return plainSpeedAt(s); });
@@ -249,13 +249,29 @@ void DrivenCar::refuel(double mass) {
     vehicle_.setFuel(mass);
 }
 
+void DrivenCar::fillUp() {
+    raceFuel_.reset();
+    refuel(startingFuel(base_.garage, chassis_));
+}
+
+void DrivenCar::setRaceFuel(const RaceFuel& race) {
+    raceFuel_ = fuelLoad(race, base_.garage, chassis_[ChassisField::FuelDeltaKg]);
+    refuel(raceFuel_->mass);
+    // The springs are set for the load
+    vehicle_.refit();
+}
+
+std::optional<FuelLap> DrivenCar::fuelLap() const {
+    return driveFuelLap(base_, track_, ground_ == &samplesGround_ ? nullptr : ground_, walls_, edges_);
+}
+
 void DrivenCar::setChassis(const ChassisSetup& setup) {
     using F = ChassisField;
     const ChassisSetup s = clampedChassis(setup);
     const bool newFuel = s[F::FuelDeltaKg] != chassis_[F::FuelDeltaKg];
     chassis_ = s;
-    // The spring preloads below are set for the load on board
-    if (newFuel)
+    // The spring preloads below are set for the load on board. A race's stays
+    if (newFuel && !raceFuel_)
         refuel(startingFuel(base_.garage, s));
     VehicleSetup& live = vehicle_.setup;
     live.blankets = s[F::TyreBlankets] == 0.0 ? std::nullopt : std::optional(s[F::TyreBlankets] > 0.0);
@@ -479,13 +495,47 @@ void DrivenCar::setWeather(const Weather& weather) {
 void DrivenCar::dry(Weather& weather, double seconds) {
     weather.sweep(place_.s, place_.lateral - lineOffset(track_.sampleAt(place_.s), drivenLine(base_)),
                   std::abs(place_.forwards), seconds);
+    layRubber(weather, seconds);
     feel(weather);
+}
+
+DrivenCar::RoadPlace DrivenCar::wheelPlace(std::size_t wheel, const TrackSample& here) const {
+    // A car on its side has its wheels under it, and one that is lost has them anywhere: then where they are on
+    // an upright one (m², m)
+    constexpr double kNearest = 0.1;
+    constexpr double kFarthest = 25.0;
+    const Vector3 from = vehicle_.state().wheels[wheel].mountPlace - place_.position;
+    const double away = from.x * from.x + from.z * from.z;
+    double ahead = (wheel < 2 ? 0.5 : -0.5) * base_.chassis.wheelbase;
+    double right = (wheel % 2 == 0 ? -0.85 : 0.85) * contactBox_.halfWidth;
+    if (away > kNearest && away < kFarthest) {
+        ahead = from.x * here.tangent.x + from.z * here.tangent.z;
+        right = from.x * here.binormal.x + from.z * here.binormal.z;
+    }
+    return {wrap(place_.s + ahead, track_.length()), place_.lateral + right};
+}
+
+void DrivenCar::layRubber(Weather& weather, double seconds) const {
+    // m/s
+    constexpr double kRolls = 1.0;
+    /// Of a tyre's load, that a full slide works against
+    constexpr double kWork = 0.12;
+    const double speed = std::abs(place_.forwards);
+    if (!(speed > kRolls))
+        return;
+    const TrackSample here = track_.sampleAt(place_.s);
+    const double line = lineOffset(here, drivenLine(base_));
+    // In the web's order: what one lays counts for the next
+    for (const std::size_t i : {1U, 0U, 3U, 2U}) {
+        const VehicleWheel& wheel = vehicle_.state().wheels[i];
+        const RoadPlace at = wheelPlace(i, here);
+        weather.rubber.lay(at.s, at.lateral - line, wheel.load * wheel.slip * speed * kWork, seconds);
+    }
 }
 
 void DrivenCar::feel(const Weather& weather) {
     Surroundings& around = vehicle_.surroundings;
     around.air = weather.air();
-    around.road = weather.road();
     around.wind = weather.wind();
     // Warm air is thinner
     around.airDensity =
@@ -496,19 +546,20 @@ void DrivenCar::feel(const Weather& weather) {
     around.water = weather.waterAt(place_.s, place_.lateral, line);
     around.wetness = wetness(around.water);
     around.spray = sprayIn(wake_, around.wetness);
+    const double severity = vehicle_.realism.wet;
+    around.road = weather.rubber.at(place_.s, place_.lateral - line, around.wetness, severity)
+                      .warmth(weather.road());
     for (std::size_t i = 0; i < 4; i++) {
-        const Vector3 from = vehicle_.state().wheels[i].mountPlace - place_.position;
-        double s = place_.s;
-        double lateral = place_.lateral;
-        if (std::isfinite(from.x + from.z)) {
-            s = wrap(s + (from.x * here.tangent.x + from.z * here.tangent.z), track_.length());
-            lateral += from.x * here.binormal.x + from.z * here.binormal.z;
-        }
+        const auto [s, lateral] = wheelPlace(i, here);
         const double water = weather.waterAt(s, lateral, line);
         around.waterUnder[i] =
             water > 0.0 ? water * puddleShare(s, lateral, here.banking * (180.0 / std::numbers::pi),
                                               here.slopeSin * 100.0, here.width * 0.5)
                         : 0.0;
+        const double wet = around.waterUnder[i] > 0.0 ? wetness(around.waterUnder[i]) : around.wetness;
+        const RoadRubber::Here under = weather.rubber.at(s, lateral - line, wet, severity);
+        around.roadGrip[i] = under.grip;
+        around.marbles[i] = under.marbles;
     }
 }
 
@@ -748,7 +799,7 @@ AssistedCar DrivenCar::assisted(double brake) const {
 }
 
 void DrivenCar::stepOnce(DriverInput input) {
-    if (burnsFuel && !(fuel_ > 0.0) && !(autopilotDrives && !autopilotRecovers))
+    if (ranDry() && !(autopilotDrives && !autopilotRecovers) && !(raceFuel_ && raceFuel_->spared))
         input.ignition = 0.0;
     steering_ = std::isfinite(input.steer) ? input.steer : 0.0;
     const Vector3 before = vehicle_.state().velocity;
@@ -769,18 +820,30 @@ void DrivenCar::stepOnce(DriverInput input) {
     const double upG = (dot(gained, up) / kVehicleStep + kGravity * up.y) / kGravity;
     if (std::isfinite(upG))
         chassisG_ += (upG - chassisG_) * (1.0 - js::exp(-kVehicleStep / kChatterTime));
-    if (burnsFuel)
+    if (burns())
         burnFuel(checked(input).throttle);
 }
 
 void DrivenCar::burnFuel(double throttle) {
     if (!(throttle > 0.01) || !(fuel_ > 0.0))
         return;
+    fuel_ = js::max(0.0, fuel_ - fuelFlow() * kFuelForMap[engineMap()] * throttle * kVehicleStep);
+    vehicle_.setFuel(fuel_);
+}
+
+double DrivenCar::fuelFlow() const {
     const CarData& car = vehicle_.car();
-    const double flow =
-        car.fuelPerSpeed ? (vehicle_.engineRpm() / 1000.0) * *car.fuelPerSpeed * kFuelDensity : car.fuelFlow;
-    const auto map = static_cast<std::size_t>(std::clamp(vehicle_.setup.engineMap, 1, 5) - 1);
-    fuel_ = js::max(0.0, fuel_ - flow * kFuelForMap[map] * throttle * kVehicleStep);
+    return car.fuelPerSpeed ? (vehicle_.engineRpm() / 1000.0) * *car.fuelPerSpeed * kFuelDensity : car.fuelFlow;
+}
+
+std::size_t DrivenCar::engineMap() const {
+    return static_cast<std::size_t>(std::clamp(vehicle_.setup.engineMap, 1, 5) - 1);
+}
+
+void DrivenCar::burnOnRails(double throttle, double seconds) {
+    if (!(throttle > 0.01) || !(fuel_ > 0.0))
+        return;
+    fuel_ = js::max(0.0, fuel_ - base_.fuelOnRails * fuelFlow() * kFuelForMap[engineMap()] * throttle * seconds);
     vehicle_.setFuel(fuel_);
 }
 

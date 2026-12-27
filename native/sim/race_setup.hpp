@@ -36,6 +36,8 @@ struct RaceSetup {
     /// From a stand the player holds the clutch and the revs; rolling, the speed
     bool byHand = false;
     LimitsRules limits{};
+    /// The cars burn fuel, and start with what the race takes
+    bool fuel = false;
 
     static constexpr int kMostLaps = 50;
     static constexpr int kMostOpponents = 11;

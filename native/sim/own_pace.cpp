@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <utility>
 
 namespace lcd {
 
@@ -19,14 +20,6 @@ constexpr double kGripUsed = 0.97;
 constexpr double kEasyBraking = 0.35;
 /// About this far between the places (m)
 constexpr double kStep = 2.0;
-
-const MeasuredLimits& formula1Limits() {
-    static const MeasuredLimits made{{15, 25, 35, 45, 55, 65, 75, 85},
-                                     {1.817, 2.101, 2.41, 2.878, 3.447, 4.1, 4.831, 5.355},
-                                     {2.002, 2.237, 2.499, 2.856, 3.279, 3.652, 3.818, 3.933},
-                                     {1.252, 1.327, 1.228, 1.009, 0.761, 0.506, 0.305, 0.015}};
-    return made;
-}
 
 /// @param onwards the last two go on past the end
 double between(const std::vector<double>& xs, const std::vector<double>& ys, double x, bool onwards) {
@@ -46,34 +39,6 @@ double between(const std::vector<double>& xs, const std::vector<double>& ys, dou
     return ys[i - 1] + (ys[i] - ys[i - 1]) * t;
 }
 
-/// m/s², at a speed and with the road pressing the car down so much
-class Limits {
-public:
-    explicit Limits(const MeasuredLimits& measured) : m_(measured) {
-        fastest_ = m_.speeds.front();
-        while (fastest_ < 120.0 && traction(fastest_) > 0.05)
-            fastest_ += 0.5;
-    }
-
-    double cornering(double v, double pressing) const { return held(m_.cornering, v, pressing); }
-    double braking(double v, double pressing) const { return held(m_.braking, v, pressing); }
-    double traction(double v) const {
-        return js::max(0.0, between(m_.speeds, m_.accelerating, v, true) * kGravity) *
-               js::pow(kGripUsed, 0.75);
-    }
-    double fastest() const { return fastest_; }
-
-private:
-    double held(const std::vector<double>& limit, double v, double pressing) const {
-        return js::max(0.5, between(m_.speeds, limit, v, false) * kGravity +
-                                limit.front() * (pressing - kGravity)) *
-               kGripUsed;
-    }
-
-    const MeasuredLimits& m_;
-    double fastest_;
-};
-
 /// Each the mean of those up to `half` places away
 std::vector<double> smoothed(const std::vector<double>& values, int half) {
     std::vector<double> out(values.size());
@@ -86,6 +51,34 @@ std::vector<double> smoothed(const std::vector<double>& values, int half) {
     return out;
 }
 
+/// How the road itself turns, from the way it points (1/m, positive to the right)
+std::vector<double> bendsOf(const std::vector<GroundPoint>& at, const std::vector<GroundPoint>& right,
+                            double step) {
+    const std::size_t n = at.size();
+    std::vector<GroundPoint> along(n);
+    std::vector<double> heading(n);
+    for (std::size_t i = 0; i < n; i++) {
+        const GroundPoint& a = at[around(i, -2, n)];
+        const GroundPoint& b = at[around(i, 2, n)];
+        const double x = b.x - a.x;
+        const double z = b.z - a.z;
+        const double size = js::hypot(x, z);
+        along[i] = {x / (size == 0.0 ? 1.0 : size), z / (size == 0.0 ? 1.0 : size)};
+        heading[i] = js::atan2(x, z);
+    }
+    std::vector<double> bends(n);
+    for (std::size_t i = 0; i < n; i++) {
+        const std::size_t a = around(i, -3, n);
+        const std::size_t b = around(i, 3, n);
+        const double turned = heading[b] - heading[a];
+        const double least = js::atan2(js::sin(turned), js::cos(turned));
+        const double towards = js::sign(along[b].x * right[i].x + along[b].z * right[i].z -
+                                        (along[a].x * right[i].x + along[a].z * right[i].z));
+        bends[i] = (std::abs(least) / (6.0 * step)) * (towards == 0.0 || std::isnan(towards) ? 1.0 : towards);
+    }
+    return smoothed(bends, 2);
+}
+
 /// The grip left along the road, of all there is, when a corner takes some
 double shareAlong(double used, double most) {
     const double r = js::min(1.0, std::abs(used) / js::max(1e-6, most));
@@ -94,14 +87,55 @@ double shareAlong(double used, double most) {
 
 } // namespace
 
-OwnPace::OwnPace(const Track& track, RacingLine line, const std::optional<MeasuredLimits>& measured) {
-    const Limits limits(measured ? *measured : formula1Limits());
+const MeasuredLimits& unmeasuredLimits() {
+    static const MeasuredLimits made{{15, 25, 35, 45, 55, 65, 75, 85},
+                                     {1.817, 2.101, 2.41, 2.878, 3.447, 4.1, 4.831, 5.355},
+                                     {2.002, 2.237, 2.499, 2.856, 3.279, 3.652, 3.818, 3.933},
+                                     {1.252, 1.327, 1.228, 1.009, 0.761, 0.506, 0.305, 0.015}};
+    return made;
+}
+
+PlannedLimits::PlannedLimits(const MeasuredLimits& measured, double grip)
+    : m_(measured), grip_(grip),
+      // Less grip costs the slower gears some of their pull; more gives them none
+      pull_(grip < 1.0 ? js::pow(js::max(0.25, grip), 0.75) : 1.0), fastest_(measured.speeds.front()) {
+    while (fastest_ < 120.0 && traction(fastest_) > 0.05)
+        fastest_ += 0.5;
+}
+
+double PlannedLimits::held(const std::vector<double>& limit, double v, double pressing) const {
+    return js::max(0.5, between(m_.speeds, limit, v, false) * kGravity +
+                            limit.front() * (pressing - kGravity)) *
+           grip_;
+}
+
+double PlannedLimits::cornering(double v, double pressing) const {
+    return held(m_.cornering, v, pressing);
+}
+
+double PlannedLimits::braking(double v, double pressing) const {
+    return held(m_.braking, v, pressing);
+}
+
+double PlannedLimits::braking(double v) const {
+    return braking(v, kGravity);
+}
+
+double PlannedLimits::traction(double v) const {
+    return js::max(0.0, between(m_.speeds, m_.accelerating, v, true) * kGravity) * pull_;
+}
+
+DrivePlan planDrive(const Track& track, RacingLine line, const PlannedLimits& limits) {
+    DrivePlan plan;
+    double& step_ = plan.step;
     const std::size_t n = static_cast<std::size_t>(js::max(16.0, js::round(track.length() / kStep)));
     step_ = track.length() / static_cast<double>(n);
 
     // The line, and the road along it
     std::vector<GroundPoint> right(n);
     std::vector<GroundPoint> at(n);
+    std::vector<GroundPoint> middle(n);
+    plan.offsets.resize(n);
     std::vector<double> heights(n);
     std::vector<double> banking(n);
     for (std::size_t i = 0; i < n; i++) {
@@ -109,7 +143,8 @@ OwnPace::OwnPace(const Track& track, RacingLine line, const std::optional<Measur
         const double size = js::hypot(sample.binormal.x, sample.binormal.z);
         right[i] = {sample.binormal.x / (size == 0.0 ? 1.0 : size),
                     sample.binormal.z / (size == 0.0 ? 1.0 : size)};
-        const double offset = lineOffset(sample, line);
+        const double offset = plan.offsets[i] = lineOffset(sample, line);
+        middle[i] = {sample.position.x, sample.position.z};
         at[i] = {sample.position.x + right[i].x * offset, sample.position.z + right[i].z * offset};
         heights[i] = sample.position.y;
         banking[i] = sample.banking;
@@ -139,6 +174,10 @@ OwnPace::OwnPace(const Track& track, RacingLine line, const std::optional<Measur
     }
     dips = smoothed(dips, 3);
     bend = smoothed(bend, 1);
+    plan.roadBends = bendsOf(middle, right, step_);
+    plan.drift.resize(n);
+    for (std::size_t i = 0; i < n; i++)
+        plan.drift[i] = (plan.offsets[around(i, 1, n)] - plan.offsets[around(i, -1, n)]) / (2.0 * step_);
 
     const auto pressing = [&](std::size_t i, double v) {
         return kGravity * js::cos(slope[i]) * js::cos(banking[i]) + v * v * dips[i];
@@ -147,7 +186,7 @@ OwnPace::OwnPace(const Track& track, RacingLine line, const std::optional<Measur
         return limits.cornering(v, pressing(i, v)) +
                kGravity * js::sin(banking[i]) * js::sign(bend[i] == 0.0 ? 1.0 : bend[i]);
     };
-    std::vector<double>& speeds = speeds_;
+    std::vector<double>& speeds = plan.speeds;
     speeds.assign(n, limits.fastest());
     for (std::size_t i = 0; i < n; i++) {
         const double k = std::abs(bend[i]);
@@ -193,12 +232,22 @@ OwnPace::OwnPace(const Track& track, RacingLine line, const std::optional<Measur
         speedUp();
         brake();
     }
-    eased_ = speeds;
+    plan.bends = std::move(bend);
+    return plan;
+}
+
+OwnPace::OwnPace(const Track& track, RacingLine line, const std::optional<MeasuredLimits>& measured) {
+    const PlannedLimits limits(measured ? *measured : unmeasuredLimits(), kGripUsed);
+    DrivePlan plan = planDrive(track, line, limits);
+    step_ = plan.step;
+    speeds_ = std::move(plan.speeds);
+    eased_ = speeds_;
+    const std::size_t n = speeds_.size();
     for (std::size_t step = 0; step < 2 * n; step++) {
         const std::size_t i = (2 * n - 1 - step) % n;
         const double v = eased_[around(i, 1, n)];
         eased_[i] = js::min(eased_[i],
-                            std::sqrt(v * v + 2.0 * kEasyBraking * limits.braking(v, kGravity) * step_));
+                            std::sqrt(v * v + 2.0 * kEasyBraking * limits.braking(v) * step_));
     }
 }
 

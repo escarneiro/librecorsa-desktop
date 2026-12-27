@@ -38,6 +38,8 @@ public:
     /// From the grid, all of them and the player's car, in a race. As new, the player's car too
     /// @param seed the same one makes the same grid. The lights are never the same twice
     void startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup);
+    /// For all of them
+    void setRealism(const Realism& realism);
     /// The race, if they are in one
     Race* race() { return race_ ? &*race_ : nullptr; }
     /// The player's, for the others' touch to break. Has to live as long

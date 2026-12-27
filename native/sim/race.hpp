@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -108,7 +109,7 @@ struct RaceState {
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is
 /// where (the race of the web's `AiOpponentField`).
 ///
-/// For later: fuel (8.15), the others' stops (8.16), qualifying (8.17).
+/// For later: the others' stops (8.16), qualifying (8.17).
 class Race {
 public:
     /// @param field its drivers have their cars, but haven't started. Has to live as long. Its `playerDamage`
@@ -157,6 +158,8 @@ public:
 
 private:
     void lineUp(std::uint32_t seed);
+    /// Everybody gets the fuel for it, unless somebody's tank is too small or can't be told
+    void fillUp();
     /// The leader is near the last line, as far as anybody knows
     bool isClosing() const;
     /// How many laps there are as far as anybody knows now
@@ -194,6 +197,8 @@ private:
     /// Of a race over a time, once that is up
     std::optional<int> lastLap_;
     std::vector<std::size_t> grid_;
+    /// By the car's own name: a restart measures nothing again
+    std::map<std::string, std::optional<FuelLap>> fuelLaps_;
     std::optional<Formation> formation_;
     /// The first car hardly moves, for so long (s), and the longest that this may take
     double stalled_ = 0.0;

@@ -5,7 +5,7 @@ import LibreCorsa.Native
 import "../ui"
 
 // How a race against the computer's drivers is run (the web's RaceRules): the field, the race and its rules. For
-// later: fuel (8.15), pit stops (8.16) and qualifying (8.17).
+// later: pit stops (8.16) and qualifying (8.17).
 Item {
     id: rules
 
@@ -123,13 +123,27 @@ Item {
                 }
             }
             SettingRow {
-                id: lastOfRules
-
                 label: "Damage"
 
                 Choice {
                     field: "damage"
                     options: [{ id: "off", label: "Off" }, { id: "reduced", label: "Reduced" }, { id: "full", label: "Full" }]
+                }
+            }
+            SettingRow {
+                id: lastOfRules
+
+                readonly property bool burns: rules.values["race.fuelUse"] === true
+
+                label: "Fuel use"
+                hint: burns ? "Races only: every car starts with fuel for the distance plus one lap and gets lighter as it burns. Lower Starting fuel in the garage to run lighter, at the risk of running dry. Practice and races longer than a full tank keep a fixed load"
+                            : "Every car carries a fixed fuel load and burns none"
+
+                Segmented {
+                    objectName: "control-fuelUse"
+                    value: lastOfRules.burns ? "on" : "off"
+                    options: [{ id: "off", label: "Off" }, { id: "on", label: "On" }]
+                    onChosen: id => rules.set("race.fuelUse", id === "on")
                 }
             }
         }

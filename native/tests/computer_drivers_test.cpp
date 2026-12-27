@@ -13,6 +13,7 @@
 #include "sim/driver_tuning.hpp"
 #include "sim/mesh_ground.hpp"
 #include "sim/race.hpp"
+#include "sim/race_fuel.hpp"
 #include "sim/racecraft.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/track.hpp"
@@ -313,6 +314,7 @@ lcd::RaceSetup setupOf(const Json& r) {
     if (start.value("rolling", false))
         out.start = Setup::Start::Rolling;
     out.byHand = start.contains("clutch");
+    out.fuel = raced.value("fuel", false);
     return out;
 }
 
@@ -442,6 +444,11 @@ void race(const Json& r, const Circuit& circuit) {
             }
         }
         if (raced) {
+            if (r["raced"].contains("ownFuel")) {
+                lcd::ChassisSetup own;
+                own[lcd::ChassisField::FuelDeltaKg] = r["raced"]["ownFuel"];
+                player->car.setChassis(own);
+            }
             raced->start(setupOf(r), r.at("seed").get<std::uint32_t>(), weather.get(),
                          player ? &player->car : nullptr);
             // In the web it feels it once it stands on the grid
@@ -460,6 +467,7 @@ void race(const Json& r, const Circuit& circuit) {
     if (breaks)
         field.playerDamage = &body;
     std::uint64_t walls = breaks ? player->car.wallImpacts() : 0;
+    const bool fuel = raced && raced->setup().fuel;
     const double step = 1.0 / r.value("rate", 60.0);
     const std::size_t chunk = reference().at("chunk");
     const Json& hashes = r.at("hashes");
@@ -471,6 +479,8 @@ void race(const Json& r, const Circuit& circuit) {
         for (; shoved < shoves.size() && shoves[shoved][0] <= now; shoved++) {
             const Json& by = shoves[shoved];
             const auto which = by[1].get<std::size_t>();
+            if (which < cars.size() && field.drivers()[which]->removed())
+                continue;
             lcd::DrivenCar& car = which < cars.size() ? *cars[which] : player->car;
             const lcd::TrackSample at = track.sampleAt(car.place().s);
             const double along = by[3];
@@ -513,6 +523,8 @@ void race(const Json& r, const Circuit& circuit) {
             if (driver->removed())
                 continue;
             look(driver->car(), hash);
+            if (fuel)
+                hash.add(driver->car().fuel());
             const lcd::Autopilot& pilot = driver->car().autopilot();
             for (const double y : {static_cast<double>(driver->hands().mode()), driver->aside(), pilot.pace,
                                    std::min(999.0, pilot.cap), driver->clock().distance(),
@@ -523,6 +535,8 @@ void race(const Json& r, const Circuit& circuit) {
         if (player) {
             const lcd::DrivenCar& car = player->car;
             look(car, hash);
+            if (fuel)
+                hash.add(car.fuel());
             for (const double y : {car.autopilot().offset, field.playerClock().distance(),
                                    static_cast<double>(field.playerClock().laps())})
                 hash.add(y);
@@ -839,6 +853,71 @@ TEST_CASE("computer drivers: an autopilot with a field's dials drives as in the 
         drives++;
     }
     CHECK(drives > 20);
+}
+
+TEST_CASE("computer drivers: each start of a race begins the weather and the road's rubber again") {
+    const Circuit circuit = circuitOf("pad");
+    lcd::DriverField field(*circuit.track);
+    lcd::DrivenCar car(lcd::ownCar("nissan-r33-jgtc"), *circuit.track, nullptr, nullptr);
+    field.add(car, lcd::driverProfiles()[0]);
+    lcd::Weather weather(circuit.track->length(), {.kind = lcd::WeatherKind::HeavyRain, .pace = 60.0});
+    const double hour = weather.hour();
+    const double rubber = weather.rubber.onLine();
+    weather.advance(300.0);
+    REQUIRE(weather.hour() != hour);
+    REQUIRE(weather.rubber.onLine() != rubber);
+    lcd::Race race(field, *circuit.track);
+    race.start({.laps = 2}, 1, &weather);
+    CHECK(weather.hour() == hour);
+    CHECK(weather.rubber.onLine() == rubber);
+}
+
+TEST_CASE("computer drivers: a race's fuel, measured on rails as in the web") {
+    const Json& of = reference().at("fuel");
+    for (const Json& lap : of.at("laps")) {
+        CAPTURE(lap.at("car").get<std::string>());
+        CAPTURE(lap.at("where").get<std::string>());
+        const Circuit circuit = circuitOf(lap.at("where"));
+        const lcd::CarData car = lcd::ownCar(lap.at("car").get<std::string>());
+        const auto made =
+            lcd::driveFuelLap(car, *circuit.track, circuit.ground.get(), circuit.walls.get());
+        REQUIRE(made.has_value());
+        CHECK(made->burnt == lap["lap"]["kgPerLap"].get<double>());
+        CHECK(made->seconds == lap["lap"]["lapS"].get<double>());
+        CHECK(car.garage.mostFuel == lap["lap"]["tankKg"].get<double>());
+    }
+    for (const Json& of2 : of.at("counts"))
+        CHECK(lcd::fuelLaps(of2[0], of2[1].is_null() ? std::nullopt : std::optional(of2[1].get<double>()),
+                            {.burnt = 1.0, .seconds = of2[2]}) == of2[3].get<double>());
+    for (const Json& lead : of.at("leads"))
+        CHECK(lcd::shareToLine(lead[0], lead[1]) == lead[2].get<double>());
+    const lcd::FuelLap lap{.burnt = of["lap"]["kgPerLap"], .seconds = of["lap"]["lapS"]};
+    for (const Json& need : of.at("needs"))
+        CHECK(lcd::fuelNeeded(lap, need[0], need[1]) == need[2].get<double>());
+    const lcd::GarageData garage = lcd::ownCar("vw-scirocco-gtx").garage;
+    for (const Json& load : of.at("loads")) {
+        CAPTURE(load.dump());
+        const double change = load[2].is_null() ? std::nan("") : load[2].get<double>();
+        const lcd::FuelLoad in = lcd::fuelLoad({.needed = load[0], .ownChange = load[1] == 1}, garage, change);
+        CHECK(in.mass == load[3].get<double>());
+        CHECK(in.spared == (load[4] == 1));
+    }
+}
+
+TEST_CASE("computer drivers: a race's fuel stays as it is when the setup changes, until the next start") {
+    const Circuit circuit = circuitOf(reference().at("fuel").at("laps")[0].at("where"));
+    lcd::DrivenCar car(lcd::ownCar("vw-scirocco-gtx"), *circuit.track);
+    const double usual = car.fuel();
+    car.setRaceFuel({.needed = 7.5});
+    const double raced = car.fuel();
+    CHECK(raced != usual);
+    lcd::ChassisSetup more = car.chassis();
+    more[lcd::ChassisField::FuelDeltaKg] += 5.0;
+    car.setChassis(more);
+    CHECK(car.fuel() == raced);
+    car.toGrid();
+    CHECK(car.fuel() > raced);
+    CHECK(car.fuel() != usual);
 }
 
 TEST_CASE("computer drivers: a field races as in the web") {

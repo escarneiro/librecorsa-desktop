@@ -482,7 +482,7 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
 | Flag panels at the marshal posts, flags on the cars' panels | 7.9 to 7.16 | Done in 8.14 |
-| Own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Milestone 8 (8.15) |
+| Own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Done in 8.15 |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
 | The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them (H.7 to H.10) |
 | The views beside the track | 7.8 | Milestone 9 |
@@ -515,7 +515,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
 | [x] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
 | [x] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
-| [ ] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
+| [x] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
 | [ ] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
 | [ ] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
 | [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`), the full-screen podium and its row (`PodiumOverlay.tsx`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
@@ -708,7 +708,7 @@ field is made of its hosted cars; here it races with the test car and the player
   once all are in, or some time after the leader
 - 16 whole races are the web's to the last bit, with all that a race says of itself every quarter of a second: over laps
   and over time, a player who drives, lets the autopilot drive, is lapped, or goes out
-- Not here yet: flags (8.14), fuel (8.15), stops (8.16), a real qualifying (8.17). Other models among the opponents have
+- Not here yet: stops (8.16), a real qualifying (8.17). Other models among the opponents have
   only `--field`
 
 8.11, the start (`sim/race_start`, `sim/flying_start`, `hud/start_board`, `render/start_lamps_look`, `qml/StartLights.qml`,
@@ -794,6 +794,23 @@ field is made of its hosted cars; here it races with the test car and the player
   seconds, and the yellow flag comes and goes with them. For upstream
 - Left out: the spotter's voice, the yellow banner of the GT3 dash and the SimHub outputs, which the port has none of; the
   hazard flag and the "lapped car ahead" chip of online races. The panels cast no shadow and aren't in the mirrors
+
+8.15, what changes during a race (`sim/race_fuel`, `sim/road_rubber`, `sim/forecast`, `render/road_surface`,
+`qml/conditions/ConditionsSheet.qml`):
+
+- Race panel › Fuel use: each car starts with the fuel for the race and burns it. How much a lap takes is found by driving
+  one on rails with a copy of the car, once a model. Where a race asks for more than a tank holds, nobody burns any, as in
+  the web. An empty tank stops the car, "Out of fuel" says so, and the crew offers the tow
+- The road gets rubber where tyres slide, and marbles beside the line; rain washes both off. The line darkens with it, and
+  the road is warmer and holds better there. Every start of a race begins the weather and the rubber again, which it didn't
+  before this step
+- Conditions: a forecast of one's own, a sky and a time each, instead of the chosen weather; the road's grip at the start
+  (green to saturated) and how fast it changes; and how strict tyres, their heat and rain are (Simulation realism, in
+  Settings › Driving too), for every car
+- Compared with the web's to the last bit: six more whole races with fuel (over laps and time, rolling, more than fits, too
+  little, a second start), the fuel laps and loads by themselves, the weather with rubber, and the older races on the new road
+- Left out: the groove meshes of converted circuits don't fade with the rubber (`setGrooveRubber`), and retiring from the
+  prompt of an empty tank
 
 8.19, calibration (`input/axis_calibration`, `app/control_bindings`, `qml/settings/WheelAxes.qml`, `AxisCalibrator.qml`,
 `PadCheck.qml`, `PadCurves.qml`):

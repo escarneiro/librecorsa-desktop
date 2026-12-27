@@ -101,6 +101,7 @@ void PitCrew::watch(double seconds, const PlayerInput& own, bool towHeld) {
                                .clutch = own.clutch,
                                .gear = drive.gear,
                                .stalled = drive.stall.stalled,
+                               .ranDry = car_.ranDry(),
                                .offTrack = place.offTrack});
     takes_ = towSeconds(repairSeconds(damaged_ ? damaged_->overall : 0.0, 0));
     const Tow::Step step = tow_.update({.seconds = seconds,

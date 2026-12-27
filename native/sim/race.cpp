@@ -95,6 +95,9 @@ void Race::lineUp(std::uint32_t seed) {
 void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, DrivenCar* player) {
     setup_ = setup;
     player_ = player;
+    // The road's rubber too
+    if (weather != nullptr)
+        weather->restart();
     if (seed_ != seed)
         dice_ = Dice(seed);
     seed_ = seed;
@@ -115,6 +118,8 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
         else
             player_->toGrid(grid_.back(), true);
     }
+    if (setup_.fuel)
+        fillUp();
     field_.start(seed, !rolling, setup_.damage, weather, player_);
     if (player_ != nullptr)
         player_->vehicle().racing = true;
@@ -147,6 +152,32 @@ const DrivenCar& Race::carOf(std::size_t car) const {
 
 double Race::distanceOf(std::size_t car) const {
     return (car < field_.drivers().size() ? field_.drivers()[car]->clock() : field_.playerClock()).distance();
+}
+
+void Race::fillUp() {
+    const std::optional<double> minutes =
+        setup_.timeLimit() ? std::optional(static_cast<double>(setup_.minutes)) : std::nullopt;
+    std::vector<std::pair<DrivenCar*, double>> loads;
+    const auto add = [&](DrivenCar& car) {
+        const CarData& data = car.vehicle().car();
+        auto known = fuelLaps_.find(data.garageKey);
+        if (known == fuelLaps_.end())
+            known = fuelLaps_.emplace(data.garageKey, car.fuelLap()).first;
+        if (!known->second)
+            return false;
+        const FuelLap& lap = *known->second;
+        const double needed =
+            fuelNeeded(lap, fuelLaps(setup_.laps, minutes, lap), shareToLine(car.place().s, track_.length()));
+        loads.emplace_back(&car, needed);
+        return needed <= data.garage.mostFuel;
+    };
+    for (const auto& driver : field_.drivers())
+        if (!add(driver->car()))
+            return;
+    if (player_ != nullptr && !add(*player_))
+        return;
+    for (const auto& [car, needed] : loads)
+        car->setRaceFuel({.needed = needed, .ownChange = car == player_});
 }
 
 void Race::formUp(const Weather* weather) {

@@ -286,6 +286,7 @@ void ComputerDriver::feel(Weather& weather, std::optional<CompoundSlot> called, 
     const double speed = std::abs(car_.place().forwards);
     if (speed > kRolling)
         weather.sweep(car_.place().s, car_.place().lateral - lineHere(), speed, seconds);
+    car_.layRubber(weather, seconds);
     car_.feel(weather);
     if (called && car_.autopilotDrives)
         chooseTyres(*called, seconds);

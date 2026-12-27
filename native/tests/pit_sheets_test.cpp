@@ -135,6 +135,7 @@ TEST_CASE("a car that can't go on is told so in the web's words") {
         const bool offered = !r["tow"].is_null();
         reading.found = {cause == "stalled" ? Immobile::Stalled
                          : cause == "stuck" ? Immobile::Stuck
+                         : cause == "fuel"  ? Immobile::NoFuel
                                             : Immobile::OffRoad,
                          offered};
         if (offered)

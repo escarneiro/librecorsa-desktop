@@ -91,7 +91,7 @@ const pills = Array.from({ length: 300 }, (_, i) => {
 });
 
 const recoveries = Array.from({ length: 80 }, () => {
-  const cause = pick(["stalled", "stuck", "off_road"] as const);
+  const cause = pick(["stalled", "stuck", "off_road", "fuel"] as const);
   const towing = chance(0.3) ? { leftS: within(0, 20), totalS: 20, pit: chance(0.5) } : undefined;
   const tow = !towing && chance(0.6) ? { hold: within(0, 1), timeS: within(19, 34) } : undefined;
   const page = html(React.createElement(RecoveryPrompt, { t: { recovery: { cause, towing, tow } } as unknown as CarTelemetry, active: true }));

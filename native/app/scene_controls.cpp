@@ -1377,6 +1377,8 @@ void SceneControls::applySettings() {
         car.automaticClutch = clutch;
         car.stickAssist = stick;
     });
+    const RealismLevel level = realismOf(settings_.realism);
+    live_->setRealism(level.physics, level.coldStarts);
     // A race has its own
     if (!race_)
         live_->askCrew([level = damageLevelNamed(settings_.practiceDamage)](PitCrew& crew) {
@@ -1476,7 +1478,9 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     if (settings_.timeOfDay != before.timeOfDay || settings_.timeScale != before.timeScale ||
         settings_.timeOfDayChosen != before.timeOfDayChosen || settings_.weather != before.weather ||
-        settings_.weatherSeed != before.weatherSeed)
+        settings_.weatherSeed != before.weatherSeed || settings_.forecast != before.forecast ||
+        settings_.forecastSeconds != before.forecastSeconds || settings_.grip != before.grip ||
+        settings_.gripPace != before.gripPace)
         startDay();
     applySettings();
     saveSettings();
@@ -1623,6 +1627,8 @@ void SceneControls::chooseWeather(const QString& name) {
         return;
     PlayerSettings next = settings_;
     next.weather = name.toStdString();
+    // In place of the player's own forecast
+    next.forecast.clear();
     // Other weather each time it is chosen
     if (next.weather == "dynamic")
         next.weatherSeed = 1 + QRandomGenerator::global()->bounded(9999);
@@ -1632,6 +1638,26 @@ void SceneControls::chooseWeather(const QString& name) {
     if (next == settings_ && given)
         startDay();
     changeSettings(next);
+}
+
+QVariantList SceneControls::forecast() const {
+    const Forecast nodes =
+        settings_.forecast.empty() || givenWeather_
+            ? usualForecast(givenWeather_.value_or(weatherOf(settings_.weather).value_or(WeatherKind::Clear)),
+                            startHour(), settings_.weatherSeed)
+            : settings_.forecast;
+    QVariantList out;
+    for (const ForecastNode& node : nodes) {
+        const std::string_view sky = kSkyCovers[node.sky].label;
+        out.append(QVariantMap{{"sky", QString::fromUtf8(sky.data(), static_cast<qsizetype>(sky.size()))},
+                               {"rain", node.rainChance},
+                               {"air", node.air}});
+    }
+    return out;
+}
+
+bool SceneControls::ownForecast() const {
+    return !givenWeather_ && !settings_.forecast.empty();
 }
 
 void SceneControls::startIn(WeatherKind kind) {
@@ -1644,7 +1670,11 @@ Weather SceneControls::startWeather() const {
             {.kind = givenWeather_.value_or(weatherOf(settings_.weather).value_or(WeatherKind::Clear)),
              .hour = startHour(),
              .pace = settings_.timeScale,
-             .seed = settings_.weatherSeed}};
+             .seed = settings_.weatherSeed,
+             .forecast = givenWeather_ ? Forecast{} : settings_.forecast,
+             .forecastSeconds = settings_.forecastSeconds,
+             .rubber = rubberOf(settings_.grip).value_or(kUsualRubber),
+             .rubberPace = settings_.gripPace}};
 }
 
 void SceneControls::startDay() {
@@ -1997,6 +2027,7 @@ SceneState SceneControls::drawn() {
     SceneState state;
     state.sky = sky_;
     state.water = {weather_.water, weather_.lineWater, weather_.rain};
+    state.rubber = weather_.rubber;
     state.wind = {weather_.wind.x, weather_.wind.z};
     state.sprayAhead = live_ ? live_->state().spray : 0.0;
     state.cabin = cabin_;

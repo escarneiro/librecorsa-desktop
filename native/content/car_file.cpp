@@ -1021,6 +1021,11 @@ CarData car(const Json& profile) {
     out.chassis.steeringRatio = from.number("steerRatio", out.chassis.steeringRatio);
     out.fuelPerSpeed = from.maybeNumber("fuelLPerS1000Rpm");
     out.fuelFlow = from.number("fuelFlowKgS", out.fuelFlow);
+    // The web's `RAIL_FUEL_TRIM`, measured there
+    out.fuelOnRails = out.model == "vw-scirocco-gtx"   ? 1.08
+                      : out.model == "nissan-r33-jgtc" ? 0.97
+                      : out.model == "nissan-r32-jtcc" ? 1.02
+                                                        : 1.0;
     out.electronics = need(from, "electronics", electronics);
     Fields dials = from.inside("assistDials");
     out.pro = need(dials, "pro", aidLevels);

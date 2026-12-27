@@ -116,11 +116,24 @@ std::array<double, 2> OwnLine::range(const TrackSample& sample) const {
     return edges_ && kerbShare_ > 0.0 ? onKerbs(sample, plain) : plain;
 }
 
+std::array<double, 2> OwnLine::widest(const TrackSample& sample) const {
+    return withKerbs(sample, road(sample));
+}
+
 /// Only ever wider: a car whose room on a kerb is less keeps to its road
 std::array<double, 2> OwnLine::onKerbs(const TrackSample& sample, const std::array<double, 2>& road) const {
+    const auto [low, high] = withKerbs(sample, road);
+    const double reach = sample.width / 2.0 + halfTrack_ - kFarWheels;
+    return {js::min(road[0], js::max(-reach, road[0] + kerbShare_ * js::min(0.0, low - road[0]))),
+            js::max(road[1], js::min(reach, road[1] + kerbShare_ * js::max(0.0, high - road[1])))};
+}
+
+std::array<double, 2> OwnLine::withKerbs(const TrackSample& sample, const std::array<double, 2>& road) const {
     const double half = sample.width / 2.0;
-    const std::size_t i = edges_->at(sample.s, length_);
     auto [low, high] = road;
+    if (!edges_)
+        return {low - (sample.kerb.left ? kKerbAllowance : 0.0), high + (sample.kerb.right ? kKerbAllowance : 0.0)};
+    const std::size_t i = edges_->at(sample.s, length_);
     const bool lipLeft = static_cast<double>(edges_->left[i]) < half - kLip;
     const bool lipRight = static_cast<double>(edges_->right[i]) < half - kLip;
     if (sample.kerb.left && !lipLeft)
@@ -145,9 +158,7 @@ std::array<double, 2> OwnLine::onKerbs(const TrackSample& sample, const std::arr
         if (low > high)
             low = high = 0.5 * (low + high);
     }
-    const double reach = half + halfTrack_ - kFarWheels;
-    return {js::min(road[0], js::max(-reach, road[0] + kerbShare_ * js::min(0.0, low - road[0]))),
-            js::max(road[1], js::min(reach, road[1] + kerbShare_ * js::max(0.0, high - road[1])))};
+    return {low, high};
 }
 
 std::array<double, 2> OwnLine::road(const TrackSample& sample) const {

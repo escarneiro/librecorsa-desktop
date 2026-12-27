@@ -638,6 +638,8 @@ struct CarData {
     std::optional<double> fuelPerSpeed = std::nullopt;
     /// kg/s
     double fuelFlow = 0.0278;
+    /// Of what a car on rails would burn, what it does on its own wheels (`driveFuelLap`)
+    double fuelOnRails = 1.0;
     /// In the tank at the start (kg)
     double startFuel = 22.0;
     /// How far its steering wheel turns, lock to lock (degrees). A car without a figure has a formula car's.

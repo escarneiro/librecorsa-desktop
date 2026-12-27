@@ -51,7 +51,7 @@ Road roadAt(vec2 ground) {
     if (roadRubber.w < 0.5)
         return road;
     vec4 left = leftOnRoad(ground);
-    road.rubber = max(road.rubber, left.r);
+    road.rubber = max(road.rubber * roadSquare.y, left.r);
     bool drying = WET && roadRain.w > 0.5;
     road.line = drying ? max(left.a, map.r * 0.8) : road.rubber;
     // Thin marks from afar give way to their average
