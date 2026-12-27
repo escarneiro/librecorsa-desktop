@@ -3375,14 +3375,23 @@ def read_ksanim_matrices(path: str) -> dict[str, list[np.ndarray]]:
     return out
 
 
+# The nodes that Assetto Corsa's physics places, whatever a clip says of them
+PHYSICS_NODES = re.compile(r'^(WHEEL|SUSP|HUB|DISC)_(LF|RF|LR|RR)$', re.I)
+
+
 def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -> dict[str, Any]:
     """Read `.ksanim` clips and identify animated KN5 node indices and their descendant mesh indices."""
     clips: dict[str, dict[str, list[np.ndarray]]] = {}
     animated_node_indices: set[int] = set()
     still_in: dict[str, dict[str, list[np.ndarray]]] = {}
     by_name: dict[str, list[int]] = {}
+    # A clip may list the whole car, its wheels where they stood when it was made (the Lotus Exige S's wiper has them 13
+    # cm further in): taken for moved, they were drawn a second time, fixed to the body
+    placed: set[int] = set()
     for i, nd in enumerate(nodes):
         by_name.setdefault(nd['name'], []).append(i)
+        if PHYSICS_NODES.match(nd['name']) or nd.get('parent') in placed:
+            placed.add(i)
 
     for cname, path in clip_paths.items():
         try:
@@ -3397,6 +3406,8 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
             # Prefer transform node (kind == 1) when both dummy & mesh share a name
             cands = by_name[tname]
             chosen = next((idx for idx in cands if nodes[idx].get('kind') == 1), cands[0])
+            if chosen in placed:
+                continue
             # Many clips list nodes that they leave where the model has them, a whole cockpit with its steering wheel
             # among them
             local = nodes[chosen].get('local')
