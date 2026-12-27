@@ -865,7 +865,8 @@ imported car can drive otherwise than in the web; the game's own cars, and mods 
   GT-R 0; without it Porsche 2, SLS 3. The Porsche's last one is full power in second gear at 0.9 g, which takes more grip
   than its rear tyres have. Tried without gain: a race car's faster traction control, one that watches for a slide,
   deeper cuts, a slower gear change, and each of the car's systems taken away in turn.
-- [ ] **A.5 The user's cars imported anew.**
+- [x] **A.5 The user's cars imported anew** (Porsche 911 GT3 RS, SLS, Exige S, GT-R Nismo): the models, liveries and sounds
+  came out the same, only the physics changed. Each drives itself round Spa as before. Not driven by a person yet.
 
 ### Later milestones
 
