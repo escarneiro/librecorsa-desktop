@@ -211,6 +211,7 @@ void ComputerDriver::ready(std::uint32_t seed, int race, bool standing, DamageLe
     mistakeAt_.reset();
     mistake_ = Mistake::MissedApex;
     tally_ = {};
+    careful = 0.0;
     learning_ = SectionLearning(circuit_.corners, circuit_.track.length());
     damageDice_ = Dice((seed + static_cast<std::uint32_t>(race) * 0x9e37u) ^ own ^ 0x5bd1e995u);
     damage_.level = damage;
@@ -392,6 +393,7 @@ RoadDriver ComputerDriver::mind(const Weather* weather) const {
     return {.skill = skill_,
             .aggression = clamp(profile_.aggression + boldness, -1.0, 1.0),
             .caution = level_.caution,
+            .careful = careful,
             .covering = level_.covering,
             .manner = car_.vehicle().car().manner,
             .inWeather = weather != nullptr ? paceIn(*weather, car_, circuit_.track) : 1.0,
@@ -531,7 +533,8 @@ bool ComputerDriver::stuck(double seconds) {
     return hands_.needsMarshals();
 }
 
-void ComputerDriver::touched(const CarTouch::Side& how, double speed, const ComputerDriver& held) {
+std::optional<double> ComputerDriver::touched(const CarTouch::Side& how, double speed,
+                                              const ComputerDriver& held) {
     touched_ = true;
     const auto more = [&how, speed](double times, double hit) {
         return std::abs(how.turned) > times * kKnockTurn || how.sideways > times * kKnockSideways ||
@@ -540,7 +543,10 @@ void ComputerDriver::touched(const CarTouch::Side& how, double speed, const Comp
     if (more(1.0, kKnock))
         hands_.knock(held.handled(), more(2.0, kStrongKnock));
     if (speed > kBreaks)
-        damage_.hit({.left = how.left, .forward = how.forward, .speed = speed, .wall = false});
+        if (const auto broke =
+                damage_.hit({.left = how.left, .forward = how.forward, .speed = speed, .wall = false}))
+            return broke->severity;
+    return std::nullopt;
 }
 
 void ComputerDriver::moved(double lateral) {
@@ -560,17 +566,26 @@ void ComputerDriver::moved(double lateral) {
     hands_.moved();
 }
 
-void ComputerDriver::judge(double seconds, double now, const LapClock::Finish& finish, IncidentHeat& heat) {
-    if (removed_)
-        return;
+ComputerDriver::Broken ComputerDriver::judge(double seconds, double now, const LapClock::Finish& finish,
+                                             IncidentHeat& heat) {
+    Broken out;
     const CarPlace& at = car_.place();
-    if (car_.wallImpacts() != wallHits_) {
-        wallHits_ = car_.wallImpacts();
-        const WallImpact& hit = car_.lastImpact();
+    // (one that is taken away counts to where it stood)
+    const auto count = [&] {
+        if (clock_.update(at.s, now, finish))
+            newLap();
+    };
+    if (removed_)
+        return out;
+    if (car_.wallImpacts() != std::exchange(wallHits_, car_.wallImpacts()) && car_.lastImpact()) {
+        const WallImpact& hit = *car_.lastImpact();
         if (hit.speed >= DriverHands::kWallKnock)
             hands_.knock(handled());
-        if (damage_.hit({.left = hit.place.x, .forward = hit.place.z, .speed = hit.speed}))
+        if (const auto broke =
+                damage_.hit({.left = hit.place.x, .forward = hit.place.z, .speed = hit.speed})) {
             heat.note(kHotWall);
+            out.wall = broke->severity;
+        }
     }
     if (!damage_.pristine()) {
         car_.vehicle().damage = damage_.effects();
@@ -578,10 +593,12 @@ void ComputerDriver::judge(double seconds, double now, const LapClock::Finish& f
             retiredAt_ = now;
             hands_.retire();
             heat.note(kHotLoss);
+            out.out = true;
         }
         if (retired() && now - *retiredAt_ > kTakenAway && std::abs(at.forwards) < 1.0) {
             removed_ = true;
-            return;
+            count();
+            return out;
         }
     }
 
@@ -605,9 +622,9 @@ void ComputerDriver::judge(double seconds, double now, const LapClock::Finish& f
                      .locked = car_.vehicle().lastInput().brake > 0.2 && locked < -0.2,
                      .aside = aside_,
                      .touched = std::exchange(touched_, false)});
-    if (clock_.update(at.s, now, finish))
-        newLap();
+    count();
     car_.vehicle().racing = !clock_.finishedAt();
+    return out;
 }
 
 DriverField::DriverField(const Track& track)
@@ -635,6 +652,8 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
     player_ = player;
     playerAside_.reset();
     playerHits_.clear();
+    incidents_.clear();
+    playerWall.reset();
     paces_.clear();
     for (const auto& driver : drivers_) {
         driver->ready(seed, races_, standing, damage);
@@ -789,9 +808,10 @@ bool DriverField::flagIsOut() const {
            });
 }
 
-void DriverField::retirePlayer() {
+void DriverField::retirePlayer(bool crashed) {
     playerRetired_ = true;
-    heat_.note(kHotLoss);
+    if (crashed)
+        heat_.note(kHotLoss);
 }
 
 void DriverField::hold() {
@@ -814,12 +834,22 @@ void DriverField::touch(const CarTouch& touch) {
         const CarTouch::Side& how = touch.sides[side];
         // As in the web, where one place keeps what both hold: the second's
         const std::size_t second = touch.cars[1];
-        if (const std::size_t car = touch.cars[side]; car < drivers_.size())
-            drivers_[car]->touched(how, touch.speed, *drivers_[second < drivers_.size() ? second : car]);
-        else if (touch.speed > kBreaks)
-            playerHits_.push_back(
-                {.left = how.left, .forward = how.forward, .speed = touch.speed, .wall = false});
+        std::optional<double> broke;
+        const std::size_t car = touch.cars[side];
+        if (car < drivers_.size()) {
+            broke =
+                drivers_[car]->touched(how, touch.speed, *drivers_[second < drivers_.size() ? second : car]);
+        } else if (touch.speed > kBreaks) {
+            const CarDamage::Hit& hit = playerHits_.emplace_back(CarDamage::Hit{
+                .left = how.left, .forward = how.forward, .speed = touch.speed, .wall = false});
+            if (playerDamage != nullptr)
+                if (const auto report = playerDamage->hit(hit))
+                    broke = report->severity;
+        }
+        if (broke)
+            incidents_.push_back({.kind = Incident::Kind::Damage, .car = car, .severity = *broke});
     }
+    incidents_.push_back(contactIncident(touch));
     if (touch.speed >= kTouches)
         heat_.note(touch.speed >= kCrashes ? kHotCrash : kHotTouch);
 }
@@ -827,6 +857,7 @@ void DriverField::touch(const CarTouch& touch) {
 void DriverField::drive(double seconds, Weather* weather, double laps) {
     now_ += seconds;
     playerHits_.clear();
+    incidents_.clear();
     if (weather != nullptr)
         for (const CompoundSlot called = calledFor(weather->lineWater()); const auto& driver : drivers_)
             if (!driver->removed())
@@ -866,13 +897,16 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
         plan_.moves(i, driver.aside(), driver.goal(), driver.rate());
     }
 
-    for (const auto& driver : drivers_) {
-        if (driver->removed())
+    for (std::size_t i = 0; i < drivers_.size(); i++) {
+        ComputerDriver& driver = *drivers_[i];
+        if (driver.removed())
             continue;
-        const int spins = driver->tally().spins;
-        driver->drive(seconds, now_, clearBehind(driver->car()));
-        if (driver->tally().spins > spins)
+        const int spins = driver.tally().spins;
+        driver.drive(seconds, now_, clearBehind(driver.car()));
+        if (driver.tally().spins > spins) {
             heat_.note(kHotLoss);
+            incidents_.push_back({.kind = Incident::Kind::Spin, .car = i});
+        }
     }
     for (const CarTouch& cars : together_.part(cars_, now_))
         touch(cars);
@@ -883,8 +917,19 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
         lookAtRoad();
         driver.moved(plan_.setDown(i, now_));
     }
-    for (const auto& driver : drivers_)
-        driver->judge(seconds, now_, {.laps = laps, .flag = flagIsOut()}, heat_);
+    for (std::size_t i = 0; i < drivers_.size(); i++) {
+        const ComputerDriver::Broken did =
+            drivers_[i]->judge(seconds, now_, {.laps = laps, .flag = flagIsOut()}, heat_);
+        if (did.wall)
+            incidents_.push_back({.kind = Incident::Kind::Damage, .car = i, .severity = *did.wall});
+        if (did.out)
+            incidents_.push_back({.kind = Incident::Kind::Out, .car = i});
+    }
+    if (const std::optional<double> wall = std::exchange(playerWall, std::nullopt);
+        wall && player_ != nullptr) {
+        heat_.note(kHotWall);
+        incidents_.push_back({.kind = Incident::Kind::Damage, .car = drivers_.size(), .severity = *wall});
+    }
     if (player_ != nullptr)
         playerClock_.update(player_->place().s, now_, {.laps = laps, .flag = flagIsOut()});
 }

@@ -25,7 +25,7 @@ FfbTelemetry ffbTelemetry(const DrivenCar& car, double throttle) {
     out.speedKmh = js::max(0.0, car.place().forwards * 3.6);
     out.longitudinalG = placed ? 0.0 : state.longitudinalG;
     out.lateralG = placed ? 0.0 : -state.lateralG;
-    if (car.wallImpacts() > 0)
+    if (car.lastImpact())
         out.wallImpactAt = static_cast<double>(car.wallImpacts());
     out.wallContact = state.walls.inStep;
     const double frontRest = vehicle.restingLoad(true);

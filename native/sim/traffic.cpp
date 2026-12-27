@@ -63,7 +63,8 @@ void Traffic::startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& 
     race_->start(setup, seed, player.weather() ? &*player.weather() : nullptr, player_);
 }
 
-void Traffic::drive(double seconds) {
+void Traffic::drive(double seconds, std::optional<double> wall) {
+    field_.playerWall = wall;
     if (race_)
         race_->drive(seconds, player_->weather() ? &*player_->weather() : nullptr);
     else if (player_ != nullptr)

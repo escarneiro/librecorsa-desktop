@@ -510,7 +510,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
 | [x] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
 | [x] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
-| [ ] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
+| [x] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
 | [ ] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
 | [ ] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
 | [ ] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
@@ -557,8 +557,8 @@ field is made of its hosted cars; here it races with the test car and the player
 - A car's doors, bonnet, boot and wings move by its mod's notes (`car-ext-animations.ts`; `car-extras-reference.ts`).
   Other than in the web, a wing that would move what a switch opens stays still: the Scirocco's mod has its bonnet, boot
   and sunroof as wings too, which in the web gape open as it drives
-- Left out: Energy and Radar, which no car here or no style of the HUD here has; the drive modes; the wet road's own traction control in a
-  preset (`presetWetTc`); the preset's name on a car's own dash (`presetNotice`)
+- Left out: Energy and Radar, which no car here or no style of the HUD here has; the drive modes; the wet road's own
+  traction control in a preset (`presetWetTc`); the preset's name on a car's own dash (`presetNotice`)
 - With the HUD off a preset's key still puts it on, but nothing says so: the notice is the HUD's here
 
 8.4, the pit lane (`sim/pit_lane`, `sim/pit_stop`, `sim/pit_guide`, `sim/car_recovery`, `sim/pit_crew`, `sim/pit_plans`,
@@ -577,9 +577,9 @@ field is made of its hosted cars; here it races with the test car and the player
 - The tow (Home held for a second, or the prompt's own button) goes to the pit box, or to the back of the grid where there
   is no lane. On a gamepad or wheel without a button for it Restart held is the tow's, and tapped still restarts
 - `--pits METRES` with `--player` starts that far before the box, called in, to try it
-- Left out: damage and its repair, which came with 8.5; retiring, stops that a race
-  asks for and penalties, for the race's steps; the autopilot's own stops; the web's tables for its hosted circuits
-  (limit lines and box strips by circuit id), and its fence between a circuit's layouts, which the port doesn't have
+- Left out: damage and its repair, which came with 8.5; retiring, and stops that a race asks for, for the race's steps;
+  the autopilot's own stops; the web's tables for its hosted circuits (limit lines and box strips by circuit id), and
+  its fence between a circuit's layouts, which the port doesn't have
 
 8.5, damage (`sim/car_damage`, `sim/flying_start`, `sim/own_pace`, `hud/damage_words`, `content/car_dents`,
 `app/qml/DamagePanel.qml`, `app/qml/DamageAlert.qml`, `app/qml/CarFromAbove.qml`; the crew has it, in `sim/pit_crew`):
@@ -628,7 +628,8 @@ field is made of its hosted cars; here it races with the test car and the player
   the lower clock it chose. Standing, on Medium 4.6 ms (2.6 without them), and on Low 2.2
 - `--field 20` puts that many about the player's car, `--field 20,ID,ID` takes listed models. Since 8.8 the computer
   drives them in a drive. Auto for the HUD's mirror has it on while others are about
-- Left out: the other cars' headlights on the road (`opponent-beams.ts`); their own dashes, which are dark; ghosts (milestone 9) and a name over a car (online)
+- Left out: the other cars' headlights on the road (`opponent-beams.ts`); their own dashes, which are dark; ghosts
+  (milestone 9) and a name over a car (online)
 
 8.7, cars against cars (`sim/car_wake`, `sim/car_contact`, `sim/cars_together`):
 
@@ -704,9 +705,8 @@ field is made of its hosted cars; here it races with the test car and the player
   once all are in, or some time after the leader
 - 16 whole races are the web's to the last bit, with all that a race says of itself every quarter of a second: over laps
   and over time, a player who drives, lets the autopilot drive, is lapped, or goes out
-- Not here yet: penalties
-  (8.13), flags (8.14), fuel (8.15), stops (8.16), a real qualifying (8.17). Other models among the opponents have only
-  `--field`
+- Not here yet: flags (8.14), fuel (8.15), stops (8.16), a real qualifying (8.17). Other models among the opponents have
+  only `--field`
 
 8.11, the start (`sim/race_start`, `sim/flying_start`, `hud/start_board`, `render/start_lamps_look`, `qml/StartLights.qml`,
 `qml/LaunchCue.qml`):
@@ -722,7 +722,7 @@ field is made of its hosted cars; here it races with the test car and the player
   only while a race waits for them
 - 27 more whole races are the web's to the last bit (rolling, by the clutch, too soon, asleep, in rain, the player wandering
   across the road), and the places and the speed of a rolling start on 300 made-up circuits
-- Not here yet: the penalties' own messages (8.13); the web's tips before the lights, which only a countdown shows
+- Left out: the web's tips before the lights, which only a countdown shows
 
 8.12, the race on the screen (`hud/race_feed`, `hud/race_tables`, `app/race_model`, `app/race_drivers`, `qml/race/`):
 
@@ -740,7 +740,33 @@ field is made of its hosted cars; here it races with the test car and the player
   how far the race still goes
 - Checked against what the web's own screens write in made-up races, a state at a time (`race-feed-reference.ts`)
 - Left out: the driver's name, which only online shows; the result's reveal, the last races and the replay (milestone 9);
-  the card's halftone. Track limits in the order window's foot and the result come with 8.13
+  the card's halftone
+
+8.13, race control (`sim/track_limits`, `sim/player_limits`, `sim/race_incidents`, `hud/race_control`,
+`qml/race/ControlNotice.qml`):
+
+- In a race a car off the track is judged once it is back: who gained by it has some seconds to give the time or the
+  place back, or gets a point (one a time, or in quarters by how much it gained). So many points are 5 s, twice as many
+  10 s, three times as many the end of the race. A course cut costs at least 10 s, a barrier the lap and a point. Alone,
+  as before, the lap is gone at once
+- Race panel › Rules: Auto (by the car's class), Open-wheel or Endurance, and Track limits On or Off. Off, only course
+  cuts count
+- Contacts of any two cars are looked into, and called after three seconds. It was a racing incident, or somebody ran
+  into the other or moved across: that is a warning, 5 s where the other spun or was badly damaged, and 10 s where it is
+  out. A driver who was called is more careful for a while. Too fast in the pit lane costs 5 s, once a visit. All of a
+  car's penalties are in the order and the result
+- At the top centre: that the car is off the track, what is to be given back and until when, each decision with how far
+  it is to the next penalty, and race control's calls. The order window's foot counts, alone too, and so does the
+  result. Settings › Display › HUD has them all or only the penalties
+- Compared with the web's to the last bit (`track-limits-reference.ts`): 260 made-up drives of the limits, 90 races of
+  incidents with their words, and the rest by itself. The whole races are now judged as the web's are, with six more in
+  which the player runs into others and may break its car on them
+- Other than in the web: a tow to behind the grid, where there is no pit lane, is no course cut. The web may add 10 s
+  for it
+- As in the web, what a first touch breaks doesn't count in what is made of that touch: the damage is told before the
+  contact. For upstream
+- Left out: the rules of online races, and flashbacks. Not here yet: passes under yellow and ignored blue flags (8.14),
+  stops that a race asks for (8.16)
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

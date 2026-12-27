@@ -17,6 +17,7 @@ PitCrew::PitCrew(DrivenCar& car, std::function<double()> chance)
       damage_([this] { return chance_(); }), hits_(car.wallImpacts()) {}
 
 void PitCrew::newRun() {
+    runs_++;
     stops_.reset(car_.compound());
     reading_ = {};
     immobile_.reset();
@@ -24,6 +25,8 @@ void PitCrew::newRun() {
     tow_.cancel();
     hold_ = 0.0;
     towAsked_ = toBox_ = toGrid_ = false;
+    wallBroke_.reset();
+    speeding_ = placed_ = false;
     car_.limiter.reset();
     repair();
 }
@@ -41,14 +44,16 @@ bool PitCrew::wrecked() const {
 }
 
 void PitCrew::takeHits(double seconds) {
+    wallBroke_.reset();
     // Switched off, and hits from now on aren't counted when it is on again
     if (damage_.level == DamageLevel::Off) {
         repair();
         return;
     }
-    if (car_.wallImpacts() != std::exchange(hits_, car_.wallImpacts())) {
-        const WallImpact& hit = car_.lastImpact();
-        damage_.hit({.left = hit.place.x, .forward = hit.place.z, .speed = hit.speed});
+    if (car_.wallImpacts() != std::exchange(hits_, car_.wallImpacts()) && car_.lastImpact()) {
+        const WallImpact& hit = *car_.lastImpact();
+        if (const auto broke = damage_.hit({.left = hit.place.x, .forward = hit.place.z, .speed = hit.speed}))
+            wallBroke_ = broke->severity;
     }
     car_.vehicle().damage = damage_.effects();
     damaged_ = damage_.reading();
@@ -56,6 +61,7 @@ void PitCrew::takeHits(double seconds) {
 }
 
 void PitCrew::drive(double seconds, const PlayerInput& input, bool towHeld) {
+    placed_ = toBox_ || toGrid_;
     if (std::exchange(toBox_, false))
         car_.toPitBox(stops_.box()->index);
     if (std::exchange(toGrid_, false))
@@ -69,6 +75,7 @@ void PitCrew::drive(double seconds, const PlayerInput& input, bool towHeld) {
                        .speed = speed,
                        .damage = damaged_ ? damaged_->overall : 0.0});
     reading_ = step.reading;
+    speeding_ = step.speeding;
     // New tyres, on the same compound too
     if (step.served)
         car_.fitCompound(step.served->compound);

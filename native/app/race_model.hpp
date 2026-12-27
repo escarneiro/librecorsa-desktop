@@ -44,7 +44,8 @@ class RaceModel : public QObject {
     Q_PROPERTY(QVariantMap out READ out NOTIFY changed)
     /// The page after it, once the player has finished or is out: {rows: [{place, code, colour, player,
     /// gained, moved, laps, penalty, time, tone, why, best, fastest}], out, badge, laps, state, closed, mine,
-    /// detail, started}, the winner first. `moved` is whether `gained` is known, `mine` the player's own row
+    /// detail, started, limits}, the winner first. `moved` is whether `gained` is known, `mine` the player's
+    /// own row
     Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
 
     /// The order window's header: {flag ("none", "green", "finalLap", "finish", "disqualified", "retired"),
@@ -59,6 +60,8 @@ class RaceModel : public QObject {
     /// What has just happened to somebody: {id, kind, code, colour, player, detail, compound, leaving}, or
     /// empty
     Q_PROPERTY(QVariantMap card READ card NOTIFY cardChanged)
+    /// What race control says: {id, kind, tone, icon, flag, urgent, badge, text, detail}, or empty
+    Q_PROPERTY(QVariantMap call READ call NOTIFY callChanged)
     /// Two who fight for a place: {id, title, ahead, behind, gap, forecast}, or empty
     Q_PROPERTY(QVariantMap battle READ battle NOTIFY battleChanged)
     /// The leader has just started the last lap
@@ -94,6 +97,7 @@ public:
     bool orderBroken() const { return window_.broken; }
     bool toLeader() const { return toLeader_; }
     QVariantMap card() const { return card_; }
+    QVariantMap call() const { return call_; }
     QVariantMap battle() const { return battle_; }
     bool finalLap() const { return finalLap_; }
     QString lapLine() const;
@@ -109,6 +113,7 @@ signals:
     void resultsChanged();
     void orderChanged();
     void cardChanged();
+    void callChanged();
     void battleChanged();
     void finalLapChanged();
 
@@ -117,6 +122,7 @@ private:
     void forget();
     void showOrder(const PlayerSettings& settings);
     void showResults();
+    void showCall(const PlayerSettings& settings);
     /// @param fresh the race has moved on since the last time
     /// @param own the player drives: only their own battles count
     void showFeed(bool fresh, bool cards, bool own, double nowMs);
@@ -134,9 +140,12 @@ private:
     hud::BattleTracker battles_;
     hud::FinalLapCue lastLap_;
     QVariantMap card_;
+    QVariantMap call_;
     QVariantMap battle_;
     bool finalLap_ = false;
     std::optional<hud::Battle> fight_;
+    /// The player's, of the track limits
+    int strikes_ = 0;
 };
 
 } // namespace lcd

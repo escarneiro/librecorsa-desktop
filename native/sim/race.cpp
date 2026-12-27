@@ -19,6 +19,9 @@ constexpr double kLights = 5.0;
 constexpr double kLeastHold = 0.2;
 constexpr double kMoreHold = 2.8;
 
+/// So many of race control's calls are shown at once
+constexpr std::size_t kMostCalls = 2;
+
 /// A lap's luck, as a share of the pace
 constexpr double kLuck = 0.012;
 
@@ -129,6 +132,9 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     reaction_.clear();
     tooFast_.clear();
     penalty_ = 0.0;
+    stewards_.start(grid_.size(), player_ != nullptr ? std::optional(grid_.size() - 1) : std::nullopt);
+    limitsPenalty_ = 0.0;
+    disqualified_ = false;
     formation_.reset();
     if (rolling)
         formUp(weather);
@@ -231,16 +237,23 @@ void Race::judgeStart(double seconds, bool lit) {
         return;
     if (lit && byHand()) {
         jumpWaits_ = true;
-        const std::vector<Racer> order = racers();
-        const auto me = std::ranges::find(order, true, &Racer::player);
-        jump_.watch(player_->place().s, track_.length(), static_cast<std::size_t>(me - order.begin()) + 1);
+        jump_.watch(player_->place().s, track_.length(), *playerPosition());
     }
+    const auto costs = [this](double penalty, bool big) {
+        if (penalty == 0.0)
+            return;
+        penalty_ += penalty;
+        penalise(penalty, big ? RaceFault::BigJumpStart : RaceFault::JumpStart);
+    };
     if (!lit && jumpWaits_) {
-        penalty_ += jump_.penalty();
+        costs(jump_.penalty(), jump_.big());
         jumpWaits_ = false;
     }
-    if (!player_->autopilotDrives)
-        penalty_ += tooFast_.watch(seconds, formationPace(), std::abs(player_->place().forwards) * 3.6);
+    if (!player_->autopilotDrives) {
+        const double penalty =
+            tooFast_.watch(seconds, formationPace(), std::abs(player_->place().forwards) * 3.6);
+        costs(penalty, tooFast_.big());
+    }
     if (setup_.start == RaceSetup::Start::Standing)
         reaction_.watch(seconds, lit, byHand(), pedals);
 }
@@ -279,9 +292,16 @@ void Race::drive(double seconds, Weather* weather) {
     now_ += seconds;
     watchFormation(seconds);
     field_.playerRaces = phase_ == RaceState::Phase::Racing;
+    for (std::size_t i = 0; i < field_.drivers().size(); i++)
+        field_.drivers()[i]->careful = stewards_.caution(i, now_);
     field_.drive(seconds, weather, lapsToRun(now_));
     // Again, for a first car that has just got there
     watchFormation(0.0);
+    std::vector<Incident> happened = field_.incidents();
+    if (const CarDamage* damage = field_.playerDamage;
+        damage != nullptr && damage->out() && retire(damage->why().value_or(OutReason::Damage)))
+        happened.push_back({.kind = Incident::Kind::Out, .car = grid_.size() - 1});
+    stewards_.judge(now_, happened);
     judgeStart(seconds, false);
     if (player_ != nullptr && field_.playerClock().finishedAt()) {
         phase_ = RaceState::Phase::Finished;
@@ -298,14 +318,41 @@ void Race::drive(double seconds, Weather* weather) {
     }
 }
 
-void Race::playerOut(OutReason why) {
+bool Race::retire(OutReason why) {
     if (player_ == nullptr || playerOut_ || phase_ != RaceState::Phase::Racing)
-        return;
+        return false;
     playerOut_ = why;
-    field_.retirePlayer();
+    field_.retirePlayer(why != OutReason::TrackLimits);
     player_->vehicle().racing = false;
     phase_ = RaceState::Phase::Finished;
     watchFormation(0.0);
+    return true;
+}
+
+void Race::playerOut(OutReason why) {
+    if (retire(why))
+        stewards_.judge(now_, std::vector{Incident{.kind = Incident::Kind::Out, .car = grid_.size() - 1}});
+}
+
+void Race::judgeLimits(double penalty, bool disqualified) {
+    limitsPenalty_ = penalty;
+    if (!disqualified || std::exchange(disqualified_, true))
+        return;
+    if (retire(OutReason::TrackLimits))
+        stewards_.disqualify(now_);
+}
+
+void Race::penalise(double seconds, RaceFault why, double limit) {
+    if (player_ != nullptr)
+        stewards_.penalise(now_, grid_.size() - 1, seconds, why, limit);
+}
+
+std::optional<std::size_t> Race::playerPosition() const {
+    if (player_ == nullptr)
+        return std::nullopt;
+    const std::vector<Racer> order = racers();
+    const auto me = std::ranges::find(order, true, &Racer::player);
+    return static_cast<std::size_t>(me - order.begin()) + 1;
 }
 
 Racer Race::racer(std::size_t car) const {
@@ -319,9 +366,11 @@ Racer Race::racer(std::size_t car) const {
               .best = clock.best(),
               .last = clock.last(),
               .grid = grid_[car]};
+    out.penalty = stewards_.penalty(car);
     if (player) {
         out.speed = player_->place().forwards;
-        out.penalty = penalty_;
+        out.penalty += limitsPenalty_;
+        out.disqualified = disqualified_;
         out.out = playerOut_.has_value();
         out.why = playerOut_;
     } else {
@@ -409,6 +458,9 @@ RaceState Race::state() {
         if (racer.player)
             out.position = i + 1;
     }
+    out.calls = stewards_.calls(now_);
+    if (out.calls.size() > kMostCalls)
+        out.calls.resize(kMostCalls);
     const Racer& shown = out.position > 0 ? order[out.position - 1] : leader;
     out.lap = lapOf(shown);
     if (phase_ == RaceState::Phase::Racing)

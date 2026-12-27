@@ -1,0 +1,88 @@
+#pragma once
+
+#include "sim/race_incidents.hpp"
+#include "sim/track_limits.hpp"
+
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+
+/// What race control and the track limits say, in words (the web's `race-incidents.ts`, `race-messages.ts`,
+/// `RaceControlBanner.tsx`)
+namespace lcd::hud {
+
+/// Which of it shows: all, or only what costs something or asks for something
+enum class RaceMessages { All, Penalties };
+
+struct RaceCallText {
+    std::string text;
+    /// May be empty
+    std::string detail;
+
+    bool operator==(const RaceCallText&) const = default;
+};
+/// @param player it is about the player's own car
+/// @param nameOf a car by its place in the field
+RaceCallText raceCallText(const RaceCall& call, bool player,
+                          const std::function<std::string(std::size_t)>& nameOf);
+
+/// The first of race control's calls, the newest first, that shows. Null for none
+const RaceCall* firstCall(std::span<const RaceCall> calls, RaceMessages shows);
+
+/// How far it is to the next penalty: whole strikes as dots, quarter points in digits
+struct LimitsMeter {
+    int filled = 0;
+    int of = 0;
+    std::string points;
+
+    bool operator==(const LimitsMeter&) const = default;
+};
+
+/// The track limits' notice at the top centre
+struct LimitsNotice {
+    enum class Kind {
+        /// What the player has to give back, and until when
+        GiveBack,
+        /// What was decided
+        Call,
+        /// Off the track, or not decided yet
+        OffTrack
+    };
+    Kind kind = Kind::OffTrack;
+    /// For a `Call`
+    LimitsCall::Kind call = LimitsCall::Kind::Warning;
+    std::string badge;
+    std::string text;
+    std::string detail;
+    std::optional<LimitsMeter> meter;
+    // To give back
+    /// A place, not time
+    bool place = false;
+    /// s
+    std::string left;
+    /// 0 to 1
+    double progress = 0.0;
+
+    bool operator==(const LimitsNotice&) const = default;
+};
+/// @param race the car is in one: outside it nobody counts points
+std::optional<LimitsNotice> limitsNotice(const LimitsReading& limits, bool offTrack, bool race,
+                                         RaceMessages shows);
+
+/// The track limits in the order window's foot
+struct LimitsFoot {
+    /// "+5s", or empty
+    std::string penalty;
+    /// "1/4"
+    std::string count;
+    bool any = false;
+    /// Squares, `filled` of them; 0 where there would be too many
+    int squares = 0;
+    int filled = 0;
+
+    bool operator==(const LimitsFoot&) const = default;
+};
+LimitsFoot limitsFoot(const LimitsReading& limits);
+
+} // namespace lcd::hud

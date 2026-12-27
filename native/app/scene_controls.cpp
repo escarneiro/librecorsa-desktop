@@ -236,6 +236,7 @@ void SceneControls::setContent(Content content) {
     fumes_ = rig_->fumes();
     fumes_.force(flames_);
     const CarEye* eye = rig_->eye(Seat::Cockpit);
+    carClass_ = content.carClass;
     cabin_ = cabinRoom(content.carClass, eye != nullptr ? std::optional(eye->position) : std::nullopt);
     std::optional<WindscreenWater::Glass> glass;
     if (content.glass != nullptr && content.glass->windscreen) {
@@ -937,7 +938,7 @@ QStringList SceneControls::menuItems() const {
 }
 
 bool SceneControls::raceChanges() const {
-    return racing() && raceSetup(settings_) != race_->setup;
+    return racing() && raceSetup(settings_, carClass_) != race_->setup;
 }
 
 void SceneControls::restartRace() {
@@ -1052,7 +1053,7 @@ void SceneControls::raceReady() {
     if (!data_ || !others_.about())
         return;
     setAutopilot(false);
-    race_ = {raceSetup(settings_), std::random_device{}()};
+    race_ = {raceSetup(settings_, carClass_), std::random_device{}()};
     setLive(true);
 }
 
@@ -1150,6 +1151,8 @@ void SceneControls::useSettings(SettingsFile file) {
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setNoticesCompact(settings_.noticeSize == "compact");
+    hud_.setMessages(settings_.raceMessages == "penalties" ? hud::RaceMessages::Penalties
+                                                           : hud::RaceMessages::All);
     emit speedUnitChanged();
     // The player's own aid levels are kept per assist preset
     loadSetup();
@@ -1431,6 +1434,8 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setNoticesCompact(settings_.noticeSize == "compact");
+    hud_.setMessages(settings_.raceMessages == "penalties" ? hud::RaceMessages::Penalties
+                                                           : hud::RaceMessages::All);
     if (settings_.wheel.ffbEnabled != before.wheel.ffbEnabled)
         turnForceFeedback(settings_.wheel.ffbEnabled);
     // Another preset chosen: its own levels on the car, now and next time (the web's `presetChosen`)

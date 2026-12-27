@@ -2,6 +2,7 @@
 
 #include "sim/computer_drivers.hpp"
 #include "sim/dice.hpp"
+#include "sim/race_incidents.hpp"
 #include "sim/race_order.hpp"
 #include "sim/race_setup.hpp"
 #include "sim/race_start.hpp"
@@ -90,6 +91,8 @@ struct RaceState {
     /// Of a race over a time (s)
     std::optional<double> timeLeft{};
     Splits splits;
+    /// What race control says now, the newest first
+    std::vector<RaceCall> calls;
     /// Once the player has finished, or is out
     std::vector<RaceResult> results;
     /// They don't change any more
@@ -99,11 +102,12 @@ struct RaceState {
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is
 /// where (the race of the web's `AiOpponentField`).
 ///
-/// For later: other penalties than the start's (8.13), flags (8.14), fuel (8.15), the others' stops (8.16),
+/// For later: flags (8.14), fuel (8.15), the others' stops (8.16),
 /// qualifying (8.17).
 class Race {
 public:
-    /// @param field its drivers have their cars, but haven't started. Has to live as long
+    /// @param field its drivers have their cars, but haven't started. Has to live as long. Its `playerDamage`
+    /// may put the player out
     Race(DriverField& field, const Track& track) : field_(field), track_(track) {}
 
     /// Everybody goes to the grid
@@ -124,6 +128,15 @@ public:
     void drive(double seconds, Weather* weather = nullptr);
     /// The player's car can't go on
     void playerOut(OutReason why);
+    /// The player's track limits so far: s to add to its race, and whether that is over for them
+    void judgeLimits(double penalty, bool disqualified);
+    /// Another penalty for the player
+    /// @param limit km/h, for speeding in the pits
+    void penalise(double seconds, RaceFault why, double limit = 0.0);
+    /// 1 for the leader
+    std::optional<std::size_t> playerPosition() const;
+    /// More care of a driver after a mistake that was called
+    double caution(std::size_t car) const { return stewards_.caution(car, now_); }
 
     RaceState::Phase phase() const { return phase_; }
     const RaceSetup& setup() const { return setup_; }
@@ -153,6 +166,8 @@ private:
     void judgeStart(double seconds, bool lit);
     double distanceOf(std::size_t car) const;
     const DrivenCar& carOf(std::size_t car) const;
+    /// @returns whether it was still racing
+    bool retire(OutReason why);
 
     DriverField& field_;
     const Track& track_;
@@ -179,7 +194,12 @@ private:
     bool jumpWaits_ = false;
     ReactionWatch reaction_;
     FormationWatch tooFast_;
+    /// For the start
     double penalty_ = 0.0;
+    RaceIncidents stewards_;
+    /// For track limits
+    double limitsPenalty_ = 0.0;
+    bool disqualified_ = false;
     GapTimer gaps_{10.0};
     SplitTimer splits_;
     PlayerSplits playerSplits_;

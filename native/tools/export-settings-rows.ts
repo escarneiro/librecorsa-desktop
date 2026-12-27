@@ -52,6 +52,7 @@ import {
   pressureUnit,
   quality,
   raceEventCards,
+  raceMessages,
   RACING_LINE_OPTION_ROWS,
   racingLine,
   renderScale,
@@ -120,8 +121,12 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
     why: "the port runs on no phone",
   },
   noticeSize: {
-    hint: "Compact shows the notices (wrong way, low fuel, final lap) as one slim line, without the detail",
-    why: "the port has no race control yet, whose notices the web means",
+    hint: "Compact shows the notices (track limits, penalties, wrong way, low fuel) as one slim line, without the detail line.",
+    why: "the port has no flags yet, which the web names",
+  },
+  raceMessages: {
+    hint: "Penalties only hides the off-track notice, and calls that end without one. Penalties, warnings and disqualifications always show.",
+    why: "the port has no flags yet, which the web names",
   },
   // The cameras beside the track come with replays (milestone 9); with none saved the port starts behind the car
   camera: {
@@ -305,6 +310,7 @@ add(pressureUnit);
 // The HUD's: only the map's mode so far (the circuit map, step 5.7)
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
+add(raceMessages);
 add(raceEventCards);
 add(hudAdvanced.find((row) => row.id === "towerGaps")!);
 add(hudAdvanced.find((row) => row.id === "mfdAutoCollapse")!);

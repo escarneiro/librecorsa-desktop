@@ -3,6 +3,7 @@
 #include "hud/blade.hpp"
 #include "hud/hud_map.hpp"
 #include "hud/hud_notices.hpp"
+#include "hud/race_control.hpp"
 #include "sim/car_damage.hpp"
 #include "sim/lap_delta.hpp"
 
@@ -79,6 +80,12 @@ class HudModel : public QObject {
     /// What has just broken, for a few seconds; else empty
     Q_PROPERTY(QVariantMap damageAlert READ damageAlert NOTIFY damageAlertChanged)
 
+    /// What the track limits say (`hud/race_control`): {kind ("giveBack", "call", "offTrack"), tone, icon,
+    /// flag, urgent, badge, text, detail, points, pips, filled, left, progress}, or empty
+    Q_PROPERTY(QVariantMap limits READ limits NOTIFY limitsChanged)
+    /// And in the order window's foot: {penalty, count, any, squares, filled}
+    Q_PROPERTY(QVariantMap limitsFoot READ limitsFoot NOTIFY limitsChanged)
+
     /// The order window's header outside a race (`RaceModel` has a race's): the session ("Practice") and the
     /// lap ("Lap 2", "Out lap"; a point-to-point course's "Run 2"), both shown upper case
     Q_PROPERTY(QString session READ session NOTIFY changed)
@@ -139,6 +146,8 @@ public:
     void setContent(const Track& track, std::array<double, 2> revRange);
     /// The map zoomed round the car (the `hud.mapMode` setting's "local"), from the next frame
     void setMapLocal(bool local);
+    /// The `hud.raceMessages` setting
+    void setMessages(hud::RaceMessages shows) { messages_ = shows; }
     /// The `hud.noticeSize` setting's "compact"
     void setNoticesCompact(bool compact);
 
@@ -185,6 +194,8 @@ public:
     QString mapPath() const { return mapPath_; }
     bool mapLocal() const { return view_.local; }
     bool noticesCompact() const { return noticesCompact_; }
+    QVariantMap limits() const;
+    QVariantMap limitsFoot() const;
     QRectF mapViewBox() const { return {view_.viewBox[0], view_.viewBox[1], view_.viewBox[2], view_.viewBox[3]}; }
     double mapWidth() const { return view_.width; }
     double mapHeight() const { return view_.height; }
@@ -201,6 +212,7 @@ signals:
     void changed();
     void noticesChanged();
     void noticesCompactChanged();
+    void limitsChanged();
     void pitChanged();
     void recoveryChanged();
     void damageChanged();
@@ -214,6 +226,7 @@ signals:
 private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
     void updatePit(const DriveState& car);
+    void updateLimits(const DriveState& car);
     void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
     /// @returns whether any moved
     bool updateMapCars(const RaceState* race, const RaceDrivers& drivers);
@@ -249,6 +262,9 @@ private:
     QString mapPath_;
     bool mapLocal_ = false;
     bool noticesCompact_ = false;
+    hud::RaceMessages messages_ = hud::RaceMessages::All;
+    std::optional<hud::LimitsNotice> limits_;
+    hud::LimitsFoot limitsFoot_;
     double progress_ = 0.0;
     hud::BladeMapView view_;
     QVariantList mapCars_;

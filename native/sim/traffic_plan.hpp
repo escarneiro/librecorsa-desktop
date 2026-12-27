@@ -72,6 +72,8 @@ struct RoadDriver {
     double aggression = 0.0;
     /// Added to everybody's, and times how hard it covers: by its skill (`SkillLevel`)
     double caution = 0.0;
+    /// After a mistake that race control called
+    double careful = 0.0;
     double covering = 1.0;
     RacingManner manner;
     /// Share of its dry pace in this weather

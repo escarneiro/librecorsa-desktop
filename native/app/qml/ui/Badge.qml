@@ -16,6 +16,8 @@ Item {
     property string size: "md"
     /// A leading icon by concept
     property string icon
+    /// Or something else in its place
+    property Component leading: null
     /// A leading status dot: "" none, "still" or "live"
     property string dot
 
@@ -56,6 +58,11 @@ Item {
             size: badge.size === "hud" ? 12 : 14
             colour: badge.look.ink
             visible: badge.icon !== ""
+        }
+        Loader {
+            anchors.verticalCenter: parent.verticalCenter
+            sourceComponent: badge.leading
+            visible: badge.leading !== null
         }
         UiText {
             anchors.verticalCenter: parent.verticalCenter

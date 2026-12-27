@@ -63,6 +63,8 @@ void HudModel::setContent(const Track& track, std::array<double, 2> revRange) {
     emit noticesChanged();
     damageAlerts_ = {};
     alertEnds_ = 0.0;
+    limits_.reset();
+    emit limitsChanged();
     hide();
     emit mapChanged();
     emit mapMoved();
@@ -131,6 +133,77 @@ void HudModel::updatePit(const DriveState& car) {
         recovery_ = std::move(recovery);
         emit recoveryChanged();
     }
+}
+
+void HudModel::updateLimits(const DriveState& car) {
+    const bool waits = car.race != nullptr && car.race->phase == RaceState::Phase::Lights;
+    auto notice = waits ? std::nullopt
+                        : hud::limitsNotice(car.limits, car.place.offTrack, car.race != nullptr, messages_);
+    hud::LimitsFoot foot = hud::limitsFoot(car.limits);
+    if (notice == limits_ && foot == limitsFoot_)
+        return;
+    limits_ = std::move(notice);
+    limitsFoot_ = std::move(foot);
+    emit limitsChanged();
+}
+
+QVariantMap HudModel::limits() const {
+    using Kind = hud::LimitsNotice::Kind;
+    using Call = LimitsCall::Kind;
+    if (!limits_)
+        return {};
+    const hud::LimitsNotice& n = *limits_;
+    // Of the badge: its tone, and an icon or a flag
+    struct Look {
+        const char* tone;
+        const char* icon;
+        const char* flag;
+    };
+    const Look look = [&]() -> Look {
+        if (n.kind == Kind::GiveBack)
+            return {"warn", n.place ? "overtake" : "trackLimits", ""};
+        if (n.kind == Kind::OffTrack)
+            return {"warn", "trackLimits", ""};
+        switch (n.call) {
+        case Call::Warning:
+        case Call::FinalWarning:
+            return {"warn", "", "blackWhite"};
+        case Call::Penalty:
+            return {"bad", "penalty", ""};
+        case Call::Disqualified:
+            return {"bad", "", "black"};
+        case Call::LapDeleted:
+            return {"bad", "trackLimits", ""};
+        case Call::Cleared:
+            return {"good", "success", ""};
+        case Call::NoAdvantage:
+            break;
+        }
+        return {"neutral", "info", ""};
+    }();
+    const hud::LimitsMeter meter = n.meter.value_or(hud::LimitsMeter{});
+    constexpr std::array kKinds{"giveBack", "call", "offTrack"};
+    return {{"kind", QString::fromLatin1(kKinds[static_cast<std::size_t>(n.kind)])},
+            {"tone", QString::fromLatin1(look.tone)},
+            {"icon", QString::fromLatin1(look.icon)},
+            {"flag", QString::fromLatin1(look.flag)},
+            {"urgent", QString::fromLatin1(look.tone) == "bad"},
+            {"badge", text(n.badge)},
+            {"text", text(n.text)},
+            {"detail", text(n.detail)},
+            {"points", text(meter.points)},
+            {"pips", meter.of},
+            {"filled", meter.filled},
+            {"left", text(n.left)},
+            {"progress", n.progress}};
+}
+
+QVariantMap HudModel::limitsFoot() const {
+    return {{"penalty", text(limitsFoot_.penalty)},
+            {"count", text(limitsFoot_.count)},
+            {"any", limitsFoot_.any},
+            {"squares", limitsFoot_.squares},
+            {"filled", limitsFoot_.filled}};
 }
 
 void HudModel::updateDamage(const DriveState& car, std::uint64_t runId, double nowMs) {
@@ -224,6 +297,7 @@ QString HudModel::fuelLeft() const {
 void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers) {
     updateNotices(car, runId, nowMs);
     updatePit(car);
+    updateLimits(car);
     updateDamage(car, runId, nowMs);
     const LapTimes& times = car.times;
     // The delta as the web's HUD keeps it: no trace on the out-lap, where no lap is timed

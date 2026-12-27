@@ -2,6 +2,7 @@
 
 #include "sim/car_damage.hpp"
 #include "sim/driver_tuning.hpp"
+#include "sim/track_limits.hpp"
 
 #include <array>
 #include <cstddef>
@@ -34,6 +35,7 @@ struct RaceSetup {
     Start start = Start::Standing;
     /// From a stand the player holds the clutch and the revs; rolling, the speed
     bool byHand = false;
+    LimitsRules limits{};
 
     static constexpr int kMostLaps = 50;
     static constexpr int kMostOpponents = 11;

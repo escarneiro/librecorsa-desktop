@@ -31,9 +31,17 @@ public:
     void askTow() { towAsked_ = true; }
     /// Before the car is put on the grid: stops and tows are forgotten, and it is as new
     void newRun();
+    /// How many there were
+    std::uint64_t runs() const { return runs_; }
     /// How hard barriers hit it is its `level`; with that off, the next step repairs it. A hit made by hand, for
     /// trials, costs the car something from the end of the next step on
     CarDamage& damage() { return damage_; }
+    /// What a barrier broke in the last `drive`, as `CarDamage::Report::severity`
+    std::optional<double> wallBroke() const { return wallBroke_; }
+    /// The car was called for speeding in the pit lane just now, once a visit
+    bool speeding() const { return speeding_; }
+    /// The last `drive` put it elsewhere: into its box or behind the grid
+    bool placed() const { return placed_; }
 
     /// As the last `drive` left it. None on a circuit without a pit lane, unless the limiter is on
     std::optional<PitReading> pit() const;
@@ -66,6 +74,10 @@ private:
 
     CarDamage damage_;
     std::optional<DamageReading> damaged_;
+    std::optional<double> wallBroke_;
+    bool speeding_ = false;
+    bool placed_ = false;
+    std::uint64_t runs_ = 0;
     /// `DrivenCar::wallImpacts` as far as they were counted
     std::uint64_t hits_ = 0;
     /// For how long it has been out (s)

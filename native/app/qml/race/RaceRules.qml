@@ -5,8 +5,7 @@ import LibreCorsa.Native
 import "../ui"
 
 // How a race against the computer's drivers is run (the web's RaceRules): the field, the race and its rules. For
-// later: track limits and the rules' presets (8.13), fuel (8.15), pit stops (8.16)
-// and qualifying (8.17).
+// later: fuel (8.15), pit stops (8.16) and qualifying (8.17).
 Item {
     id: rules
 
@@ -101,6 +100,28 @@ Item {
             width: parent.width
             title: "Rules"
 
+            SettingRow {
+                label: "Rules"
+                hint: ({
+                    auto: "Open-wheel rules for single-seaters, endurance rules for the rest",
+                    open_wheel: "Track limits by strikes: +5 s at 4, +10 s at 8, disqualification at 12",
+                    endurance_sprint: "Track limits by weighted points: +5 s at 5, +10 s at 10, disqualification at 15"
+                })[rules.values["race.rulePreset"]]
+
+                Choice {
+                    field: "rulePreset"
+                    options: [{ id: "auto", label: "Auto" }, { id: "open_wheel", label: "Open-wheel" }, { id: "endurance_sprint", label: "Endurance" }]
+                }
+            }
+            SettingRow {
+                label: "Track limits"
+                hint: rules.values["race.trackLimits"] === "off" ? "Course cuts only" : ""
+
+                Choice {
+                    field: "trackLimits"
+                    options: [{ id: "auto", label: "On" }, { id: "off", label: "Off" }]
+                }
+            }
             SettingRow {
                 id: lastOfRules
 

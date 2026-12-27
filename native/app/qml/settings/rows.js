@@ -4502,7 +4502,7 @@ var rows = {
   "id": "noticeSize",
   "kind": "segmented",
   "label": "Race notices",
-  "hint": "Compact shows the notices (wrong way, low fuel, final lap) as one slim line, without the detail",
+  "hint": "Compact shows the notices (track limits, penalties, wrong way, low fuel) as one slim line, without the detail line.",
   "advanced": false,
   "key": "hud.noticeSize",
   "def": "full",
@@ -4514,6 +4514,25 @@ var rows = {
    {
     "id": "compact",
     "label": "Compact"
+   }
+  ]
+ },
+ "raceMessages": {
+  "id": "raceMessages",
+  "kind": "segmented",
+  "label": "Race messages",
+  "hint": "Penalties only hides the off-track notice, and calls that end without one. Penalties, warnings and disqualifications always show.",
+  "advanced": false,
+  "key": "hud.raceMessages",
+  "def": "all",
+  "options": [
+   {
+    "id": "all",
+    "label": "All"
+   },
+   {
+    "id": "penalties",
+    "label": "Penalties only"
    }
   ]
  },

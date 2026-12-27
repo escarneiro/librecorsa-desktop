@@ -5,6 +5,7 @@
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/pit_crew.hpp"
+#include "sim/player_limits.hpp"
 #include "sim/traffic.hpp"
 
 #include <atomic>
@@ -116,6 +117,10 @@ private:
     void releaseForce();
     void publish(Clock::time_point moment, bool waits);
     void lookAtRace();
+    /// Track limits, and speeding in the pits
+    void judge();
+    /// They count from the start in a new run
+    void followRun();
     /// From the state to a moment (s)
     double later(const Published& than, Clock::time_point moment) const;
 
@@ -128,6 +133,9 @@ private:
     /// They are on the circuit
     bool othersOut_ = false;
     CoolDown coolDown_;
+    PlayerLimits limits_;
+    /// The run they count in (`PitCrew::runs`)
+    std::uint64_t run_ = 0;
     /// As last worked out, and when (in steps)
     std::shared_ptr<const RaceState> race_;
     std::uint64_t raceSeen_ = 0;

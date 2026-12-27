@@ -40,8 +40,11 @@ public:
     void startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup);
     /// The race, if they are in one
     Race* race() { return race_ ? &*race_ : nullptr; }
+    /// The player's, for the others' touch to break. Has to live as long
+    void setPlayerDamage(CarDamage& damage) { field_.playerDamage = &damage; }
     /// After the player's own step, in the weather that its car has
-    void drive(double seconds);
+    /// @param wall what a barrier broke on the player's car in it (`PitCrew::wallBroke`)
+    void drive(double seconds, std::optional<double> wall = {});
     /// What their touch did to the player's car in the last step
     std::span<const CarDamage::Hit> playerHits() const { return field_.playerHits(); }
 

@@ -453,6 +453,7 @@ ResultSheet resultSheet(std::span<const RaceResult> results, std::optional<int> 
             if (lost) {
                 out.out = it.disqualified ? "Disqualified" : "Out of the race";
                 out.badge = out.place + why;
+                out.disqualified = it.disqualified;
                 if (!closed)
                     out.state = "Race in progress";
             }

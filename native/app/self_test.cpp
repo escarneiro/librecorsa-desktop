@@ -18,13 +18,15 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 
-#include <algorithm>
-#include <cmath>
 #include <QMouseEvent>
-#include <QTemporaryDir>
+#include <QQmlContext>
+#include <QQmlExpression>
 #include <QScreen>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QWheelEvent>
+#include <algorithm>
+#include <cmath>
 
 #include <array>
 #include <cstdint>
@@ -740,6 +742,11 @@ const char* SelfTest::tryRaceScreens() {
         return "the HUD doesn't show the race's order";
     if (hud->mapCars().size() != 3 || hud->mapPlace() != 4 || visibleItem(root, "hudMapPlayer") == nullptr)
         return "the map doesn't show the race's cars";
+    if (hud->limitsFoot().value("count").toString() != "0/5" || text("hudLimitsCount") != "0/5" ||
+        !hud->limits().isEmpty() || !race->call().isEmpty())
+        return "the HUD doesn't count the track limits";
+    if (const char* problem = tryRaceNotices())
+        return problem;
     // The in-car menu's two sheets of a race
     auto* mfd = static_cast<MfdModel*>(scene.mfd());
     const PlayerSettings before = scene.settings();
@@ -753,6 +760,54 @@ const char* SelfTest::tryRaceScreens() {
         mfd->standings().value("rows").toList().size() != 4 || text("mfdRange").isEmpty())
         return "the in-car menu doesn't show the race's standings";
     scene.changeSettings(before);
+    return nullptr;
+}
+
+const char* SelfTest::tryRaceNotices() {
+    QQuickItem* root = window_.overlay()->root();
+    struct Case {
+        QVariantMap call;
+        double height;
+    };
+    const auto told = [](const char* kind, const char* tone, const char* icon, const char* flag, int pips) {
+        return QVariantMap{{"kind", kind},
+                           {"tone", tone},
+                           {"icon", icon},
+                           {"flag", flag},
+                           {"urgent", QString(tone) == "bad"},
+                           {"badge", "Badge"},
+                           {"text", "What happened"},
+                           {"detail", "Why"},
+                           {"points", pips == 0 ? "2.75/5.0" : ""},
+                           {"pips", pips},
+                           {"filled", 1},
+                           {"left", "3.2 s"},
+                           {"progress", 0.4}};
+    };
+    for (const auto& [name, own] :
+         {std::pair("limitsNotice", "hud.model.limits"), std::pair("raceCall", "hud.race.call")}) {
+        auto* item = root->findChild<QQuickItem*>(name);
+        if (item == nullptr || item->isVisible())
+            return "a notice of race control is missing, or shows without a call";
+        // As it would be told, and then its own again
+        for (const Case& it : {Case{told("call", "warn", "", "blackWhite", 4), 36.0},
+                               Case{told("call", "bad", "", "black", 0), 36.0},
+                               Case{told("offTrack", "warn", "trackLimits", "", 4), 32.0},
+                               Case{told("giveBack", "warn", "overtake", "", 0), 30.0}}) {
+            item->setProperty("call", it.call);
+            if (!soon([&] {
+                    window_.overlay()->polish();
+                    return item->isVisible() && item->height() >= it.height && item->height() <= 48.0 &&
+                           item->width() > 150.0;
+                }))
+                return "a notice of race control doesn't show its call";
+        }
+        QQmlExpression back(qmlContext(item), item,
+                            QStringLiteral("call = Qt.binding(() => %1)").arg(QLatin1String(own)));
+        back.evaluate();
+        if (back.hasError() || !soon([&] { return !item->isVisible(); }))
+            return "a notice of race control stays";
+    }
     return nullptr;
 }
 
@@ -814,9 +869,10 @@ const char* SelfTest::tryRaceResult() {
     SceneControls& scene = window_.scene();
     QQuickItem* root = window_.overlay()->root();
     // With damage, a hit that nothing survives ends it for the player
-    scene.setSettings({{"race.damage", "full"}});
+    scene.setSettings({{"race.rulePreset", "open_wheel"}});
     if (!scene.raceChanges())
-        return "a race's damage isn't among its settings";
+        return "a race's rules aren't among its settings";
+    scene.setSettings({{"race.damage", "full"}});
     scene.restartRace();
     if (!soon([&] { return scene.racing() && scene.liveState() && scene.liveState()->race; }))
         return "the race didn't start again with other settings";
@@ -827,6 +883,12 @@ const char* SelfTest::tryRaceResult() {
     scene.hitCar("rear", 60.0);
     if (!driveUntil(5.0, [](const DriveState& car) { return car.race->phase == RaceState::Phase::Finished; }))
         return "a wreck didn't end the race for the player";
+    if (static_cast<HudModel*>(scene.hud())->limitsFoot().value("count").toString() != "0/4")
+        return "the race didn't take the rules asked for";
+    if (!soon([&] {
+            return static_cast<RaceModel*>(scene.race())->call().value("text") == "You are out of the race";
+        }))
+        return "race control didn't say that the player is out";
     if (!soon([&] { return scene.resultsOpen() && visibleItem(root, "raceResultsCard") != nullptr; }))
         return "the race's result isn't shown";
     const auto* race = static_cast<RaceModel*>(scene.race());

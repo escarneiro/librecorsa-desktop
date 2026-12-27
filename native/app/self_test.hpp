@@ -62,6 +62,7 @@ private:
     const char* askForRace();
     const char* tryRace();
     const char* tryRaceScreens();
+    const char* tryRaceNotices();
     const char* tryRaceMenu();
     /// To the title screen
     const char* tryRaceResult();

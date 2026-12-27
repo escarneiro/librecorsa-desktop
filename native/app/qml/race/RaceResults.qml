@@ -122,13 +122,19 @@ FocusScope {
                     Badge {
                         visible: text !== ""
                         tone: "bad"
-                        icon: "damage"
+                        icon: page.sheet.disqualified ? "trackLimits" : "damage"
                         text: page.sheet.badge ?? ""
                     }
                     Badge {
                         visible: text !== ""
                         variant: "outline"
                         text: page.sheet.laps ?? ""
+                    }
+                    Badge {
+                        visible: text !== ""
+                        tone: "warn"
+                        icon: "trackLimits"
+                        text: page.sheet.limits ?? ""
                     }
                     Badge {
                         objectName: "raceResultsState"

@@ -7,6 +7,7 @@
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
 #include "sim/lap_clock.hpp"
+#include "sim/race_incidents.hpp"
 #include "sim/racecraft.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/traffic_plan.hpp"
@@ -98,7 +99,8 @@ public:
     /// Another car touched it
     /// @param speed how fast they closed on each other (m/s)
     /// @param held whose wheel and pedals a startled driver holds on to
-    void touched(const CarTouch::Side& how, double speed, const ComputerDriver& held);
+    /// @returns what that broke, as `CarDamage::Report::severity`
+    std::optional<double> touched(const CarTouch::Side& how, double speed, const ComputerDriver& held);
     /// It stands about: goes on, or waits for the marshals
     /// @returns whether they are to move it (`moved`)
     bool stuck(double seconds);
@@ -107,7 +109,13 @@ public:
     /// What this frame did to the car, what it teaches, and the laps
     /// @param heat what happens to it makes everybody careful
     /// @param finish when its race is over
-    void judge(double seconds, double now, const LapClock::Finish& finish, IncidentHeat& heat);
+    struct Broken {
+        /// By a barrier, as `CarDamage::Report::severity`
+        std::optional<double> wall{};
+        /// It is out of the race
+        bool out = false;
+    };
+    Broken judge(double seconds, double now, const LapClock::Finish& finish, IncidentHeat& heat);
 
     DrivenCar& car() const { return car_; }
     const DriverProfile& profile() const { return profile_; }
@@ -126,6 +134,8 @@ public:
     double usualPace() const { return basePace_; }
     /// Added to its aggression: how hard this race is
     double boldness = 0.0;
+    /// Added to its caution, after a mistake that race control called
+    double careful = 0.0;
     double skillCaution() const { return level_.caution; }
     /// Out of the race, and taken away once it has stood for some seconds: nobody can touch it any more
     bool retired() const { return retiredAt_.has_value(); }
@@ -240,12 +250,19 @@ public:
     void hold();
     /// Otherwise its autopilot, if that drives, only keeps off the cars ahead: the player's race is over
     bool playerRaces = true;
-    /// The player's car can't go on, which the others take as a warning
-    void retirePlayer();
+    /// The player's car is out of the race
+    /// @param crashed it can't go on, which the others take as a warning
+    void retirePlayer(bool crashed = true);
+    /// The player's own, for the others' touch to break; without one `playerHits` only tells of it
+    CarDamage* playerDamage = nullptr;
+    /// What a barrier broke on it in this step, as `CarDamage::Report::severity`. Before `drive`
+    std::optional<double> playerWall;
 
     const std::vector<std::unique_ptr<ComputerDriver>>& drivers() const { return drivers_; }
     /// What the others did to the player's car in the last step
     const std::vector<CarDamage::Hit>& playerHits() const { return playerHits_; }
+    /// What happened on the road in it, for race control
+    const std::vector<Incident>& incidents() const { return incidents_; }
     /// How far the player's car is
     const LapClock& playerClock() const { return playerClock_; }
     /// Seconds since the start
@@ -283,6 +300,7 @@ private:
     std::optional<double> playerAside_;
     bool playerRetired_ = false;
     std::vector<CarDamage::Hit> playerHits_;
+    std::vector<Incident> incidents_;
     double now_ = 0.0;
     int races_ = 0;
     /// m/s, before a rolling start's green flag

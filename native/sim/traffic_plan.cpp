@@ -928,7 +928,7 @@ Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double cal
     const double tightest = js::max(tight(w.here), tight(soon));
     const bool tightHere = tightest >= 0.25;
     w.narrow = tightest >= 0.35 && js::min(w.here.width, soon.width) < 2.0 * kRacerWidth + 2.2;
-    const double caution = clamp(kCaution + driver.caution - 0.25 * driver.aggression +
+    const double caution = clamp(kCaution + driver.caution - 0.25 * driver.aggression + driver.careful +
                                      (me.laps == 0 && w.wet > 0.5 ? 0.25 * w.wet : 0.0) +
                                      (tightHere ? 0.35 * tightest : 0.0) + calm,
                                  0.0, 1.0);

@@ -459,13 +459,15 @@ void DrivenCar::settle(bool inPits) {
     outside_ = false;
     entryHeld_ = entryJudged_ = false;
     entryVerdict_ = 0.0;
+    wallContact_ = 0.0;
+    lastImpact_.reset();
     pitVisit_ = placedInPits_ = inPits;
     if (pitTracker_)
         pitTracker_->reset();
     findPlace();
     timer_.standAt(place_.s);
     place_.offTrack = judgeLimits(0.0);
-    timer_.look(place_.forwards, place_.offTrack);
+    timer_.look(place_.forwards, place_.offTrack && !judgedLater);
 }
 
 void DrivenCar::setWeather(const Weather& weather) {
@@ -679,10 +681,10 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     place_.rolled =
         std::fmod(place_.rolled + 0.5 * (wheels[2].spin + wheels[3].spin) * driven, std::numbers::pi * 2.0);
     findPlace();
-    timer_.setUndecided(entryHeld_);
+    timer_.setUndecided(entryHeld_ || (judgedLater && (undecided || place_.offTrack)));
     timer_.update(place_.s, place_.forwards, driven);
     place_.offTrack = judgeLimits(driven);
-    timer_.look(place_.forwards, place_.offTrack);
+    timer_.look(place_.forwards, place_.offTrack && !judgedLater);
 }
 
 DriverInput DrivenCar::playerInput(const PlayerInput& input, std::optional<double> direct) {
@@ -754,6 +756,10 @@ void DrivenCar::stepOnce(DriverInput input) {
     if (onStep)
         onStep(input);
     const VehicleState& now = vehicle_.state();
+    // Standing against one is no contact (m/s)
+    constexpr double kScrapes = 2.0;
+    if (now.walls.inStep && length(now.velocity) > kScrapes)
+        wallContact_ += kVehicleStep;
     const Vector3 gained = now.velocity - before;
     along_ = dot(gained, rotated(kForward, now.orientation)) / kVehicleStep;
     sideways_ = dot(gained, rotated(kLeft, now.orientation)) / kVehicleStep;
@@ -892,7 +898,9 @@ bool DrivenCar::judgeLimits(double seconds) {
         entryVerdict_ = js::max(0.0, entryVerdict_ - seconds);
         off = true;
     }
-    if (!pitLane_)
+    if (judgedLater)
+        entryHeld_ = false;
+    if (!pitLane_ || judgedLater)
         return off;
     if (off && !entryJudged_ &&
         pitLane_->onEntryRoad(place_.position.x, place_.position.z, place_.s, place_.lateral)) {

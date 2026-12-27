@@ -77,8 +77,10 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
     qml/race/RacePanel.qml
     qml/race/Broadcast.qml
+    qml/race/ControlNotice.qml
     qml/race/DriverSilhouette.qml
     qml/race/Flag.qml
+    qml/race/NoticeGlass.qml
     qml/race/OrderWindow.qml
     qml/race/RaceResults.qml
     qml/race/RaceRules.qml

@@ -709,6 +709,8 @@ private:
     QRectF mirrorPlace_;
     /// Of a car with a roof
     std::optional<CabinRoom> cabin_;
+    /// Of the car (`ModCar::classId`): a race's rules go by it
+    std::string carClass_ = "road";
     StandInDriver::Memory standInDrives_;
     CarWheels wheels_;
     DrawnSpin wheelSpin_;

@@ -38,6 +38,8 @@ public:
     bool update(double moved, double seconds);
     /// Decides now, as at the finish line
     bool settle();
+    /// The car has jumped, and it isn't decided yet
+    bool pending() const { return pending_ != 0.0; }
 
 private:
     double pending_ = 0.0;

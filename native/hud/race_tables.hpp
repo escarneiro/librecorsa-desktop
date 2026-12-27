@@ -221,6 +221,8 @@ struct ResultSheet {
     /// "Out of the race" and "DNF · Barrier impact", or empty
     std::string out;
     std::string badge;
+    /// Not by a retirement
+    bool disqualified = false;
     std::string laps;
     /// "Final", "Provisional" or "Race in progress"
     std::string state;

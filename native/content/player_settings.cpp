@@ -115,6 +115,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"race", "aggression"}, race.aggression, {"clean", "normal", "hard"});
     visit.choice({"race", "startMode"}, race.start, {"auto", "standing", "rolling"});
     visit.choice({"race", "launch"}, race.launch, {"assisted", "manual"});
+    visit.choice({"race", "rulePreset"}, race.rulePreset, {"auto", "open_wheel", "endurance_sprint"});
+    visit.choice({"race", "trackLimits"}, race.trackLimits, {"auto", "off"});
     visit.rounded({"aiSkill"}, s.aiSkill, 0.0, 100.0);
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
     visit.boolean({"autoGearbox"}, s.autoGearbox);
@@ -204,6 +206,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
     visit.choice({"hud", "towerGaps"}, s.towerGaps, {"interval", "leader"});
+    visit.choice({"hud", "raceMessages"}, s.raceMessages, {"all", "penalties"});
     visit.boolean({"hud", "raceEventCards"}, s.raceCards);
     visit.boolean({"hud", "mfdAutoCollapse"}, s.mfdFolds);
     visit.choice({"desktop", "mfdTab"}, s.mfdTab, {"car", "pit", "info"});
@@ -957,7 +960,7 @@ PlayerSettings parsePlayerSettings(const std::string& text) {
     }
 }
 
-RaceSetup raceSetup(const PlayerSettings& settings) {
+RaceSetup raceSetup(const PlayerSettings& settings, std::string_view carClass) {
     const RacePlan& plan = settings.race;
     RaceSetup out;
     out.length = plan.length == "time" ? RaceSetup::Length::Time : RaceSetup::Length::Laps;
@@ -978,6 +981,7 @@ RaceSetup raceSetup(const PlayerSettings& settings) {
     out.skill = settings.aiSkill;
     out.start = plan.start == "rolling" ? RaceSetup::Start::Rolling : RaceSetup::Start::Standing;
     out.byHand = plan.launch == "manual" && !settings.autoGearbox;
+    out.limits = limitsRules(carClass, plan.rulePreset, plan.trackLimits);
     return out;
 }
 

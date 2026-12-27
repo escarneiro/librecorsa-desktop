@@ -513,3 +513,19 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
         CHECK_MESSAGE(setSettingField(again, name, value), name);
     CHECK(again == before);
 }
+
+TEST_CASE("a race's rules go by the player's car, unless the settings pick them") {
+    using Scoring = lcd::LimitsRules::Scoring;
+    lcd::PlayerSettings settings;
+    CHECK(lcd::raceSetup(settings).limits == lcd::LimitsRules{.scoring = Scoring::Points, .allowed = 5});
+    CHECK(lcd::raceSetup(settings, "f1").limits ==
+          lcd::LimitsRules{.scoring = Scoring::Strikes, .allowed = 4});
+    settings.race.rulePreset = "endurance_sprint";
+    CHECK(lcd::raceSetup(settings, "f1").limits ==
+          lcd::LimitsRules{.scoring = Scoring::Points, .allowed = 5});
+    settings.race.rulePreset = "open_wheel";
+    CHECK(lcd::raceSetup(settings, "gt3").limits ==
+          lcd::LimitsRules{.scoring = Scoring::Strikes, .allowed = 4});
+    settings.race.trackLimits = "off";
+    CHECK(lcd::raceSetup(settings).limits.scoring == Scoring::Off);
+}

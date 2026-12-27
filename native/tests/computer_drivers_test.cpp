@@ -318,7 +318,8 @@ lcd::RaceSetup setupOf(const Json& r) {
 
 /// All that a race says of itself, as `say` in the tool
 /// @param starts with what it says of its start
-void look(const lcd::RaceState& now, Hash& hash, bool starts) {
+void look(lcd::Race& race, Hash& hash, bool starts) {
+    const lcd::RaceState now = race.state();
     const auto number = [&hash](const std::optional<double>& y) { hash.add(y.value_or(-1.0)); };
     const auto yes = [&hash](bool y) { hash.add(y ? 1.0 : -1.0); };
     const auto split = [&](const std::optional<lcd::Split>& of) {
@@ -361,6 +362,18 @@ void look(const lcd::RaceState& now, Hash& hash, bool starts) {
     }
     if (!now.results.empty())
         yes(now.closed);
+    // In the order of the field
+    std::vector<double> penalties(now.order.size());
+    for (const lcd::RaceState::Standing& of : now.order)
+        penalties[of.car] = of.penalty;
+    for (std::size_t car = 0; car < penalties.size(); car++) {
+        hash.add(penalties[car]);
+        hash.add(race.caution(car));
+    }
+    for (const lcd::RaceCall& call : now.calls) {
+        hash.add(static_cast<double>(call.kind));
+        hash.add(call.at);
+    }
     if (!starts)
         return;
     hash.add(now.formation ? static_cast<double>(now.formation->stage) : -1.0);
@@ -425,6 +438,13 @@ void race(const Json& r, const Circuit& circuit) {
                     lcd::damageLevelNamed(r.value("damage", "reduced")), weather.get(),
                     player ? &player->car : nullptr);
     }
+    const bool breaks = r.contains("player") && r["player"].value("breaks", false);
+    // What it costs isn't looked at, so punctures don't matter
+    lcd::CarDamage body([] { return 0.99; });
+    body.level = lcd::damageLevelNamed(r.value("damage", "reduced"));
+    if (breaks)
+        field.playerDamage = &body;
+    std::uint64_t walls = breaks ? player->car.wallImpacts() : 0;
     const double step = 1.0 / r.value("rate", 60.0);
     const std::size_t chunk = reference().at("chunk");
     const Json& hashes = r.at("hashes");
@@ -435,7 +455,8 @@ void race(const Json& r, const Circuit& circuit) {
         const double now = static_cast<double>(k) * step;
         for (; shoved < shoves.size() && shoves[shoved][0] <= now; shoved++) {
             const Json& by = shoves[shoved];
-            lcd::DrivenCar& car = *cars[by[1].get<std::size_t>()];
+            const auto which = by[1].get<std::size_t>();
+            lcd::DrivenCar& car = which < cars.size() ? *cars[which] : player->car;
             const lcd::TrackSample at = track.sampleAt(car.place().s);
             const double along = by[3];
             const double across = by[4];
@@ -456,6 +477,16 @@ void race(const Json& r, const Circuit& circuit) {
         // The hour stands still until the start
         if (!raced || !raced->holdsPlayer()) {
             weather->advance(step);
+        }
+        // Its crew's part
+        if (breaks) {
+            if (player->car.wallImpacts() != std::exchange(walls, player->car.wallImpacts()) &&
+                player->car.lastImpact()) {
+                const lcd::WallImpact& hit = *player->car.lastImpact();
+                if (const auto broke =
+                        body.hit({.left = hit.place.x, .forward = hit.place.z, .speed = hit.speed}))
+                    field.playerWall = broke->severity;
+            }
         }
         if (raced)
             raced->drive(step, weather.get());
@@ -487,7 +518,7 @@ void race(const Json& r, const Circuit& circuit) {
                 hash.add(std::min(999.0, car.autopilot().cap));
         }
         if (raced && k % 15 == 0)
-            look(raced->state(), hash, !start.empty());
+            look(*raced, hash, !start.empty());
         if ((k + 1) % chunk == 0)
             REQUIRE_MESSAGE(hash.text() == hashes.at((k + 1) / chunk - 1).get<std::string>(),
                             "in the frames to ", now, " s");

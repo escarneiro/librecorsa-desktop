@@ -44,7 +44,8 @@ DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Gr
             [chance = std::mt19937(std::random_device{}())]() mutable {
                 return std::uniform_real_distribution<>(0.0, 1.0)(chance);
             }),
-      others_(others, track, ground, walls, car_.edges()) {
+      others_(others, track, ground, walls, car_.edges()), limits_(car_, track) {
+    others_.setPlayerDamage(crew_.damage());
     publish(Clock::now(), true);
     thread_ = std::thread([this] { run(); });
 }
@@ -184,15 +185,32 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
             crew_.drive(kVehicleStep, coolDown_.input());
         else if (!held || car_.heldOnGrid)
             crew_.drive(kVehicleStep, input_, towHeld_);
-        others_.drive(kVehicleStep);
-        for (const CarDamage::Hit& hit : others_.playerHits())
-            crew_.damage().hit(hit);
-        if (race != nullptr && crew_.damage().out())
-            race->playerOut(crew_.damage().why().value_or(OutReason::Damage));
+        others_.drive(kVehicleStep, held ? std::nullopt : crew_.wallBroke());
+        judge();
         steps_++;
         feel(moment(i));
         clearShifts(input_);
     }
+}
+
+void DriveThread::followRun() {
+    const Race* const race = others_.race();
+    const bool same = limits_.limits().inRace() == (race != nullptr);
+    if (std::exchange(run_, crew_.runs()) == crew_.runs() && same)
+        return;
+    limits_.newRun(race != nullptr ? std::optional(race->setup().limits) : std::nullopt);
+}
+
+void DriveThread::judge() {
+    // s
+    constexpr double kSpeedingInPits = 5.0;
+    followRun();
+    Race* const race = others_.race();
+    if (race != nullptr && crew_.speeding() && !race->holdsPlayer())
+        race->penalise(kSpeedingInPits, RaceFault::PitSpeeding, crew_.pit().value_or(PitReading{}).limitKmh);
+    if (crew_.placed())
+        limits_.moved();
+    limits_.judge(kVehicleStep, race);
 }
 
 void DriveThread::rollUp(const Race* race) {
@@ -303,6 +321,8 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     next.drive.damage = crew_.damaged();
     lookAtRace();
     next.drive.race = race_;
+    followRun();
+    next.drive.limits = limits_.reading();
     next.drive.coolsDown = coolDown_.active();
     // In a race it stays out
     next.drive.wrecked = crew_.wrecked() && race_ == nullptr;

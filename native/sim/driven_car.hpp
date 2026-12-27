@@ -200,8 +200,13 @@ public:
     GuideReading guideReading() const;
     /// Barrier impacts since the car was made: one more with each
     std::uint64_t wallImpacts() const { return wallImpacts_; }
-    /// The newest of them
-    const WallImpact& lastImpact() const { return lastImpact_; }
+    /// The newest of them, forgotten when the car is put somewhere: a hit that nobody has read by then counts
+    /// for nothing
+    const std::optional<WallImpact>& lastImpact() const { return lastImpact_; }
+    /// Seconds that it has touched barriers while moving, since it was put down
+    double wallContact() const { return wallContact_; }
+    /// This lap doesn't count
+    void spoilLap() { timer_.spoil(); }
 
     // May change at any time
     /// Of the player's aids. At first the car's `semiPro`
@@ -230,6 +235,12 @@ public:
     /// Held on the grid under the lights with its engine running, until its driver lets the clutch out
     /// (`GridHold`). The autopilot waits
     bool heldOnGrid = false;
+
+    /// Race control judges the car once it is back on the track (`TrackLimits`): being off costs no lap by
+    /// itself
+    bool judgedLater = false;
+    /// And it hasn't decided yet: a lap that ends now doesn't count
+    bool undecided = false;
 
     /// After each step of the vehicle, for recording
     std::function<void(const DriverInput&)> onStep;
@@ -305,7 +316,8 @@ private:
     ContactBox contactBox_;
     WetGuideShare guideShare_;
     std::uint64_t wallImpacts_ = 0;
-    WallImpact lastImpact_;
+    std::optional<WallImpact> lastImpact_;
+    double wallContact_ = 0.0;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;
     GridHold hold_;

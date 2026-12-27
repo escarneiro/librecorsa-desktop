@@ -93,7 +93,10 @@ add_executable(lcd_hud_tests
     mfd_sheets_test.cpp
     pit_sheets_test.cpp
     race_feed_test.cpp
+    race_control_test.cpp
+    race_incidents_test.cpp
     start_board_test.cpp
+    track_limits_test.cpp
     tyre_card_test.cpp)
 target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
@@ -121,6 +124,7 @@ add_executable(lcd_content_tests
     circuit_ground_test.cpp
     computer_drivers_test.cpp
     race_test.cpp
+    player_limits_test.cpp
     traffic_test.cpp
     visual_road_test.cpp
     seam_fill_test.cpp

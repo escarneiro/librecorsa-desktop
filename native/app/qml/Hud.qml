@@ -142,50 +142,10 @@ Item {
         width: noticeRow.width + (slim ? 16 : 22)
         height: slim ? 28 : 36
 
-        Ui.BoxShadow {
+        Race.NoticeGlass {
             anchors.fill: parent
-            radius: Ui.Theme.rowRadius
-            offsetY: notice.urgent ? 12 : Ui.Theme.popShadow.y
-            blur: notice.urgent ? 34 : Ui.Theme.popShadow.blur
-            colour: notice.urgent ? "#59ff2a3c" : Ui.Theme.popShadow.colour
-        }
-        Rectangle {
-            anchors.fill: parent
-            radius: Ui.Theme.rowRadius
-            color: "#d608090d" // void at 84 %
-            border.width: 1
-            border.color: "#1affffff"
-        }
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 1
-            radius: Ui.Theme.rowRadius - 1
-            color: "transparent"
-            border.width: 1
-            border.color: notice.ring
-        }
-        // Twice each 1.4 s, 5 px round it
-        Rectangle {
-            id: pulse
-
-            anchors.fill: parent
-            anchors.margins: -5
-            radius: Ui.Theme.rowRadius + 5
-            color: "transparent"
-            border.width: 5
-            border.color: "#47ff2a3c"
-            visible: notice.urgent
-            opacity: 0
-
-            SequentialAnimation {
-                running: notice.urgent && notice.visible
-                loops: Animation.Infinite
-
-                NumberAnimation { target: pulse; property: "opacity"; from: 0; to: 1; duration: 252; easing.type: Easing.InOutSine }
-                NumberAnimation { target: pulse; property: "opacity"; to: 0; duration: 448; easing.type: Easing.InOutSine }
-                NumberAnimation { target: pulse; property: "opacity"; to: 1; duration: 252; easing.type: Easing.InOutSine }
-                NumberAnimation { target: pulse; property: "opacity"; to: 0; duration: 448; easing.type: Easing.InOutSine }
-            }
+            ring: notice.ring
+            urgent: notice.urgent
         }
         Row {
             id: noticeRow
@@ -276,7 +236,6 @@ Item {
     }
 
     // ---- Top left: the order window's header, and the circuit under it ----
-    // (its footer's track limits come with 8.13)
     Column {
         id: topLeft
         x: hud.edge
@@ -365,7 +324,7 @@ Item {
             }
         }
 
-        // OrderFooter: the weather. What doesn't fit goes, the last first.
+        // OrderFooter: the weather, of which what doesn't fit goes, the last first; and the track limits
         Rectangle {
             objectName: "hudWeather"
             width: parent.width
@@ -380,7 +339,7 @@ Item {
             Flow {
                 x: 12
                 y: 1
-                width: parent.width - 24
+                width: parent.width - 36 - limits.width
                 height: 25
                 spacing: 12
                 clip: true
@@ -446,6 +405,58 @@ Item {
                     objectName: "hudTrack"
                     name: "Track"
                     value: hud.warmth(hud.day.roadTemperature)
+                }
+            }
+            Row {
+                id: limits
+
+                readonly property var foot: hud.model.limitsFoot
+
+                objectName: "hudLimits"
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                y: 1
+                height: 25
+                spacing: 6
+
+                Mono {
+                    visible: text !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: limits.foot.penalty
+                    size: 12
+                    weight: 700
+                    color: hud.loss
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Limits"
+                }
+                Mono {
+                    objectName: "hudLimitsCount"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: limits.foot.count
+                    size: 12
+                    weight: 700
+                    tracking: 0.04
+                    color: limits.foot.any ? Ui.Theme.caution : hud.chalk
+                }
+                Row {
+                    visible: limits.foot.squares > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    leftPadding: 2
+                    spacing: 3
+
+                    Repeater {
+                        model: limits.foot.squares
+
+                        Rectangle {
+                            required property int index
+
+                            width: 8
+                            height: 8
+                            color: index < limits.foot.filled ? Ui.Theme.caution : Ui.Theme.line
+                        }
+                    }
                 }
             }
         }
@@ -1025,24 +1036,6 @@ Item {
         transformOrigin: Item.Top
         scale: hud.fit
 
-        RecoveryPrompt {
-            objectName: "recoveryPrompt"
-            anchors.horizontalCenter: parent.horizontalCenter
-            recovery: hud.model.recovery
-            bindings: hud.bindings
-            slim: hud.model.noticesCompact
-            onTowAsked: hud.day.askTow()
-        }
-        DamageAlert {
-            objectName: "damageAlert"
-            anchors.horizontalCenter: parent.horizontalCenter
-            alert: hud.model.damageAlert
-        }
-        PitPill {
-            objectName: "pitPill"
-            anchors.horizontalCenter: parent.horizontalCenter
-            pit: hud.model.pit
-        }
         // The race's last lap, as the leader starts it
         Rectangle {
             objectName: "finalLapNotice"
@@ -1077,6 +1070,12 @@ Item {
                 }
             }
         }
+        Race.ControlNotice {
+            objectName: "limitsNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.model.limits
+            slim: hud.model.noticesCompact
+        }
         Notice {
             objectName: "wrongWayNotice"
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1085,6 +1084,11 @@ Item {
             title: "Wrong way"
             detail: "Turn around"
             urgent: true
+        }
+        PitPill {
+            objectName: "pitPill"
+            anchors.horizontalCenter: parent.horizontalCenter
+            pit: hud.model.pit
         }
         Notice {
             objectName: "lowFuelNotice"
@@ -1095,6 +1099,25 @@ Item {
             title: urgent ? "Fuel critical" : "Low fuel"
             detail: hud.model.fuelLeft
             urgent: hud.model.lowFuel === "critical"
+        }
+        RecoveryPrompt {
+            objectName: "recoveryPrompt"
+            anchors.horizontalCenter: parent.horizontalCenter
+            recovery: hud.model.recovery
+            bindings: hud.bindings
+            slim: hud.model.noticesCompact
+            onTowAsked: hud.day.askTow()
+        }
+        Race.ControlNotice {
+            objectName: "raceCall"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.race.call
+            slim: hud.model.noticesCompact
+        }
+        DamageAlert {
+            objectName: "damageAlert"
+            anchors.horizontalCenter: parent.horizontalCenter
+            alert: hud.model.damageAlert
         }
         // A preset of the car's dials put on, or saved: one line, for a moment
         Rectangle {

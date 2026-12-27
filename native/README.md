@@ -374,8 +374,14 @@ others and the player (follow, pass, cover, give room, go round what stands ther
 
 `sim/race` makes a race of them ("Race AI" on the title screen): the grid, the lights, everybody's laps, and who is where
 (`sim/race_order`, `sim/race_timing`). `sim/race_start` has its lights, its rolling start and what moving too soon costs; the
-lamps at the circuit are `render/start_lamps_look`. What the HUD and the result say of the race is in `hud/race_tables` and
-`hud/race_feed`, and `app/race_model` gives it to the screens in `app/qml/race`.
+lamps at the circuit are `render/start_lamps_look`. `sim/race_incidents` judges the cars that touch, and `sim/track_limits` the
+player's driving, for which `sim/player_limits` watches the car, in a race and alone. What the HUD and the result say of the race
+is in `hud/race_tables`, `hud/race_feed` and `hud/race_control`, and `app/race_model` gives it to the screens in `app/qml/race`.
+Both judges are compared with the web's:
+
+```sh
+npx tsx native/tools/track-limits-reference.ts > native/tests/track_limits_reference.json
+```
 
 `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):

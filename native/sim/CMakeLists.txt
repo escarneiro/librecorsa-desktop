@@ -113,6 +113,8 @@ add_library(lcd_sim STATIC
     rev_range.hpp
     race.cpp
     race.hpp
+    race_incidents.cpp
+    race_incidents.hpp
     race_order.cpp
     race_start.cpp
     race_order.hpp
@@ -188,6 +190,10 @@ add_library(lcd_sim STATIC
     pit_lane.cpp
     pit_plans.cpp
     pit_plans.hpp
+    player_limits.cpp
+    player_limits.hpp
+    track_limits.cpp
+    track_limits.hpp
     pit_stop.cpp
     puff_drift.cpp
     puff_drift.hpp

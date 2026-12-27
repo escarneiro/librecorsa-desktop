@@ -3,6 +3,7 @@
 #include "content/player_settings.hpp"
 #include "core/js_text.hpp"
 #include "hud/hud_format.hpp"
+#include "hud/race_control.hpp"
 #include "sim/drive_state.hpp"
 
 #include <QVariantMap>
@@ -84,10 +85,12 @@ std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array
     if (before && state_ != before && state_->phase == Phase::Lights && before->phase != Phase::Lights)
         forget();
     showOrder(settings);
-    if (state_ != before) {
+    const bool struck = std::exchange(strikes_, car.limits.strikes) != car.limits.strikes;
+    if (state_ != before || struck)
         showResults();
+    if (state_ != before)
         emit changed();
-    }
+    showCall(settings);
     if (!waits)
         showFeed(state_ != before, settings.raceCards, !car.autopilot && hud::playerDrives(*state_), nowMs);
     return tone;
@@ -126,6 +129,10 @@ void RaceModel::forget() {
     if (!battle_.isEmpty()) {
         battle_.clear();
         emit battleChanged();
+    }
+    if (!call_.isEmpty()) {
+        call_.clear();
+        emit callChanged();
     }
     if (std::exchange(finalLap_, false))
         emit finalLapChanged();
@@ -177,12 +184,51 @@ void RaceModel::showResults() {
                {"closed", state_->closed},
                {"mine", mine},
                {"detail", text(sheet.detail)},
-               {"started", text(sheet.started)}};
+               {"started", text(sheet.started)},
+               {"disqualified", sheet.disqualified},
+               {"limits", strikes_ > 0 ? QStringLiteral("Track limits %1").arg(strikes_) : QString()}};
     }
     if (now == results_)
         return;
     results_ = std::move(now);
     emit resultsChanged();
+}
+
+void RaceModel::showCall(const PlayerSettings& settings) {
+    const hud::RaceMessages shows =
+        settings.raceMessages == "penalties" ? hud::RaceMessages::Penalties : hud::RaceMessages::All;
+    QVariantMap now;
+    if (const RaceCall* call =
+            state_->phase == RaceState::Phase::Lights ? nullptr : hud::firstCall(state_->calls, shows)) {
+        struct Look {
+            const char* kind;
+            const char* badge;
+            const char* tone;
+            const char* icon;
+        };
+        constexpr std::array<Look, 5> kLooks{{{"investigation", "Investigation", "warn", "search"},
+                                              {"penalty", "Penalty", "bad", "penalty"},
+                                              {"warning", "Warning", "warn", ""},
+                                              {"noAction", "No action", "neutral", "info"},
+                                              {"out", "Out", "bad", "damage"}}};
+        const Look& look = kLooks[static_cast<std::size_t>(call->kind)];
+        const hud::RaceCallText words =
+            hud::raceCallText(*call, drivers_.isPlayer(call->car),
+                              [this](std::size_t car) { return drivers_.code(car).toStdString(); });
+        now = {{"id", static_cast<int>(call->id)},
+               {"kind", QString::fromLatin1(look.kind)},
+               {"tone", QString::fromLatin1(look.tone)},
+               {"icon", QString::fromLatin1(look.icon)},
+               {"flag", call->kind == RaceCall::Kind::Warning ? QStringLiteral("blackWhite") : QString()},
+               {"urgent", QString::fromLatin1(look.tone) == "bad"},
+               {"badge", QString::fromLatin1(look.badge)},
+               {"text", text(words.text)},
+               {"detail", text(words.detail)}};
+    }
+    if (now == call_)
+        return;
+    call_ = std::move(now);
+    emit callChanged();
 }
 
 void RaceModel::showFeed(bool fresh, bool cards, bool own, double nowMs) {
@@ -192,7 +238,7 @@ void RaceModel::showFeed(bool fresh, bool cards, bool own, double nowMs) {
         fight_ = battles_.update(*state_, nowMs, own);
     }
     QVariantMap card;
-    if (const auto& shown = cards_.current(nowMs, false); shown && cards) {
+    if (const auto& shown = cards_.current(nowMs, !state_->calls.empty()); shown && cards) {
         using Kind = hud::RaceEvent::Kind;
         const hud::RaceEvent& event = shown->event;
         constexpr std::array kKinds{"pitStop", "fastestLap", "newLeader", "retired", "winner"};

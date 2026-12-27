@@ -6,7 +6,7 @@ import "../ui"
 Item {
     id: flag
 
-    /// green, white, black or chequered
+    /// green, white, black, blackWhite or chequered
     property string kind: "green"
     property real size: 16
 
@@ -28,11 +28,16 @@ Item {
             PathSvg { path: "M4 21.5V3.5" }
         }
         ShapePath {
-            strokeColor: ({ green: Theme.green, white: Theme.chalk, black: Theme.slate, chequered: Theme.keyline })[flag.kind]
-            strokeWidth: flag.kind === "chequered" ? 2 : 1.5
+            strokeColor: ({ green: Theme.green, white: Theme.chalk, black: Theme.slate, blackWhite: Theme.keyline, chequered: Theme.keyline })[flag.kind]
+            strokeWidth: flag.kind === "chequered" || flag.kind === "blackWhite" ? 2 : 1.5
             joinStyle: ShapePath.RoundJoin
-            fillColor: ({ green: Theme.green, white: Theme.chalk, black: Theme.void_, chequered: Theme.chalk })[flag.kind]
+            fillColor: ({ green: Theme.green, white: Theme.chalk, black: Theme.void_, blackWhite: Theme.chalk, chequered: Theme.chalk })[flag.kind]
             PathSvg { path: "M4 4.5C5.33 3.92 6.67 3.4 8 3.4C9.33 3.4 10.67 3.92 12 4.5C13.33 5.08 14.67 5.6 16 5.6C17.33 5.6 18.67 5.08 20 4.5L20 14C18.67 14.58 17.33 15.1 16 15.1C14.67 15.1 13.33 14.58 12 14C10.67 13.42 9.33 12.9 8 12.9C6.67 12.9 5.33 13.42 4 14Z" }
+        }
+        ShapePath {
+            strokeWidth: -1
+            fillColor: flag.kind === "blackWhite" ? Theme.void_ : "transparent"
+            PathSvg { path: "M4 4.5C5.33 3.92 6.67 3.4 8 3.4C9.33 3.4 10.67 3.92 12 4.5C13.33 5.08 14.67 5.6 16 5.6C17.33 5.6 18.67 5.08 20 4.5L4 14Z" }
         }
         ShapePath {
             strokeWidth: -1

@@ -187,6 +187,10 @@ struct RacePlan {
     std::string start = "auto";
     /// "assisted", or "manual": the player lets the clutch out, or holds a rolling start's speed
     std::string launch = "assisted";
+    /// Which rules: "open_wheel", "endurance_sprint", or "auto", by the player's car
+    std::string rulePreset = "auto";
+    /// "auto", by those rules, or "off"
+    std::string trackLimits = "auto";
 
     bool operator==(const RacePlan&) const = default;
 };
@@ -247,6 +251,9 @@ struct PlayerSettings {
     /// "leader"
     /// (`hud.towerGaps`)
     std::string towerGaps = "interval";
+    /// Which of race control's notices show: "all", or "penalties", without what only informs
+    /// (`hud.raceMessages`)
+    std::string raceMessages = "all";
     /// A card for each of a race's events: a stop, a new leader, the fastest lap (`hud.raceEventCards`)
     bool raceCards = true;
     /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
@@ -329,7 +336,8 @@ std::string driverColourOf(std::string_view text);
 using SettingValue = std::variant<double, bool, std::string>;
 
 /// The race that the settings ask for
-RaceSetup raceSetup(const PlayerSettings& settings);
+/// @param carClass of the player's car (`ModCar::classId`), for its rules
+RaceSetup raceSetup(const PlayerSettings& settings, std::string_view carClass = "road");
 
 /// When a drive starts on a circuit (the web's `resolveTimeOfDay`)
 /// @param circuits the circuit's own time of day, if it has one
