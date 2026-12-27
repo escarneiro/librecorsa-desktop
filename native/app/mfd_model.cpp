@@ -31,6 +31,10 @@ QString text(const std::string& s) {
     return QString::fromStdString(s);
 }
 
+QString compoundOf(CompoundSlot tyres) {
+    return QString::fromLatin1(kCompoundSlotNames[static_cast<std::size_t>(tyres)]);
+}
+
 QColor colourOf(const hud::Rgb& c) {
     if (std::isnan(c.r) || std::isnan(c.g) || std::isnan(c.b))
         return Qt::transparent;
@@ -117,7 +121,8 @@ void MfdModel::setTuner(const GarageTuner& tuner) {
     showSummary();
 }
 
-void MfdModel::update(const DriveState& car, std::uint64_t runId, double nowMs) {
+void MfdModel::update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers,
+                      const LapDeltaTracker& best, double lapLength) {
     nowMs_ = nowMs;
     if (foldsAt_ && nowMs >= *foldsAt_) {
         foldsAt_.reset();
@@ -168,9 +173,93 @@ void MfdModel::update(const DriveState& car, std::uint64_t runId, double nowMs) 
     }
     if (!nav_.folded && shownTab() == MfdTab::Info && nav_.sheet == MfdSheet::Tyres)
         showTyres(car);
+
+    const bool raced = race_ != nullptr;
+    const bool moved = race_ != car.race;
+    race_ = car.race;
+    drivers_ = drivers;
+    if (race_) {
+        const bool relative = shownTab() == MfdTab::Info && nav_.sheet == MfdSheet::Relative;
+        if ((relative && moved) || trends_.due(car.times.lap, runId)) {
+            near_ = hud::relativeCars(*race_, car.place.s, car.place.forwards, lapLength, &best);
+            trends_.update(near_, car.times.lap, runId);
+        }
+    } else {
+        near_.clear();
+        trends_ = {};
+    }
+    if (moved || raced != (race_ != nullptr))
+        showRace();
+}
+
+std::array<int, 2> MfdModel::scrolls() const {
+    if (!race_ || race_->position == 0)
+        return {};
+    const auto window =
+        hud::standingsWindow(static_cast<int>(race_->order.size()), static_cast<int>(race_->position) - 1, 0);
+    return {window.least, window.most};
+}
+
+void MfdModel::showRace() {
+    QVariantMap relative;
+    QVariantMap standings;
+    const bool info = shownTab() == MfdTab::Info;
+    if (race_ && info && !nav_.folded && nav_.sheet == MfdSheet::Relative) {
+        const hud::RelativeSheet sheet = hud::relativeSheet(near_, trends_, drivers_.codes);
+        QVariantList rows;
+        for (const hud::RelativeSheet::Row& row : sheet.rows) {
+            QVariantMap shown = drivers_.driver(row.car);
+            shown["position"] = row.position;
+            shown["compound"] = compoundOf(row.tyres);
+            shown["laps"] = text(row.laps);
+            shown["pit"] = row.inPits;
+            shown["gap"] = text(row.gap);
+            shown["trend"] = text(row.trend);
+            shown["good"] = row.good;
+            shown["close"] = row.close;
+            rows.append(shown);
+        }
+        relative = {{"rows", rows},
+                    {"ahead", text(sheet.ahead)},
+                    {"catching", sheet.catching},
+                    {"behind", text(sheet.behind)},
+                    {"caught", sheet.caught}};
+    }
+    if (race_ && info && !nav_.folded && nav_.sheet == MfdSheet::Standings) {
+        const hud::StandingsSheet sheet = hud::standingsSheet(*race_, nav_.scroll, drivers_.codes);
+        QVariantList rows;
+        for (const hud::StandingsSheet::Row& row : sheet.rows) {
+            QVariantMap shown = drivers_.driver(row.car);
+            shown["position"] = row.position;
+            shown["gained"] = row.gained;
+            shown["compound"] = compoundOf(row.tyres);
+            shown["stops"] = text(row.stops);
+            shown["best"] = text(row.best);
+            shown["fastest"] = row.fastest;
+            shown["gap"] = text(row.gap);
+            rows.append(shown);
+        }
+        standings = {{"rows", rows},
+                     {"broken", sheet.broken},
+                     {"fastest", text(sheet.fastest)},
+                     {"range", text(sheet.range)}};
+    }
+    showSummary();
+    if (relative == relative_ && standings == standings_ && racing_ == racing())
+        return;
+    racing_ = racing();
+    relative_ = std::move(relative);
+    standings_ = std::move(standings);
+    emit raceChanged();
 }
 
 void MfdModel::hide() {
+    if (race_) {
+        race_.reset();
+        near_.clear();
+        trends_ = {};
+        showRace();
+    }
     if (noticeEnds_) {
         noticeEnds_.reset();
         notice_.clear();
@@ -180,7 +269,8 @@ void MfdModel::hide() {
 
 void MfdModel::press(MfdPress press) {
     const MfdNav before = nav_;
-    const MfdMove move = mfdPress(before, press, static_cast<int>(dials_.size()), pit_.has_value());
+    const MfdMove move =
+        mfdPress(before, press, static_cast<int>(dials_.size()), pit_.has_value(), scrolls());
     if (press == MfdPress::Toggle) {
         pressOpened_ = false;
         foldsAt_.reset();
@@ -268,7 +358,7 @@ void MfdModel::go(const MfdNav& nav) {
     if (nav == nav_)
         return;
     const MfdNav before = std::exchange(nav_, nav);
-    showSummary();
+    showRace();
     emit navChanged();
     if (nav.tab == before.tab && nav.sheet == before.sheet)
         return;
@@ -388,9 +478,17 @@ void MfdModel::showSummary() {
         for (const std::string& part : dialsSummary(tuner_))
             now.append(text(part));
     } else if (nav_.sheet == MfdSheet::Relative) {
-        now.append(QStringLiteral("Clear"));
+        const auto next = hud::relativeSummary(near_, drivers_.codes);
+        if (!next[0].empty())
+            now.append(QStringLiteral("▲ ") + text(next[0]));
+        if (!next[1].empty())
+            now.append(QStringLiteral("▼ ") + text(next[1]));
+        if (now.isEmpty())
+            now.append(QStringLiteral("Clear"));
     } else if (nav_.sheet == MfdSheet::Standings) {
-        now.append(text(hud::lapsText(history_.laps().size())));
+        now.append(race_ && race_->position > 0
+                       ? QStringLiteral("P%1/%2").arg(race_->position).arg(race_->order.size())
+                       : text(hud::lapsText(history_.laps().size())));
     } else {
         now.append(text(tyresLine_));
     }

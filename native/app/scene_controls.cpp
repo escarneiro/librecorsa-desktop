@@ -92,6 +92,8 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     QObject::connect(carBrowser_.get(), &BrowserModel::tookPick, this, &SceneControls::carChangedTo);
     // The panel shows both
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::seatPanelChanged);
+    connect(this, &SceneControls::settingsChanged, this, &SceneControls::menuItemsChanged);
+    connect(this, &SceneControls::liveChanged, this, &SceneControls::menuItemsChanged);
     connect(this, &SceneControls::seatChanged, this, &SceneControls::seatPanelChanged);
     bindings_ = std::make_unique<ControlBindings>(
         ControlBindings::Hooks{.settings = [this]() -> const PlayerSettings& { return settings_; },
@@ -896,8 +898,61 @@ void SceneControls::cameraHeld(bool buttonPressed, bool buttonDown) {
         openSeatPanel();
 }
 
+std::vector<SceneControls::MenuItem> SceneControls::menu() const {
+    using enum MenuItem;
+    if (racing())
+        return {Resume, GridStart, RaceSettings, Garage, Conditions, Settings, MainMenu};
+    return {Resume, GridStart, Garage, Conditions, Settings, MainMenu};
+}
+
+QStringList SceneControls::menuItems() const {
+    QStringList out;
+    for (const MenuItem item : menu())
+        switch (item) {
+        case MenuItem::Resume:
+            out.append(QStringLiteral("Resume"));
+            break;
+        case MenuItem::GridStart:
+            out.append(!racing()       ? QStringLiteral("Grid start")
+                       : raceChanges() ? QStringLiteral("Apply & restart race")
+                                       : QStringLiteral("Restart race"));
+            break;
+        case MenuItem::RaceSettings:
+            out.append(QStringLiteral("Race settings"));
+            break;
+        case MenuItem::Garage:
+            out.append(QStringLiteral("Garage"));
+            break;
+        case MenuItem::Conditions:
+            out.append(QStringLiteral("Conditions"));
+            break;
+        case MenuItem::Settings:
+            out.append(QStringLiteral("Settings"));
+            break;
+        case MenuItem::MainMenu:
+            out.append(QStringLiteral("Main menu"));
+            break;
+        }
+    return out;
+}
+
+bool SceneControls::raceChanges() const {
+    return racing() && raceSetup(settings_) != race_->setup;
+}
+
+void SceneControls::restartRace() {
+    if (!raceChanges()) {
+        restart();
+        return;
+    }
+    // Another field may be on its way: as from the title screen
+    toTitle();
+    startRace();
+}
+
 void SceneControls::setMenuChoice(int choice) {
-    choice = ((choice % kMenuItems) + kMenuItems) % kMenuItems;
+    const int items = static_cast<int>(menu().size());
+    choice = ((choice % items) + items) % items;
     if (choice == menuChoice_)
         return;
     menuChoice_ = choice;
@@ -914,6 +969,12 @@ void SceneControls::resumeByKey() {
     setPaused(false);
 }
 
+void SceneControls::chooseAt(int place) {
+    const std::vector<MenuItem> items = menu();
+    if (place >= 0 && static_cast<std::size_t>(place) < items.size())
+        choose(static_cast<int>(items[static_cast<std::size_t>(place)]));
+}
+
 void SceneControls::choose(int item) {
     UiCues::instance().cue(QStringLiteral("confirm"));
     switch (static_cast<MenuItem>(item)) {
@@ -921,7 +982,14 @@ void SceneControls::choose(int item) {
         setPaused(false);
         break;
     case MenuItem::GridStart:
-        restart();
+        // A race under way is asked about first
+        if (racing())
+            emit restartAsked();
+        else
+            restart();
+        break;
+    case MenuItem::RaceSettings:
+        emit raceSettingsAsked();
         break;
     case MenuItem::Garage:
         emit garageAsked();
@@ -1872,13 +1940,14 @@ SceneState SceneControls::drawn() {
         car = live_->pose(now);
         shape = live_->shape();
         readInstruments(live_->state());
-        hud_.update(live_->state(), runId_,
-                    std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
-        mfd_->update(live_->state(), runId_,
-                     std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
+        const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
+        const RaceDrivers drivers = RaceDrivers::of(
+            settings_, live_->state().race != nullptr ? live_->state().race->order.size() : 0);
+        hud_.update(live_->state(), runId_, nowMs, drivers);
+        mfd_->update(live_->state(), runId_, nowMs, drivers, hud_.bestLap(), track_->length());
         const auto tone =
             raceModel_.update(live_->state(), launchRevs(data_->launchRevs, data_->gearbox.limiter),
-                              settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
+                              settings_, nowMs, waiting());
         if (tone && sound_)
             sound_->play(*tone);
         takeFitted(live_->state());
@@ -2043,15 +2112,17 @@ void SceneControls::moveOthers(double seconds, const CarPose& car) {
     std::vector<std::optional<DriveThread::Other>> driven;
     if (live_)
         driven = live_->others(since_);
-    others_.advance(player, driven,
-                    {.lamps = lamps,
-                     .wetness = wetness,
-                     .water = weather_.water,
-                     .rain = weather_.rain,
-                     .quality = picture_.quality,
-                     .camera = lastEye_,
-                     .now = std::chrono::duration<double>(since_.time_since_epoch()).count()},
-                    ground_ != nullptr ? *ground_ : *drawnGround_, spray_, seconds);
+    others_.advance(
+        player, driven,
+        {.lamps = lamps,
+         .wetness = wetness,
+         .water = weather_.water,
+         .rain = weather_.rain,
+         .quality = picture_.quality,
+         .most = settings_.mostCars == "auto" ? std::nullopt : std::optional(std::stoi(settings_.mostCars)),
+         .camera = lastEye_,
+         .now = std::chrono::duration<double>(since_.time_since_epoch()).count()},
+        ground_ != nullptr ? *ground_ : *drawnGround_, spray_, seconds);
 }
 
 void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& state) {
@@ -2496,7 +2567,7 @@ bool SceneControls::menuKey(const QKeyEvent& press) {
     case Qt::Key_Return:
     case Qt::Key_Enter:
     case Qt::Key_Space:
-        choose(menuChoice_);
+        chooseAt(menuChoice_);
         return true;
     default: {
         // The view still changes; the car's keys do nothing
@@ -2513,6 +2584,15 @@ void SceneControls::setSettingsOpen(bool open) {
     if (!open)
         holdButtons();
     emit settingsOpenChanged();
+}
+
+void SceneControls::setResultsOpen(bool open) {
+    if (open == resultsOpen_)
+        return;
+    resultsOpen_ = open;
+    // What closed it isn't meant for the menu or the car as well
+    holdButtons();
+    emit resultsOpenChanged();
 }
 
 MenuButtons SceneControls::menuButtonsNow() const {
@@ -2587,9 +2667,11 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
         else if (pressed(MenuButton::Down))
             stepMenu(1);
         else if (pressed(MenuButton::Accept))
-            choose(menuChoice_);
+            chooseAt(menuChoice_);
     } else if (pause) {
         setPaused(true);
+    } else if (resultsOpen_) {
+        // Its own too
     } else {
         // While a tow is offered and has no button of its own, Restart held is the tow's
         if (has(actions.pressed, PadAction::Restart)) {

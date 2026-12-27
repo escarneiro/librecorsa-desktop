@@ -92,6 +92,7 @@ add_executable(lcd_hud_tests
     main.cpp
     mfd_sheets_test.cpp
     pit_sheets_test.cpp
+    race_feed_test.cpp
     start_board_test.cpp
     tyre_card_test.cpp)
 target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

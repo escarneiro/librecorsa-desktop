@@ -392,6 +392,8 @@ RaceState Race::state() {
             .last = racer.last,
             .penalty = racer.penalty,
             .s = wrap(racer.distance, length),
+            .distance = racer.distance,
+            .grid = racer.grid,
         });
         // Those before it are never farther behind
         if (phase_ != RaceState::Phase::Lights)

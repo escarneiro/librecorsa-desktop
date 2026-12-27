@@ -43,6 +43,7 @@ import {
   kerbVolume,
   keyboardFeel,
   masterVolume,
+  maxVisibleCars,
   mute,
   noticeSize,
   pedalHelpStrength,
@@ -50,6 +51,7 @@ import {
   practiceDamage,
   pressureUnit,
   quality,
+  raceEventCards,
   RACING_LINE_OPTION_ROWS,
   racingLine,
   renderScale,
@@ -110,16 +112,16 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   // The fourth is made in the browser, for when its files do not load
   uiSoundSet: { options: ["felt", "desk", "marimba"], why: "the port has the recorded sets only" },
   virtualMirror: {
-    hint: "The rear-view strip at the top of the screen. Auto keeps it for races, which come later; Always shows it in every view near the car. The mirrors on the car itself are a separate setting: Car mirrors (3D), under Display > Graphics.",
-    why: "the port has no other cars yet",
+    hint: "The rear-view strip at the top of the screen. Auto keeps it for drives with other cars; Always shows it in every view near the car. The mirrors on the car itself are a separate setting: Car mirrors (3D), under Display > Graphics.",
+    why: "the port has no split screen or headset",
   },
   carMirrors: {
     hint: "The mirrors on the car itself: wing mirrors and the interior mirror. Off, their glass is dark and the graphics card has less to draw. The rear-view strip at the top of the screen is a separate setting: Virtual mirror (HUD), under Display > HUD.",
     why: "the port runs on no phone",
   },
   noticeSize: {
-    hint: "Compact shows the warnings (wrong way, low fuel) as one slim line, without the detail",
-    why: "the port has no races yet, whose notices the web means",
+    hint: "Compact shows the notices (wrong way, low fuel, final lap) as one slim line, without the detail",
+    why: "the port has no race control yet, whose notices the web means",
   },
   // The cameras beside the track come with replays (milestone 9); with none saved the port starts behind the car
   camera: {
@@ -303,12 +305,16 @@ add(pressureUnit);
 // The HUD's: only the map's mode so far (the circuit map, step 5.7)
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
+add(raceEventCards);
+add(hudAdvanced.find((row) => row.id === "towerGaps")!);
 add(hudAdvanced.find((row) => row.id === "mfdAutoCollapse")!);
 for (const row of [quality, sharpLow, sharpen]) add(row);
 // Their options are words, the settings numbers
 add(renderScale, "renderScale");
 add(frameRate, "fpsCap");
 add(roadDetailBlur);
+// What Auto stands for changes with the preset: SettingsScreen says it
+add(maxVisibleCars);
 for (const row of cameraFeelRows) add(row);
 for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
 
@@ -345,6 +351,8 @@ const texts = {
     interfaceSoundOff: settingsText.rows.uiSound.off,
   },
   // The port has no time trial yet
+  maxVisibleCars: settingsText.rows.maxVisibleCars.options,
+  profile: settingsText.profile.driver,
   practiceDamage: { ...settingsText.rows.practiceDamage.hints, off: settingsText.rows.practiceDamage.hints.off.replace(" or time trial", "") },
   steeringPreset: settingsText.rows.steeringPreset,
   steeringFeel: setupText.steeringFeel,

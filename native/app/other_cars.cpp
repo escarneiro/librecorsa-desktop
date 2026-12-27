@@ -213,7 +213,7 @@ void OtherCars::advance(const Player& player, std::span<const std::optional<Driv
         seen_[i].toCamera = apart(at, around.camera);
         seen_[i].toPlayer = apart(at, player.position);
     }
-    chooseDrawn(seen_, usualMostCars(high), around.now);
+    chooseDrawn(seen_, around.most.value_or(usualMostCars(high)), around.now);
     const bool low = around.quality == GraphicsChoice::Quality::Low;
     for (std::size_t i = 0; i < cars_.size(); i++) {
         Car& car = cars_[i];

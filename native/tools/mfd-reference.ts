@@ -207,17 +207,21 @@ const files = Array.from({ length: 400 }, (_, i) => {
   };
 });
 
-/** With a pit lane, which goes away now and then: [dials, there is one, press, folded, tab, row, the Pit tab's, sheet, turned] */
+/** With a pit lane, which goes away now and then: [dials, there is one, press, folded, tab, row, the Pit tab's, sheet, turned, how far the standings scroll, and are] */
 const pitRuns = Array.from({ length: 40 }, () => {
   const ctx: MfdContext = { pit: chance(0.9), sheets: ["rel", "stnd", "tyre"], carRows: whole(1, 11), scrollMin: 0, scrollMax: 0 };
   let nav = restingNav(false);
   return Array.from({ length: 80 }, () => {
     if (chance(0.03)) ctx.pit = !ctx.pit;
+    if (chance(0.05)) {
+      ctx.scrollMin = -whole(0, 4);
+      ctx.scrollMax = whole(0, 4);
+    }
     const press = chance(0.8) ? pick(PRESSES.slice(0, 4)) : pick(["page", "page", "toggle"] as MfdPress[]);
     const done = mfdPress(nav, press, ctx);
     nav = done.nav;
     if (done.effect?.kind === "pit" && done.effect.row !== PIT_ROWS[nav.pitRow]) throw new Error("not the cursor's row");
-    return [ctx.carRows, ctx.pit, press, nav.folded, nav.tab, nav.carRow, nav.pitRow, nav.sheet, done.effect ? done.effect.dir : 0];
+    return [ctx.carRows, ctx.pit, press, nav.folded, nav.tab, nav.carRow, nav.pitRow, nav.sheet, done.effect ? done.effect.dir : 0, ctx.scrollMin, ctx.scrollMax, nav.scroll];
   });
 });
 const planRuns = Array.from({ length: 40 }, (_, r) => {

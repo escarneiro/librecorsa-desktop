@@ -94,7 +94,8 @@ bool isWholeWithin(double x, double lo, double hi) {
 
 /// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
 /// `rounded` to a whole one too, `whole` takes only whole ones in the range, `boolean` takes true or false,
-/// `choice` one of its words, `oneOf` one of its numbers; anything else, or nothing, leaves the default
+/// `choice` one of its words, `oneOf` one of its numbers, `autoOr` "auto" or one of its numbers (kept as a
+/// word); anything else, or nothing, leaves the default. `text` is whatever its function makes of a text
 template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.wholeOrNone({"cockpitFovDeg"}, s.cockpitFieldOfView, kNarrowestView, kWidestView);
     visit.seats({"cameraNudges"}, s.seats);
@@ -202,6 +203,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
     visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
+    visit.choice({"hud", "towerGaps"}, s.towerGaps, {"interval", "leader"});
+    visit.boolean({"hud", "raceEventCards"}, s.raceCards);
     visit.boolean({"hud", "mfdAutoCollapse"}, s.mfdFolds);
     visit.choice({"desktop", "mfdTab"}, s.mfdTab, {"car", "pit", "info"});
     visit.choice({"desktop", "mfdSheet"}, s.mfdSheet, {"rel", "stnd", "tyre"});
@@ -215,6 +218,9 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"graphics", "driverBody"}, s.driverBody);
     visit.byPreset({"graphics", "carMirrors"}, s.carMirrors, s.quality != "low");
     visit.boolean({"graphics", "roadDetailBlur"}, s.roadBlur);
+    visit.autoOr({"graphics", "maxVisibleCars"}, s.mostCars, {0, 20, 12, 8, 4});
+    visit.text({"profile", "code"}, s.driverCode, driverCodeOf);
+    visit.text({"profile", "color"}, s.driverColour, driverColourOf);
     visit.number({"cameraFeel", "speedFov"}, s.cameraFeel.widening, 0.0, 1.0);
     visit.number({"cameraFeel", "vignette"}, s.cameraFeel.darkening, 0.0, 1.0);
     visit.number({"cameraFeel", "radialBlur"}, s.cameraFeel.blur, 0.0, 1.0);
@@ -458,6 +464,20 @@ struct Reader {
                 if (v->get<double>() == number)
                     value = number;
     }
+    void autoOr(Path path, std::string& value, std::initializer_list<int> numbers) const {
+        const Json* v = at(doc, path);
+        if (v == nullptr)
+            return;
+        if (*v == "auto")
+            value = "auto";
+        for (const int number : numbers)
+            if (v->is_number() && v->get<double>() == number)
+                value = std::to_string(number);
+    }
+    void text(Path path, std::string& value, std::string (*kept)(std::string_view)) const {
+        if (const Json* v = at(doc, path); v && v->is_string())
+            value = kept(v->get<std::string>());
+    }
     /// The web's `parseIdList`, under `parseLibrary`'s rule that a group that isn't an object reads as empty
     void idList(Path path, std::vector<std::string>& list, std::size_t most) const {
         list.clear();
@@ -638,6 +658,12 @@ struct Writer {
     void oneOf(Path path, const double& value, std::initializer_list<double>) const {
         placeOf(doc, path) = value;
     }
+    void autoOr(Path path, const std::string& value, std::initializer_list<int>) const {
+        placeOf(doc, path) = value == "auto" ? Json(value) : Json(std::stoi(value));
+    }
+    void text(Path path, const std::string& value, std::string (*)(std::string_view)) const {
+        placeOf(doc, path) = value;
+    }
     void idList(Path path, const std::vector<std::string>& list, std::size_t) const { placeOf(doc, path) = list; }
     void id(Path path, const std::optional<std::string>& value) const {
         if (value)
@@ -738,6 +764,12 @@ struct Lister {
     void oneOf(Path path, const double& value, std::initializer_list<double>) const {
         out.emplace_back(nameOf(path), value);
     }
+    void autoOr(Path path, const std::string& value, std::initializer_list<int>) const {
+        out.emplace_back(nameOf(path), value);
+    }
+    void text(Path path, const std::string& value, std::string (*)(std::string_view)) const {
+        out.emplace_back(nameOf(path), value);
+    }
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void id(Path, const std::optional<std::string>&) const {}
     void carSkins(Path, const std::map<std::string, std::string>&) const {}
@@ -813,6 +845,20 @@ struct Setter {
                     field = number;
                     done = true;
                 }
+    }
+    void autoOr(Path path, std::string& field, std::initializer_list<int> numbers) const {
+        const std::string* v = std::get_if<std::string>(&value);
+        if (v == nullptr || nameOf(path) != key)
+            return;
+        done = *v == "auto" || std::ranges::any_of(numbers, [v](int n) { return *v == std::to_string(n); });
+        if (done)
+            field = *v;
+    }
+    void text(Path path, std::string& field, std::string (*kept)(std::string_view)) const {
+        if (const std::string* v = std::get_if<std::string>(&value); v && nameOf(path) == key) {
+            field = kept(*v);
+            done = true;
+        }
     }
     void idList(Path, std::vector<std::string>&, std::size_t) const {}
     void id(Path, std::optional<std::string>&) const {}
@@ -1074,6 +1120,27 @@ void SettingsFile::save(const PlayerSettings& settings) {
     std::filesystem::rename(next, path_, error);
     if (error)
         throw std::runtime_error("Can't replace " + path_.string() + ": " + error.message());
+}
+
+std::string driverCodeOf(std::string_view text) {
+    std::string out;
+    for (const char c : text)
+        if (out.size() < 3 && ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')))
+            out += static_cast<char>(c >= 'a' ? c - 'a' + 'A' : c);
+    return (out + PlayerSettings{}.driverCode).substr(0, 3);
+}
+
+std::string driverColourOf(std::string_view text) {
+    const auto hex = [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+    };
+    if (text.size() != 7 || text[0] != '#' || !std::ranges::all_of(text.substr(1), hex))
+        return PlayerSettings{}.driverColour;
+    std::string out(text);
+    for (char& c : out)
+        if (c >= 'a')
+            c = static_cast<char>(c - 'a' + 'A');
+    return out;
 }
 
 } // namespace lcd

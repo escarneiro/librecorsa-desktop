@@ -11,6 +11,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -242,6 +243,12 @@ struct PlayerSettings {
     std::string virtualMirror = "auto";
     /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
     std::string noticeSize = "full";
+    /// The gaps of the HUD's order: to the car ahead ("interval": the Blade's are then to the player) or
+    /// "leader"
+    /// (`hud.towerGaps`)
+    std::string towerGaps = "interval";
+    /// A card for each of a race's events: a stop, a new leader, the fastest lap (`hud.raceEventCards`)
+    bool raceCards = true;
     /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
     /// (`hud.mfdAutoCollapse`)
     bool mfdFolds = false;
@@ -271,6 +278,12 @@ struct PlayerSettings {
     std::optional<bool> carMirrors;
     /// The road's detail is blurred along the way at speed (`graphics.roadDetailBlur`)
     bool roadBlur = false;
+    /// How many cars of a field are drawn, the nearest: "auto" (`usualMostCars`), "0" for all of them, "20",
+    /// "12", "8" or "4" (`graphics.maxVisibleCars`, a number there)
+    std::string mostCars = "auto";
+    /// The driver in the race's tables (`profile`): three capitals, and "#RRGGBB"
+    std::string driverCode = "DRV";
+    std::string driverColour = "#E10600";
     /// `cameraFeel`
     CameraFeel cameraFeel;
     /// When a drive starts: one of `timesOfDay()` (`conditions.timeOfDay`), and whether the player picked it
@@ -305,6 +318,12 @@ struct PlayerSettings {
 
     bool operator==(const PlayerSettings&) const = default;
 };
+
+/// Three capitals of any text, filled up with the usual ones (the web's `sanitizeDriverCode`; letters with
+/// accents have to come without them)
+std::string driverCodeOf(std::string_view text);
+/// "#RRGGBB" in capitals, or the usual colour (`sanitizeColor`)
+std::string driverColourOf(std::string_view text);
 
 /// A setting's value: a number, true or false, or a word
 using SettingValue = std::variant<double, bool, std::string>;

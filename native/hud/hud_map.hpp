@@ -3,6 +3,7 @@
 #include "sim/track.hpp"
 
 #include <array>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -63,5 +64,22 @@ struct BladeMapView {
 
 /// The whole lap at most 300 × 236 px; the zoomed map 204 px across, 360 m round the car
 BladeMapView bladeMap(const HudMap& map, double progress, bool local);
+
+/// Another car on it
+struct BladeDot {
+    /// Map units, turned with the road on the zoomed map
+    std::array<double, 2> at{};
+    /// Within the zoomed map's circle
+    bool shown = true;
+};
+/// @param progress the player's, as `bladeMap` was given
+/// @param others of a lap
+std::vector<BladeDot> bladeDots(const HudMap& map, double progress, bool local,
+                                std::span<const double> others);
+/// px, beside the player's own (`BladeMapView::carRadius`)
+inline constexpr double kDotRadius = 9.5;
+inline constexpr double kDotEdge = 2.0;
+/// The size of a place's number on it (px)
+double dotNumberSize(int position, bool player);
 
 } // namespace lcd::hud

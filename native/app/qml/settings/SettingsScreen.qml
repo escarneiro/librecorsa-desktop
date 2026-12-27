@@ -80,6 +80,12 @@ FocusScope {
         windowMode: { id: "windowMode", kind: "segmented", key: "desktop.windowMode", label: "Window mode",
                       hint: "F11 or Alt+Enter switches it anywhere, while driving too", def: "windowed",
                       options: [{ id: "windowed", label: "Windowed" }, { id: "fullscreen", label: "Fullscreen" }] },
+        // The web's profile card, but for the name, which only the online game shows
+        driverCode: { id: "driverCode", kind: "text", key: "profile.code", label: texts.profile.code,
+                      hint: "Three letters, in the order, the results and on the circuit map", def: "DRV" },
+        driverColour: { id: "driverColour", kind: "colour", key: "profile.color", label: texts.profile.colour, def: "#E10600",
+                        options: ["#E10600", "#00D2BE", "#FF8700", "#0600EF", "#006F62", "#2B4562", "#B6BABD", "#CCFF00"].map((c, i) => ({
+                            id: c, label: texts.profile.colours[["red", "teal", "orange", "blue", "racingGreen", "navy", "silver", "lime"][i]] })) },
         adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust },
         resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
                       action: texts.display.camera.resetSeatsButton },
@@ -154,8 +160,8 @@ FocusScope {
             ] }
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
-            { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur"] }] },
-            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["virtualMirror", "noticeSize", "mapMode", "mfdAutoCollapse"] }] },
+            { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur", "maxVisibleCars"] }] },
+            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["virtualMirror", "raceEventCards", "noticeSize", "towerGaps", "mapMode", "mfdAutoCollapse"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
                 { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
@@ -171,6 +177,9 @@ FocusScope {
                 { title: texts.audio.sound, rows: ["volume", "kerbs", "muted"] },
                 { title: texts.audio.interfaceSound, shown: () => UiSounds.available, rows: ["uiSound", "uiSoundSet", "uiSoundVolume"] }
             ] }
+        ] },
+        { id: "profile", label: texts.screen.tabs.profile.driver, icon: "profile", tabs: [
+            { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverCode", "driverColour"] }] }
         ] }
     ]
 
@@ -394,6 +403,10 @@ FocusScope {
             return bindings.keys.mute[0] ? "Key " + bindings.keys.mute[0] : "";
         return row.hint || "";
     }
+    /// What "Auto" stands for among the cars drawn (the web's `autoMaxVisibleCars`)
+    function autoCars() {
+        return values["graphics.quality"] === "high" ? texts.maxVisibleCars.autoAll : texts.maxVisibleCars.autoCount.replace("{count}", 12);
+    }
     function textOfValue(row, v) {
         if (row.special === "fieldOfView")
             return values.cockpitFovDeg ? `${v}°` : texts.cockpitFovDeg.valueCar.replace("{value}", v);
@@ -415,6 +428,8 @@ FocusScope {
             return textOfValue(row, d);
         case "rotation":
             return `${d}°`;
+        case "text":
+            return String(d);
         default: {
             const o = (row.options || []).find(o => o.id === d);
             return o ? o.label : String(d);
@@ -821,7 +836,7 @@ FocusScope {
         x: -8
         width: parent ? parent.width + 16 : 0
         sourceComponent: ({ toggle: toggleKind, slider: sliderKind, segmented: segmentedKind, select: selectKind, tiles: tilesKind,
-                            rotation: rotationKind, test: testKind, action: actionKind })[row.kind]
+                            rotation: rotationKind, test: testKind, action: actionKind, text: textKind, colour: colourKind })[row.kind]
         onLoaded: item.row = Qt.binding(() => any.row)
     }
 
@@ -904,7 +919,8 @@ FocusScope {
             Select {
                 value: String(screen.valueOf(r.row))
                 // Only the views this car has
-                options: r.row.special === "camera"
+                options: r.row.id === "maxVisibleCars" ? r.row.options.map(o => o.id === "auto" ? { id: "auto", label: screen.autoCars() } : o)
+                    : r.row.special === "camera"
                     ? r.row.options.map(o => Object.assign({}, o, { disabled: !screen.scene.views.includes(o.id) })) : r.row.options
                 onChosen: id => screen.write(r.row, id)
             }
@@ -962,6 +978,98 @@ FocusScope {
                 text: r.row.action || ""
                 reason: r.off || ""
                 onClicked: screen.act(r.row)
+            }
+        }
+    }
+    Component {
+        id: textKind
+
+        RowBase {
+            id: r
+
+            readonly property string saved: String(screen.valueOf(row))
+            onSavedChanged: written.text = saved
+
+            TextField {
+                id: written
+
+                /// Letters without their accents, which the settings would leave out
+                function keep() {
+                    const plain = text.normalize("NFD").toUpperCase().replace(/[^A-Z]/g, "");
+                    if (plain !== r.saved)
+                        screen.write(r.row, plain);
+                    text = r.saved;
+                }
+
+                width: 120
+                maximumLength: 8
+                onAccepted: keep()
+                onCursorChanged: if (!cursor)
+                    keep()
+            }
+        }
+    }
+    Component {
+        id: colourKind
+
+        RowBase {
+            id: r
+
+            Row {
+                spacing: 8
+
+                Repeater {
+                    model: r.row.options
+
+                    FocusScope {
+                        id: swatch
+
+                        required property var modelData
+                        readonly property bool chosen: String(screen.valueOf(r.row)) === modelData.id
+                        readonly property bool ownRing: true
+
+                        objectName: "swatch-" + modelData.id
+                        width: 36
+                        height: 36
+                        activeFocusOnTab: true
+                        Nav.entry: chosen
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: modelData.label
+                        Accessible.checked: chosen
+                        Keys.onReturnPressed: screen.write(r.row, modelData.id)
+                        Keys.onEnterPressed: screen.write(r.row, modelData.id)
+                        Keys.onSpacePressed: screen.write(r.row, modelData.id)
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 18
+                            color: swatch.chosen ? Theme.alpha(Theme.volt, 0.1) : "transparent"
+                            border.width: swatch.chosen || (swatch.activeFocus && Navigation.focusShown) ? 1.5 : 0
+                            border.color: swatch.chosen || swatch.activeFocus ? Theme.volt : "transparent"
+                        }
+                        Ring {
+                            partRadius: 18
+                            thickness: Theme.haloWidth
+                            colour: Theme.halo
+                            visible: swatch.activeFocus && Navigation.focusShown
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 24
+                            height: 24
+                            radius: 12
+                            color: swatch.modelData.id
+                            border.width: 1
+                            border.color: Theme.white(0.15)
+                        }
+                        TapHandler {
+                            onTapped: {
+                                swatch.forceActiveFocus();
+                                screen.write(r.row, swatch.modelData.id);
+                            }
+                        }
+                    }
+                }
             }
         }
     }

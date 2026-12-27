@@ -1,8 +1,10 @@
 #pragma once
 
+#include "app/race_drivers.hpp"
 #include "content/player_settings.hpp"
 #include "hud/mfd_sheets.hpp"
 #include "hud/pit_sheets.hpp"
+#include "hud/race_tables.hpp"
 #include "input/mfd.hpp"
 
 #include <QObject>
@@ -10,9 +12,12 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <vector>
 
 namespace lcd {
 
@@ -47,6 +52,14 @@ class MfdModel : public QObject {
     Q_PROPERTY(QVariantMap laps READ laps NOTIFY lapsChanged)
     /// {window, heat, tooHot, treadLeft, corners: [...]}, while its sheet is open
     Q_PROPERTY(QVariantMap tyres READ tyres NOTIFY tyresChanged)
+    /// The car is in a race: Info's Standings are the race's, in practice the laps
+    Q_PROPERTY(bool racing READ racing NOTIFY raceChanged)
+    /// Who is near on the road, while its sheet is open: {rows: [{code, colour, player, position, compound,
+    /// laps, pit, gap, trend, good, close}], ahead, catching, behind, caught}
+    Q_PROPERTY(QVariantMap relative READ relative NOTIFY raceChanged)
+    /// {rows: [{code, colour, player, position, gained, compound, stops, best, fastest, gap}], broken,
+    /// fastest, range}
+    Q_PROPERTY(QVariantMap standings READ standings NOTIFY raceChanged)
     /// For a moment, that a preset was put on or saved: {label, name}, or empty
     Q_PROPERTY(QVariantMap notice READ notice NOTIFY noticeChanged)
 
@@ -68,8 +81,10 @@ public:
     /// The car's dials as they are now; another car's too
     void setTuner(const GarageTuner& tuner);
     /// Each frame of a drive
-    /// @param runId, nowMs as HudModel::update's
-    void update(const DriveState& car, std::uint64_t runId, double nowMs);
+    /// @param runId, nowMs, drivers as HudModel::update's
+    /// @param best where the best lap was when, on a lap of `lapLength`
+    void update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers,
+                const LapDeltaTracker& best, double lapLength);
     /// No drive any more
     void hide();
 
@@ -104,6 +119,9 @@ public:
     QVariantMap laps() const { return laps_; }
     QVariantMap tyres() const { return tyres_; }
     QVariantMap notice() const { return notice_; }
+    bool racing() const { return race_ != nullptr; }
+    QVariantMap relative() const { return relative_; }
+    QVariantMap standings() const { return standings_; }
 
 signals:
     void navChanged();
@@ -114,6 +132,7 @@ signals:
     void tyresChanged();
     void pitChanged();
     void noticeChanged();
+    void raceChanged();
 
 private:
     void go(const MfdNav& nav);
@@ -129,6 +148,9 @@ private:
     void showSummary();
     void showLaps();
     void showTyres(const DriveState& car);
+    void showRace();
+    /// How far the standings scroll up and down
+    std::array<int, 2> scrolls() const;
 
     Hooks hooks_;
     MfdNav nav_{.folded = true};
@@ -159,6 +181,14 @@ private:
     QVariantMap pitShown_;
     QVariantList plansShown_;
     QVariantMap notice_;
+
+    std::shared_ptr<const RaceState> race_;
+    RaceDrivers drivers_;
+    std::vector<hud::RelativeCar> near_;
+    hud::GapTrends trends_;
+    bool racing_ = false;
+    QVariantMap relative_;
+    QVariantMap standings_;
 };
 
 } // namespace lcd

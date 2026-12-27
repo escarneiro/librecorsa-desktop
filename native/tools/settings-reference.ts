@@ -42,7 +42,7 @@ const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -140,6 +140,8 @@ const FIELDS: Field[] = [
   [["hud", "virtualMirror"], "choice", ["auto", "always", "off"]],
   [["hud", "noticeSize"], "choice", ["full", "compact"]],
   [["hud", "mfdAutoCollapse"], "boolean"],
+  [["hud", "towerGaps"], "choice", ["interval", "leader"]],
+  [["hud", "raceEventCards"], "boolean"],
   // Its fourth, "ultra", the port has not: never in the made-up texts
   [["graphics", "quality"], "choice", ["low", "medium", "high"]],
   [["graphics", "renderScale"], "number", 0.5, 1.5],
@@ -150,6 +152,10 @@ const FIELDS: Field[] = [
   // Null in the web's defaults: the preset's
   [["graphics", "carMirrors"], "boolean"],
   [["graphics", "roadDetailBlur"], "boolean"],
+  [["graphics", "maxVisibleCars"], "among", ["auto", 0, 20, 12, 8, 4, 5, "12", "AUTO", -4, 8.5]],
+  // The port drops letters with accents, which its own field never saves
+  [["profile", "code"], "among", ["VER", "ham", "a", "", "a1b2c3d4", " l e c ", "<NOR>", "Zz", "ABCD"]],
+  [["profile", "color"], "among", ["#00d2be", "#CCFF00", "00D2BE", "#fff", "#00D2BEFF", "#00D2BG", "red", ""]],
   [["cameraFeel", "speedFov"], "number", 0, 1],
   [["cameraFeel", "vignette"], "number", 0, 1],
   [["cameraFeel", "radialBlur"], "number", 0, 1],
@@ -227,6 +233,7 @@ function fieldValue(f: Field): unknown {
   if (f[1] === "whole") return value([null, 60, 60.5, within(f[2], f[3]), f[2] - 1, f[3] + 1, -0, TOO_BIG, "60"]);
   if (f[1] === "rounded" || f[1] === "within") return value([f[2], f[3], within(f[2], f[3]), Math.round(within(f[2], f[3])), Math.round(within(f[2], f[3])), f[2] + 0.5, f[2] - 1, f[3] + 1, -0, TOO_BIG, "5"]);
   if (f[1] === "boolean") return value([true, false]);
+  if (f[1] === "among") return value(f[2]);
   if (f[1] === "choice") return value([...f[2], f[2][0].toUpperCase(), ` ${f[2][0]}`]);
   if (f[1] === "oneOf") return value([...f[2], ...f[2], 45, 60.5, -30, 240, "60", TOO_BIG]);
   const [lo, hi] = [f[2], f[3]];

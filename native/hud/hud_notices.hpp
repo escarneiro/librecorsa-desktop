@@ -8,9 +8,7 @@
 /// The warnings at the top centre of the HUD, in every layout, for a car driven alone: when the web version
 /// shows them (its `wrong-way.ts`, `low-fuel.ts` and `useFuelUse`). Clocks are the caller's, in milliseconds.
 ///
-/// For later, with races (8): the laps to go that the fuel covers, a race's phases, and the pit lane, in
-/// which a car is never going the wrong way. Only races burn fuel (`DrivenCar::burnsFuel`): until then it is
-/// never low.
+/// Only races burn fuel (`DrivenCar::burnsFuel`, from 8.15): until then it is never low.
 namespace lcd::hud {
 
 /// Whether a car is driving the wrong way, a slide or a spin aside
@@ -75,7 +73,8 @@ enum class LowFuel { Low = 1, Critical = 2 };
 
 /// How many laps the fuel lasts, if it is known what one takes
 std::optional<double> fuelLaps(double fuel, std::optional<double> perLap);
-std::optional<LowFuel> lowFuelLevel(std::optional<double> lapsLeft);
+/// @param toGo laps of the race: enough for those is never low
+std::optional<LowFuel> lowFuelLevel(std::optional<double> lapsLeft, std::optional<double> toGo = {});
 
 /// "Low fuel" under 1.5 laps' worth and "Fuel critical" under half a lap's, each once for six seconds, until
 /// there is more again
@@ -87,9 +86,10 @@ public:
         double lapsLeft;
     };
 
+    /// @param active there is a driver to warn
     /// @return the notice to show now
-    std::optional<Notice> update(double nowMs, double fuel, std::optional<double> perLap,
-                                 std::uint64_t runId);
+    std::optional<Notice> update(double nowMs, double fuel, std::optional<double> perLap, std::uint64_t runId,
+                                 std::optional<double> toGo = {}, bool active = true);
     void reset();
 
 private:

@@ -2,7 +2,8 @@ import QtQuick
 import LibreCorsa.Native
 
 // The pause menu while the live car stands: the web version's actions for a drive alone or a race (PauseMenu.tsx) as
-// far as they are ported: Resume, Grid start or Restart race, Garage, Conditions and Settings (their screens over it), and Main menu back to the title screen. In the HUD's hard style: plates,
+// far as they are ported: Resume, Grid start or Restart race, Race settings in a race, Garage, Conditions and Settings
+// (their screens over it), and Main menu back to the title screen. In the HUD's hard style: plates,
 // no radius, the highlighted item in volt. Mouse, keys (↑ ↓, Enter, Esc) and a gamepad's D-pad, ✕ and ○ work it
 // (SceneControls).
 Item {
@@ -19,7 +20,6 @@ Item {
     readonly property color plate: "#e608090d"
     readonly property color slate: "#8e96aa"
     readonly property color chalk: "#f5f7fa"
-    readonly property var items: ["Resume", scene.racing ? "Restart race" : "Grid start", "Garage", "Conditions", "Settings", "Main menu"]
 
     FontLoader {
         id: mono
@@ -60,10 +60,32 @@ Item {
                 font.bold: true
                 font.italic: true
                 color: menu.chalk
+                bottomPadding: menu.scene.racing ? 0 : 10
+            }
+            // Where the race is
+            Row {
+                visible: menu.scene.racing
                 bottomPadding: 10
+                spacing: 12
+
+                Repeater {
+                    model: [menu.scene.race.lapLine, menu.scene.race.placeLine]
+
+                    Text {
+                        required property int index
+                        required property string modelData
+
+                        objectName: "pauseRace" + index
+                        text: modelData
+                        font.family: mono.name
+                        font.pixelSize: 14
+                        font.bold: true
+                        color: index === 1 ? menu.chalk : menu.slate
+                    }
+                }
             }
             Repeater {
-                model: menu.items
+                model: menu.scene.menuItems
                 Rectangle {
                     required property int index
                     required property string modelData
@@ -90,7 +112,7 @@ Item {
                                 UiSounds.cue("move", parent);
                             menu.scene.menuChoice = parent.index;
                         }
-                        onClicked: menu.scene.choose(parent.index)
+                        onClicked: menu.scene.chooseAt(parent.index)
                     }
                 }
             }

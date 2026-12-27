@@ -101,13 +101,37 @@ const out = CIRCUITS.map(([id, text]) => {
   const views = Array.from({ length: 300 }, (_, i) => {
     const progress = progressOf();
     const local = i % 2 === 1;
-    const t = { trackProgress: progress, bestLapTimeMs: null, lastLapTimeMs: null };
+    // The others of a race, by where they are on the lap: near the player on the zoomed map
+    const L = track.totalLengthM;
+    const count = pick([0, 0, 1, 3, 11]);
+    const me = Math.floor(random() * (count + 1));
+    const colours = ["#E10600", "#00d2be", "#ffffff", "#2b4562", "#B6BABD", "#787878"];
+    const cars = Array.from({ length: count + (count ? 1 : 0) }, (_, k) => ({
+      isPlayer: k === me,
+      driverCode: `C${k}`,
+      teamColorHex: pick(colours),
+      gapToLeaderS: k,
+      trackS: (((local && random() < 0.7 ? progress + (-600 + 1200 * random()) / L : random()) * L) % L + L) % L,
+      retired: random() < 0.2,
+    }));
+    const t = { trackProgress: progress, bestLapTimeMs: null, lastLapTimeMs: null, race: count ? { standings: cars } : undefined };
     // As its layout draws it with no writer: the values come from the render
     const layer = { writer: null, ctx: { t: t as never, deltaS: null, lapInvalid: false, ersState: "neutral" as const } };
     const drawn = React.createElement(BladeMap, { map, t: t as never, local, label: "Map" });
     const html = renderToStaticMarkup(React.createElement(HotHudProvider, { value: layer }, drawn)).replace(/<!-- -->/g, "");
     if (!html.includes(`d="${map.path}"`)) throw new Error("the map's path isn't drawn as built");
-    return { progress, local, shown: shownMap(html) };
+    const dots = [...html.matchAll(/<g opacity="([^"]*)" transform="translate\(([^ ]*) ([^)]*)\)"( style="display:none")?><circle r="([^"]*)" fill="([^"]*)"[^>]*stroke-width="([^"]*)"[^>]*><\/circle><text[^>]*font-size="([^"]*)" fill="([^"]*)">([^<]*)</g)];
+    const own = [...html.matchAll(/<text x="[^>]*font-size="([^"]*)"[^>]*>([^<]*)</g)];
+    if (dots.length !== count || own.length !== (count ? 1 : 0)) throw new Error("not all cars are read");
+    return {
+      progress,
+      local,
+      shown: shownMap(html),
+      // As the web draws them, the last one first
+      cars: cars.map((c) => [c.trackS, c.isPlayer, c.retired, c.teamColorHex]),
+      dots: dots.map((d) => [d[2], d[3], !d[4], Number(d[1]) < 1, d[5], d[6], d[7], d[8], d[9].includes("void"), d[10]]),
+      own: own.map((o) => [o[1], o[2]]),
+    };
   });
   return {
     id,

@@ -1,6 +1,7 @@
 #include "app/race_model.hpp"
 
 #include "content/player_settings.hpp"
+#include "core/js_text.hpp"
 #include "hud/hud_format.hpp"
 #include "sim/drive_state.hpp"
 
@@ -16,43 +17,47 @@ namespace lcd {
 
 namespace {
 
-/// Until the settings have the player's own (8.12)
-constexpr std::string_view kPlayerCode = "YOU";
-constexpr std::uint32_t kPlayerColour = 0xe10600;
+/// A card's way out, at the end of its time (ms)
+constexpr double kCardLeavesMs = 360.0;
 
-QVariantMap driver(const std::vector<std::string>& codes, std::size_t car, bool player) {
-    const std::uint32_t colour =
-        player ? kPlayerColour : driverProfiles()[car % driverProfiles().size()].colour;
-    const std::string code = player ? std::string(kPlayerCode) : codes.at(car);
-    return {{"code", QString::fromStdString(code)},
-            {"colour", QStringLiteral("#%1").arg(colour, 6, 16, QLatin1Char('0'))},
-            {"player", player}};
+QString text(const std::string& s) {
+    return QString::fromStdString(s);
 }
 
-QString outWord(const RaceResult& result) {
-    if (result.disqualified)
-        return QStringLiteral("Disqualified");
-    return QStringLiteral("Retired");
+QString compoundOf(CompoundSlot tyres) {
+    return QString::fromLatin1(kCompoundSlotNames[static_cast<std::size_t>(tyres)]);
 }
 
-/// The winner's time, the others' gaps to it
-QString timeOf(const RaceResult& result) {
-    if (result.out || result.disqualified)
-        return outWord(result);
-    if (result.lapsDown > 0)
-        return QStringLiteral("+%1 lap%2").arg(result.lapsDown).arg(result.lapsDown == 1 ? "" : "s");
-    if (result.gap)
-        return QStringLiteral("+%1").arg(*result.gap, 0, 'f', 3);
-    if (result.time)
-        return QString::fromStdString(hud::formatLapTime(*result.time * 1000.0));
-    return QStringLiteral("On track");
+/// Whole seconds when whole, else one decimal
+QString secondsOf(double seconds) {
+    return QString::number(std::round(seconds * 10.0) / 10.0);
+}
+
+QString forecastText(const hud::BattleForecast& forecast) {
+    using Kind = hud::BattleForecast::Kind;
+    switch (forecast.kind) {
+    case Kind::Attacking:
+        return QStringLiteral("Attacking");
+    case Kind::PullingAway:
+        return QStringLiteral("Pulling away");
+    case Kind::Stable:
+        return QStringLiteral("Gap stable");
+    case Kind::Closing:
+        break;
+    }
+    const QString closing = QStringLiteral("Closing %1 s/lap").arg(text(js::toFixed(forecast.rate, 2)));
+    return forecast.laps ? closing + QStringLiteral(" · catch in %1 lap%2")
+                                         .arg(*forecast.laps)
+                                         .arg(*forecast.laps == 1 ? "" : "s")
+                         : closing;
 }
 
 } // namespace
 
 std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array<double, 2>& launchRevs,
-                                         hud::SpeedUnit unit) {
+                                         const PlayerSettings& settings, double nowMs, bool waits) {
     using Phase = RaceState::Phase;
+    const hud::SpeedUnit unit = settings.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh;
     const std::shared_ptr<const RaceState> before = state_;
     state_ = car.race;
     auto board = state_ && state_->phase == Phase::Racing && state_->formation
@@ -72,8 +77,19 @@ std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array
         cue_ = cue;
         emit startChanged();
     }
-    if (state_ != before)
+    if (!state_) {
+        clear();
+        return tone;
+    }
+    if (before && state_ != before && state_->phase == Phase::Lights && before->phase != Phase::Lights)
+        forget();
+    showOrder(settings);
+    if (state_ != before) {
+        showResults();
         emit changed();
+    }
+    if (!waits)
+        showFeed(state_ != before, settings.raceCards, !car.autopilot && hud::playerDrives(*state_), nowMs);
     return tone;
 }
 
@@ -85,6 +101,176 @@ void RaceModel::clear() {
     }
     if (std::exchange(state_, nullptr))
         emit changed();
+    forget();
+    if (header_ != hud::RaceHeader{} || !window_.rows.empty()) {
+        header_ = {};
+        window_ = {};
+        emit orderChanged();
+    }
+    if (!results_.isEmpty()) {
+        results_.clear();
+        emit resultsChanged();
+    }
+}
+
+void RaceModel::forget() {
+    events_ = {};
+    cards_ = {};
+    battles_ = {};
+    lastLap_ = {};
+    fight_.reset();
+    if (!card_.isEmpty()) {
+        card_.clear();
+        emit cardChanged();
+    }
+    if (!battle_.isEmpty()) {
+        battle_.clear();
+        emit battleChanged();
+    }
+    if (std::exchange(finalLap_, false))
+        emit finalLapChanged();
+}
+
+void RaceModel::showOrder(const PlayerSettings& settings) {
+    RaceDrivers drivers = RaceDrivers::of(settings, state_->order.size());
+    const bool toLeader = settings.towerGaps == "leader";
+    hud::RaceHeader header = hud::raceHeader(*state_);
+    hud::OrderWindow window = hud::orderWindow(*state_, toLeader ? hud::GapsTo::Leader : hud::GapsTo::Player);
+    if (drivers == drivers_ && toLeader == toLeader_ && header == header_ && window == window_)
+        return;
+    drivers_ = std::move(drivers);
+    toLeader_ = toLeader;
+    header_ = std::move(header);
+    window_ = std::move(window);
+    emit orderChanged();
+}
+
+void RaceModel::showResults() {
+    QVariantMap now;
+    if (state_->phase == RaceState::Phase::Finished && !state_->results.empty()) {
+        const hud::ResultSheet sheet = hud::resultSheet(state_->results, state_->laps, state_->closed);
+        constexpr std::array kTones{"plain", "lapped", "running", "lost"};
+        QVariantList rows;
+        QVariantMap mine;
+        for (const hud::ResultSheet::Row& row : sheet.rows) {
+            QVariantMap shown = drivers_.driver(row.car);
+            shown["place"] = row.position;
+            shown["gained"] = row.gained.value_or(0);
+            shown["moved"] = row.gained.has_value();
+            shown["laps"] = row.laps;
+            shown["penalty"] = row.penalty > 0.0 ? "+" + secondsOf(row.penalty) + " s" : QString();
+            shown["time"] = text(row.time);
+            shown["tone"] = QString::fromLatin1(kTones[static_cast<std::size_t>(row.tone)]);
+            shown["why"] = text(row.why);
+            shown["best"] = text(row.best);
+            shown["fastest"] = row.fastest;
+            if (row.player)
+                mine = shown;
+            rows.append(shown);
+        }
+        mine["place"] = text(sheet.place);
+        now = {{"rows", rows},
+               {"out", text(sheet.out)},
+               {"badge", text(sheet.badge)},
+               {"laps", text(sheet.laps)},
+               {"state", text(sheet.state)},
+               {"closed", state_->closed},
+               {"mine", mine},
+               {"detail", text(sheet.detail)},
+               {"started", text(sheet.started)}};
+    }
+    if (now == results_)
+        return;
+    results_ = std::move(now);
+    emit resultsChanged();
+}
+
+void RaceModel::showFeed(bool fresh, bool cards, bool own, double nowMs) {
+    // What happens is seen with the cards off too, so that turning them on doesn't tell it all at once
+    if (fresh) {
+        cards_.push(events_.update(*state_, nowMs), nowMs);
+        fight_ = battles_.update(*state_, nowMs, own);
+    }
+    QVariantMap card;
+    if (const auto& shown = cards_.current(nowMs, false); shown && cards) {
+        using Kind = hud::RaceEvent::Kind;
+        const hud::RaceEvent& event = shown->event;
+        constexpr std::array kKinds{"pitStop", "fastestLap", "newLeader", "retired", "winner"};
+        QString detail;
+        if (event.kind == Kind::NewLeader)
+            detail = QStringLiteral("Lap %1").arg(event.lap);
+        else if (event.kind == Kind::FastestLap)
+            detail = text(hud::formatLapTime(event.lapMs));
+        else if (event.kind == Kind::PitStop && event.stationary)
+            detail = text(js::toFixed(*event.stationary, 1)) + " s";
+        card = drivers_.driver(event.car);
+        card["id"] = static_cast<int>(shown->id);
+        card["kind"] = QString::fromLatin1(kKinds[static_cast<std::size_t>(event.kind)]);
+        card["detail"] = detail;
+        card["compound"] = event.kind == Kind::PitStop ? compoundOf(event.tyres) : QString();
+        card["leaving"] = nowMs - shown->since > hud::RaceCards::kShown - kCardLeavesMs;
+    }
+    if (card != card_) {
+        card_ = std::move(card);
+        emit cardChanged();
+    }
+    QVariantMap battle;
+    if (fight_ && cards)
+        battle = {{"id", static_cast<int>(fight_->id)},
+                  {"title", QStringLiteral("Battle for P%1").arg(fight_->position)},
+                  {"ahead", drivers_.driver(fight_->ahead)},
+                  {"behind", drivers_.driver(fight_->behind)},
+                  {"gap", "+" + text(hud::formatGap(fight_->gap, true))},
+                  {"forecast", fight_->forecast ? forecastText(*fight_->forecast) : QString()}};
+    if (battle != battle_) {
+        battle_ = std::move(battle);
+        emit battleChanged();
+    }
+    if (const bool last = lastLap_.update(state_.get(), nowMs); last != finalLap_) {
+        finalLap_ = last;
+        emit finalLapChanged();
+    }
+}
+
+QVariantMap RaceModel::header() const {
+    constexpr std::array kFlags{"none", "green", "finalLap", "finish", "disqualified", "retired"};
+    return {{"flag", QString::fromLatin1(kFlags[static_cast<std::size_t>(header_.flag)])},
+            {"word", text(header_.word)},
+            {"counter", text(header_.counter)},
+            {"of", text(header_.of)},
+            {"lastLap", header_.lastLap}};
+}
+
+QVariantList RaceModel::order() const {
+    QVariantList out;
+    for (const hud::OrderRow& row : window_.rows) {
+        QVariantMap shown = drivers_.driver(row.car);
+        shown["position"] = row.position;
+        shown["out"] = row.out;
+        shown["finished"] = row.finished;
+        shown["penalty"] = row.penalty > 0.0 ? "+" + secondsOf(row.penalty) + " s" : QString();
+        shown["compound"] = compoundOf(row.tyres);
+        shown["trend"] = row.trend;
+        shown["gap"] = text(row.gap);
+        shown["last"] = text(row.last);
+        out.append(shown);
+    }
+    return out;
+}
+
+QString RaceModel::lapLine() const {
+    if (!state_)
+        return {};
+    const QString lap = QStringLiteral("Lap %1").arg(state_->lap);
+    if (const auto clock = hud::raceClock(*state_))
+        return lap + QStringLiteral(" · ") + text(*clock);
+    return state_->laps ? lap + QStringLiteral(" of %1").arg(*state_->laps) : lap;
+}
+
+QString RaceModel::placeLine() const {
+    if (!state_ || state_->position == 0)
+        return {};
+    return QStringLiteral("P%1 of %2").arg(state_->position).arg(state_->order.size());
 }
 
 QVariantMap RaceModel::rolling() const {
@@ -143,23 +329,6 @@ QString RaceModel::phase() const {
     return {};
 }
 
-QVariantList RaceModel::results() const {
-    if (!state_)
-        return {};
-    const std::vector<std::string> codes = raceCodes(state_->results.size(), kPlayerCode);
-    QVariantList out;
-    for (const RaceResult& result : state_->results) {
-        QVariantMap row = driver(codes, result.car, result.player);
-        row["place"] =
-            result.out || result.disqualified ? QStringLiteral("—") : QString::number(out.size() + 1);
-        row["time"] = timeOf(result);
-        row["best"] = result.best ? QString::fromStdString(hud::formatLapTime(result.best)) : QString();
-        row["out"] = result.out || result.disqualified;
-        out.push_back(row);
-    }
-    return out;
-}
-
 QVariantList RaceModel::grid(const PlayerSettings& settings) {
     const RaceSetup setup = raceSetup(settings);
     const auto drivers = static_cast<std::size_t>(setup.opponents);
@@ -170,11 +339,11 @@ QVariantList RaceModel::grid(const PlayerSettings& settings) {
     });
     if (setup.order == RaceSetup::Order::Reversed)
         std::ranges::reverse(order);
-    const std::vector<std::string> codes = raceCodes(drivers, kPlayerCode);
+    const RaceDrivers names = RaceDrivers::of(settings, drivers + 1);
     QVariantList out;
     for (const std::size_t car : order)
-        out.push_back(driver(codes, car, false));
-    const QVariantMap player = driver(codes, 0, true);
+        out.push_back(names.driver(car));
+    const QVariantMap player = names.driver(drivers);
     switch (setup.place) {
     case RaceSetup::Place::Front:
         out.push_front(player);

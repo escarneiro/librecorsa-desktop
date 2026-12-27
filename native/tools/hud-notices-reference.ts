@@ -60,6 +60,8 @@ function lowFuelDrive(): number[] {
   let perLapKg: number | null = chance(0.3) ? null : within(0.5, 4);
   let fuelKg = within(0, 3) * (perLapKg ?? 2);
   let runId = 0;
+  let lapsToGo: number | null = null;
+  let active = true;
   const steps = Math.floor(within(100, 1500));
   for (let k = 0; k < steps; k++) {
     nowMs += chance(0.002) ? around(-7000, 7000) : within(4, 200);
@@ -67,7 +69,9 @@ function lowFuelDrive(): number[] {
     if (chance(0.005)) fuelKg += within(0, 4);
     if (chance(0.005)) perLapKg = chance(0.2) ? null : chance(0.1) ? around(-0.02, 0.03) : within(0.5, 4);
     if (chance(0.001)) runId++;
-    const notice = watch.update({ nowMs, fuelKg, perLapKg, runId });
+    if (chance(0.01)) lapsToGo = chance(0.5) ? null : within(0, 2);
+    if (chance(active ? 0.001 : 0.05)) active = !active;
+    const notice = watch.update({ nowMs, fuelKg, perLapKg, runId, lapsToGo, active });
     out.push(levelOf(notice?.level ?? null), notice ? notice.lapsLeft : NONE);
   }
   return out;

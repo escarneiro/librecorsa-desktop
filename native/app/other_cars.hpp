@@ -57,6 +57,8 @@ public:
         double water = 0.0;
         double rain = 0.0;
         GraphicsChoice::Quality quality = GraphicsChoice::Quality::High;
+        /// How many are drawn, 0 for all of them; none for as many as the quality has
+        std::optional<int> most{};
         /// Where the camera is, or was in the last frame
         Vector3 camera;
         /// By any clock (s)

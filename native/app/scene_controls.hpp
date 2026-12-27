@@ -114,6 +114,12 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool seatsMoved READ seatsMoved NOTIFY settingsChanged)
     /// The car's own, from the cockpit (degrees)
     Q_PROPERTY(double carFieldOfView READ carFieldOfView NOTIFY contentChanged)
+    /// A race's result is shown: its buttons take keys and pad first, the rest stay the drive's
+    Q_PROPERTY(bool resultsOpen READ resultsOpen WRITE setResultsOpen NOTIFY resultsOpenChanged)
+    /// Its items, as they are called now; the race's settings only in one
+    Q_PROPERTY(QStringList menuItems READ menuItems NOTIFY menuItemsChanged)
+    /// The race's settings aren't those that it was started with
+    Q_PROPERTY(bool raceChanges READ raceChanges NOTIFY menuItemsChanged)
     Q_PROPERTY(int menuChoice READ menuChoice WRITE setMenuChoice NOTIFY menuChoiceChanged)
     /// The title screen is up: the standing car turns slowly behind it
     Q_PROPERTY(bool title READ title NOTIFY titleChanged)
@@ -171,8 +177,7 @@ class SceneControls : public QObject {
 public:
     using Seat = DrivingView;
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
-    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu };
-    static constexpr int kMenuItems = 6;
+    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu, RaceSettings };
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
@@ -296,7 +301,7 @@ public:
     /// Every key, as it goes down and up, whoever gets it then: what is held as a menu closes drives at once
     void noteKey(const QKeyEvent& event);
     /// The player drives, so the keys go straight to the car, past the interface
-    bool takesKeys() const { return live() && !waiting() && !settingsOpen_; }
+    bool takesKeys() const { return live() && !waiting() && !settingsOpen_ && !resultsOpen_; }
     /// The wheel pulls as the car does while the player drives the live car with it. Kept in the settings.
     bool forceFeedback() const { return forceFeedback_; }
     void setForceFeedback(bool on);
@@ -338,6 +343,12 @@ public:
     Q_INVOKABLE void resetSeats();
     bool seatsMoved() const { return !settings_.seats.empty(); }
     double carFieldOfView() const;
+    QStringList menuItems() const;
+    bool raceChanges() const;
+    /// Its grid again, with the settings as they are now
+    Q_INVOKABLE void restartRace();
+    /// The item at this place of the pause menu
+    Q_INVOKABLE void chooseAt(int place);
     int menuChoice() const { return menuChoice_; }
     void setMenuChoice(int choice);
     /// Does what the pause menu's item says
@@ -401,6 +412,8 @@ public:
     const CarData* carData() const { return data_ ? &*data_ : nullptr; }
     const PlayerSettings& settings() const { return settings_; }
     bool settingsOpen() const { return settingsOpen_; }
+    bool resultsOpen() const { return resultsOpen_; }
+    void setResultsOpen(bool open);
     /// Closed by a pad button: the game sees that press as held already (it reads the pad after the menus do), so
     /// B closing the screen does not resume the car too
     void setSettingsOpen(bool open);
@@ -502,9 +515,14 @@ signals:
     void usageChanged();
     void speedUnitChanged();
     void menuChoiceChanged();
+    void menuItemsChanged();
+    /// The pause menu's Restart race, and its Race settings
+    void restartAsked();
+    void raceSettingsAsked();
     void titleChanged();
     void settingsChanged();
     void settingsOpenChanged();
+    void resultsOpenChanged();
     /// The pause menu's Settings: the interface opens its screen
     void settingsAsked();
     /// The pause menu's Garage
@@ -553,7 +571,7 @@ private:
     /// @returns whether the pause menu took it
     bool menuKey(const QKeyEvent& press);
     /// The in-car menu takes presses: a car is driven, with the HUD on
-    bool mfdListens() const { return live_ && !waiting() && !settingsOpen_ && hudShown_; }
+    bool mfdListens() const { return live_ && !waiting() && !settingsOpen_ && !resultsOpen_ && hudShown_; }
     /// Its dials' keys, which go on while they are held
     bool mfdKey(const QKeyEvent& press);
     /// The gamepad's buttons for the game, not the car: pause, restart, and the menu's
@@ -561,6 +579,7 @@ private:
     void stepMenu(int by);
     void resumeByKey();
     /// The car stands still for the pause menu or the seat's panel
+    std::vector<MenuItem> menu() const;
     bool waiting() const { return livePaused_ || seatPanel_; }
     /// Where the player watches from in a view on the car, with their own seat and field of view
     std::optional<CarEye> eyeOf(Seat seat) const;
@@ -757,6 +776,7 @@ private:
     GarageTuner dials_{};
     PlayerSettings settings_;
     bool settingsOpen_ = false;
+    bool resultsOpen_ = false;
 
     int menuChoice_ = 0;
     bool title_ = true;

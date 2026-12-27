@@ -2,6 +2,7 @@
 #include "content/track_file.hpp"
 #include "core/js_text.hpp"
 #include "hud/hud_map.hpp"
+#include "hud/race_tables.hpp"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -62,6 +63,7 @@ Json shown(const BladeMapView& v) {
 
 TEST_CASE("the HUD map is the web's, and the Blade draws it as the web's") {
     int views = 0;
+    int hidden = 0;
     for (const Json& circuit : reference()) {
         const std::string id = circuit.at("id").get<std::string>();
         INFO("circuit ", id);
@@ -94,8 +96,42 @@ TEST_CASE("the HUD map is the web's, and the Blade draws it as the web's") {
                 INFO("progress ", view.at("progress").dump(), local ? ", zoomed, " : ", whole, ", key);
                 CHECK(mine.at(key).dump() == value.dump());
             }
+            // A race's other cars, the last one first
+            const Json& cars = view.at("cars");
+            const Json& dots = view.at("dots");
+            const double unit = bladeMap(map, progress, local).unitsPerPx;
+            std::vector<double> others;
+            std::vector<std::size_t> order;
+            for (std::size_t i = cars.size(); i-- > 0;) {
+                if (cars[i][1].get<bool>()) {
+                    CHECK(view.at("own")[0][0] == text(dotNumberSize(static_cast<int>(i) + 1, true) * unit));
+                    continue;
+                }
+                order.push_back(i);
+                others.push_back(cars[i][0].get<double>() / track.length());
+            }
+            const std::vector<BladeDot> mineToo = bladeDots(map, progress, local, others);
+            REQUIRE(mineToo.size() == dots.size());
+            for (std::size_t k = 0; k < dots.size(); k++) {
+                INFO("progress ", view.at("progress").dump(), local ? ", zoomed, car " : ", whole, car ",
+                     order[k]);
+                const Json& theirs = dots[k];
+                CHECK(js::toFixed(mineToo[k].at[0], 2) == theirs[0].get<std::string>());
+                CHECK(js::toFixed(mineToo[k].at[1], 2) == theirs[1].get<std::string>());
+                CHECK(mineToo[k].shown == theirs[2].get<bool>());
+                CHECK(text(kDotRadius * unit) == theirs[4].get<std::string>());
+                CHECK(text(kDotEdge * unit) == theirs[6].get<std::string>());
+                const int position = static_cast<int>(order[k]) + 1;
+                CHECK(text(dotNumberSize(position, false) * unit) == theirs[7].get<std::string>());
+                const std::string colour = theirs[5].get<std::string>();
+                CHECK(darkInkOn(static_cast<std::uint32_t>(std::stoul(colour.substr(1), nullptr, 16))) ==
+                      theirs[8].get<bool>());
+                CHECK(std::to_string(position) == theirs[9].get<std::string>());
+                hidden += theirs[2].get<bool>() ? 0 : 1;
+            }
             views++;
         }
     }
     CHECK(views == 6 * 300);
+    CHECK(hidden > 100);
 }

@@ -2,9 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "ui"
+import "race"
 
-// A race's start at the top centre, and its result once the player has finished or is out, in the HUD's hard style. For
-// later (8.12): the order and the gaps, messages, and the whole classification.
+// A race's start at the top centre, and its classification once the player has finished or is out. The order and the
+// messages are the HUD's.
 Item {
     id: board
 
@@ -20,19 +21,12 @@ Item {
     /// Down to where the start's lights and banners reach (px), 0 without any
     readonly property real reach: start.implicitHeight > 0 ? start.y + start.implicitHeight * fit : 0
 
-    readonly property color plate: "#e608090d"
-    readonly property color slate: "#8e96aa"
-    readonly property color chalk: "#f5f7fa"
-    readonly property color volt: "#ccff00"
+    property string circuit
+    readonly property bool resultsShown: visible && finished && flagSeen
 
-    FontLoader {
-        id: mono
-        source: "qrc:/fonts/geist-mono.woff2"
-    }
-    FontLoader {
-        id: display
-        source: "qrc:/fonts/chakra-petch-700-italic.woff2"
-    }
+    signal restartAsked
+    signal menuAsked
+    signal pauseAsked
 
     // In the place of the HUD's own notices, which go below it
     StartLights {
@@ -91,94 +85,27 @@ Item {
         }
     }
 
-    // The result, as far as it is known
-    Rectangle {
+    // The classification, once the chequered flag has had its moment
+    RaceResults {
         objectName: "raceResults"
-        visible: board.race.phase === "finished" && board.race.results.length > 0
-        anchors.right: parent.right
-        anchors.rightMargin: 24
-        anchors.verticalCenter: parent.verticalCenter
-        width: 400
-        height: rows.height + 40
-        color: board.plate
+        anchors.fill: parent
+        race: board.race
+        circuit: board.circuit
+        visible: board.resultsShown
+        onRestartAsked: board.restartAsked()
+        onMenuAsked: board.menuAsked()
+        onPauseAsked: board.pauseAsked()
+    }
+    readonly property bool finished: race.phase === "finished" && (race.results.rows ?? []).length > 0
+    property bool flagSeen: false
+    onFinishedChanged: {
+        flagSeen = false;
+        flagTime.running = finished;
+    }
+    Timer {
+        id: flagTime
 
-        Column {
-            id: rows
-
-            x: 20
-            y: 20
-            width: parent.width - 40
-            spacing: 4
-
-            Text {
-                text: "RESULT"
-                font.family: display.name
-                font.pixelSize: 26
-                font.bold: true
-                font.italic: true
-                color: board.chalk
-                bottomPadding: 6
-            }
-            Repeater {
-                model: board.race.results
-
-                Rectangle {
-                    id: row
-
-                    required property var modelData
-
-                    component Word: Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        font.family: mono.name
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: row.modelData.player ? board.volt : row.modelData.out ? board.slate : board.chalk
-                    }
-
-                    width: rows.width
-                    height: 26
-                    color: modelData.player ? "#26ccff00" : "transparent"
-
-                    Word {
-                        width: 28
-                        horizontalAlignment: Text.AlignRight
-                        text: row.modelData.place
-                    }
-                    Rectangle {
-                        x: 38
-                        width: 4
-                        height: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: row.modelData.colour
-                    }
-                    Word {
-                        x: 52
-                        text: row.modelData.code
-                    }
-                    Word {
-                        x: 110
-                        width: 110
-                        horizontalAlignment: Text.AlignRight
-                        font.bold: false
-                        color: board.slate
-                        text: row.modelData.best
-                    }
-                    Word {
-                        anchors.right: parent.right
-                        anchors.rightMargin: 8
-                        text: row.modelData.time
-                    }
-                }
-            }
-            Text {
-                topPadding: 8
-                text: board.race.closed ? "ESC: RESTART OR MAIN MENU" : "CARS ARE STILL RUNNING"
-                font.family: mono.name
-                font.pixelSize: 10
-                font.bold: true
-                font.letterSpacing: 1.6
-                color: board.slate
-            }
-        }
+        interval: 2200
+        onTriggered: board.flagSeen = true
     }
 }

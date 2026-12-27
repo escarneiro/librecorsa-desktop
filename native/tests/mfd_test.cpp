@@ -131,13 +131,14 @@ TEST_CASE("with a pit lane the menu has a Pit tab") {
     constexpr std::array kTabs{"car", "pit", "info"};
     std::size_t turned = 0;
     std::size_t gone = 0;
+    std::size_t scrolled = 0;
     for (const Json& run : reference()["pitRuns"]) {
         MfdNav nav;
         for (const Json& step : run) {
             const bool pit = step[1].get<bool>();
             gone += nav.tab == MfdTab::Pit && !pit ? 1 : 0;
-            const MfdMove move =
-                mfdPress(nav, kPresses.at(step[2].get<std::string>()), step[0].get<int>(), pit);
+            const MfdMove move = mfdPress(nav, kPresses.at(step[2].get<std::string>()), step[0].get<int>(),
+                                          pit, {step[9].get<int>(), step[10].get<int>()});
             nav = move.nav;
             CAPTURE(step.dump());
             CHECK(nav.folded == step[3].get<bool>());
@@ -147,11 +148,14 @@ TEST_CASE("with a pit lane the menu has a Pit tab") {
             CHECK(std::array{"rel", "stnd", "tyre"}[static_cast<std::size_t>(nav.sheet)] ==
                   step[7].get<std::string>());
             CHECK(move.turns == step[8].get<int>());
+            CHECK(nav.scroll == step[11].get<int>());
+            scrolled += nav.scroll != 0 ? 1 : 0;
             turned += nav.tab == MfdTab::Pit && move.turns != 0 ? 1 : 0;
         }
     }
     CHECK(turned > 100);
     CHECK(gone > 5);
+    CHECK(scrolled > 100);
 }
 
 namespace {

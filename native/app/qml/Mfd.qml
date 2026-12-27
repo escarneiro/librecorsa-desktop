@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Shapes
 import LibreCorsa.Native
 import "garage"
+import "race"
 import "ui"
 
 // The in-car menu (the web's MultiPageMfd.tsx and mfd/): closed, a line at the HUD's bottom right; open, its tabs.
@@ -339,6 +340,11 @@ Item {
             Prompt {
                 does: "horizontal"
                 text: mfd.onCar || mfd.inPit ? "Adjust" : "Sheet"
+            }
+            Prompt {
+                visible: mfd.model.racing && !mfd.onCar && !mfd.inPit && mfd.model.sheet === "stnd"
+                does: "vertical"
+                text: "Scroll"
             }
             Prompt {
                 id: closer
@@ -946,7 +952,7 @@ Item {
                 y: 32
                 width: parent.width
                 height: parent.height - y
-                sourceComponent: mfd.model.sheet === "stnd" ? lapsSheet : mfd.model.sheet === "tyre" ? tyresSheet : relativeSheet
+                sourceComponent: mfd.model.sheet === "stnd" ? (mfd.model.racing ? standingsSheet : lapsSheet) : mfd.model.sheet === "tyre" ? tyresSheet : relativeSheet
             }
         }
     }
@@ -955,13 +961,357 @@ Item {
         size: 12
         color: Theme.slate
     }
-    // Other cars come with racing
+    // A car in the race's two sheets: its place, colour, code and tyre
+    component CarRow: Rectangle {
+        id: carRow
+
+        property var car: ({})
+        property bool quiet: false
+        readonly property bool mine: car.player === true
+        readonly property color ink: mine ? Theme.void_ : quiet ? Theme.slate : Theme.chalk
+
+        width: parent ? parent.width : 0
+        color: mine ? Theme.volt : Theme.white(0.03)
+    }
+    // The cars near on the road, those ahead over the player
     Component {
         id: relativeSheet
 
         Item {
+            id: near
+
+            readonly property var rows: mfd.model.relative.rows ?? []
+
             Nothing {
+                visible: near.rows.length <= 1
                 text: "No cars on track"
+            }
+            Item {
+                visible: near.rows.length > 1
+                width: parent.width
+                height: 14
+
+                Lbl {
+                    x: 8
+                    anchors.bottom: parent.bottom
+                    color: Theme.dim
+                    text: "On road"
+                }
+                Lbl {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 64
+                    anchors.bottom: parent.bottom
+                    color: Theme.dim
+                    text: "Gap"
+                }
+                Lbl {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.bottom: parent.bottom
+                    color: Theme.dim
+                    text: "Per lap"
+                }
+            }
+            Column {
+                visible: near.rows.length > 1
+                y: 20
+                width: parent.width
+                spacing: 3
+
+                Repeater {
+                    model: near.rows.length
+
+                    CarRow {
+                        id: other
+
+                        required property int index
+
+                        objectName: "mfdNear"
+                        car: near.rows[index] ?? ({})
+                        quiet: car.pit === true || (car.laps ?? "") !== ""
+                        height: 24
+
+                        // In a fight: ahead or behind by less than a second
+                        Rectangle {
+                            visible: (other.car.close ?? 0) !== 0
+                            width: 3
+                            height: parent.height
+                            color: other.car.close > 0 ? Theme.gain : Theme.caution
+                        }
+                        Data {
+                            x: 28 - width
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 11
+                            color: other.mine ? Theme.void_ : Theme.slate
+                            text: other.car.position ?? ""
+                        }
+                        Rectangle {
+                            x: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: 14
+                            opacity: other.quiet ? 0.5 : 1
+                            color: other.mine ? Theme.void_ : other.car.colour ?? "transparent"
+                        }
+                        Data {
+                            x: 47
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 12
+                            color: other.ink
+                            text: other.car.code ?? ""
+                        }
+                        CompoundGlyph {
+                            x: 91
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 14
+                            height: 14
+                            compound: other.car.compound ?? ""
+                        }
+                        Row {
+                            x: 113
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+
+                            Repeater {
+                                model: [{ text: other.car.laps ?? "", fill: Theme.alpha(Theme.info, 0.15), ink: Theme.info },
+                                        { text: other.car.pit ? "Pit" : "", fill: Theme.caution, ink: Theme.void_ }]
+
+                                Rectangle {
+                                    id: chip
+
+                                    required property var modelData
+
+                                    visible: modelData.text !== ""
+                                    width: said.implicitWidth + 8
+                                    height: 14
+                                    color: modelData.fill
+
+                                    UiText {
+                                        id: said
+
+                                        anchors.centerIn: parent
+                                        role: "chipText"
+                                        size: 9
+                                        lineHeightFactor: 1
+                                        color: chip.modelData.ink
+                                        text: chip.modelData.text
+                                    }
+                                }
+                            }
+                        }
+                        Data {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 64
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 12
+                            color: other.ink
+                            text: other.car.gap ?? ""
+                        }
+                        Data {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 11
+                            color: other.car.good ? Theme.gain : Theme.caution
+                            text: other.car.trend ?? ""
+                        }
+                    }
+                }
+            }
+            Foot {
+                visible: near.rows.length > 1
+                anchors.bottom: parent.bottom
+
+                Data {
+                    objectName: "mfdAhead"
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 12
+                    color: mfd.model.relative.catching ? Theme.gain : Theme.fog
+                    text: mfd.model.relative.ahead ?? ""
+                }
+                Data {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 12
+                    color: mfd.model.relative.caught ? Theme.caution : Theme.fog
+                    text: mfd.model.relative.behind ?? ""
+                }
+            }
+        }
+    }
+    // The race's order: the leader, and a window round the player that up and down move
+    Component {
+        id: standingsSheet
+
+        Item {
+            id: board
+
+            readonly property var sheet: mfd.model.standings
+            readonly property var rows: sheet.rows ?? []
+
+            Item {
+                width: parent.width
+                height: 14
+
+                Lbl {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 62
+                    anchors.bottom: parent.bottom
+                    color: Theme.dim
+                    text: "Best"
+                }
+                Lbl {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.bottom: parent.bottom
+                    color: Theme.dim
+                    text: "Int"
+                }
+            }
+            Column {
+                y: 20
+                width: parent.width
+                spacing: 2
+
+                Repeater {
+                    model: board.rows.length
+
+                    Column {
+                        id: entry
+
+                        required property int index
+                        readonly property var car: board.rows[index] ?? ({})
+
+                        width: parent.width
+                        spacing: 2
+
+                        CarRow {
+                            id: driver
+
+                            objectName: "mfdStanding"
+                            car: entry.car
+                            height: 23
+
+                            Data {
+                                x: 28 - width
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: driver.mine ? Theme.void_ : Theme.slate
+                                text: driver.car.position ?? ""
+                            }
+                            Row {
+                                readonly property int gained: driver.car.gained ?? 0
+                                readonly property color ink: driver.mine ? Theme.void_ : gained > 0 ? Theme.gain : gained < 0 ? Theme.loss : Theme.dim
+
+                                x: 34
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+
+                                Trend {
+                                    visible: parent.gained !== 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    size: 8
+                                    up: parent.gained > 0
+                                    colour: parent.ink
+                                }
+                                Data {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    size: 10
+                                    color: parent.ink
+                                    text: parent.gained === 0 ? "–" : Math.abs(parent.gained)
+                                }
+                            }
+                            Rectangle {
+                                x: 64
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 3
+                                height: 12
+                                color: driver.mine ? Theme.void_ : driver.car.colour ?? "transparent"
+                            }
+                            Data {
+                                x: 73
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: driver.ink
+                                text: driver.car.code ?? ""
+                            }
+                            CompoundGlyph {
+                                x: 113
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 13
+                                height: 13
+                                compound: driver.car.compound ?? ""
+                            }
+                            Data {
+                                x: 132
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: 10
+                                color: driver.mine ? Theme.void_ : Theme.slate
+                                text: driver.car.stops ?? ""
+                            }
+                            Data {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 62
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: driver.mine ? Theme.void_ : driver.car.fastest ? Theme.best : Theme.fog
+                                text: driver.car.best ?? ""
+                            }
+                            Data {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: driver.ink
+                                text: driver.car.gap ?? ""
+                            }
+                        }
+                        Rectangle {
+                            visible: entry.index === 0 && board.sheet.broken === true
+                            x: 8
+                            width: parent.width - 16
+                            height: 1
+                            color: Theme.line
+                        }
+                    }
+                }
+            }
+            Foot {
+                anchors.bottom: parent.bottom
+
+                Row {
+                    visible: (board.sheet.fastest ?? "") !== ""
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: fastestWord.implicitWidth + 12
+                        height: 16
+                        color: Theme.best
+
+                        UiText {
+                            id: fastestWord
+
+                            anchors.centerIn: parent
+                            role: "chipText"
+                            size: 9
+                            lineHeightFactor: 1
+                            text: "Fastest"
+                        }
+                    }
+                    Data {
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 12
+                        text: board.sheet.fastest ?? ""
+                    }
+                }
+                Lbl {
+                    objectName: "mfdRange"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: board.sheet.range ?? ""
+                }
             }
         }
     }

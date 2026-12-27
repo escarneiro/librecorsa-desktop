@@ -283,6 +283,12 @@ void DriveThread::lookAtRace() {
         return;
     RaceState now = race->state();
     now.limited = !car_.autopilotDrives && crew_.stops().limiter().has_value();
+    if (const std::optional<PitReading> pit = crew_.pit(); pit && now.position > 0) {
+        RaceState::Standing& me = now.order[now.position - 1];
+        me.stops = pit->stops;
+        if (pit->phase == PitPhase::Servicing)
+            me.box = {.done = js::round((pit->total - pit->left) * 100.0) / 100.0, .total = pit->total};
+    }
     race_ = std::make_shared<const RaceState>(std::move(now));
     raceSeen_ = steps_;
 }

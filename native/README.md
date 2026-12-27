@@ -374,7 +374,9 @@ others and the player (follow, pass, cover, give room, go round what stands ther
 
 `sim/race` makes a race of them ("Race AI" on the title screen): the grid, the lights, everybody's laps, and who is where
 (`sim/race_order`, `sim/race_timing`). `sim/race_start` has its lights, its rolling start and what moving too soon costs; the
-lamps at the circuit are `render/start_lamps_look`.
+lamps at the circuit are `render/start_lamps_look`. What the HUD and the result say of the race is in `hud/race_tables` and
+`hud/race_feed`, and `app/race_model` gives it to the screens in `app/qml/race`.
+
 `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):
 

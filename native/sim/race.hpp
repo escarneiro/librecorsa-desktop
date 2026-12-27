@@ -65,6 +65,19 @@ struct RaceState {
         double s = 0.0;
         bool inPits = false;
         CompoundSlot tyres = CompoundSlot::Soft;
+        /// Metres since the line at the start
+        double distance = 0.0;
+        /// Where it started from, 0 for the front
+        std::size_t grid = 0;
+        // Of the player only, until the others stop too (8.16)
+        int stops = 0;
+        struct Box {
+            /// The crew's work (s)
+            double done = 0.0;
+            double total = 0.0;
+        };
+        /// Standing in its box
+        std::optional<Box> box{};
     };
     /// The leader first
     std::vector<Standing> order;

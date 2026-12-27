@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import "ui" as Ui
+import "race" as Race
 
 // The web version's default HUD layout, Blade (BladeHud.tsx), as far as it is ported: the instrument across the bottom
 // centre (speed, the raised gear tile with the rev lights closing in on it, the delta to the best lap, the revs) and
@@ -14,6 +15,10 @@ Item {
     /// The in-car menu's (MfdModel), and the keys and buttons that it shows (ControlBindings)
     required property QtObject mfd
     required property QtObject bindings
+    /// The race against the computer's drivers (RaceModel), while `racing`
+    required property QtObject race
+    property bool racing: false
+    property bool paused: false
     /// The hour and the weather are SceneControls'
     required property QtObject day
     /// The odometer, for testing (SceneControls::odometerShown)
@@ -271,7 +276,7 @@ Item {
     }
 
     // ---- Top left: the order window's header, and the circuit under it ----
-    // (the order window's rows come with racing, and its footer's track limits with the circuits')
+    // (its footer's track limits come with 8.13)
     Column {
         id: topLeft
         x: hud.edge
@@ -282,9 +287,16 @@ Item {
             yScale: hud.fit
         }
 
+        Race.OrderWindow {
+            objectName: "hudRace"
+            visible: hud.racing
+            width: parent.width
+            race: hud.race
+        }
         // OrderHeader: the session, the lap, and the chip of a lap that won't count
         Rectangle {
             objectName: "hudOrderHeader"
+            visible: !hud.racing
             width: parent.width
             height: 36
             color: hud.plate
@@ -594,21 +606,60 @@ Item {
                             sweepAngle: 360
                         }
                     }
-                    // The car
-                    ShapePath {
-                        fillColor: hud.volt
-                        strokeColor: hud.voidInk
-                        strokeWidth: 2.5 * map.u
-                        PathAngleArc {
-                            centerX: map.car.x
-                            centerY: map.car.y
-                            radiusX: 12 * map.u
-                            radiusY: 12 * map.u
-                            startAngle: 0
-                            sweepAngle: 360
-                        }
-                    }
                 }
+            }
+            // The race's other cars, the leader over the rest, and the player's over all
+            component Dot: Rectangle {
+                id: dot
+
+                property point at
+                property real reach: 10.5
+                property string number
+                property real numberSize: 10.5
+                property color ink: hud.voidInk
+
+                x: (at.x - map.box.x) / map.u - reach
+                y: (at.y - map.box.y) / map.u - reach
+                width: 2 * reach
+                height: width
+                radius: reach
+                antialiasing: true
+                border.color: hud.voidInk
+
+                Mono {
+                    anchors.centerIn: parent
+                    text: dot.number
+                    size: dot.numberSize
+                    weight: 800
+                    color: dot.ink
+                }
+            }
+            Repeater {
+                model: hud.model.mapCars.length
+
+                Dot {
+                    required property int index
+                    readonly property var car: hud.model.mapCars[index] ?? ({ x: 0, y: 0 })
+
+                    objectName: "hudMapCar"
+                    visible: car.shown === true
+                    opacity: car.out ? 0.45 : 1
+                    at: Qt.point(car.x, car.y)
+                    color: car.colour ?? "transparent"
+                    border.width: 2
+                    number: car.position ?? ""
+                    numberSize: car.size ?? 10.5
+                    ink: car.dark ? hud.voidInk : hud.chalk
+                }
+            }
+            Dot {
+                objectName: "hudMapPlayer"
+                at: map.car
+                reach: 13.25
+                color: hud.volt
+                border.width: 2.5
+                number: hud.model.mapPlace > 0 ? hud.model.mapPlace : ""
+                numberSize: hud.model.mapPlaceSize
             }
         }
         Item {
@@ -932,6 +983,18 @@ Item {
         }
     }
 
+    // What happens in the race, clear of the order window; nothing is used up while the car waits
+    Race.Broadcast {
+        objectName: "hudBroadcast"
+        visible: hud.racing && !hud.paused
+        race: hud.race
+        anchors.right: parent.right
+        anchors.rightMargin: Math.min(24, Math.max(14, hud.width * 0.022))
+        y: parent.height * 0.38
+        transformOrigin: Item.TopRight
+        scale: hud.fit
+    }
+
     // The odometer, for finding a place on the circuit while testing: not the web's, top centre
     Rectangle {
         objectName: "hudOdometer"
@@ -979,6 +1042,40 @@ Item {
             objectName: "pitPill"
             anchors.horizontalCenter: parent.horizontalCenter
             pit: hud.model.pit
+        }
+        // The race's last lap, as the leader starts it
+        Rectangle {
+            objectName: "finalLapNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.racing && hud.race.finalLap
+            width: lastLap.width + 26
+            height: 40
+            radius: Ui.Theme.rowRadius
+            color: Ui.Theme.alpha(Ui.Theme.void_, 0.84)
+            border.width: 1
+            border.color: Ui.Theme.alpha(Ui.Theme.caution, 0.7)
+
+            Row {
+                id: lastLap
+
+                x: 10
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+
+                Race.Flag {
+                    anchors.verticalCenter: parent.verticalCenter
+                    kind: "white"
+                    size: 22
+                }
+                Ui.UiText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "disp"
+                    size: 17
+                    lineHeightFactor: 1
+                    color: Ui.Theme.caution
+                    text: "Final lap"
+                }
+            }
         }
         Notice {
             objectName: "wrongWayNotice"

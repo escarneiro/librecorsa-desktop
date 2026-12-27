@@ -4,6 +4,7 @@ import "ui" as Ui
 import "settings" as Settings
 import "garage" as Garage
 import "conditions" as Conditions
+import "race" as Race
 
 // Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
 // (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
@@ -33,6 +34,8 @@ Item {
         neutral: "neutral", handbrake: "handbrake", camera: "view", restart: "grid start", autopilot: "autopilot", hud: "HUD",
         racingLine: "racing line", headlights: "headlights"
     })
+    /// A page lies over the drive
+    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || raceSettingsScreen.visible
     /// No settings were kept yet
     property bool firstRun: false
 
@@ -45,6 +48,9 @@ Item {
         mfd: root.scene.mfd
         bindings: root.scene.bindings
         day: root.scene
+        race: root.scene.race
+        racing: root.scene.racing
+        paused: root.scene.paused
         odometerShown: root.scene.odometerShown
         mirror: root.scene.mirrorPlace
         startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
@@ -52,7 +58,7 @@ Item {
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
-        opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
+        opacity: root.pageOpen ? 0 : 1
     }
 
     RaceBoard {
@@ -65,6 +71,10 @@ Item {
         fit: hud.fit
         bindings: root.scene.bindings
         autopilot: root.scene.autopilot
+        circuit: (root.content.circuit || {}).name || ""
+        onRestartAsked: root.scene.restartRace()
+        onMenuAsked: root.scene.toTitle()
+        onPauseAsked: root.scene.paused = true
         visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
     }
 
@@ -86,7 +96,7 @@ Item {
 
         objectName: "usagePlate"
         visible: root.scene.usageShown && !root.scene.title && !root.scene.forPictures
-        opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
+        opacity: root.pageOpen ? 0 : 1
         anchors.horizontalCenter: parent.horizontalCenter
         y: hud.odometerTop + (hud.visible && hud.odometerShown ? 44 * hud.fit : 0)
         width: usageText.implicitWidth + 28
@@ -365,7 +375,7 @@ Item {
         anchors.fill: parent
         scene: root.scene
         visible: root.scene.paused && !root.scene.forPictures
-        opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
+        opacity: root.pageOpen ? 0 : 1
     }
 
     // Beside the view that it moves, while the car waits
@@ -374,7 +384,7 @@ Item {
         anchors.fill: parent
         scene: root.scene
         visible: root.scene.seatPanel && !root.scene.forPictures
-        opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
+        opacity: root.pageOpen ? 0 : 1
     }
 
     // Over the pause menu
@@ -396,6 +406,15 @@ Item {
 
         objectName: "conditionsScreen"
         scene: root.scene
+    }
+
+    Race.RaceSettingsScreen {
+        id: raceSettingsScreen
+
+        objectName: "raceSettingsScreen"
+        scene: root.scene
+        lapMetres: (root.content.circuit || {}).lengthM || 0
+        onRestartAsked: restartCard.open()
     }
 
     // Over the title screen, the pause menu or the Garage
@@ -424,11 +443,34 @@ Item {
         icon: "leave"
         onConfirmed: root.scene.toTitle()
     }
+    // So does the race again
+    Ui.ConfirmDialog {
+        id: restartCard
+
+        objectName: "restartCard"
+        title: "Restart the race?"
+        text: root.scene.raceChanges ? "The race starts again from the grid with your changes, and the laps so far are lost."
+                                     : "The race starts again from the grid, and the laps so far are lost."
+        confirmLabel: root.scene.raceChanges ? "Apply & restart race" : "Restart race"
+        cancelLabel: "Keep driving"
+        icon: "restart"
+        onConfirmed: {
+            if (raceSettingsScreen.visible)
+                raceSettingsScreen.close();
+            root.scene.restartRace();
+        }
+    }
+    // The race's result works its buttons, and leaves the other keys to the drive
+    Binding {
+        target: root.scene
+        property: "resultsOpen"
+        value: raceBoard.resultsShown
+    }
     // Their keys and pad are their own
     Binding {
         target: root.scene
         property: "settingsOpen"
-        value: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || quitCard.visible
+        value: root.pageOpen || quitCard.visible || restartCard.visible
     }
     Connections {
         target: root.scene
@@ -443,6 +485,12 @@ Item {
         }
         function onConditionsAsked() {
             Qt.callLater(() => conditionsScreen.open());
+        }
+        function onRaceSettingsAsked() {
+            Qt.callLater(() => raceSettingsScreen.open());
+        }
+        function onRestartAsked() {
+            Qt.callLater(() => restartCard.open());
         }
         function onTitleAsked() {
             Qt.callLater(() => quitCard.open());

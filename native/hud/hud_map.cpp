@@ -31,8 +31,8 @@ HudMap buildHudMap(const Track& track) {
         return out;
     // In driving order: a point-to-point course's road from before its start, a circuit's whole lap
     const std::size_t first =
-        course ? static_cast<std::size_t>(std::fmod(std::ceil(course->startS / length * static_cast<double>(n)),
-                                                     static_cast<double>(n)))
+        course ? static_cast<std::size_t>(std::fmod(
+                     std::ceil(course->startS / length * static_cast<double>(n)), static_cast<double>(n)))
                : 0;
     std::vector<std::size_t> order;
     for (std::size_t k = 0; k < n; k++) {
@@ -118,7 +118,8 @@ BladeMapView bladeMap(const HudMap& map, double progress, bool local) {
         out.height = wPx * aspect;
     }
     const double sfLen = 9.0 * u;
-    out.startLine = {start[0] - nx * sfLen, start[1] - ny * sfLen, start[0] + nx * sfLen, start[1] + ny * sfLen};
+    out.startLine = {start[0] - nx * sfLen, start[1] - ny * sfLen, start[0] + nx * sfLen,
+                     start[1] + ny * sfLen};
     out.outlineWidth = 11.0 * u;
     out.roadWidth = 4.0 * u;
     out.startOutlineWidth = 7.0 * u;
@@ -127,6 +128,33 @@ BladeMapView bladeMap(const HudMap& map, double progress, bool local) {
     out.carRadius = 12.0 * u;
     out.carEdge = 2.5 * u;
     return out;
+}
+
+std::vector<BladeDot> bladeDots(const HudMap& map, double progress, bool local,
+                                std::span<const double> others) {
+    std::vector<BladeDot> out;
+    const auto [cx, cy] = mapPoint(map, progress);
+    const double rot = local ? -kPi / 2.0 - mapHeading(map, progress) : 0.0;
+    const double cos = js::cos(rot);
+    const double sin = js::sin(rot);
+    const double reach = kLocalRadiusM * map.unitsPerM * 0.9;
+    for (const double other : others) {
+        const auto [x, y] = mapPoint(map, other);
+        if (!local) {
+            out.push_back({{x, y}, true});
+            continue;
+        }
+        const std::array<double, 2> at{cx + (x - cx) * cos - (y - cy) * sin,
+                                       cy + (x - cx) * sin + (y - cy) * cos};
+        out.push_back({at, js::hypot(at[0] - cx, at[1] - cy) <= reach});
+    }
+    return out;
+}
+
+double dotNumberSize(int position, bool player) {
+    if (player)
+        return position > 9 ? 11.5 : 13.0;
+    return position > 9 ? 9.5 : 10.5;
 }
 
 } // namespace lcd::hud

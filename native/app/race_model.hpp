@@ -1,6 +1,9 @@
 #pragma once
 
+#include "app/race_drivers.hpp"
 #include "audio/car_sound.hpp"
+#include "hud/race_feed.hpp"
+#include "hud/race_tables.hpp"
 #include "hud/start_board.hpp"
 #include "sim/race.hpp"
 
@@ -18,8 +21,8 @@ namespace lcd {
 struct DriveState;
 struct PlayerSettings;
 
-/// The race against the computer's drivers as the screens show it: the lights, where the player is, and the
-/// result. For later (8.12): the order and the gaps on the HUD, its messages.
+/// The race against the computer's drivers as the screens show it: the lights, the order and the gaps, what
+/// happens to whom, and the result
 class RaceModel : public QObject {
     Q_OBJECT
     /// The driven car is in a race
@@ -39,20 +42,41 @@ class RaceModel : public QObject {
     Q_PROPERTY(int reaction READ reaction NOTIFY changed)
     /// The player's race ended without the flag: {title, why}, else empty
     Q_PROPERTY(QVariantMap out READ out NOTIFY changed)
-    /// Once the player has finished or is out: {place, code, colour, player, time, best, out}, the winner
-    /// first
-    Q_PROPERTY(QVariantList results READ results NOTIFY changed)
-    /// They don't change any more
-    Q_PROPERTY(bool closed READ closed NOTIFY changed)
+    /// The page after it, once the player has finished or is out: {rows: [{place, code, colour, player,
+    /// gained, moved, laps, penalty, time, tone, why, best, fastest}], out, badge, laps, state, closed, mine,
+    /// detail, started}, the winner first. `moved` is whether `gained` is known, `mine` the player's own row
+    Q_PROPERTY(QVariantMap results READ results NOTIFY resultsChanged)
+
+    /// The order window's header: {flag ("none", "green", "finalLap", "finish", "disqualified", "retired"),
+    /// word, counter, of, lastLap}
+    Q_PROPERTY(QVariantMap header READ header NOTIFY orderChanged)
+    /// And its rows: {code, colour, player, position, out, finished, penalty, compound, trend, gap, last}
+    Q_PROPERTY(QVariantList order READ order NOTIFY orderChanged)
+    /// Some are left out under the leader
+    Q_PROPERTY(bool orderBroken READ orderBroken NOTIFY orderChanged)
+    /// The gaps are to the leader, not to the player
+    Q_PROPERTY(bool toLeader READ toLeader NOTIFY orderChanged)
+    /// What has just happened to somebody: {id, kind, code, colour, player, detail, compound, leaving}, or
+    /// empty
+    Q_PROPERTY(QVariantMap card READ card NOTIFY cardChanged)
+    /// Two who fight for a place: {id, title, ahead, behind, gap, forecast}, or empty
+    Q_PROPERTY(QVariantMap battle READ battle NOTIFY battleChanged)
+    /// The leader has just started the last lap
+    Q_PROPERTY(bool finalLap READ finalLap NOTIFY finalLapChanged)
+    /// The pause menu's line: "Lap 3 of 10", or with the time left, and "P2 of 12"
+    Q_PROPERTY(QString lapLine READ lapLine NOTIFY changed)
+    Q_PROPERTY(QString placeLine READ placeLine NOTIFY changed)
 
 public:
     using QObject::QObject;
 
     /// A frame of the driven car, in a race or in none
     /// @param launchRevs `launchRevs` of the car
+    /// @param nowMs as HudModel::update's
+    /// @param waits the car stands still for a menu: cards and battles aren't seen meanwhile
     /// @returns the tone that is due
     std::optional<RaceCue> update(const DriveState& car, const std::array<double, 2>& launchRevs,
-                                  hud::SpeedUnit unit);
+                                  const PlayerSettings& settings, double nowMs, bool waits);
     /// No car is driven
     void clear();
 
@@ -64,8 +88,16 @@ public:
     int jumpPenalty() const;
     int reaction() const { return state_ && state_->reaction ? static_cast<int>(*state_->reaction) : -1; }
     QVariantMap out() const;
-    QVariantList results() const;
-    bool closed() const { return state_ && state_->closed; }
+    QVariantMap results() const { return results_; }
+    QVariantMap header() const;
+    QVariantList order() const;
+    bool orderBroken() const { return window_.broken; }
+    bool toLeader() const { return toLeader_; }
+    QVariantMap card() const { return card_; }
+    QVariantMap battle() const { return battle_; }
+    bool finalLap() const { return finalLap_; }
+    QString lapLine() const;
+    QString placeLine() const;
 
     /// The grid as it will line up, the front first: {code, colour, player}. Luck in the others' order isn't
     /// foreseen, and a player with a place by chance is left out.
@@ -74,11 +106,37 @@ public:
 signals:
     void changed();
     void startChanged();
+    void resultsChanged();
+    void orderChanged();
+    void cardChanged();
+    void battleChanged();
+    void finalLapChanged();
 
 private:
+    /// Another race: nothing of the last one's cards and battles
+    void forget();
+    void showOrder(const PlayerSettings& settings);
+    void showResults();
+    /// @param fresh the race has moved on since the last time
+    /// @param own the player drives: only their own battles count
+    void showFeed(bool fresh, bool cards, bool own, double nowMs);
+
     std::shared_ptr<const RaceState> state_;
     std::optional<hud::RollingBoard> board_;
     std::optional<hud::LaunchCue> cue_;
+    RaceDrivers drivers_;
+    hud::RaceHeader header_;
+    hud::OrderWindow window_;
+    bool toLeader_ = false;
+    QVariantMap results_;
+    hud::RaceEventDetector events_;
+    hud::RaceCards cards_;
+    hud::BattleTracker battles_;
+    hud::FinalLapCue lastLap_;
+    QVariantMap card_;
+    QVariantMap battle_;
+    bool finalLap_ = false;
+    std::optional<hud::Battle> fight_;
 };
 
 } // namespace lcd

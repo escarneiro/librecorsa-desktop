@@ -100,6 +100,8 @@ struct Cases {
             perLap = in.within(0.5, 4.0);
         double fuel = in.within(0.0, 3.0) * perLap.value_or(2.0);
         std::uint64_t runId = 0;
+        std::optional<double> toGo;
+        bool active = true;
         const int steps = static_cast<int>(std::floor(in.within(100.0, 1500.0)));
         for (int k = 0; k < steps; k++) {
             now += chance(0.002) ? in.around(-7000.0, 7000.0) : in.within(4.0, 200.0);
@@ -114,7 +116,11 @@ struct Cases {
             }
             if (chance(0.001))
                 runId++;
-            const auto notice = watch.update(now, fuel, perLap, runId);
+            if (chance(0.01))
+                toGo = chance(0.5) ? std::nullopt : std::optional(in.within(0.0, 2.0));
+            if (chance(active ? 0.001 : 0.05))
+                active = !active;
+            const auto notice = watch.update(now, fuel, perLap, runId, toGo, active);
             out.push_back(notice ? static_cast<double>(notice->level) : 0.0);
             out.push_back(notice ? notice->lapsLeft : kNone);
         }

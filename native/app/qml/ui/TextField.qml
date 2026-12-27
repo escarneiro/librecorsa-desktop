@@ -39,6 +39,7 @@ Column {
     UiText {
         role: "fieldLabel"
         text: field.label
+        visible: text !== ""
     }
 
     Item {

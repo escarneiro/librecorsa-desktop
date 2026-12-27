@@ -1,9 +1,12 @@
 #include "app/hud_model.hpp"
 
+#include "app/race_drivers.hpp"
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 #include "hud/damage_words.hpp"
 #include "hud/pit_sheets.hpp"
+#include "hud/race_feed.hpp"
+#include "hud/race_tables.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/race.hpp"
 #include "sim/track.hpp"
@@ -193,7 +196,10 @@ void HudModel::updateNotices(const DriveState& car, std::uint64_t runId, double 
     // To 2 places, as the web's telemetry has it
     const double fuel = js::round(car.fuel * 100.0) / 100.0;
     fuelUse_.update(runId, car.times.lap, fuel);
-    const auto lowFuel = lowFuelWatch_.update(nowMs, fuel, fuelUse_.perLap(), runId);
+    const RaceState* race = car.race.get();
+    const auto lowFuel = lowFuelWatch_.update(nowMs, fuel, fuelUse_.perLap(), runId,
+                                              hud::raceLapsToGo(race, car.place.s / trackLength_),
+                                              race == nullptr || race->phase == RaceState::Phase::Racing);
 
     const bool sameFuel =
         lowFuel.has_value() == lowFuel_.has_value() &&
@@ -215,7 +221,7 @@ QString HudModel::fuelLeft() const {
     return lowFuel_ ? text(js::toFixed(lowFuel_->lapsLeft, 1)) + QStringLiteral(" laps left") : QString();
 }
 
-void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs) {
+void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers) {
     updateNotices(car, runId, nowMs);
     updatePit(car);
     updateDamage(car, runId, nowMs);
@@ -255,10 +261,11 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs) 
     if (!map_.points.empty()) {
         progress_ = car.place.s / trackLength_;
         const hud::BladeMapView view = hud::bladeMap(map_, progress_, mapLocal_);
-        if (!sameView(view, view_)) {
+        const bool turned = !sameView(view, view_);
+        if (turned)
             view_ = view;
+        if (updateMapCars(car.race.get(), drivers) || turned)
             emit mapMoved();
-        }
     }
     // The lap counted from the run's first (`displayLapNumber` over `useSessionLapBase`)
     if (lapRun_ != runId) {
@@ -283,23 +290,40 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs) 
     const QString lapWord = times.outLap ? QStringLiteral("Out lap")
                                          : (pointToPoint_ ? QStringLiteral("Run %1") : QStringLiteral("Lap %1"))
                                                .arg(std::max(1, times.lap - lapBase_));
-    const RaceState* race = car.race.get();
-    const QString word =
-        race == nullptr ? lapWord
-        : race->laps
-            ? QStringLiteral("Lap %1/%2 · P%3/%4")
-                  .arg(race->lap)
-                  .arg(*race->laps)
-                  .arg(race->position)
-                  .arg(race->order.size())
-            : QStringLiteral("Lap %1 · P%2/%3").arg(race->lap).arg(race->position).arg(race->order.size());
-    if (shown_ && same(readings, r_) && word == lapWord_ && racing_ == (race != nullptr))
+    if (shown_ && same(readings, r_) && lapWord == lapWord_)
         return;
-    racing_ = race != nullptr;
     r_ = readings;
-    lapWord_ = word;
+    lapWord_ = lapWord;
     shown_ = true;
     emit changed();
+}
+
+bool HudModel::updateMapCars(const RaceState* race, const RaceDrivers& drivers) {
+    QVariantList now;
+    if (race != nullptr) {
+        const std::vector<hud::MapCar> cars = hud::mapCars(*race, trackLength_);
+        std::vector<double> progress;
+        for (const hud::MapCar& car : cars)
+            progress.push_back(car.progress);
+        const std::vector<hud::BladeDot> dots = hud::bladeDots(map_, progress_, mapLocal_, progress);
+        for (std::size_t i = 0; i < cars.size(); i++) {
+            const QString colour = drivers.colour(cars[i].car);
+            now.append(QVariantMap{{"x", dots[i].at[0]},
+                                   {"y", dots[i].at[1]},
+                                   {"shown", dots[i].shown},
+                                   {"position", cars[i].position},
+                                   {"colour", colour},
+                                   {"dark", hud::darkInkOn(colour.mid(1).toUInt(nullptr, 16))},
+                                   {"out", cars[i].out},
+                                   {"size", hud::dotNumberSize(cars[i].position, false)}});
+        }
+    }
+    const int place = race != nullptr ? static_cast<int>(race->position) : 0;
+    if (place == mapPlace_ && now == mapCars_)
+        return false;
+    mapPlace_ = place;
+    mapCars_ = std::move(now);
+    return true;
 }
 
 void HudModel::hide() {

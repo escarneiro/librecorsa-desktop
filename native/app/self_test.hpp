@@ -61,6 +61,13 @@ private:
     /// A race from the title screen: its panel's start, then its lights, and the same race once more
     const char* askForRace();
     const char* tryRace();
+    const char* tryRaceScreens();
+    const char* tryRaceMenu();
+    /// To the title screen
+    const char* tryRaceResult();
+    void pressKey(int which);
+    /// Within 5 s
+    bool soon(const std::function<bool()>& so);
     const char* tryRollingStart();
     /// Of the race's start
     bool showsOfRace(const char* name);

@@ -4403,7 +4403,7 @@ var rows = {
   "id": "virtualMirror",
   "kind": "segmented",
   "label": "Virtual mirror (HUD)",
-  "hint": "The rear-view strip at the top of the screen. Auto keeps it for races, which come later; Always shows it in every view near the car. The mirrors on the car itself are a separate setting: Car mirrors (3D), under Display > Graphics.",
+  "hint": "The rear-view strip at the top of the screen. Auto keeps it for drives with other cars; Always shows it in every view near the car. The mirrors on the car itself are a separate setting: Car mirrors (3D), under Display > Graphics.",
   "advanced": false,
   "key": "hud.virtualMirror",
   "def": "auto",
@@ -4502,7 +4502,7 @@ var rows = {
   "id": "noticeSize",
   "kind": "segmented",
   "label": "Race notices",
-  "hint": "Compact shows the warnings (wrong way, low fuel) as one slim line, without the detail",
+  "hint": "Compact shows the notices (wrong way, low fuel, final lap) as one slim line, without the detail",
   "advanced": false,
   "key": "hud.noticeSize",
   "def": "full",
@@ -4514,6 +4514,34 @@ var rows = {
    {
     "id": "compact",
     "label": "Compact"
+   }
+  ]
+ },
+ "raceEventCards": {
+  "id": "raceEventCards",
+  "kind": "toggle",
+  "label": "Race event cards",
+  "hint": "Shows driver cards in AI races for wins, lead changes, fastest laps, pit stops and retirements, plus battle forecast banners.",
+  "advanced": false,
+  "key": "hud.raceEventCards",
+  "def": true
+ },
+ "towerGaps": {
+  "id": "towerGaps",
+  "kind": "segmented",
+  "label": "Timing tower gaps",
+  "hint": null,
+  "advanced": true,
+  "key": "hud.towerGaps",
+  "def": "interval",
+  "options": [
+   {
+    "id": "interval",
+    "label": "Interval"
+   },
+   {
+    "id": "leader",
+    "label": "To leader"
    }
   ]
  },
@@ -4705,6 +4733,41 @@ var rows = {
   "advanced": true,
   "key": "graphics.roadDetailBlur",
   "def": false
+ },
+ "maxVisibleCars": {
+  "id": "maxVisibleCars",
+  "kind": "select",
+  "label": "Max visible cars",
+  "hint": "Limits how many cars are rendered, prioritising those nearest you while the rest keep racing. Lower values help slower devices in large grids.",
+  "advanced": false,
+  "key": "graphics.maxVisibleCars",
+  "def": "auto",
+  "options": [
+   {
+    "id": "auto",
+    "label": "Auto (all)"
+   },
+   {
+    "id": "0",
+    "label": "All"
+   },
+   {
+    "id": "20",
+    "label": "20 cars"
+   },
+   {
+    "id": "12",
+    "label": "12 cars"
+   },
+   {
+    "id": "8",
+    "label": "8 cars"
+   },
+   {
+    "id": "4",
+    "label": "4 cars"
+   }
+  ]
  },
  "speedFov": {
   "id": "speedFov",
@@ -5426,6 +5489,30 @@ var texts = {
   "sound": "Sound",
   "interfaceSound": "Interface sound",
   "interfaceSoundOff": "Interface sound is off"
+ },
+ "maxVisibleCars": {
+  "autoAll": "Auto (all)",
+  "autoCount": "Auto ({count})",
+  "all": "All",
+  "count": "{count} cars"
+ },
+ "profile": {
+  "title": "Driver",
+  "name": "Name",
+  "code": "Code",
+  "colour": "Colour",
+  "colourGroup": "Colour",
+  "otherColour": "Other colour",
+  "colours": {
+   "red": "Red",
+   "teal": "Teal",
+   "orange": "Orange",
+   "blue": "Blue",
+   "racingGreen": "Racing green",
+   "navy": "Navy",
+   "silver": "Silver",
+   "lime": "Lime"
+  }
  },
  "practiceDamage": {
   "off": "No damage in practice",

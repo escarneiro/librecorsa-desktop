@@ -4,6 +4,7 @@
 #include "app/garage_model.hpp"
 #include "app/hud_model.hpp"
 #include "app/mfd_model.hpp"
+#include "app/race_model.hpp"
 #include "app/ui_cues.hpp"
 #include "content/setup_share.hpp"
 #include "sim/setup_sheet.hpp"
@@ -44,6 +45,12 @@ QQuickItem* shownItem(QQuickItem* from, const QString& name) {
         if (QQuickItem* found = shownItem(child, name))
             return found;
     return nullptr;
+}
+
+/// The same, if it is to be seen
+QQuickItem* visibleItem(QQuickItem* from, const QString& name) {
+    QQuickItem* found = shownItem(from, name);
+    return found != nullptr && found->isVisible() ? found : nullptr;
 }
 
 constexpr int kFramesPerSize = 12;
@@ -670,9 +677,8 @@ const char* SelfTest::tryRace() {
     if (!showsOfRace("launchCue") || !showsOfRace("launchClutch") || showsOfRace("jumpStart") ||
         showsOfRace("holdThrottle"))
         return "what to do before a start by the clutch isn't shown";
-    if (static_cast<HudModel*>(scene.hud())->session() != "Race" ||
-        !static_cast<HudModel*>(scene.hud())->lapWord().contains("P4/4"))
-        return "the HUD doesn't say that it is a race";
+    if (const char* problem = tryRaceScreens())
+        return problem;
     if (!driveUntil(10.0, [&](const DriveState& car) { return phase(car) == RaceState::Phase::Racing; }) ||
         !driveUntil(10.0, [&](const DriveState&) { return scene.othersMoving() == 3; }))
         return "the race didn't start";
@@ -680,8 +686,8 @@ const char* SelfTest::tryRace() {
     if (lights->isVisible())
         return "the race's lights stayed";
     // The same race from its lights
-    scene.setPaused(true);
-    scene.choose(static_cast<int>(SceneControls::MenuItem::GridStart));
+    if (const char* problem = tryRaceMenu())
+        return problem;
     if (!driveUntil(20.0, [&](const DriveState& car) {
             return car.race && phase(car) == RaceState::Phase::Lights && car.race->lights == 5;
         }))
@@ -689,9 +695,167 @@ const char* SelfTest::tryRace() {
     for (std::size_t i = 0; i < grid.size(); i++)
         if (scene.liveState()->race->order[i].car != grid[i].car)
             return "the race started again on another grid";
-    scene.toTitle();
+    if (const char* problem = tryRaceResult())
+        return problem;
     if (scene.live() || scene.racing())
         return "the race went on after it was left";
+    return nullptr;
+}
+
+void SelfTest::pressKey(int which) {
+    for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+        QKeyEvent event(type, which, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &event);
+    }
+    window_.scene().state();
+}
+
+bool SelfTest::soon(const std::function<bool()>& so) {
+    for (int i = 0; i < 500; i++) {
+        window_.scene().state();
+        QCoreApplication::processEvents();
+        if (so())
+            return true;
+        QThread::msleep(10);
+    }
+    return false;
+}
+
+const char* SelfTest::tryRaceScreens() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto* race = static_cast<RaceModel*>(scene.race());
+    const auto* hud = static_cast<HudModel*>(scene.hud());
+    if (text("hudRaceLap") != "1 lap" || visibleItem(root, "hudOrderHeader") != nullptr)
+        return "the HUD doesn't say that it is a race";
+    const QVariantList order = race->order();
+    const QVariantMap last = order.isEmpty() ? QVariantMap() : order.last().toMap();
+    if (order.size() != 4 || race->orderBroken() || !last.value("player").toBool() ||
+        last.value("position").toInt() != 4 || last.value("code").toString().size() != 3 ||
+        visibleItem(root, "hudOrderRow") == nullptr)
+        return "the HUD doesn't show the race's order";
+    if (hud->mapCars().size() != 3 || hud->mapPlace() != 4 || visibleItem(root, "hudMapPlayer") == nullptr)
+        return "the map doesn't show the race's cars";
+    // The in-car menu's two sheets of a race
+    auto* mfd = static_cast<MfdModel*>(scene.mfd());
+    const PlayerSettings before = scene.settings();
+    mfd->showTab("info");
+    mfd->showSheet("rel");
+    if (!soon([&] { return visibleItem(root, "mfdNear") != nullptr; }) ||
+        mfd->relative().value("rows").toList().size() != 4)
+        return "the in-car menu doesn't show who is near";
+    mfd->showSheet("stnd");
+    if (!soon([&] { return visibleItem(root, "mfdStanding") != nullptr; }) ||
+        mfd->standings().value("rows").toList().size() != 4 || text("mfdRange").isEmpty())
+        return "the in-car menu doesn't show the race's standings";
+    scene.changeSettings(before);
+    return nullptr;
+}
+
+const char* SelfTest::tryRaceMenu() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    const PlayerSettings before = scene.settings();
+    const auto asks = [&](bool in) {
+        const auto* card = root->findChild<QObject*>("restartCard");
+        return card != nullptr && soon([&] {
+                   const QQuickItem* focus = root->window()->activeFocusItem();
+                   return card->property("opened").toBool() == in &&
+                          card->property("visible").toBool() == in &&
+                          (focus != nullptr && focus->property("text").toString() == "Keep driving") == in;
+               });
+    };
+    pressKey(Qt::Key_Escape);
+    if (!scene.paused() || visibleItem(root, "pauseRace1") == nullptr ||
+        !visibleItem(root, "pauseRace1")->property("text").toString().endsWith(" of 4"))
+        return "the pause menu doesn't say where the race is";
+    if (scene.menuItems().size() != 7 || scene.menuItems()[1] != "Restart race" ||
+        scene.menuItems()[2] != "Race settings")
+        return "the pause menu isn't a race's";
+    // Its settings, changed: they ask for a start of their own
+    pressKey(Qt::Key_Down);
+    pressKey(Qt::Key_Down);
+    pressKey(Qt::Key_Return);
+    if (!soon([&] { return visibleItem(root, "raceSettingsApply") != nullptr && scene.settingsOpen(); }))
+        return "the pause menu's Race settings didn't open";
+    scene.setSettings({{"race.laps", 7.0}});
+    if (!scene.raceChanges() || scene.menuItems()[1] != "Apply & restart race" ||
+        !scene.liveState()->race->laps || *scene.liveState()->race->laps != 1)
+        return "a race under way took other settings, or doesn't say that they wait";
+    scene.changeSettings(before);
+    if (scene.raceChanges())
+        return "a race's own settings count as changed";
+    QMetaObject::invokeMethod(root->findChild<QQuickItem*>("raceSettingsScreen"), "close");
+    if (!soon([&] { return !scene.settingsOpen(); }) || !scene.paused() || scene.menuChoice() != 2)
+        return "Race settings didn't go back to the pause menu";
+    // Restarting asks first
+    pressKey(Qt::Key_Up);
+    pressKey(Qt::Key_Return);
+    if (!asks(true) || !scene.paused())
+        return "Restart race didn't ask";
+    pressKey(Qt::Key_Return);
+    if (!asks(false) || !scene.paused() || scene.liveState()->race->phase != RaceState::Phase::Racing)
+        return "Keep driving didn't keep the race";
+    pressKey(Qt::Key_Return);
+    if (!asks(true))
+        return "Restart race didn't ask a second time";
+    pressKey(Qt::Key_Right);
+    pressKey(Qt::Key_Return);
+    if (!asks(false) || scene.paused())
+        return "the race didn't start again from its question";
+    return nullptr;
+}
+
+const char* SelfTest::tryRaceResult() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    // With damage, a hit that nothing survives ends it for the player
+    scene.setSettings({{"race.damage", "full"}});
+    if (!scene.raceChanges())
+        return "a race's damage isn't among its settings";
+    scene.restartRace();
+    if (!soon([&] { return scene.racing() && scene.liveState() && scene.liveState()->race; }))
+        return "the race didn't start again with other settings";
+    if (!driveUntil(30.0, [](const DriveState& car) {
+            return car.race && car.race->phase == RaceState::Phase::Racing;
+        }))
+        return "the race with other settings didn't start";
+    scene.hitCar("rear", 60.0);
+    if (!driveUntil(5.0, [](const DriveState& car) { return car.race->phase == RaceState::Phase::Finished; }))
+        return "a wreck didn't end the race for the player";
+    if (!soon([&] { return scene.resultsOpen() && visibleItem(root, "raceResultsCard") != nullptr; }))
+        return "the race's result isn't shown";
+    const auto* race = static_cast<RaceModel*>(scene.race());
+    if (race->results().value("rows").toList().size() != 4 ||
+        visibleItem(root, "raceResultsOut") == nullptr ||
+        visibleItem(root, "raceResultsPlace")->property("text").toString() != "DNF")
+        return "the race's result doesn't say how it ended";
+    const QQuickItem* again = visibleItem(root, "resultsRestart");
+    if (again == nullptr || !soon([&] { return again->hasActiveFocus(); }))
+        return "the race's result doesn't start on Restart race";
+    // Esc still pauses, and the result comes back after it
+    pressKey(Qt::Key_Escape);
+    if (!scene.paused() || !soon([&] { return !scene.resultsOpen(); }))
+        return "Esc didn't pause from the race's result";
+    pressKey(Qt::Key_Escape);
+    if (scene.paused() || !soon([&] { return scene.resultsOpen() && again->hasActiveFocus(); }))
+        return "the race's result didn't come back";
+    // A press meant for the car does nothing yet
+    pressKey(Qt::Key_Left);
+    if (!visibleItem(root, "resultsMenu")->hasActiveFocus())
+        return "Left didn't go to the result's Main menu";
+    pressKey(Qt::Key_Return);
+    if (scene.title())
+        return "the race's result took a press as it opened";
+    if (!soon([&] { return visibleItem(root, "raceResults")->property("ready").toBool(); }))
+        return "the race's result took no press at all";
+    pressKey(Qt::Key_Return);
+    if (!scene.title())
+        return "the race's result didn't go to the main menu";
     return nullptr;
 }
 
@@ -1890,7 +2054,7 @@ const char* SelfTest::tryMfd() {
     if (mfd->folded())
         return "the in-car menu didn't open again";
     if (const auto car = scene.liveState())
-        mfd->update(*car, 0, 1e15);
+        mfd->update(*car, 0, 1e15, {}, LapDeltaTracker(1000.0), 1000.0);
     if (!mfd->folded())
         return "the in-car menu didn't close by itself";
     scene.setGamepad(std::nullopt);

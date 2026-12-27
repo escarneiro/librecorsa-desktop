@@ -74,6 +74,8 @@ struct MfdNav {
     /// And on the Pit tab
     int pitRow = 0;
     MfdSheet sheet = MfdSheet::Relative;
+    /// Of the standings: lines away from the player
+    int scroll = 0;
 
     bool operator==(const MfdNav&) const = default;
 };
@@ -86,7 +88,8 @@ struct MfdMove {
 /// What a press does. One on a closed menu only opens it: it never changes the car
 /// @param rows how many dials the car has
 /// @param pit whether there is a Pit tab
-MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit = false);
+/// @param scrolls how far the standings go up and down
+MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit = false, std::array<int, 2> scrolls = {});
 
 /// The four ways' buttons, which repeat while they are held
 class MfdRepeat {

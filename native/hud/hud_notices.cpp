@@ -21,6 +21,8 @@ constexpr double kForward = 0.5;
 
 constexpr double kLowLaps = 1.5;
 constexpr double kCriticalLaps = 0.5;
+/// Of a lap: what is enough for the flag is no more than that over it
+constexpr double kFinishMargin = 0.05;
 constexpr double kFuelNoticeMs = 6000.0;
 /// A lap that takes less burns none (kg)
 constexpr double kLeastUse = 0.01;
@@ -133,8 +135,8 @@ std::optional<double> fuelLaps(double fuel, std::optional<double> perLap) {
     return fuel / *perLap;
 }
 
-std::optional<LowFuel> lowFuelLevel(std::optional<double> lapsLeft) {
-    if (!lapsLeft || *lapsLeft >= kLowLaps)
+std::optional<LowFuel> lowFuelLevel(std::optional<double> lapsLeft, std::optional<double> toGo) {
+    if (!lapsLeft || *lapsLeft >= kLowLaps || (toGo && *lapsLeft >= *toGo + kFinishMargin))
         return std::nullopt;
     return *lapsLeft < kCriticalLaps ? LowFuel::Critical : LowFuel::Low;
 }
@@ -145,13 +147,16 @@ void LowFuelWatch::reset() {
 }
 
 std::optional<LowFuelWatch::Notice> LowFuelWatch::update(double nowMs, double fuel,
-                                                         std::optional<double> perLap, std::uint64_t runId) {
+                                                         std::optional<double> perLap, std::uint64_t runId,
+                                                         std::optional<double> toGo, bool active) {
     if (runId_ != runId) {
         runId_ = runId;
         reset();
     }
+    if (!active)
+        return std::nullopt;
     const std::optional<double> lapsLeft = fuelLaps(fuel, perLap);
-    const std::optional<LowFuel> level = lowFuelLevel(lapsLeft);
+    const std::optional<LowFuel> level = lowFuelLevel(lapsLeft, toGo);
     const int rank = level ? static_cast<int>(*level) : 0;
     if (rank < called_) {
         // More fuel again: this one may be called again

@@ -509,7 +509,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
 | [x] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
 | [x] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
-| [ ] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
+| [x] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
 | [ ] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
 | [ ] | **8.14** Flags: yellow, blue and the virtual safety car (`blue-flags.ts`, `yellow-passes.ts`, `vsc.ts`), on the HUD, at the marshals' posts and on the cars' panels (`flag-panels.ts`) | M | A stopped car brings them out and they go in again |
 | [ ] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
@@ -557,8 +557,7 @@ field is made of its hosted cars; here it races with the test car and the player
 - A car's doors, bonnet, boot and wings move by its mod's notes (`car-ext-animations.ts`; `car-extras-reference.ts`).
   Other than in the web, a wing that would move what a switch opens stays still: the Scirocco's mod has its bonnet, boot
   and sunroof as wings too, which in the web gape open as it drives
-- Left out: the Pit tab, for 8.4; other cars in Relative and Standings and the hint to scroll them, for 8.12; Energy and
-  Radar, which no car here or no style of the HUD here has; the drive modes; the wet road's own traction control in a
+- Left out: Energy and Radar, which no car here or no style of the HUD here has; the drive modes; the wet road's own traction control in a
   preset (`presetWetTc`); the preset's name on a car's own dash (`presetNotice`)
 - With the HUD off a preset's key still puts it on, but nothing says so: the notice is the HUD's here
 
@@ -629,8 +628,7 @@ field is made of its hosted cars; here it races with the test car and the player
   the lower clock it chose. Standing, on Medium 4.6 ms (2.6 without them), and on Low 2.2
 - `--field 20` puts that many about the player's car, `--field 20,ID,ID` takes listed models. Since 8.8 the computer
   drives them in a drive. Auto for the HUD's mirror has it on while others are about
-- Left out: the other cars' headlights on the road (`opponent-beams.ts`); their own dashes, which are dark; how many are
-  shown, for the player to choose (8.12); ghosts (milestone 9) and a name over a car (online)
+- Left out: the other cars' headlights on the road (`opponent-beams.ts`); their own dashes, which are dark; ghosts (milestone 9) and a name over a car (online)
 
 8.7, cars against cars (`sim/car_wake`, `sim/car_contact`, `sim/cars_together`):
 
@@ -706,7 +704,7 @@ field is made of its hosted cars; here it races with the test car and the player
   once all are in, or some time after the leader
 - 16 whole races are the web's to the last bit, with all that a race says of itself every quarter of a second: over laps
   and over time, a player who drives, lets the autopilot drive, is lapped, or goes out
-- Not here yet: who is where on the HUD beyond "P2/4", messages, a full result page (8.12, for now a plain table), penalties
+- Not here yet: penalties
   (8.13), flags (8.14), fuel (8.15), stops (8.16), a real qualifying (8.17). Other models among the opponents have only
   `--field`
 
@@ -724,7 +722,25 @@ field is made of its hosted cars; here it races with the test car and the player
   only while a race waits for them
 - 27 more whole races are the web's to the last bit (rolling, by the clutch, too soon, asleep, in rain, the player wandering
   across the road), and the places and the speed of a rolling start on 300 made-up circuits
-- Not here yet: the penalties' own messages (8.12, 8.13); the web's tips before the lights, which only a countdown shows
+- Not here yet: the penalties' own messages (8.13); the web's tips before the lights, which only a countdown shows
+
+8.12, the race on the screen (`hud/race_feed`, `hud/race_tables`, `app/race_model`, `app/race_drivers`, `qml/race/`):
+
+- The order window at the top left: the lap, the flag, the leader and the cars round the player, with the gaps (to the player
+  or to the leader: Settings › Display › HUD), how each moves, tyres and last laps. The map has every car by its place
+- "Final lap" as the leader starts it, and cards for a new leader, a fastest lap, a stop, a retirement and the winner; the
+  battle for a place with what becomes of it. While the player drives only their own battles (Race event cards turns it off)
+- The in-car menu's Relative (who is near, and by how much a lap that changes) and Standings, which up and down scroll
+- The result two seconds after the flag, for the web's podium scene there: the table, the player's own race, and Restart
+  race or Main menu, with keys, pad or mouse. Main menu isn't in the web's. A press in its first 0.7 s does nothing, and
+  Esc still pauses
+- Paused: the lap and the place, and Race settings, which count from the next start: Restart race then is "Apply & restart
+  race". It asks first
+- Settings › Driver has the player's three letters and colour, Display › Graphics how many cars are drawn. "Low fuel" knows
+  how far the race still goes
+- Checked against what the web's own screens write in made-up races, a state at a time (`race-feed-reference.ts`)
+- Left out: the driver's name, which only online shows; the result's reveal, the last races and the replay (milestone 9);
+  the card's halftone. Track limits in the order window's foot and the result come with 8.13
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

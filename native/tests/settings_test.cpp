@@ -477,6 +477,12 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
     CHECK(setSettingField(s, "padTuning.steerStick", std::string("left")));
     CHECK(s.pad.pedals == defaultPedals());
     CHECK(setSettingField(s, "padTuning.steerStick", std::string("right")));
+    CHECK(setSettingField(s, "graphics.maxVisibleCars", std::string("12")));
+    CHECK(s.mostCars == "12");
+    CHECK(!setSettingField(s, "graphics.maxVisibleCars", std::string("13")));
+    CHECK(s.mostCars == "12");
+    CHECK(setSettingField(s, "graphics.maxVisibleCars", std::string("auto")));
+    CHECK(s.mostCars == "auto");
     CHECK(setSettingField(s, "graphics.fpsCap", 90.0));
     CHECK(s.fpsCap == 90.0);
     CHECK(setSettingField(s, "audio.muted", true));
