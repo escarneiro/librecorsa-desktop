@@ -462,14 +462,17 @@ def road_profile_height(yp, hw, lat):
     return float(u * ease(j + 1) + (1.0 - u) * ease(j + 2))
 
 
-def smooth_road_profile(yprof, width, ds, sigma=1.5, crest_r=400.0, dip_r=120.0, residual=ROAD_RESIDUAL_M):
+def smooth_road_profile(yprof, width, ds, sigma=1.5, crest_r=400.0, dip_r=120.0, residual=ROAD_RESIDUAL_M,
+                        keep_shape=False):
     """A race track is a smooth banked plane across its width: scans carry humps and overlapping layers (a 0.5 m,
     10 m long ridge on one half of the road launches a car at 120 km/h). Fit the bank plane
     through the road points, keep at most `residual` of departure from it (a few cm; `roadResidualM` for a road that
     is not one plane, such as an oval's flat apron below its banking; one a sample, or one for all), then smooth that residual along the track:
     sigma 1.5 samples (~7.5 m) takes out 10-20 m scan ripple (a washboard at speed) and keeps >80% of crests of 80 m+.
     Then vertical curves along each line: crests no sharper than `crest_r` (R 400 m by default: taken flat at
-    230 km/h without going light), compressions no sharper than `dip_r` (R 120 m)."""
+    230 km/h without going light), compressions no sharper than `dip_r` (R 120 m).
+    `keep_shape`: what the smoothing took off is smoothed and put back once, so ripple still goes but the road's own
+    bends in height stay: over a crest of R 180 m the smoothing alone lay the road 0.15 m low."""
     yprof = yprof.copy()
     lat_a = np.array(LAT)
     for i in range(len(yprof)):
@@ -481,7 +484,10 @@ def smooth_road_profile(yprof, width, ds, sigma=1.5, crest_r=400.0, dip_r=120.0,
         r = residual[i] if np.ndim(residual) else residual
         res[on] = np.clip(res[on], -r, r)
         yprof[i] = plane + res
+    measured = yprof
     yprof = ndimage.gaussian_filter1d(yprof, sigma, axis=0, mode='wrap')
+    if keep_shape:
+        yprof += ndimage.gaussian_filter1d(measured - yprof, sigma, axis=0, mode='wrap')
     for k in range(len(LAT)):
         col = yprof[:, k]
         for _ in range(60):

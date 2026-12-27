@@ -4908,14 +4908,14 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
 
 
 def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fall_max=0.27, crest_r=400.0, sigma=1.5,
-                            residual=None, banked_start=False, banked_turns=False):
+                            residual=None, banked_start=False, banked_turns=False, keep_shape=False):
     """Sample centreline elevation, 9-point lateral profile yprof, and banking on xz. `crest_r`: the sharpest crest
     the profile keeps, `sigma` its smoothing along the lap in samples, `residual` its largest departure from the
     road's fitted plane (build_track.smooth_road_profile). `fall_max` (`maxCrossfall`): the steepest crossfall kept,
     rise per metre across the road (~15° by default; Daytona's turns are banked 31°). `banked_start`: the first
     sample has no crossfall before it to predict from, so its window widens by the crossfall allowed (a start on a
     banked tri-oval is metres off the flat guess). `banked_turns`: stretches of the mod's road banked past `fall_max`
-    keep their banking (banked_turn_limits)"""
+    keep their banking (banked_turn_limits). `keep_shape`: see build_track.smooth_road_profile"""
     n = len(xz)
     yc = np.full(n, np.nan)
     y_prev = float(y_ai_mapped[0])
@@ -4967,7 +4967,8 @@ def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fa
         dev = yprof[:, k] - yprof[:, 4]
         lim = np.where(np.abs(lat) <= width / 2, fall_max * abs(lat) + 0.1, out_fall * abs(lat) + 0.5)
         yprof[:, k] = yprof[:, 4] + np.clip(dev, -lim, lim)
-    yprof = bt.smooth_road_profile(yprof, width, ds, sigma=sigma, crest_r=crest_r, residual=res_lim)
+    yprof = bt.smooth_road_profile(yprof, width, ds, sigma=sigma, crest_r=crest_r, residual=res_lim,
+                                   keep_shape=keep_shape)
     yc = yprof[:, 4].copy()
     bank = bt.bank_from_profile(yprof, fall_max)
     return yc, yprof, bank
@@ -4977,6 +4978,8 @@ BANKED_TURN_MIN_M = 60.0
 # the crossfall every road but an oval's is held to (maxCrossfall's default); a bank past it is a banked turn's
 BANK_CAP_FALL = 0.27
 BANKED_TURN_MAX_FALL = 0.7
+# a banked turn eases in and out for as long as its road is curved across and leans this share of the crossfall kept
+BANKED_TURN_EASES = 0.35
 BANKED_TURN_MAX_RESIDUAL_M = 1.5
 
 
@@ -5004,8 +5007,13 @@ def banked_turn_limits(yprof, width, ds, fall_max, residual):
     banked = ndimage.binary_opening(steep, np.ones(run))
     if not banked.any():
         return fall_max, residual
-    # a margin round each banked stretch, where its banking eases in and out
-    banked = ndimage.binary_dilation(banked, np.ones(5))
+    # a margin round each banked stretch, where its banking eases in and out, and on for as long as the road is still
+    # curved across: held to a plane from one sample to the next, the GT7 ring's bowl dropped its road 0.3 m
+    curved = (ndimage.median_filter(dev, 5, mode='wrap') > float(residual)) \
+        & (slope > BANKED_TURN_EASES * float(fall_max))
+    wide = ndimage.binary_dilation(np.tile(banked, 3), np.ones(5))
+    eased = ndimage.binary_propagation(wide, mask=wide | np.tile(curved, 3))[n:2 * n]
+    banked = ndimage.binary_dilation(eased, np.ones(3))
     fall = np.full(n, float(fall_max))
     fall[banked] = np.clip(ndimage.maximum_filter1d(slope, 5, mode='wrap')[banked] + 0.05, float(fall_max),
                            BANKED_TURN_MAX_FALL)
@@ -5555,6 +5563,7 @@ def build_ac_track(tid, cfg, args):
     src = {
         'kind': 'ac',
         'phys_tris': phys_tris,
+        'off_track': off_track_meshes(phys_names, cfg['_auto'].get('surfaceKeys', [])) if '_auto' in cfg else {},
         'road_mat_names': road_mat_names,
         'xz0': xz0,
         'w_ai': w_ai,
@@ -6230,6 +6239,8 @@ def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_s
         'meet it: ' + ', '.join(f'{k[len("Track_"):]} ≤{1000 * v:.0f} mm' for k, v in moved.items()) + f'; {col_note}')
 
 
+# the sharpest crest a mod's own road keeps: past it a hump in its mesh, not a crest (m)
+MOD_CREST_MIN_RADIUS_M = 40.0
 # `pavingEdges`: the paving beside the lap is measured out to this far past its edge (m), carried across gaps in it
 # up to PAVING_EDGE_GAP_M (a seam, a strip of paint between two pieces of it)
 PAVING_EDGE_MAX_M = 25.0
@@ -6272,6 +6283,24 @@ def indexed_tris(V):
     """Triangles laid out one after the other (V, (3m, 3)) as shared points and indices: (points, uint32 indices)"""
     _, first, inv = np.unique(np.round(V * 1e4).astype(np.int64), axis=0, return_index=True, return_inverse=True)
     return V[first], inv.reshape(-1).astype(np.uint32)
+
+
+# the order the physics meshes go into the ground in
+SOUP_ORDER = ('kerb', 'road', 'runoff', 'pit', 'gravel', 'grass')
+
+
+def off_track_meshes(phys_names, surface_keys):
+    """The mod's roads and kerbs that don't count as track in its game: per kind, the places in `phys_names` of the
+    meshes whose surface key (the longest their name, `1ROAD_9`, starts with after its number) says IS_VALID_TRACK=0"""
+    keys = sorted(surface_keys, key=lambda k: -len(k[0]))
+    out = {}
+    for kind in ('road', 'kerb'):
+        for i, (name, _) in enumerate(phys_names.get(kind, [])):
+            body = re.sub(r'^\d+_?', '', name).upper()
+            key = next((k for k in keys if body.startswith(k[0])), None)
+            if key is not None and not key[1]:
+                out.setdefault(kind, set()).add(i)
+    return out
 
 
 def paving_edges(zones, soup, paving, xz, rgt, width, yc, bank, ds):
@@ -6479,7 +6508,7 @@ def widen_lap_edges(xz, width, widen, carry, iters=4, k=8):
     return P, W, L, C.reshape((n,) + np.asarray(carry).shape[1:])
 
 
-def ground_kinds(extra, soup, off, xz, rgt, width, paved_extra=(), apron=None):
+def ground_kinds(extra, soup, off, xz, rgt, width, paved_extra=(), apron=None, only_apron=False):
     """`pavedOffLap` / `pavingEdges`: the run-off, gravel and grass faces take the kind of the mod's ground under
     them, piece by piece: run-off over its paved run-off and, with `paved_extra` (pavedOffLap: its road and kerbs),
     over those, which off the lap's road are a side road or a loop the layout doesn't use and drove as grass there
@@ -6489,11 +6518,14 @@ def ground_kinds(extra, soup, off, xz, rgt, width, paved_extra=(), apron=None):
     pieces over the mod's road, kerbs or paving within it are Track_Surface_Apron, road. A face over two kinds is cut
     (its longest edge halved, the heights straight between its corners, so the surface stays as it was) down to
     GROUND_KIND_PIECE_M (GROUND_KIND_APRON_PIECE_M at the apron's edge), each piece the kind under its middle.
+    `only_apron`: nothing but that apron is told apart, the rest keeps the band's kind; and it is Track_Surface_Beside,
+    a surface as any other: the sim fits the collider's outer row to a Track_Surface_Apron as to the lap's road, which
+    beside a lap that meets it nowhere drew that row off the lap's own edge (a metre of the GT7 ring without ground).
     `xz`, `rgt`, `width`: the collider's rows (source space, as `soup`); the faces are in final space (`off`)"""
     band_of = {'Track_Surface_Runoff': 1, 'Track_Surface_Grass': 2, 'Track_Surface_Gravel': 3}
     out_of = {1: ('Track_Surface_Runoff', {'surface': 'runoff'}), 2: ('Track_Surface_Grass', {'surface': 'grass'}),
               3: ('Track_Surface_Gravel', {'surface': 'gravel'}),
-              4: ('Track_Surface_Apron', {'surface': 'road', 'grip': 1.0})}
+              4: ('Track_Surface_Beside' if only_apron else 'Track_Surface_Apron', {'surface': 'road', 'grip': 1.0})}
     paving = {MAT_ROAD, MAT_KERB, MAT_RUNOFF}
     paved = {MAT_RUNOFF} | set(paved_extra)
     tree = cKDTree(xz)
@@ -6526,9 +6558,10 @@ def ground_kinds(extra, soup, off, xz, rgt, width, paved_extra=(), apron=None):
                 if round_:
                     mats[a] = max(set(round_), key=round_.count)
             got = np.zeros(len(todo), np.int8)
-            got[np.isin(mats, list(paved))] = 1
-            got[mats == MAT_GRASS] = 2
-            got[mats == MAT_GRAVEL] = 3
+            if not only_apron:
+                got[np.isin(mats, list(paved))] = 1
+                got[mats == MAT_GRASS] = 2
+                got[mats == MAT_GRAVEL] = 3
             if apron is not None:
                 _, ii = tree.query(V[todo][:, [0, 2]])
                 lat = np.einsum('ij,ij->i', V[todo][:, [0, 2]] - xz[ii], rgt[ii])
@@ -6963,15 +6996,19 @@ def build_from_sources(tid, cfg, args, src):
 
     # 4. Elevation, lateral profile & 2-pass kerb-aligned edge refinement + recentring
     # `maxCrossfall` / `roadResidualM`: an oval's banking past ~15° and its flat apron (sample_profile_and_bank)
-    profile_kw = {'fall_max': float(cfg.get('maxCrossfall', 0.27)), 'residual': cfg.get('roadResidualM'),
-                  'banked_start': 'maxCrossfall' in cfg,
+    # a mod's own circuit: its crests stay as sharp as they are (Laguna Seca's Corkscrew falls away over R 180 m; held
+    # to R 400 m its road lay 0.95 m under the drawn one)
+    own_shape = '_auto' in cfg
+    crest_r = float(cfg.get('crestMinRadiusM', MOD_CREST_MIN_RADIUS_M if own_shape else 400.0))
+    profile_kw = {'keep_shape': own_shape, 'fall_max': float(cfg.get('maxCrossfall', 0.27)),
+                  'residual': cfg.get('roadResidualM'), 'banked_start': 'maxCrossfall' in cfg,
                   'banked_turns': 'maxCrossfall' not in cfg and bool(cfg.get('bankedTurns', True))}
 
     def wall_prof(yp):
         # the wall rays judge the ground's height at a wall on the cross profile (raycast_walls_3d)
         return yp
     yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
-                                                crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
+                                                crest_r=crest_r,
                                                 sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
     wall_cap = float(cfg.get('wallCapM', bt.WALL_CAP_M))
     refine_wall_cap = min(wall_cap, max(11.5, 0.5 * float(np.max(max_w)) + 0.5))
@@ -7005,7 +7042,7 @@ def build_from_sources(tid, cfg, args, src):
                 rgt2 = cl.rights(tan2)
                 _, ia = tree_ai.query(xz)
             yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
-                                                crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
+                                                crest_r=crest_r,
                                                 sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
         if lane_road:
             # a bend's inside edge must not run backwards: the half width stays under the centreline's radius
@@ -7036,7 +7073,7 @@ def build_from_sources(tid, cfg, args, src):
         rgt2 = cl.rights(tan2)
         _, ia = tree_ai.query(xz)
         yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
-                                                    crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
+                                                    crest_r=crest_r,
                                                     sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
         for si, side in enumerate(('left', 'right')):
             if found[:, si].any():
@@ -7045,6 +7082,25 @@ def build_from_sources(tid, cfg, args, src):
                     f'width now {width.min():.1f}..{width.max():.1f} m')
 
     paving_apron = None
+    if '_auto' in cfg and not cfg.get('pavingEdges') and cfg.get('trackBesideLap', True) and not p2p:
+        # a mod's own road beside the lap counts as track, as in the game it was made for, out to its grass or walls:
+        # a lane past a painted line (Monza's start), a wider stretch (the test course's tunnel), a green lane (the
+        # GT7 ring's). The lap's edges stay where they are, so its lines do too
+        whole = [{'from': 0.0, 'to': L, 'side': side} for side in ('left', 'right')]
+        off = src.get('off_track') or {}
+        M_track = M_soup.copy()
+        at = 0
+        for pcat in SOUP_ORDER:
+            for k, t in enumerate(phys_tris[pcat]):
+                if k in off.get(pcat, ()):
+                    M_track[at:at + len(t)] = MAT_RUNOFF
+                at += len(t)
+        track_soup = srf.TriSoup(T_soup, M_track, C_soup) if any(off.values()) else soup
+        paving_apron = paving_edges(whole, track_soup, road_set | kerb_mats, xz, rgt2, width, yc, bank, ds)
+        for si, side in enumerate(('left', 'right')):
+            on = paving_apron[:, si] > 0.5
+            log(f'  road beside the lap, {side}: track past the edge at {int(on.sum())} of {n} samples, to '
+                f'{paving_apron[:, si].max():.1f} m')
     if cfg.get('pavingEdges') and not p2p:
         # stretches where the paving beside the lap is track to its far edge: the road widens under it as far as its
         # centre line can follow, the rest is apron (paving_edges, ground_kinds)
@@ -7056,7 +7112,7 @@ def build_from_sources(tid, cfg, args, src):
         rgt2 = cl.rights(tan2)
         _, ia = tree_ai.query(xz)
         yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
-                                                    crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
+                                                    crest_r=crest_r,
                                                     sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
         for si, side in enumerate(('left', 'right')):
             on = far[:, si] > 0
@@ -7532,11 +7588,16 @@ def build_from_sources(tid, cfg, args, src):
                                  scan_surfaces=bool(cfg.get('scanRunoff')), smooth=cfg.get('modRoadSmooth'))
         elif cfg.get('modRoadSurface'):
             use_mod_road_surface(extra, phys_tris['road'], off, c_xz, c_rgt, c_width)
+        # the road beside a mod's lap is marked over the filled ground too, or a strip of that between two pieces of
+        # road stays run-off (the GT7 ring)
+        only_apron = c_apron is not None and not cfg.get('pavedOffLap') and not cfg.get('pavingEdges')
+        if fill_reach > 0 and only_apron:
+            extra = fill_ground(extra, soup, off, c_xz, c_width, fill_reach)
         if cfg.get('pavedOffLap') or c_apron is not None:
             # after the heights are final: the faces are only renamed and cut, their surface kept
             extra = ground_kinds(extra, soup, off, c_xz, c_rgt, c_width,
-                                 (MAT_ROAD, MAT_KERB) if cfg.get('pavedOffLap') else (), c_apron)
-        if fill_reach > 0:
+                                 (MAT_ROAD, MAT_KERB) if cfg.get('pavedOffLap') else (), c_apron, only_apron)
+        if fill_reach > 0 and not only_apron:
             extra = fill_ground(extra, soup, off, c_xz, c_width, fill_reach)
         if physics_only:
             write_physics_glb(extra, os.path.join(out_dir, f'{tid}.physics.glb'))

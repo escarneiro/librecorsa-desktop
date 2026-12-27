@@ -1519,6 +1519,137 @@ def test_walls_round_corners():
     assert (wall[mid['road'], 1] == 20.0).all(), wall[mid['road'], 1]
 
 
+def test_off_track_meshes():
+    """Which of a mod's roads and kerbs its surfaces.ini doesn't count as track: the longest key its name starts with
+    decides (1ROAD_OUT3 is ROAD_OUT's, not ROAD's), a name with no key of its own counts, and only roads and kerbs are
+    asked for"""
+    import port_ac_track as pat
+
+    keys = [['ROAD', True, False], ['ROAD_OUT', False, False], ['KERB', False, False], ['GRASS', False, False]]
+    names = {'road': [('1ROAD_9', None), ('12_ROAD_OUT3', 'asphalt'), ('1road_out', None), ('1TARMAC', None)],
+             'kerb': [('1KERB_2', None)], 'grass': [('1GRASS', None)]}
+    assert pat.off_track_meshes(names, keys) == {'road': {1, 2}, 'kerb': {0}}
+    assert pat.off_track_meshes(names, []) == {}
+
+
+def test_road_beside_the_lap():
+    """A straight whose lap's edges are 5 m out. On the right the mod's road goes on to 12 m, with a strip of 0.5 m of
+    nothing across it at 8 m (a painted line's), then grass: track 7 m past the edge. On the left it goes on to 7 m,
+    then 1.5 m of grass, then more road: track 2 m past the edge, the road past the grass left out. Along the last
+    third the right's lane is run-off, not road: no track there"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    n, ds = 60, 5.0
+    xz = np.column_stack([np.arange(n) * ds, np.zeros(n)])
+    rgt = np.tile([0.0, 1.0], (n, 1))
+    parts = [((-5.0, 5.0), pat.MAT_ROAD, None), ((5.0, 7.75), pat.MAT_ROAD, None), ((8.25, 12.0), pat.MAT_ROAD, None),
+             ((12.0, 30.0), pat.MAT_GRASS, None), ((-7.0, -5.0), pat.MAT_ROAD, None), ((-8.5, -7.0), pat.MAT_GRASS, None),
+             ((-14.0, -8.5), pat.MAT_ROAD, None)]
+    T, M = [], []
+    for (a, b), kind, _ in parts:
+        V, F = band(xz, rgt, (a, 0.0), (b, 0.0))
+        t = quad_tris(V, F)
+        # no quad back from the last row to the first
+        t = t[np.ptp(t[:, :, 0], axis=1) < 2 * ds]
+        m = np.full(len(t), kind, np.int32)
+        if kind == pat.MAT_ROAD and a >= 5.0:
+            m[t[:, :, 0].mean(1) > 40 * ds] = pat.MAT_RUNOFF
+        T.append(t)
+        M.append(m)
+    T = np.concatenate(T)
+    soup = TriSoup(T, np.concatenate(M), np.zeros((len(T), 3), np.uint8))
+    whole = [{'from': 0.0, 'to': n * ds, 'side': side} for side in ('left', 'right')]
+    far = pat.paving_edges(whole, soup, {pat.MAT_ROAD, pat.MAT_KERB}, xz, rgt, np.full(n, 10.0), np.zeros(n), np.zeros(n), ds)
+    assert np.all(np.abs(far[1:-1, 0] - 2.0) <= 0.25), far[:, 0]
+    assert np.all(np.abs(far[1:39, 1] - 7.0) <= 0.25), far[:, 1]
+    assert np.all(far[42:-1, 1] == 0.0), far[:, 1]
+
+
+def test_only_the_road_beside_the_lap():
+    """The same straight with its bands as built: run-off to 9 m on the right, grass from there, grass on the left.
+    `only_apron` turns the 4 m past the right's edge that count as track and the 2 m of road past the left's into apron,
+    to a hand's width, leaves every other face the kind its band has (the mod's sand past 14 m stays grass here), and moves no height"""
+    import port_ac_track as pat
+    from surface import TriSoup
+
+    n, ds = 40, 5.0
+    xz = np.column_stack([np.arange(n) * ds, np.zeros(n)])
+    rgt = np.tile([0.0, 1.0], (n, 1))
+
+    def strip(a, b, y=0.0):
+        t = quad_tris(*band(xz, rgt, (a, y), (b, y)))
+        return t[np.ptp(t[:, :, 0], axis=1) < 2 * ds]
+
+    ground = [(strip(-7.0, 12.0), pat.MAT_ROAD), (strip(12.0, 14.0), pat.MAT_GRASS), (strip(14.0, 30.0), pat.MAT_GRAVEL),
+              (strip(-30.0, -7.0), pat.MAT_GRASS)]
+    T = np.concatenate([t for t, _ in ground])
+    soup = TriSoup(T, np.concatenate([np.full(len(t), m, np.int32) for t, m in ground]), np.zeros((len(T), 3), np.uint8))
+    built = {'Track_Surface_Runoff': strip(5.0, 9.0, 0.1), 'Track_Surface_Grass': np.concatenate([strip(9.0, 30.0, 0.1), strip(-30.0, -5.0, 0.1)])}
+    extra = [(name, t.reshape(-1, 3), np.arange(3 * len(t)), {}) for name, t in built.items()]
+    apron = np.tile([2.0, 4.0], (n, 1))
+    out = pat.ground_kinds(extra, soup, np.zeros(3), xz, rgt, np.full(n, 10.0), (), apron, only_apron=True)
+    got = {name: np.asarray(P, float)[np.asarray(F, np.int64).reshape(-1, 3)] for name, P, F, _ in out}
+    assert set(got) <= {'Track_Surface_Runoff', 'Track_Surface_Grass', 'Track_Surface_Beside'}, set(got)
+
+    def area(t):
+        a, b = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        return float(np.abs(a[:, 0] * b[:, 2] - a[:, 2] * b[:, 0]).sum() / 2)
+    length = (n - 1) * ds
+    assert abs(area(got['Track_Surface_Beside']) - 6.25 * length) < 0.2 * length, area(got['Track_Surface_Beside']) / length
+    assert abs(sum(map(area, got.values())) - sum(map(area, built.values()))) < 1e-3
+    assert all(np.allclose(t[:, :, 1], 0.1, atol=1e-5) for t in got.values())
+    z = got['Track_Surface_Beside'][:, :, 2]
+    assert z.max() < 9.7 and z.min() > -7.5, (z.min(), z.max())
+
+
+def test_crest_keeps_its_shape():
+    """A flat road that falls away over a crest of R 180 m into a slope of 1 in 6, as Laguna Seca's Corkscrew does,
+    with 4 cm of scan ripple 15 m long. With a mod's settings (`keep_shape`, crests kept to R 40 m) the profile stays
+    within 5 cm of the smooth road and loses over half the ripple; held to R 400 m as the game's own circuits are, it
+    lies over 0.2 m low"""
+    import port_ac_track as pat
+
+    n, ds = 400, 5.0
+    s = np.arange(n) * ds
+    # down over the crest at 500 m, level again at R 300 m, and back up as gently at the far end
+    slope = np.interp(s, [500, 530, 700, 750, 1200, 1300, 1660, 1760], [0, -1 / 6, -1 / 6, 0, 0, 0.0708, 0.0708, 0])
+    y = np.concatenate([[0.0], np.cumsum(0.5 * (slope[1:] + slope[:-1]) * ds)])
+    y -= np.linspace(0, y[-1], n)
+    lap = np.repeat(y[:, None], len(bt.LAT), 1)
+    ripple = 0.04 * np.sin(2 * math.pi * s / 15.0)[:, None]
+    width = np.full(n, 12.0)
+    at = (s > 480) & (s < 560)
+    mod = bt.smooth_road_profile(lap, width, ds, crest_r=pat.MOD_CREST_MIN_RADIUS_M, keep_shape=True)
+    held = bt.smooth_road_profile(lap, width, ds, crest_r=400.0)
+    assert np.abs(mod - lap)[at].max() < 0.05, np.abs(mod - lap)[at].max()
+    assert (lap - held)[at].max() > 0.2, (lap - held)[at].max()
+    rough = bt.smooth_road_profile(lap + ripple, width, ds, crest_r=pat.MOD_CREST_MIN_RADIUS_M, keep_shape=True)
+    flat = (s > 100) & (s < 400)
+    assert np.abs(rough - lap)[flat].max() < 0.02, np.abs(rough - lap)[flat].max()
+
+
+def test_banked_turn_eases():
+    """A bank of 0.45 with a bowl 0.2 m deep across it, both easing out over the 150 m either side: the road keeps its
+    bowl as long as it is curved across and still leans 0.1 a metre, so nothing drops where the bank passes the cap;
+    a flat road with the same bowl far from any banked turn stays held to a plane"""
+    import port_ac_track as pat
+
+    n, ds = 400, 5.0
+    lat = np.array(bt.LAT)
+    i = np.arange(n)
+    ease = np.interp(i, [70, 100, 160, 190], [0, 1, 1, 0])
+    slope = 0.45 * ease
+    bowl = 0.2 * ease + 0.2 * ((i > 280) & (i < 320))
+    yprof = -slope[:, None] * lat[None, :] + bowl[:, None] * ((lat[None, :] / 5.0) ** 2 - 0.5)
+    fall, res = pat.banked_turn_limits(yprof, np.full(n, 10.0), ds, 0.27, 0.04)
+    leans = np.where(slope >= 0.11)[0]
+    dev = np.array([np.abs(y[2:7] - np.polyval(np.polyfit(lat[2:7], y[2:7], 1), lat[2:7])).max() for y in yprof])
+    assert np.all(res[leans] >= dev[leans]), (res[leans], dev[leans])
+    assert np.all(res[270:330] == 0.04) and np.all(fall[270:330] == 0.27)
+    assert np.all(res[:60] == 0.04) and np.all(res[200:] == 0.04)
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
@@ -1528,7 +1659,9 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_centre_on_confirmed_road, test_walls_past_cap, test_walls_past_cap_not_across_the_lap, test_found_within_bends, test_banked_turn_limits,
          test_wall_rays_on_a_banked_profile, test_wall_standing_on_its_lip, test_wall_standing_on_rising_runoff, test_width_up_a_curved_bowl,
          test_leaning_wall_on_a_bowls_profile, test_bands_short_of_other_road, test_runoff_up_a_banking, test_walls_round_corners,
-         test_kn5_draw_distances, test_walls_off_paving_up_a_slope]
+         test_kn5_draw_distances, test_walls_off_paving_up_a_slope, test_off_track_meshes, test_road_beside_the_lap,
+         test_only_the_road_beside_the_lap,
+         test_crest_keeps_its_shape, test_banked_turn_eases]
 
 if __name__ == '__main__':
     failed = 0
