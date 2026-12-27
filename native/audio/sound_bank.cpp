@@ -68,8 +68,9 @@ double sampleRange(const std::array<double, 2>& range, SoundRandom& random) {
 
 /// A file name the bank's folder holds: nothing that leads out of it
 bool plainName(const std::string& name) {
-    return !name.empty() && name.find('/') == std::string::npos && name.find('\\') == std::string::npos &&
-           name != "." && name != ".." && name.find('\0') == std::string::npos;
+    // With a colon it would be on another drive on Windows
+    return !name.empty() && name.find_first_of("/\\:") == std::string::npos && name != "." && name != ".." &&
+           name.find('\0') == std::string::npos;
 }
 
 /// Collects a manifest's problems, by where they are

@@ -1162,7 +1162,9 @@ std::string contentsOf(const std::filesystem::path& file) {
 /// Stays in the mod's folder (the web's `isSafeModPath`)
 bool isInside(const std::string& file) {
     const std::filesystem::path path(file);
-    return !file.empty() && file.find_first_of("\\:") == file.npos && path.is_relative() &&
+    return !file.empty() && file.find_first_of("\\:") == file.npos &&
+           // Not `is_relative`: on Windows "/x" is, and leads to the drive's own folder
+           !path.has_root_path() &&
            std::ranges::none_of(path, [](const auto& part) { return part == ".." || part == "."; });
 }
 
