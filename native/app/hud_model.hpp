@@ -77,9 +77,9 @@ class HudModel : public QObject {
     /// What has just broken, for a few seconds; else empty
     Q_PROPERTY(QVariantMap damageAlert READ damageAlert NOTIFY damageAlertChanged)
 
-    /// The order window's header: the session ("Practice") and the lap ("Lap 2", "Out lap"; a point-to-point
-    /// course's "Run 2"), both shown upper case
-    Q_PROPERTY(QString session READ session CONSTANT)
+    /// The order window's header: the session ("Practice", "Race") and the lap ("Lap 2", "Out lap"; a
+    /// point-to-point course's "Run 2"), both shown upper case
+    Q_PROPERTY(QString session READ session NOTIFY changed)
     Q_PROPERTY(QString lapWord READ lapWord NOTIFY changed)
     /// For finding a place on the circuit while testing: metres along the lap (as the probes count them), the
     /// offset from the centreline and the place in the world
@@ -168,7 +168,7 @@ public:
     QVariantMap recovery() const { return recovery_; }
     QVariantMap damage() const { return damage_; }
     QVariantMap damageAlert() const { return damageAlert_; }
-    QString session() const { return QStringLiteral("Practice"); }
+    QString session() const { return racing_ ? QStringLiteral("Race") : QStringLiteral("Practice"); }
     QString lapWord() const { return lapWord_; }
     QString odometer() const { return odometer_; }
     QString mapPath() const { return mapPath_; }
@@ -223,6 +223,7 @@ private:
     double alertEnds_ = 0.0;
     std::uint64_t alertRun_ = 0;
     QString lapWord_;
+    bool racing_ = false;
     QString odometer_;
     // The session's first lap, so a run starts at lap 1 (the web's `useSessionLapBase`)
     std::optional<std::uint64_t> lapRun_;

@@ -7,6 +7,7 @@
 #include "app/line_guide.hpp"
 #include "app/mfd_model.hpp"
 #include "app/other_cars.hpp"
+#include "app/race_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
@@ -150,6 +151,13 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     /// Drive was chosen while something loads: it starts once that is shown
     Q_PROPERTY(bool driveWaits READ driveWaits NOTIFY loadingChanged)
+    /// A race was started while something loads, such as its cars: it starts once they are there
+    Q_PROPERTY(bool raceWaits READ raceWaits NOTIFY loadingChanged)
+    /// The driven car is in a race
+    Q_PROPERTY(bool racing READ racing NOTIFY liveChanged)
+    /// The race as its screens show it (RaceModel), and its grid as the settings have it (`RaceModel::grid`)
+    Q_PROPERTY(QObject* race READ race CONSTANT)
+    Q_PROPERTY(QVariantList raceGrid READ raceGrid NOTIFY settingsChanged)
     /// Why the last car or circuit chosen couldn't be loaded, or empty
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadingChanged)
     /// The Garage (GarageModel): the car's setup
@@ -206,6 +214,8 @@ public:
         /// Traffic::Wish::apart
         std::optional<double> othersApart{};
     };
+    /// The cars about the player's from now on. They have to last until the next call of this or `setContent`
+    void setOthers(std::vector<OtherCars::Kind> kinds, std::size_t cars, std::optional<double> apart = {});
     /// Another car or circuit from now on, on the grid and standing; the last ones may go once this returns. The
     /// choice is kept in the settings, and in the recents.
     void setContent(Content content);
@@ -228,10 +238,16 @@ public:
     Q_INVOKABLE void nextCircuit();
     bool loading() const { return loading_; }
     bool driveWaits() const { return driveWaits_; }
+    bool raceWaits() const { return raceWaits_; }
+    bool racing() const { return live_ != nullptr && race_.has_value(); }
+    QObject* race() { return &raceModel_; }
+    QVariantList raceGrid() const { return RaceModel::grid(settings_); }
     QString loadProblem() const { return loadProblem_; }
     /// The window's loading: under way, or over, with why it failed if it did
     void setLoading(bool loading, const QString& problem = {});
-    /// Nothing is left to load: Drive starts now if it waited, unless the loading failed
+    /// The cars that `fieldAsked` asked for are there
+    void raceReady();
+    /// Nothing is left to load: Drive or a race starts now if it waited, unless the loading failed
     void loaded();
 
     /// Where the camera is around its subject
@@ -289,8 +305,9 @@ public:
     /// The live car stands still, and the wheel goes limp; the pause menu is up
     bool paused() const { return live_ != nullptr && livePaused_; }
     void setPaused(bool paused);
-    /// The live car back on the grid, standing, the autopilot off and the lap times kept (the web's grid start in
-    /// practice: `resetRun("restart")` and `resetToStartGrid(false)`), and on its way
+    /// In a race: the same one from its lights, everybody on the same place. Else the live car back on the
+    /// grid, standing, the autopilot off and the lap times kept (the web's grid start in practice:
+    /// `resetRun("restart")` and `resetToStartGrid(false)`), and on its way
     Q_INVOKABLE void restart();
     /// Has the car that can't go on towed, by the prompt's own button
     Q_INVOKABLE void askTow();
@@ -328,6 +345,9 @@ public:
     void setTitle(bool shown);
     /// From the title screen to the live car, driven by the player
     Q_INVOKABLE void drive();
+    /// From the title screen to the grid, in a race as the settings have it: against cars like the player's
+    /// (`fieldAsked`), which are loaded first
+    Q_INVOKABLE void startRace();
     /// The live car stops and the title screen comes back
     Q_INVOKABLE void toTitle();
     /// Where the title screen leaves the scene clear for the car
@@ -499,6 +519,8 @@ signals:
     /// A car or circuit was chosen: the window loads them, and calls setContent once they are ready
     /// @param carId, trackId the ones to drive, "" for those driven now
     void loadAsked(const QString& carId, const QString& trackId);
+    /// A race is to start among so many: the window loads them, calls `setOthers`, and then `raceReady`
+    void fieldAsked(int cars);
     /// The car browser was left with a car picked and "Choose car" not pressed: it is taken, and the player
     /// told
     void carChangedTo(const QString& title);
@@ -678,6 +700,14 @@ private:
     QVariantMap shown_;
     std::shared_ptr<const GameContent> game_;
     bool driveWaits_ = false;
+    bool raceWaits_ = false;
+    /// The race that the car drives in, and its chance
+    struct RunningRace {
+        RaceSetup setup;
+        std::uint32_t seed = 0;
+    };
+    std::optional<RunningRace> race_;
+    RaceModel raceModel_;
     bool loading_ = false;
     QString loadProblem_;
     /// The circuit last asked for while loading

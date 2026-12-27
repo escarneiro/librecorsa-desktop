@@ -17,6 +17,8 @@ Item {
     /// A controller button (PadGlyph) in the key cap's place while a pad is in use
     property string padPrompt
     property bool loading: false
+    /// What it sounds like: "start" for a race's
+    property string sound: "confirm"
     /// Why it can't be used now; it stays reachable and says so
     property string reason
     /// Shows the cursor without the focus (the kit)
@@ -37,7 +39,7 @@ Item {
     readonly property bool inert: loading || withReason || !enabled
 
     function press() {
-        UiSounds.cue(inert ? "refuse" : "confirm", button);
+        UiSounds.cue(inert ? "refuse" : button.sound, button);
         if (!inert)
             clicked();
     }

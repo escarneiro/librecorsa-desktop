@@ -202,6 +202,17 @@ void TrafficPlan::forget(std::size_t car) {
     memories_[car] = std::move(fresh);
 }
 
+void TrafficPlan::leaveLane(std::size_t car, double now) {
+    // It looks so far ahead for the first corner (m, s), and is under way by then (s)
+    constexpr double kLeast = 40.0;
+    constexpr double kAhead = 2.0;
+    constexpr double kBy = 6.0;
+    const RoadCar& is = cars_[car];
+    const double there = std::fmod(is.s + js::max(kLeast, is.speed * kAhead), track_.length());
+    if (std::abs(track_.curvatureAt(there)) > kBend || is.driven > kStartLanes || now > kBy)
+        memories_[car].startLane.reset();
+}
+
 void TrafficPlan::moves(std::size_t car, double aside, double goal, double rate) {
     cars_[car].aside = aside;
     cars_[car].goal = goal;
@@ -344,7 +355,7 @@ void TrafficPlan::lookAround(Work& w) {
             w.rivalCloses = closing;
         }
         if (gap < 0.0 && gap > -kLooksBack && -gap < w.lapperGap &&
-            other.distance > me.distance + 0.5 * w.length && !other.retired) {
+            other.distance > me.distance + 0.5 * w.length && !other.retired && !other.finished) {
             w.lapper = &other;
             w.lapperGap = -gap;
         }
@@ -904,7 +915,7 @@ Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double cal
     if (w.memory.passing && w.aheadGap < kRacerLength * 1.6 && !w.passBlocked)
         w.out.push = 1.0 + 0.017 * (1.0 + js::max(0.0, driver.aggression));
 
-    w.out.mayErr = !driver.forPlayer && me.laps >= 1 && me.racing;
+    w.out.mayErr = !driver.forPlayer && me.laps >= 1 && me.racing && !me.finished;
     w.out.nerves = {.pressure = pressureFrom(w.rivalGap, w.rivalCloses),
                     .skill = driver.skill,
                     .speed = me.speed,

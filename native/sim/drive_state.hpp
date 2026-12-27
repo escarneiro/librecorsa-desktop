@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 namespace lcd {
@@ -39,6 +40,8 @@ struct TyreReading {
     /// The pads' grip as a share of the best, to 3 places
     double padGrip = 1.0;
 };
+
+struct RaceState;
 
 struct DriveState {
     CarPose pose;
@@ -107,6 +110,11 @@ struct DriveState {
     std::optional<DamageReading> damage;
     /// It is out, and waits for a new run (PitCrew::wrecked)
     bool wrecked = false;
+
+    /// The race that it is in. Looked at some twenty times a second; the lights each time that they change
+    std::shared_ptr<const RaceState> race;
+    /// Its race is over: the autopilot takes it round, or stops it, whatever the player does
+    bool coolsDown = false;
 
     /// For the braking guide shown to the player (LiveGuide)
     GuideReading guide;

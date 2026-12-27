@@ -5,6 +5,7 @@
 #include "sim/camera_feel.hpp"
 #include "sim/driver_seat.hpp"
 #include "sim/pit_plans.hpp"
+#include "sim/race_setup.hpp"
 
 #include <filesystem>
 #include <map>
@@ -166,6 +167,25 @@ ContentLibrary toggledFavorite(const ContentLibrary& library, LibraryKind kind, 
 /// The id moved to the front of the recents (the web's `pushLibraryRecent`)
 ContentLibrary withRecent(const ContentLibrary& library, LibraryKind kind, const std::string& id);
 
+/// A race as the settings keep it, in the web's words (`race`): what `raceSetup` makes a `RaceSetup` of
+struct RacePlan {
+    /// "laps" or "time"
+    std::string length = "laps";
+    double laps = 5.0;
+    double minutes = 15.0;
+    double opponents = 5.0;
+    /// The player's place on the grid: "back", "middle", "front" or "random"
+    std::string grid = "back";
+    /// The others': "pace", "qualifying" or "reversed"
+    std::string aiGrid = "qualifying";
+    /// "off", "reduced" or "full"
+    std::string damage = "reduced";
+    /// "clean", "normal" or "hard"
+    std::string aggression = "normal";
+
+    bool operator==(const RacePlan&) const = default;
+};
+
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
     /// reads as none), or none for the car's own
@@ -184,6 +204,10 @@ struct PlayerSettings {
     std::string assistPreset = "semi_pro";
     /// What barriers break on the car when it is driven alone: "off", "reduced" or "full"
     std::string practiceDamage = "off";
+    /// A race against the computer's drivers (`race`)
+    RacePlan race;
+    /// How well they drive, 0 to 100 (`aiSkill`)
+    double aiSkill = kUsualSkill;
     /// The stick steers through the steering assist
     bool gamepadAssist = true;
     bool autoGearbox = true;
@@ -280,6 +304,9 @@ struct PlayerSettings {
 
 /// A setting's value: a number, true or false, or a word
 using SettingValue = std::variant<double, bool, std::string>;
+
+/// The race that the settings ask for
+RaceSetup raceSetup(const PlayerSettings& settings);
 
 /// When a drive starts on a circuit (the web's `resolveTimeOfDay`)
 /// @param circuits the circuit's own time of day, if it has one

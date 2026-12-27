@@ -201,9 +201,13 @@ std::optional<CarDamage::Report> CarDamage::hit(const Hit& hit) {
             chance_() < js::min(0.6, (speed - at.punctureFrom) / 14.0))
             parts_.punctured[*wheel] = out.puncture = true;
     }
-    out.out =
-        hit.speed >= is.out || std::ranges::any_of(parts_.suspension, [](double s) { return s >= 1.0; });
+    const bool wheelOff = std::ranges::any_of(parts_.suspension, [](double s) { return s >= 1.0; });
+    out.out = hit.speed >= is.out || wheelOff;
     parts_.out = out.out;
+    if (out.out)
+        parts_.why = wheelOff && hit.speed < is.out ? OutReason::Suspension
+                     : hit.wall                     ? OutReason::Wall
+                                                    : OutReason::Collision;
     if (out.severity < kScratch && !out.puncture && !out.out)
         return std::nullopt;
     return out;

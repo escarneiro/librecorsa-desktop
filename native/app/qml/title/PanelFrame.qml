@@ -14,6 +14,8 @@ Item {
     /// How tall it may be
     property real room: 600
     default property alias content: body.data
+    /// Pinned below what scrolls
+    property Component footer: null
 
     signal close
 
@@ -23,9 +25,12 @@ Item {
     readonly property real gap: 18
     readonly property bool pad: Navigation.mode === "pad"
     /// The height the panel's own parts have before the sheet scrolls
-    readonly property real bodyRoom: room - padTop - head.height - gap - padBottom
+    readonly property real bodyRoom: room - padTop - head.height - gap - padBottom - footerRoom
+    readonly property real footerRoom: pinned.item ? pinned.height + 12 : 0
+    /// What `footer` made
+    readonly property Item footerItem: pinned.item
 
-    implicitHeight: Math.min(room, padTop + head.height + gap + body.childrenRect.height + padBottom)
+    implicitHeight: Math.min(room, padTop + head.height + gap + body.childrenRect.height + footerRoom + padBottom)
 
     Sheet {
         anchors.fill: parent
@@ -91,7 +96,7 @@ Item {
         objectName: "panelScroller"
         y: head.y + head.height + frame.gap
         width: frame.width
-        height: frame.height - y - frame.padBottom
+        height: frame.height - y - frame.padBottom - frame.footerRoom
         contentHeight: body.childrenRect.height
         clip: contentHeight > height
         interactive: contentHeight > height
@@ -107,5 +112,14 @@ Item {
             width: frame.width - 2 * frame.padX
             height: childrenRect.height
         }
+    }
+
+    Loader {
+        id: pinned
+
+        x: frame.padX
+        y: frame.height - frame.padBottom - height
+        width: frame.width - 2 * frame.padX
+        sourceComponent: frame.footer
     }
 }

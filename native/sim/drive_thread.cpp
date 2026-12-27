@@ -37,12 +37,13 @@ double seconds(DriveThread::Clock::duration time) {
 
 } // namespace
 
-DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Ground* ground, const Walls* walls,
-                         const Traffic::Wish& others)
-    : pace_(pace), shape_(shapeOf(car)), car_(car, track, ground, walls),
-      crew_(car_, [chance = std::mt19937(std::random_device{}())]() mutable {
-          return std::uniform_real_distribution<>(0.0, 1.0)(chance);
-      }),
+DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Ground* ground,
+                         const Walls* walls, const Traffic::Wish& others)
+    : pace_(pace), shape_(shapeOf(car)), track_(track), car_(car, track, ground, walls),
+      crew_(car_,
+            [chance = std::mt19937(std::random_device{}())]() mutable {
+                return std::uniform_real_distribution<>(0.0, 1.0)(chance);
+            }),
       others_(others, track, ground, walls, car_.edges()) {
     publish(Clock::now(), true);
     thread_ = std::thread([this] { run(); });
@@ -96,6 +97,17 @@ void DriveThread::startOthers(std::uint32_t seed, DamageLevel damage) {
     asked_.push_back([this, seed, damage] {
         others_.start(car_, seed, damage);
         othersOut_ = true;
+    });
+}
+
+void DriveThread::startRace(std::uint32_t seed, const RaceSetup& setup) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, seed, setup] {
+        crew_.newRun();
+        crew_.damage().level = setup.damage;
+        others_.startRace(car_, seed, setup);
+        othersOut_ = true;
+        race_.reset();
     });
 }
 
@@ -160,10 +172,18 @@ bool DriveThread::takeOrders() {
 
 void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment) {
     for (std::uint64_t i = 0; i < steps; i++) {
-        crew_.drive(kVehicleStep, input_, towHeld_);
+        Race* const race = others_.race();
+        const bool over = race != nullptr && race->phase() == RaceState::Phase::Finished;
+        coolDown_.update(car_, track_, over, over && race->playerIsOut(), kVehicleStep);
+        if (coolDown_.active())
+            crew_.drive(kVehicleStep, coolDown_.input());
+        else if (race == nullptr || !race->holdsPlayer())
+            crew_.drive(kVehicleStep, input_, towHeld_);
         others_.drive(kVehicleStep);
         for (const CarDamage::Hit& hit : others_.playerHits())
             crew_.damage().hit(hit);
+        if (race != nullptr && crew_.damage().out())
+            race->playerOut(crew_.damage().why().value_or(OutReason::Damage));
         steps_++;
         feel(moment(i));
         clearShifts(input_);
@@ -234,6 +254,21 @@ void DriveThread::run() {
     }
 }
 
+void DriveThread::lookAtRace() {
+    // Some twenty times a second
+    constexpr std::uint64_t kEvery = 25;
+    Race* const race = others_.race();
+    if (race == nullptr) {
+        race_.reset();
+        return;
+    }
+    if (race_ && steps_ < raceSeen_ + kEvery && race_->phase == race->phase() &&
+        race_->lights == race->lights())
+        return;
+    race_ = std::make_shared<const RaceState>(race->state());
+    raceSeen_ = steps_;
+}
+
 void DriveThread::publish(Clock::time_point moment, bool waits) {
     Published& next = published_.next();
     next.drive = stateOf(car_);
@@ -241,7 +276,11 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     next.drive.pit = crew_.pit();
     next.drive.recovery = crew_.recovery();
     next.drive.damage = crew_.damaged();
-    next.drive.wrecked = crew_.wrecked();
+    lookAtRace();
+    next.drive.race = race_;
+    next.drive.coolsDown = coolDown_.active();
+    // In a race it stays out
+    next.drive.wrecked = crew_.wrecked() && race_ == nullptr;
     next.others.resize(othersOut_ ? others_.drivers().size() : 0);
     for (std::size_t i = 0; i < next.others.size(); i++) {
         const ComputerDriver& driver = *others_.drivers()[i];

@@ -64,7 +64,11 @@ What works now (milestones 0 to 4, "first drive"):
   kept in the system's config folder in the web version's own layout; windowed or fullscreen (F11 or Alt+Enter), as
   it was left.
 
-Not yet: driving on a circuit model's own ground and walls (the road is still the circuit's samples), other cars, AI races, weather and time of day, replays, online play, and the rest of the
+- **Weather and the hour**: rain, a wet and a drying road, clouds, and time that passes, all of which the car feels.
+- **Races** against the computer's drivers ("Race AI"), in the player's own car, and pit stops. The race's rules, flags and
+  full screens are still being added.
+
+Not yet: replays, online play, other cars' sound, and the rest of the
 game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
 
 ## Building and running

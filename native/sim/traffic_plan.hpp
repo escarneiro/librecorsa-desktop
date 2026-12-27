@@ -50,6 +50,8 @@ struct RoadCar {
     /// Share of the car's limits that it drives at
     double pace = 1.0;
     bool retired = false;
+    /// It has taken the flag
+    bool finished = false;
     /// Its driver has lost it: it spins, stands, or is just coming back
     bool lost = false;
     /// Its driver isn't busy with anything but racing
@@ -113,6 +115,8 @@ public:
     void start(std::size_t cars, bool launched);
     /// Off the start, it stays there across the road until the first corner
     void holdLane(std::size_t car, double lateral) { memories_[car].startLane = lateral; }
+    /// The same for a car that this doesn't plan for now: out of that lane, once it is past the start
+    void leaveLane(std::size_t car, double now);
     /// What it was about to do
     void forget(std::size_t car);
 

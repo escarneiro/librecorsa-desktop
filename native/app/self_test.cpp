@@ -582,7 +582,7 @@ const char* SelfTest::contentStep(int k) {
             return "the first circuit couldn't be chosen again";
         next();
         return nullptr;
-    default:
+    case 4:
         if (!scene.loadProblem().isEmpty())
             return "the first car or circuit couldn't be loaded again";
         if (!shows(kDefaultCarId, kDefaultTrackId))
@@ -592,9 +592,88 @@ const char* SelfTest::contentStep(int k) {
         if (!window_.loadedTrack().model.empty())
             return "the first circuit wasn't drawn from its samples again";
         std::printf("content: two cars and circuits swapped, %d frames\n", k);
+        if (const char* problem = askForRace())
+            return problem;
+        next();
+        return nullptr;
+    case 5:
+        if (!scene.loadProblem().isEmpty())
+            return "a race's cars couldn't be loaded";
+        if (!scene.racing())
+            return since > kLoadFrames ? "the race never started" : nullptr;
+        if (const char* problem = tryRace())
+            return problem;
+        // The next drive is alone again
+        scene.drive();
+        next();
+        return nullptr;
+    default:
+        if (since < 5)
+            return nullptr;
+        if (!scene.live() || scene.racing() || scene.liveState()->race || scene.othersMoving() > 0)
+            return "a race's cars stayed for the drive after it";
+        scene.toTitle();
         contentDone_ = true;
         return nullptr;
     }
+}
+
+const char* SelfTest::askForRace() {
+    SceneControls& scene = window_.scene();
+    scene.toTitle();
+    scene.setSettings(
+        {{"race.opponents", 3.0}, {"race.laps", 1.0}, {"race.grid", "back"}, {"race.damage", "off"}});
+    if (scene.raceGrid().size() != 4 || !scene.raceGrid().last().toMap().value("player").toBool())
+        return "the race's grid isn't as its settings have it";
+    auto* title = window_.overlay()->root()->findChild<QQuickItem*>("titleScreen");
+    QMetaObject::invokeMethod(title, "openPanel", Q_ARG(QVariant, QStringLiteral("race")));
+    QQuickItem* start = shownItem(title, "startRace");
+    if (start == nullptr)
+        return "the race's panel has no start";
+    QMetaObject::invokeMethod(start, "press");
+    if (!scene.raceWaits() || !scene.loading())
+        return "the race didn't wait for its cars";
+    return nullptr;
+}
+
+const char* SelfTest::tryRace() {
+    SceneControls& scene = window_.scene();
+    const auto phase = [](const DriveState& car) { return car.race->phase; };
+    if (scene.title() || scene.raceWaits())
+        return "the title screen stayed for the race";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights == 5; }))
+        return "the race's lights didn't come on";
+    const std::vector<RaceState::Standing> grid = scene.liveState()->race->order;
+    if (grid.size() != 4 || !grid.back().player || phase(*scene.liveState()) != RaceState::Phase::Lights)
+        return "the race's grid isn't as asked for";
+    scene.state();
+    const auto* board = window_.overlay()->root()->findChild<QQuickItem*>("raceBoard");
+    const QQuickItem* lights = board != nullptr ? board->findChild<QQuickItem*>("startLights") : nullptr;
+    if (lights == nullptr || !lights->isVisible())
+        return "the race's lights aren't shown";
+    if (static_cast<HudModel*>(scene.hud())->session() != "Race" ||
+        !static_cast<HudModel*>(scene.hud())->lapWord().contains("P4/4"))
+        return "the HUD doesn't say that it is a race";
+    if (!driveUntil(10.0, [&](const DriveState& car) { return phase(car) == RaceState::Phase::Racing; }) ||
+        !driveUntil(10.0, [&](const DriveState&) { return scene.othersMoving() == 3; }))
+        return "the race didn't start";
+    scene.state();
+    if (lights->isVisible())
+        return "the race's lights stayed";
+    // The same race from its lights
+    scene.setPaused(true);
+    scene.choose(static_cast<int>(SceneControls::MenuItem::GridStart));
+    if (!driveUntil(20.0, [&](const DriveState& car) {
+            return car.race && phase(car) == RaceState::Phase::Lights && car.race->lights == 5;
+        }))
+        return "the race didn't start again";
+    for (std::size_t i = 0; i < grid.size(); i++)
+        if (scene.liveState()->race->order[i].car != grid[i].car)
+            return "the race started again on another grid";
+    scene.toTitle();
+    if (scene.live() || scene.racing())
+        return "the race went on after it was left";
+    return nullptr;
 }
 
 bool SelfTest::noWindowManager() const {
@@ -837,9 +916,9 @@ const char* SelfTest::tryInput() {
             return "the pause menu's Main menu did nothing";
     }
 
-    // The panels: Down to Circuit, Enter opens it with the cursor kept on its entry (in the panel where the window is
-    // too narrow for the slim rail), E the next, Esc closes it onto its entry in the full rail, Q with none open the
-    // last
+    // The panels: Down past Race AI to Circuit, Enter opens it with the cursor kept on its entry (in the
+    // panel where the window is too narrow for the slim rail), E the next, Esc closes it onto its entry in
+    // the full rail, Q with none open the last
     {
         const QQuickItem* root = window_.overlay()->root();
         const auto item = [root](const char* name) { return root->findChild<QQuickItem*>(name); };
@@ -851,8 +930,11 @@ const char* SelfTest::tryInput() {
         if (!driveAction->hasActiveFocus())
             return "Drive doesn't have the focus back on the title screen";
         press(Qt::Key_Down);
+        if (item("railRace") == nullptr || !item("railRace")->hasActiveFocus())
+            return "Down from Drive didn't reach Race AI";
+        press(Qt::Key_Down);
         if (!item("railCircuit")->hasActiveFocus())
-            return "Down from Drive didn't reach Circuit";
+            return "Down from Race AI didn't reach Circuit";
         press(Qt::Key_Return);
         if (!panelArea->isVisible())
             return "Enter on Circuit didn't open its panel";
@@ -1974,6 +2056,9 @@ void SelfTest::finish(const char* problem) {
         problem = "the window hardly changed size";
     if (problem == nullptr)
         problem = inputProblem_;
+    else if (inputProblem_ != nullptr)
+        // Most likely what led to it
+        std::fprintf(stderr, "before that: %s\n", inputProblem_);
     if (problem == nullptr && validationMessages_ > 0)
         problem = "Vulkan's validation complained";
     if (problem == nullptr && timings_.measured() == 0)

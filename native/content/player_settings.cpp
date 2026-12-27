@@ -88,9 +88,13 @@ bool isCarOrSkinId(const std::string& id) {
     return own || isModContentId(id);
 }
 
+bool isWholeWithin(double x, double lo, double hi) {
+    return x >= lo && x <= hi && x == std::floor(x);
+}
+
 /// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
-/// `boolean` takes true or false, `choice` one of its words, `oneOf` one of its numbers; anything else, or
-/// nothing, leaves the default
+/// `rounded` to a whole one too, `whole` takes only whole ones in the range, `boolean` takes true or false,
+/// `choice` one of its words, `oneOf` one of its numbers; anything else, or nothing, leaves the default
 template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.wholeOrNone({"cockpitFovDeg"}, s.cockpitFieldOfView, kNarrowestView, kWidestView);
     visit.seats({"cameraNudges"}, s.seats);
@@ -99,6 +103,16 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"hud", "helmetCamStrength"}, s.helmetStrength, 0.1, 1.5);
     visit.choice({"assistPreset"}, s.assistPreset, {"pro", "semi_pro", "assisted"});
     visit.choice({"practiceDamage"}, s.practiceDamage, {"off", "reduced", "full"});
+    RacePlan& race = s.race;
+    visit.choice({"race", "length"}, race.length, {"laps", "time"});
+    visit.rounded({"race", "laps"}, race.laps, 1.0, RaceSetup::kMostLaps);
+    visit.whole({"race", "minutes"}, race.minutes, 5.0, 90.0);
+    visit.rounded({"race", "opponents"}, race.opponents, 1.0, RaceSetup::kMostOpponents);
+    visit.choice({"race", "grid"}, race.grid, {"back", "middle", "front", "random"});
+    visit.choice({"race", "aiGrid"}, race.aiGrid, {"pace", "qualifying", "reversed"});
+    visit.choice({"race", "damage"}, race.damage, {"off", "reduced", "full"});
+    visit.choice({"race", "aggression"}, race.aggression, {"clean", "normal", "hard"});
+    visit.rounded({"aiSkill"}, s.aiSkill, 0.0, 100.0);
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
     visit.boolean({"autoGearbox"}, s.autoGearbox);
     visit.boolean({"autoClutch"}, s.autoClutch);
@@ -395,6 +409,15 @@ struct Reader {
                 value = std::min(hi, std::max(lo, x));
         }
     }
+    void rounded(Path path, double& value, double lo, double hi) const {
+        number(path, value, lo, hi);
+        value = js::round(value);
+    }
+    void whole(Path path, double& value, double lo, double hi) const {
+        if (const Json* v = at(doc, path); v && v->is_number())
+            if (const double x = v->get<double>(); isWholeWithin(x, lo, hi))
+                value = x;
+    }
     void wholeOrNone(Path path, std::optional<double>& value, double lo, double hi) const {
         const Json* v = at(doc, path);
         const double x = v && v->is_number() ? v->get<double>() : NAN;
@@ -588,6 +611,8 @@ struct Writer {
     Json& doc;
 
     void number(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
+    void rounded(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
+    void whole(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
     void wholeOrNone(Path path, const std::optional<double>& value, double, double) const {
         placeOf(doc, path) = value ? Json(*value) : Json(nullptr);
     }
@@ -693,6 +718,8 @@ struct Lister {
     std::vector<std::pair<std::string, SettingValue>>& out;
 
     void number(Path path, const double& value, double, double) const { out.emplace_back(nameOf(path), value); }
+    void rounded(Path path, const double& value, double lo, double hi) const { number(path, value, lo, hi); }
+    void whole(Path path, const double& value, double lo, double hi) const { number(path, value, lo, hi); }
     /// 0 for none
     void wholeOrNone(Path path, const std::optional<double>& value, double, double) const {
         out.emplace_back(nameOf(path), value.value_or(0.0));
@@ -735,6 +762,17 @@ struct Setter {
     void number(Path path, double& field, double lo, double hi) const {
         if (const double* v = std::get_if<double>(&value); v && nameOf(path) == key && std::isfinite(*v)) {
             field = std::min(hi, std::max(lo, *v));
+            done = true;
+        }
+    }
+    void rounded(Path path, double& field, double lo, double hi) const {
+        number(path, field, lo, hi);
+        field = js::round(field);
+    }
+    void whole(Path path, double& field, double lo, double hi) const {
+        if (const double* v = std::get_if<double>(&value);
+            v && nameOf(path) == key && isWholeWithin(*v, lo, hi)) {
+            field = *v;
             done = true;
         }
     }
@@ -866,6 +904,28 @@ PlayerSettings parsePlayerSettings(const std::string& text) {
     } catch (const Json::parse_error&) {
         return {};
     }
+}
+
+RaceSetup raceSetup(const PlayerSettings& settings) {
+    const RacePlan& plan = settings.race;
+    RaceSetup out;
+    out.length = plan.length == "time" ? RaceSetup::Length::Time : RaceSetup::Length::Laps;
+    out.laps = static_cast<int>(plan.laps);
+    out.minutes = static_cast<int>(plan.minutes);
+    out.opponents = static_cast<int>(plan.opponents);
+    out.place = plan.grid == "front"    ? RaceSetup::Place::Front
+                : plan.grid == "middle" ? RaceSetup::Place::Middle
+                : plan.grid == "random" ? RaceSetup::Place::Random
+                                        : RaceSetup::Place::Back;
+    out.order = plan.aiGrid == "pace"       ? RaceSetup::Order::Pace
+                : plan.aiGrid == "reversed" ? RaceSetup::Order::Reversed
+                                            : RaceSetup::Order::Qualifying;
+    out.manners = plan.aggression == "clean"  ? RaceSetup::Manners::Clean
+                  : plan.aggression == "hard" ? RaceSetup::Manners::Hard
+                                              : RaceSetup::Manners::Normal;
+    out.damage = damageLevelNamed(plan.damage);
+    out.skill = settings.aiSkill;
+    return out;
 }
 
 std::string timeOfDayOn(const PlayerSettings& settings, const std::optional<std::string>& circuits) {

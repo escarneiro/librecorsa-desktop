@@ -48,6 +48,8 @@ add_library(lcd_sim STATIC
     computer_drivers.cpp
     computer_drivers.hpp
     contact_patch.cpp
+    cool_down.cpp
+    cool_down.hpp
     contact_patch.hpp
     day_clock.cpp
     day_clock.hpp
@@ -88,6 +90,8 @@ add_library(lcd_sim STATIC
     helicopter_camera.hpp
     kerb_hits.cpp
     kerb_hits.hpp
+    lap_clock.cpp
+    lap_clock.hpp
     lap_ring.hpp
     live_guide.cpp
     live_guide.hpp
@@ -107,6 +111,13 @@ add_library(lcd_sim STATIC
     own_pace.hpp
     rev_range.cpp
     rev_range.hpp
+    race.cpp
+    race.hpp
+    race_order.cpp
+    race_order.hpp
+    race_setup.hpp
+    race_timing.cpp
+    race_timing.hpp
     racecraft.cpp
     racecraft.hpp
     road_texture.cpp

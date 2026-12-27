@@ -104,6 +104,8 @@ private:
     void ask(const std::string& carId, const std::string& trackId);
     /// Starts loading what is asked for and not shown, if nothing is loading
     void startLoading();
+    /// So many cars like the player's for a race (SceneControls::fieldAsked)
+    void askField(std::size_t cars);
     /// Shows what has loaded, if it has, and goes on to what was asked for meanwhile
     void finishLoading();
     /// Another livery chosen for the car shown (the settings'): read on another thread, put on once it is ready
@@ -117,8 +119,9 @@ private:
     struct Loaded {
         std::optional<LoadedCar> car;
         std::optional<LoadedTrack> track;
-        /// Of the new car, if there is one
+        /// Of the new car, if there is one, or the one asked for
         std::vector<LoadedFieldCar> field;
+        std::optional<FieldWish> wish;
         std::string problem;
     };
 
@@ -128,7 +131,9 @@ private:
     std::unique_ptr<LoadedCar> car_;
     std::unique_ptr<CarRig> rig_;
     std::unique_ptr<LoadedTrack> track_;
+    /// What `field_` is, and what practice has (`setField`)
     FieldWish fieldWish_;
+    FieldWish practiceWish_;
     std::vector<LoadedFieldCar> field_;
     /// As field_, for those with a model of their own
     std::vector<std::unique_ptr<CarRig>> fieldRigs_;
@@ -136,6 +141,7 @@ private:
     /// Asked for and not loading yet ("" for none)
     std::string wantCar_;
     std::string wantTrack_;
+    std::optional<FieldWish> wantField_;
     std::future<Loaded> loading_;
     /// The livery being read, and the car and livery it is
     std::future<LiveryPaint> painting_;

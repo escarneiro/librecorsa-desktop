@@ -507,7 +507,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.7** Cars against cars: contact (`track-evolution.ts`' solver) and the air behind a car (`aero-wake.ts`) | M | Made-up collisions and tows are the web's to the last bit |
 | [x] | **8.8** One computer driver: its pace, tuning and learning (`ai-car-control.ts`, `ai-mpc.ts`, `ai-tuning.ts`, `ai-learning.ts`), and a field of them on an empty road, with their plans made beside the simulation | L | A field without traffic drives the web's laps to the last bit |
 | [x] | **8.9** Traffic: following, passing, giving room, defending, hazards (`planTraffic`, `ai-racecraft.ts`), getting unstuck, and the skill levels | L | Whole races of the field alone are the web's to the last bit |
-| [ ] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
+| [x] | **8.10** The race: setting it up, grid, laps or time, order and gaps, the flag, classification (`race-setup.ts`, `race-session.ts`, `race-order.ts`), several drivers' laps timed | L | A race from the title screen to its result, the player in it |
 | [ ] | **8.11** The start: the circuit's lights, standing and rolling, the manual one with clutch and jump starts (`race-start.ts`) | M | Lights, reactions and penalties as in the web |
 | [ ] | **8.12** The race on the screen: positions, gaps, messages, results, how many cars are shown (Settings), "Low fuel", the racing pause menu | L | A whole race can be followed on the HUD, with a pad too |
 | [ ] | **8.13** Race control: track limits in a race, contacts judged, penalties and warnings (`track-limits.ts`, `race-incidents.ts`, `penalty-ledger.ts`), how strict it is | M | Made-up incidents get the web's calls |
@@ -692,6 +692,23 @@ field is made of its hosted cars; here it races with the test car and the player
 - A bunch of twelve goes through the Test Pad's first corners in a line. Twenty cars at Spa take 0.43 ms of each 2 ms step
 - Left out: what only cars with a drive plan do (side lanes, the local planner, hybrid boost), which none here has. Not
   here yet: judging blue flags, yellow flags and the safety car (8.14), the way to the pits (8.16)
+
+8.10, the race (`sim/race`, `sim/race_order`, `sim/race_timing`, `sim/lap_clock`, `sim/race_setup`, `app/race_model`):
+
+- "Race AI" on the title screen: over 1 to 50 laps or 10 to 60 minutes, against 1 to 11 others in the player's own car,
+  from the back, the middle, the front or anywhere, against a grid by pace, by a made-up qualifying or with the fastest
+  last, clean to hard, with its own damage setting. "Show grid" has who stands where. The settings are read as the web
+  reads them (2,500 made-up files)
+- The race waits for its cars to load, then five red lights and off. Afterwards the car drives itself round, or to a
+  stop where it can't. Pause › Restart race is the same race again, from the same grid
+- Every driver's laps are timed. The order goes by the distance driven, then by the flag; the gaps by when the first car
+  was where this one is. A race over a time ends a lap after the leader's next time over the line. The result closes
+  once all are in, or some time after the leader
+- 16 whole races are the web's to the last bit, with all that a race says of itself every quarter of a second: over laps
+  and over time, a player who drives, lets the autopilot drive, is lapped, or goes out
+- Not here yet: who is where on the HUD beyond "P2/4", messages, a full result page (8.12, for now a plain table), penalties
+  (8.13), flags (8.14), fuel (8.15), stops (8.16), a real qualifying (8.17). In a race the player starts by the lights, with
+  the car let go of when they go out (8.11). Other models among the opponents have only `--field`
 
 Other cars' sound comes with milestone 10, except for the engine of those near by if a silent field proves too odd.
 

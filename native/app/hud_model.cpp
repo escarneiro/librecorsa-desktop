@@ -5,6 +5,7 @@
 #include "hud/damage_words.hpp"
 #include "hud/pit_sheets.hpp"
 #include "sim/drive_state.hpp"
+#include "sim/race.hpp"
 #include "sim/track.hpp"
 
 #include <algorithm>
@@ -282,10 +283,21 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs) 
     const QString lapWord = times.outLap ? QStringLiteral("Out lap")
                                          : (pointToPoint_ ? QStringLiteral("Run %1") : QStringLiteral("Lap %1"))
                                                .arg(std::max(1, times.lap - lapBase_));
-    if (shown_ && same(readings, r_) && lapWord == lapWord_)
+    const RaceState* race = car.race.get();
+    const QString word =
+        race == nullptr ? lapWord
+        : race->laps
+            ? QStringLiteral("Lap %1/%2 · P%3/%4")
+                  .arg(race->lap)
+                  .arg(*race->laps)
+                  .arg(race->position)
+                  .arg(race->order.size())
+            : QStringLiteral("Lap %1 · P%2/%3").arg(race->lap).arg(race->position).arg(race->order.size());
+    if (shown_ && same(readings, r_) && word == lapWord_ && racing_ == (race != nullptr))
         return;
+    racing_ = race != nullptr;
     r_ = readings;
-    lapWord_ = lapWord;
+    lapWord_ = word;
     shown_ = true;
     emit changed();
 }

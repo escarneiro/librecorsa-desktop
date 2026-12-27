@@ -153,28 +153,6 @@ std::span<const DriverProfile> driverProfiles() {
     return kDrivers;
 }
 
-void LapClock::start(double s) {
-    *this = LapClock(length_);
-    s_ = s;
-    distance_ = startedAt_ = s > length_ / 2.0 ? s - length_ : s;
-}
-
-bool LapClock::update(double s, double now) {
-    distance_ += wrapHalf(s - s_, length_);
-    s_ = s;
-    const int laps = static_cast<int>(std::floor(distance_ / length_));
-    if (laps <= laps_)
-        return false;
-    laps_ = laps;
-    const double lap = now - lapFrom_;
-    lapFrom_ = now;
-    if (lap > 1.0) {
-        last_ = lap;
-        best_ = best_ ? js::min(*best_, lap) : lap;
-    }
-    return true;
-}
-
 ComputerDriver::Circuit::Circuit(const Track& on) : track(on), corners(lapSections(on)) {
     const double n = js::max(8.0, std::ceil(on.length() / kCornerGrid));
     for (double i = 0.0; i < n; i++) {
@@ -206,6 +184,8 @@ ComputerDriver::ComputerDriver(DrivenCar& car, const Circuit& circuit, const Dri
     car_.onPro = true;
     car_.aids.traction = 0;
     car_.aids.abs = 0;
+    // Until it first drives
+    car_.autopilot().pace = profile_.pace;
     setSkill(skill);
 }
 
@@ -261,7 +241,8 @@ void ComputerDriver::newLap() {
     pace_ = basePace_ * (1.0 + clamp(dice_.around() * level_.lapSpread * spread, -0.03, 0.03));
     for (float& late : late_)
         late = static_cast<float>(js::max(0.0, dice_.around() * level_.brakeSpread * spread));
-    const bool mistake = dice_() < level_.mistakes * (spread / kUsualSpread);
+    // None once its race is over
+    const bool mistake = !clock_.finishedAt() && dice_() < level_.mistakes * (spread / kUsualSpread);
     mistakeAt_.reset();
     if (mistake && !circuit_.corners.empty()) {
         mistakeAt_ =
@@ -397,6 +378,7 @@ RoadCar ComputerDriver::seen() const {
     out.laps = clock_.laps();
     out.pace = pace_;
     out.retired = retired();
+    out.finished = clock_.finishedAt().has_value();
     out.lost = hands_.lost();
     out.racing = hands_.racing();
     out.aside = aside_;
@@ -407,7 +389,7 @@ RoadCar ComputerDriver::seen() const {
 
 RoadDriver ComputerDriver::mind(const Weather* weather) const {
     return {.skill = skill_,
-            .aggression = profile_.aggression,
+            .aggression = clamp(profile_.aggression + boldness, -1.0, 1.0),
             .caution = level_.caution,
             .covering = level_.covering,
             .manner = car_.vehicle().car().manner,
@@ -551,7 +533,7 @@ void ComputerDriver::moved(double lateral) {
     hands_.moved();
 }
 
-void ComputerDriver::judge(double seconds, double now, IncidentHeat& heat) {
+void ComputerDriver::judge(double seconds, double now, const LapClock::Finish& finish, IncidentHeat& heat) {
     if (removed_)
         return;
     const CarPlace& at = car_.place();
@@ -596,8 +578,9 @@ void ComputerDriver::judge(double seconds, double now, IncidentHeat& heat) {
                      .locked = car_.vehicle().lastInput().brake > 0.2 && locked < -0.2,
                      .aside = aside_,
                      .touched = std::exchange(touched_, false)});
-    if (clock_.update(at.s, now))
+    if (clock_.update(at.s, now, finish))
         newLap();
+    car_.vehicle().racing = !clock_.finishedAt();
 }
 
 DriverField::DriverField(const Track& track)
@@ -636,6 +619,10 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
     // Off the start in its own lane
     for (std::size_t i = 0; i < drivers_.size(); i++)
         plan_.holdLane(i, drivers_[i]->car().place().lateral);
+    if (player != nullptr && standing)
+        plan_.holdLane(drivers_.size(), player->place().lateral);
+    playerRaces = true;
+    playerRetired_ = false;
     if (weather != nullptr)
         for (const CompoundSlot called = calledFor(weather->lineWater()); const auto& driver : drivers_)
             driver->feel(*weather, called, 0.0);
@@ -685,6 +672,8 @@ void DriverField::lookAtRoad() {
     player.distance = playerClock_.distance();
     player.driven = playerClock_.distance() - playerClock_.startedAt();
     player.laps = playerClock_.laps();
+    player.retired = playerRetired_;
+    player.finished = playerClock_.finishedAt().has_value();
     player.aside = playerAside_.value_or(0.0);
 }
 
@@ -712,6 +701,59 @@ void DriverField::guidePlayer(const Weather* weather, double seconds) {
                                              clamp(driver.pace, 0.3, 1.1) * course.yields);
 }
 
+void DriverField::keepPlayerOff(double seconds) {
+    // Back to its line, slower the nearer it is (s, m)
+    constexpr double kEases = 0.25;
+    constexpr double kThere = 0.05;
+    // Cars so far ahead and to the side are in its way (m)
+    constexpr double kLooks = 80.0;
+    constexpr double kWay = kRacerWidth + 0.55;
+    double& aside = *playerAside_;
+    aside = std::abs(aside) < kThere ? 0.0 : aside * js::exp(-seconds / kEases);
+    Autopilot& driver = player_->autopilot();
+    driver.offset = aside;
+    driver.cap = std::numeric_limits<double>::infinity();
+    const RoadCar& me = plan_.cars().back();
+    const double goal = lineOffset(circuit_.track.sampleAt(me.s), me.line) + aside;
+    for (const RoadCar& other : plan_.cars()) {
+        const double ahead = wrapHalf(other.s - me.s, circuit_.track.length());
+        if (&other == &me || !other.there || ahead <= 0.0 || ahead >= kLooks)
+            continue;
+        const double now = other.lateral - me.lateral;
+        const double then = other.lateral - goal;
+        const bool crossed = now * then <= 0.0 && std::abs(goal - me.lateral) > 0.25;
+        if (std::abs(now) >= kWay && std::abs(then) >= kWay && !crossed)
+            continue;
+        const double gap = ahead - kRacerLength;
+        driver.cap = js::min(driver.cap, gap <= 2.0 ? js::max(0.0, other.speed - 1.0)
+                                                    : followingSpeed(other.speed, other.gaining, gap, {}));
+    }
+}
+
+bool DriverField::flagIsOut() const {
+    return playerClock_.finishedAt() || std::ranges::any_of(drivers_, [](const auto& driver) {
+               return driver->clock().finishedAt().has_value();
+           });
+}
+
+void DriverField::retirePlayer() {
+    playerRetired_ = true;
+    heat_.note(kHotLoss);
+}
+
+void DriverField::hold() {
+    if (player_ == nullptr || !player_->autopilotDrives) {
+        playerAside_.reset();
+        return;
+    }
+    const CarPlace& at = player_->place();
+    playerAside_ =
+        clamp(at.lateral - lineOffset(circuit_.track.sampleAt(at.s), drivenLine(player_->vehicle().car())),
+              -kMostAside, kMostAside);
+    player_->autopilot().offset = *playerAside_;
+    player_->autopilot().cap = 0.0;
+}
+
 void DriverField::touch(const CarTouch& touch) {
     for (std::size_t side = 0; side < 2; side++) {
         const CarTouch::Side& how = touch.sides[side];
@@ -727,7 +769,7 @@ void DriverField::touch(const CarTouch& touch) {
         heat_.note(touch.speed >= kCrashes ? kHotCrash : kHotTouch);
 }
 
-void DriverField::drive(double seconds, Weather* weather) {
+void DriverField::drive(double seconds, Weather* weather, double laps) {
     now_ += seconds;
     playerHits_.clear();
     if (weather != nullptr)
@@ -746,9 +788,13 @@ void DriverField::drive(double seconds, Weather* weather) {
         player_->autopilot().cap = std::numeric_limits<double>::infinity();
     }
     plan_.look(now_);
+    if (player_ != nullptr && playerRaces)
+        plan_.leaveLane(drivers_.size(), now_);
+    if (playerAside_ && !playerRaces)
+        keepPlayerOff(seconds);
     for (const std::size_t i : plan_.order()) {
         if (i == drivers_.size()) {
-            if (playerAside_)
+            if (playerAside_ && playerRaces)
                 guidePlayer(weather, seconds);
             continue;
         }
@@ -778,9 +824,9 @@ void DriverField::drive(double seconds, Weather* weather) {
         driver.moved(plan_.setDown(i, now_));
     }
     for (const auto& driver : drivers_)
-        driver->judge(seconds, now_, heat_);
+        driver->judge(seconds, now_, {.laps = laps, .flag = flagIsOut()}, heat_);
     if (player_ != nullptr)
-        playerClock_.update(player_->place().s, now_);
+        playerClock_.update(player_->place().s, now_, {.laps = laps, .flag = flagIsOut()});
 }
 
 } // namespace lcd

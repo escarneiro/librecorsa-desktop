@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/latest.hpp"
+#include "sim/cool_down.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/pit_crew.hpp"
@@ -68,6 +69,9 @@ public:
     void askCrew(std::function<void(PitCrew&)> change);
     /// The computer's cars go on, or start anew, all round the lap from the player's car. In one order with `ask`
     void startOthers(std::uint32_t seed, DamageLevel damage);
+    /// All to the grid, for a race. In one order with `ask`
+    /// @param seed the same one makes the same grid
+    void startRace(std::uint32_t seed, const RaceSetup& setup);
     /// The control that calls the tow is held, until told otherwise
     void setTowHeld(bool held) { towHeld_ = held; }
     void setPaused(bool paused);
@@ -109,16 +113,22 @@ private:
     void feel(std::optional<double> moment);
     void releaseForce();
     void publish(Clock::time_point moment, bool waits);
+    void lookAtRace();
     /// From the state to a moment (s)
     double later(const Published& than, Clock::time_point moment) const;
 
     const double pace_;
     const CarShape shape_;
+    const Track& track_;
     DrivenCar car_;
     PitCrew crew_;
     Traffic others_;
     /// They are on the circuit
     bool othersOut_ = false;
+    CoolDown coolDown_;
+    /// As last worked out, and when (in steps)
+    std::shared_ptr<const RaceState> race_;
+    std::uint64_t raceSeen_ = 0;
     PlayerInput input_;
     std::uint64_t steps_ = 0;
 

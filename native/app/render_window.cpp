@@ -92,6 +92,8 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const Game
                      [this](const QString& carId, const QString& trackId) {
                          ask(carId.toStdString(), trackId.toStdString());
                      });
+    QObject::connect(&scene_, &SceneControls::fieldAsked, this,
+                     [this](int cars) { askField(static_cast<std::size_t>(cars)); });
     setSurfaceType(QSurface::VulkanSurface);
     setVulkanInstance(&instance);
     nextFrame_.setSingleShot(true);
@@ -182,6 +184,8 @@ RenderWindow::~RenderWindow() {
 SceneControls::Content RenderWindow::content() const {
     const ContentTrack* listed = game_ ? game_->track(track_->id) : nullptr;
     const bool recorded = samePlace(car_->file, recording_.car) && samePlace(track_->file, recording_.track);
+    // A race's cars are the race's only
+    const bool practises = fieldWish_ == practiceWish_;
     return {.track = &track_->track,
             .ground = track_->ground.get(),
             .walls = track_->walls.get(),
@@ -204,8 +208,8 @@ SceneControls::Content RenderWindow::content() const {
                                   game_ ? game_->car(car_->id) : nullptr),
             .sound = car_->data ? car_->sound : nullptr,
             .soundSource = car_->soundSource,
-            .others = others(),
-            .otherCars = fieldWish_.cars,
+            .others = practises ? others() : std::vector<OtherCars::Kind>(),
+            .otherCars = practises ? fieldWish_.cars : 0,
             .othersApart = fieldWish_.apart};
 }
 
@@ -229,7 +233,7 @@ void RenderWindow::setField(FieldWish wish) {
         renderer_->setModels(shownCar(*car_), shownCircuit(*track_), shownField(field));
     std::swap(field_, field);
     std::swap(fieldRigs_, rigs);
-    fieldWish_ = std::move(wish);
+    practiceWish_ = fieldWish_ = std::move(wish);
     scene_.setContent(content());
 }
 
@@ -239,6 +243,19 @@ void RenderWindow::ask(const std::string& carId, const std::string& trackId) {
     if (!trackId.empty())
         wantTrack_ = trackId;
     startLoading();
+}
+
+void RenderWindow::askField(std::size_t cars) {
+    const FieldWish wish{.cars = cars, .ids = {}};
+    if (!loading_.valid() && wish == fieldWish_) {
+        scene_.setOthers(others(), cars);
+        scene_.raceReady();
+        return;
+    }
+    wantField_ = wish;
+    startLoading();
+    // It starts once they are there
+    scene_.startRace();
 }
 
 void RenderWindow::startLoading() {
@@ -253,7 +270,11 @@ void RenderWindow::startLoading() {
     const ContentTrack* track = game_ && !wantTrack_.empty() ? game_->track(wantTrack_) : nullptr;
     wantCar_.clear();
     wantTrack_.clear();
-    if (car == nullptr && track == nullptr)
+    // A new car gets its own field, and a race asks for its cars again
+    std::optional<FieldWish> field = std::exchange(wantField_, std::nullopt);
+    if (car != nullptr)
+        field = practiceWish_;
+    if (car == nullptr && track == nullptr && !field)
         return;
     std::optional<std::tuple<std::filesystem::path, std::string, WornLivery>> carFile;
     std::optional<std::tuple<std::filesystem::path, std::string, std::filesystem::path>> trackFile;
@@ -262,13 +283,15 @@ void RenderWindow::startLoading() {
     if (track != nullptr)
         trackFile.emplace(track->data, track->id, track->package);
     scene_.setLoading(true);
-    loading_ = std::async(std::launch::async, [carFile, trackFile, game = game_, wish = fieldWish_] {
+    loading_ = std::async(std::launch::async, [carFile, trackFile, game = game_, field, shown = car_.get()] {
         Loaded out;
         try {
             if (carFile)
                 out.car.emplace(std::apply(loadCar, *carFile));
-            if (out.car && wish.cars > 0)
-                out.field = loadField(wish, *game, *out.car);
+            // The car shown stays while this loads: `finishLoading` changes it
+            if (field)
+                out.field = loadField(*field, *game, out.car ? *out.car : *shown);
+            out.wish = field;
             if (trackFile)
                 out.track.emplace(std::apply(loadTrackScene, *trackFile));
         } catch (const std::exception& e) {
@@ -300,7 +323,7 @@ void RenderWindow::finishLoading() {
         // Onto the card first: if that fails, what is shown stays
         if (renderer_)
             renderer_->setModels(shownCar(car ? *car : *car_), shownCircuit(track ? *track : *track_),
-                                 shownField(car ? loaded.field : field_));
+                                 shownField(loaded.wish ? loaded.field : field_));
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
         scene_.setLoading(false, QString::fromUtf8(e.what()));
@@ -314,13 +337,19 @@ void RenderWindow::finishLoading() {
             std::fprintf(stderr, "%s\n", note.c_str());
         std::swap(car_, car);
         std::swap(rig_, rig);
+    }
+    if (loaded.wish) {
         std::swap(field_, loaded.field);
         std::swap(fieldRigs_, fieldRigs);
+        fieldWish_ = *loaded.wish;
     }
     if (track)
         std::swap(track_, track);
     // The scene lets go of the last ones here, before they go at the end of this
-    scene_.setContent(content());
+    if (car || track)
+        scene_.setContent(content());
+    else
+        scene_.setOthers({}, 0);
     scene_.setLoading(false);
     startLoading();
     // Its livery may have been changed while it was loading

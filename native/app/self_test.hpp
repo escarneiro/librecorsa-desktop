@@ -58,6 +58,9 @@ private:
     /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them
     const char* tryPits();
     const char* tryDamage();
+    /// A race from the title screen: its panel's start, then its lights, and the same race once more
+    const char* askForRace();
+    const char* tryRace();
     /// Drives on until something is so, for this long at most
     /// @returns whether it came about
     bool driveUntil(double seconds, const std::function<bool(const DriveState&)>& so);

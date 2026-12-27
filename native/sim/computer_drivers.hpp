@@ -6,11 +6,13 @@
 #include "sim/driven_car.hpp"
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
+#include "sim/lap_clock.hpp"
 #include "sim/racecraft.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/traffic_plan.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -41,38 +43,6 @@ struct DriverProfile {
 };
 /// Made up, in the order of a grid: the web's five regulars, then its reserves
 std::span<const DriverProfile> driverProfiles();
-
-/// Of a car in a race: how far it is, and its laps (the web's `LapClock`)
-class LapClock {
-public:
-    explicit LapClock(double length) : length_(length) {}
-
-    /// On the grid, or wherever it starts. Behind the line its distance is negative
-    void start(double s);
-    /// @param now seconds since the start
-    /// @returns whether it has just completed a lap
-    bool update(double s, double now);
-
-    /// Metres since the line at the start
-    double distance() const { return distance_; }
-    double startedAt() const { return startedAt_; }
-    int laps() const { return laps_; }
-    /// The place that it was last told of
-    double lastPlace() const { return s_; }
-    // Seconds. Without laps too short to be one
-    std::optional<double> last() const { return last_; }
-    std::optional<double> best() const { return best_; }
-
-private:
-    double length_;
-    double s_ = 0.0;
-    double distance_ = 0.0;
-    double startedAt_ = 0.0;
-    double lapFrom_ = 0.0;
-    int laps_ = 0;
-    std::optional<double> last_;
-    std::optional<double> best_;
-};
 
 /// One driver and its car. A `DriverField` takes them all through each frame, in the order of the functions
 /// here
@@ -129,7 +99,8 @@ public:
     void moved(double lateral);
     /// What this frame did to the car, what it teaches, and the laps
     /// @param heat what happens to it makes everybody careful
-    void judge(double seconds, double now, IncidentHeat& heat);
+    /// @param finish when its race is over
+    void judge(double seconds, double now, const LapClock::Finish& finish, IncidentHeat& heat);
 
     DrivenCar& car() const { return car_; }
     const DriverProfile& profile() const { return profile_; }
@@ -144,10 +115,16 @@ public:
     double rate() const { return rate_; }
     /// Of the car's limits, in this lap
     double pace() const { return pace_; }
+    /// The same before a lap's own form
+    double usualPace() const { return basePace_; }
+    /// Added to its aggression: how hard this race is
+    double boldness = 0.0;
     double skillCaution() const { return level_.caution; }
     /// Out of the race, and taken away once it has stood for some seconds: nobody can touch it any more
     bool retired() const { return retiredAt_.has_value(); }
     bool removed() const { return removed_; }
+    /// Seconds since the start
+    std::optional<double> retiredAt() const { return retiredAt_; }
 
     struct Tally {
         int spins = 0;
@@ -235,7 +212,17 @@ public:
                Weather* weather = nullptr, DrivenCar* player = nullptr);
     /// One step for all of them. After the player's, if there is one, and after the weather went on. The
     /// player feels the air behind the others from its next step on, and their touch at once
-    void drive(double seconds, Weather* weather = nullptr);
+    /// @param laps after so many, or once somebody has done them, a car's race is over at the line. It goes
+    /// on as before, but for the errors of a driver under pressure
+    void drive(double seconds, Weather* weather = nullptr,
+               double laps = std::numeric_limits<double>::infinity());
+    /// Instead of `drive`, while everybody waits for the start: the player's autopilot, if that is to drive,
+    /// stays in its lane
+    void hold();
+    /// Otherwise its autopilot, if that drives, only keeps off the cars ahead: the player's race is over
+    bool playerRaces = true;
+    /// The player's car can't go on, which the others take as a warning
+    void retirePlayer();
 
     const std::vector<std::unique_ptr<ComputerDriver>>& drivers() const { return drivers_; }
     /// What the others did to the player's car in the last step
@@ -253,6 +240,10 @@ private:
     void lookAtRoad();
     /// The player's autopilot among the others
     void guidePlayer(const Weather* weather, double seconds);
+    /// The same after its race
+    void keepPlayerOff(double seconds);
+    /// Somebody has taken the flag
+    bool flagIsOut() const;
     void touch(const CarTouch& touch);
     const OwnPace& paceOf(const CarData& car);
 
@@ -271,6 +262,7 @@ private:
     LapClock playerClock_;
     /// Metres right of its line. None while the player drives
     std::optional<double> playerAside_;
+    bool playerRetired_ = false;
     std::vector<CarDamage::Hit> playerHits_;
     double now_ = 0.0;
     int races_ = 0;

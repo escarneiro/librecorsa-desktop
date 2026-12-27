@@ -42,7 +42,7 @@ const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "seats"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -58,6 +58,15 @@ const FIELDS: Field[] = [
   [["hud", "helmetCamStrength"], "number", 0.1, 1.5],
   [["assistPreset"], "choice", ["pro", "semi_pro", "assisted"]],
   [["practiceDamage"], "choice", ["off", "reduced", "full"]],
+  [["race", "length"], "choice", ["laps", "time"]],
+  [["race", "laps"], "rounded", 1, 50],
+  [["race", "minutes"], "within", 5, 90],
+  [["race", "opponents"], "rounded", 1, 11],
+  [["race", "grid"], "choice", ["back", "middle", "front", "random"]],
+  [["race", "aiGrid"], "choice", ["pace", "qualifying", "reversed"]],
+  [["race", "damage"], "choice", ["off", "reduced", "full"]],
+  [["race", "aggression"], "choice", ["clean", "normal", "hard"]],
+  [["aiSkill"], "rounded", 0, 100],
   [["gamepadAssist"], "boolean"],
   [["autoGearbox"], "boolean"],
   [["autoClutch"], "boolean"],
@@ -214,6 +223,7 @@ function fieldValue(f: Field): unknown {
   if (f[1] === "padButtons") return padButtonsIn();
   if (f[1] === "pedals") return pedalsIn();
   if (f[1] === "whole") return value([null, 60, 60.5, within(f[2], f[3]), f[2] - 1, f[3] + 1, -0, TOO_BIG, "60"]);
+  if (f[1] === "rounded" || f[1] === "within") return value([f[2], f[3], within(f[2], f[3]), Math.round(within(f[2], f[3])), Math.round(within(f[2], f[3])), f[2] + 0.5, f[2] - 1, f[3] + 1, -0, TOO_BIG, "5"]);
   if (f[1] === "boolean") return value([true, false]);
   if (f[1] === "choice") return value([...f[2], f[2][0].toUpperCase(), ` ${f[2][0]}`]);
   if (f[1] === "oneOf") return value([...f[2], ...f[2], 45, 60.5, -30, 240, "60", TOO_BIG]);

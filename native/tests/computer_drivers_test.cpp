@@ -5,12 +5,14 @@
 #include "content/track_file.hpp"
 #include "core/jsmath.hpp"
 #include "sim/computer_drivers.hpp"
+#include "sim/cool_down.hpp"
 #include "sim/day_clock.hpp"
 #include "sim/dice.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
 #include "sim/mesh_ground.hpp"
+#include "sim/race.hpp"
 #include "sim/racecraft.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/track.hpp"
@@ -209,13 +211,19 @@ public:
         car.aids = car.vehicle().car().pro;
         car.autopilot().pace = 0.93;
         car.autopilot().skill = 80.0;
-        car.toPlace(how.at("at")[0], how.at("at")[2], how.at("at")[1]);
+        if (how.contains("at"))
+            car.toPlace(how["at"][0], how["at"][2], how["at"][1]);
     }
 
-    void drive(double now, double step) {
+    /// The autopilot or the hands, whoever has the car now
+    void take(double now) {
         for (; next_ < drives_.size() && drives_[next_][0] <= now; next_++)
             byHand_ = drives_[next_][1];
         car.autopilotDrives = byHand_.is_null();
+    }
+    /// @param held it stands on the grid
+    /// @param other what it is driven with instead
+    void drive(double now, double step, bool held, const std::optional<lcd::PlayerInput>& other) {
         const lcd::CarPlace& at = car.place();
         const double across = now > 0.0 ? (at.lateral - last_) / step : 0.0;
         last_ = at.lateral;
@@ -227,7 +235,8 @@ public:
         input.steer = std::clamp(0.012 * (lane - at.lateral) - 0.02 * across + 6.0 * bend, -0.5, 0.5);
         input.throttle = std::clamp(0.3 * (speed - at.forwards), 0.0, 1.0);
         input.brake = std::clamp(0.15 * (at.forwards - speed), 0.0, 1.0);
-        car.drive(step, input);
+        if (!held)
+            car.drive(step, other.value_or(input));
     }
 
     lcd::DrivenCar car;
@@ -239,6 +248,78 @@ private:
     Json byHand_;
     double last_ = 0.0;
 };
+
+lcd::RaceSetup setupOf(const Json& r) {
+    using Setup = lcd::RaceSetup;
+    const Json& raced = r.at("raced");
+    Setup out;
+    out.damage = lcd::damageLevelNamed(r.value("damage", "reduced"));
+    out.laps = raced.value("laps", 1);
+    if (raced.contains("minutes")) {
+        out.length = Setup::Length::Time;
+        out.minutes = raced["minutes"];
+    }
+    out.place = std::map<std::string, Setup::Place>{{"back", Setup::Place::Back},
+                                                    {"middle", Setup::Place::Middle},
+                                                    {"front", Setup::Place::Front},
+                                                    {"random", Setup::Place::Random}}
+                    .at(raced.value("place", "back"));
+    out.order = std::map<std::string, Setup::Order>{{"pace", Setup::Order::Pace},
+                                                    {"qualifying", Setup::Order::Qualifying},
+                                                    {"reversed", Setup::Order::Reversed}}
+                    .at(raced.value("order", "qualifying"));
+    out.manners = std::map<std::string, Setup::Manners>{{"clean", Setup::Manners::Clean},
+                                                        {"normal", Setup::Manners::Normal},
+                                                        {"hard", Setup::Manners::Hard}}
+                      .at(raced.value("manners", "normal"));
+    return out;
+}
+
+/// All that a race says of itself, as `say` in the tool
+void look(const lcd::RaceState& now, Hash& hash) {
+    const auto number = [&hash](const std::optional<double>& y) { hash.add(y.value_or(-1.0)); };
+    const auto yes = [&hash](bool y) { hash.add(y ? 1.0 : -1.0); };
+    const auto split = [&](const std::optional<lcd::Split>& of) {
+        hash.add(of ? static_cast<double>(of->car) : -1.0);
+        if (of) {
+            hash.add(of->gap);
+            number(of->grew);
+        }
+    };
+    hash.add(static_cast<double>(now.phase));
+    hash.add(now.lights);
+    hash.add(static_cast<double>(now.position));
+    hash.add(now.lap);
+    hash.add(now.laps ? *now.laps : -1.0);
+    number(now.timeLeft);
+    split(now.splits.ahead);
+    split(now.splits.behind);
+    for (const lcd::RaceState::Standing& of : now.order) {
+        hash.add(static_cast<double>(of.car));
+        hash.add(of.lap);
+        hash.add(of.gap);
+        number(of.interval);
+        yes(of.finished);
+        yes(of.out);
+        number(of.best);
+        number(of.last);
+        hash.add(of.s);
+        yes(of.inPits);
+    }
+    for (const lcd::RaceResult& of : now.results) {
+        hash.add(static_cast<double>(of.car));
+        number(of.time);
+        number(of.gap);
+        hash.add(of.lapsDown);
+        hash.add(of.laps);
+        number(of.best);
+        yes(of.out);
+        hash.add(of.why ? static_cast<double>(*of.why) + 1.0 : 0.0);
+        hash.add(static_cast<double>(of.grid) + 1.0);
+    }
+    if (!now.results.empty())
+        yes(now.closed);
+}
 
 void race(const Json& r, const Circuit& circuit) {
     const lcd::Track& track = *circuit.track;
@@ -253,6 +334,10 @@ void race(const Json& r, const Circuit& circuit) {
     std::optional<Player> player;
     std::unique_ptr<lcd::Weather> weather;
     const bool standing = !r.at("racers")[0].contains("at");
+    std::optional<lcd::Race> raced;
+    if (r.contains("raced"))
+        raced.emplace(field, track);
+    lcd::CoolDown coolDown;
     for (int n = 0; n < r.value("race", 1); n++) {
         weather = std::make_unique<lcd::Weather>(
             track.length(), lcd::Weather::Start{.kind = lcd::weatherOf(r.value("weather", "clear")).value(),
@@ -263,12 +348,21 @@ void race(const Json& r, const Circuit& circuit) {
             const Json& racer = r.at("racers")[i];
             if (racer.contains("at"))
                 cars[i]->toPlace(racer["at"][0], racer["at"][2], racer["at"][1]);
-            else
+            else if (!raced)
                 cars[i]->toGrid(i, true);
         }
         if (r.contains("player")) {
             player.emplace(r["player"], circuit, nullptr);
-            player->car.feel(*weather);
+            if (!raced)
+                player->car.feel(*weather);
+        }
+        if (raced) {
+            raced->start(setupOf(r), r.at("seed").get<std::uint32_t>(), weather.get(),
+                         player ? &player->car : nullptr);
+            // In the web it feels it once it stands on the grid
+            if (player)
+                player->car.feel(*weather);
+            continue;
         }
         field.start(r.at("seed").get<std::uint32_t>(), standing,
                     lcd::damageLevelNamed(r.value("damage", "reduced")), weather.get(),
@@ -293,12 +387,26 @@ void race(const Json& r, const Circuit& circuit) {
                                     at.tangent.z * along + at.binormal.z * across},
                        .turning = by[2]});
         }
-        if (player)
-            player->drive(now, step);
-        weather->advance(step);
-        if (player)
-            player->car.feel(*weather);
-        field.drive(step, weather.get());
+        const bool out = raced && now >= r["raced"].value("out", 1e9);
+        if (player) {
+            player->take(now);
+            const bool over = raced && raced->phase() == lcd::RaceState::Phase::Finished;
+            coolDown.update(player->car, track, over, over && raced->playerIsOut(), step);
+            player->drive(now, step, raced && raced->holdsPlayer(),
+                          coolDown.active() ? std::optional(coolDown.input()) : std::nullopt);
+        }
+        // The hour stands still until the start
+        if (!raced || !raced->holdsPlayer()) {
+            weather->advance(step);
+            if (player)
+                player->car.feel(*weather);
+        }
+        if (raced)
+            raced->drive(step, weather.get());
+        else
+            field.drive(step, weather.get());
+        if (out)
+            raced->playerOut(lcd::OutReason::Damage);
         for (const auto& driver : field.drivers()) {
             if (driver->removed())
                 continue;
@@ -322,6 +430,8 @@ void race(const Json& r, const Circuit& circuit) {
             if (car.autopilotDrives)
                 hash.add(std::min(999.0, car.autopilot().cap));
         }
+        if (raced && k % 15 == 0)
+            look(raced->state(), hash);
         if ((k + 1) % chunk == 0)
             REQUIRE_MESSAGE(hash.text() == hashes.at((k + 1) / chunk - 1).get<std::string>(),
                             "in the frames to ", now, " s");

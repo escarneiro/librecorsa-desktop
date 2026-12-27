@@ -508,7 +508,10 @@ void SceneControls::setLive(bool live) {
         applySettings();
         putSetupOn();
         live_->askCrew([](PitCrew& crew) { crew.newRun(); });
-        startOthers();
+        if (race_)
+            live_->startRace(race_->seed, race_->setup);
+        else
+            startOthers();
         stopsSeen_ = 0;
         restartHeld_ = false;
         if (soundFiles_) {
@@ -525,6 +528,11 @@ void SceneControls::setLive(bool live) {
             soundGaps_ += sound_->gaps();
         sound_.reset();
         live_.reset();
+        // Practice is alone on the circuit
+        if (race_) {
+            race_.reset();
+            others_.setContent({}, 0, *track_);
+        }
         stopFeeling();
         autopilot_ = false;
         livePaused_ = false;
@@ -598,16 +606,21 @@ void SceneControls::startRun(bool flying) {
     closeSeatPanel();
     runId_++;
     autopilot_ = false;
-    live_->askCrew([flying](PitCrew& crew) {
+    live_->askCrew([flying, toGrid = race_.has_value()](PitCrew& crew) {
         crew.car().autopilotDrives = false;
         // Repaired before it is put down
         crew.newRun();
-        if (flying)
+        if (toGrid)
+            crew.car().toGrid();
+        else if (flying)
             crew.car().toFlyingStart();
         else
             crew.car().toGrid();
     });
-    startOthers();
+    if (race_)
+        live_->startRace(race_->seed, race_->setup);
+    else
+        startOthers();
     restartHeld_ = false;
     controls_.reset();
     extraSwitches_.shut();
@@ -934,17 +947,51 @@ void SceneControls::setTitle(bool shown) {
 }
 
 void SceneControls::loaded() {
-    if (!std::exchange(driveWaits_, false))
+    const bool drives = std::exchange(driveWaits_, false);
+    const bool races = std::exchange(raceWaits_, false);
+    if (!drives && !races)
         return;
     emit loadingChanged();
-    if (loadProblem_.isEmpty() && title_ && !settingsOpen_)
+    if (!loadProblem_.isEmpty() || !title_ || settingsOpen_)
+        return;
+    if (races)
+        startRace();
+    else
         drive();
+}
+
+void SceneControls::setOthers(std::vector<OtherCars::Kind> kinds, std::size_t cars,
+                              std::optional<double> apart) {
+    // The drive's cars are made of the last ones' data
+    setLive(false);
+    others_.setContent(std::move(kinds), cars, *track_, apart);
+}
+
+void SceneControls::startRace() {
+    carBrowser_->takePick();
+    if (loading_) {
+        driveWaits_ = false;
+        raceWaits_ = true;
+        emit loadingChanged();
+        return;
+    }
+    if (data_)
+        emit fieldAsked(raceSetup(settings_).opponents);
+}
+
+void SceneControls::raceReady() {
+    if (!data_ || !others_.about())
+        return;
+    setAutopilot(false);
+    race_ = {raceSetup(settings_), std::random_device{}()};
+    setLive(true);
 }
 
 void SceneControls::drive() {
     // Straight from the car browser: in the car picked there
     carBrowser_->takePick();
     if (loading_) {
+        raceWaits_ = false;
         if (!std::exchange(driveWaits_, true))
             emit loadingChanged();
         return;
@@ -1237,7 +1284,11 @@ void SceneControls::applySettings() {
         car.automaticClutch = clutch;
         car.stickAssist = stick;
     });
-    live_->askCrew([level = damageLevelNamed(settings_.practiceDamage)](PitCrew& crew) { crew.damage().level = level; });
+    // A race has its own
+    if (!race_)
+        live_->askCrew([level = damageLevelNamed(settings_.practiceDamage)](PitCrew& crew) {
+            crew.damage().level = level;
+        });
     if (feel_)
         live_->setForceSettings(ffbSettings(playerWheel()));
 }
@@ -1821,6 +1872,7 @@ SceneState SceneControls::drawn() {
                     std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
         mfd_->update(live_->state(), runId_,
                      std::chrono::duration<double, std::milli>(now.time_since_epoch()).count());
+        raceModel_.update(live_->state().race);
         takeFitted(live_->state());
         // A wreck starts anew by itself, once: the car says so for a moment longer
         const bool wrecked = live_->state().wrecked;
@@ -1836,6 +1888,7 @@ SceneState SceneControls::drawn() {
     // Below it is where the model's origin is: its axles are where the car's data says
     shape.middle -= rig_->axlesAhead();
     if (!live_) {
+        raceModel_.update(nullptr);
         hud_.hide();
         mfd_->hide();
         garage_->setLive(std::nullopt);

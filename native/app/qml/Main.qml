@@ -54,6 +54,14 @@ Item {
         opacity: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible ? 0 : 1
     }
 
+    RaceBoard {
+        objectName: "raceBoard"
+        anchors.fill: parent
+        race: root.scene.race
+        topTaken: hud.mirror.height > 0 ? hud.mirror.y + hud.mirror.height : 0
+        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+    }
+
     // Without the HUD the car that can't go on still says so
     RecoveryPrompt {
         objectName: "recoveryAlone"

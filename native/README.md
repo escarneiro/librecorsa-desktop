@@ -371,6 +371,9 @@ In a drive the computer drives them (`sim/traffic`), on the simulation's thread.
 field of them; `sim/driver_tuning` sets a car's pace for its driver, `sim/driver_hands` works its controls, `sim/section_learning`
 learns each corner from the laps before, and `sim/dice` is the web's chance. `sim/traffic_plan` plans each one's way among the
 others and the player (follow, pass, cover, give room, go round what stands there), by the rules in `sim/racecraft`.
+
+`sim/race` makes a race of them ("Race AI" on the title screen): the grid, the lights, everybody's laps, and who is where
+(`sim/race_order`, `sim/race_timing`).
 `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):
 

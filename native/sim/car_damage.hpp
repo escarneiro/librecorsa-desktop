@@ -11,6 +11,9 @@
 /// What hits break on a car, and what the broken parts cost it on the road (the web's `car-damage.ts`)
 namespace lcd {
 
+/// Why a car is out of its race
+enum class OutReason { Damage, Collision, Wall, Suspension, TrackLimits, TimeLimit };
+
 enum class DamageLevel { Off, Reduced, Full };
 /// By its name in the settings: "off", "reduced" or "full"
 DamageLevel damageLevelNamed(std::string_view name);
@@ -82,6 +85,8 @@ public:
     double overall() const;
     /// It can't drive on
     bool out() const { return parts_.out; }
+    /// What put it out, once something has
+    std::optional<OutReason> why() const { return parts_.why; }
     DamagePull pull() const;
     /// What it costs the car now
     VehicleDamage effects() const;
@@ -101,6 +106,7 @@ private:
         std::array<double, kWheels> toe{};
         std::array<bool, kWheels> punctured{};
         bool out = false;
+        std::optional<OutReason> why{};
     };
 
     std::function<double()> chance_;

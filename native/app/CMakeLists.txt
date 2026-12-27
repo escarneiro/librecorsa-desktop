@@ -37,6 +37,8 @@ add_executable(librecorsa-desktop
     mfd_model.hpp
     qml_overlay.cpp
     qml_overlay.hpp
+    race_model.cpp
+    race_model.hpp
     render_window.cpp
     render_window.hpp
     scene_controls.cpp
@@ -70,6 +72,9 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_MODS="${PROJECT_SOURCE_DIR}/../public/mods"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/PauseMenu.qml qml/Title.qml
+    qml/RaceBoard.qml
+    qml/race/RacePanel.qml
+    qml/race/RaceRules.qml
     qml/Kit.qml
     qml/SeatPanel.qml
     qml/settings/BindingRow.qml

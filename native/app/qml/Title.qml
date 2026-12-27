@@ -7,6 +7,7 @@ import LibreCorsa.Native
 import "ui"
 import "title"
 import "conditions"
+import "race"
 
 // The title screen over the live scene (the web's TitleMenu): the logo and the input in use at the top; bottom left the
 // rail with what the port has (Drive, the circuit and the car, Settings, Credits and Quit); bottom right what Drive
@@ -28,7 +29,7 @@ FocusScope {
     /// No settings were kept yet: Drive says it is the quick setup, as the web's first visit does
     property bool firstRun: false
 
-    /// The open panel: circuit, garage, conditions or credits; none on the title screen itself
+    /// The open panel: race, circuit, garage, conditions or credits; none on the title screen itself
     property string panel: ""
 
     readonly property var circuit: content.circuit || ({})
@@ -48,16 +49,16 @@ FocusScope {
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
-    readonly property var panels: ["circuit", "garage", "conditions", "credits"]
-    readonly property var panelTitles: ({ circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", car: "Car" })
-    readonly property var panelWidths: ({ circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, car: 1480 })
+    readonly property var panels: ["race", "circuit", "garage", "conditions", "credits"]
+    readonly property var panelTitles: ({ race: "Race", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", car: "Car" })
+    readonly property var panelWidths: ({ race: 1000, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, car: 1480 })
     /// The car browser came back to the garage: the cursor goes to Change car
     property bool backToChangeCar: false
     readonly property real slimWidth: 240
 
     function railEntry(id, slim) {
         // The car browser is the garage's
-        return ({ circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
+        return ({ race: slim ? slimRace : raceRow, circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
                   car: slim ? slimGarage : garageRow,
                   conditions: slim ? slimConditions : conditionsRow, credits: slim ? slimCredits : creditsRow })[id];
     }
@@ -168,6 +169,9 @@ FocusScope {
             if (title.panel === "") {
                 UiSounds.cue("start", drive);
                 title.scene.drive();
+            } else if (title.panel === "race") {
+                UiSounds.cue("start", drive);
+                title.scene.startRace();
             }
         }
         // A browser steps back inside itself first, takes the arrows at its edges, and has F / X and / / Y
@@ -252,6 +256,22 @@ FocusScope {
             Nav.entry: true
             sound: "start"
             onClicked: title.scene.drive()
+        }
+        RailRow {
+            id: raceRow
+
+            objectName: "railRace"
+            width: parent.width
+            size: "md"
+            alignTop: true
+            icon: "race"
+            label: "Race AI"
+            detail: {
+                const s = title.scene.settingValues;
+                const length = s["race.length"] === "time" ? s["race.minutes"] + " min" : s["race.laps"] === 1 ? "1 lap" : s["race.laps"] + " laps";
+                return s["race.opponents"] + " AI · " + length;
+            }
+            onClicked: title.openPanel("race")
         }
 
         Column {
@@ -588,6 +608,13 @@ FocusScope {
             onClicked: title.scene.drive()
         }
         SlimRow {
+            id: slimRace
+
+            objectName: "slimRace"
+            panelId: "race"
+            icon: "race"
+        }
+        SlimRow {
             id: slimCircuit
 
             objectName: "slimCircuit"
@@ -652,18 +679,33 @@ FocusScope {
             height: implicitHeight
             room: footer.y - title.gap - panelArea.startY
             title: title.panelTitles[title.panel] || ""
+            footer: title.panel === "race" && panelLoader.item ? panelLoader.item.footer : null
+            onFooterItemChanged: if (footerItem && panelLoader.item && title.panel === "race")
+                panelLoader.item.bar = footerItem
             onClose: title.closePanel()
 
             Loader {
                 id: panelLoader
 
                 width: parent.width
-                sourceComponent: ({ circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel,
+                sourceComponent: ({ race: racePanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel,
                                     car: carPanel })[title.panel] || null
             }
         }
     }
 
+    Component {
+        id: racePanel
+
+        RacePanel {
+            width: parent ? parent.width : 0
+            scene: title.scene
+            circuit: title.circuit
+            car: title.car
+            conditions: [title.weatherNames[title.scene.weather], title.timeNames[title.scene.timeOfDay]].filter(Boolean).join(" · ")
+            onOpened: panel => title.openPanel(panel)
+        }
+    }
     Component {
         id: circuitPanel
 

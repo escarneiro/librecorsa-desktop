@@ -90,6 +90,8 @@ struct FieldWish {
     std::vector<std::string> ids;
     /// Traffic::Wish::apart
     std::optional<double> apart{};
+
+    bool operator==(const FieldWish&) const = default;
 };
 
 /// One of their models

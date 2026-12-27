@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/computer_drivers.hpp"
+#include "sim/race.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -11,9 +12,9 @@
 
 namespace lcd {
 
-/// The computer's cars out on the circuit with the player, each with a driver, and no race between them: they
-/// lap at their own pace, rolling from the start, and pass, give room and go round each other and the player
-/// as in one. The player feels the air behind them, and their touch.
+/// The computer's cars out on the circuit with the player, each with a driver. Without a race between them
+/// they lap at their own pace, rolling from the start, and pass, give room and go round each other and the
+/// player as in one. The player feels the air behind them, and their touch.
 class Traffic {
 public:
     struct Wish {
@@ -34,6 +35,11 @@ public:
     /// @param player has to live as long as this, or until the next start
     /// @param seed the same one makes the same drive
     void start(DrivenCar& player, std::uint32_t seed, DamageLevel damage);
+    /// From the grid, all of them and the player's car, in a race. As new, the player's car too
+    /// @param seed the same one makes the same grid. The lights are never the same twice
+    void startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup);
+    /// The race, if they are in one
+    Race* race() { return race_ ? &*race_ : nullptr; }
     /// After the player's own step, in the weather that its car has
     void drive(double seconds);
     /// What their touch did to the player's car in the last step
@@ -49,6 +55,7 @@ private:
     std::optional<double> apart_;
     /// None before the start
     DrivenCar* player_ = nullptr;
+    std::optional<Race> race_;
 };
 
 } // namespace lcd

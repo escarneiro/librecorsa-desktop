@@ -29,6 +29,7 @@ Traffic::Traffic(const Wish& wish, const Track& track, Ground* ground, const Wal
 }
 
 void Traffic::start(DrivenCar& player, std::uint32_t seed, DamageLevel damage) {
+    race_.reset();
     if (cars_.empty())
         return;
     const double length = track_.length();
@@ -51,8 +52,21 @@ void Traffic::start(DrivenCar& player, std::uint32_t seed, DamageLevel damage) {
     player_ = &player;
 }
 
+void Traffic::startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup) {
+    if (cars_.empty())
+        return;
+    if (!race_)
+        race_.emplace(field_, track_);
+    for (const auto& driver : field_.drivers())
+        driver->setSkill(setup.skill);
+    player_ = &player;
+    race_->start(setup, seed, player.weather() ? &*player.weather() : nullptr, player_);
+}
+
 void Traffic::drive(double seconds) {
-    if (player_ != nullptr)
+    if (race_)
+        race_->drive(seconds, player_->weather() ? &*player_->weather() : nullptr);
+    else if (player_ != nullptr)
         field_.drive(seconds, player_->weather() ? &*player_->weather() : nullptr);
 }
 
