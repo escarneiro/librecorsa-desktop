@@ -8,17 +8,25 @@ A native desktop version of [LibreCorsa](https://github.com/librecorsa/librecors
 written in C++20 with Qt 6, Vulkan and SDL3. It runs on Linux first; Windows and macOS come later.
 
 <p align="center">
-  <img src="docs/media/desktop/chase.jpg" alt="The 1958 Pontiac Bonneville test car on the Test Pad, seen from the chase camera" width="100%" />
+  <img src="docs/media/desktop/chase.jpg" alt="The 1958 Pontiac Bonneville test car following the computer's cars into a corner of the Test Pad" width="100%" />
 </p>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/desktop/cockpit.jpg" alt="The Bonneville from the driver's seat" /></td>
-    <td width="50%"><img src="docs/media/desktop/corner.jpg" alt="The Bonneville coming out of a corner" /></td>
+    <td width="50%"><img src="docs/media/desktop/cockpit.jpg" alt="The Bonneville's cockpit at golden hour, with other cars ahead" /></td>
+    <td width="50%"><img src="docs/media/desktop/rain.jpg" alt="The Bonneville's cockpit in heavy rain, its wipers at work" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>From the driver's seat</sub></td>
-    <td align="center"><sub>Out of a corner on the Test Pad</sub></td>
+    <td align="center"><sub>Behind the computer's cars at golden hour</sub></td>
+    <td align="center"><sub>Heavy rain, with the wipers at work</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/desktop/night.jpg" alt="The Bonneville at night in the rain, by its headlights" /></td>
+    <td width="50%"><img src="docs/media/desktop/title.jpg" alt="The title screen, over the live scene" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>A wet night, by the headlights</sub></td>
+    <td align="center"><sub>The title screen</sub></td>
   </tr>
 </table>
 
@@ -38,38 +46,51 @@ The web game in `src/` is the reference. Each part is ported from its TypeScript
 replays recorded drives of the web version **to the last bit**, and the HUD, controls, force feedback and sound are
 compared with what the web version gives for the same inputs.
 
-What works now (milestones 0 to 4, "first drive"):
+| Milestone | |
+| :-- | :-- |
+| 0 to 4: the renderer, the physics, the first drive | Done |
+| 5: title screen, settings, browsers, garage | Done, in English only: translations are put off |
+| 6: converted circuits and cars | Done |
+| 7: graphics | Done, up to the web version's High quality |
+| 8: racing | **Under way**: races, starts, pit stops, damage, penalties and flags work |
+| The rest of the HUD | Planned |
+| 9 to 12: replays, full sound, online, more hardware | Later |
 
-- **Drawing**: the car and the circuit on a Vulkan 1.3 renderer, with the web version's physically based materials, a
-  sky baked into reflections, and its tone mapping; chase and cockpit views. A converted circuit that has a model of
-  its own (stands, trees, kerbs, paint) is drawn from it, as the web version draws it.
-- **Physics**: the web version's 500 Hz vehicle model in full (tyres, suspension, brakes, aero, gearbox, walls), on a
-  thread of its own, and its autopilot.
-- **Controls**: keyboard, gamepads (the DualShock 4 among them) and the Logitech G29 wheel, or another
-  one once calibrated in Settings, with the web version's steering assist, pedal curves and force feedback.
+### What works now
+
+- **Driving**: the web version's 500 Hz vehicle model in full (tyres, suspension, brakes, aero, gearbox, walls), on a
+  thread of its own, with its driving aids and its autopilot. The weather and the road's temperature change the grip.
+- **Racing**: "Race AI" on the title screen sets up a race against up to 11 computer drivers, over laps or a time. It has
+  standing and rolling starts (by the clutch, if you like), pit stops, damage, track limits, contacts judged, penalties,
+  yellow and blue flags and the virtual safety car, with the order and messages on the HUD and a result at the end.
+- **Graphics**: a Vulkan 1.3 renderer of its own, with sun shadows, live reflections, working mirrors, tyre smoke and
+  marks, any hour of the day and night with headlights, clouds, rain, spray and wipers. Three qualities, the resolution
+  and sharpening are in Settings.
+- **Views**: chase, cockpit, hood, bumper and others, with a seat and field of view you can set for each car.
+- **Controls**: keyboard, gamepads (the DualShock 4 among them) and wheels with force feedback. Every key and button can be
+  changed. The Logitech G29 works as it is; other wheels, pedals, clutches and handbrakes are calibrated in Settings.
+- **HUD**: the web version's default layout (Blade), without all its cells yet: speed, gear, rev lights, lap times, the
+  delta to the best lap, the circuit's map and the race's order. The in-car menu turns the car's dials and plans the
+  pit stop.
+- **Garage**: the car's setup sheet, setups saved by name, and share codes and files that work with the web version's.
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
-  web version does in Chrome; soft sounds in the menus, if you turn them on.
-- **HUD**: the web version's default layout (Blade): speed, gear, rev lights, lap times, the delta to the best lap,
-  and the circuit's map, whole or zoomed round the car.
-- **Title screen** over the live scene, as the web version's (the logo, Drive, the circuit and car it starts with, and
-  their panels and Credits), which keys, a gamepad and the mouse all work; the **car and circuit browsers**, as the
-  web version's (search, filters with counts, sort, favourites), over the built-in car and circuit and the converted
-  mods in your mods folder, a choice loading while the scene goes on and kept for next time, a mod car's
-  **liveries** picked by their swatches; the **garage**, as the
-  web version's, from the title screen and the pause menu (the car's setup sheet page by page, the electronics' dials,
-  setups saved by name, share codes and setup files that work with the web version's, the live tyres and brakes, each
-  change on the car at once and kept per car); the **pause menu**, a grid start
-  and back to the title screen; the **settings screen**, as the web version's, from either (aids, gearbox, the keys',
-  pad's and wheel's tuning, force feedback, the view, km/h or mph, °C or °F, bar or psi, volume), each change taking effect while driving and
-  kept in the system's config folder in the web version's own layout; windowed or fullscreen (F11 or Alt+Enter), as
-  it was left.
+  web version does in Chrome. The menus have soft sounds too, if you turn them on.
+- **Cars and circuits**: browsers with search, filters and favourites, over the built-in car and circuit and your
+  [converted Assetto Corsa mods](docs/importing-mods.md), with the cars' liveries, instruments and lamps. A car can be
+  driven if it was converted on the base of the Scirocco (`vw-scirocco-gtx`) or of the Skylines (`nissan-r33-jgtc`,
+  `nissan-r32-jtcc`); others are listed only.
 
-- **Weather and the hour**: rain, a wet and a drying road, clouds, and time that passes, all of which the car feels.
-- **Races** against the computer's drivers ("Race AI"), in the player's own car, and pit stops. The race's rules, flags and
-  full screens are still being added.
+### Not yet
 
-Not yet: replays, online play, other cars' sound, and the rest of the
-game. The [plan](native/PLAN.md#later-milestones) lists the milestones still to come.
+- In racing: qualifying, pit stops by the computer's drivers, fuel worked out for the race's length, rubber building up on
+  the road, and the show before and after the race.
+- The HUD's other layouts and its editor.
+- Replays and ghosts, the other cars' sound, online play, triple screens and VR.
+- Downloads, and Windows and macOS builds.
+
+Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the
+G29, has not been tried on real hardware yet. The [plan](native/PLAN.md#7-the-steps) has every step, what it left out
+and what comes next.
 
 ## Building and running
 
@@ -78,7 +99,7 @@ On openSUSE (other systems need the same libraries; [native/README.md](native/RE
 ```sh
 sudo zypper install cmake ninja gcc-c++ qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel \
-    opusfile-devel libicu-devel libwebp-devel
+    opusfile-devel libicu-devel libwebp-devel libzstd-devel
 cd native
 cmake --workflow --preset default        # configure, build and run the tests
 build/default/app/librecorsa-desktop
@@ -86,8 +107,8 @@ build/default/app/librecorsa-desktop
 
 It needs a graphics card with Vulkan 1.3. It opens on the title screen: Drive puts you on the grid. `--player` starts
 there straight away; `--autopilot` lets the autopilot drive; `--dev` opens the test panel instead of the title screen
-(the scene's controls, the devices, the sound and force feedback tests). [native/README.md](native/README.md) has every option, the presets and the tests, and how to build
-and install it as a Flatpak, on any distribution.
+(the scene's controls, the devices, the sound and force feedback tests). [native/README.md](native/README.md) has the
+other options, the presets and the tests, and how to build and install it as a Flatpak, on any distribution.
 
 ## Controls
 
@@ -103,6 +124,11 @@ and install it as a Flatpak, on any distribution.
 | Grid start | Backspace | Share (View) | Share |
 | Autopilot, view, HUD | P, C, H | △ (Y) for the view, L1 (LB) for the HUD | △ for the view |
 | Racing line, headlights (flash), mute | R, U (Y), M | L3 (LS) for the headlights | |
+| In-car menu: next tab, close | Enter or I, O | ○ (B): tapped, held | ○: tapped, held |
+| In it: choose, change | Arrows | D-pad | D-pad |
+| Pit limiter, tow to the pits (held) | \\, Home | | |
+| Handbrake, on a car that has one | Tab, held | | |
+| Move the seat (cockpit and dash views) | C, held | △ (Y), held | |
 | For testing: CPU and GPU use, odometer | F9, F10 | | |
 | Windowed or fullscreen | F11 or Alt+Enter (kept for next time) | | |
 | Quit | Ctrl+Q, or Quit on the title screen | | |
