@@ -82,6 +82,16 @@ std::string toFixed(double x, int digits) {
     return (x < 0 ? "-" : "") + out;
 }
 
+double fixed(double x, int digits) {
+    if (!std::isfinite(x))
+        return x;
+    const std::string written = toFixed(x, digits);
+    double out = 0.0;
+    std::from_chars(written.data(), written.data() + written.size(), out);
+    // "-0.000" reads as -0, which Number() keeps too
+    return out;
+}
+
 std::string padStart(const std::string& s, std::size_t length, char fill) {
     return s.size() >= length ? s : std::string(length - s.size(), fill) + s;
 }

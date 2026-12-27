@@ -51,10 +51,6 @@ struct WheelTuning {
     /// The rim's filter (s); 0 none
     double smoothing = 0.025;
     double brakeGamma = 2.4;
-    SteeringAxis steer;
-    PedalAxis throttle;
-    PedalAxis brake;
-    PedalAxis clutch;
 };
 
 /// A wheel and its pedals as they are now, as raw axes
@@ -66,9 +62,15 @@ struct WheelReading {
     double brake = 1.0;
     /// Nothing where the pedals have none
     std::optional<double> clutch;
-    // Held
-    bool shiftUp = false;
-    bool shiftDown = false;
+    /// What the axes' values mean
+    SteeringAxis steerAxis;
+    PedalAxis throttleAxis;
+    PedalAxis brakeAxis;
+    PedalAxis clutchAxis;
+    /// The rim has really said where it is, rather than being taken as straight for want of news
+    bool steerHeard = true;
+    /// The player calibrated the clutch: it is theirs from the start
+    bool ownClutch = false;
     /// What the base's driver says it is set to (degrees), where it says
     std::optional<double> rotation;
 };
@@ -80,7 +82,8 @@ struct WheelFrame {
     double throttle = 0.0;
     double brake = 0.0;
     double clutch = 0.0;
-    /// The clutch pedal is the player's: pressed past half its travel once, after it was seen released
+    /// The clutch pedal is the player's: calibrated by them, or pressed past half its travel once, after it
+    /// was seen released
     bool clutchBound = false;
     /// The rim's angle as read, before the filter and the car's lock (degrees, + to the right): for its force
     double rim = 0.0;

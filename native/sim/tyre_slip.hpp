@@ -37,12 +37,13 @@ struct CarSlip {
 /// Front left, front right, rear left, rear right
 CarSlip carSlip(const std::array<WheelSlip, 4>& wheels);
 
-// Margins of the pedal aids, adapted from AC-Advanced-Gamepad-Assist 1.5.5 by Adam D. (MIT, see CREDITS.md).
-// `strength` is the aid's, from 0 to 1.
+// Margins of the keys' pedal help, adapted from AC-Advanced-Gamepad-Assist 1.5.5 by Adam D. (MIT, see
+// CREDITS.md). `strength` is the help's, from 0 to 1.
 
-/// The slip that the driven tyres may have under power before it counts as wheelspin
-double throttleSlipAllowance(double speedKmh, double strength = 0.5);
-/// How much slip below the peak counts as the brakes' limit
-double brakeSlipMargin(double strength = 0.5);
+/// The slip past the peak that the driven tyres may have before the throttle key eases off, below 0 for
+/// before it
+double keyThrottleAllowance(double speedKmh, double strength = 0.5);
+/// How far below the peak the brake key eases off
+double keyBrakeMargin(double strength = 0.5);
 
 } // namespace lcd

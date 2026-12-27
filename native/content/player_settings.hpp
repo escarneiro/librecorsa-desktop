@@ -1,30 +1,373 @@
 #pragma once
 
+#include "content/bindings.hpp"
+#include "content/tuner_presets.hpp"
+#include "sim/camera_feel.hpp"
+#include "sim/driver_seat.hpp"
+#include "sim/pit_plans.hpp"
+#include "sim/race_setup.hpp"
+
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
 
 /// The player's settings, kept between runs in a file of the web version's own layout (its `PlayerSettings`, which
 /// the browser keeps under `bugesera.settings.v1`): the fields this program has so far, read with the web's rules
-/// (`parsePlayerSettings`), and every other field of the file left as it is.
+/// (`parsePlayerSettings`), and every other field of the file left as it is. Names and defaults are the web's.
+
 namespace lcd {
 
-struct PlayerSettings {
-    /// The driving view (`camera`): one of the web's `CameraMode`s but "free", or none for the car's own
-    std::optional<std::string> camera;
-    /// Force feedback on a wheel (`wheel.ffbEnabled`)
+/// The steering assist's sliders, the same for the keys and a gamepad (the web's `DeviceAssistTuning`)
+struct AssistSliders {
+    double selfSteerStrength = 0.5;
+    double dampingStrength = 0.5;
+    double speedSensitivity = 0.5;
+    double slipLimitMargin = 0.0;
+    double maxSelfSteerAngleDeg = 25.0;
+
+    bool operator==(const AssistSliders&) const = default;
+};
+
+/// `keyboardTuning`
+struct KeyboardSettings {
+    double throttleRiseS = 0.25;
+    double brakeRiseS = 0.17;
+    double steerRiseS = 0.22;
+    double steerReturnS = 0.14;
+    /// How quickly a held key steers in, times the car's own curve
+    double steerSensitivity = 1.0;
+    double halfThrottle = 0.5;
+    double halfBrake = 0.5;
+    bool exitAssist = true;
+    bool brakeAssist = true;
+    double pedalAssistStrength = 0.5;
+    AssistSliders assist;
+
+    bool operator==(const KeyboardSettings&) const = default;
+};
+
+/// `padTuning`: the stick, its pedals, looking around and the steering assist (rumble is left alone)
+struct PadSettings {
+    double steeringRate = 0.5;
+    double deadzone = 0.05;
+    double outerDeadzone = 0.02;
+    double linearity = 1.0;
+    double throttleGamma = 1.0;
+    double brakeGamma = 1.8;
+    double stickPedalDeadzone = 0.1;
+    /// "left" or "right": the stick that steers; the stick pedals are on the other
+    std::string steerStick = "left";
+    /// Where each pedal is (`pedalSources`): the web's start on the triggers, the port's on the right stick
+    PedalSources pedals = defaultPedals();
+    /// The right stick turns the driver's head, where it has no other job (`freeLook`)
+    bool freeLook = true;
+    /// How far, times the usual
+    double freeLookRange = 1.0;
+    bool freeLookInvertY = false;
+    AssistSliders assist;
+
+    bool operator==(const PadSettings&) const = default;
+};
+
+/// `wheel`: the base, its pedals and its force (per-car strengths and telemetry are left alone, and the
+/// bindings, which go by the browser's numbers)
+struct WheelSettings {
+    /// "direct_drive" or "belt_gear"
+    std::string type = "direct_drive";
+    /// The file names a type: the player chose one, here or in the web version's wheel setup
+    bool typeChosen = false;
+    double rotationDeg = 1080.0;
+    double brakeGamma = 2.4;
+    double steerDeadzone = 0.0;
+    double steerSmoothingS = 0.0;
     bool ffbEnabled = false;
+    double ffbGain = 1.0;
+    double ffbMinForce = 0.0;
+    double ffbCurve = 1.0;
+    double ffbKerb = 0.35;
+    double ffbAbs = 0.2;
+    double ffbSlip = 1.0;
+    double ffbShift = 0.0;
+    bool ffbInvert = false;
+    double ffbDamping = 0.1;
+    double ffbFilterS = 0.0;
+    double ffbDownforceComp = 0.0;
+    bool ffbCollisionGuard = true;
+    /// What its buttons do, and those of other devices beside it (`desktop.wheelButtons`)
+    WheelButtons buttons = defaultWheelButtons();
+    /// The rim, the pedals and a handbrake lever as the player calibrated them (`desktop.wheelSteer`,
+    /// `desktop.wheelThrottle` and so on)
+    WheelAxes axes;
+
+    bool operator==(const WheelSettings&) const = default;
+};
+
+/// `racingLineStyle`: how the racing line is drawn, and the lines along the road's edges
+struct RacingLineSettings {
+    /// "full" or "zones"
+    std::string shows = "full";
+    /// The braking points move with the car's grip and weight
+    bool followsGrip = true;
+    /// "short", "medium", "long" or "lap"
+    std::string length = "lap";
+    double opacity = 0.88;
+    /// "braking" or "single"
+    std::string colour = "braking";
+    /// "dashes", "chevrons" or "ribbon"
+    std::string shape = "dashes";
+    /// "early", "normal" or "late"
+    std::string warning = "normal";
+    bool edges = false;
+    /// "white" or "braking"
+    std::string edgeColour = "white";
+
+    bool operator==(const RacingLineSettings&) const = default;
+};
+
+/// `audio`: what this program plays so far
+struct AudioSettings {
+    double volume = 1.0;
+    /// The kerbs' roar and rumble, 0 to 1.5 (kept; their sounds come later)
+    double kerbs = 1.0;
+    bool muted = false;
+    /// The menus' sounds: off unless turned on, as in the web version
+    bool uiSound = false;
+    /// "felt", "desk" or "marimba" (the web's fourth, "synth", is read as the default)
+    std::string uiSoundSet = "felt";
+    double uiSoundVolume = 0.6;
+
+    bool operator==(const AudioSettings&) const = default;
+};
+
+/// Starred and recently chosen cars and circuits (the web's `ContentLibrary`, `library` in the file): car ids and
+/// circuit layout ids, kept even when their content is gone
+struct ContentLibrary {
+    std::vector<std::string> favoriteCars;
+    std::vector<std::string> favoriteCircuits;
+    /// Most recent first
+    std::vector<std::string> recentCars;
+    std::vector<std::string> recentCircuits;
+
+    bool operator==(const ContentLibrary&) const = default;
+};
+
+/// The web's `LIBRARY_FAVORITES_MAX` and `LIBRARY_RECENT_MAX`
+inline constexpr std::size_t kLibraryFavoritesMost = 256;
+inline constexpr std::size_t kLibraryRecentMost = 12;
+
+enum class LibraryKind { Cars, Circuits };
+
+/// Stars or unstars (the web's `toggleLibraryFavorite`): `ids` are the entry's (a venue gives every layout's, the one
+/// shown first). Starring adds the first; unstarring takes them all off.
+ContentLibrary toggledFavorite(const ContentLibrary& library, LibraryKind kind, const std::vector<std::string>& ids);
+
+/// The id moved to the front of the recents (the web's `pushLibraryRecent`)
+ContentLibrary withRecent(const ContentLibrary& library, LibraryKind kind, const std::string& id);
+
+/// A race as the settings keep it, in the web's words (`race`): what `raceSetup` makes a `RaceSetup` of
+struct RacePlan {
+    /// "laps" or "time"
+    std::string length = "laps";
+    double laps = 5.0;
+    double minutes = 15.0;
+    double opponents = 5.0;
+    /// The player's place on the grid: "back", "middle", "front" or "random"
+    std::string grid = "back";
+    /// The others': "pace", "qualifying" or "reversed"
+    std::string aiGrid = "qualifying";
+    /// "off", "reduced" or "full"
+    std::string damage = "reduced";
+    /// "clean", "normal" or "hard"
+    std::string aggression = "normal";
+    /// "auto" (from a stand), "standing" or "rolling"
+    std::string start = "auto";
+    /// "assisted", or "manual": the player lets the clutch out, or holds a rolling start's speed
+    std::string launch = "assisted";
+    /// Which rules: "open_wheel", "endurance_sprint", or "auto", by the player's car
+    std::string rulePreset = "auto";
+    /// "auto", by those rules, or "off"
+    std::string trackLimits = "auto";
+
+    bool operator==(const RacePlan&) const = default;
+};
+
+struct PlayerSettings {
+    /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
+    /// reads as none), or none for the car's own
+    std::optional<std::string> camera;
+    /// The vertical field of view from the driver's eye (degrees), which moves the other views on the car
+    /// along; none for each car's own (`cockpitFovDeg`)
+    std::optional<double> cockpitFieldOfView;
+    /// Where the player sits in each car, by its id (`cameraNudges`): none for a car's own seat
+    std::map<std::string, CarSeat> seats;
+    /// The driver's head: on its neck, "natural", or fixed to the car, "static" (`hud.headMovement`)
+    std::string headMovement = "static";
+    /// The forces move a head on its neck (`hud.helmetCam`, `hud.helmetCamStrength`)
+    bool helmetCamera = false;
+    double helmetStrength = 1.0;
+    /// "pro", "semi_pro" or "assisted": the car's own TC and ABS levels for each
+    std::string assistPreset = "semi_pro";
+    /// What barriers break on the car when it is driven alone: "off", "reduced" or "full"
+    std::string practiceDamage = "off";
+    /// A race against the computer's drivers (`race`)
+    RacePlan race;
+    /// How well they drive, 0 to 100 (`aiSkill`)
+    double aiSkill = kUsualSkill;
+    /// The stick steers through the steering assist
+    bool gamepadAssist = true;
+    bool autoGearbox = true;
+    bool autoClutch = true;
+    /// "smooth", "default" or "sharp": where the file has no `padTuning`, its stick rate and dead zone
+    std::string padSensitivity = "default";
+    /// The racing line on the road (`racingLine`)
+    bool racingLine = true;
+    RacingLineSettings line;
+    /// The way into the pit box on the road, once called in (`pitGuide`)
+    bool pitGuide = true;
+    /// What each key does (`keys`; the port's own actions in `desktop.keys`), and each of a gamepad's buttons
+    /// (`padButtons`)
+    KeyBindings keys = keyLayout(KeyLayout::Wasd);
+    PadButtons padButtons = defaultPadButtons();
+    /// What the player's keyboard prints on keys that an American one prints otherwise, as they are pressed
+    /// (`desktop.keyNames`): the settings call them so
+    std::map<std::string, std::string> keyNames;
+    KeyboardSettings keyboard;
+    PadSettings pad;
+    WheelSettings wheel;
+    AudioSettings audio;
     /// "kmh" or "mph" (`ui.units.speed`)
     std::string speedUnit = "kmh";
+    /// The HUD's circuit map: the whole lap, "full", or zoomed round the car, "local" (`hud.mapMode`)
+    std::string mapMode = "full";
+    /// The mirror at the top of the screen: "auto", "always" or "off" (`hud.virtualMirror`)
+    std::string virtualMirror = "auto";
+    /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
+    std::string noticeSize = "full";
+    /// The gaps of the HUD's order: to the car ahead ("interval": the Blade's are then to the player) or
+    /// "leader"
+    /// (`hud.towerGaps`)
+    std::string towerGaps = "interval";
+    /// Which of race control's notices show: "all", or "penalties", without what only informs
+    /// (`hud.raceMessages`)
+    std::string raceMessages = "all";
+    /// A card for each of a race's events: a stop, a new leader, the fastest lap (`hud.raceEventCards`)
+    bool raceCards = true;
+    /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
+    /// (`hud.mfdAutoCollapse`)
+    bool mfdFolds = false;
+    /// The tab and sheet it last had open, "car", "pit" or "info", and "rel", "stnd" or "tyre" (`desktop.mfdTab`,
+    /// `desktop.mfdSheet`: the web keeps them in the browser's storage)
+    std::string mfdTab = "info";
+    std::string mfdSheet = "rel";
+    /// The plans for a stop (`desktop.pitPlans`: in the browser's storage too)
+    PitPlans pitPlans = kUsualPitPlans;
+    /// `tunerPresets`
+    TunerPresets tunerPresets = usualTunerPresets();
+    /// "low", "medium" or "high" (`graphics.quality`); the web's "ultra" needs its other renderer
+    std::string quality = "high";
+    /// Of the preset's own resolution, per side (`graphics.renderScale`)
+    double renderScale = 1.0;
+    /// Low at the resolution of the others (`graphics.sharpLow`)
+    bool sharpLow = false;
+    /// `graphics.sharpen`
+    bool sharpen = false;
+    /// Frames drawn a second at most: 30, 60, 90 or 120, or 0 for as many as the screen shows
+    /// (`graphics.fpsCap`)
+    double fpsCap = 0.0;
+    /// The driver's suit and gloves show in the views from inside the car (`graphics.driverBody`)
+    bool driverBody = false;
+    /// The car's own mirrors show the road behind (`graphics.carMirrors`); none where the player leaves it to
+    /// the quality (`carMirrorsOn`)
+    std::optional<bool> carMirrors;
+    /// The road's detail is blurred along the way at speed (`graphics.roadDetailBlur`)
+    bool roadBlur = false;
+    /// How many cars of a field are drawn, the nearest: "auto" (`usualMostCars`), "0" for all of them, "20",
+    /// "12", "8" or "4" (`graphics.maxVisibleCars`, a number there)
+    std::string mostCars = "auto";
+    /// The driver in the race's tables (`profile`): three capitals, and "#RRGGBB"
+    std::string driverCode = "DRV";
+    std::string driverColour = "#E10600";
+    /// `cameraFeel`
+    CameraFeel cameraFeel;
+    /// When a drive starts: one of `timesOfDay()` (`conditions.timeOfDay`), and whether the player picked it
+    /// (`timeOfDayChosen`). Until then a circuit with a time of its own, as for a night race, starts at that
+    /// (`timeOfDayOn`).
+    std::string timeOfDay = "midday";
+    bool timeOfDayChosen = false;
+    /// Hours that pass on the circuit for each real one; 0 for a time that stays (`conditions.timeScale`)
+    double timeScale = 0.0;
+    /// One of `kWeatherNames` (`conditions.weather`), and what dynamic weather follows (`conditions.seed`)
+    std::string weather = "clear";
+    double weatherSeed = 1.0;
+    /// "c" or "f" (`ui.units.temperature`)
+    std::string temperatureUnit = "c";
+    /// "bar" or "psi" (`ui.units.pressure`): the garage's tyre pressures
+    std::string pressureUnit = "bar";
+    /// How many settings the screen shows, "simple" or "advanced" (`ui.detail`)
+    std::string detail = "simple";
+    /// "windowed" or "fullscreen" (`desktop.windowMode`): the desktop version's own, which the web leaves to the
+    /// browser; its rules never read a `desktop` key, so the web version leaves it alone
+    std::string windowMode = "windowed";
+    /// The car and circuit to drive (`desktop.car`, `desktop.track`): the web keeps them apart from its settings
+    /// (`bugesera.vehicle`, `bugesera.track` in the browser's storage); none for the defaults
+    std::optional<std::string> car;
+    std::optional<std::string> track;
+    /// The livery chosen for each car, by their ids (`desktop.carSkins`): the web's `librecorsa.carSkins`, which it
+    /// too keeps apart from its settings
+    std::map<std::string, std::string> carSkins;
+    /// Favourites and recents (`library`). Read as the web reads them, but for ids with ":" and "/" (a mod's
+    /// `mod:author.name/id`), which the web's reader drops, so that its favourite mods are gone on the next start
+    ContentLibrary library;
 
     bool operator==(const PlayerSettings&) const = default;
 };
+
+/// Three capitals of any text, filled up with the usual ones (the web's `sanitizeDriverCode`; letters with
+/// accents have to come without them)
+std::string driverCodeOf(std::string_view text);
+/// "#RRGGBB" in capitals, or the usual colour (`sanitizeColor`)
+std::string driverColourOf(std::string_view text);
+
+/// A setting's value: a number, true or false, or a word
+using SettingValue = std::variant<double, bool, std::string>;
+
+/// The race that the settings ask for
+/// @param carClass of the player's car (`ModCar::classId`), for its rules
+RaceSetup raceSetup(const PlayerSettings& settings, std::string_view carClass = "road");
+
+/// When a drive starts on a circuit (the web's `resolveTimeOfDay`)
+/// @param circuits the circuit's own time of day, if it has one
+std::string timeOfDayOn(const PlayerSettings& settings, const std::optional<std::string>& circuits);
+/// Another time of day picked on that circuit (the web's `applyConditionsChoice`): the one it would start at
+/// anyway goes back to following the circuits. No change for a name that is none, or the one shown.
+PlayerSettings withTimeOfDay(const PlayerSettings& settings, const std::string& picked,
+                             const std::optional<std::string>& circuits);
+
+/// Whether the car's own mirrors are live: the player's choice, else not on Low
+bool carMirrorsOn(const PlayerSettings& settings);
+
+/// Each kept field by its place in the file, "wheel.ffbGain" or "ui.units.speed", and "camera" ("" for none)
+std::vector<std::pair<std::string, SettingValue>> settingFields(const PlayerSettings& settings);
+
+/// Sets a field by its place, by the reader's rules: a number clamped into its range, a word only one of its own. The
+/// wheel's type as `withWheelType` sets it.
+/// @returns false for no such field, or a value of another kind (nothing changes)
+bool setSettingField(PlayerSettings& settings, const std::string& key, const SettingValue& value);
 
 /// The settings in a file's text: the web's defaults for whatever is missing or not of its kind
 PlayerSettings parsePlayerSettings(const std::string& text);
 
 /// The web's driving views, those `camera` may name (`isDrivingCameraMode`)
 bool isDrivingCameraMode(const std::string& mode);
+
+/// A wheel set to `type` (the web's `wheelTypePatch`): the type's own dead zone and filter, and its rotation and
+/// minimum force unless the player set others (anything but the current type's own)
+WheelSettings withWheelType(const WheelSettings& wheel, const std::string& type);
 
 /// The settings file
 class SettingsFile {

@@ -38,6 +38,8 @@ public:
     bool update(double moved, double seconds);
     /// Decides now, as at the finish line
     bool settle();
+    /// The car has jumped, and it isn't decided yet
+    bool pending() const { return pending_ != 0.0; }
 
 private:
     double pending_ = 0.0;
@@ -56,7 +58,14 @@ public:
     void start(double s, bool race);
     /// The car was put elsewhere, so this lap doesn't count
     void moved();
-    /// And where it is now. After `start` and `moved`
+    /// The car was put back where it might have driven, as in its pit box: this lap doesn't count, but an out-lap
+    /// stays one
+    void putBack();
+    /// This lap doesn't count
+    void spoil() { times_.counts = false; }
+    /// While it is so, a lap that ends doesn't count: whether the car left the track is still open
+    void setUndecided(bool undecided) { undecided_ = undecided; }
+    /// And where it is now. After `start`, `moved` and `putBack`
     void standAt(double s);
 
     /// @param speed forwards (m/s)
@@ -89,6 +98,7 @@ private:
     // On a hill climb
     bool running_ = false;
     bool restingAtStart_ = false;
+    bool undecided_ = false;
 };
 
 } // namespace lcd

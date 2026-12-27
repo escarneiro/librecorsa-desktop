@@ -1,0 +1,58 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// All pixels of the clouds' picture: what this frame found, and what was found before where they were then
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "cloud_passes.glsl"
+layout(set = 0, binding = 8) uniform sampler2D depths;
+layout(set = 0, binding = 14, r32f) uniform readonly image2D foundFar;
+layout(set = 0, binding = 15) uniform sampler2D found;
+layout(set = 0, binding = 16) uniform sampler2D before;
+layout(set = 0, binding = 17, rgba16f) uniform writeonly image2D settled;
+
+#include "history.glsl"
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, size.xy)))
+        return;
+    ivec2 low = pixel / 4;
+    vec4 now = texelFetch(found, low, 0);
+    if (pixel % 4 == turn.xy || eyeBefore.at.w < 0.5) {
+        imageStore(settled, pixel, now);
+        return;
+    }
+    vec2 at = (vec2(pixel) + 0.5) / vec2(size.xy);
+    // Beside something near, the sky moves as the sky does
+    bool sky = texelFetch(depths, ivec2(at * vec2(textureSize(depths, 0))), 0).r <= 0.0;
+    float front = sky ? 0.0 : 1e9;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+            float one = imageLoad(foundFar, clamp(low + ivec2(x, y), ivec2(0), size.zw - 1)).r;
+            front = sky ? max(front, one) : min(front, one);
+        }
+    vec3 way = (at.x * 2.0 - 1.0) * eye.right.xyz - (at.y * 2.0 - 1.0) * eye.up.xyz - eye.back.xyz;
+    vec3 from = normalize(way) * front + (eye.at.xyz - eyeBefore.at.xyz);
+    vec3 right = eyeBefore.right.xyz;
+    vec3 up = eyeBefore.up.xyz;
+    vec3 ahead = normalize(cross(up, right));
+    float far = dot(from, ahead);
+    // Its picture may be shifted aside, which `back` has
+    vec3 off = from / max(far, 1e-6) + eyeBefore.back.xyz;
+    vec2 was = vec2(dot(off, right) / dot(right, right), -dot(off, up) / dot(up, up)) * 0.5 + 0.5;
+    if (far <= 0.0 || any(lessThan(was, vec2(0.0))) || any(greaterThan(was, vec2(1.0)))) {
+        imageStore(settled, pixel, now);
+        return;
+    }
+    vec4 sum = now;
+    vec4 squares = now * now;
+    vec2 inFound = (vec2(pixel) + 0.5) / vec2(size.zw * 4);
+    const vec2 beside[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
+    for (int i = 0; i < 4; i++) {
+        vec4 one = textureLod(found, inFound + beside[i] / vec2(size.zw), 0.0);
+        sum += one;
+        squares += one * one;
+    }
+    imageStore(settled, pixel, clipHistory(textureLod(before, was, 0.0), now, sum, squares, 5.0, 2.0));
+}

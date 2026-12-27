@@ -37,8 +37,11 @@ struct CarSoundInputs {
     int gear = 0;
     /// How much of the throttle the traction control takes, 0 to 1
     double tcCut = 0.0;
-    /// The traction control is cutting the engine (the web's F1 2026 alone tells it: never here so far)
+    /// The traction control is cutting the engine: a bank's own sound for it plays
     bool tcActive = false;
+    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    double shaftSpeed = 0.0;
+    double shaftTorque = 0.0;
     bool stalled = false;
     /// Absolute: 1 with no boost
     double boostBar = 1.0;
@@ -54,6 +57,8 @@ struct CarSoundInputs {
     bool inside = false;
     bool paused = false;
     bool muted = false;
+    /// The player's volume, 0 to 1
+    double volume = 1.0;
 };
 
 /// The sound files a car plays, decoded
@@ -71,6 +76,9 @@ struct CarSoundSource {
     std::optional<double> physicsLimiterRpm;
 };
 
+/// Tones over the engine: as a rolling start comes near, at its green flag, and for a blue one
+enum class RaceCue { Count, Green, Blue };
+
 class CarSound {
 public:
     /// Builds its nodes into `graph` (before the graph starts) and plays into `destination`
@@ -87,6 +95,9 @@ public:
 
     /// After a seek, a restart or a car put back: the next frame takes the gear and pedal as they are
     void resync() noexcept;
+
+    /// Heard at once, but not while paused or muted (on the sound thread, between quanta)
+    void play(RaceCue cue) noexcept;
 
     /// The bank plays the engine (else the bundled loops, or the synthesised voices)
     bool usesBank() const { return voice_ == Voice::Bank; }
@@ -109,6 +120,8 @@ private:
     void setVoice(Voice voice);
     void setPaused(bool paused);
     void setMuted(bool muted);
+    /// 0 to 1; as the web, only a change is heard as one
+    void setVolume(double volume);
     void update(const CarSoundInputs& in, double seconds);
     Squeal tyreSqueal(const CarSoundInputs& in) const;
     double bodyworkLevel(const CarSoundInputs& in, double dt);
@@ -138,12 +151,15 @@ private:
     GainNode* gravelGain_ = nullptr;
     BiquadNode* windFilter_ = nullptr;
     GainNode* windGain_ = nullptr;
+    std::array<std::shared_ptr<const SoundBuffer>, 3> cues_;
+    BufferSourceNode* cue_ = nullptr;
     std::vector<SampleLayer> samples_;
     std::unique_ptr<SoundBank> bank_;
     Voice voice_ = Voice::Loading;
 
     bool inside_ = false;
     bool muted_ = false;
+    double volume_ = 1.0;
     bool paused_ = false;
     double bodyworkSmoothed_ = 0.0;
     double smoothAccel_ = 0.01;

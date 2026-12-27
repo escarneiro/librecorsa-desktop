@@ -33,6 +33,7 @@ printFingerprints("jsmath-reference.ts", 200_000, {
   log: one(Math.log),
   log2: one(Math.log2),
   log10: one(Math.log10),
+  cbrt: one(Math.cbrt),
   round: one(Math.round),
   sign: one(Math.sign),
   atan2: two(Math.atan2),

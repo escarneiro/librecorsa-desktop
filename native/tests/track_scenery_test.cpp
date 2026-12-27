@@ -69,8 +69,8 @@ void checkScenery(const char* file, const ShapeReference (&shapes)[N], const dou
         CHECK(hashOf(part) == expected.hash);
         for (std::size_t i = 0; i < 3; i++)
             CHECK(material.baseColor[i] == doctest::Approx(expected.colour[i]).epsilon(1e-5));
-        // The road's is raised by what the web draws over it
-        CHECK(material.roughness == (name == "Road" ? 0.86 : expected.roughness));
+        CHECK(material.roughness == expected.roughness);
+        CHECK(material.road == (name == "Road"));
         CHECK(material.metallic == expected.metallic);
         CHECK(material.doubleSided == expected.doubleSided);
     }

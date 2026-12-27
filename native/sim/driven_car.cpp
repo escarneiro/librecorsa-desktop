@@ -1,7 +1,13 @@
 #include "sim/driven_car.hpp"
+#include "sim/speed_plan.hpp"
+#include "sim/wet_tyre.hpp"
 
+#include "core/js_text.hpp"
 #include "core/jsmath.hpp"
+#include "sim/car_setup.hpp"
+#include "sim/flying_start.hpp"
 #include "sim/lap_ring.hpp"
+#include "sim/tyre_pressure.hpp"
 #include "sim/vehicle_parts.hpp"
 #include "sim/wet_tyre.hpp"
 
@@ -14,6 +20,9 @@ namespace lcd {
 
 namespace {
 
+/// Air of this warmth is as dense as the circuit's height makes it (°C), and 0 °C in kelvins
+constexpr double kUsualAir = 27.0;
+constexpr double kFreezing = 273.15;
 /// Of time that a slow frame makes up for (s)
 constexpr double kMostAtOnce = 0.25;
 /// The autopilot starts afresh after this long without driving (s)
@@ -26,8 +35,14 @@ constexpr double kFuelDensity = 0.74;
 constexpr std::array<double, 5> kFuelForMap{1.04, 1.0, 0.96, 0.90, 0.85};
 /// Further below the road than this the car is lost (m)
 constexpr double kLost = 15.0;
+/// The verdict on a car that left the track by the pit entry and came back stands for this long (s)
+constexpr double kEntryVerdict = 0.25;
 /// The autopilot is put back on the road after standing still for so long (s)
 constexpr double kStuck = 4.0;
+/// Of its braking, for `turnsGently`
+constexpr double kGentle = 0.75;
+/// Not when it is held slower than this (m/s)
+constexpr double kCapToMove = 2.0;
 /// A car placed slower than this is at rest (m/s)
 constexpr double kAtRest = 0.1;
 /// Looks for ground from this far above a wheel's mount (m)
@@ -63,20 +78,48 @@ std::array<GroundPoint, 2> treadEdges(const Vehicle& vehicle, const VehicleWheel
 
 } // namespace
 
-DrivenCar::DrivenCar(const CarData& car, const Track& track)
-    : aids(car.semiPro), track_(track), ground_(track), vehicle_(car, ground_, car.fitted[0]),
-      autopilot_(car, track), timer_(track) {
+namespace {
+
+/// The kerbs count only for a car whose line takes them
+std::shared_ptr<const AutopilotEdges> edgesFor(const CarData& car, const Track& track, Ground* ground,
+                                               std::shared_ptr<const AutopilotEdges> known) {
+    if (!ground)
+        return nullptr;
+    const AutopilotData& data = car.autopilot;
+    if (known && (known->tall == data.tallestKerb || !(data.kerbShare > 0.0)))
+        return known;
+    return std::make_shared<const AutopilotEdges>(autopilotEdges(track, *ground, data.tallestKerb));
+}
+
+} // namespace
+
+DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, const Walls* walls,
+                     std::shared_ptr<const AutopilotEdges> edges)
+    : aids(car.semiPro), track_(track), samplesGround_(track), ground_(ground ? ground : &samplesGround_),
+      vehicle_(car, *ground_, car.fitted[0]),
+      edges_(edgesFor(car, track, ground, std::move(edges))),
+      autopilot_(car, track, edges_ ? &*edges_ : nullptr), timer_(track), base_(car),
+      contactBox_(contactBoxOf(car, car.compounds[car.fitted[0]])) {
     vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
-    vehicle_.onWallImpact = [this](const WallImpact&) { wallImpacts_++; };
-    frontPressure_ = vehicle_.state().wheels[0].coldPressure;
-    rearPressure_ = vehicle_.state().wheels[2].coldPressure;
+    vehicle_.onWallImpact = [this](const WallImpact& hit) {
+        wallImpacts_++;
+        lastImpact_ = hit;
+    };
+    for (std::size_t i = 0; i < coldPressures_.size(); i++)
+        coldPressures_[i] = vehicle_.state().wheels[i < 2 ? 0 : 2].coldPressure;
+    if (track.data().pitLane)
+        pitLane_ = PitLane::build(*track.data().pitLane, track, track.data().pitBoxes);
+    if (pitLane_)
+        pitTracker_.emplace(*pitLane_);
     toGrid();
+    if (ground)
+        vehicle_.setWalls(walls_ = walls);
 }
 
 void DrivenCar::toGrid(std::size_t slot, bool race) {
     const double length = track_.length();
     vehicle_.setup.coldStart = coldStarts && !race && !track_.data().pointToPoint && !autopilotDrives;
-    refuel(vehicle_.car().startFuel);
+    refuel(startingFuel(base_.garage, chassis_));
     vehicle_.refit();
     const std::vector<GridSlot>& grid = track_.data().grid;
     if (grid.empty()) {
@@ -90,15 +133,296 @@ void DrivenCar::toGrid(std::size_t slot, bool race) {
     timer_.start(place_.s, race);
 }
 
+void DrivenCar::toFlyingStart() {
+    if (track_.data().pointToPoint) {
+        toGrid();
+        return;
+    }
+    refuel(startingFuel(base_.garage, chassis_));
+    vehicle_.refit();
+    const FlyingStart start = flyingStart(track_);
+    const double s = wrap(start.s, track_.length());
+    const TrackSample sample = track_.sampleAt(s);
+    const OwnLine& own = autopilot_.line();
+    if (!pace_)
+        pace_.emplace(track_, own.line(), base_.autopilot.paceLimits);
+    StartCar car;
+    car.speed = js::min(75.0, 0.9 * js::min(plainSpeedAt(s), sample.brakingLimit / 3.6));
+    if (start.fastest)
+        car.speed = js::min(car.speed, *start.fastest);
+    car.speed = js::min(car.speed, pace_->at(s));
+    const ChassisData& chassis = base_.chassis;
+    const Compound& tyres = base_.compounds[base_.fitted[static_cast<std::size_t>(compound_)]];
+    car.footprint = {0.5 * js::max(base_.front.track + tyres.front.size.width, base_.rear.track + tyres.rear.size.width),
+                     chassis.wheelbase * (1.0 - chassis.frontWeight), chassis.wheelbase * chassis.frontWeight};
+    const auto [least, most] = own.road(sample);
+    car.low = least;
+    car.high = most;
+    car.line = [&](double at) {
+        const TrackSample there = track_.sampleAt(at);
+        const auto [low, high] = own.road(there);
+        return clamp(lineOffset(there, own.line()), js::min(0.0, low), js::max(0.0, high));
+    };
+    const StartPlace at = startPlace(track_, edges_ ? ground_ : nullptr, walls_, s, car);
+    put(at.at, at.heading, s, car.speed, false);
+    settle();
+    timer_.start(place_.s, false);
+}
+
+double DrivenCar::plainSpeedAt(double s) {
+    if (plainSpeeds_.empty())
+        plainSpeeds_ = autopilot_.line().plainSpeeds(track_);
+    const double step = track_.length() / static_cast<double>(plainSpeeds_.size());
+    const auto i = static_cast<std::size_t>(std::floor(wrap(s, track_.length()) / step));
+    return static_cast<double>(plainSpeeds_[i % plainSpeeds_.size()]);
+}
+
+void DrivenCar::toRollingStart(std::size_t slot, std::size_t cars) {
+    if (track_.data().pointToPoint) {
+        toGrid(slot, true);
+        return;
+    }
+    refuel(startingFuel(base_.garage, chassis_));
+    vehicle_.refit();
+    const RollingStart start = rollingStart(track_, std::max(cars, slot + 1));
+    const double speed = rollingSpeed(track_, start, [this](double s) { return plainSpeedAt(s); });
+    const double s = start.places[slot];
+    const TrackSample sample = track_.sampleAt(s);
+    const OwnLine& own = autopilot_.line();
+    const auto [least, most] = own.road(sample);
+    putAt(s,
+          clamp(lineOffset(sample, own.line()) + rollingAside(slot), js::min(0.0, least), js::max(0.0, most)),
+          speed, false);
+    settle();
+    timer_.start(place_.s, true);
+}
+
 void DrivenCar::toPlace(double s, double speed, double lateral, bool keepTyres) {
     timer_.moved();
     putAt(wrap(s, track_.length()), lateral, js::max(0.0, speed), keepTyres);
     settle();
 }
 
+LimitedPedals limitedPedals(double speed, double limit, double throttle, double brake) {
+    if (!std::isfinite(limit) || limit <= 0.0)
+        return {throttle, brake};
+    const double v = std::isfinite(speed) ? speed : 0.0;
+    const double most = js::max(0.0, js::min(1.0, (limit - v) / 1.5));
+    const double over = v - limit;
+    return {js::min(throttle, most), js::max(brake, over > 0.0 ? js::min(0.5, over * 0.35) : 0.0)};
+}
+
+void DrivenCar::toPitBox(std::size_t box) {
+    if (!pitLane_ || pitLane_->boxes.empty())
+        return;
+    const PitBox& at = pitLane_->boxes[std::min(box, pitLane_->boxes.size() - 1)];
+    putBack({at.x, at.z}, at.yaw, pitLane_->trackSAt(at.laneM), true);
+}
+
+void DrivenCar::toPitLane(double laneM) {
+    if (!pitLane_)
+        return;
+    if (laneM < pitLane_->leaveM) {
+        toPlace(wrap(pitLane_->leaveTrackS - (pitLane_->leaveM - laneM), track_.length()));
+        return;
+    }
+    const PitLanePoint at = pitLane_->pointAt(std::min(laneM, pitLane_->rejoinM));
+    putBack({at.x, at.z}, std::atan2(at.tx, at.tz), pitLane_->trackSAt(laneM), true);
+}
+
+void DrivenCar::toBackOfGrid() {
+    const std::vector<GridSlot>& grid = track_.data().grid;
+    if (grid.empty())
+        toPlace(wrap(track_.length() - 12.0, track_.length()), 0.0, 0.0, true);
+    else
+        putBack({grid.back().position.x, grid.back().position.z}, grid.back().yaw, grid.back().s, false);
+}
+
+void DrivenCar::putBack(GroundPoint where, double heading, double s, bool inPits) {
+    timer_.putBack();
+    put(where, heading, track_.project(where.x, where.z, s).s, 0.0, true);
+    settle(inPits);
+}
+
 void DrivenCar::refuel(double mass) {
     fuel_ = mass;
     vehicle_.setFuel(mass);
+}
+
+void DrivenCar::setChassis(const ChassisSetup& setup) {
+    using F = ChassisField;
+    const ChassisSetup s = clampedChassis(setup);
+    const bool newFuel = s[F::FuelDeltaKg] != chassis_[F::FuelDeltaKg];
+    chassis_ = s;
+    // The spring preloads below are set for the load on board
+    if (newFuel)
+        refuel(startingFuel(base_.garage, s));
+    VehicleSetup& live = vehicle_.setup;
+    live.blankets = s[F::TyreBlankets] == 0.0 ? std::nullopt : std::optional(s[F::TyreBlankets] > 0.0);
+    // The tyre setup's camber stays
+    CarData car = withChassis(base_, s, aeroPackage_);
+    car.front.camber = vehicle_.car().front.camber;
+    car.rear.camber = vehicle_.car().rear.camber;
+    vehicle_.changeCar(car);
+    // On top of none of its own: the cars' data has no static toe
+    live.frontToe = (0.0 + s[F::ToeFrontDeg]) * kRadians;
+    live.rearToe = (0.0 + s[F::ToeRearDeg]) * kRadians;
+    // Never past the engine's whole overrun (1 / the coast torque scale of the RAC mode, which is 1 on every car
+    // the desktop version takes)
+    live.engineBraking = js::min(pctScale(s[F::EngineBrakingPct]), 1.0);
+    live.wastegate = pctScale(s[F::TurboBoostPct]);
+    live.frontDucts = js::max(0.3, 1.0 + s[F::BrakeDuctFront] * kBrakeDuctStep);
+    live.rearDucts = js::max(0.3, 1.0 + s[F::BrakeDuctRear] * kBrakeDuctStep);
+    const double ratio = base_.garage.steeringRatio;
+    live.lock = (base_.chassis.steeringLock * kRadians * ratio) / (ratio + s[F::SteerRatioDelta]);
+    // The mean change lifts the whole body; the difference is rake
+    live.rideHeight = (s[F::RideHeightFrontMm] + s[F::RideHeightRearMm]) / 2000.0;
+    // Spring preloads follow both the rates and the heights
+    vehicle_.refit();
+}
+
+void DrivenCar::setAeroPackage(AeroPackage package) {
+    aeroPackage_ = package;
+    CarData car = vehicle_.car();
+    turnWings(car, base_, chassis_, package);
+    vehicle_.changeCar(car);
+}
+
+namespace {
+
+/// A cold pressure in the sheet's terms (stated at its own temperature, to a tenth) or from them
+double pressureOnSheet(const CarData& car, double ownTemperature, double pressure, bool toSheet) {
+    const std::optional<double>& sheet = car.tyreLimits.pressureTemperature;
+    if (!sheet)
+        return pressure;
+    return js::round(pressureAtTemperature(pressure, toSheet ? ownTemperature : *sheet,
+                                           toSheet ? *sheet : ownTemperature) *
+                     10.0) /
+           10.0;
+}
+
+/// What the sheet says of a cold pressure once the car goes from one compound to another: as far from what is usual
+/// as it was, by the front tyres' usual pressure for all four, as in the web version
+double movedPressure(const CarData& car, CompoundSlot from, CompoundSlot to, double pressure) {
+    const double before = usualColdPressure(car.compound(from).front);
+    const Compound& fitted = car.compound(to);
+    const double moved = usualColdPressure(fitted.front) + (pressure - before);
+    const TyreSetupLimits& limits = car.tyreLimits;
+    const double sheet = clamp(pressureOnSheet(car, fitted.front.pressure.coldTemperature, moved, true),
+                               limits.pressure[0], limits.pressure[1]);
+    return limits.pressureTemperature ? sheet : js::round(sheet * 10.0) / 10.0;
+}
+
+} // namespace
+
+TyreSetup ownTyreSetup(const CarData& car, CompoundSlot compound) {
+    const Compound& first = car.compound(CompoundSlot::Soft);
+    TyreSetup out;
+    for (std::size_t i = 0; i < 4; i++) {
+        const double usual = usualColdPressure(i < 2 ? first.front : first.rear);
+        out.pressures[i] = compound == CompoundSlot::Soft
+                               ? pressureOnSheet(car, first.front.pressure.coldTemperature, usual, true)
+                               : movedPressure(car, CompoundSlot::Soft, compound, usual);
+    }
+    out.frontCamber = car.front.camber;
+    out.rearCamber = car.rear.camber;
+    return out;
+}
+
+double DrivenCar::sheetPressure(double pressure, bool toSheet) const {
+    return pressureOnSheet(base_, vehicle_.tyre(true).data.pressure.coldTemperature, pressure, toSheet);
+}
+
+void DrivenCar::setTyres(const TyreSetup& setup) {
+    const TyreSetupLimits& limits = base_.tyreLimits;
+    const auto pick = [](double value, const std::array<double, 2>& range, double now) {
+        return std::isfinite(value) ? clamp(value, range[0], range[1]) : now;
+    };
+    for (std::size_t i = 0; i < coldPressures_.size(); i++) {
+        // Kept in range as the sheet states it, and at the tyres' own temperature
+        const double sheet = pick(setup.pressures[i], limits.pressure, sheetPressure(coldPressures_[i], true));
+        coldPressures_[i] =
+            limits.pressureTemperature ? sheetPressure(sheet, false) : js::round(sheet * 10.0) / 10.0;
+    }
+    CarData car = vehicle_.car();
+    car.front.camber = pick(setup.frontCamber, limits.frontCamber, car.front.camber);
+    car.rear.camber = pick(setup.rearCamber, limits.rearCamber, car.rear.camber);
+    vehicle_.changeCar(car);
+    for (std::size_t i = 0; i < coldPressures_.size(); i++)
+        vehicle_.setColdPressure(i, coldPressures_[i]);
+}
+
+void DrivenCar::fitCompound(CompoundSlot compound) {
+    vehicle_.fitTyres(base_.fitted[static_cast<std::size_t>(compound)]);
+    for (std::size_t i = 0; i < coldPressures_.size(); i++) {
+        coldPressures_[i] = sheetPressure(movedPressure(base_, compound_, compound, coldPressures_[i]), false);
+        vehicle_.setColdPressure(i, coldPressures_[i]);
+    }
+    compound_ = compound;
+    followWetGuide(true);
+}
+
+TyreSetup DrivenCar::tyres() const {
+    TyreSetup out;
+    for (std::size_t i = 0; i < coldPressures_.size(); i++)
+        out.pressures[i] = sheetPressure(coldPressures_[i], true);
+    out.frontCamber = vehicle_.car().front.camber;
+    out.rearCamber = vehicle_.car().rear.camber;
+    return out;
+}
+
+void DrivenCar::setTuner(const GarageTuner& dials) {
+    tune(base_, aids, vehicle_.setup, dials, onPro);
+}
+
+void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials, bool onPro) {
+    using D = TunerDial;
+    const auto at = [&dials](D dial) -> std::optional<double> {
+        const std::optional<double>& value = dials[static_cast<std::size_t>(dial)];
+        return value && std::isfinite(*value) ? value : std::nullopt;
+    };
+    const auto level = [](double value, int least, int most) {
+        return static_cast<int>(clamp(js::round(value), static_cast<double>(least), static_cast<double>(most)));
+    };
+    if (const auto value = at(D::TractionLevel))
+        aids.traction = onPro && car.pro.traction <= 0 ? 0 : level(*value, 0, 12);
+    if (const auto value = at(D::TractionCutLevel))
+        aids.tractionCut = level(*value, 1, 12);
+    if (const auto value = at(D::AbsLevel))
+        aids.abs = onPro && car.pro.abs <= 0 ? 0 : level(*value, 0, 12);
+    const BrakeData& brakes = car.brakes;
+    // A car braking on its rear axle alone has no bias to dial. The share wanted is kept as steps on top of the
+    // car's own, as the web keeps the driver's EBB offset
+    if (const auto value = at(D::BrakeBiasPct); value && brakes.frontShare >= 0.05) {
+        const double wanted = clamp(clamp(*value / 100.0, 0.45, 0.88), js::min(0.3, brakes.frontShare),
+                                    js::max(0.88, brakes.frontShare));
+        setup.brakeShareSteps = (wanted - brakes.frontShare) / brakes.shareStep;
+    }
+    // Only brakes worked by wire can move their share as the pedal goes down
+    if (const auto value = at(D::BrakeMigrationPct); value && brakes.byWire)
+        setup.brakeMigration = clamp(*value / 100.0, 0.0, 0.06);
+    if (const auto value = at(D::EngineMap))
+        setup.engineMap = level(*value, 1, 5);
+}
+
+GarageTuner DrivenCar::tuner() const {
+    return tunerOf(vehicle_.car(), aids, vehicle_.setup);
+}
+
+GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetup& setup) {
+    using D = TunerDial;
+    const BrakeData& brakes = car.brakes;
+    const double share = clamp(brakes.frontShare + brakes.shareStep * setup.brakeShareSteps,
+                               js::min(0.3, brakes.frontShare), js::max(0.88, brakes.frontShare));
+    GarageTuner out;
+    const auto put = [&out](D dial, double value) { out[static_cast<std::size_t>(dial)] = value; };
+    put(D::TractionLevel, aids.traction);
+    put(D::TractionCutLevel, aids.tractionCut);
+    put(D::AbsLevel, aids.abs);
+    put(D::BrakeBiasPct, js::fixed(share * 100.0, 1));
+    put(D::BrakeMigrationPct, js::fixed(setup.brakeMigration.value_or(brakes.migration.most) * 100.0, 1));
+    put(D::EngineMap, setup.engineMap);
+    return out;
 }
 
 void DrivenCar::putAt(double s, double lateral, double speed, bool keepTyres) {
@@ -116,11 +440,11 @@ void DrivenCar::put(GroundPoint where, double heading, double s, double speed, b
         vehicle_.state().drive.gear = 0;
     if (!keepTyres)
         for (std::size_t i = 0; i < 4; i++)
-            vehicle_.setColdPressure(i, i < 2 ? frontPressure_ : rearPressure_);
+            vehicle_.setColdPressure(i, coldPressures_[i]);
 }
 
 /// Forgets what the driver did before the car was placed
-void DrivenCar::settle() {
+void DrivenCar::settle(bool inPits) {
     assist_.reset();
     steering_ = 0.0;
     lastWheel_.reset();
@@ -129,12 +453,134 @@ void DrivenCar::settle() {
     autopilot_.reset();
     along_ = 0.0;
     sideways_ = 0.0;
+    chassisG_ = 1.0;
     stuck_ = 0.0;
     place_.offTrack = false;
+    outside_ = false;
+    entryHeld_ = entryJudged_ = false;
+    entryVerdict_ = 0.0;
+    wallContact_ = 0.0;
+    lastImpact_.reset();
+    pitVisit_ = placedInPits_ = inPits;
+    if (pitTracker_)
+        pitTracker_->reset();
     findPlace();
     timer_.standAt(place_.s);
-    place_.offTrack = outsideLimits();
-    timer_.look(place_.forwards, place_.offTrack);
+    place_.offTrack = judgeLimits(0.0);
+    timer_.look(place_.forwards, place_.offTrack && !judgedLater);
+}
+
+void DrivenCar::setWeather(const Weather& weather) {
+    weather_ = weather;
+    feel(*weather_);
+    followWetGuide(false);
+}
+
+void DrivenCar::dry(Weather& weather, double seconds) {
+    weather.sweep(place_.s, place_.lateral - lineOffset(track_.sampleAt(place_.s), drivenLine(base_)),
+                  std::abs(place_.forwards), seconds);
+    feel(weather);
+}
+
+void DrivenCar::feel(const Weather& weather) {
+    Surroundings& around = vehicle_.surroundings;
+    around.air = weather.air();
+    around.road = weather.road();
+    around.wind = weather.wind();
+    // Warm air is thinner
+    around.airDensity =
+        airDensityAt(track_.data().baseAltitude) * ((kUsualAir + kFreezing) / (around.air + kFreezing));
+
+    const TrackSample here = track_.sampleAt(place_.s);
+    const double line = lineOffset(here, drivenLine(base_));
+    around.water = weather.waterAt(place_.s, place_.lateral, line);
+    around.wetness = wetness(around.water);
+    around.spray = sprayIn(wake_, around.wetness);
+    for (std::size_t i = 0; i < 4; i++) {
+        const Vector3 from = vehicle_.state().wheels[i].mountPlace - place_.position;
+        double s = place_.s;
+        double lateral = place_.lateral;
+        if (std::isfinite(from.x + from.z)) {
+            s = wrap(s + (from.x * here.tangent.x + from.z * here.tangent.z), track_.length());
+            lateral += from.x * here.binormal.x + from.z * here.binormal.z;
+        }
+        const double water = weather.waterAt(s, lateral, line);
+        around.waterUnder[i] =
+            water > 0.0 ? water * puddleShare(s, lateral, here.banking * (180.0 / std::numbers::pi),
+                                              here.slopeSin * 100.0, here.width * 0.5)
+                        : 0.0;
+    }
+}
+
+void DrivenCar::setWake(const Wake& wake) {
+    wake_ = wake;
+    Surroundings& around = vehicle_.surroundings;
+    around.wakeDrag = wake.drag;
+    around.wakeFrontDownforce = wake.frontDownforce;
+    around.wakeRearDownforce = wake.rearDownforce;
+    around.spray = sprayIn(wake, around.wetness);
+}
+
+ContactBody DrivenCar::contactBody() const {
+    const Quaternion& q = vehicle_.state().orientation;
+    double x = 2.0 * (q.x * q.z + q.w * q.y);
+    double z = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
+    const double size = orElse(js::hypot(x, z), 1.0);
+    x /= size;
+    z /= size;
+    const ChassisData& chassis = vehicle_.car().chassis;
+    return {.at = {place_.position.x, place_.position.z},
+            .height = place_.position.y,
+            .forward = {x, z},
+            .velocity = {place_.forwards * x + place_.sideways * z, place_.forwards * z - place_.sideways * x},
+            .turning = -place_.turning,
+            .mass = vehicle_.mass(),
+            .yawInertia = (chassis.yawInertia * vehicle_.mass()) / chassis.mass,
+            .box = contactBox_};
+}
+
+void DrivenCar::shove(const Shove& by) {
+    if (!std::isfinite(by.move.x) || !std::isfinite(by.move.z) || !std::isfinite(by.velocity.x) ||
+        !std::isfinite(by.velocity.z) || !std::isfinite(by.turning))
+        return;
+    VehicleState& car = vehicle_.state();
+    car.position.x += by.move.x;
+    car.position.z += by.move.z;
+    car.velocity.x += by.velocity.x;
+    car.velocity.z += by.velocity.z;
+    car.turning.y += by.turning;
+    findPlace();
+}
+
+void DrivenCar::followWetGuide(bool tyresChanged) {
+    // At a speed of the web's
+    constexpr double kSpeed = 50.0;
+    const WetTraits traits = vehicle_.tyre(true).data.wet.value_or(WetTraits{});
+    const double water = weather_ ? js::max(0.0, weather_->lineWater()) : 0.0;
+    guideShare_.follow(water > 0.02
+                           ? traits.dryGrip * wetGrip(traits, water, kSpeed, vehicle_.realism.wet, 0.0)
+                           : traits.dryGrip,
+                       tyresChanged);
+}
+
+GuideReading DrivenCar::guideReading() const {
+    // How fast a tyre slides in a corner at the limit (m/s)
+    constexpr double kSliding = 2.0;
+    const Surroundings& around = vehicle_.surroundings;
+    const bool wet = around.water > 0.0 || around.wetness > 0.0;
+    const WetTraits traits = vehicle_.tyre(true).data.wet.value_or(WetTraits{});
+    double sum = 0.0;
+    for (std::size_t i = 0; i < 4; i++) {
+        const VehicleWheel& wheel = vehicle_.state().wheels[i];
+        double grip = wheel.conditionGrip * around.roadGrip[i] * vehicle_.damage.grip[i];
+        if (wet) {
+            const double water = around.waterUnder[i] > 0.0 ? around.waterUnder[i] : around.water;
+            grip *= wetRubberGrip(traits, wheel.heat.meanSurface, kSliding, wheel.load,
+                                  water > 0.0 ? wetness(water) : around.wetness);
+        }
+        sum += grip;
+    }
+    return {std::isfinite(sum) ? sum / 4.0 : 1.0, vehicle_.mass(), guideShare_.twentieths()};
 }
 
 void DrivenCar::drive(double seconds, const PlayerInput& input) {
@@ -146,6 +592,11 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
         steps++;
     waiting_ -= steps * kVehicleStep;
     const double driven = steps * kVehicleStep;
+    if (weather_) {
+        weather_->advance(driven);
+        dry(*weather_, driven);
+        followWetGuide(false);
+    }
 
     if (autopilotDrives) {
         if (autopilotIdle_ > kStale)
@@ -164,6 +615,14 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     if (steps > 0)
         shifts_ = {};
 
+    const Drivetrain& gears = vehicle_.state().drive;
+    if (!heldOnGrid)
+        hold_.begin();
+    const bool keptOnGrid =
+        heldOnGrid && (autopilotDrives || hold_.keeps(length(vehicle_.state().velocity), gears.gear != 0,
+                                                      {input.throttle, input.clutch}));
+
+    vehicle_.kickdown = autopilotKicksDown && autopilotDrives && turnsGently();
     vehicle_.setup.automaticGearbox = automaticGearbox || autopilotDrives;
     vehicle_.setup.automaticClutch =
         automaticClutch || automaticGearbox || autopilotDrives || !input.hasClutch;
@@ -178,14 +637,32 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
         if (autopilotDrives) {
             // It holds nothing while the autopilot drives, so a hand-back starts from the centre
             assist_.reset();
-            now = autopilot_.drive(vehicle_, near_, electronics_, along_, sideways_);
+            now = autopilot_.drive(vehicle_, near_, electronics_, along_, sideways_, place_.offTrack);
         } else {
             now = playerInput(input, wheel ? std::optional(from + ((*to - from) * (k + 1)) / steps) : to);
             now.neutral = shifts.neutral;
             now.select = shifts.select;
+            if (heldOnGrid) {
+                now.neutral = false;
+                now.select = restsInNeutral && gears.gear == 0 ? 1 : 0;
+            } else if (limiter && std::isfinite(*limiter) && *limiter > 0.0) {
+                const LimitedPedals held = limitedPedals(vehicle_.speed(), *limiter, now.throttle, now.brake);
+                now.throttle = held.throttle;
+                now.brake = held.brake;
+                if (vehicle_.speed() >= *limiter)
+                    now.ignition = 0.0;
+            }
         }
-        now.shiftUp = shifts.up;
-        now.shiftDown = shifts.down;
+        now.shiftUp = shifts.up && !heldOnGrid;
+        now.shiftDown = shifts.down && !heldOnGrid;
+        if (keptOnGrid) {
+            now.brake = now.clutch = 1.0;
+            now.brakes = {1.0, 1.0, 1.0, 1.0};
+            if (autopilotDrives) {
+                now.steer = 0.0;
+                now.throttle = Autopilot::revs(vehicle_, clamp(vehicle_.surroundings.wetness, 0.0, 1.0));
+            }
+        }
         stepOnce(now);
     }
     if (!wheel)
@@ -196,7 +673,7 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     timer_.pass(driven * 1000.0);
     if (recoverIfLost())
         return;
-    if (autopilotDrives)
+    if (autopilotDrives && autopilotRecovers && autopilot_.cap >= kCapToMove)
         recoverIfStuck(driven);
     else
         stuck_ = 0.0;
@@ -204,9 +681,10 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     place_.rolled =
         std::fmod(place_.rolled + 0.5 * (wheels[2].spin + wheels[3].spin) * driven, std::numbers::pi * 2.0);
     findPlace();
+    timer_.setUndecided(entryHeld_ || (judgedLater && (undecided || place_.offTrack)));
     timer_.update(place_.s, place_.forwards, driven);
-    place_.offTrack = outsideLimits();
-    timer_.look(place_.forwards, place_.offTrack);
+    place_.offTrack = judgeLimits(driven);
+    timer_.look(place_.forwards, place_.offTrack && !judgedLater);
 }
 
 DriverInput DrivenCar::playerInput(const PlayerInput& input, std::optional<double> direct) {
@@ -215,6 +693,7 @@ DriverInput DrivenCar::playerInput(const PlayerInput& input, std::optional<doubl
     out.throttle = pedal(input.throttle);
     out.brake = pedal(input.brake);
     out.clutch = pedal(input.clutch);
+    out.handbrake = pedal(input.handbrake);
     const SteeringInput steering{direct, input.stick, input.keys, input.brake};
     const double wanted = clamp(
         assist_.steer(steering, stickAssist, [this](double brake) { return assisted(brake); }, kVehicleStep), -1.0,
@@ -257,7 +736,7 @@ AssistedCar DrivenCar::assisted(double brake) const {
         .toFront = data.chassis.wheelbase * (1.0 - data.chassis.frontWeight),
         .toRear = data.chassis.wheelbase * data.chassis.frontWeight,
         .wheelbase = data.chassis.wheelbase,
-        .lock = data.chassis.steeringLock * kRadians,
+        .lock = vehicle_.lock(),
         .frontPeak = frontPeakSlip(vehicle_),
         .brake = brake,
         .mostSideways = data.assistGrip * wetGripNow * (kGravity + car.air.downforce / vehicle_.mass()),
@@ -269,7 +748,7 @@ AssistedCar DrivenCar::assisted(double brake) const {
 }
 
 void DrivenCar::stepOnce(DriverInput input) {
-    if (burnsFuel && !(fuel_ > 0.0))
+    if (burnsFuel && !(fuel_ > 0.0) && !(autopilotDrives && !autopilotRecovers))
         input.ignition = 0.0;
     steering_ = std::isfinite(input.steer) ? input.steer : 0.0;
     const Vector3 before = vehicle_.state().velocity;
@@ -277,9 +756,19 @@ void DrivenCar::stepOnce(DriverInput input) {
     if (onStep)
         onStep(input);
     const VehicleState& now = vehicle_.state();
+    // Standing against one is no contact (m/s)
+    constexpr double kScrapes = 2.0;
+    if (now.walls.inStep && length(now.velocity) > kScrapes)
+        wallContact_ += kVehicleStep;
     const Vector3 gained = now.velocity - before;
     along_ = dot(gained, rotated(kForward, now.orientation)) / kVehicleStep;
     sideways_ = dot(gained, rotated(kLeft, now.orientation)) / kVehicleStep;
+    // Without the tyres' and springs' chatter (the web's sim/chassis-g.ts)
+    constexpr double kChatterTime = 1.0 / (2.0 * std::numbers::pi * 20.0);
+    const Vector3 up = rotated({0.0, 1.0, 0.0}, now.orientation);
+    const double upG = (dot(gained, up) / kVehicleStep + kGravity * up.y) / kGravity;
+    if (std::isfinite(upG))
+        chassisG_ += (upG - chassisG_) * (1.0 - js::exp(-kVehicleStep / kChatterTime));
     if (burnsFuel)
         burnFuel(checked(input).throttle);
 }
@@ -293,6 +782,11 @@ void DrivenCar::burnFuel(double throttle) {
     const auto map = static_cast<std::size_t>(std::clamp(vehicle_.setup.engineMap, 1, 5) - 1);
     fuel_ = js::max(0.0, fuel_ - flow * kFuelForMap[map] * throttle * kVehicleStep);
     vehicle_.setFuel(fuel_);
+}
+
+/// Enough to change down on the throttle
+bool DrivenCar::turnsGently() const {
+    return std::abs(sideways_) <= kGentle * autopilot_.line().brakes(vehicle_.speed());
 }
 
 /// Back on the road when the physics has failed or the car has fallen off the world
@@ -324,6 +818,23 @@ void DrivenCar::findPlace() {
     place_.forwards = dot(car.velocity, rotated(kForward, car.orientation));
     place_.sideways = dot(car.velocity, rotated(kLeft, car.orientation));
     place_.turning = -dot(car.turning, up);
+    followPitLane(on.sample.width);
+}
+
+void DrivenCar::followPitLane(double roadWidth) {
+    if (!pitTracker_)
+        return;
+    const double offRoad = std::abs(place_.lateral) - roadWidth / 2.0;
+    const bool placed = std::exchange(placedInPits_, false);
+    if (pitTracker_->spot() || (offRoad > 0.5 && (placed || pitLane_->nearEntry(place_.s))))
+        pitTracker_->update(place_.position.x, place_.position.z, offRoad, place_.s, placed);
+    place_.pit = pitTracker_->spot();
+    if (place_.pit) {
+        // So a lane that skips a corner neither jumps the clock nor looks like a cut. It may be the shorter way
+        // round, so the lap doesn't count
+        place_.s = place_.pit->trackS;
+        timer_.spoil();
+    }
 }
 
 /// A car is within the limits with any part of any tyre. In the air it is where it was.
@@ -337,13 +848,13 @@ bool DrivenCar::outsideLimits() {
             return false;
     }
     if (!anyDown)
-        return place_.offTrack;
+        return outside_;
     if (anyUp)
         for (const VehicleWheel& wheel : wheels) {
             if (wheel.grounded)
                 continue;
             GroundHit hit = wheel.ground;
-            ground_.at({wheel.mountPlace.x, wheel.mountPlace.z}, wheel.mountPlace.y + kLookFrom, hit);
+            ground_->at({wheel.mountPlace.x, wheel.mountPlace.z}, wheel.mountPlace.y + kLookFrom, hit);
             if (hit.traits.onTrack)
                 return false;
         }
@@ -352,11 +863,57 @@ bool DrivenCar::outsideLimits() {
             continue;
         for (const GroundPoint& edge : treadEdges(vehicle_, wheel)) {
             GroundHit hit;
-            if (ground_.at(edge, wheel.mountPlace.y + kLookFrom, hit) && hit.traits.onTrack)
+            if (ground_->at(edge, wheel.mountPlace.y + kLookFrom, hit) && hit.traits.onTrack)
                 return false;
         }
     }
     return true;
+}
+
+/// Every wheel is on the pit lane's surface, or on the run-off between it and the lap
+bool DrivenCar::onPitRoad() const {
+    bool anyDown = false;
+    for (const VehicleWheel& wheel : vehicle_.state().wheels) {
+        if (!wheel.grounded)
+            return false;
+        anyDown = true;
+        if (wheel.ground.surface != Surface::PitLane && !wheel.ground.pitMargin)
+            return false;
+    }
+    return anyDown;
+}
+
+bool DrivenCar::judgeLimits(double seconds) {
+    // The verdict put off belongs to the lap it was on
+    if (std::exchange(judgedLap_, timer_.times().lap) != timer_.times().lap)
+        entryJudged_ = false;
+    outside_ = outsideLimits();
+    const bool inLane = place_.pit.has_value();
+    if (inLane)
+        pitVisit_ = true;
+    else if (!outside_)
+        pitVisit_ = false;
+    bool off = outside_ && !inLane && !(pitVisit_ && onPitRoad());
+    if (entryVerdict_ > 0.0) {
+        entryVerdict_ = js::max(0.0, entryVerdict_ - seconds);
+        off = true;
+    }
+    if (judgedLater)
+        entryHeld_ = false;
+    if (!pitLane_ || judgedLater)
+        return off;
+    if (off && !entryJudged_ &&
+        pitLane_->onEntryRoad(place_.position.x, place_.position.z, place_.s, place_.lateral)) {
+        entryHeld_ = true;
+        return false;
+    }
+    if (std::exchange(entryHeld_, false) && !inLane && !outside_) {
+        // Back on the track without going in: it counts after all
+        entryVerdict_ = kEntryVerdict;
+        entryJudged_ = true;
+        return true;
+    }
+    return off;
 }
 
 } // namespace lcd

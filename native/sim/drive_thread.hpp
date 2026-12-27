@@ -1,8 +1,12 @@
 #pragma once
 
 #include "core/latest.hpp"
+#include "sim/cool_down.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
+#include "sim/pit_crew.hpp"
+#include "sim/player_limits.hpp"
+#include "sim/traffic.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -41,7 +45,10 @@ public:
     /// On the grid, where it waits for the first `set`. What was asked until then is done before it drives.
     /// @param track has to live as long
     /// @param pace simulated seconds for each real one. Other than 1 is for tests.
-    DriveThread(const CarData& car, const Track& track, double pace = 1.0);
+    /// @param ground the circuit's model's, if it has one (see DrivenCar); has to live as long
+    /// @param others the computer's cars, which wait for `startOthers`
+    DriveThread(const CarData& car, const Track& track, double pace = 1.0, Ground* ground = nullptr,
+                const Walls* walls = nullptr, const Traffic::Wish& others = {});
     ~DriveThread();
     DriveThread(const DriveThread&) = delete;
     DriveThread& operator=(const DriveThread&) = delete;
@@ -54,22 +61,45 @@ public:
     /// drives with the wheel, and let go otherwise. The output isn't used once this returns: it is released
     /// first.
     void setForce(ForceOutput* output, const FfbSettings& settings = {});
+    /// The force's settings from the next step on, the wheel held as it is (none let go)
+    void setForceSettings(const FfbSettings& settings);
     /// Does something to the car between two steps, such as putting it on the grid. In the order asked.
     /// @param change runs on the drive's thread, and must not throw
     void ask(std::function<void(DrivenCar&)> change);
+    /// The same for the pits' crew, in one order with `ask`
+    void askCrew(std::function<void(PitCrew&)> change);
+    /// The computer's cars go on, or start anew, all round the lap from the player's car. In one order with `ask`
+    void startOthers(std::uint32_t seed, DamageLevel damage);
+    /// All to the grid, for a race. In one order with `ask`
+    /// @param seed the same one makes the same grid
+    void startRace(std::uint32_t seed, const RaceSetup& setup);
+    /// The control that calls the tow is held, until told otherwise
+    void setTowHeld(bool held) { towHeld_ = held; }
     void setPaused(bool paused);
 
-    /// The newest. Stays as it is until the next call of this or `pose`.
+    /// The newest. Stays as it is until the next call of this, `pose` or `others`.
     const DriveState& state();
     /// The car at this moment: the newest state, carried on to it
     CarPose pose(Clock::time_point moment = Clock::now());
     const CarShape& shape() const { return shape_; }
+
+    /// One of the computer's cars
+    struct Other {
+        /// As `state`'s
+        const DriveState* state = nullptr;
+        /// As `pose`'s
+        CarPose pose;
+    };
+    /// In their order; none for a car that isn't on the circuit (any more). They point into the newest state,
+    /// until the next call of this, `state` or `pose`.
+    std::vector<std::optional<Other>> others(Clock::time_point moment = Clock::now());
 
     DriveStats stats() const;
 
 private:
     struct Published {
         DriveState drive;
+        std::vector<std::optional<DriveState>> others;
         /// When the clock was there
         Clock::time_point moment;
         bool waits = true;
@@ -82,12 +112,33 @@ private:
     void drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment);
     /// After a step, or with none
     void feel(std::optional<double> moment);
+    /// The limiter before a rolling start's green flag, and let go of there
+    void rollUp(const Race* race);
     void releaseForce();
     void publish(Clock::time_point moment, bool waits);
+    void lookAtRace();
+    /// Track limits, and speeding in the pits
+    void judge();
+    /// They count from the start in a new run
+    void followRun();
+    /// From the state to a moment (s)
+    double later(const Published& than, Clock::time_point moment) const;
 
     const double pace_;
     const CarShape shape_;
+    const Track& track_;
     DrivenCar car_;
+    PitCrew crew_;
+    Traffic others_;
+    /// They are on the circuit
+    bool othersOut_ = false;
+    CoolDown coolDown_;
+    PlayerLimits limits_;
+    /// The run they count in (`PitCrew::runs`)
+    std::uint64_t run_ = 0;
+    /// As last worked out, and when (in steps)
+    std::shared_ptr<const RaceState> race_;
+    std::uint64_t raceSeen_ = 0;
     PlayerInput input_;
     std::uint64_t steps_ = 0;
 
@@ -96,7 +147,8 @@ private:
     PlayerInput given_;
     std::optional<Clock::time_point> givenAt_;
     std::optional<double> givenRim_;
-    std::vector<std::function<void(DrivenCar&)>> asked_;
+    std::vector<std::function<void()>> asked_;
+    std::atomic<bool> towHeld_ = false;
 
     std::atomic<bool> paused_ = false;
     std::atomic<bool> stopping_ = false;

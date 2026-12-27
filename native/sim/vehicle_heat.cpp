@@ -129,11 +129,11 @@ bool Vehicle::tyresAreSane() const {
 
 // ---- Driving
 
-void Vehicle::heat() {
+void Vehicle::heat(double time) {
     const double speed = length(state_.velocity);
     for (std::size_t i = 0; i < state_.wheels.size(); i++) {
         VehicleWheel& wheel = state_.wheels[i];
-        TyreWork work{.time = kVehicleStep, .wetness = wetnessUnder(i), .speed = std::abs(wheel.speedAlong)};
+        TyreWork work{.time = time, .wetness = wetnessUnder(i), .speed = std::abs(wheel.speedAlong)};
         work.sliding = (std::abs(wheel.forceAlong * wheel.sliding) +
                         std::abs(wheel.forceSideways * wheel.speedSideways)) *
                        wetHeat(traitsOf(tyre(wheel)), work.wetness);

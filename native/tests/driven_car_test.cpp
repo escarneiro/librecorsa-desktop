@@ -1,9 +1,18 @@
 #include "content/car_file.hpp"
+#include "content/circuit_ground.hpp"
+#include "content/circuit_walls.hpp"
+#include "content/pit_road.hpp"
+#include "content/model.hpp"
 #include "content/track_file.hpp"
+#include "core/jsmath.hpp"
+#include "sim/corner_learning.hpp"
+#include "sim/day_clock.hpp"
 #include "sim/drive_force.hpp"
+#include "sim/drive_state.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/ground.hpp"
 #include "sim/lap_ring.hpp"
+#include "sim/own_line.hpp"
 #include "sim/speed_plan.hpp"
 #include "vehicle_fields.hpp"
 
@@ -15,12 +24,14 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
@@ -35,36 +46,89 @@ constexpr double kNothing = std::numeric_limits<double>::quiet_NaN();
 
 using Json = nlohmann::json;
 
+/// `LCD_DRIVEN_CAR_REFERENCE`: one's own car's drives instead (`CAR=` in the tool)
 const Json& reference() {
     static const Json all = [] {
-        std::ifstream in(kRepository / "native/tests/driven_car_reference.json");
+        const char* other = std::getenv("LCD_DRIVEN_CAR_REFERENCE");
+        std::ifstream in(other != nullptr ? std::filesystem::path(other) : kRepository / "native/tests/driven_car_reference.json");
         REQUIRE(in);
         return Json::parse(in);
     }();
     return all;
 }
 
+/// Its rev lights, which are also the force's shift cue, where the web version leaves them: at those of the
+/// car it is made on
+lcd::CarData withLightsOf(const std::string& id, lcd::CarData car) {
+    car.revLights = lcd::ownCar(id).revLights;
+    return car;
+}
+
 const lcd::CarData& carOf(const std::string& name) {
+    if (name == "own") {
+        static const lcd::CarData own = withLightsOf(
+            reference().at("ownBase").get<std::string>(), lcd::carOfModel(reference().at("ownModel").get<std::string>()).value());
+        return own;
+    }
     static const std::map<std::string, lcd::CarData> cars{
         {"vw-scirocco-gtx", lcd::ownCar("vw-scirocco-gtx")},
+        {"nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc")},
+        {"nissan-r32-jtcc", lcd::ownCar("nissan-r32-jtcc")},
         {"odd", lcd::wholeCar(reference().at("cars").at("odd").dump())},
-        {"bonneville", lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
-                                                     "/bonneville-58/bonneville-58.glb")
-                           .value()}};
+        {"bonneville",
+         withLightsOf("vw-scirocco-gtx", lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
+                                                                       "/bonneville-58/bonneville-58.glb")
+                                             .value())}};
     return cars.at(name);
+}
+
+/// The made-up circuits with pit lanes of tools/pit-road-reference.ts
+const Json& pitCircuits() {
+    static const Json made = [] {
+        std::ifstream in(kRepository / "native/tests/pit_road_reference.json");
+        REQUIRE(in.is_open());
+        return Json::parse(in).at("circuits");
+    }();
+    return made;
 }
 
 /// With what a drive or a way round changes about it
 lcd::Track trackOf(const Json& of) {
     const std::filesystem::path file =
-        kRepository / (of.at("track") == "pad" ? "test-content/tracks/test_pad/track_data.json"
-                                               : "native/tests/hilly_track.json");
-    if (!of.contains("climb"))
+        kRepository / (of.at("track") == "hilly" ? "native/tests/hilly_track.json"
+                                                 : "test-content/tracks/test_pad/track_data.json");
+    const bool model = of.at("track") == "padModel";
+    const bool pits = of.contains("pits");
+    if (!of.contains("climb") && !model && !pits)
         return lcd::Track(lcd::loadTrack(file), of.value("samples", std::size_t{1200}));
     std::ifstream in(file);
     Json data = Json::parse(in);
-    data["metadata"]["pointToPoint"] = of["climb"];
-    return lcd::Track(lcd::parseTrack(data.dump(), "hill_climb"));
+    if (of.contains("climb"))
+        data["metadata"]["pointToPoint"] = of["climb"];
+    if (pits) {
+        const Json& made = pitCircuits().at(of["pits"].get<std::size_t>());
+        data["pitLane"] = made.at("pitLane");
+        if (of.contains("leaveM"))
+            data["pitLane"]["leaveM"] = of["leaveM"];
+        data["metadata"]["mesh"] = made.at("mesh");
+    }
+    // As driven-car-reference.ts gives the pad's model's circuit: its lines swing out left where the road is short, and
+    // right past the tall kerb
+    if (model)
+        for (Json& sample : data["samples"]) {
+            const double s = sample["s"];
+            std::optional<double> swing;
+            if (s > 900.0 && s < 1300.0)
+                swing = -6.5 * lcd::js::sin((std::numbers::pi * (s - 900.0)) / 400.0);
+            else if (s > 1420.0 && s < 1620.0)
+                swing = 6.5 * lcd::js::sin((std::numbers::pi * (s - 1420.0)) / 200.0);
+            if (swing)
+                for (const char* key : {"ro", "roGt3", "roRoad"})
+                    if (std::string_view(key) == "ro" || sample.contains(key))
+                        sample[key] = *swing;
+        }
+    return lcd::Track(lcd::parseTrack(data.dump(), model ? "test_pad" : "hill_climb"),
+                      of.value("samples", std::size_t{1200}));
 }
 
 /// As `Hash` in tools/driven-car-reference.ts
@@ -140,6 +204,11 @@ const std::map<std::string, std::function<double(const lcd::DrivenCar&)>>& carFi
         {"sim.fuelKg", [](Car c) { return c.fuel(); }},
         {"sim.tcCut", [](Car c) { return c.electronics().traction(); }},
         {"sim.absCut", [](Car c) { return c.electronics().brakes(); }},
+        {"guide.grip", [](Car c) { return c.guideReading().grip; }},
+        {"guide.massKg", [](Car c) { return c.guideReading().mass; }},
+        {"guide.twentieths", [](Car c) { return c.guideReading().share; }},
+        {"sim.driveshaftRadS", [](Car c) { return lcd::stateOf(c).shaftSpeed; }},
+        {"sim.driveshaftTorqueNm", [](Car c) { return lcd::stateOf(c).shaftTorque; }},
     };
     return all;
 }
@@ -169,11 +238,60 @@ bool switchAt(const Json& drive, const char* name, double t) {
     return on;
 }
 
+/// The web's `ChassisSetup`: an offset it doesn't name is 0
+lcd::ChassisSetup chassisOf(const Json& from) {
+    lcd::ChassisSetup out;
+    for (const auto& [name, value] : from.items()) {
+        const auto field = std::ranges::find(lcd::kChassisFieldNames, name);
+        REQUIRE_MESSAGE(field != lcd::kChassisFieldNames.end(), name);
+        out.values[static_cast<std::size_t>(field - lcd::kChassisFieldNames.begin())] = value.get<double>();
+    }
+    return out;
+}
+
+/// The web's `TyreSetup`
+lcd::TyreSetup tyresOf(const Json& from) {
+    const Json& psi = from.at("coldPressurePsi");
+    return {.pressures = {psi.at("fl"), psi.at("fr"), psi.at("rl"), psi.at("rr")},
+            .frontCamber = from.at("camberDeg").at("front"),
+            .rearCamber = from.at("camberDeg").at("rear")};
+}
+
 void happen(lcd::DrivenCar& car, const Json& event) {
-    if (event.contains("grid")) {
+    if (event.contains("setup")) {
+        // As the web's session: the tyres' first
+        const Json& setup = event["setup"];
+        if (setup.contains("tyres"))
+            car.setTyres(tyresOf(setup["tyres"]));
+        if (setup.contains("compound")) {
+            const auto& slots = lcd::kCompoundSlotNames;
+            const auto found = std::ranges::find(slots, setup["compound"].get<std::string>());
+            REQUIRE(found != slots.end());
+            car.fitCompound(static_cast<lcd::CompoundSlot>(found - slots.begin()));
+        }
+        if (setup.contains("aero")) {
+            const auto& names = lcd::kAeroPackageNames;
+            const auto found = std::ranges::find(names, setup["aero"].get<std::string>());
+            REQUIRE(found != names.end());
+            car.setAeroPackage(static_cast<lcd::AeroPackage>(found - names.begin()));
+        }
+        if (setup.contains("chassis"))
+            car.setChassis(chassisOf(setup["chassis"]));
+        if (setup.contains("tuner")) {
+            lcd::GarageTuner dials;
+            for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+                if (const std::string name(lcd::kTunerDialNames[i]); setup["tuner"].contains(name))
+                    dials[i] = setup["tuner"][name].get<double>();
+            car.setTuner(dials);
+        }
+    } else if (event.contains("grid")) {
         car.toGrid(event["grid"], event["race"]);
     } else if (event.contains("s")) {
         car.toPlace(event["s"], event["speed"], event["lateral"], event["keepTyres"]);
+    } else if (event.contains("box")) {
+        car.toPitBox(event["box"]);
+    } else if (event.contains("back")) {
+        car.toBackOfGrid();
     } else if (event.contains("fuel")) {
         car.refuel(event["fuel"]);
     } else if (event.contains("lift")) {
@@ -202,13 +320,47 @@ std::optional<Trace> traceOf(const std::string& name) {
     return std::optional<Trace>(std::in_place, path);
 }
 
+/// The ground of the Test Pad's made-up model (tools/pad-model.ts), fitted as the circuit asks
+lcd::Ground* groundOf(const Json& drive, const lcd::Track& track) {
+    if (drive.at("track") != "padModel")
+        return nullptr;
+    static lcd::MeshGround ground = [&] {
+        const lcd::Model model = lcd::loadModel(kRepository / "native/tests/pad_model.glb");
+        return lcd::MeshGround(lcd::modelGroundLayers(model, true).value(), track.data().surfaces, true);
+    }();
+    return &ground;
+}
+
+/// And its walls, its drawn rail among them (`padBarriers`), read as `trackColliders` reads them
+const lcd::Walls* wallsOf(const Json& drive, const lcd::Track& track) {
+    if (drive.at("track") != "padModel")
+        return nullptr;
+    static const lcd::Walls walls = [&] {
+        lcd::TrackData data = track.data();
+        data.mesh.emplace().barrierMeshes = reference().at("padBarriers").get<std::vector<std::string>>();
+        const lcd::Track withRail(std::move(data));
+        return lcd::circuitWalls(lcd::loadModel(kRepository / "native/tests/pad_model.glb"), withRail);
+    }();
+    return &walls;
+}
+
 void follow(const Json& drive) {
     const lcd::Track track = trackOf(drive);
-    lcd::DrivenCar car(carOf(drive.at("car")), track);
+    lcd::CircuitColliders pits;
+    if (drive.contains("pits"))
+        pits = lcd::circuitColliders(
+            lcd::loadModel(kRepository / pitCircuits().at(drive["pits"].get<std::size_t>()).at("file").get<std::string>()),
+            track);
+    lcd::DrivenCar car(carOf(drive.at("car")), track, pits.ground ? pits.ground.get() : groundOf(drive, track),
+                       pits.walls ? pits.walls.get() : wallsOf(drive, track));
     if (drive.contains("aids"))
         car.aids = {.traction = drive["aids"]["traction"],
                     .tractionCut = drive["aids"]["tractionCut"],
                     .abs = drive["aids"]["abs"]};
+    if (drive.value("pro", false)) {
+        car.aids = car.vehicle().car().pro;
+        car.onPro = true;
+    }
     car.automaticGearbox = !drive.value("manual", false);
     car.automaticClutch = !drive.value("clutchPedal", false);
     car.restsInNeutral = drive.value("restsInNeutral", false);
@@ -238,6 +390,14 @@ void follow(const Json& drive) {
             number(keys, "steerReturnS"));
     }
     car.toGrid();
+    if (drive.contains("weather")) {
+        const Json& on = drive["weather"];
+        car.setWeather({track.length(),
+                        {.kind = lcd::weatherOf(on["weather"].get<std::string>()).value(),
+                         .hour = lcd::hourOf(on["timeOfDay"].get<std::string>()).value(),
+                         .pace = on["timeScale"],
+                         .seed = on["seed"]}});
+    }
 
     lcd::DriverInput given;
     car.onStep = [&](const lcd::DriverInput& input) { given = input; };
@@ -247,6 +407,7 @@ void follow(const Json& drive) {
         {"input.steer", [&] { return given.steer; }},
         {"input.ignitionCut", [&] { return given.ignition; }},
         {"input.clutch", [&] { return given.clutch; }},
+        {"input.handbrake", [&] { return given.handbrake; }},
         {"input.brakeWheelScale[0]", [&] { return given.brakes[0]; }},
         {"input.brakeWheelScale[1]", [&] { return given.brakes[1]; }},
         {"input.brakeWheelScale[2]", [&] { return given.brakes[2]; }},
@@ -279,7 +440,9 @@ void follow(const Json& drive) {
             trace->next();
         int wrong = 0;
         for (std::size_t i = 0; i < reads.size(); i++) {
-            const double ours = reads[i]();
+            // The web's car hasn't felt the weather before the first frame
+            const bool known = frame > 0 || !names[i].get<std::string>().starts_with("guide.");
+            const double ours = known ? reads[i]() : 0.0;
             hash.add(ours);
             if (trace && !agree(ours, trace->row[columns[i]]) && ++wrong <= 25)
                 FAIL_CHECK("frame " << frame << ", " << names[i].get<std::string>() << ": "
@@ -325,6 +488,22 @@ void follow(const Json& drive) {
                           .slip = of.at("ffbSlip"),
                           .shift = of.at("ffbShift")};
     }
+    // How the tyres stand, for drawing them
+    Hash stands;
+    const auto stand = [&] {
+        const lcd::DriveState state = lcd::stateOf(car);
+        for (std::size_t i = 0; i < lcd::kWheels; i++) {
+            const lcd::TyreStand& s = *state.pose.wheels[i].stand;
+            const bool sized = car.vehicle().state().wheels[i].loadedRadius > 0.0;
+            for (const double y : {s.hub.x, s.hub.y, s.hub.z, s.hubSpeed, s.foot.x, s.foot.y, s.foot.z,
+                                   sized ? s.radius : 0.0, s.pressed, s.onRoad ? 1.0 : 0.0, s.pulledAlong,
+                                   s.pulledSideways, s.spinSpeed, state.travels[i]})
+                stands.add(y);
+        }
+        stands.add(state.chassisG);
+    };
+    // And where it is in the pit lane
+    Hash pitted;
     const std::vector<double> frames = drive.at("frames");
     const double seconds = drive.at("seconds");
     for (double now = 0.0; now < seconds;) {
@@ -339,6 +518,7 @@ void follow(const Json& drive) {
         read("throttle", input.throttle);
         read("brake", input.brake);
         read("clutch", input.clutch);
+        read("handbrake", input.handbrake);
         // The web's tool gives a wheel's place unless the drive is steered by keys or a stick alone
         const auto has = [&](const char* name) { return drive.contains("inputs") && drive["inputs"].contains(name); };
         if (has("steer") || !(has("keys") || has("stick"))) {
@@ -367,6 +547,14 @@ void follow(const Json& drive) {
             if (what == "first" || what == "reverse")
                 input.select = what == "first" ? 1 : -1;
         }
+        if (drive.contains("limiter")) {
+            car.limiter.reset();
+            for (const Json& point : drive["limiter"])
+                if (now >= point[0].get<double>()) {
+                    const double limit = point[1].get<double>();
+                    car.limiter = limit > 0.0 ? std::optional(limit / 3.6) : std::nullopt;
+                }
+        }
         const double time = frames[frame % frames.size()];
         car.drive(time, input);
         if (feel) {
@@ -386,9 +574,32 @@ void follow(const Json& drive) {
         now += time;
         frame++;
         look();
+        stand();
+        if (const auto& spot = car.place().pit) {
+            pitted.add(spot->laneM);
+            pitted.add(spot->offset);
+            pitted.add(spot->limited ? 1.0 : 0.0);
+        } else {
+            pitted.add(-1.0);
+        }
     }
+    if (drive.contains("pitted"))
+        CHECK_MESSAGE(pitted.text() == drive["pitted"].get<std::string>(), "where it was in the pit lane");
+    CHECK_MESSAGE(stands.text() == drive.at("stands").get<std::string>(), "how the tyres stand");
     CHECK(hash.text() == hashes.back().get<std::string>());
     CHECK(next + 1 == hashes.size());
+    if (drive.contains("corners") && drive["corners"].is_null()) {
+        // Without measured limits, as a car from a file, it learns nothing
+        CHECK_FALSE(car.autopilot().learning());
+    } else if (drive.contains("corners")) {
+        REQUIRE(car.autopilot().learning());
+        const lcd::CornerLearning& learnt = *car.autopilot().learning();
+        CHECK(learnt.gains() == drive["corners"]["gain"].get<std::vector<float>>());
+        CHECK(learnt.passes() == drive["corners"]["passes"].get<std::vector<int>>());
+        // A drive in which nothing was learnt would show nothing, but on a damp road none should be
+        CHECK(std::ranges::any_of(learnt.passes(), [](int passes) { return passes > 1; }) ==
+              (drive.value("wetness", 0.0) == 0.0));
+    }
     if (feel)
         CHECK_MESSAGE(felt.text() == drive["force"]["hash"].get<std::string>(), "the wheel's force");
 }
@@ -402,6 +613,81 @@ TEST_CASE("drivers, aids and laps are the web version's") {
             follow(drive);
         }
     }
+}
+
+/// As `lessons` in tools/driven-car-reference.ts
+TEST_CASE("the autopilot learns its corners from made-up passes as the web version does") {
+    constexpr double kStretch = 60.0;
+    constexpr double kPlanned = 40.0;
+    for (const Json& lesson : reference().at("lessons")) {
+        const std::string name = lesson.at("car");
+        CAPTURE(name);
+        CAPTURE(lesson.at("seed").get<int>());
+        const lcd::Track track = trackOf(lesson);
+        const lcd::OwnLine line(carOf(name), track, nullptr);
+        lcd::CornerLearning learning(line.cornered(), line.speeds(), track.length(), line.gain() != 1.0);
+        Chance chance(lesson.at("seed").get<std::uint32_t>());
+        const auto of = [&](double low, double high) { return low + chance.next() * (high - low); };
+        std::size_t lap = 0;
+        for (const Json& after : lesson.at("laps")) {
+            CAPTURE(lap++);
+            for (double from = 0.0; from < track.length(); from += kStretch) {
+                const double use = chance.next() < 0.04 ? of(0.2, 1.2) : of(0.94, 0.985);
+                const double pace = chance.next() < 0.1 ? of(0.75, 1.15) : of(0.97, 1.03);
+                const double quick = chance.next() < 0.06 ? of(0.95, 1.07) : of(0.98, 1.02);
+                const double yaw = chance.next() < 0.1 ? of(0.0, 0.2) : of(0.2, 0.3);
+                const double slide = chance.next() < 0.06 ? of(0.0, 0.2) : of(0.02, 0.08);
+                const double away = chance.next() < 0.1 ? of(1.0, 2.7) : of(0.0, 1.3);
+                const bool off = chance.next() < 0.004;
+                const bool wet = chance.next() < 0.02;
+                if (chance.next() < 0.02)
+                    learning.placed();
+                const double step = chance.next() < 0.2 ? 1.0 / 100.0 : 1.0 / 400.0;
+                for (double s = from; s < std::min(track.length(), from + kStretch); s += 0.5) {
+                    const double share = (s - from) / kStretch;
+                    const double limit = kPlanned * pace;
+                    const double speed = limit * quick;
+                    learning.observe({.s = s,
+                                      .speed = speed,
+                                      .limit = limit,
+                                      .planned = kPlanned,
+                                      .away = away * share,
+                                      .slide = -slide * share,
+                                      .off = off,
+                                      .disturbed = wet,
+                                      .use = use,
+                                      .turning = std::abs(speed * (yaw * (1.0 - 0.25 * share))),
+                                      .step = step});
+                }
+            }
+            CHECK(learning.gains() == after.at("gain").get<std::vector<float>>());
+            CHECK(learning.passes() == after.at("passes").get<std::vector<int>>());
+            Hash shares;
+            for (const float share : learning.shares())
+                shares.add(static_cast<double>(share));
+            CHECK(shares.text() == after.at("shares").get<std::string>());
+        }
+    }
+}
+
+TEST_CASE("the autopilot's edges on a circuit's model are the web version's") {
+    const lcd::Track track = trackOf(Json{{"track", "padModel"}});
+    const lcd::AutopilotEdges edges = lcd::autopilotEdges(track, *groundOf(Json{{"track", "padModel"}}, track));
+    const Json& expected = reference().at("padEdges");
+    std::size_t narrowed = 0;
+    for (const auto& [name, ours] : {std::pair{"left", &edges.left}, std::pair{"right", &edges.right},
+                                     std::pair{"leftKerb", &edges.leftKerb}, std::pair{"rightKerb", &edges.rightKerb}}) {
+        const Json& theirs = expected.at(name);
+        REQUIRE(ours->size() == theirs.size());
+        for (std::size_t i = 0; i < ours->size(); i++) {
+            INFO(std::string(name) << " " << i);
+            CHECK(std::bit_cast<std::uint32_t>((*ours)[i]) ==
+                  std::bit_cast<std::uint32_t>(static_cast<float>(theirs[i].get<double>())));
+            narrowed += std::string(name) == "left" && (*ours)[i] < 6.99f;
+        }
+    }
+    // The case it is there for: the road ends short of the width along one stretch
+    CHECK(narrowed > 10);
 }
 
 TEST_CASE("an aid whose level stands for no slip is off") {

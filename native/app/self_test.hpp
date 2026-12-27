@@ -5,8 +5,9 @@
 
 #include <QTimer>
 
+#include <filesystem>
+#include <functional>
 #include <optional>
-
 #include <set>
 #include <utility>
 
@@ -19,22 +20,99 @@ public:
     /// @param validationMessages counts up while the program runs
     SelfTest(RenderWindow& window, const int& validationMessages);
 
+    /// A package of the built-in car and circuit under other ids, for the test to choose between: written to a
+    /// folder, before the content is read
+    /// @throws std::exception when it can't be written
+    static void writeContent(const std::filesystem::path& builtIn, const std::filesystem::path& into);
+    static constexpr const char* kCopiedCar = "mod:lcd.self-test/bonneville-copy";
+    /// The second livery of the built-in car, and of the copy
+    static constexpr const char* kDefaultCarSkin = "mod:test.pontiac-1958/01_graystone_whi";
+    static constexpr const char* kCopiedCarSkin = "mod:lcd.self-test/01_graystone_whi";
+    static constexpr const char* kCopiedTrack = "mod:lcd.self-test/pad-copy";
+    /// The copied circuit's own model, in its package
+    static constexpr const char* kCopiedModel = "tracks/pad-copy/model.glb";
+    /// m: the road collider in the copied circuit's model lies this much above the samples' ground
+    static constexpr double kCopiedRoadLift = 0.4;
+    /// How far above the collider the copy's road is drawn, and in which material, before the fit lays it on it
+    static constexpr double kCopiedRoadDrawn = 0.1;
+    /// How far under the road collider the copied circuit's terrain lies: a gap at the drawn road's edges
+    static constexpr double kCopiedTerrainBelow = 0.05;
+    /// Where a wall collider runs along the copied circuit's first grid place (at z 2.8), through a car's right side
+    static constexpr double kCopiedWallZ = 3.3;
+    /// How far off the start straight the copied circuit's pit lane runs (x 30 to 190 m), on its left
+    static constexpr double kCopiedPitZ = -14.0;
+    static constexpr const char* kCopiedRoadMaterial = "asph";
+
 private:
     void frameShown();
     /// Clicks and types as a person would, from our window's events on
     /// @returns what didn't work, or nullptr
     const char* tryInput();
+    /// The car's mirrors and the HUD's, in the views and with the settings that have them
+    /// @returns what didn't work, or nullptr
+    const char* tryMirrors();
+    /// The seat's panel, by the keys and by the mouse, over the car that waits
+    const char* trySeat();
+    /// The in-car menu by its keys, buttons and the mouse, while a car is driven
+    const char* tryMfd();
+    /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them
+    const char* tryPits();
+    const char* tryDamage();
+    /// A race from the title screen: its panel's start, then its lights, and the same race once more
+    const char* askForRace();
+    const char* tryRace();
+    const char* tryRaceScreens();
+    const char* tryRaceNotices();
+    const char* tryFlagNotices();
+    const char* tryRaceMenu();
+    /// To the title screen
+    const char* tryRaceResult();
+    void pressKey(int which);
+    /// Within 5 s
+    bool soon(const std::function<bool()>& so);
+    const char* tryRollingStart();
+    /// Of the race's start
+    bool showsOfRace(const char* name);
+    /// Drives on until something is so, for this long at most
+    /// @returns whether it came about
+    bool driveUntil(double seconds, const std::function<bool(const DriveState&)>& so);
     void finish(const char* problem);
+    /// F11 and Alt+Enter, `k` frames after the resizing ended
+    /// @returns what didn't work, or nullptr
+    const char* windowModeStep(int k);
+    /// Each graphics preset, sizes of the scene and sharpening, `k` frames after the window mode's step
+    /// @returns what didn't work, or nullptr
+    const char* graphicsStep(int k);
+    /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k`
+    /// frames after the graphics' step
+    /// @returns what didn't work, or nullptr
+    const char* contentStep(int k);
+    /// A bare X server (Xvfb): nobody to make a window fullscreen
+    bool noWindowManager() const;
 
     RenderWindow& window_;
     const int& validationMessages_;
     QTimer deadline_;
     int frames_ = 0;
+    /// Whether the pit lane was tried, and how many frames it was then drawn for
+    int pitFrames_ = 0;
     FrameTimings timings_;
     const char* inputProblem_ = "the interface was never tried";
     /// Of the drive, before the car was left
     std::optional<lcd::DriveStats> driveStats_;
     std::set<std::pair<std::uint32_t, std::uint32_t>> sizes_;
+    bool windowModeDone_ = false;
+    bool graphicsDone_ = false;
+    int graphicsFrom_ = -1;
+    /// The view before the graphics' step
+    QString graphicsSeat_;
+    bool contentDone_ = false;
+    int contentFrom_ = -1;
+    int contentStage_ = 0;
+    int contentStageAt_ = 0;
+    int modeStageFrom_ = 0;
+    int reopenedAt_ = -1;
+    QSize windowedSize_;
 };
 
 } // namespace lcd

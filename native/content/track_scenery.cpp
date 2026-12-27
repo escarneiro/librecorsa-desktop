@@ -66,7 +66,7 @@ public:
         node.name = material.name;
         node.local = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         node.mesh = model.meshes.size();
-        model.meshes.push_back({material.name, {}});
+        model.meshes.push_back({material.name, {}, {}});
         model.meshes.back().parts.push_back(std::move(part));
         model.materials.push_back(std::move(material));
         model.nodes.push_back(std::move(node));
@@ -302,22 +302,27 @@ double startLights(const Track& track) {
 
 Model makeTrackScenery(const Track& track, TrackPictures pictures) {
     Builder out;
-    // In the web version a layer over the road makes it this rough
     Material asphalt =
-        painted("Road", 0.86, 0.08, out.texture(std::move(pictures.road), Wrap::Clamp, Wrap::Repeat));
+        painted("Road", 0.68, 0.08, out.texture(std::move(pictures.road), Wrap::Clamp, Wrap::Repeat));
     asphalt.doubleSided = true;
+    asphalt.road = true;
     out.add(road(track), std::move(asphalt));
 
     auto [light, dark] = startLine(track.samples()[0]);
     out.add(std::move(light), plain("Start line, light", 0.55, {0.96, 0.96, 0.96, 1.0}));
     out.add(std::move(dark), plain("Start line, dark", 0.55, {0.08, 0.08, 0.08, 1.0}));
 
-    out.add(runoff(track), painted("Run-off", 0.62, 0.04,
-                                   out.texture(std::move(pictures.runoff), Wrap::Clamp, Wrap::Repeat)));
+    const auto slick = [](Material m) {
+        m.wet = WetKind::Paint;
+        return m;
+    };
+    out.add(runoff(track),
+            slick(painted("Run-off", 0.62, 0.04,
+                          out.texture(std::move(pictures.runoff), Wrap::Clamp, Wrap::Repeat))));
     // #dc2626 and #f8fafc, as linear light
     auto [red, white] = kerbs(track);
-    out.add(std::move(red), plain("Kerbs, red", 0.45, {0.715694, 0.019382, 0.019382, 1.0}));
-    out.add(std::move(white), plain("Kerbs, white", 0.45, {0.938686, 0.955973, 0.973445, 1.0}));
+    out.add(std::move(red), slick(plain("Kerbs, red", 0.45, {0.715694, 0.019382, 0.019382, 1.0})));
+    out.add(std::move(white), slick(plain("Kerbs, white", 0.45, {0.938686, 0.955973, 0.973445, 1.0})));
     out.add(grass(track),
             painted("Grass", 0.95, 0.0, out.texture(std::move(pictures.grass), Wrap::Repeat, Wrap::Repeat)));
 

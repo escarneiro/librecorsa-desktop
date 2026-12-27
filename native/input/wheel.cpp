@@ -60,20 +60,22 @@ double pedalValue(double raw, const PedalAxis& axis, double gamma) {
 WheelFrame WheelControls::frame(const WheelReading& wheel, double carLock, double seconds) {
     WheelFrame out;
     const double rotation = wheel.rotation.value_or(tuning.rotation);
-    const double target = wheelSteerValue(wheel.steer, tuning.steer, rotation, tuning.deadzone, carLock);
+    const double target = wheelSteerValue(wheel.steer, wheel.steerAxis, rotation, tuning.deadzone, carLock);
     if (tuning.smoothing > 0.0 && seconds > 0.0)
         smoothed_ += (target - smoothed_) * (1.0 - js::exp(-seconds / tuning.smoothing));
     else
         smoothed_ = target;
     out.steer = smoothed_;
-    out.rim = wheelRimAngle(wheel.steer, tuning.steer, rotation);
-    out.throttle = pedalValue(wheel.throttle, tuning.throttle, 1.0);
-    out.brake = pedalValue(wheel.brake, tuning.brake, tuning.brakeGamma);
+    out.rim = wheelRimAngle(wheel.steer, wheel.steerAxis, rotation);
+    out.throttle = pedalValue(wheel.throttle, wheel.throttleAxis, 1.0);
+    out.brake = pedalValue(wheel.brake, wheel.brakeAxis, tuning.brakeGamma);
 
     // The clutch counts once the player uses it, so the car works its own until then. A pedal first seen down
     // may be one turned round in its maker's software, or held: it is left alone.
+    if (wheel.clutch && wheel.ownClutch)
+        clutchBound_ = true;
     if (wheel.clutch && !clutchBound_ && std::isfinite(*wheel.clutch)) {
-        const double down = travel(*wheel.clutch, tuning.clutch);
+        const double down = travel(*wheel.clutch, wheel.clutchAxis);
         if (clutchSeen_ == ClutchSeen::Not) {
             if (down <= 2.0 * kClutchAtEnd)
                 clutchSeen_ = ClutchSeen::Released;
@@ -84,7 +86,7 @@ WheelFrame WheelControls::frame(const WheelReading& wheel, double carLock, doubl
         }
     }
     out.clutchBound = clutchBound_ && wheel.clutch.has_value();
-    out.clutch = out.clutchBound ? pedalValue(*wheel.clutch, tuning.clutch, 1.0) : 0.0;
+    out.clutch = out.clutchBound ? pedalValue(*wheel.clutch, wheel.clutchAxis, 1.0) : 0.0;
     return out;
 }
 

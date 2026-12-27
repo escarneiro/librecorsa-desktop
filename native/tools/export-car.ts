@@ -3,16 +3,23 @@
  * value as the web version has it. From the repository's root, after a change to the car:
  *
  *   npx tsx native/tools/export-car.ts vw-scirocco-gtx
+ *
+ * A car's first time also needs its line in `content/CMakeLists.txt` and in `kOwnCars` of `content/car_file.cpp`.
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { GGV_TABLES } from "../../src/lib/sim/ai/ggv";
 import { carWheelLockDeg } from "../../src/lib/input/device-input";
+import { LAUNCH_RPM } from "../../src/lib/sim/race-start";
+import { racecraftStyleFor } from "../../src/lib/sim/ai-racecraft";
 import { revRangeFor } from "../../src/lib/sim/rev-range";
 import { DEFAULT_CHASSIS_SETUP, startingFuelKg } from "../../src/lib/sim/car-setup";
+import { garageTables } from "./garage-tables";
+import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
+import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 
-const CARS = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE };
+const CARS = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE };
 
 /** JSON has no word for some values, and would drop or change them without saying so */
 function check(value: unknown, where: string): void {
@@ -23,7 +30,8 @@ function check(value: unknown, where: string): void {
 
 const id = process.argv[2] as keyof typeof CARS;
 if (!Object.hasOwn(CARS, id)) throw new Error(`Which car? One of: ${Object.keys(CARS).join(", ")}`);
-const { speedsMs, latG, brakeG } = GGV_TABLES[id];
+const { speedsMs, latG, brakeG, accelG } = GGV_TABLES[id];
+if (GGV_TABLES[id].compressionGain !== undefined) throw new Error(`${id} has a compressionGain, which the native version doesn't read yet`);
 /** With what the web version keeps in tables by the car's id */
 const car = {
   ...CARS[id],
@@ -33,7 +41,13 @@ const car = {
     wheelLockDeg: carWheelLockDeg(id),
     // Where the rev lights come on, the first and all of them: the shift warning in the wheel sits at the second
     revLightsRpm: revRangeFor(id),
-    limits: { speedsMs, latG, brakeG },
+    // The engine speeds to hold through the start's lights, where somebody has tried
+    ...(LAUNCH_RPM[id] ? { launchRpm: [...LAUNCH_RPM[id]] } : {}),
+    // How its drivers race others, in the class of closed cars
+    racecraft: racecraftStyleFor("gt3", id),
+    limits: { speedsMs, latG, brakeG, accelG },
+    // The engineer's garage
+    garage: garageTables(id),
   },
 };
 check(car, id);

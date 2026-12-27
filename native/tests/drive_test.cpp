@@ -1,5 +1,6 @@
 #include "content/car_rig.hpp"
 #include "content/recorded_drive.hpp"
+#include "content/shadow_casters.hpp"
 #include "sim/chase_camera.hpp"
 
 #include <doctest/doctest.h>
@@ -167,9 +168,23 @@ TEST_CASE("a car at rest is as its model has it") {
         for (std::size_t i = 0; i < 16; i++)
             worst = std::max(worst, std::abs(posed[n][i] - still[n][i]));
     CHECK(worst < 1e-12);
-    REQUIRE(rig.driversEye());
-    CHECK(rig.driversEye()->position == lcd::Vector3{0.355, 1.155, -0.084});
-    CHECK(rig.driversEye()->fieldOfViewDeg == 60.0);
+    REQUIRE(rig.eye(lcd::DrivingView::Cockpit));
+    CHECK(rig.eye(lcd::DrivingView::Cockpit)->position == lcd::Vector3{0.355, 1.155, -0.084});
+    CHECK(rig.eye(lcd::DrivingView::Cockpit)->fieldOfViewDeg == 60.0);
+}
+
+TEST_CASE("a model's origin need not be between its axles") {
+    lcd::Model model = lcd::loadModel(kCar);
+    const double usual = lcd::CarRig(model).axlesAhead();
+    CHECK(std::abs(usual) < 0.1);
+    for (lcd::Node& node : model.nodes)
+        if (node.name == "WHEEL_LF" || node.name == "WHEEL_RF")
+            node.local[14] += 0.3;
+    CHECK(lcd::CarRig(model).axlesAhead() == about(usual + 0.15));
+    for (lcd::Node& node : model.nodes)
+        if (node.name == "WHEEL_LR")
+            node.name = "GONE";
+    CHECK(lcd::CarRig(model).axlesAhead() == 0.0);
 }
 
 TEST_CASE("a body is lowered on its wheels, with the driver") {
@@ -184,8 +199,8 @@ TEST_CASE("a body is lowered on its wheels, with the driver") {
         CHECK(lowered(name) == about(0.0));
     for (const char* name : {"BODY", "STEER"})
         CHECK(lowered(name) == about(0.1));
-    REQUIRE(rig.driversEye());
-    CHECK(rig.driversEye()->position.y == about(1.055));
+    REQUIRE(rig.eye(lcd::DrivingView::Cockpit));
+    CHECK(rig.eye(lcd::DrivingView::Cockpit)->position.y == about(1.055));
 }
 
 TEST_CASE("a car's wheels and steering wheel move the right way") {
@@ -243,11 +258,67 @@ TEST_CASE("a car's wheels and steering wheel move the right way") {
     CHECK(turn(rig) == doctest::Approx(std::numbers::pi / 10.0));
 }
 
+TEST_CASE("a car's contact shadow lies on the road under it, wherever the body is") {
+    const lcd::Model model = lcd::loadModel(kCar);
+    const lcd::CarRig rig(model, 0.1);
+    const lcd::CarShape shape{3.0988, 0.5, -0.15};
+    lcd::CarPose car = rig.atRest({100.0, 5.0, 50.0}, 0.7);
+    // A car that isn't driven here: in the plane of its own origin
+    CHECK(rig.onRoad(car, shape)[13] == about(5.0));
+    // The body has sunk 3 cm
+    for (lcd::WheelPose& wheel : car.wheels)
+        wheel.road = 5.03;
+    lcd::Matrix place = rig.onRoad(car, shape);
+    CHECK(place[12] == about(100.0));
+    CHECK(place[13] == about(5.03));
+    CHECK(place[14] == about(50.0));
+    // One wheel on a kerb lifts it by a quarter of that
+    car.wheels[lcd::kLeftFront].road = 5.07;
+    CHECK(rig.onRoad(car, shape)[13] == about(5.04));
+    // Up a hill of 0.2 rad, on a road parallel to the car and 3 cm above its origin along the car's up
+    car.orientation = lcd::aroundAxis({1.0, 0.0, 0.0}, -0.2);
+    const lcd::CarPose level = rig.atRest({}, 0.0);
+    for (std::size_t i = 0; i < lcd::kWheels; i++) {
+        const auto wheels = rig.pose(level, shape);
+        const double ahead = wheels[nodeOf(model, i == 0   ? "WHEEL_LF"
+                                                  : i == 1 ? "WHEEL_RF"
+                                                  : i == 2 ? "WHEEL_LR"
+                                                           : "WHEEL_RR")][14];
+        car.wheels[i].road = 5.0 + ahead * std::sin(0.2) + 0.03 * std::cos(0.2);
+    }
+    place = rig.onRoad(car, shape);
+    CHECK(place[13] == about(5.0 + 0.03 * std::cos(0.2)));
+    CHECK(place[14] == about(50.0 - 0.03 * std::sin(0.2)));
+}
+
+TEST_CASE("everything in a car but its glass throws a shadow") {
+    lcd::Model model;
+    model.materials.resize(3);
+    model.materials[1].alphaMode = lcd::AlphaMode::Blend;
+    model.materials[2].alphaMode = lcd::AlphaMode::Mask;
+    lcd::Mesh mesh;
+    mesh.parts.resize(4);
+    for (std::size_t i = 0; i < 3; i++)
+        mesh.parts[i].material = i;
+    model.meshes.push_back(mesh);
+    model.nodes.resize(2);
+    model.nodes[1].mesh = 0;
+    lcd::findCarCasters(model);
+    CHECK(model.nodes[0].casts.empty());
+    CHECK(model.nodes[1].casts == std::vector<bool>{true, false, true, true});
+    // The web's footprints: a road car's for the Scirocco, a classic racer's for the two Skylines
+    CHECK(lcd::contactFootprint("vw-scirocco-gtx") == std::array{2.5, 5.1});
+    CHECK(lcd::contactFootprint("nissan-r33-jgtc") == std::array{2.5, 5.3});
+    CHECK(lcd::contactFootprint("nissan-r32-jtcc") == std::array{2.5, 5.3});
+}
+
 TEST_CASE("a model without a car's parts stays as it is") {
     lcd::Model model;
-    model.nodes.push_back({"thing", lcd::placement({1.0, 2.0, 3.0}, {}), std::nullopt, std::nullopt,
-                           R"({"cameras":{"cockpit":{"pos":"here"}}})"});
+    model.nodes.push_back({"thing", lcd::placement({1.0, 2.0, 3.0}, {}), std::nullopt, {}, std::nullopt,
+                           R"({"cameras":{"cockpit":{"pos":"here"}}})", false, std::nullopt});
     const lcd::CarRig rig(model);
-    CHECK_FALSE(rig.driversEye());
+    CHECK_FALSE(rig.eye(lcd::DrivingView::Cockpit));
+    CHECK_FALSE(rig.eye(lcd::DrivingView::Bumper));
+    CHECK_FALSE(rig.eye(lcd::DrivingView::Hood));
     CHECK(rig.pose(rig.atRest({}, 0.0), {})[0] == model.nodes[0].local);
 }

@@ -6,22 +6,55 @@ add_library(lcd_sim STATIC
     auto_gearbox.hpp
     autopilot.cpp
     autopilot.hpp
+    autopilot_edges.cpp
+    autopilot_edges.hpp
     brake_disc.cpp
     brake_disc.hpp
     brake_pressure.cpp
     brake_pressure.hpp
     brush_tyre.cpp
     brush_tyre.hpp
+    car_contact.cpp
+    car_contact.hpp
+    car_damage.cpp
+    car_damage.hpp
+    car_data.cpp
+    car_grime.cpp
+    car_grime.hpp
     car_data.hpp
+    car_wake.cpp
+    car_wake.hpp
+    cars_together.cpp
+    cars_together.hpp
+    camera_feel.cpp
+    camera_feel.hpp
+    camera_shake.cpp
+    camera_shake.hpp
+    car_setup.cpp
+    car_setup.hpp
     car_outline.cpp
+    car_particles.cpp
+    car_particles.hpp
     car_outline.hpp
     car_pose.hpp
     cell_grid.cpp
     cell_grid.hpp
     chase_camera.cpp
     chase_camera.hpp
+    title_camera.cpp
+    title_camera.hpp
+    chunk_flight.cpp
+    chunk_flight.hpp
+    computer_drivers.cpp
+    computer_drivers.hpp
     contact_patch.cpp
+    cool_down.cpp
+    cool_down.hpp
     contact_patch.hpp
+    day_clock.cpp
+    day_clock.hpp
+    dice.cpp
+    dice.hpp
     drive_force.cpp
     drive_force.hpp
     drive_state.cpp
@@ -32,26 +65,73 @@ add_library(lcd_sim STATIC
     driven_car.hpp
     driver_aids.cpp
     driver_aids.hpp
+    driver_hands.cpp
+    driver_hands.hpp
     ffb_shaper.cpp
     ffb_shaper.hpp
     ffb_toolbox.cpp
     ffb_toolbox.hpp
+    driver_head.cpp
+    driver_head.hpp
+    driver_seat.cpp
+    driver_seat.hpp
+    driver_tuning.cpp
+    driver_tuning.hpp
+    driving_camera.cpp
+    driving_camera.hpp
+    driving_view.cpp
+    driving_view.hpp
+    glass_drops.cpp
+    glass_drops.hpp
+    flying_start.cpp
+    flying_start.hpp
     ground.hpp
+    helicopter_camera.cpp
+    helicopter_camera.hpp
     kerb_hits.cpp
     kerb_hits.hpp
+    lap_clock.cpp
+    lap_clock.hpp
     lap_ring.hpp
+    live_guide.cpp
+    live_guide.hpp
     lap_delta.cpp
     lap_delta.hpp
+    flags.cpp
+    flags.hpp
+    post_flags.cpp
+    post_flags.hpp
     lap_timer.cpp
     lap_timer.hpp
     mesh_ground.cpp
     mesh_ground.hpp
+    section_learning.cpp
+    section_learning.hpp
+    corner_learning.cpp
+    corner_learning.hpp
     own_line.cpp
     own_line.hpp
+    own_pace.cpp
+    own_pace.hpp
     rev_range.cpp
     rev_range.hpp
+    race.cpp
+    race.hpp
+    race_incidents.cpp
+    race_incidents.hpp
+    race_order.cpp
+    race_start.cpp
+    race_order.hpp
+    race_setup.hpp
+    race_timing.cpp
+    race_timing.hpp
+    racecraft.cpp
+    racecraft.hpp
     road_texture.cpp
     road_texture.hpp
+    setup_data.hpp
+    setup_sheet.cpp
+    setup_sheet.hpp
     slip_control.cpp
     slip_control.hpp
     speed_plan.cpp
@@ -68,6 +148,12 @@ add_library(lcd_sim STATIC
     suspension_flex.hpp
     surface.cpp
     surface.hpp
+    puddles.cpp
+    puddles.hpp
+    traffic.cpp
+    traffic_plan.cpp
+    traffic_plan.hpp
+    traffic.hpp
     track.cpp
     track.hpp
     track_data.cpp
@@ -78,14 +164,20 @@ add_library(lcd_sim STATIC
     tyre.hpp
     tyre_data.hpp
     tyre_heat.cpp
+    tyre_marks.cpp
+    tyre_marks.hpp
     tyre_heat.hpp
     tyre_load.cpp
     tyre_load.hpp
     tyre_pressure.hpp
     tyre_slip.cpp
     tyre_slip.hpp
+    tyre_spray.cpp
+    tyre_spray.hpp
     tyre_wear.cpp
     tyre_wear.hpp
+    visible_cars.cpp
+    visible_cars.hpp
     vehicle.cpp
     vehicle.hpp
     vehicle_air.cpp
@@ -96,8 +188,29 @@ add_library(lcd_sim STATIC
     vehicle_tyres.cpp
     vehicle_walls.cpp
     walls.cpp
+    car_recovery.cpp
+    pit_crew.cpp
+    pit_guide.cpp
+    pit_lane.cpp
+    pit_plans.cpp
+    pit_plans.hpp
+    player_limits.cpp
+    player_limits.hpp
+    track_limits.cpp
+    track_limits.hpp
+    pit_stop.cpp
+    puff_drift.cpp
+    puff_drift.hpp
+    wheel_debris.cpp
+    wheel_debris.hpp
     walls.hpp
+    weather.cpp
+    weather.hpp
     wet_tyre.cpp
-    wet_tyre.hpp)
+    wet_tyre.hpp
+    windscreen_water.cpp
+    windscreen_water.hpp
+    wipers.cpp
+    wipers.hpp)
 find_package(Threads REQUIRED)
 target_link_libraries(lcd_sim PUBLIC lcd_core lcd_options Threads::Threads)

@@ -1,14 +1,16 @@
 #pragma once
 
-// A car's sound bank: its engine recorded as loops at a row of revs, on and off the throttle, from outside and from
-// the cockpit, crossfaded as the revs and the throttle move (the web's `lc26-audio.ts`, `Lc26SoundBank`).
+// A car's sound bank: its engine recorded as loops at a row of revs, on and off the throttle, from outside
+// and from the cockpit, crossfaded as the revs and the throttle move (the web's `lc26-audio.ts`,
+// `Lc26SoundBank`).
 //
-// All of a bank the web version plays for the player's car: the engine's loops, the turbo's and the transmission's,
-// the one-shots (gears, limiter, blow-off, pops and backfires, the rpm sheet's), the skid, the traction control, the
-// wind, the tyres rolling and the bodywork. Not played, as in the web version for the player's car: the engine heard
-// from ahead (an opponent's), the driveline's and the electric machine's loops (no physics here gives their shafts or
-// power). A `granular` bank's recorded sweeps aren't played: its loops are, as the web version does where it can't run
-// them (`SoundBankManifest::notes` says so).
+// All of a bank the web version plays for the player's car: the engine's loops, the turbo's and the
+// transmission's, the one-shots (gears, limiter, blow-off, pops and backfires, the rpm sheet's), the skid,
+// the traction control, the wind, the tyres rolling, the bodywork, and the gearbox: its whine by the
+// driveshafts, and each pair of gears. Not played, as in the web version for the player's car: the engine
+// heard from ahead (an opponent's) and the electric machine's loop (no car here has one). A `granular` bank's
+// recorded sweeps aren't played: its loops are, as the web version does where it can't run them
+// (`SoundBankManifest::notes` says so).
 
 #include "audio/nodes.hpp"
 #include "audio/sound_buffer.hpp"
@@ -56,6 +58,7 @@ struct SoundBankManifest {
         /// pitch there
         double key = 0.0;
         /// Its gain along the axis; empty: the loops of a layer are crossfaded with their neighbours instead
+        /// (all of a layer's need one for it to count)
         SoundTable gain;
         /// With `gain`, its own gain over the throttle
         SoundTable throttle;
@@ -100,6 +103,8 @@ struct SoundBankManifest {
         std::optional<std::array<double, 2>> gain;
         std::optional<std::array<double, 2>> rate;
         SoundTable release;
+        /// A loop per view, in place of `file`: the recording as each hears it. Empty: none
+        std::array<std::string, 2> viewFiles;
     };
     /// The wind, the tyres rolling, the bodywork's rattle
     struct Ambient {
@@ -133,6 +138,61 @@ struct SoundBankManifest {
         std::array<double, 2> view{};
         std::optional<double> maxSpeed;
     };
+    /// With turbo loops that have a gain of their own: their level per view, the most boost their event hears
+    /// (bar), and its blow-off, as the boost falls under `blowOffBelow`, at a gain over the throttle (none:
+    /// 1)
+    struct TurboMix {
+        std::array<double, 2> view{};
+        double maxBoost = 0.0;
+        std::optional<double> blowOffBelow;
+        SoundTable blowOffThrottle;
+    };
+    /// The transmission's loops by the driveshafts in place of the road speed: their axis (km/h for each
+    /// rad/s), and the torque (Nm) heard as full load, driving and on the overrun (none: the same)
+    struct Driveline {
+        double kmhPerRadS = 0.0;
+        double fullTorque = 0.0;
+        std::optional<double> fullCoastTorque;
+        /// The level with no torque, 0 to 1
+        double floor = 0.15;
+        std::array<double, 2> view{1.0, 1.0};
+    };
+    /// The whine of the pair of straight-cut gears in use, one loop for them all
+    struct GearWhine {
+        std::string file;
+        /// The teeth meeting each second at the loop's own pitch, and each forward gear's teeth on the input
+        /// shaft
+        double baseHz = 0.0;
+        std::vector<double> teeth;
+        double floor = 0.2;
+        std::array<double, 2> view{1.0, 1.0};
+    };
+    /// Each forward pair of gears by itself, on its driving flank and on its coasting one
+    struct GearMesh {
+        struct Pair {
+            std::string drive;
+            std::string coast;
+            /// Turns a second of the input shaft it was recorded at
+            double shaftHz = 0.0;
+            /// The input shaft's turns for one of the driveshafts': with it, a slipping clutch doesn't race
+            /// the gears
+            std::optional<double> ratio;
+        };
+        struct Resonance {
+            double hz = 0.0;
+            double db = 0.0;
+            double q = 1.0;
+        };
+        std::vector<Pair> pairs;
+        /// The level by the input shaft's speed: dB for each doubling, up to `refHz` (none: the pair's
+        /// `shaftHz`)
+        std::optional<double> dbPerDoubling;
+        std::optional<double> refHz;
+        double floor = 0.2;
+        std::array<double, 2> view{1.0, 1.0};
+        std::vector<Resonance> resonances;
+        std::optional<double> lowpassHz;
+    };
     struct LoadFilter {
         double coastHz = 0.0;
         double loadHz = 0.0;
@@ -150,14 +210,22 @@ struct SoundBankManifest {
     /// Per view
     std::array<std::vector<Loop>, 2> engine;
     std::vector<Loop> turbo;
+    std::optional<TurboMix> turboMix;
     std::vector<Loop> transmission;
     std::optional<TransmissionMix> transmissionMix;
+    std::optional<Driveline> driveline;
+    std::optional<GearWhine> gearWhine;
+    /// In both views, or outside only when the cockpit has its own
+    std::optional<GearMesh> gearMesh;
+    std::optional<GearMesh> gearMeshInside;
     std::vector<Oneshot> oneshots;
     std::optional<Backfire> backfire;
     std::array<std::vector<RpmShot>, 2> rpmShots;
     std::array<std::optional<Skid>, 2> skid;
     std::optional<Traction> tractionControl;
     std::optional<Ambient> wind;
+    /// The car has no wind at all, not even the synthesised one
+    bool noWind = false;
     std::optional<Ambient> tyreRolling;
     std::optional<Ambient> bodywork;
     std::array<SoundTable, 2> throttleCurve;
@@ -249,6 +317,34 @@ private:
     double glideT_ = -1.0;
 };
 
+/// What the transmission's loops hear of the driveshafts (the web's `drivelineMix`)
+struct DrivelineMix {
+    double axisKmh = 0.0;
+    /// The share of the driving loops against the overrun's, 0 to 1
+    double onness = 0.0;
+    double level = 0.0;
+};
+DrivelineMix drivelineMix(const SoundBankManifest::Driveline& spec, double shaftSpeed, double shaftTorque);
+
+/// What the pair of gears in use sounds like (the web's `gearWhineMix` and `gearMeshMix`): silent in neutral
+/// and reverse. `load` from 0 to 1, `viewMix` 0 outside and 1 in the cockpit
+struct WhineMix {
+    double rate = 1.0;
+    double gain = 0.0;
+};
+WhineMix gearWhineMix(const SoundBankManifest::GearWhine& spec, double rpm, int gear, double load,
+                      double viewMix);
+struct MeshMix {
+    /// Of the spec's pairs; -1: none
+    int pair = -1;
+    double rate = 1.0;
+    double drive = 0.0;
+    double coast = 0.0;
+};
+/// @param view the level per view, in place of the spec's
+MeshMix gearMeshMix(const SoundBankManifest::GearMesh& spec, const std::array<double, 2>& view, double rpm,
+                    int gear, double load, double onness, double viewMix, double shaftSpeed);
+
 /// What the bank hears each frame
 struct BankInputs {
     double rpm = 0.0;
@@ -271,6 +367,9 @@ struct BankInputs {
     bool tcActive = false;
     /// How hard the suspension works, 0 to 1
     double bodywork = 0.0;
+    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    double shaftSpeed = 0.0;
+    double shaftTorque = 0.0;
 };
 
 /// A bank playing (`Lc26SoundBank`): built with every file it needs decoded
@@ -290,6 +389,8 @@ public:
     /// It has its own skid (the synthesised squeal and scrub are then silent), wind (the synthesised wind too)
     bool hasSkid() const;
     bool hasWind() const;
+    /// The car has no wind at all
+    bool silencesWind() const { return manifest_.noWind; }
 
     /// One-shots that couldn't be played for want of a free voice (none, so far)
     std::size_t oneshotsDropped() const { return dropped_; }
@@ -318,12 +419,19 @@ private:
         double endsAt = 0.0;
     };
 
+    /// Each pair of gears' voices, driving and coasting
+    using MeshVoices = std::vector<std::array<std::unique_ptr<LoopVoice>, 2>>;
+
     /// @return its voice, or null if none played
     ShotVoice* playOneshot(std::string_view role, double gain, double when = 0.0, double rate = 1.0);
     void exhaustPop(std::string_view role, double baseGain, double when);
     void updateRpmShots(double rpm, double throttle, double now);
     double perView(const std::array<double, 2>& levels) const;
     ShotVoice* freeVoice(std::vector<ShotVoice>& pool);
+    MeshVoices makeMesh(const SoundBankManifest::GearMesh& spec);
+    void updateMesh(const SoundBankManifest::GearMesh& spec, MeshVoices& voices,
+                    const std::array<double, 2>& view, const BankInputs& in, const DrivelineMix* drive,
+                    double effThrottle, double onness, double fade, double now, double dt);
     bool ambient(const SoundBankManifest::Ambient& entry, LoopVoice* voice, const BankInputs& in, double now,
                  double dt, double tau, double scale);
 
@@ -343,9 +451,14 @@ private:
     std::unique_ptr<LoopGrid> transOff_;
     std::array<std::unique_ptr<LoopVoice>, 2> skidVoices_;
     std::unique_ptr<LoopVoice> tcVoice_;
+    /// Per view, for a bank with a loop for each
+    std::array<std::unique_ptr<LoopVoice>, 2> tcViewVoices_;
     std::unique_ptr<LoopVoice> windVoice_;
     std::unique_ptr<LoopVoice> rollingVoice_;
     std::unique_ptr<LoopVoice> bodyworkVoice_;
+    std::unique_ptr<LoopVoice> whineVoice_;
+    MeshVoices meshVoices_;
+    MeshVoices meshVoicesInside_;
     /// The one-shots by role, in the manifest's order, each with its own level and rate
     struct Shot {
         std::shared_ptr<const SoundBuffer> buffer;
@@ -366,6 +479,8 @@ private:
     double rpmLow_ = 0.0;
     double rpmHigh_ = 0.0;
 
+    /// What the turbo's event heard last
+    double prevBoost_ = 0.0;
     double smoothThrottle_ = 0.0;
     bool primed_ = false;
     double prevThrottle_ = 0.0;

@@ -205,7 +205,7 @@ const lcd::PowerSteering kPowerSteering[] = {
 
 const ReferenceSideAir kSideAir[] = {
     {"F1", {.wheelbase = 3.382, .rearWing = true, .floor = true, .mapDrag = 1.216, .bodyDrag = 0, .area = 2.5, .forwards = -0.52}, {2.5, -0.52, 0}},
-    {"LC26", {.wheelbase = 3.4, .rearWing = true, .floor = true, .bodyDrag = 0.3313, .area = 2.5, .forwards = -0.52, .dragHeight = 0.15}, {2.5, -0.52, 0.075}},
+    {"LC26", {.wheelbase = 3.4, .rearWing = true, .floor = true, .bodyDrag = 0.2915, .area = 2.5, .forwards = -0.52, .dragHeight = 0.15}, {2.5, -0.52, 0.075}},
     {"LC25", {.wheelbase = 3.5684, .rearWing = true, .floor = true, .mapDrag = 0.745, .bodyDrag = 0.56, .dragHeight = 0.14}, {3.0115499999999997, -0.53526, 0.07}},
     {"F1 2007", {.wheelbase = 3.131, .rearWing = true, .floor = true, .bodyDrag = 0.54, .dragHeight = 0.18}, {2.5912499999999996, -0.46964999999999996, 0.09}},
     {"AMG GT3", {.wheelbase = 2.65, .rearWing = true, .floor = true, .bodyDrag = 0.9655555000000001, .dragHeight = 0.2}, {2.421999975, -0.39749999999999996, 0.1}},
@@ -226,8 +226,8 @@ const ReferenceSideAir kSideAir[] = {
 // Made by tools/chassis-reference.ts with Node 26.12.0, V8 14.6.202.34-node.39: don't edit
 constexpr int kReferenceCount = 100000;
 constexpr Reference kReferences[] = {
-    {"wheelPose", 0x42abfaabu, 0xec7a4ec0u},
-    {"madeUpWheelPose", 0xee47c2e3u, 0x53879c11u},
+    {"wheelPose", 0x59b0ffdfu, 0xf083b019u},
+    {"madeUpWheelPose", 0x5782fdf0u, 0x69ce2e59u},
     {"suspensionFlex", 0x1ed4a43du, 0x656bef5fu},
     {"padGrip", 0x96683d96u, 0xa7bb5b2cu},
     {"stepBrakeDisc", 0x93e6632eu, 0xc5b540f2u},

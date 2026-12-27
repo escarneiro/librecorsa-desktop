@@ -7,9 +7,6 @@ namespace lcd {
 
 namespace {
 
-/// Nothing nearer than this is drawn
-constexpr float kNear = 0.05F;
-
 float dot(const Vec3& a, const Vec3& b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
@@ -29,6 +26,30 @@ Camera cameraAt(const Vec3& position, const Vec3& lookAt, const Vec3& up, float 
     const Vec3 back = normalized({position[0] - lookAt[0], position[1] - lookAt[1], position[2] - lookAt[2]});
     const Vec3 right = normalized(cross(up, back));
     return {position, {right, cross(back, right), back}, fieldOfView};
+}
+
+Camera cameraThrough(const Vec3& position, const Camera::Axes& axes, float left, float right, float bottom,
+                     float top) {
+    Camera out{position, axes, 2.0F * std::atan((top - bottom) / 2.0F)};
+    out.shiftX = -(left + right) / 2.0F / (right - left);
+    out.shiftY = -(bottom + top) / 2.0F / (top - bottom);
+    return out;
+}
+
+PictureRays pictureRays(const Camera& camera, float aspect) {
+    const Camera::Axes& axes = camera.axes;
+    const float edge = std::tan(camera.fieldOfView / 2.0F);
+    // The lens shift moves the picture across: a point's ray is the one 2 × shiftX to its left, and so
+    // upwards
+    const float shift = 2.0F * camera.shiftX * edge * aspect;
+    const float lift = 2.0F * camera.shiftY * edge;
+    PictureRays out{};
+    for (std::size_t i = 0; i < 3; i++) {
+        out.right[i] = axes.right[i] * edge * aspect;
+        out.up[i] = axes.up[i] * edge;
+        out.back[i] = axes.back[i] + shift * axes.right[i] + lift * axes.up[i];
+    }
+    return out;
 }
 
 Camera OrbitCamera::camera() const {
@@ -56,12 +77,28 @@ Mat4 Camera::viewProjection(float aspect) const {
                     -dot(up, position),
                     -dot(back, position),
                     1.0F};
-    // Vulkan's y points down. Depth becomes kNear / distance.
+    // Vulkan's y points down. Depth becomes kNearest / distance, or a little less where there is an end to
+    // it, which is 0
+    const float beyond = farthest > 0.0F ? kNearest / (farthest - kNearest) : 0.0F;
     const float scale = 1.0F / std::tan(fieldOfView / 2.0F);
-    const Mat4 projection{scale / aspect, 0.0F,   0.0F,  0.0F,  //
-                          0.0F,           -scale, 0.0F,  0.0F,  //
-                          0.0F,           0.0F,   0.0F,  -1.0F, //
-                          0.0F,           0.0F,   kNear, 0.0F};
+    // A shift adds 2 × shiftX to x / w (-1 to 1 across the picture) at every depth, as w is -z; and as much
+    // upwards takes 2 × shiftY from y / w
+    const Mat4 projection{scale / aspect,
+                          0.0F,
+                          0.0F,
+                          0.0F, //
+                          0.0F,
+                          -scale,
+                          0.0F,
+                          0.0F, //
+                          -2.0F * shiftX,
+                          2.0F * shiftY,
+                          beyond,
+                          -1.0F, //
+                          0.0F,
+                          0.0F,
+                          kNearest * (1.0F + beyond),
+                          0.0F};
     return multiply(projection, view);
 }
 

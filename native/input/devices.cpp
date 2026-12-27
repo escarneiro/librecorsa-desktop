@@ -47,7 +47,8 @@ std::string gamepadButtonName(SDL_Gamepad* gamepad, SDL_GamepadButton button) {
 } // namespace
 
 InputDevices::Handle InputDevices::open(std::uint32_t id) {
-    if (SDL_IsGamepad(id))
+    // SDL takes some wheels for gamepads too, their pedals for triggers: as they are, they can be calibrated
+    if (SDL_IsGamepad(id) && SDL_GetJoystickTypeForID(id) != SDL_JOYSTICK_TYPE_WHEEL)
         return {SDL_OpenGamepad(id), nullptr};
     return {nullptr, SDL_OpenJoystick(id)};
 }
@@ -78,6 +79,7 @@ InputDevice InputDevices::describe(std::uint32_t id, const Handle& handle) {
         device.axes.resize(static_cast<std::size_t>(std::max(0, SDL_GetNumJoystickAxes(joystick))));
         for (int b = 0; b < SDL_GetNumJoystickButtons(joystick); b++)
             device.buttonNames.push_back(std::to_string(b));
+        device.hats.resize(static_cast<std::size_t>(std::max(0, SDL_GetNumJoystickHats(joystick))));
     }
     device.buttons.resize(device.buttonNames.size());
     return device;
@@ -100,6 +102,8 @@ void InputDevices::read(const Handle& handle, InputDevice& device) {
                                 ? SDL_GetGamepadButton(handle.gamepad, static_cast<SDL_GamepadButton>(which))
                                 : SDL_GetJoystickButton(handle.joystick, which);
     }
+    for (std::size_t i = 0; i < device.hats.size(); i++)
+        device.hats[i] = SDL_GetJoystickHat(handle.joystick, static_cast<int>(i));
 }
 
 InputDevices::InputDevices() {

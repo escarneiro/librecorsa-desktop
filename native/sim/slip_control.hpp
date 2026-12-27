@@ -69,6 +69,12 @@ struct AbsChannel {
 };
 void stepAbs(AbsChannel& channel, const AbsInput& input, const AbsSettings& settings);
 
+/// The share of the pressure left while the pump lets some of it out at the start of each cycle
+/// @param phase of the cycle, from 0 to 1
+/// @param duty the part of the cycle that it does so for
+/// @param depth the share let out at most
+double absVent(double phase, double duty, double depth);
+
 /// A driven wheel as the traction control sees it
 struct DrivenWheel {
     /// Where the tyre drives hardest now

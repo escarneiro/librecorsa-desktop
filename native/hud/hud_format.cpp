@@ -10,8 +10,6 @@ namespace lcd::hud {
 
 namespace {
 
-/// km/h in a mile an hour (`units.ts`)
-constexpr double kKmhPerMph = 1.609344;
 /// The largest live delta a readout spells out (s); beyond it the readout holds
 constexpr double kDeltaFitMaxS = 999.9;
 

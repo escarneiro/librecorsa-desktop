@@ -1,10 +1,13 @@
 #include "render/model_view.hpp"
 
+#include "render/in_picture.hpp"
+#include "render/part_constants.hpp"
 #include "render/scene_format.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
-#include <limits>
+#include <future>
 #include <stdexcept>
 #include <utility>
 
@@ -14,8 +17,30 @@ namespace {
 
 #include "shaders/model.frag.h"
 #include "shaders/model.vert.h"
+#include "shaders/shadow.frag.h"
+#include "shaders/shadow.vert.h"
 
-// These three are as in model.glsl
+// These four are as in model.glsl
+
+constexpr std::size_t kTyres = 4;
+
+/// headlamp.glsl's
+struct HeadlampConstants {
+    std::array<float, 4> at;
+    std::array<float, 4> aim;
+    std::array<float, 4> light;
+};
+
+/// As wet_lamp.glsl's
+struct WetLampConstants {
+    std::array<float, 4> at;
+    std::array<float, 4> light;
+    std::array<float, 4> aim;
+};
+struct WetBeamConstants {
+    std::array<float, 4> at;
+    std::array<float, 4> aim;
+};
 
 struct FrameConstants {
     Mat4 viewProjection;
@@ -24,51 +49,53 @@ struct FrameConstants {
     std::array<float, 4> back;
     std::array<float, 4> eye;
     Daylight daylight;
+    std::array<Mat4, kSunCascades> shadowDraw;
+    std::array<Mat4, kSunCascades> shadowLook;
+    std::array<std::array<float, 4>, kSunCascades> shadowDepths;
+    /// How wide an edge may be (pixels of the map), and whether it grows with the distance to what throws it;
+    /// 0 for none
+    std::array<float, 4> shadowEdge;
+    /// Whether there are several samples for each pixel, whether the ground has its detail, and how far that
+    /// is blurred along x and z (m)
+    std::array<float, 4> several;
+    RoadSurface::Constants road;
+    // As model.glsl's
+    std::array<float, 4> roadWater;
+    std::array<float, 4> roadRain;
+    std::array<float, 4> roadAround;
+    std::array<float, 4> roadLamps;
+    std::array<WetLampConstants, kMostRoadLamps> wetLamps;
+    std::array<WetBeamConstants, kMostRoadBeams> wetBeams;
+    /// How dirty the car is, how wet and how fast, and whether a car's surfaces have their detail
+    std::array<float, 4> carGrime;
+    std::array<float, 4> carGround;
+    /// DryCabin
+    std::array<float, 4> dryGlass;
+    std::array<float, 4> dryDoors;
+    std::array<TyreShapeConstants, kTyres> tyres;
+    std::array<std::array<float, 4>, kTyres> tyreLooks;
+    std::array<std::array<float, 4>, kTyres> tyreFits;
+    std::array<HeadlampConstants, ModelView::kHeadlamps> headlamps;
 };
-
-struct MaterialConstants {
-    std::array<float, 4> baseColour;
-    std::array<float, 4> emissive;
-    /// A non-metal's reflection: its colour, and how much of it
-    std::array<float, 4> specular;
-    float metallic;
-    float roughness;
-    float clearcoat;
-    float clearcoatRoughness;
-    /// 0 for materials without a normal map
-    float normalScale;
-    float occlusionStrength;
-    /// Less alpha than this is a hole; negative for materials without any
-    float alphaCutoff;
-    /// Whether alpha shows what is behind
-    float blend;
-};
+/// Less water than this on a car isn't there
+constexpr float kDryCar = 1e-3F;
+/// A lamp that the wet road mirrors is at least this large (m)
+constexpr double kLeastLamp = 0.02;
+/// The width of an edge that is the same everywhere (pixels of the map)
+constexpr float kEvenEdge = 2.5F;
 
 struct PartConstants {
     Mat4 world;
     std::uint32_t material;
+    std::uint32_t firstBone;
+    std::int32_t toSkinned;
+    std::uint32_t glows;
+    std::array<float, 3> glow;
+    std::uint32_t cascade;
+    float share;
+    std::uint32_t tyre;
 };
-
-constexpr std::array<VkVertexInputAttributeDescription, 3> kVertexAttributes{{
-    {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)},
-    {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
-    {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
-}};
-
-constexpr VkBufferUsageFlags kFilled = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-
-/// The textures of a material, in the order of model.frag's bindings
-constexpr std::size_t kTextures = 5;
-
-std::array<std::optional<std::size_t>, kTextures> texturesOf(const Material& m) {
-    return {m.baseColorTexture, m.metallicRoughnessTexture, m.normalTexture, m.occlusionTexture,
-            m.emissiveTexture};
-}
-
-/// Whether each of them is a picture or numbers
-constexpr std::array<TextureImage::Holds, kTextures> kHolds{
-    TextureImage::Holds::Colour, TextureImage::Holds::Data, TextureImage::Holds::Data,
-    TextureImage::Holds::Data, TextureImage::Holds::Colour};
+static_assert(offsetof(PartConstants, glow) == 80 && sizeof(PartConstants) <= 128, "as model.glsl's, and what every card takes");
 
 std::array<float, 4> four(const std::array<double, 3>& v, double last) {
     return {static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2]),
@@ -79,251 +106,467 @@ std::array<float, 4> four(const Vec3& v) {
     return {v[0], v[1], v[2], 0.0F};
 }
 
-MaterialConstants constantsOf(const Material& m) {
-    MaterialConstants out{};
-    std::ranges::transform(m.baseColor, out.baseColour.begin(),
-                           [](double v) { return static_cast<float>(v); });
-    out.emissive = four(m.emissive, 0.0);
-    out.specular = four(m.specularColor, m.specular);
-    out.metallic = static_cast<float>(m.metallic);
-    out.roughness = static_cast<float>(m.roughness);
-    out.clearcoat = static_cast<float>(std::clamp(m.clearcoat, 0.0, 1.0));
-    out.clearcoatRoughness = static_cast<float>(m.clearcoatRoughness);
-    out.normalScale = m.normalTexture ? static_cast<float>(m.normalScale) : 0.0F;
-    out.occlusionStrength = static_cast<float>(m.occlusionStrength);
-    out.alphaCutoff = m.alphaMode == AlphaMode::Mask ? static_cast<float>(m.alphaCutoff) : -1.0F;
-    out.blend = m.alphaMode == AlphaMode::Blend ? 1.0F : 0.0F;
-    return out;
+std::array<float, 4> four(const Vector3& v, double last) {
+    return four(std::array{v.x, v.y, v.z}, last);
 }
 
-Vec3 transform(const Mat4& m, const Vec3& p) {
-    Vec3 out{};
-    for (std::size_t row = 0; row < 3; row++)
-        out[row] = m[row] * p[0] + m[4 + row] * p[1] + m[8 + row] * p[2] + m[12 + row];
-    return out;
-}
-
-/// The middle of the box around them
-Vec3 centreOf(const std::vector<Vertex>& vertices) {
-    Vec3 low = vertices.front().position;
-    Vec3 high = low;
-    for (const Vertex& v : vertices)
-        for (std::size_t i = 0; i < 3; i++) {
-            low[i] = std::min(low[i], v.position[i]);
-            high[i] = std::max(high[i], v.position[i]);
-        }
-    return {(low[0] + high[0]) / 2.0F, (low[1] + high[1]) / 2.0F, (low[2] + high[2]) / 2.0F};
-}
-
-/// Whether it turns things inside out, as a negative scale does
-bool mirrors(const Mat4& m) {
-    const float determinant = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) +
-                              m[8] * (m[1] * m[6] - m[2] * m[5]);
-    return determinant < 0.0F;
-}
+/// A cable far away is drawn wider than it is (model.vert), by less than this (m)
+constexpr float kWiden = 2.0F;
 
 } // namespace
 
-ModelView::ModelView(const Device& device, const Environment& environment, const Model& model,
-                     std::size_t framesInFlight)
-    : device_(device) {
-    Upload upload(device_);
-    loadGeometry(upload, model);
-    loadMaterials(upload, model);
-    upload.finish();
-    createDescriptors(environment, model, framesInFlight);
-    createPipelines();
+ModelView::ModelView(const Device& device, const Around& around, std::shared_ptr<ModelParts> parts,
+                     std::size_t framesInFlight, bool multisampled, bool aside)
+    : device_(device), around_(around), model_(std::move(parts)), nodes_(model_->rest()),
+      boneMatrices_(model_->boneCount()) {
+    scene_.multisampled = multisampled;
+    if (aside)
+        aside_.emplace();
+    createDescriptors(framesInFlight);
+    for (Target* target : {&scene_, aside_ ? &*aside_ : nullptr})
+        if (target != nullptr) {
+            arrange(*target);
+            createPipelines(*target);
+        }
+    createShadowPipelines();
 }
 
-void ModelView::loadGeometry(Upload& upload, const Model& model) {
-    // All meshes in one buffer, one after the other
-    std::vector<Vertex> vertices;
-    std::vector<std::uint32_t> indices;
-    std::vector<std::vector<Part>> meshes;
-    for (const Mesh& mesh : model.meshes) {
-        std::vector<Part>& parts = meshes.emplace_back();
-        for (const MeshPart& from : mesh.parts) {
-            Part part{};
-            part.firstIndex = static_cast<std::uint32_t>(indices.size());
-            part.indexCount = static_cast<std::uint32_t>(from.indices.size());
-            part.firstVertex = static_cast<std::int32_t>(vertices.size());
-            part.material = static_cast<std::uint32_t>(from.material.value_or(model.materials.size()));
-            part.centre = centreOf(from.vertices);
-            vertices.insert(vertices.end(), from.vertices.begin(), from.vertices.end());
-            indices.insert(indices.end(), from.indices.begin(), from.indices.end());
-            parts.push_back(part);
-        }
-    }
-    if (indices.empty())
-        throw std::runtime_error("The model has nothing to draw");
-    if (vertices.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
-        throw std::runtime_error("The model is too large");
-    vertices_.emplace(device_, std::span(vertices).size_bytes(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | kFilled,
-                      Buffer::Memory::Card);
-    upload.fill(*vertices_, std::as_bytes(std::span(vertices)));
-    indices_.emplace(device_, std::span(indices).size_bytes(), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | kFilled,
-                     Buffer::Memory::Card);
-    upload.fill(*indices_, std::as_bytes(std::span(indices)));
-
-    for (const Matrix& world : model.worldMatrices())
-        rest_.push_back(single(world));
-    for (std::size_t n = 0; n < model.nodes.size(); n++) {
-        if (!model.nodes[n].mesh)
-            continue;
-        for (Part part : meshes[*model.nodes[n].mesh]) {
-            part.node = n;
-            part.mirrored = mirrors(rest_[n]);
-            const bool blend = part.material < model.materials.size() &&
-                               model.materials[part.material].alphaMode == AlphaMode::Blend;
-            (blend ? seeThroughParts_ : solidParts_).push_back(part);
-        }
-    }
+void ModelView::setMultisampled(bool multisampled) {
+    if (multisampled == scene_.multisampled)
+        return;
+    scene_.multisampled = multisampled;
+    arrange(scene_);
+    createPipelines(scene_);
 }
 
-void ModelView::loadMaterials(Upload& upload, const Model& model) {
-    std::vector<MaterialConstants> constants;
-    textures_.resize(model.textures.size());
-    dataTextures_.resize(model.textures.size());
-    for (const Material& m : model.materials) {
-        constants.push_back(constantsOf(m));
-        const auto used = texturesOf(m);
-        for (std::size_t i = 0; i < kTextures; i++) {
-            if (!used[i])
-                continue;
-            auto& made = (kHolds[i] == TextureImage::Holds::Colour ? textures_ : dataTextures_)[*used[i]];
-            const Texture& texture = model.textures[*used[i]];
-            if (!made)
-                made = std::make_unique<TextureImage>(device_, upload, model.images[texture.image], texture,
-                                                      kHolds[i]);
-        }
+void ModelView::arrange(Target& target) const {
+    target.solidParts.clear();
+    target.seeThroughParts.clear();
+    for (const Part& part : model_->parts()) {
+        const ModelParts::Look& look = model_->looks()[part.material];
+        (look.seeThrough || (look.sparse && !target.multisampled) ? target.seeThroughParts
+                                                                  : target.solidParts)
+            .push_back(part);
     }
-    constants.push_back(constantsOf(Material{}));
-    materials_.emplace(device_, std::span(constants).size_bytes(),
-                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | kFilled, Buffer::Memory::Card);
-    upload.fill(*materials_, std::as_bytes(std::span(constants)));
-    white_.emplace(device_, upload, Image{1, 1, {255, 255, 255, 255}}, Texture{},
-                   TextureImage::Holds::Colour);
+    // Lower orders first, as Three.js draws them, and in each the cut-outs last: they are the dearer ones
+    std::ranges::stable_sort(target.solidParts, {}, [&](const Part& part) {
+        return std::pair(model_->looks()[part.material].order, model_->looks()[part.material].coverage);
+    });
 }
 
-void ModelView::createDescriptors(const Environment& environment, const Model& model,
-                                  std::size_t framesInFlight) {
+VkDescriptorSetLayout ModelView::makeFrameLayout(Descriptors& descriptors) {
     constexpr VkShaderStageFlags fragment = VK_SHADER_STAGE_FRAGMENT_BIT;
     constexpr VkDescriptorType uniform = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     constexpr VkDescriptorType storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     constexpr VkDescriptorType texture = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    const auto frames = static_cast<std::uint32_t>(framesInFlight);
-    const auto looks = static_cast<std::uint32_t>(model.materials.size() + 1);
-    const std::array sizes{
-        VkDescriptorPoolSize{uniform, frames}, VkDescriptorPoolSize{storage, frames},
-        VkDescriptorPoolSize{texture, frames * 2 + looks * static_cast<std::uint32_t>(kTextures)}};
-    descriptors_.emplace(device_, frames + looks, sizes);
-
-    const std::array frameBindings{
+    const std::array bindings{
         VkDescriptorSetLayoutBinding{0, uniform, 1, VK_SHADER_STAGE_VERTEX_BIT | fragment, nullptr},
-        VkDescriptorSetLayoutBinding{1, storage, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{1, storage, 1, VK_SHADER_STAGE_VERTEX_BIT | fragment, nullptr},
         VkDescriptorSetLayoutBinding{2, texture, 1, fragment, nullptr},
-        VkDescriptorSetLayoutBinding{3, texture, 1, fragment, nullptr}};
-    frameLayout_ = descriptors_->layout(frameBindings);
-    std::array<VkDescriptorSetLayoutBinding, kTextures> textureBindings{};
-    for (std::uint32_t i = 0; i < kTextures; i++)
-        textureBindings[i] = {i, texture, 1, fragment, nullptr};
-    textureLayout_ = descriptors_->layout(textureBindings);
+        VkDescriptorSetLayoutBinding{3, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{4, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+        VkDescriptorSetLayoutBinding{5, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+        VkDescriptorSetLayoutBinding{6, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{7, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{8, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{9, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{10, texture, 1, fragment, nullptr}};
+    return descriptors.layout(bindings);
+}
 
-    for (std::size_t i = 0; i < framesInFlight; i++) {
-        frameConstants_.push_back(std::make_unique<Buffer>(
+void ModelView::writeFrameSet(const Descriptors& descriptors, VkDescriptorSet set, const Around& around,
+                              const ModelParts& model, VkBuffer constants, VkBuffer bones) {
+    constexpr VkDescriptorType storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    constexpr VkDescriptorType texture = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    const auto whole = [](VkBuffer buffer) { return VkDescriptorBufferInfo{buffer, 0, VK_WHOLE_SIZE}; };
+    descriptors.write(set, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, whole(constants));
+    descriptors.write(set, 1, storage, whole(model.materials().handle()));
+    descriptors.write(set, 2, texture, around.environment.surroundings());
+    descriptors.write(set, 3, texture, around.environment.reflectionTable());
+    descriptors.write(set, 4, storage, whole(model.skinned().handle()));
+    descriptors.write(set, 5, storage, whole(bones));
+    descriptors.write(set, 6, texture, around.shadow.descriptor());
+    for (std::uint32_t binding = 7; const VkDescriptorImageInfo& picture : around.road.descriptors())
+        descriptors.write(set, binding++, texture, picture);
+    descriptors.write(set, 10, texture, around.environment.surroundings());
+}
+
+std::vector<VkDescriptorPoolSize> ModelView::frameSetSizes(std::uint32_t sets) {
+    return {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets * 3},
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 7}};
+}
+
+void ModelView::createDescriptors(std::size_t framesInFlight) {
+    const std::size_t each = 1 + (aside_ ? std::size_t{kAside} : 0);
+    const auto sets = static_cast<std::uint32_t>(framesInFlight * each);
+    descriptors_.emplace(device_, sets, frameSetSizes(sets));
+    frameLayout_ = makeFrameLayout(*descriptors_);
+
+    reflects_.assign(framesInFlight, around_.environment.surroundings().imageView);
+    mirrored_ = reflects_;
+    for (std::size_t i = 0; i < framesInFlight; i++)
+        bones_.push_back(std::make_unique<Buffer>(device_, std::span(boneMatrices_).size_bytes(),
+                                                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                                  Buffer::Memory::Shared));
+    const auto addPicture = [&](Target& target, std::size_t frame) {
+        target.constants.push_back(std::make_unique<Buffer>(
             device_, sizeof(FrameConstants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Buffer::Memory::Shared));
-        const VkDescriptorSet set = frameSets_.emplace_back(descriptors_->allocate(frameLayout_));
-        descriptors_->write(set, 0, uniform,
-                            VkDescriptorBufferInfo{frameConstants_.back()->handle(), 0, VK_WHOLE_SIZE});
-        descriptors_->write(set, 1, storage, VkDescriptorBufferInfo{materials_->handle(), 0, VK_WHOLE_SIZE});
-        descriptors_->write(set, 2, texture, environment.surroundings());
-        descriptors_->write(set, 3, texture, environment.reflectionTable());
-    }
-    for (std::size_t i = 0; i <= model.materials.size(); i++) {
-        const Material m = i < model.materials.size() ? model.materials[i] : Material{};
-        const VkDescriptorSet set = descriptors_->allocate(textureLayout_);
-        const auto used = texturesOf(m);
-        for (std::uint32_t t = 0; t < kTextures; t++) {
-            const auto& from = kHolds[t] == TextureImage::Holds::Colour ? textures_ : dataTextures_;
-            descriptors_->write(set, t, texture, (used[t] ? *from[*used[t]] : *white_).descriptor());
-        }
-        looks_.push_back({set, m.doubleSided});
+        writeFrameSet(*descriptors_, target.sets.emplace_back(descriptors_->allocate(frameLayout_)), around_,
+                      *model_, target.constants.back()->handle(), bones_[frame]->handle());
+    };
+    for (std::size_t frame = 0; frame < framesInFlight; frame++) {
+        addPicture(scene_, frame);
+        for (std::size_t i = 0; aside_ && i < kAside; i++)
+            addPicture(*aside_, frame);
     }
 }
 
-void ModelView::createPipelines() {
-    const std::array layouts{frameLayout_, textureLayout_};
+VkBuffer ModelView::constants(std::size_t frame, std::optional<std::uint32_t> aside) const {
+    return (aside ? aside_->constants[frame * kAside + *aside] : scene_.constants[frame])->handle();
+}
+
+void ModelView::setPaint(const LiveryPaint& paint) {
+    if (paint.coats.empty() && !paint_)
+        return;
+    auto next = std::make_unique<ModelParts::Paint>(device_, *model_, paint);
+    // The frames in flight may still read the last one
+    device_.waitIdle();
+    paint_ = std::move(next);
+}
+
+void ModelView::createPipelines(Target& target) const {
+    const std::array layouts{frameLayout_, model_->textureLayout()};
     PipelineOptions options;
     options.vertex = model_vert;
     options.fragment = model_frag;
     options.colourFormat = kSceneFormat;
-    options.samples = kSceneSamples;
+    options.samples = sceneSamples(target.multisampled);
     options.vertexBytes = sizeof(Vertex);
-    options.vertexAttributes = kVertexAttributes;
+    options.vertexAttributes = kModelVertices;
     options.depthTest = true;
     options.depthWrite = true;
     options.pushConstantBytes = sizeof(PartConstants);
     options.pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     options.descriptors = layouts;
-    solid_.emplace(device_, options);
-    // Glass hides nothing, so that what is behind it can still be drawn
-    options.depthWrite = false;
-    options.blend = true;
-    seeThrough_.emplace(device_, options);
+    options.depthSetWhileDrawing = true;
+    const auto make = [&](bool wet) {
+        const std::array<VkBool32, 2> choices{model_->finishes() ? VK_TRUE : VK_FALSE, wet ? VK_TRUE : VK_FALSE};
+        PipelineOptions now = options;
+        now.choices = choices;
+        Target::Pipelines& made = wet ? target.wet : target.dry;
+        made.solid.emplace(device_, now);
+        now.alphaToCoverage = true;
+        made.cutOut.emplace(device_, now);
+        now.alphaToCoverage = false;
+        // Glass hides nothing, so that what is behind it can still be drawn (depthSetWhileDrawing)
+        now.depthWrite = false;
+        now.blend = PipelineOptions::Blend::Over;
+        made.seeThrough.emplace(device_, now);
+    };
+    // Most of a model's loading is the card's program being made: both at once
+    std::future<void> wet = std::async(std::launch::async, make, true);
+    make(false);
+    wet.get();
 }
 
-void ModelView::prepare(std::size_t frame, std::span<const Mat4> nodes, const Camera& camera,
-                        const Daylight& daylight, float aspect) {
-    if (!nodes.empty() && nodes.size() != rest_.size())
-        throw std::logic_error("These aren't the model's nodes");
-    const std::span<const Mat4> from = nodes.empty() ? std::span<const Mat4>(rest_) : nodes;
-    nodes_.assign(from.begin(), from.end());
-    const Camera::Axes& axes = camera.axes;
-    const Vec3 eye = camera.position;
-    const FrameConstants constants{
-        camera.viewProjection(aspect), four(axes.right), four(axes.up), four(axes.back), four(eye), daylight};
-    frameConstants_[frame]->write(std::as_bytes(std::span(&constants, 1)));
+void ModelView::createShadowPipelines() {
+    const std::array layouts{frameLayout_, model_->textureLayout()};
+    PipelineOptions options;
+    options.vertexBytes = sizeof(Vertex);
+    options.depthTest = true;
+    options.pushConstantBytes = sizeof(PartConstants);
+    options.pushConstantStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    options.descriptors = layouts;
 
-    // The farthest first, as each is laid over what is there
-    const auto distance = [&](const Part& part) {
+    options.vertex = shadow_vert;
+    options.vertexAttributes = kShadowVertices;
+    options.depthWrite = true;
+    shadow_.emplace(device_, options);
+    options.fragment = shadow_frag;
+    cutShadow_.emplace(device_, options);
+}
+
+void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scene) {
+    const std::span<const Mat4> nodes = shown.nodes;
+    if (!nodes.empty() && nodes.size() != nodes_.size())
+        throw std::logic_error("These aren't the model's nodes");
+    const std::span<const Mat4> from = nodes.empty() ? std::span<const Mat4>(model_->rest()) : nodes;
+    nodes_.assign(from.begin(), from.end());
+    hidden_.assign(nodes_.size(), false);
+    for (const std::size_t node : shown.hidden)
+        hidden_.at(node) = true;
+    unseen_ = hidden_;
+    for (const std::size_t node : shown.unseen)
+        unseen_.at(node) = true;
+    glow_.clear();
+    for (const PartGlow& part : shown.glowing)
+        glow_[{part.node, part.part}] = part;
+    shares_.clear();
+    for (const PartShare& part : shown.shares)
+        shares_[{part.at.node, part.at.part}] = part.share;
+    tyres_.clear();
+    shapes_.clear();
+    for (const ShapedPart& tyre : shown.tyres.first(std::min(shown.tyres.size(), kTyres))) {
+        tyres_[{tyre.at.node, tyre.at.part}] = static_cast<std::uint32_t>(shapes_.size());
+        shapes_.push_back(tyre);
+    }
+    remade_.clear();
+    for (const PartMaterial& part : shown.materials)
+        remade_[{part.at.node, part.at.part}] = static_cast<std::uint32_t>(part.material);
+    if (!model_->skins().empty()) {
+        for (const ModelParts::Bones& skin : model_->skins())
+            for (std::size_t i = 0; i < skin.joints.size(); i++)
+                boneMatrices_[skin.first + i] = multiplied(nodes_[skin.joints[i]], skin.toJoint[i]);
+        bones_[frame]->write(std::as_bytes(std::span(boneMatrices_)));
+    }
+    const auto show = [&](std::uint32_t binding, const std::optional<VkDescriptorImageInfo>& wanted,
+                          VkImageView& now) {
+        const VkDescriptorImageInfo picture = wanted.value_or(around_.environment.surroundings());
+        if (picture.imageView == now)
+            return;
+        // The card has finished this frame's last one, and so reads it no longer
+        descriptors_->write(scene_.sets[frame], binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, picture);
+        now = picture.imageView;
+    };
+    show(2, shown.reflects, reflects_[frame]);
+    show(10, shown.mirrored ? std::optional(shown.mirrored->picture) : std::nullopt, mirrored_[frame]);
+    mirroredFrom_ = shown.mirrored ? std::optional(shown.mirrored->from) : std::nullopt;
+    aim(scene_, frame, scene);
+}
+
+void ModelView::prepareAside(std::size_t frame, std::uint32_t picture, const Scene& scene) {
+    aim(*aside_, frame * kAside + picture, scene);
+}
+
+void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
+    const Camera::Axes& axes = scene.camera.axes;
+    target.toPicture = scene.camera.viewProjection(scene.aspect);
+    target.turned = isTurned(axes);
+    const WetRoad& road = scene.wet.road;
+    const float carWet = scene.carFinishes ? scene.grime.wet : 0.0F;
+    target.rainy = road.any() || carWet > kDryCar;
+    const Vec3 eye = scene.camera.position;
+    const float pixel = 2.0F * std::tan(scene.camera.fieldOfView / 2.0F) / scene.pixelsTall;
+    FrameConstants constants{
+        target.toPicture,
+        four(axes.right),
+        {axes.up[0], axes.up[1], axes.up[2], target.turned ? -1.0F : 1.0F},
+        four(axes.back),
+        {eye[0], eye[1], eye[2], pixel},
+        scene.daylight,
+        {},
+        {},
+        {},
+        {},
+        {target.multisampled ? 1.0F : 0.0F, scene.groundDetail ? 1.0F : 0.0F, scene.groundBlur[0],
+         scene.groundBlur[1]},
+        around_.road.constants(),
+        four(std::array{road.wetness, road.lineWetness, road.puddles}, road.linePuddles),
+        four(std::array{road.rain, scene.wet.rings, static_cast<double>(scene.wet.detail)},
+             around_.road.drying() ? 1.0 : 0.0),
+        {},
+        {static_cast<float>(scene.wet.lamps.size()), static_cast<float>(scene.wet.beams.size())},
+        {},
+        {},
+        {scene.carFinishes ? scene.grime.dirt : 0.0F, carWet > kDryCar ? carWet : 0.0F, scene.grime.fast,
+         scene.carFinishes ? 1.0F : 0.0F},
+        scene.grime.ground,
+        scene.grime.dry.glass,
+        scene.grime.dry.doors,
+        {},
+        {},
+        {},
+        {}};
+    // The other pictures are what the car's surroundings are made of, or show them from elsewhere
+    if (mirroredFrom_ && &target == &scene_)
+        constants.roadAround = {(*mirroredFrom_)[0], (*mirroredFrom_)[1], (*mirroredFrom_)[2], 1.0F};
+    std::ranges::transform(scene.wet.lamps, constants.wetLamps.begin(), [](const RoadLamp& lamp) {
+        return WetLampConstants{four(lamp.at, std::max(kLeastLamp, lamp.radius)), four(lamp.light, 0.0),
+                                four(lamp.aim.value_or(Vector3{0.0, 0.0, 1.0}), lamp.aim ? lamp.edge : -2.0)};
+    });
+    std::ranges::transform(scene.wet.beams, constants.wetBeams.begin(), [](const RoadBeam& beam) {
+        return WetBeamConstants{four(beam.at, beam.strength), four(beam.aim, std::max(1.0, beam.range))};
+    });
+    for (std::size_t i = 0; i < std::min(scene.headlamps.size(), kHeadlamps); i++) {
+        const LampSpot& lamp = scene.headlamps[i];
+        const auto three = [](const auto& a, const auto& b, const auto& c, double w) {
+            return std::array{static_cast<float>(a), static_cast<float>(b), static_cast<float>(c),
+                              static_cast<float>(w)};
+        };
+        constants.headlamps[i] = {three(lamp.position.x, lamp.position.y, lamp.position.z, lamp.range),
+                                  three(lamp.direction.x, lamp.direction.y, lamp.direction.z, lamp.edge),
+                                  three(lamp.light[0], lamp.light[1], lamp.light[2], lamp.whole)};
+    }
+    for (std::size_t i = 0; i < shapes_.size(); i++) {
+        const auto [shape, look, fit] = tyreConstants(shapes_[i]);
+        constants.tyres[i] = shape;
+        constants.tyreLooks[i] = look;
+        constants.tyreFits[i] = fit;
+    }
+    for (std::size_t i = 0; i < kSunCascades; i++) {
+        const SunCascade& map = scene.cascades[i];
+        constants.shadowDraw[i] = map.draw;
+        constants.shadowLook[i] = map.look;
+        constants.shadowDepths[i] = {map.begin, map.end, map.fadeStart, 0.0F};
+    }
+    if (scene.shadows == SunShadows::Even)
+        constants.shadowEdge = {kEvenEdge, 0.0F, 0.0F, 0.0F};
+    else if (scene.shadows == SunShadows::Soft)
+        constants.shadowEdge = {static_cast<float>(around_.shadow.shape().radius), 1.0F, 0.0F, 0.0F};
+    target.constants[picture]->write(std::as_bytes(std::span(&constants, 1)));
+
+    // The farthest into the picture first, as each is laid over what is there
+    const auto depth = [&](const Part& part) {
         const Vec3 centre = transform(nodes_[part.node], part.centre);
         float sum = 0.0F;
         for (std::size_t i = 0; i < 3; i++)
-            sum += (centre[i] - eye[i]) * (centre[i] - eye[i]);
+            sum += (eye[i] - centre[i]) * axes.back[i];
         return sum;
     };
-    std::ranges::stable_sort(seeThroughParts_, std::ranges::greater{}, distance);
+    std::ranges::stable_sort(target.seeThroughParts, [&](const Part& a, const Part& b) {
+        if (model_->looks()[a.material].order != model_->looks()[b.material].order)
+            return model_->looks()[a.material].order < model_->looks()[b.material].order;
+        return depth(a) > depth(b);
+    });
+}
+
+VkDescriptorSet ModelView::texturesOf(std::size_t material) const {
+    return paint_ ? paint_->textures(material) : model_->looks()[material].textures;
+}
+
+float ModelView::shareOf(const Part& part) const {
+    const auto found = shares_.find({part.node, part.piece});
+    return found == shares_.end() ? 1.0F : static_cast<float>(found->second);
+}
+
+std::uint32_t ModelView::tyreOf(const Part& part) const {
+    const auto found = tyres_.find({part.node, part.piece});
+    return found == tyres_.end() ? kNoTyre : found->second;
+}
+
+std::uint32_t ModelView::materialOf(const Part& part) const {
+    const auto found = remade_.find({part.node, part.piece});
+    return found == remade_.end() ? part.material : found->second;
 }
 
 void ModelView::drawSolid(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, frame, *solid_, solidParts_);
+    const Target::Pipelines& use = scene_.pipelines();
+    draw(commands, scene_, frame, *use.solid, scene_.multisampled ? &*use.cutOut : nullptr,
+         scene_.solidParts);
 }
 
 void ModelView::drawSeeThrough(VkCommandBuffer commands, std::size_t frame) const {
-    draw(commands, frame, *seeThrough_, seeThroughParts_);
+    draw(commands, scene_, frame, *scene_.pipelines().seeThrough, nullptr, scene_.seeThroughParts);
 }
 
-void ModelView::draw(VkCommandBuffer commands, std::size_t frame, const Pipeline& pipeline,
-                     const std::vector<Part>& parts) const {
-    const VkBuffer vertices = vertices_->handle();
-    constexpr VkDeviceSize start = 0;
-    pipeline.bind(commands);
-    vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &start);
-    vkCmdBindIndexBuffer(commands, indices_->handle(), 0, VK_INDEX_TYPE_UINT32);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1,
-                            &frameSets_[frame], 0, nullptr);
-    for (const Part& part : parts) {
-        const Look& look = looks_[part.material];
-        vkCmdSetCullMode(commands, look.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
+void ModelView::drawAsideSolid(VkCommandBuffer commands, std::size_t frame, std::uint32_t picture) const {
+    draw(commands, *aside_, frame * kAside + picture, *aside_->pipelines().solid, nullptr,
+         aside_->solidParts);
+}
+
+void ModelView::drawAsideSeeThrough(VkCommandBuffer commands, std::size_t frame,
+                                    std::uint32_t picture) const {
+    draw(commands, *aside_, frame * kAside + picture, *aside_->pipelines().seeThrough, nullptr,
+         aside_->seeThroughParts);
+}
+
+void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const SunCascade& map,
+                           std::size_t cascade) const {
+    model_->bind(commands);
+    const Pipeline* bound = nullptr;
+    for (const Part& part : model_->castingParts()) {
+        const Mat4& world = nodes_[part.node];
+        // What follows bones may be anywhere
+        if (hidden_[part.node] || shareOf(part) == 0.0F ||
+            (!part.skin && !reaches(map.draw, transform(world, part.centre), part.reach * stretch(world))))
+            continue;
+        const ModelParts::Look& look = model_->looks()[part.material];
+        const Pipeline& pipeline = look.cut ? *cutShadow_ : *shadow_;
+        if (&pipeline != bound) {
+            pipeline.bind(commands);
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1,
+                                    &scene_.sets[frame], 0, nullptr);
+            bound = &pipeline;
+        }
+        // The side turned away from the sun, as Three.js draws them, so that the lit side doesn't shade
+        // itself. In these maps up is down compared with the picture, and so a triangle goes round the other
+        // way
+        vkCmdSetCullMode(commands, look.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_FRONT_BIT);
         vkCmdSetFrontFace(commands,
-                          part.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
-        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
-                                &look.textures, 0, nullptr);
-        const PartConstants constants{nodes_[part.node], part.material};
+                          part.mirrored ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE);
+        if (const VkDescriptorSet textures = texturesOf(part.material); look.cut)
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1,
+                                    &textures, 0, nullptr);
+        const PartConstants constants{world,
+                                      part.material,
+                                      part.skin ? model_->skins()[*part.skin].first : kNoBones,
+                                      part.toSkinned,
+                                      0,
+                                      {},
+                                      static_cast<std::uint32_t>(cascade),
+                                      1.0F,
+                                      tyreOf(part)};
         vkCmdPushConstants(commands, pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                            &constants);
-        vkCmdDrawIndexed(commands, part.indexCount, 1, part.firstIndex, part.firstVertex, 0);
+        vkCmdDrawIndexed(commands, part.levels[0].indexCount, 1, part.levels[0].firstIndex, part.firstVertex, 0);
+    }
+}
+
+void ModelView::draw(VkCommandBuffer commands, const Target& target, std::size_t picture,
+                     const Pipeline& pipeline, const Pipeline* cutOut, const std::vector<Part>& parts) const {
+    pipeline.bind(commands);
+    model_->bind(commands);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1,
+                            &target.sets[picture], 0, nullptr);
+    const Pipeline* bound = &pipeline;
+    for (const Part& part : parts) {
+        // A circuit's part left out (content/circuit_model)
+        const float share = shareOf(part);
+        if (part.levels[0].indexCount == 0 || unseen_[part.node] || share == 0.0F)
+            continue;
+        // What follows bones may be anywhere
+        if (const Mat4& world = nodes_[part.node];
+            !part.skin &&
+            !inPicture(target.toPicture, transform(world, part.centre), part.reach * stretch(world) + kWiden))
+            continue;
+        const std::uint32_t material = materialOf(part);
+        const ModelParts::Look& look = model_->looks()[material];
+        // Both have the same layout, so what was bound stays
+        if (const Pipeline* wanted = cutOut != nullptr && look.coverage ? cutOut : &pipeline;
+            wanted != bound) {
+            wanted->bind(commands);
+            bound = wanted;
+        }
+        vkCmdSetCullMode(commands, look.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
+        vkCmdSetFrontFace(commands, part.mirrored != target.turned ? VK_FRONT_FACE_CLOCKWISE
+                                                                   : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+        // Depth is reversed (1 near): towards the eye is up
+        vkCmdSetDepthBiasEnable(commands, look.depthBias != 0.0F ? VK_TRUE : VK_FALSE);
+        vkCmdSetDepthBias(commands, look.depthBias, 0.0F, look.depthBias);
+        vkCmdSetDepthWriteEnable(commands, look.depthWrite ? VK_TRUE : VK_FALSE);
+        const VkDescriptorSet textures = texturesOf(material);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1, &textures,
+                                0, nullptr);
+        PartConstants constants{nodes_[part.node],
+                                material,
+                                part.skin ? model_->skins()[*part.skin].first : kNoBones,
+                                part.toSkinned,
+                                0,
+                                {},
+                                0,
+                                share,
+                                tyreOf(part)};
+        if (const auto lit = glow_.find({part.node, part.piece}); lit != glow_.end()) {
+            constants.glows = glowsThrough(lit->second.through);
+            std::ranges::transform(lit->second.light, constants.glow.begin(),
+                                   [](double v) { return static_cast<float>(v); });
+        }
+        vkCmdPushConstants(commands, pipeline.layout(),
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
+                           &constants);
+        vkCmdDrawIndexed(commands, part.levels[0].indexCount, 1, part.levels[0].firstIndex, part.firstVertex, 0);
     }
 }
 

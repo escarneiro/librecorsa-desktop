@@ -1,6 +1,8 @@
 #include "render/device.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -87,6 +89,19 @@ Device::Device(VkInstance instance, VkSurfaceKHR surface) {
     if (physical_ == VK_NULL_HANDLE)
         throw std::runtime_error("No graphics card here has Vulkan 1.3 and can draw to this window");
 
+    if (hasExtension(physical_, VK_EXT_PCI_BUS_INFO_EXTENSION_NAME)) {
+        VkPhysicalDevicePCIBusInfoPropertiesEXT place{};
+        place.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT;
+        VkPhysicalDeviceProperties2 properties{};
+        properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+        properties.pNext = &place;
+        vkGetPhysicalDeviceProperties2(physical_, &properties);
+        std::array<char, 64> text{};
+        std::snprintf(text.data(), text.size(), "%04x:%02x:%02x.%x", place.pciDomain, place.pciBus, place.pciDevice,
+                      place.pciFunction);
+        pciAddress_ = text.data();
+    }
+
     const float priority = 1.0F;
     VkDeviceQueueCreateInfo queue{};
     queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -108,12 +123,17 @@ Device::Device(VkInstance instance, VkSurfaceKHR surface) {
     VkPhysicalDeviceFeatures has{};
     vkGetPhysicalDeviceFeatures(physical_, &has);
     VkPhysicalDeviceFeatures wanted{};
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(physical_, &properties);
+    largestImage_ = properties.limits.maxImageDimension2D;
     if (has.samplerAnisotropy == VK_TRUE) {
         wanted.samplerAnisotropy = VK_TRUE;
-        VkPhysicalDeviceProperties properties{};
-        vkGetPhysicalDeviceProperties(physical_, &properties);
         anisotropy_ = std::min(kAnisotropy, properties.limits.maxSamplerAnisotropy);
     }
+    wanted.textureCompressionBC = has.textureCompressionBC;
+    readsBlocks_ = has.textureCompressionBC == VK_TRUE;
+    wanted.dualSrcBlend = has.dualSrcBlend;
+    blendsThrough_ = has.dualSrcBlend == VK_TRUE;
 
     VkDeviceCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;

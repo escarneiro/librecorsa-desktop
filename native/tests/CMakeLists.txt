@@ -1,7 +1,9 @@
 add_executable(lcd_tests
+    frame_pacer_test.cpp
     jsmath_test.cpp
     main.cpp
     strict_fp_test.cpp
+    system_load_test.cpp
     vector_test.cpp)
 # SYSTEM: our warnings are not for other people's code
 target_include_directories(lcd_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
@@ -12,6 +14,7 @@ add_test(NAME unit COMMAND lcd_tests)
 add_executable(lcd_sim_tests
     chassis_test.cpp
     ffb_test.cpp
+    flags_test.cpp
     main.cpp
     tyre_test.cpp)
 target_include_directories(lcd_sim_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
@@ -23,53 +26,152 @@ if(LCD_BUILD_APP)
         audio_test.cpp
         main.cpp
         car_sound_test.cpp
-    sound_graph_test.cpp)
+        sound_graph_test.cpp
+        ui_sound_test.cpp)
     target_include_directories(lcd_audio_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
     target_link_libraries(lcd_audio_tests PRIVATE lcd_audio SDL3::SDL3 nlohmann_json::nlohmann_json)
     target_compile_definitions(lcd_audio_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
     add_test(NAME audio COMMAND lcd_audio_tests)
 
     add_executable(lcd_input_tests
+        axis_calibration_test.cpp
         controls_test.cpp
+        button_actions_test.cpp
+        input_capture_test.cpp
         driving_controls_test.cpp
+        driving_settings_test.cpp
         force_test.cpp
+        headlight_switch_test.cpp
         input_test.cpp
+        menu_nav_test.cpp
+        mfd_test.cpp
         main.cpp
         player_lap_test.cpp)
     target_include_directories(lcd_input_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-    target_link_libraries(lcd_input_tests PRIVATE lcd_content lcd_input SDL3::SDL3)
+    target_link_libraries(lcd_input_tests PRIVATE lcd_content lcd_input SDL3::SDL3 nlohmann_json::nlohmann_json)
     target_compile_definitions(lcd_input_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
     add_test(NAME input COMMAND lcd_input_tests)
 
+    find_package(nlohmann_json REQUIRED CONFIG)
     add_executable(lcd_render_tests
+        after_effects_test.cpp
+        atmosphere_test.cpp
         camera_test.cpp
-        main.cpp)
+        car_particles_test.cpp
+        car_reflections_test.cpp
+        cloud_march_test.cpp
+        clouds_test.cpp
+        colour_look_test.cpp
+        crowd_look_test.cpp
+        daylight_test.cpp
+        main.cpp
+        graphics_plan_test.cpp
+        headlamp_light_test.cpp
+        mirrors_shown_test.cpp
+        pit_marks_look_test.cpp
+        flag_panels_look_test.cpp
+        start_lamps_look_test.cpp
+        racing_line_look_test.cpp
+        rain_look_test.cpp
+        reflection_pace_test.cpp
+        road_marks_test.cpp
+        spray_look_test.cpp
+        tyre_spray_test.cpp
+        wet_road_test.cpp
+        windscreen_look_test.cpp
+        sun_cascades_test.cpp)
     target_include_directories(lcd_render_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-    target_link_libraries(lcd_render_tests PRIVATE lcd_render)
+    target_compile_definitions(lcd_render_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+    target_link_libraries(lcd_render_tests PRIVATE lcd_render nlohmann_json::nlohmann_json)
     add_test(NAME render COMMAND lcd_render_tests)
 endif()
 
 add_executable(lcd_hud_tests
+    car_damage_test.cpp
     hud_test.cpp
-    main.cpp)
+    hud_map_test.cpp
+    hud_mirror_test.cpp
+    hud_notices_test.cpp
+    main.cpp
+    mfd_sheets_test.cpp
+    pit_sheets_test.cpp
+    race_feed_test.cpp
+    race_control_test.cpp
+    race_incidents_test.cpp
+    start_board_test.cpp
+    track_limits_test.cpp
+    tyre_card_test.cpp)
 target_include_directories(lcd_hud_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-target_link_libraries(lcd_hud_tests PRIVATE lcd_hud)
+find_package(nlohmann_json REQUIRED CONFIG)
+target_link_libraries(lcd_hud_tests PRIVATE lcd_hud lcd_content nlohmann_json::nlohmann_json)
+target_compile_definitions(lcd_hud_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME hud COMMAND lcd_hud_tests)
 
 add_executable(lcd_content_tests
+    bindings_test.cpp
+    car_driver_test.cpp
+    car_dash_test.cpp
+    car_dents_test.cpp
+    car_levels_test.cpp
+    other_car_test.cpp
+    visible_cars_test.cpp
+    car_extras_test.cpp
+    car_finish_test.cpp
+    car_fumes_test.cpp
+    car_lamps_test.cpp
+    headlamps_test.cpp
+    car_livery_test.cpp
+    car_mirrors_test.cpp
+    car_wheels_test.cpp
     car_test.cpp
+    circuit_ground_test.cpp
+    computer_drivers_test.cpp
+    race_test.cpp
+    player_limits_test.cpp
+    traffic_test.cpp
+    visual_road_test.cpp
+    seam_fill_test.cpp
+    walls_test.cpp
+    pit_road_test.cpp
+    pit_stop_test.cpp
+    flying_start_test.cpp
+    pit_visit_test.cpp
+    cars_together_test.cpp
+    probe_slope_test.cpp
+    drive_probe_test.cpp
+    survey_probe_test.cpp
+    circuit_model_test.cpp
+    content_browser_test.cpp
+    crowd_test.cpp
+    day_clock_test.cpp
+    weather_test.cpp
+    puddles_test.cpp
     drive_test.cpp
+    driving_camera_test.cpp
+    hood_view_test.cpp
     drive_thread_test.cpp
     driven_car_test.cpp
     ground_test.cpp
+    live_guide_test.cpp
+    ktx2_test.cpp
     main.cpp
     model_test.cpp
+    mod_manifest_test.cpp
     settings_test.cpp
+    setup_test.cpp
+    share_test.cpp
     track_scenery_test.cpp
+    tuner_presets_test.cpp
     track_test.cpp
+    stand_in_driver_test.cpp
+    tyre_seating_test.cpp
+    tyre_shape_test.cpp
     vehicle_fields.hpp
     vehicle_test.cpp
-    vehicle_trace_test.cpp)
+    vehicle_trace_test.cpp
+    windscreen_test.cpp
+    car_wipers_test.cpp
+    windscreen_water_test.cpp)
 target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
 target_link_libraries(lcd_content_tests PRIVATE lcd_content nlohmann_json::nlohmann_json)

@@ -32,6 +32,9 @@ public:
     AudioOutput(const AudioOutput&) = delete;
     AudioOutput& operator=(const AudioOutput&) = delete;
 
+    /// Lets the device rest, and wakes it: the source is not called meanwhile
+    void setPaused(bool paused);
+
     /// Times the sound probably broke off, as far as can be told from here
     int gaps() const { return counter_.gaps(); }
 

@@ -41,7 +41,10 @@ Vector3 placed(const Vertex& vertex, const Matrix& place) {
 struct Pieces {
     double front;
     double rear;
-    /// Height and area
+    /// The physics' floor there: its height at the rear, and how much it rises forwards
+    double floorHeight;
+    double floorSlope;
+    /// Height over that floor and area
     std::vector<std::pair<double, double>> all;
 
     void add(const Vector3& a, const Vector3& b, const Vector3& c) {
@@ -59,7 +62,9 @@ struct Pieces {
         const auto piece = [&](double s, double t) {
             const double z = a.z + (b.z - a.z) * s + (c.z - a.z) * t;
             if (z >= rear && z <= front)
-                all.emplace_back(a.y + (b.y - a.y) * s + (c.y - a.y) * t, area);
+                all.emplace_back(a.y + (b.y - a.y) * s + (c.y - a.y) * t -
+                                     (floorHeight + floorSlope * (z - rear)),
+                                 area);
         };
         for (double i = 0.0; i < cuts; i++)
             for (double j = 0.0; j < cuts - i; j++) {
@@ -79,7 +84,15 @@ std::optional<double> floorGap(const Model& model, const CarData& car) {
     if (!body || !front || !rear)
         return std::nullopt;
     const std::vector<Matrix> world = model.worldMatrices();
-    Pieces pieces{world[*front][14], world[*rear][14], {}};
+    // A map of lift and drag reads its heights at two pickups, which may not be at one height
+    const AeroData& aero = car.aero;
+    const double frontFloor = aero.map ? aero.map->frontPickup : aero.floorHeight;
+    const double rearFloor = aero.map ? aero.map->rearPickup : aero.floorHeight;
+    Pieces pieces{.front = world[*front][14],
+                  .rear = world[*rear][14],
+                  .floorHeight = car.chassis.gravityHeight + rearFloor,
+                  .floorSlope = aero.map ? (frontFloor - rearFloor) / car.chassis.wheelbase : 0.0,
+                  .all = {}};
     for (std::size_t n = 0; n < model.nodes.size(); n++) {
         if (!model.nodes[n].mesh || !isBelow(model, n, *body))
             continue;
@@ -94,7 +107,7 @@ std::optional<double> floorGap(const Model& model, const CarData& car) {
     for (const auto& [height, size] : pieces.all) {
         area += size;
         if (area >= kEnough)
-            return height - (car.chassis.gravityHeight + car.aero.floorHeight);
+            return height;
     }
     return std::nullopt;
 }

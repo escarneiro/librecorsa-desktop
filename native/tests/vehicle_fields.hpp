@@ -132,6 +132,7 @@ inline void addWheel(Fields& fields, std::size_t index, const std::string& name)
     add("mz", [](W w) { return w.aligning; });
     add("mzRack", [](W w) { return w.aligningAtRack; });
     add("mzTwist", [](W w) { return w.twisting; });
+    add("mzTwistRack", [](W w) { return w.twistingAtRack; });
     add("gyroSteerNm", [](W w) { return w.gyro; });
     add("twistRad", [](W w) { return w.twist; });
     add("twistSteerRad", [](W w) { return w.ownSteer; });
@@ -224,6 +225,11 @@ inline const Fields& fields() {
         add("vehicle.aeroDownN", [](S s) { return s.air.downforce; });
         add("vehicle.aeroDragN", [](S s) { return s.air.drag; });
         add("vehicle.aeroYawDeg", [](S s) { return s.air.yaw; });
+        add("vehicle.turboBoost", [](S s) { return s.drive.boost; });
+        // The web's gauge moves with the first step
+        out["vehicle.turboBoostBar"] = [](const Vehicle& v) {
+            return v.placedSinceStep() ? 1.0 : v.boostBar();
+        };
         add("vehicle.rideFront", [](S s) { return s.air.frontHeight; });
         add("vehicle.rideRear", [](S s) { return s.air.rearHeight; });
         add("vehicle.gear", [](S s) { return s.drive.gear; });
@@ -232,6 +238,8 @@ inline const Fields& fields() {
         add("vehicle.clutchEngagement", [](S s) { return s.drive.clutch; });
         add("vehicle.clutchSlipNorm", [](S s) { return s.drive.clutchSlip; });
         add("vehicle.lsdLockTorque", [](S s) { return s.drive.locking; });
+        add("vehicle.centreCouplingTorqueNm", [](S s) { return s.drive.coupled; });
+        add("vehicle.coupledLockTorqueNm", [](S s) { return s.drive.coupledLocking; });
         add("vehicle.shaftTwistMeanRad", [](S s) { return s.drive.shaftTwist; });
         add("vehicle.shaftTwistHalfDiffRad", [](S s) { return s.drive.shaftTwistDifference; });
         add("vehicle.dynamicBrakeBias", [](S s) { return s.drive.brakeShare; });

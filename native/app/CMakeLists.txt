@@ -1,34 +1,66 @@
 # app: the Qt program
-find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Quick QuickControls2)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Gui Quick QuickControls2 ShaderTools)
 
 include(GNUInstallDirs)
 
 add_executable(librecorsa-desktop
+    browser_model.cpp
+    browser_model.hpp
     content_paths.cpp
+    control_bindings.cpp
+    control_bindings.hpp
     content_paths.hpp
+    focus_nav.cpp
+    garage_model.cpp
+    garage_model.hpp
+    focus_nav.hpp
     force_test.cpp
     force_test.hpp
     frame_limiter.hpp
     hud_model.cpp
     hud_model.hpp
+    key_codes.cpp
+    key_codes.hpp
+    line_guide.cpp
+    line_guide.hpp
     frame_timings.hpp
+    glass_area.cpp
+    glass_area.hpp
     input_status.cpp
     input_status.hpp
+    loaded_scene.cpp
+    loaded_scene.hpp
+    other_cars.cpp
+    other_cars.hpp
     main.cpp
+    mfd_model.cpp
+    mfd_model.hpp
     qml_overlay.cpp
     qml_overlay.hpp
+    race_drivers.cpp
+    race_drivers.hpp
+    race_model.cpp
+    race_model.hpp
     render_window.cpp
     render_window.hpp
     scene_controls.cpp
     scene_controls.hpp
+    screen_painter.cpp
+    screen_painter.hpp
     self_test.cpp
     self_test.hpp
     sound_test.cpp
     sound_test.hpp
+    title_content.cpp
+    title_content.hpp
     track_painter.cpp
-    track_painter.hpp)
+    track_painter.hpp
+    ui_cues.cpp
+    ui_cues.hpp
+    usage_monitor.cpp
+    usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
 # The content that comes with the program, installed below (see app/content_paths.hpp)
 set(LCD_DATA_DIR ${CMAKE_INSTALL_DATADIR}/librecorsa-desktop)
 cmake_path(RELATIVE_PATH LCD_DATA_DIR BASE_DIRECTORY ${CMAKE_INSTALL_BINDIR} OUTPUT_VARIABLE LCD_DATA_FROM_BIN)
@@ -39,17 +71,134 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_DEFAULT_TRACK="tracks/test_pad/track_data.json"
     # Where the repository is on the computer that built it, for a program run from its build folder
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
+    LCD_SOURCE_MODS="${PROJECT_SOURCE_DIR}/../public/mods"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
-qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/PauseMenu.qml)
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/PauseMenu.qml qml/Title.qml
+    qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
+    qml/race/RacePanel.qml
+    qml/race/Broadcast.qml
+    qml/race/ControlNotice.qml
+    qml/race/DriverSilhouette.qml
+    qml/race/Flag.qml
+    qml/race/FlagNotice.qml
+    qml/race/NoticeGlass.qml
+    qml/race/OrderWindow.qml
+    qml/race/RaceResults.qml
+    qml/race/RaceRules.qml
+    qml/race/RaceSettingsScreen.qml
+    qml/race/Trend.qml
+    qml/Kit.qml
+    qml/SeatPanel.qml
+    qml/settings/AxisCalibrator.qml
+    qml/settings/BindingRow.qml
+    qml/settings/BindingSlot.qml
+    qml/settings/BindingStatus.qml
+    qml/settings/BindingTable.qml
+    qml/settings/FixedKeys.qml
+    qml/settings/KeyBindings.qml
+    qml/settings/PadBindings.qml
+    qml/settings/PadCheck.qml
+    qml/settings/PadCurves.qml
+    qml/settings/SettingsScreen.qml
+    qml/settings/WheelAxes.qml
+    qml/settings/WheelAxisRow.qml
+    qml/settings/WheelBindings.qml
+    qml/settings/padplaces.js
+    qml/settings/rows.js
+    qml/title/ContentBrowser.qml
+    qml/title/CreditsPanel.qml
+    qml/title/Facts.qml
+    qml/conditions/ConditionsScreen.qml
+    qml/conditions/ConditionsSheet.qml
+    qml/garage/CompoundGlyph.qml
+    qml/garage/GarageScreen.qml
+    qml/garage/GarageSheet.qml
+    qml/garage/TyreCard.qml
+    qml/garage/texts.js
+    qml/title/GaragePanel.qml
+    qml/title/LiveryPicker.qml
+    qml/title/PanelFrame.qml
+    qml/title/Swatch.qml
+    qml/kit/KitBadges.qml
+    qml/kit/KitButtons.qml
+    qml/kit/KitChoices.qml
+    qml/kit/KitFields.qml
+    qml/kit/KitGroup.qml
+    qml/kit/KitOverScene.qml
+    qml/kit/KitPanel.qml
+    qml/kit/KitPrompts.qml
+    qml/kit/KitRows.qml
+    qml/kit/KitScene.qml
+    qml/kit/KitSettings.qml
+    qml/kit/KitState.qml
+    qml/kit/KitSurfaces.qml
+    qml/kit/KitTabs.qml
+    qml/kit/KitTypeRoles.qml
+    qml/ui/qmldir
+    qml/ui/Badge.qml
+    qml/ui/BoxShadow.qml
+    qml/ui/Button.qml
+    qml/ui/ButtonFace.qml
+    qml/ui/Card.qml
+    qml/ui/ConfirmDialog.qml
+    qml/ui/Disclosure.qml
+    qml/ui/HeroAction.qml
+    qml/ui/Icon.qml
+    qml/ui/IconButton.qml
+    qml/ui/icons.js
+    qml/ui/KeyCap.qml
+    qml/ui/LoadingDots.qml
+    qml/ui/Logo.qml
+    qml/ui/logo/mark.svg
+    qml/ui/logo/wordmark.svg
+    qml/ui/MediaTile.qml
+    qml/ui/Meter.qml
+    qml/ui/NavList.qml
+    qml/ui/OptionTile.qml
+    qml/ui/PadGlyph.qml
+    qml/ui/PauseScreen.qml
+    qml/ui/PillFace.qml
+    qml/ui/PromptBar.qml
+    qml/ui/RailRow.qml
+    qml/ui/Ring.qml
+    qml/ui/Segmented.qml
+    qml/ui/Select.qml
+    qml/ui/SettingRow.qml
+    qml/ui/Sheet.qml
+    qml/ui/Slider.qml
+    qml/ui/StatusDot.qml
+    qml/ui/Stepper.qml
+    qml/ui/Tabs.qml
+    qml/ui/TextField.qml
+    qml/ui/Toast.qml
+    qml/ui/ToastRegion.qml
+    qml/ui/Theme.qml
+    qml/ui/Toggle.qml
+    qml/ui/TrackMeter.qml
+    qml/ui/TrackOutline.qml
+    qml/ui/UiText.qml
+    qml/ui/Well.qml)
+# Shaders of the QML parts, as .qsb files beside them
+qt_add_shaders(librecorsa-desktop qml-shaders PREFIX / FILES qml/ui/shaders/box_shadow.frag qml/kit/kit_scene.frag)
 # The HUD's faces, the web version's own (SIL OFL 1.1, licences beside them): Geist Mono, Chakra Petch
 set(LCD_FONTS ${PROJECT_SOURCE_DIR}/../src/app/fonts)
+set_source_files_properties(${LCD_FONTS}/geist-variable.woff2 PROPERTIES QT_RESOURCE_ALIAS geist.woff2)
 set_source_files_properties(${LCD_FONTS}/geist-mono-variable.woff2 PROPERTIES QT_RESOURCE_ALIAS geist-mono.woff2)
+set_source_files_properties(${LCD_FONTS}/chakra-petch-600-italic.woff2 PROPERTIES QT_RESOURCE_ALIAS chakra-petch-600-italic.woff2)
 set_source_files_properties(${LCD_FONTS}/chakra-petch-700-italic.woff2 PROPERTIES QT_RESOURCE_ALIAS chakra-petch-700-italic.woff2)
 set_source_files_properties(${LCD_FONTS}/OFL-Geist.txt PROPERTIES QT_RESOURCE_ALIAS OFL-Geist.txt)
 set_source_files_properties(${LCD_FONTS}/OFL-ChakraPetch.txt PROPERTIES QT_RESOURCE_ALIAS OFL-ChakraPetch.txt)
 qt_add_resources(librecorsa-desktop fonts PREFIX /fonts
-    FILES ${LCD_FONTS}/geist-mono-variable.woff2 ${LCD_FONTS}/chakra-petch-700-italic.woff2
+    FILES ${LCD_FONTS}/geist-variable.woff2 ${LCD_FONTS}/geist-mono-variable.woff2
+    ${LCD_FONTS}/chakra-petch-600-italic.woff2 ${LCD_FONTS}/chakra-petch-700-italic.woff2
     ${LCD_FONTS}/OFL-Geist.txt ${LCD_FONTS}/OFL-ChakraPetch.txt)
+
+# The menus' sounds (audio/ui/README.md says where they come from)
+set(LCD_UI_SOUNDS ${PROJECT_SOURCE_DIR}/audio/ui)
+file(GLOB_RECURSE LCD_UI_SOUND_FILES CONFIGURE_DEPENDS ${LCD_UI_SOUNDS}/*.ogg ${LCD_UI_SOUNDS}/*.json)
+# They are packed already
+qt_add_resources(librecorsa-desktop ui-sounds PREFIX /ui-sounds BASE ${LCD_UI_SOUNDS} FILES ${LCD_UI_SOUND_FILES}
+    OPTIONS --no-compress)
 
 install(TARGETS librecorsa-desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # The test car and circuit, with their licences beside them

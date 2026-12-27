@@ -1,8 +1,9 @@
 #pragma once
 
+#include "input/button_actions.hpp"
+#include "input/wheel.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/driven_car.hpp"
-#include "input/wheel.hpp"
 #include "sim/steering_assist.hpp"
 
 #include <limits>
@@ -60,6 +61,11 @@ struct HeldKeys {
     /// A fixed part of the pedal
     bool halfThrottle = false;
     bool halfBrake = false;
+    /// Pulled all the way at once, like a lever
+    bool handbrake = false;
+    bool clutch = false;
+    /// Changes no gear while held, but says that the keyboard drives
+    bool gearUp = false;
 };
 
 /// Keys pressed since the last frame
@@ -67,33 +73,6 @@ struct KeyPresses {
     bool shiftUp = false;
     bool shiftDown = false;
     bool neutral = false;
-};
-
-/// A gamepad as it is now
-struct PadReading {
-    /// Left stick, -1 left to 1 right
-    double stickX = 0.0;
-    /// Right stick, -1 up to 1 down
-    double rightY = 0.0;
-    // 0 to 1
-    double leftTrigger = 0.0;
-    double rightTrigger = 0.0;
-    // Held
-    bool shiftUp = false;
-    bool shiftDown = false;
-    // Held, for the game rather than the car (the web's defaults: Menu pauses, View restarts)
-    bool start = false;
-    bool back = false;
-    bool east = false;
-    bool up = false;
-    bool down = false;
-};
-
-/// Where a gamepad's pedals are
-enum class PadPedals {
-    /// Up is the throttle, down the brake, as in Gran Turismo
-    RightStick,
-    Triggers,
 };
 
 /// As the web version's defaults
@@ -106,8 +85,11 @@ struct PadTuning {
     // Pedal curves: above 1 lighter at first
     double throttleGamma = 1.0;
     double brakeGamma = 1.8;
-    PadPedals pedals = PadPedals::RightStick;
-    /// Of the right stick, for its pedals
+    /// Where each pedal is; without a clutch the car works its own
+    PedalSources pedals = defaultPedals();
+    /// The right stick steers, not the left
+    bool steersRight = false;
+    /// Of a stick with pedals
     double pedalDeadzone = 0.1;
     AssistTuning assist;
 };
@@ -119,17 +101,31 @@ struct KeyTuning {
     // Seconds of the steering ramp, out and back
     double steerRise = kKeySteerRise;
     double steerReturn = kKeySteerReturn;
+    /// How quickly a held key steers in, 0.5 to 1.5
+    double steerSensitivity = 1.0;
     double halfThrottle = 0.5;
     double halfBrake = 0.5;
     // The pedal help, for cars with their traction control or ABS off
     bool exitHelp = true;
     bool brakeHelp = true;
     double helpStrength = 0.5;
+    /// There is a key for the clutch
+    bool hasClutch = false;
     AssistTuning assist;
 };
 
 /// The steering assist's settings for these
 SteeringAssistSettings assistSettings(const PadTuning& pad, const KeyTuning& keys);
+
+/// What the buttons do this frame, and a handbrake lever, pulled from 0 to 1
+struct ButtonInput {
+    ButtonActions::Frame actions;
+    double lever = 0.0;
+};
+
+/// A gamepad's pedal, 0 to 1, before its curve
+/// @param deadzone of a stick
+double padPedal(const PadReading& pad, const std::optional<PedalSource>& source, double deadzone);
 
 /// Turns the keys and a gamepad or a wheel into the car's input, once a frame. The keys drive with either:
 /// the pedal pressed furthest wins, and the steering assist chooses between the keys and the stick or rim. A
@@ -153,13 +149,20 @@ public:
 
     /// @param gamepad, steeringWheel nothing without one
     /// @param car as of now, for the pedal help
-    Frame frame(const HeldKeys& held, const KeyPresses& pressed, const std::optional<PadReading>& gamepad,
-                const std::optional<WheelReading>& steeringWheel, const DriveState& car, double seconds);
+    Frame frame(const HeldKeys& held, const KeyPresses& pressed, const ButtonInput& buttons,
+                const std::optional<PadReading>& gamepad, const std::optional<WheelReading>& steeringWheel,
+                const DriveState& car, double seconds);
 
-    /// Without a wheel
+    /// No buttons
+    Frame frame(const HeldKeys& held, const KeyPresses& pressed, const std::optional<PadReading>& gamepad,
+                const std::optional<WheelReading>& steeringWheel, const DriveState& car, double seconds) {
+        return frame(held, pressed, {}, gamepad, steeringWheel, car, seconds);
+    }
+
+    /// Nor a wheel
     Frame frame(const HeldKeys& held, const KeyPresses& pressed, const std::optional<PadReading>& gamepad,
                 const DriveState& car, double seconds) {
-        return frame(held, pressed, gamepad, std::nullopt, car, seconds);
+        return frame(held, pressed, {}, gamepad, std::nullopt, car, seconds);
     }
 
     /// Pedals up and the rim's filter at the centre, as after a pause
@@ -170,11 +173,12 @@ private:
     double keyBrake_ = 0.0;
     KeyPedalHelp help_;
     HeldKeys heldBefore_;
-    /// What the gear buttons were last read from
-    enum class Buttons { None, Pad, Wheel };
-    Buttons buttonsBefore_ = Buttons::None;
-    bool upBefore_ = false;
-    bool downBefore_ = false;
+    double keyClutch_ = 0.0;
+    /// A clutch on one of the pad's buttons
+    double buttonClutch_ = 0.0;
+    /// What the player drove with last: its clutch counts
+    enum class Device { None, Keys, Pad, Wheel };
+    Device drivenWith_ = Device::None;
 };
 
 } // namespace lcd

@@ -776,10 +776,248 @@
   "startFuelKg": 22,
   "wheelLockDeg": 900,
   "revLightsRpm": [ 5800, 7000 ],
+  "launchRpm": [ 3000, 5000 ],
+  "racecraft": {
+   "pullOutScale": 1.02,
+   "brakingShareAdd": 0.04,
+   "switchbackBias": 0.85,
+   "defendScale": 0.92
+  },
   "limits": {
    "speedsMs": [ 15, 25, 35, 45, 55, 65, 75, 85 ],
    "latG": [ 0.91, 0.93, 0.93, 0.93, 0.94, 0.93, 0.92, 0.92 ],
-   "brakeG": [ 1.13, 1.16, 1.19, 1.2, 1.26, 1.29, 1.32, 1.36 ]
+   "brakeG": [ 1.13, 1.16, 1.19, 1.2, 1.26, 1.29, 1.32, 1.36 ],
+   "accelG": [ 0.41, 0.29, 0.21, 0.11, 0.05, -0.28, -0.31, -0.34 ]
+  },
+  "garage": {
+   "fuelKg": [ 4, 22, 41 ],
+   "fuelKgPerLitre": 0.74,
+   "steerRatio": 14,
+   "wingClickDeg": [ 0, 0 ],
+   "oldTcLevels": [ 0, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 10 ],
+   "oldAbsLevels": [ 0, 2, 3, 3, 3, 4, 4, 5, 6, 7, 8, 9, 10 ],
+   "racedTc": false,
+   "racedAbs": false,
+   "onlyTyre": "Street tyres",
+   "oneAeroPackage": true,
+   "sheet": [
+    {
+     "id": "tyres",
+     "label": "Tyres",
+     "short": "Tyres",
+     "extras": [ "compound", "liveTyres" ],
+     "params": [
+      {
+       "id": "tyreBlankets",
+       "label": "Tyre blankets",
+       "kind": "blankets",
+       "field": 45,
+       "min": 0,
+       "max": 1,
+       "step": 1,
+       "base": 0,
+       "toggle": true,
+       "invert": false,
+       "more": "Warm tyres from the first corner",
+       "less": "Cold out of the garage; warm them up on the out-lap",
+       "texts": [ "Off", "On" ]
+      },
+      {
+       "id": "psiFL",
+       "label": "Front-left pressure",
+       "kind": "tyre",
+       "field": 0,
+       "min": 15,
+       "max": 48,
+       "step": 0.5,
+       "toggle": false,
+       "invert": false,
+       "more": "Warms up faster, less peak grip",
+       "less": "More grip, slower to warm up",
+       "texts": [ "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi", "30.5 psi", "31.0 psi", "31.5 psi", "32.0 psi", "32.5 psi", "33.0 psi", "33.5 psi", "34.0 psi", "34.5 psi", "35.0 psi", "35.5 psi", "36.0 psi", "36.5 psi", "37.0 psi", "37.5 psi", "38.0 psi", "38.5 psi", "39.0 psi", "39.5 psi", "40.0 psi", "40.5 psi", "41.0 psi", "41.5 psi", "42.0 psi", "42.5 psi", "43.0 psi", "43.5 psi", "44.0 psi", "44.5 psi", "45.0 psi", "45.5 psi", "46.0 psi", "46.5 psi", "47.0 psi", "47.5 psi", "48.0 psi" ]
+      },
+      {
+       "id": "psiFR",
+       "label": "Front-right pressure",
+       "kind": "tyre",
+       "field": 1,
+       "min": 15,
+       "max": 48,
+       "step": 0.5,
+       "toggle": false,
+       "invert": false,
+       "more": "Warms up faster, less peak grip",
+       "less": "More grip, slower to warm up",
+       "texts": [ "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi", "30.5 psi", "31.0 psi", "31.5 psi", "32.0 psi", "32.5 psi", "33.0 psi", "33.5 psi", "34.0 psi", "34.5 psi", "35.0 psi", "35.5 psi", "36.0 psi", "36.5 psi", "37.0 psi", "37.5 psi", "38.0 psi", "38.5 psi", "39.0 psi", "39.5 psi", "40.0 psi", "40.5 psi", "41.0 psi", "41.5 psi", "42.0 psi", "42.5 psi", "43.0 psi", "43.5 psi", "44.0 psi", "44.5 psi", "45.0 psi", "45.5 psi", "46.0 psi", "46.5 psi", "47.0 psi", "47.5 psi", "48.0 psi" ]
+      },
+      {
+       "id": "psiRL",
+       "label": "Rear-left pressure",
+       "kind": "tyre",
+       "field": 2,
+       "min": 15,
+       "max": 48,
+       "step": 0.5,
+       "toggle": false,
+       "invert": false,
+       "more": "Warms up faster, less peak grip",
+       "less": "More grip, slower to warm up",
+       "texts": [ "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi", "30.5 psi", "31.0 psi", "31.5 psi", "32.0 psi", "32.5 psi", "33.0 psi", "33.5 psi", "34.0 psi", "34.5 psi", "35.0 psi", "35.5 psi", "36.0 psi", "36.5 psi", "37.0 psi", "37.5 psi", "38.0 psi", "38.5 psi", "39.0 psi", "39.5 psi", "40.0 psi", "40.5 psi", "41.0 psi", "41.5 psi", "42.0 psi", "42.5 psi", "43.0 psi", "43.5 psi", "44.0 psi", "44.5 psi", "45.0 psi", "45.5 psi", "46.0 psi", "46.5 psi", "47.0 psi", "47.5 psi", "48.0 psi" ]
+      },
+      {
+       "id": "psiRR",
+       "label": "Rear-right pressure",
+       "kind": "tyre",
+       "field": 3,
+       "min": 15,
+       "max": 48,
+       "step": 0.5,
+       "toggle": false,
+       "invert": false,
+       "more": "Warms up faster, less peak grip",
+       "less": "More grip, slower to warm up",
+       "texts": [ "15.0 psi", "15.5 psi", "16.0 psi", "16.5 psi", "17.0 psi", "17.5 psi", "18.0 psi", "18.5 psi", "19.0 psi", "19.5 psi", "20.0 psi", "20.5 psi", "21.0 psi", "21.5 psi", "22.0 psi", "22.5 psi", "23.0 psi", "23.5 psi", "24.0 psi", "24.5 psi", "25.0 psi", "25.5 psi", "26.0 psi", "26.5 psi", "27.0 psi", "27.5 psi", "28.0 psi", "28.5 psi", "29.0 psi", "29.5 psi", "30.0 psi", "30.5 psi", "31.0 psi", "31.5 psi", "32.0 psi", "32.5 psi", "33.0 psi", "33.5 psi", "34.0 psi", "34.5 psi", "35.0 psi", "35.5 psi", "36.0 psi", "36.5 psi", "37.0 psi", "37.5 psi", "38.0 psi", "38.5 psi", "39.0 psi", "39.5 psi", "40.0 psi", "40.5 psi", "41.0 psi", "41.5 psi", "42.0 psi", "42.5 psi", "43.0 psi", "43.5 psi", "44.0 psi", "44.5 psi", "45.0 psi", "45.5 psi", "46.0 psi", "46.5 psi", "47.0 psi", "47.5 psi", "48.0 psi" ]
+      },
+      {
+       "id": "camberFront",
+       "label": "Front camber",
+       "kind": "tyre",
+       "field": 4,
+       "min": -3,
+       "max": 0,
+       "step": 0.1,
+       "toggle": false,
+       "invert": true,
+       "more": "More front grip mid-corner",
+       "less": "Better braking, even wear",
+       "texts": [ "-3.0°", "-2.9°", "-2.8°", "-2.7°", "-2.6°", "-2.5°", "-2.4°", "-2.3°", "-2.2°", "-2.1°", "-2.0°", "-1.9°", "-1.8°", "-1.7°", "-1.6°", "-1.5°", "-1.4°", "-1.3°", "-1.2°", "-1.1°", "-1.0°", "-0.9°", "-0.8°", "-0.7°", "-0.6°", "-0.5°", "-0.4°", "-0.3°", "-0.2°", "-0.1°", "0.0°" ]
+      },
+      {
+       "id": "camberRear",
+       "label": "Rear camber",
+       "kind": "tyre",
+       "field": 5,
+       "min": -2,
+       "max": 0,
+       "step": 0.1,
+       "toggle": false,
+       "invert": true,
+       "more": "More rear lateral grip",
+       "less": "Better traction out of slow corners",
+       "texts": [ "-2.0°", "-1.9°", "-1.8°", "-1.7°", "-1.6°", "-1.5°", "-1.4°", "-1.3°", "-1.2°", "-1.1°", "-1.0°", "-0.9°", "-0.8°", "-0.7°", "-0.6°", "-0.5°", "-0.4°", "-0.3°", "-0.2°", "-0.1°", "0.0°" ]
+      },
+      {
+       "id": "toeFrontDeg",
+       "label": "Front toe",
+       "kind": "chassis",
+       "field": 16,
+       "min": -0.3,
+       "max": 0.3,
+       "step": 0.01,
+       "base": 0,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "Steadier on the straights, lazier turn-in",
+       "less": "Sharper turn-in, twitchy at speed",
+       "texts": [ "0.30° out", "0.29° out", "0.28° out", "0.27° out", "0.26° out", "0.25° out", "0.24° out", "0.23° out", "0.22° out", "0.21° out", "0.20° out", "0.19° out", "0.18° out", "0.17° out", "0.16° out", "0.15° out", "0.14° out", "0.13° out", "0.12° out", "0.11° out", "0.10° out", "0.09° out", "0.08° out", "0.07° out", "0.06° out", "0.05° out", "0.04° out", "0.03° out", "0.02° out", "0.01° out", "0.00°", "0.01° in", "0.02° in", "0.03° in", "0.04° in", "0.05° in", "0.06° in", "0.07° in", "0.08° in", "0.09° in", "0.10° in", "0.11° in", "0.12° in", "0.13° in", "0.14° in", "0.15° in", "0.16° in", "0.17° in", "0.18° in", "0.19° in", "0.20° in", "0.21° in", "0.22° in", "0.23° in", "0.24° in", "0.25° in", "0.26° in", "0.27° in", "0.28° in", "0.29° in", "0.30° in" ]
+      },
+      {
+       "id": "toeRearDeg",
+       "label": "Rear toe",
+       "kind": "chassis",
+       "field": 17,
+       "min": -0.2,
+       "max": 0.4,
+       "step": 0.01,
+       "base": 0,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "Stable rear, a little more drag",
+       "less": "Rotates more, less stable",
+       "texts": [ "0.20° out", "0.19° out", "0.18° out", "0.17° out", "0.16° out", "0.15° out", "0.14° out", "0.13° out", "0.12° out", "0.11° out", "0.10° out", "0.09° out", "0.08° out", "0.07° out", "0.06° out", "0.05° out", "0.04° out", "0.03° out", "0.02° out", "0.01° out", "0.00°", "0.01° in", "0.02° in", "0.03° in", "0.04° in", "0.05° in", "0.06° in", "0.07° in", "0.08° in", "0.09° in", "0.10° in", "0.11° in", "0.12° in", "0.13° in", "0.14° in", "0.15° in", "0.16° in", "0.17° in", "0.18° in", "0.19° in", "0.20° in", "0.21° in", "0.22° in", "0.23° in", "0.24° in", "0.25° in", "0.26° in", "0.27° in", "0.28° in", "0.29° in", "0.30° in", "0.31° in", "0.32° in", "0.33° in", "0.34° in", "0.35° in", "0.36° in", "0.37° in", "0.38° in", "0.39° in", "0.40° in" ]
+      }
+     ]
+    },
+    {
+     "id": "electronics",
+     "label": "Electronics",
+     "short": "Electr.",
+     "extras": [ "assists" ],
+     "params": [
+      {
+       "id": "tcLevel",
+       "label": "TC 1",
+       "kind": "tuner",
+       "field": 0,
+       "min": 0,
+       "max": 12,
+       "step": 1,
+       "base": 5,
+       "toggle": false,
+       "invert": false,
+       "more": "Less wheelspin, slower exits",
+       "less": "Faster exits, rear can step out",
+       "texts": [ "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
+      },
+      {
+       "id": "tc2Level",
+       "label": "TC 2",
+       "kind": "tuner",
+       "field": 1,
+       "min": 1,
+       "max": 12,
+       "step": 1,
+       "base": 6,
+       "toggle": false,
+       "invert": false,
+       "more": "Hard cut: catches slides firmly",
+       "less": "Soft cut: keeps more drive",
+       "texts": [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
+      },
+      {
+       "id": "absLevel",
+       "label": "ABS",
+       "kind": "tuner",
+       "field": 3,
+       "min": 0,
+       "max": 12,
+       "step": 1,
+       "base": 5,
+       "toggle": false,
+       "invert": false,
+       "more": "No lock-ups, longer stops",
+       "less": "Shorter stops with precise braking",
+       "texts": [ "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" ]
+      }
+     ]
+    },
+    {
+     "id": "fuel",
+     "label": "Fuel",
+     "short": "Fuel",
+     "extras": [],
+     "params": [
+      {
+       "id": "fuelDeltaKg",
+       "label": "Starting fuel",
+       "kind": "chassis",
+       "field": 28,
+       "min": 4,
+       "max": 41,
+       "step": 1,
+       "base": 22,
+       "perUnit": 1,
+       "toggle": false,
+       "invert": false,
+       "more": "Longer stint, heavier and slower",
+       "less": "Lighter and quicker, shorter stint",
+       "texts": [ "5 L · 4.0 kg", "7 L · 5.0 kg", "8 L · 6.0 kg", "9 L · 7.0 kg", "11 L · 8.0 kg", "12 L · 9.0 kg", "14 L · 10 kg", "15 L · 11 kg", "16 L · 12 kg", "18 L · 13 kg", "19 L · 14 kg", "20 L · 15 kg", "22 L · 16 kg", "23 L · 17 kg", "24 L · 18 kg", "26 L · 19 kg", "27 L · 20 kg", "28 L · 21 kg", "30 L · 22 kg", "31 L · 23 kg", "32 L · 24 kg", "34 L · 25 kg", "35 L · 26 kg", "36 L · 27 kg", "38 L · 28 kg", "39 L · 29 kg", "41 L · 30 kg", "42 L · 31 kg", "43 L · 32 kg", "45 L · 33 kg", "46 L · 34 kg", "47 L · 35 kg", "49 L · 36 kg", "50 L · 37 kg", "51 L · 38 kg", "53 L · 39 kg", "54 L · 40 kg", "55 L · 41 kg" ]
+      }
+     ]
+    }
+   ]
   }
  }
 }

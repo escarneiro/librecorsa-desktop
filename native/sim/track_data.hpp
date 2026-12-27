@@ -103,21 +103,82 @@ struct PointToPoint {
     bool hasNoRoad(double s) const { return s > endS && s < startS; }
 };
 
+/// A circuit's pit lane as its file gives it (`pitLane`), what the web reads of it kept: `sim/pit_lane` places it
+/// against the lap. Numbers only where the file has numbers
+struct PitLaneData {
+    /// The layout has none (`none`, any true value)
+    bool none = false;
+    /// The lap position the lane starts near, a hint for placing it
+    std::optional<double> entryS;
+    /// The export script's version: 2 gives the fields below
+    std::optional<double> version;
+    std::optional<double> leaveM, rejoinM;
+    std::optional<double> limitStartM, limitEndM;
+    std::optional<double> limitKmh;
+    /// The centreline's points with at least x, y, z, all numbers
+    std::vector<std::vector<double>> centreline;
+    /// Whether the file lists boxes at all, and those of at least x, y, z, heading, all numbers
+    bool listsBoxes = false;
+    std::vector<std::vector<double>> boxes;
+};
+
+/// A box of the world (min x, y, z, then max x, y, z): a circuit model's scenery standing on the racing line, left out
+using SceneryCutBox = std::array<double, 6>;
+
+/// Drawn barriers made walls within part of a circuit only (the web's `DrawnBarrierArea`): meshes drawn round the whole
+/// circuit, without a collider in one place
+struct DrawnBarrierArea {
+    /// Mesh names, matched as `barrierMeshes` are
+    std::vector<std::string> meshes;
+    /// The area's outline, [x, z] in the world: a face is a wall when its middle lies inside
+    std::vector<std::array<double, 2>> within;
+};
+
+/// The circuit's own model, as its metadata describes it (the web's `metadata.mesh`)
+struct TrackMesh {
+    /// The model's file, from the package's folder
+    std::string url;
+    /// The scan's racing-surface materials, drawn as the road
+    std::vector<std::string> roadMaterials;
+    std::vector<SceneryCutBox> cutBoxes;
+    /// Materials whose meshes are left out
+    std::vector<std::string> cutMaterials;
+    /// The off-road surfaces and the drawn road are fitted to the road collider as the circuit loads
+    bool conformSurfaces = false;
+    /// The off-road bands already lie on the mod's own heights (`scanRunoff`): only the road collider is fitted
+    bool scanRunoff = false;
+    /// Scenery files drawn with the circuit
+    std::vector<std::string> scenery;
+    /// Drawn barriers without colliders, by mesh name: the cars hit them as walls
+    std::vector<std::string> barrierMeshes;
+    std::vector<DrawnBarrierArea> barrierAreas;
+    std::vector<std::string> noShadowMeshes;
+    std::vector<std::string> noShadowMaterials;
+};
+
 struct TrackData {
     std::string id;
     std::string name;
+    /// Where it is, for the menus; may be empty
+    std::string city;
     double length = 0.0;
     /// Metres above the sea at y = 0, for the air's density
     double baseAltitude = 0.0;
     /// The usual ones, but for what the circuit says of its own
     SurfaceTable surfaces = kUsualSurfaces;
     std::optional<PointToPoint> pointToPoint;
+    /// None: the circuit is drawn from its samples
+    std::optional<TrackMesh> mesh;
     std::vector<TrackDataSample> samples;
     /// With the corrections of `correctDrsZones` made
     std::vector<DrsZone> drsZones;
     std::vector<TracksideCamera> cameras;
     std::vector<Turn> turns;
     std::vector<GridSlot> grid;
+    /// None when the file has no `pitLane` object
+    std::optional<PitLaneData> pitLane;
+    /// How many boxes the pits have (`metadata.pitboxes`), as JavaScript reads it as a number (NaN for what isn't one)
+    std::optional<double> pitBoxes;
 };
 
 /// Moves the zones of the circuits whose published ones are wrong (the web's `drs-zone-fixes.ts`)

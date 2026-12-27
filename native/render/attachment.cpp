@@ -16,6 +16,13 @@ void Attachment::destroy() {
     extent_ = {};
 }
 
+void Attachment::setSamples(VkSampleCountFlagBits samples) {
+    if (samples == samples_)
+        return;
+    destroy();
+    samples_ = samples;
+}
+
 bool Attachment::resize(VkExtent2D extent) {
     if (extent.width == extent_.width && extent.height == extent_.height)
         return false;

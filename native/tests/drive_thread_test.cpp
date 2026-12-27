@@ -1,6 +1,7 @@
 #include "content/car_file.hpp"
 #include "content/recorded_drive.hpp"
 #include "content/track_file.hpp"
+#include "sim/day_clock.hpp"
 #include "sim/drive_thread.hpp"
 
 #include <doctest/doctest.h>
@@ -111,6 +112,37 @@ TEST_CASE("a drive on its thread is the same as without one") {
     CHECK(drive.state().place.forwards > 5.0);
 }
 
+TEST_CASE("the hour goes on with the drive, and warms the car's surroundings") {
+    // On tyres that a garage would warm, so that they start as the air when they aren't
+    lcd::CarData data = bonneville();
+    for (auto& compound : data.compounds)
+        compound.front.pressure.blanketTemperature = compound.rear.pressure.blanketTemperature = 70.0;
+    lcd::DrivenCar car(data, testPad());
+    CHECK(!lcd::stateOf(car).weather);
+    CHECK(lcd::stateOf(car).air == 27.0);
+    CHECK(lcd::stateOf(car).road == 41.0);
+
+    // An hour each minute, from the dawn's cold
+    lcd::Weather day(testPad().length(), {.hour = 6.3, .pace = 60.0});
+    car.setWeather(day);
+    CHECK(lcd::stateOf(car).weather.value().hour == 6.3);
+    CHECK(lcd::stateOf(car).air == day.air());
+    CHECK(lcd::stateOf(car).road == day.road());
+    car.toGrid();
+    // Tyres put on cold are as warm as that air, not as the golden hour's
+    for (const lcd::TyreReading& tyre : lcd::stateOf(car).tyres)
+        CHECK(tyre.temp == std::round(day.air()));
+    for (int i = 0; i < 600; i++) {
+        car.drive(0.1, {});
+        day.advance(0.1);
+    }
+    const lcd::DriveState now = lcd::stateOf(car);
+    CHECK(now.weather.value().hour == doctest::Approx(7.3).epsilon(1e-4));
+    CHECK(now.air == doctest::Approx(day.air()).epsilon(1e-4));
+    CHECK(now.road == doctest::Approx(day.road()).epsilon(1e-4));
+    CHECK(now.air > lcd::airTemperature(6.3));
+}
+
 TEST_CASE("poses are those of the recorded lap") {
     const std::filesystem::path file = kRepository / "native/traces/test-pad-lap.lctrace";
     if (!std::filesystem::exists(file)) {
@@ -171,12 +203,23 @@ TEST_CASE("a pose carried on is close to the one that comes") {
         CHECK(std::abs(std::remainder(carried.wheels[i].spin - later.wheels[i].spin,
                                       2.0 * std::numbers::pi)) < 0.01);
     CHECK(lcd::carriedOn(before, 0.0).position == before.pose.position);
+    // The road under it goes the way the car does
+    for (std::size_t i = 0; i < lcd::kWheels; i++) {
+        REQUIRE(before.pose.wheels[i].road);
+        CHECK(*carried.wheels[i].road - *before.pose.wheels[i].road ==
+              doctest::Approx(before.pose.velocity.y * 5 * lcd::kVehicleStep));
+    }
 }
 
 TEST_CASE("a car that rises takes its wheels along") {
     lcd::DriveState state;
     state.pose.velocity = {0.0, 2.0, 0.0};
+    // A hub on its own way up, seen from the car
+    lcd::TyreStand& stand = state.pose.wheels[lcd::kRightRear].stand.emplace();
+    stand.hub = {0.0, 0.3, 0.0};
+    stand.hubSpeed = -1.0;
     const lcd::CarPose later = lcd::carriedOn(state, 0.01);
+    CHECK(later.wheels[lcd::kRightRear].stand->hub.y == doctest::Approx(0.29));
     CHECK(later.position.y == doctest::Approx(0.02));
     for (const lcd::WheelPose& wheel : later.wheels)
         CHECK(wheel.hubHeight == doctest::Approx(0.02));

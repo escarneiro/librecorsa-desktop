@@ -1573,6 +1573,9 @@ def map_signal_source(raw: str, default: str = 'headlights') -> str:
     s = re.sub(r'[^a-z0-9_]+', '_', raw.strip().lower()).strip('_')
     if s in VALID_SIGNALS:
         return s
+    # A condition of 1, not the number of a section (`EMISSIVE_LIGHT_1` is a headlight as `EMISSIVE_LIGHT_0` is)
+    if s == '1':
+        return 'always'
     # Strip common prefixes
     for pref in ('emissive_', 'light_', 'bind_to_', 'input_', 'condition_'):
         if s.startswith(pref):
@@ -1595,7 +1598,7 @@ def map_signal_source(raw: str, default: str = 'headlights') -> str:
         return 'headlights'
     if has('parking', 'parkinglight', 'parkinglights', 'sidelight', 'sidelights'):
         return 'parking'
-    if has('drl', 'daytime', 'always', 'running') or s == '1':
+    if has('drl', 'daytime', 'always', 'running'):
         return 'always'
     if has('handbrake'):
         return 'other' if default == '' else default
@@ -1875,12 +1878,21 @@ def _parse_stock_lights_ini(data_lower: dict[str, str], nodes: list[dict[str, An
             'color': color,
             'role': role,
         }
-        if off_color and any(c > 0 for c in off_color):
-            entry['offColor'] = off_color
         blink_t = _float(kv.get('FLASHING_BLINK_TIME'), 0.0)
         if blink_t > 0:
             entry['blinkHz'] = round(1.0 / (2.0 * blink_t), 3)
         out.append(entry)
+        # The lamp's colour with the pedal free is the tail lamp's: Assetto Corsa shows it with the headlights on. Nearly
+        # no car lists such a lamp among its LIGHT_* too
+        if is_brake and off_color and any(c > 0 for c in off_color):
+            out.append({
+                'id': f'stock_{up.lower()}_{idx}_tail',
+                'source': 'headlights',
+                'nodes': node_names,
+                'materials': [],
+                'color': off_color,
+                'role': 'rear',
+            })
     return out
 
 
@@ -2037,6 +2049,16 @@ def _find_ksanim(car_dir: str | None, fname: str) -> str | None:
             if f.lower() == base_low:
                 return os.path.join(anim_dir, f)
     return None
+
+
+def gear_lever_clip(car_dir: str | None) -> str | None:
+    """The animation of a car's own gear lever (`car_shift.ksanim`), in a car whose driver works one: a car with
+    paddles has `shift_up` and `shift_dw` for the driver instead"""
+    if not _find_ksanim(car_dir, 'shift.ksanim'):
+        return None
+    if _find_ksanim(car_dir, 'shift_up.ksanim') and _find_ksanim(car_dir, 'shift_dw.ksanim'):
+        return None
+    return _find_ksanim(car_dir, 'car_shift.ksanim')
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -2459,6 +2481,9 @@ def _collect_emissive_section(sec: ExtSection, sec_i: int, nodes: list[dict[str,
             return
         base_nodes, base_mats = raw_n, raw_m
 
+    # Without a colour it gives no light: its author has turned it off (`1COLOR = …`)
+    if not sec.get('COLOR'):
+        return
     explicit_inp = sec.get('INPUT') or sec.get('CONDITION') or ''
     src = map_signal_source(explicit_inp, default='') if explicit_inp else ''
     if not src:
@@ -2895,12 +2920,25 @@ def _collect_odometer_section(sec: ExtSection, nodes: list[dict[str, Any]], mate
     entry: dict[str, Any] = {'kind': kind, 'attach': attach}
     if node_name:
         entry['node'] = node_name
-    if sec.get('POSITION'):
+    place = [_float(v, 0.0) for v in sec.get('POSITION', '').split(',') if v.strip()]
+    size = [_float(v, 0.0) for v in sec.get('SIZE', '').split(',') if v.strip()]
+    if len(place) == 2 and len(size) == 2 and min(size) > 0:
+        # Two numbers each: pixels of the picture on the dial, where its digits go (`place_odometers` makes them shares)
+        entry['window'] = [*place, *size]
+        if sec.get('COUNT'):
+            entry['digits'] = _int(sec.get('COUNT'), 6 if kind == 'main' else 4)
+        for key, field in (('BACKGROUND', 'background'), ('LAST_DIGIT_COLOR', 'lastColor'),
+                           ('LAST_DIGIT_BACKGROUND', 'lastBackground')):
+            if sec.get(key):
+                entry[field] = _parse_color(sec.get(key))
+        if abs(_float(sec.get('OUTPUT_MULT'), 1.0) - 0.621371) < 0.01:
+            entry['units'] = 'mi'
+    elif sec.get('POSITION'):
         pos_w = np.array(_pos_to_glb(_vec3(sec.get('POSITION')), shift), dtype=np.float64)
         if attach == 'STEER' and to_steer is not None:
             pos_w = to_steer[:3, :3] @ pos_w + to_steer[:3, 3]
         entry['position'] = _r3(pos_w)
-    if sec.get('SIZE'):
+    if sec.get('SIZE') and 'window' not in entry:
         entry['sizeM'] = round(_float(sec.get('SIZE'), 0.015), 4)
     if sec.get('COLOR'):
         entry['color'] = _parse_color(sec.get('COLOR'))
@@ -2914,6 +2952,23 @@ def _collect_odometer_section(sec: ExtSection, nodes: list[dict[str, Any]], mate
     if sec.get('INITIAL_KM') or sec.get('START_VALUE'):
         entry['initialKm'] = round(_float(sec.get('INITIAL_KM') or sec.get('START_VALUE'), 0.0), 1)
     out.append(entry)
+
+
+def place_odometers(ext_fx: dict[str, Any] | None, picture_size: Callable[[str], tuple[int, int] | None]) -> None:
+    """Make each odometer's `window` shares of the dial's picture (left, top, width, height), whatever size it is
+    written in. `picture_size` gives the pixels of the picture on a kn5 mesh, or None; without it the digits go"""
+    kept = []
+    for entry in (ext_fx or {}).get('odometers', ()):
+        if 'window' in entry:
+            size = picture_size(entry.get('node', ''))
+            if not size:
+                continue
+            entry['window'] = [round(v / size[i % 2], 6) for i, v in enumerate(entry['window'])]
+        kept.append(entry)
+    if kept:
+        ext_fx['odometers'] = kept
+    elif ext_fx:
+        ext_fx.pop('odometers', None)
 
 
 def _collect_instruments_section(sec: ExtSection, sec_i: int, nodes: list[dict[str, Any]],
@@ -3320,13 +3375,23 @@ def read_ksanim_matrices(path: str) -> dict[str, list[np.ndarray]]:
     return out
 
 
+# The nodes that Assetto Corsa's physics places, whatever a clip says of them
+PHYSICS_NODES = re.compile(r'^(WHEEL|SUSP|HUB|DISC)_(LF|RF|LR|RR)$', re.I)
+
+
 def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -> dict[str, Any]:
     """Read `.ksanim` clips and identify animated KN5 node indices and their descendant mesh indices."""
     clips: dict[str, dict[str, list[np.ndarray]]] = {}
     animated_node_indices: set[int] = set()
+    still_in: dict[str, dict[str, list[np.ndarray]]] = {}
     by_name: dict[str, list[int]] = {}
+    # A clip may list the whole car, its wheels where they stood when it was made (the Lotus Exige S's wiper has them 13
+    # cm further in): taken for moved, they were drawn a second time, fixed to the body
+    placed: set[int] = set()
     for i, nd in enumerate(nodes):
         by_name.setdefault(nd['name'], []).append(i)
+        if PHYSICS_NODES.match(nd['name']) or nd.get('parent') in placed:
+            placed.add(i)
 
     for cname, path in clip_paths.items():
         try:
@@ -3334,16 +3399,32 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
         except Exception:
             continue
         matched_tracks: dict[str, list[np.ndarray]] = {}
+        still: dict[str, list[np.ndarray]] = {}
         for tname, mats in tracks.items():
             if not mats or tname not in by_name:
                 continue
             # Prefer transform node (kind == 1) when both dummy & mesh share a name
             cands = by_name[tname]
             chosen = next((idx for idx in cands if nodes[idx].get('kind') == 1), cands[0])
+            if chosen in placed:
+                continue
+            # Many clips list nodes that they leave where the model has them, a whole cockpit with its steering wheel
+            # among them
+            local = nodes[chosen].get('local')
+            rest = mats[0] if local is None else local
+            if all(float(np.abs(np.asarray(m) - rest).max()) <= 1e-4 for m in mats):
+                still[tname] = mats
+                continue
             animated_node_indices.add(chosen)
             matched_tracks[tname] = mats
+        # But what another clip moves goes back to its place in this one
+        still_in[cname] = still
         if matched_tracks:
             clips[cname] = matched_tracks
+
+    moved = {nodes[i]['name'] for i in animated_node_indices}
+    for cname, tracks in clips.items():
+        tracks.update({name: mats for name, mats in still_in[cname].items() if name in moved})
 
     # Find every mesh node that is an animated node or descends from one
     animated_mesh_indices: set[int] = set()
@@ -3366,6 +3447,34 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
         'animatedMeshes': animated_mesh_indices,
         'meshToAnimAncestor': mesh_to_anim_ancestor,
     }
+
+
+def take_from_clips(plan: dict[str, Any], nodes: list[dict[str, Any]], top: int) -> bool:
+    """Take node `top` and all that hangs from it out of what the clips move, for something else to move it. Clips list
+    many nodes that stay where they are, a whole cockpit among them. False, with the plan as it was, where a clip moves
+    what `top` hangs from"""
+    above: list[int] = []
+    cur = nodes[top].get('parent')
+    while cur is not None:
+        above.append(cur)
+        cur = nodes[cur].get('parent')
+    for i in above:
+        if i not in plan['animatedNodes']:
+            continue
+        for tracks in plan['clips'].values():
+            mats = tracks.get(nodes[i]['name'], [])
+            if any(float(np.abs(np.asarray(m) - np.asarray(mats[0])).max()) > 1e-4 for m in mats):
+                return False
+    under = {top}
+    # Parents come before their children
+    for i in range(top + 1, len(nodes)):
+        if nodes[i].get('parent') in under:
+            under.add(i)
+    plan['animatedNodes'] -= under
+    plan['animatedMeshes'] -= under
+    for i in under:
+        plan['meshToAnimAncestor'].pop(i, None)
+    return True
 
 
 def export_ksanim_clips(

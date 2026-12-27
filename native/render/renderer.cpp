@@ -2,10 +2,14 @@
 
 #include "render/barrier.hpp"
 #include "render/depth.hpp"
+#include "render/rendering.hpp"
 #include "render/scene_format.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace lcd {
 
@@ -21,11 +25,32 @@ constexpr ImageUse kSceneBefore{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_F
                                 VK_ACCESS_2_NONE};
 constexpr VkPipelineStageFlags2 kDepthStages =
     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-constexpr ImageUse kDepthBefore{VK_IMAGE_LAYOUT_UNDEFINED, kDepthStages,
+constexpr ImageUse kDepthBefore{VK_IMAGE_LAYOUT_UNDEFINED,
+                                kDepthStages | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+/// The one of a single sample
+constexpr ImageUse kDepthOnceBefore{
+    VK_IMAGE_LAYOUT_UNDEFINED,
+    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_NONE};
 constexpr ImageUse kDepthDrawing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, kDepthStages,
                                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+
+/// Depths, too, become one for each pixel where colours are written
+constexpr ImageUse kDepthResolving{
+    VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+
+/// Read by the clouds, too, in compute shaders
+constexpr ImageUse kDepthReading{
+    kShaderRead.layout, kShaderRead.stage | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, kShaderRead.access};
+
+/// A camera that went farther than this between two frames was put elsewhere (m)
+constexpr float kCameraCut = 12.0F;
+/// The ground is blurred over this share of its way, as a film camera's shutter is open half the time
+constexpr float kShutter = 0.5F;
 
 VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
     VkSemaphoreSubmitInfo info{};
@@ -35,40 +60,60 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
     return info;
 }
 
-/// Starts drawing to all of these images, which have this size
-/// @param depth may be null
-void beginRendering(VkCommandBuffer commands, VkExtent2D size, const VkRenderingAttachmentInfo& colour,
-                    const VkRenderingAttachmentInfo* depth) {
-    VkRenderingInfo rendering{};
-    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea.extent = size;
-    rendering.layerCount = 1;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachments = &colour;
-    rendering.pDepthAttachment = depth;
-    vkCmdBeginRendering(commands, &rendering);
-    const VkViewport viewport{0.0F, 0.0F, static_cast<float>(size.width), static_cast<float>(size.height),
-                              0.0F, 1.0F};
-    vkCmdSetViewport(commands, 0, 1, &viewport);
-    const VkRect2D scissor{{0, 0}, size};
-    vkCmdSetScissor(commands, 0, 1, &scissor);
+/// What the player's car is on the card with, if others are of its model
+const CarLevels* sharedLevels(std::span<const ShownFieldCar> field) {
+    const auto shared = std::ranges::find(field, nullptr, &ShownFieldCar::model);
+    return shared == field.end() ? nullptr : &shared->levels;
 }
 
 } // namespace
 
-Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, const Model& track)
+Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& car,
+                   const ShownCircuit& circuit, std::span<const ShownFieldCar> field)
     : device_(instance, surface), swapchain_(std::in_place, device_, surface),
       colourFormat_(swapchain_->format()),
       samples_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
-               kSceneSamples),
-      depth_(device_, depth::kFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
-             kSceneSamples),
+               sceneSamples(plan_.multisampled)),
+      depth_(device_, depth::kFormat,
+             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+             VK_IMAGE_ASPECT_DEPTH_BIT, sceneSamples(plan_.multisampled)),
+      depthOnce_(device_, depth::kFormat,
+                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT),
       scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
              VK_IMAGE_ASPECT_COLOR_BIT),
-      daylight_(goldenHour()), environment_(device_, daylight_), sky_(device_),
-      car_(device_, environment_, car, kFramesInFlight),
-      track_(device_, environment_, track, kFramesInFlight), toneMap_(device_, colourFormat_),
-      overlay_(device_, colourFormat_), timers_{GpuTimer(device_), GpuTimer(device_)} {
+      graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+              VK_IMAGE_ASPECT_COLOR_BIT),
+      daylight_(skyLight(moment_)), atmosphere_(device_), environment_(device_, atmosphere_),
+      shadow_(device_), sky_(device_, atmosphere_, samples_.samples()),
+      clouds_(device_, atmosphere_, kFramesInFlight), contactShadow_(device_, samples_.samples()),
+      flares_(device_, samples_.samples()), particles_(device_, kFramesInFlight, samples_.samples()),
+      fumes_(device_, kFramesInFlight, samples_.samples()),
+      rain_(device_, kFramesInFlight, samples_.samples()),
+      spray_(device_, kFramesInFlight, samples_.samples()),
+      racingLine_(device_, kFramesInFlight, samples_.samples()), glassWater_(device_, kFramesInFlight),
+      reflections_(device_), surfaces_(device_),
+      road_(std::make_unique<RoadSurface>(device_, circuit.road, kFramesInFlight)),
+      car_(std::make_unique<ModelView>(device_, around(*road_), partsOf(car.model, sharedLevels(field)),
+                                       kFramesInFlight, plan_.multisampled, false)),
+      track_(std::make_unique<ModelView>(device_, around(*road_), partsOf(circuit.model), kFramesInFlight,
+                                         plan_.multisampled, true)),
+      crowd_(std::make_unique<CrowdView>(device_, circuit.crowd, kFramesInFlight, samples_.samples(),
+                                         track_->frameLayout())),
+      crowdStandIns_(circuit.crowd.standIns),
+      mirrorGlass_(car.mirrors.live()
+                       ? std::make_unique<MirrorGlass>(device_, car.mirrors, samples_.samples())
+                       : nullptr),
+      mirrorStrip_(device_), glass_(device_, kFramesInFlight), overlay_(device_), bloom_(device_),
+      occlusion_(device_), toneMap_(device_),
+      picture_(device_, colourFormat_, glass_.pictureLayout(), overlay_.layout()),
+      timers_{GpuTimer(device_), GpuTimer(device_)} {
+    car_->setPaint(car.paint);
+    glassWater_.setGlass(car.glass, car.wipers);
+    if (device_.blendsThrough())
+        airHaze_.emplace(device_, atmosphere_);
+    field_ = fieldOf(field, *car_, *track_, *road_);
+    setGraphics(plan_);
     try {
         for (Frame& f : frames_)
             createFrame(f);
@@ -81,6 +126,51 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const Model& car, 
 Renderer::~Renderer() {
     device_.waitIdle();
     destroyFrames();
+}
+
+std::unique_ptr<CarField> Renderer::fieldOf(std::span<const ShownFieldCar> field, const ModelView& car,
+                                            const ModelView& circuit, const RoadSurface& road) const {
+    if (field.empty())
+        return nullptr;
+    std::vector<CarField::Kind> kinds;
+    for (const ShownFieldCar& shown : field) {
+        CarField::Kind& kind = kinds.emplace_back();
+        kind.model = shown.model != nullptr ? partsOf(*shown.model, &shown.levels) : car.parts();
+        for (const LiveryPaint* paint : shown.paints)
+            kind.paints.push_back(std::make_unique<ModelParts::Paint>(device_, *kind.model, *paint));
+    }
+    return std::make_unique<CarField>(device_, around(road), std::move(kinds), circuit, kFramesInFlight,
+                                      plan_.multisampled);
+}
+
+void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit, std::span<const ShownFieldCar> field) {
+    auto nextRoad = std::make_unique<RoadSurface>(device_, circuit.road, kFramesInFlight);
+    const auto view = [&](std::shared_ptr<ModelParts> parts, bool aside) {
+        return std::make_unique<ModelView>(device_, around(*nextRoad), std::move(parts), kFramesInFlight,
+                                           plan_.multisampled, aside);
+    };
+    auto nextCar = view(partsOf(car.model, sharedLevels(field)), false);
+    nextCar->setPaint(car.paint);
+    auto nextTrack = view(partsOf(circuit.model), true);
+    auto nextField = fieldOf(field, *nextCar, *nextTrack, *nextRoad);
+    auto nextCrowd = std::make_unique<CrowdView>(device_, circuit.crowd, kFramesInFlight,
+                                                 sceneSamples(plan_.multisampled), nextTrack->frameLayout());
+    auto nextGlass = car.mirrors.live() ? std::make_unique<MirrorGlass>(device_, car.mirrors,
+                                                                        sceneSamples(plan_.multisampled))
+                                        : nullptr;
+    // The frames in flight may still read the old ones
+    device_.waitIdle();
+    glassWater_.setGlass(car.glass, car.wipers);
+    field_ = std::move(nextField);
+    car_ = std::move(nextCar);
+    crowd_ = std::move(nextCrowd);
+    crowdStandIns_ = circuit.crowd.standIns;
+    track_ = std::move(nextTrack);
+    mirrorGlass_ = std::move(nextGlass);
+    glassDrawn_ = stripDrawn_ = false;
+    // Which they read
+    road_ = std::move(nextRoad);
+    pace_.startOver();
 }
 
 void Renderer::createFrame(Frame& frame) const {
@@ -112,12 +202,22 @@ void Renderer::destroyFrames() {
     }
 }
 
+void Renderer::setGraphics(const GraphicsPlan& plan) {
+    wanted_ = plan;
+    wanted_.airHaze = plan.airHaze && airHaze_;
+}
+
 void Renderer::attach(VkSurfaceKHR surface) {
     swapchain_.emplace(device_, surface);
     stale_ = true;
     // Everything that draws was made for the first one's format
     if (swapchain_->format() != colourFormat_)
         throw std::runtime_error("The window now takes another image format");
+}
+
+void Renderer::setGlass(std::span<const GlassPane> panes, float blur) {
+    panes_.assign(panes.begin(), panes.end());
+    blur_ = blur;
 }
 
 void Renderer::detach() {
@@ -127,22 +227,85 @@ void Renderer::detach() {
 bool Renderer::resize(VkExtent2D windowSize) {
     if (!swapchain_)
         return false;
-    if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height)
+    if (!stale_ && windowSize.width == madeFor_.width && windowSize.height == madeFor_.height) {
+        if (wanted_.multisampled != plan_.multisampled || wanted_.scale != plan_.scale ||
+            wanted_.glows != plan_.glows || wanted_.occlusionSamples != plan_.occlusionSamples ||
+            wanted_.airHaze != plan_.airHaze || wanted_.clouds != plan_.clouds ||
+            wanted_.glassWater != plan_.glassWater) {
+            // The frames in flight still use the old images
+            device_.waitIdle();
+            remakeScene();
+        }
+        plan_ = wanted_;
         return true;
+    }
     stale_ = !swapchain_->create(windowSize);
     if (stale_)
         return false;
     // Making the swapchain waited for the card, so the old images are free
-    samples_.resize(swapchain_->extent());
-    depth_.resize(swapchain_->extent());
-    if (scene_.resize(swapchain_->extent()))
-        toneMap_.read(scene_);
     overlay_.resize(swapchain_->extent());
+    remakeScene();
     madeFor_ = windowSize;
     return true;
 }
 
-bool Renderer::drawFrame(const SceneState& scene, bool withOverlay) {
+void Renderer::remakeScene() {
+    plan_ = wanted_;
+    const VkSampleCountFlagBits samples = sceneSamples(plan_.multisampled);
+    if (samples != depth_.samples()) {
+        samples_.setSamples(samples);
+        depth_.setSamples(samples);
+        sky_.setSamples(samples);
+        contactShadow_.setSamples(samples);
+        flares_.setSamples(samples);
+        particles_.setSamples(samples);
+        fumes_.setSamples(samples);
+        rain_.setSamples(samples);
+        spray_.setSamples(samples);
+        racingLine_.setSamples(samples);
+        car_->setMultisampled(plan_.multisampled);
+        track_->setMultisampled(plan_.multisampled);
+        if (field_)
+            field_->setMultisampled(plan_.multisampled);
+        crowd_->setSamples(samples, track_->frameLayout());
+        if (mirrorGlass_)
+            mirrorGlass_->setSamples(samples);
+    }
+    const auto side = [&](std::uint32_t window) {
+        const auto most = static_cast<double>(device_.largestImage());
+        return static_cast<std::uint32_t>(std::clamp(std::round(window * plan_.scale), 1.0, most));
+    };
+    const VkExtent2D size{side(extent().width), side(extent().height)};
+    if (plan_.multisampled)
+        samples_.resize(size);
+    depth_.resize(size);
+    if (scene_.resize(size)) {
+        graded_.resize(size);
+        picture_.read(graded_);
+        glass_.read(graded_);
+    }
+    ToneMap::Pictures pictures{scene_.view()};
+    if (plan_.glows) {
+        bloom_.read(scene_);
+        pictures.glow = bloom_.view();
+    }
+    // Also read by the water on the glass, whenever it rains
+    if (plan_.multisampled)
+        depthOnce_.resize(size);
+    if (plan_.airHaze)
+        airHaze_->read(depths());
+    clouds_.read(depths(), plan_.clouds);
+    if (plan_.occlusionSamples > 0) {
+        occlusion_.read(depths());
+        pictures.creases = occlusion_.view();
+        pictures.depths = depths().view();
+    }
+    toneMap_.read(pictures);
+    glassWater_.setDetail(plan_.glassWater);
+    glassWater_.read(scene_);
+}
+
+bool Renderer::drawFrame(const SceneState& scene) {
     if (!swapchain_ || stale_)
         return false;
 
@@ -163,7 +326,7 @@ bool Renderer::drawFrame(const SceneState& scene, bool withOverlay) {
     check(vkResetFences(device_.handle(), 1, &frame.done), "vkResetFences");
     check(vkResetCommandPool(device_.handle(), frame.pool, 0), "vkResetCommandPool");
     const Swapchain::Image& target = swapchain_->image(index);
-    record(frame.commands, target, timer, scene, withOverlay);
+    record(frame.commands, target, timer, scene);
 
     const VkSemaphoreSubmitInfo wait = atColourOutput(frame.acquired);
     const VkSemaphoreSubmitInfo signal = atColourOutput(target.drawn);
@@ -199,7 +362,7 @@ bool Renderer::drawFrame(const SceneState& scene, bool withOverlay) {
 }
 
 void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
-                      const SceneState& scene, bool withOverlay) {
+                      const SceneState& scene) {
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -213,37 +376,134 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     constexpr ImageUse presenting{VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
 
+    moment_ = scene.sky;
+    daylight_ = skyLight(moment_, plan_.airHaze);
+    clouds_.prepare(frame_, scene.clouds, moment_, scene.camera);
+    sky_.show(moment_, daylight_.sky, scene.clouds.clock, plan_.physicalSky, clouds_.shown());
+    adaptEye(scene);
     drawScene(commands, scene);
+    drawEffects(commands, scene);
+    drawGraded(commands, scene);
+    glass_.prepare(frame_, panes_, static_cast<float>(blur_ * plan_.scale));
+    glass_.draw(commands, frame_);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, kColourTarget);
-    if (withOverlay)
-        overlay_.beginReading(commands);
-    drawPicture(commands, target, withOverlay);
-    if (withOverlay)
-        overlay_.endReading(commands);
+    overlay_.beginReading(commands);
+    drawPicture(commands, target);
+    overlay_.endReading(commands);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, presenting);
     timer.end(commands);
     check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 }
 
-void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
-    const VkExtent2D size = extent();
-    const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
-    car_.prepare(frame_, scene.car, scene.camera, daylight_, aspect);
-    track_.prepare(frame_, {}, scene.camera, daylight_, aspect);
+std::array<float, 2> Renderer::groundBlur(const Camera& camera) {
+    const Vec3 now = camera.position;
+    const Vec3 before = std::exchange(cameraBefore_, now).value_or(now);
+    const float x = now[0] - before[0];
+    const float z = now[2] - before[2];
+    if (!plan_.groundBlur || x * x + z * z >= kCameraCut * kCameraCut)
+        return {};
+    return {x * kShutter, z * kShutter};
+}
 
-    transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
+void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
+    const VkExtent2D size = sceneExtent();
+    const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
+    const std::array<float, 4>& light = daylight_.light.toSun;
+    const Vec3 toSun{light[0], light[1], light[2]};
+    if (renewal_.due(moment_, scene.seconds, plan_.physicalSky))
+        environment_.renew(commands, moment_, daylight_, plan_.physicalSky);
+    const auto cascades = sunCascades(scene.camera, aspect, toSun, shadow_.shape());
+    const WetRoad water(scene.water);
+    road_->advance(commands, frame_, plan_.groundDetail, scene.seconds,
+                   scene.rolling ? &*scene.rolling : nullptr, water);
+    rings_.advance(scene.seconds, water.rain);
+    std::vector<RoadLamp> roadLamps;
+    std::vector<RoadBeam> roadBeams;
+    if (water.mirrorsLamps()) {
+        const Vec3& at = scene.camera.position;
+        const Vector3 eye{at[0], at[1], at[2]};
+        roadLamps = pickRoadLamps(scene.roadLamps, eye, plan_.water);
+        roadBeams = pickRoadBeams(scene.roadBeams, eye, plan_.water, nightShare(moment_.elevation));
+    }
+    const ModelView::Scene drawn{scene.camera,
+                                 daylight_.light,
+                                 aspect,
+                                 static_cast<float>(size.height),
+                                 plan_.shadows,
+                                 cascades,
+                                 plan_.groundDetail,
+                                 groundBlur(scene.camera),
+                                 plan_.carFinishes,
+                                 scene.carGrime,
+                                 scene.headlamps,
+                                 {water, plan_.water, rings_.now(), roadLamps, roadBeams}};
+    nowMs_ += scene.seconds * 1000.0;
+    pace_.setRate(plan_.reflections);
+    std::optional<VkDescriptorImageInfo> reflects;
+    // The first are drawn whole, before the car
+    if (plan_.reflections != ReflectionPace::Rate::Off)
+        reflects = reflections_.reflected();
+    car_->prepare(frame_,
+                  {scene.car, scene.carHidden, scene.carUnseen, scene.carGlow, scene.carShares,
+                   scene.carTyres, scene.carMaterials, reflects},
+                  drawn);
+    car_->parts()->renewPictures(commands, frame_);
+    ModelView::Shown circuit;
+    if (reflects) {
+        const Vec3 car{static_cast<float>(scene.carPlace[0]), static_cast<float>(scene.carPlace[1]),
+                       static_cast<float>(scene.carPlace[2])};
+        circuit.mirrored = {*reflects, CarReflections::camera(0, car).position};
+    }
+    if (plan_.crowd != CrowdDetail::None)
+        circuit.hidden = crowdStandIns_;
+    track_->prepare(frame_, circuit, drawn);
+    if (field_)
+        field_->prepare(frame_, scene.others, drawn, plan_.farCarPixels, reflects);
+    crowd_->prepare(
+        frame_,
+        {.seconds = scene.frozen ? 0.0 : scene.seconds,
+         .detail = plan_.crowd,
+         .car = scene.carPlace,
+         .flashes = scene.crowdFlashes ? smoothStep(nightShare(moment_.elevation), 0.4, 0.9) : 0.0},
+        scene.camera);
+    particles_.prepare(frame_, scene.particles, scene.fumes, scene.fumesBody);
+    fumes_.prepare(frame_, scene.fumes, scene.fumesBody);
+    prepareWater(scene, size);
+    racingLine_.prepare(frame_, scene.racingLine, scene.pitMarks, scene.roadEdges);
+    glassWater_.prepare(frame_, scene.glassWater, scene.glassBody, scene.camera, dayLevel(moment_));
+    if (glassWater_.shown())
+        glassWater_.drawMap(commands);
+    shadow_.begin(commands);
+    for (std::size_t i = 0; i < kSunCascades && plan_.shadows != SunShadows::None; i++) {
+        SunShadow::aim(commands, cascades[i]);
+        car_->drawShadow(commands, frame_, cascades[i], i);
+        if (field_)
+            field_->drawShadow(commands, i);
+        track_->drawShadow(commands, frame_, cascades[i], i);
+    }
+    shadow_.end(commands);
+    drawReflections(commands, scene, drawn);
+    drawMirrors(commands, scene, drawn);
+    clouds_.drawFromSun(commands);
+
+    if (plan_.multisampled)
+        transition(commands, samples_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSamplesBefore, kColourTarget);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
     transition(commands, depth_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, kDepthBefore, kDepthDrawing);
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    colour.imageView = samples_.view();
+    colour.imageView = scene_.view();
     colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-    colour.resolveImageView = scene_.view();
-    colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     // The sky covers whatever the car and the track don't
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    if (plan_.multisampled) {
+        colour.imageView = samples_.view();
+        colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+        colour.resolveImageView = scene_.view();
+        colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    }
     VkRenderingAttachmentInfo depthTarget{};
     depthTarget.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     depthTarget.imageView = depth_.view();
@@ -251,18 +511,226 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     depthTarget.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depthTarget.clearValue.depthStencil.depth = depth::kFarthest;
+    const bool depthsRead = readsDepths();
+    if (depthsRead && plan_.multisampled) {
+        transition(commands, depthOnce_.image(), VK_IMAGE_ASPECT_DEPTH_BIT, kDepthOnceBefore,
+                   kDepthResolving);
+        // Every card can do this one
+        depthTarget.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+        depthTarget.resolveImageView = depthOnce_.view();
+        depthTarget.resolveImageLayout = kDepthResolving.layout;
+    } else if (depthsRead) {
+        depthTarget.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    }
     beginRendering(commands, size, colour, &depthTarget);
     // The nearest first, so that less is drawn only to be covered
-    car_.drawSolid(commands, frame_);
-    track_.drawSolid(commands, frame_);
-    sky_.draw(commands, scene.camera, daylight_, aspect);
-    track_.drawSeeThrough(commands, frame_);
-    car_.drawSeeThrough(commands, frame_);
+    car_->drawSolid(commands, frame_);
+    if (mirrorGlass_ && scene.mirrors.body)
+        mirrorGlass_->draw(commands, scene.camera.viewProjection(aspect), *scene.mirrors.body);
+    if (field_)
+        field_->drawSolid(commands);
+    track_->drawSolid(commands, frame_);
+    crowd_->draw(commands, track_->frameSet(frame_));
+    const Particles::View particlesSeen{scene.camera, aspect, daylight_.light, moment_};
+    particles_.drawChunks(commands, Particles::Into::Scene, particlesSeen);
+    sky_.draw(commands, scene.camera, aspect);
+    particles_.drawMarks(commands, Particles::Into::Scene, particlesSeen);
+    if (scene.carFootprint)
+        contactShadow_.draw(commands, ContactShadow::Of::Car, *scene.carFootprint, scene.camera, aspect);
+    for (const Footprint& other : scene.othersFootprints)
+        contactShadow_.draw(commands, ContactShadow::Of::Car, other, scene.camera, aspect);
+    for (const Footprint& tyre : scene.tyreFootprints)
+        contactShadow_.draw(commands, ContactShadow::Of::Tyre, tyre, scene.camera, aspect);
+    track_->drawSeeThrough(commands, frame_);
+    if (field_)
+        field_->drawSeeThrough(commands);
+    car_->drawSeeThrough(commands, frame_);
+    racingLine_.draw(commands, scene.camera, aspect, scene.racingLineOpacity, daylight_.light.haze);
+    spray_.draw(commands);
+    rain_.drawBeams(commands, scene.camera, aspect, daylight_.light.haze[3]);
+    fumes_.draw(commands, false, scene.camera, aspect);
+    particles_.drawPuffs(commands, Particles::Into::Scene, particlesSeen);
+    flares_.draw(commands, scene.flares, scene.camera, aspect);
+    rain_.drawStreaks(commands);
     vkCmdEndRendering(commands);
     transition(commands, scene_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
+    if (depthsRead)
+        transition(commands, depths().image(), VK_IMAGE_ASPECT_DEPTH_BIT,
+                   plan_.multisampled ? kDepthResolving : kDepthDrawing, kDepthReading);
+    clouds_.drawShade(commands, scene_);
+    if (plan_.airHaze)
+        airHaze_->draw(commands, scene_, scene.camera, hazeLook(moment_, scene.camera.position[1]));
+    clouds_.draw(commands, scene_);
+    // Over everything else that is outside
+    if (glassWater_.shown())
+        glassWater_.draw(commands, scene_, depths());
 }
 
-void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& target, bool withOverlay) const {
+void Renderer::prepareWater(const SceneState& scene, VkExtent2D size) {
+    FallingRain::Shown shown{.scene = {}, .most = plan_.streaks, .beamCars = plan_.beamCars};
+    RainScene& rain = shown.scene;
+    rain.rain = moment_.rain;
+    rain.spray = scene.sprayAhead;
+    rain.windX = scene.wind[0];
+    rain.windZ = scene.wind[1];
+    rain.day = dayLevel(moment_);
+    rain.toSun = sunPlace(moment_);
+    rain.sun = sunOnRain(moment_);
+    rain.beams = scene.roadBeams;
+    if (scene.cabin)
+        rain.dry = {*scene.cabin, scene.toCabin};
+    rain_.prepare(frame_, scene.frozen ? 0.0 : scene.seconds, shown, scene.camera, size);
+    const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
+    spray_.prepare(frame_, scene.spray,
+                   sprayFrame(rain, scene.camera, aspect, daylight_.light, plan_.groundDetail));
+}
+
+void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene,
+                               const ModelView::Scene& drawn) {
+    if (scene.frozen && pace_.ready())
+        return;
+    const ReflectionPace::Step step = pace_.next(nowMs_, scene.carPlace);
+    const Vec3 car{static_cast<float>(scene.carPlace[0]), static_cast<float>(scene.carPlace[1]),
+                   static_cast<float>(scene.carPlace[2])};
+    for (int i = step.side; i < step.side + step.sides; i++) {
+        const auto side = static_cast<std::uint32_t>(i);
+        const Camera camera = CarReflections::camera(side, car);
+        const ModelView::Scene seen{camera,
+                                    drawn.daylight,
+                                    1.0F,
+                                    static_cast<float>(reflections_.size()),
+                                    drawn.shadows,
+                                    drawn.cascades,
+                                    drawn.groundDetail,
+                                    drawn.groundBlur,
+                                    drawn.carFinishes,
+                                    {},
+                                    {},
+                                    drawn.wet};
+        track_->prepareAside(frame_, side, seen);
+        if (field_)
+            field_->prepareAside(side, seen);
+        reflections_.beginSide(commands, side);
+        if (field_)
+            field_->drawAsideSolid(commands, side);
+        track_->drawAsideSolid(commands, frame_, side);
+        sky_.drawReflected(commands, camera);
+        track_->drawAsideSeeThrough(commands, frame_, side);
+        if (field_)
+            field_->drawAsideSeeThrough(commands, side);
+        reflections_.endSide(commands, side);
+    }
+    if (step.blurs)
+        reflections_.blur(commands);
+}
+
+void Renderer::drawMirrors(VkCommandBuffer commands, const SceneState& scene, const ModelView::Scene& drawn) {
+    const bool due = mirrorClock_.next(scene.seconds * 1000.0);
+    const bool glass = mirrorGlass_ && scene.mirrors.body;
+    // In the first frame that shows them in any case
+    if (glass && (due || !glassDrawn_))
+        drawBehind(commands, mirrorGlass_->behind(), mirrorGlass_->camera(*scene.mirrors.body),
+                   ModelView::kMirrorsAside, drawn);
+    glassDrawn_ = glass;
+    const bool strip = scene.mirrors.strip.has_value();
+    if (strip && (due || !stripDrawn_))
+        drawBehind(commands, mirrorStrip_.behind(), MirrorStrip::camera(scene.mirrors.strip->car),
+                   ModelView::kStripAside, drawn);
+    stripDrawn_ = strip;
+}
+
+void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const RearCamera& from,
+                          std::uint32_t picture, const ModelView::Scene& drawn) {
+    const ModelView::Scene seen{from.camera,
+                                drawn.daylight,
+                                from.aspect,
+                                static_cast<float>(view.picture().extent().height),
+                                drawn.shadows,
+                                drawn.cascades,
+                                drawn.groundDetail,
+                                drawn.groundBlur,
+                                drawn.carFinishes,
+                                {},
+                                {},
+                                drawn.wet};
+    track_->prepareAside(frame_, picture, seen);
+    if (field_)
+        field_->prepareAside(picture, seen);
+    view.begin(commands);
+    if (field_)
+        field_->drawAsideSolid(commands, picture);
+    track_->drawAsideSolid(commands, frame_, picture);
+    const Particles::View particlesSeen{from.camera, from.aspect, daylight_.light, moment_};
+    particles_.drawChunks(commands, Particles::Into::Mirror, particlesSeen);
+    sky_.drawBehind(commands, from.camera, from.aspect);
+    particles_.drawMarks(commands, Particles::Into::Mirror, particlesSeen);
+    track_->drawAsideSeeThrough(commands, frame_, picture);
+    if (field_)
+        field_->drawAsideSeeThrough(commands, picture);
+    fumes_.draw(commands, true, from.camera, from.aspect);
+    particles_.drawPuffs(commands, Particles::Into::Mirror, particlesSeen);
+    view.end(commands);
+}
+
+void Renderer::adaptEye(const SceneState& scene) {
+    const Vec3& back = scene.camera.axes.back;
+    const SunGlare::Direction view{-double{back[0]}, -double{back[1]}, -double{back[2]}};
+    // Not the moon
+    const std::array<float, 4>& sun = daylight_.sky.toSun;
+    const SunGlare::Direction toSun{sun[0], sun[1], sun[2]};
+    glare_.advance(scene.seconds,
+                   SunGlare::dazzling(view, toSun, moment_.elevation, moment_.cloud, moment_.rain));
+}
+
+void Renderer::drawEffects(VkCommandBuffer commands, const SceneState& scene) {
+    if (plan_.glows)
+        bloom_.draw(commands, static_cast<float>(glare_.glowsFrom()));
+    if (plan_.occlusionSamples > 0)
+        occlusion_.draw(commands, scene.camera, plan_.occlusionSamples);
+}
+
+void Renderer::drawGraded(VkCommandBuffer commands, const SceneState& scene) {
+    transition(commands, graded_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kSceneBefore, kColourTarget);
+    VkRenderingAttachmentInfo colour{};
+    colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colour.imageView = graded_.view();
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    beginRendering(commands, sceneExtent(), colour, nullptr);
+    const float exposure = static_cast<float>(daylight_.light.exposure * glare_.exposure()) * scene.exposure;
+    toneMap_.draw(commands,
+                  {exposure, sharpensLater() ? 0.0F : plan_.sharpness, !plan_.multisampled, plan_.glows,
+                   plan_.occlusionSamples > 0, scene.speedBlur, scene.darkening, colourLook(moment_)});
+    if (scene.mirrors.strip) {
+        // From the window's pixels to the scene's
+        MirrorStrip::Place place = scene.mirrors.strip->place;
+        const float across = static_cast<float>(sceneExtent().width) / static_cast<float>(extent().width);
+        const float down = static_cast<float>(sceneExtent().height) / static_cast<float>(extent().height);
+        place.x *= across;
+        place.width *= across;
+        place.y *= down;
+        place.height *= down;
+        place.unit *= across;
+        mirrorStrip_.draw(commands, place, exposure);
+    }
+    vkCmdEndRendering(commands);
+    transition(commands, graded_.image(), VK_IMAGE_ASPECT_COLOR_BIT, kColourTarget, kShaderRead);
+}
+
+void Renderer::setCrowd(const Crowd& crowd) {
+    auto next = std::make_unique<CrowdView>(device_, crowd, kFramesInFlight, sceneSamples(plan_.multisampled),
+                                            track_->frameLayout());
+    device_.waitIdle();
+    crowd_ = std::move(next);
+    crowdStandIns_ = crowd.standIns;
+}
+
+bool Renderer::sharpensLater() const {
+    return plan_.edgeAdaptive && plan_.scale < 1.0;
+}
+
+void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& target) {
     VkRenderingAttachmentInfo colour{};
     colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     colour.imageView = target.view;
@@ -270,9 +738,7 @@ void Renderer::drawPicture(VkCommandBuffer commands, const Swapchain::Image& tar
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     beginRendering(commands, extent(), colour, nullptr);
-    toneMap_.draw(commands, daylight_.exposure);
-    if (withOverlay)
-        overlay_.draw(commands);
+    picture_.draw(commands, sharpensLater(), plan_.sharpness, glass_.pictureSet(frame_), overlay_.set());
     vkCmdEndRendering(commands);
 }
 

@@ -1,7 +1,14 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "ui" as Ui
+import "settings" as Settings
+import "garage" as Garage
+import "conditions" as Conditions
+import "race" as Race
 
-// Laid over the 3D scene. Where nothing here takes a click or a key, the scene gets it.
+// Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
+// (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
+// takes a click or a key, the scene gets it.
 Item {
     id: root
 
@@ -13,16 +20,123 @@ Item {
     required property QtObject sound
     // ForceTest (force_test.hpp)
     required property QtObject force
+    /// What the title screen says of the circuit and the car (title_content.hpp)
+    readonly property var content: root.scene.content
+    /// The test panel in place of the title screen
+    property bool dev: false
+    /// What an action's key is, for a button's name: " (C)"
+    function keyFor(action) {
+        const keys = scene.bindings.keys[action];
+        return keys.length > 0 ? ` (${keys[0]})` : "";
+    }
+    readonly property var actionWords: ({
+        throttle: "throttle", brake: "brake", steerLeft: "left", steerRight: "right", shiftUp: "gear up", shiftDown: "gear down",
+        neutral: "neutral", handbrake: "handbrake", camera: "view", restart: "grid start", autopilot: "autopilot", hud: "HUD",
+        racingLine: "racing line", headlights: "headlights"
+    })
+    /// A page lies over the drive
+    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || raceSettingsScreen.visible
+    /// No settings were kept yet
+    property bool firstRun: false
 
     // The HUD while a car is driven, under the panel
     Hud {
+        id: hud
+
         anchors.fill: parent
         model: root.scene.hud
-        visible: model.shown && root.scene.hudShown && !root.scene.forPictures
+        mfd: root.scene.mfd
+        bindings: root.scene.bindings
+        day: root.scene
+        race: root.scene.race
+        racing: root.scene.racing
+        paused: root.scene.paused
+        odometerShown: root.scene.odometerShown
+        mirror: root.scene.mirrorPlace
+        startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
+        topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
+        visible: model.shown && root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
+        // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
+        // focus to go back to stays where it was
+        opacity: root.pageOpen ? 0 : 1
+    }
+
+    RaceBoard {
+        id: raceBoard
+
+        objectName: "raceBoard"
+        anchors.fill: parent
+        race: root.scene.race
+        topTaken: Math.max(hud.topTaken, hud.mirrorEnd)
+        fit: hud.fit
+        bindings: root.scene.bindings
+        autopilot: root.scene.autopilot
+        circuit: (root.content.circuit || {}).name || ""
+        onRestartAsked: root.scene.restartRace()
+        onMenuAsked: root.scene.toTitle()
+        onPauseAsked: root.scene.paused = true
+        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+    }
+
+    // Without the HUD the car that can't go on still says so
+    RecoveryPrompt {
+        objectName: "recoveryAlone"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 20
+        recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+                  ? root.scene.hud.recovery : ({})
+        bindings: root.scene.bindings
+        onTowAsked: root.scene.askTow()
+    }
+
+    // The computer's use, for testing: with or without the HUD, under the odometer's place at the top centre. The
+    // screens that cover the scene cover it too.
+    Rectangle {
+        id: usagePlate
+
+        objectName: "usagePlate"
+        visible: root.scene.usageShown && !root.scene.title && !root.scene.forPictures
+        opacity: root.pageOpen ? 0 : 1
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: hud.odometerTop + (hud.visible && hud.odometerShown ? 44 * hud.fit : 0)
+        width: usageText.implicitWidth + 28
+        height: usageText.implicitHeight + 16
+        color: hud.plate
+        transformOrigin: Item.Top
+        scale: hud.fit
+
+        Text {
+            id: usageText
+
+            anchors.centerIn: parent
+            // Its spaces keep the columns in place
+            textFormat: Text.PlainText
+            text: root.scene.usage
+            color: hud.chalk
+            font.family: hud.monoFamily
+            font.pixelSize: 14
+            font.variableAxes: ({ "wght": 600 })
+        }
+    }
+
+    Title {
+        id: titleScreen
+
+        objectName: "titleScreen"
+        anchors.fill: parent
+        scene: root.scene
+        content: root.content
+        firstRun: root.firstRun
+        visible: root.scene.title && !root.scene.forPictures
+        opacity: settingsScreen.visible ? 0 : 1
+        onSettingsAsked: settingsScreen.open()
     }
 
     Rectangle {
-        visible: !root.scene.forPictures
+        visible: root.dev && !root.scene.title && !root.scene.forPictures
+        // The keys go to its first button, as when it was the whole interface
+        onVisibleChanged: if (visible)
+            spinButton.forceActiveFocus()
         x: 24
         y: 24
         width: column.width + 32
@@ -42,8 +156,10 @@ Item {
                 text: root.scene.status
             }
             Button {
+                id: spinButton
+
                 objectName: "spinButton"
-                focus: true
+                focus: root.dev
                 text: root.scene.spinning ? "Stop" : "Spin"
                 onClicked: root.scene.spinning = !root.scene.spinning
             }
@@ -77,7 +193,7 @@ Item {
                 }
                 Button {
                     visible: root.scene.driving || root.scene.live
-                    text: "View: " + root.scene.seat + " (C)"
+                    text: "View: " + root.scene.seat + root.keyFor("camera")
                     onClicked: root.scene.changeSeat()
                 }
                 Button {
@@ -89,7 +205,7 @@ Item {
                 Button {
                     objectName: "gridStartButton"
                     visible: root.scene.live
-                    text: "Grid start (Backspace)"
+                    text: "Grid start" + root.keyFor("restart")
                     onClicked: root.scene.restart()
                 }
                 Button {
@@ -97,11 +213,31 @@ Item {
                     text: root.scene.speedUnit === "mph" ? "Speed: mph" : "Speed: km/h"
                     onClicked: root.scene.speedUnit = root.scene.speedUnit === "mph" ? "kmh" : "mph"
                 }
+                // Until the browsers come (step 5.5, part 3): each listed in turn
+                Button {
+                    objectName: "nextCarButton"
+                    enabled: !root.scene.loading
+                    text: root.scene.loading ? "Loading…" : "Car: " + (root.content.car || {}).title + " — next"
+                    onClicked: root.scene.nextCar()
+                }
+                Button {
+                    objectName: "nextCircuitButton"
+                    enabled: !root.scene.loading
+                    text: root.scene.loading ? "Loading…" : "Circuit: " + (root.content.circuit || {}).name + " — next"
+                    onClicked: root.scene.nextCircuit()
+                }
                 Button {
                     objectName: "forceFeedbackButton"
                     text: root.scene.forceFeedback ? "Force feedback: on" : "Force feedback: off"
                     onClicked: root.scene.forceFeedback = !root.scene.forceFeedback
                 }
+            }
+            Text {
+                visible: text !== ""
+                color: "#ff8080"
+                font.pixelSize: 16
+                textFormat: Text.PlainText
+                text: root.scene.loadProblem
             }
             Text {
                 visible: text !== ""
@@ -124,12 +260,13 @@ Item {
                 font.pixelSize: 13
                 textFormat: Text.PlainText
                 text: root.scene.live
-                      ? "Keys: W or ↑ throttle, S or ↓ brake, A D or ← → steer, F G half pedals, E Q gears, N neutral.\n"
-                        + "Gamepad: left stick steers, right stick up throttle and down brake, ✕ and □ gears.\n"
-                        + "Wheel: paddles change gear, both together neutral; the clutch counts once pressed.\n"
+                      ? "Keys: " + ["throttle", "brake", "steerLeft", "steerRight", "shiftUp", "shiftDown", "neutral", "handbrake", "camera", "restart",
+                                   "autopilot", "hud", "racingLine", "headlights"].filter(a => root.scene.bindings.keys[a].length > 0)
+                                  .map(a => `${root.scene.bindings.keys[a][0]} ${root.actionWords[a]}`).join(", ") + ".\n"
+                        + "Settings › Controls changes them, and the gamepad's and the wheel's buttons.\n"
+                        + "Wheel: both gear paddles together neutral; the clutch counts once pressed.\n"
                         + "Force feedback pulls the wheel while you drive with it, not with the autopilot.\n"
-                        + "Esc or the gamepad's Menu (Options) pauses; Backspace or View (Share) starts again from the grid.\n"
-                        + "P the autopilot, H the HUD, C the view, Ctrl+Q quits. Drag to look around; the mouse wheel zooms."
+                        + "Esc pauses, Ctrl+Q quits. Drag to look around; the mouse wheel zooms."
                       : "Drag to look around, or use the arrow keys. The mouse wheel zooms."
             }
             Row {
@@ -238,5 +375,148 @@ Item {
         anchors.fill: parent
         scene: root.scene
         visible: root.scene.paused && !root.scene.forPictures
+        opacity: root.pageOpen ? 0 : 1
+    }
+
+    // Beside the view that it moves, while the car waits
+    SeatPanel {
+        objectName: "seatPanel"
+        anchors.fill: parent
+        scene: root.scene
+        visible: root.scene.seatPanel && !root.scene.forPictures
+        opacity: root.pageOpen ? 0 : 1
+    }
+
+    // Over the pause menu
+    Garage.GarageScreen {
+        id: garageScreen
+
+        objectName: "garageScreen"
+        scene: root.scene
+        className: titleScreen.classNames[(root.scene.content.car || {}).classId] || "Road"
+        classColour: titleScreen.classColours[(root.scene.content.car || {}).classId] || "amber"
+        qualityBadges: titleScreen.qualityBadges
+        // Under the Settings screen only the scene shows (hidden by opacity: the focus to go back to stays)
+        opacity: settingsScreen.visible ? 0 : 1
+        onSettingsAsked: settingsScreen.open("driving")
+    }
+
+    Conditions.ConditionsScreen {
+        id: conditionsScreen
+
+        objectName: "conditionsScreen"
+        scene: root.scene
+    }
+
+    Race.RaceSettingsScreen {
+        id: raceSettingsScreen
+
+        objectName: "raceSettingsScreen"
+        scene: root.scene
+        lapMetres: (root.content.circuit || {}).lengthM || 0
+        onRestartAsked: restartCard.open()
+    }
+
+    // Over the title screen, the pause menu or the Garage
+    Settings.SettingsScreen {
+        id: settingsScreen
+
+        objectName: "settingsScreen"
+        scene: root.scene
+        force: root.force
+        onSeatPanelAsked: {
+            close();
+            if (garageScreen.visible)
+                garageScreen.close();
+            root.scene.openSeatPanel();
+        }
+    }
+    // Leaving for the title screen loses the drive: asked first, the safe choice under the cursor
+    Ui.ConfirmDialog {
+        id: quitCard
+
+        objectName: "quitCard"
+        title: "Quit to the main menu?"
+        text: "Ends the current session."
+        confirmLabel: "Quit to menu"
+        cancelLabel: "Keep driving"
+        icon: "leave"
+        onConfirmed: root.scene.toTitle()
+    }
+    // So does the race again
+    Ui.ConfirmDialog {
+        id: restartCard
+
+        objectName: "restartCard"
+        title: "Restart the race?"
+        text: root.scene.raceChanges ? "The race starts again from the grid with your changes, and the laps so far are lost."
+                                     : "The race starts again from the grid, and the laps so far are lost."
+        confirmLabel: root.scene.raceChanges ? "Apply & restart race" : "Restart race"
+        cancelLabel: "Keep driving"
+        icon: "restart"
+        onConfirmed: {
+            if (raceSettingsScreen.visible)
+                raceSettingsScreen.close();
+            root.scene.restartRace();
+        }
+    }
+    // The race's result works its buttons, and leaves the other keys to the drive
+    Binding {
+        target: root.scene
+        property: "resultsOpen"
+        value: raceBoard.resultsShown
+    }
+    // Their keys and pad are their own
+    Binding {
+        target: root.scene
+        property: "settingsOpen"
+        value: root.pageOpen || quitCard.visible || restartCard.visible
+    }
+    Connections {
+        target: root.scene
+
+        // From the pause menu, chosen by the game's pad reading: opened after this frame, or the menus' pad reading
+        // would hand the screen the same press of A
+        function onSettingsAsked() {
+            Qt.callLater(() => settingsScreen.open());
+        }
+        function onGarageAsked() {
+            Qt.callLater(() => garageScreen.open());
+        }
+        function onConditionsAsked() {
+            Qt.callLater(() => conditionsScreen.open());
+        }
+        function onRaceSettingsAsked() {
+            Qt.callLater(() => raceSettingsScreen.open());
+        }
+        function onRestartAsked() {
+            Qt.callLater(() => restartCard.open());
+        }
+        function onTitleAsked() {
+            Qt.callLater(() => quitCard.open());
+        }
+    }
+
+    Ui.ToastRegion {
+        id: toasts
+
+        anchors.fill: parent
+    }
+    // The car browser was left on another car
+    Connections {
+        target: root.scene
+
+        function onCarChangedTo(title) {
+            toasts.show("Car changed to " + title, "good");
+        }
+    }
+    // What went wrong shows in the test panel; without it, as a toast
+    Connections {
+        target: root.scene
+
+        function onProblemChanged() {
+            if (!root.dev && root.scene.problem !== "")
+                toasts.show(root.scene.problem, "warn");
+        }
     }
 }

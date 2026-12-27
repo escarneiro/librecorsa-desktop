@@ -1,0 +1,159 @@
+[
+ {
+  "file": "etc1s-alpha.ktx2",
+  "width": 32,
+  "height": 64,
+  "packing": "bc3",
+  "srgb": true,
+  "levels": [
+   { "bytes": 2048, "hash": "f8331ffa" },
+   { "bytes": 512, "hash": "b00dda70" },
+   { "bytes": 128, "hash": "6a28600c" },
+   { "bytes": 32, "hash": "bd68b65a" },
+   { "bytes": 16, "hash": "0ac1fbe8" },
+   { "bytes": 16, "hash": "14c9358f" },
+   { "bytes": 16, "hash": "3442a9f9" }
+  ]
+ },
+ {
+  "file": "etc1s-copies-odd.ktx2",
+  "width": 20,
+  "height": 20,
+  "packing": "rgba",
+  "srgb": true,
+  "levels": [
+   { "bytes": 1600, "hash": "12002778" },
+   { "bytes": 400, "hash": "96cf79aa" },
+   { "bytes": 100, "hash": "d300e03f" },
+   { "bytes": 16, "hash": "6af3d8a7" },
+   { "bytes": 4, "hash": "86f45658" }
+  ]
+ },
+ {
+  "file": "etc1s-high-odd.ktx2",
+  "width": 32,
+  "height": 30,
+  "packing": "rgba",
+  "srgb": true,
+  "levels": [
+   { "bytes": 3840, "hash": "e65ea9fe" }
+  ]
+ },
+ {
+  "file": "etc1s-odd.ktx2",
+  "width": 30,
+  "height": 22,
+  "packing": "rgba",
+  "srgb": true,
+  "levels": [
+   { "bytes": 2640, "hash": "525bdd76" },
+   { "bytes": 660, "hash": "7d138196" },
+   { "bytes": 140, "hash": "f7a28115" },
+   { "bytes": 24, "hash": "d30c1a4b" },
+   { "bytes": 4, "hash": "51f0b6a6" }
+  ]
+ },
+ {
+  "file": "etc1s-single.ktx2",
+  "width": 36,
+  "height": 20,
+  "packing": "bc1",
+  "srgb": false,
+  "levels": [
+   { "bytes": 360, "hash": "965f66f0" }
+  ]
+ },
+ {
+  "file": "etc1s-wide-odd.ktx2",
+  "width": 30,
+  "height": 32,
+  "packing": "rgba",
+  "srgb": true,
+  "levels": [
+   { "bytes": 3840, "hash": "2ea86fee" }
+  ]
+ },
+ {
+  "file": "etc1s.ktx2",
+  "width": 64,
+  "height": 32,
+  "packing": "bc1",
+  "srgb": true,
+  "levels": [
+   { "bytes": 1024, "hash": "d64a4962" },
+   { "bytes": 256, "hash": "6c96d265" },
+   { "bytes": 64, "hash": "f51b64a4" },
+   { "bytes": 16, "hash": "1cda13b1" },
+   { "bytes": 8, "hash": "8b105549" },
+   { "bytes": 8, "hash": "4a85e81e" },
+   { "bytes": 8, "hash": "54b87e4b" }
+  ]
+ },
+ {
+  "file": "uastc-alpha.ktx2",
+  "width": 64,
+  "height": 16,
+  "packing": "bc7",
+  "srgb": true,
+  "levels": [
+   { "bytes": 1024, "hash": "d44c954e" },
+   { "bytes": 256, "hash": "bf24dcf3" },
+   { "bytes": 64, "hash": "e46079fe" },
+   { "bytes": 32, "hash": "74f30393" },
+   { "bytes": 16, "hash": "44b9ea10" },
+   { "bytes": 16, "hash": "3368599d" },
+   { "bytes": 16, "hash": "fb733a98" }
+  ]
+ },
+ {
+  "file": "uastc-odd.ktx2",
+  "width": 13,
+  "height": 9,
+  "packing": "rgba",
+  "srgb": true,
+  "levels": [
+   { "bytes": 468, "hash": "44d504e5" }
+  ]
+ },
+ {
+  "file": "uastc-small.ktx2",
+  "width": 2,
+  "height": 1,
+  "packing": "rgba",
+  "srgb": true,
+  "levels": [
+   { "bytes": 8, "hash": "9008cc99" },
+   { "bytes": 4, "hash": "758409d2" }
+  ]
+ },
+ {
+  "file": "uastc-unpacked.ktx2",
+  "width": 16,
+  "height": 32,
+  "packing": "bc7",
+  "srgb": false,
+  "levels": [
+   { "bytes": 512, "hash": "e11d9735" },
+   { "bytes": 128, "hash": "7741efd3" },
+   { "bytes": 32, "hash": "6f1f5554" },
+   { "bytes": 16, "hash": "c30c1519" },
+   { "bytes": 16, "hash": "3dcb846a" },
+   { "bytes": 16, "hash": "00eb3cf3" }
+  ]
+ },
+ {
+  "file": "uastc.ktx2",
+  "width": 32,
+  "height": 32,
+  "packing": "bc7",
+  "srgb": true,
+  "levels": [
+   { "bytes": 1024, "hash": "75e7b060" },
+   { "bytes": 256, "hash": "cbe01670" },
+   { "bytes": 64, "hash": "08b53706" },
+   { "bytes": 16, "hash": "4035a87d" },
+   { "bytes": 16, "hash": "07fb9d35" },
+   { "bytes": 16, "hash": "867b5494" }
+  ]
+ }
+]

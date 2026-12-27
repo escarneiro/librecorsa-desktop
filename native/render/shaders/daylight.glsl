@@ -6,4 +6,5 @@ struct Daylight {
     vec4 fromBelow;
     vec4 haze;
     float exposure;
+    float surroundings;
 };

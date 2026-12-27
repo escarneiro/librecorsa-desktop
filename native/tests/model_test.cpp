@@ -27,6 +27,8 @@ struct ShapeReference {
     /// x, y and z of five triangles' corners
     float places[45];
     double gap;
+    /// Over a floor 0.03 m high at the rear axle and 0.11 m at the front
+    double raked;
 };
 struct NodeReference {
     const char* name;
@@ -240,7 +242,7 @@ TEST_CASE("a plain model is read, and an impossible one is refused") {
         R"({"bufferView": 0, "byteOffset": 18446744073709551610, "componentType": 5126, "count": 3, "type": "VEC3"})"));
     refused(triangle(R"({"bufferView": 7, "componentType": 5126, "count": 3, "type": "VEC3"})"));
     refused(triangle(R"({"bufferView": 0, "componentType": 5126, "count": -3, "type": "VEC3"})"));
-    refused(triangle(kAccessor, R"(, "extensionsRequired": ["EXT_texture_webp"])"));
+    refused(triangle(kAccessor, R"(, "extensionsRequired": ["KHR_draco_mesh_compression"])"));
     refused(triangle(kAccessor, R"(, "nodes": [{"children": [1]}, {"children": [0]}])"));
     refused(triangle(kAccessor, R"(, "nodes": [{"children": [0]}])"));
     refused(triangle(kAccessor, R"(, "nodes": [{"children": [1, 1]}, {}])"));
@@ -330,6 +332,14 @@ TEST_CASE("the floor of any shape is the web version's") {
         if (!gap)
             continue;
         CHECK(std::abs(*gap - shape.gap) < 1e-12);
+        car.chassis.wheelbase = 2.0;
+        car.chassis.gravityHeight = 0.4;
+        car.aero.map.emplace();
+        car.aero.map->frontPickup = 0.11 - 0.4;
+        car.aero.map->rearPickup = 0.03 - 0.4;
+        const auto raked = lcd::floorGap(model, car);
+        REQUIRE(raked);
+        CHECK(std::abs(*raked - shape.raked) < 1e-12);
         measured++;
     }
     CHECK(measured > 25);

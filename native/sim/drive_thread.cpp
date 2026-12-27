@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <utility>
 
 namespace lcd {
@@ -36,8 +37,15 @@ double seconds(DriveThread::Clock::duration time) {
 
 } // namespace
 
-DriveThread::DriveThread(const CarData& car, const Track& track, double pace)
-    : pace_(pace), shape_(shapeOf(car)), car_(car, track) {
+DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Ground* ground,
+                         const Walls* walls, const Traffic::Wish& others)
+    : pace_(pace), shape_(shapeOf(car)), track_(track), car_(car, track, ground, walls),
+      crew_(car_,
+            [chance = std::mt19937(std::random_device{}())]() mutable {
+                return std::uniform_real_distribution<>(0.0, 1.0)(chance);
+            }),
+      others_(others, track, ground, walls, car_.edges()), limits_(car_, track) {
+    others_.setPlayerDamage(crew_.damage());
     publish(Clock::now(), true);
     thread_ = std::thread([this] { run(); });
 }
@@ -63,6 +71,11 @@ void DriveThread::setForce(ForceOutput* output, const FfbSettings& settings) {
     force_.settings = settings;
 }
 
+void DriveThread::setForceSettings(const FfbSettings& settings) {
+    const std::lock_guard lock(forceLock_);
+    force_.settings = settings;
+}
+
 void DriveThread::releaseForce() {
     if (forceOutput_ != nullptr)
         forceOutput_->release();
@@ -72,7 +85,31 @@ void DriveThread::releaseForce() {
 
 void DriveThread::ask(std::function<void(DrivenCar&)> change) {
     const std::lock_guard lock(orders_);
-    asked_.push_back(std::move(change));
+    asked_.push_back([this, change = std::move(change)] { change(car_); });
+}
+
+void DriveThread::askCrew(std::function<void(PitCrew&)> change) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, change = std::move(change)] { change(crew_); });
+}
+
+void DriveThread::startOthers(std::uint32_t seed, DamageLevel damage) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, seed, damage] {
+        others_.start(car_, seed, damage);
+        othersOut_ = true;
+    });
+}
+
+void DriveThread::startRace(std::uint32_t seed, const RaceSetup& setup) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, seed, setup] {
+        crew_.newRun();
+        crew_.damage().level = setup.damage;
+        others_.startRace(car_, seed, setup);
+        othersOut_ = true;
+        race_.reset();
+    });
 }
 
 void DriveThread::setPaused(bool paused) {
@@ -87,8 +124,23 @@ CarPose DriveThread::pose(Clock::time_point moment) {
     const Published& newest = published_.read();
     if (newest.waits)
         return newest.drive.pose;
-    const double later = seconds(moment - newest.moment) * pace_;
-    return carriedOn(newest.drive, std::clamp(later, -kFarthestCarried, kFarthestCarried));
+    return carriedOn(newest.drive, later(newest, moment));
+}
+
+double DriveThread::later(const Published& than, Clock::time_point moment) const {
+    return std::clamp(seconds(moment - than.moment) * pace_, -kFarthestCarried, kFarthestCarried);
+}
+
+std::vector<std::optional<DriveThread::Other>> DriveThread::others(Clock::time_point moment) {
+    const Published& newest = published_.read();
+    std::vector<std::optional<Other>> out;
+    for (const std::optional<DriveState>& car : newest.others) {
+        std::optional<Other>& other = out.emplace_back();
+        if (car)
+            other = {.state = &*car,
+                     .pose = newest.waits ? car->pose : carriedOn(*car, later(newest, moment))};
+    }
+    return out;
 }
 
 DriveStats DriveThread::stats() const {
@@ -101,7 +153,7 @@ DriveStats DriveThread::stats() const {
 }
 
 bool DriveThread::takeOrders() {
-    std::vector<std::function<void(DrivenCar&)>> asked;
+    std::vector<std::function<void()>> asked;
     bool driven = false;
     {
         const std::lock_guard lock(orders_);
@@ -115,17 +167,61 @@ bool DriveThread::takeOrders() {
             rim_.add(*givenRim_, seconds(*givenAt_ - began_));
     }
     for (const auto& change : asked)
-        change(car_);
+        change();
     return driven;
 }
 
 void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment) {
     for (std::uint64_t i = 0; i < steps; i++) {
-        car_.drive(kVehicleStep, input_);
+        Race* const race = others_.race();
+        const bool over = race != nullptr && race->phase() == RaceState::Phase::Finished;
+        coolDown_.update(car_, track_, over, over && race->playerIsOut(), kVehicleStep);
+        const bool held = race != nullptr && race->holdsPlayer();
+        car_.heldOnGrid = held && race->byHand();
+        if (race != nullptr)
+            race->pedals = {.throttle = input_.throttle, .clutch = input_.clutch};
+        rollUp(race);
+        if (coolDown_.active())
+            crew_.drive(kVehicleStep, coolDown_.input());
+        else if (!held || car_.heldOnGrid)
+            crew_.drive(kVehicleStep, input_, towHeld_);
+        others_.drive(kVehicleStep, held ? std::nullopt : crew_.wallBroke());
+        judge();
         steps_++;
         feel(moment(i));
         clearShifts(input_);
     }
+}
+
+void DriveThread::followRun() {
+    const Race* const race = others_.race();
+    const bool same = limits_.limits().inRace() == (race != nullptr);
+    if (std::exchange(run_, crew_.runs()) == crew_.runs() && same)
+        return;
+    limits_.newRun(race != nullptr ? std::optional(race->setup().limits) : std::nullopt);
+}
+
+void DriveThread::judge() {
+    // s
+    constexpr double kSpeedingInPits = 5.0;
+    followRun();
+    Race* const race = others_.race();
+    if (race != nullptr && crew_.speeding() && !race->holdsPlayer())
+        race->penalise(kSpeedingInPits, RaceFault::PitSpeeding, crew_.pit().value_or(PitReading{}).limitKmh);
+    if (crew_.placed())
+        limits_.moved();
+    limits_.judge(kVehicleStep, race);
+}
+
+void DriveThread::rollUp(const Race* race) {
+    PitStops& stops = crew_.stops();
+    const std::optional<double> pace =
+        race != nullptr && !coolDown_.active() && !car_.place().pit ? race->formationPace() : std::nullopt;
+    if (stops.formation && !pace && !car_.place().pit)
+        stops.releaseLimiter();
+    stops.formation.reset();
+    if (pace)
+        stops.formation = {.pace = *pace, .assisted = !race->setup().byHand && !car_.autopilotDrives};
 }
 
 void DriveThread::feel(std::optional<double> moment) {
@@ -192,10 +288,52 @@ void DriveThread::run() {
     }
 }
 
+void DriveThread::lookAtRace() {
+    // Some twenty times a second
+    constexpr std::uint64_t kEvery = 25;
+    Race* const race = others_.race();
+    if (race == nullptr) {
+        race_.reset();
+        return;
+    }
+    if (race_ && steps_ < raceSeen_ + kEvery && race_->phase == race->phase() &&
+        race_->lights == race->lights() && race_->formation.has_value() == race->formationPace().has_value())
+        return;
+    RaceState now = race->state();
+    now.limited = !car_.autopilotDrives && crew_.stops().limiter().has_value();
+    if (const std::optional<PitReading> pit = crew_.pit(); pit && now.position > 0) {
+        RaceState::Standing& me = now.order[now.position - 1];
+        me.stops = pit->stops;
+        if (pit->phase == PitPhase::Servicing)
+            me.box = {.done = js::round((pit->total - pit->left) * 100.0) / 100.0, .total = pit->total};
+    }
+    race_ = std::make_shared<const RaceState>(std::move(now));
+    raceSeen_ = steps_;
+}
+
 void DriveThread::publish(Clock::time_point moment, bool waits) {
     Published& next = published_.next();
     next.drive = stateOf(car_);
     next.drive.steps = steps_;
+    next.drive.clutch = input_.clutch;
+    next.drive.pit = crew_.pit();
+    next.drive.recovery = crew_.recovery();
+    next.drive.damage = crew_.damaged();
+    lookAtRace();
+    next.drive.race = race_;
+    followRun();
+    next.drive.limits = limits_.reading();
+    next.drive.coolsDown = coolDown_.active();
+    // In a race it stays out
+    next.drive.wrecked = crew_.wrecked() && race_ == nullptr;
+    next.others.resize(othersOut_ ? others_.drivers().size() : 0);
+    for (std::size_t i = 0; i < next.others.size(); i++) {
+        const ComputerDriver& driver = *others_.drivers()[i];
+        if (driver.removed())
+            next.others[i].reset();
+        else
+            next.others[i] = stateOf(driver.car());
+    }
     next.moment = moment;
     next.waits = waits;
     published_.publish();

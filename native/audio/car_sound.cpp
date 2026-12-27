@@ -2,8 +2,10 @@
 
 #include "core/jsmath.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
 
 // Ported from the web version's src/lib/sim/CarAudio.ts (CarAudioEngine: buildGraph, loadEngineSounds,
 // loadRealSamples, setEngineVoice, setPaused, setMuted, update, tyreSqueal, bodyworkLevel), in the same order of
@@ -35,9 +37,9 @@ float gateLevel(bool paused) {
     return paused ? 0.0f : 0.36f;
 }
 
-/// The player's volume (always full here), 0 while muted
-float userLevel(bool muted) {
-    return muted ? 0.0f : 1.0f;
+/// The player's volume, 0 while muted
+float userLevel(bool muted, double volume) {
+    return muted ? 0.0f : static_cast<float>(volume);
 }
 
 /// Pink noise from the chance, 2.5 s of it (`createPinkNoiseBuffer`)
@@ -89,6 +91,50 @@ BufferSourceNode& loop(SoundGraph& graph, const std::shared_ptr<const SoundBuffe
     return node;
 }
 
+struct CueTone {
+    double hertz;
+    double seconds;
+    double level;
+    bool triangle;
+    /// After the first (s)
+    double from = 0.0;
+};
+
+/// `cue`'s tones, as an oscillator through a gain would play them
+std::shared_ptr<const SoundBuffer> cueOf(std::span<const CueTone> tones, double rate) {
+    // Risen after so long, and heard so long after its end (s)
+    constexpr double kRise = 0.006;
+    constexpr double kRings = 0.25;
+    double seconds = 0.0;
+    for (const CueTone& tone : tones)
+        seconds = std::max(seconds, tone.from + tone.seconds + kRings);
+    auto out = std::make_shared<SoundBuffer>();
+    out->sampleRate = rate;
+    auto& sound = out->channels.emplace_back(static_cast<std::size_t>(seconds * rate));
+    for (const CueTone& tone : tones) {
+        const auto frames = static_cast<std::size_t>((tone.seconds + kRings) * rate);
+        const double falls = tone.seconds * 0.55;
+        const auto from = static_cast<std::size_t>(tone.from * rate);
+        for (std::size_t i = 0; i < frames && from + i < sound.size(); i++) {
+            const double t = static_cast<double>(i) / rate;
+            const double level = tone.level * std::min(1.0, t / kRise) *
+                                 (t > falls ? std::exp(-(t - falls) / (tone.seconds * 0.22)) : 1.0);
+            const double turn = 2.0 * std::numbers::pi * tone.hertz * t;
+            double wave = std::sin(turn);
+            if (tone.triangle) {
+                // As many of its partials as the rate can carry
+                wave = 0.0;
+                double sign = 1.0;
+                for (int k = 1; k * tone.hertz < rate / 2.0; k += 2, sign = -sign)
+                    wave += sign * std::sin(turn * k) / (k * k);
+                wave *= 8.0 / (std::numbers::pi * std::numbers::pi);
+            }
+            sound[from + i] += static_cast<float>(level * wave);
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFiles& files, CarSoundSource source,
@@ -98,7 +144,7 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     compressor_ = &graph.add<CompressorNode>(CompressorNode::Settings{
         .threshold = -8.0f, .knee = 12.0f, .ratio = 3.5f, .attack = 0.005f, .release = 0.12f});
     master_ = &gain(graph, gateLevel(paused_));
-    user_ = &gain(graph, userLevel(muted_));
+    user_ = &gain(graph, userLevel(muted_, volume_));
     compressor_->connect(*master_);
     master_->connect(*user_);
     user_->connect(destination);
@@ -137,6 +183,15 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     axleOsc_->start(0.0);
 
     noise_ = pinkNoise(graph.sampleRate(), 2.5, random_);
+
+    // A5, and A6 with E6 (`rolling_countdown` and `rolling_green`)
+    cues_ = {cueOf(std::array{CueTone{880.0, 0.11, 0.42, true}}, graph.sampleRate()),
+             cueOf(std::array{CueTone{1760.0, 0.28, 0.44, true}, CueTone{1319.0, 0.2, 0.22, false}},
+                   graph.sampleRate()),
+             cueOf(std::array{CueTone{1175.0, 0.16, 0.3, false}, CueTone{880.0, 0.26, 0.3, false, 0.15}},
+                   graph.sampleRate())};
+    cue_ = &graph.add<BufferSourceNode>(cues_[0]);
+    cue_->connect(*master_);
 
     // The tyres' squeal, a tone, and their scrub, noise (`calculateTyreSound`)
     squealOsc_ = &oscillator(graph, 920.0f);
@@ -214,6 +269,13 @@ void CarSound::setVoice(Voice voice) {
     }
 }
 
+void CarSound::play(RaceCue cue) noexcept {
+    if (paused_ || muted_)
+        return;
+    cue_->renew(cues_[static_cast<std::size_t>(cue)]);
+    cue_->startAt(graph_.now());
+}
+
 void CarSound::setPaused(bool paused) {
     if (paused_ == paused)
         return;
@@ -221,15 +283,24 @@ void CarSound::setPaused(bool paused) {
     master_->gain.setTarget(gateLevel(paused_), graph_.now(), 0.025);
 }
 
+void CarSound::setVolume(double volume) {
+    const double v = std::min(1.0, std::max(0.0, volume));
+    if (v == volume_)
+        return;
+    volume_ = v;
+    user_->gain.setTarget(userLevel(muted_, volume_), graph_.now(), 0.04);
+}
+
 void CarSound::setMuted(bool muted) {
     muted_ = muted;
-    user_->gain.setTarget(userLevel(muted_), graph_.now(), 0.04);
+    user_->gain.setTarget(userLevel(muted_, volume_), graph_.now(), 0.04);
 }
 
 void CarSound::frame(const CarSoundInputs& in, double seconds) noexcept {
     inside_ = in.inside;
     setPaused(in.paused);
     setMuted(in.muted);
+    setVolume(in.volume);
     update(in, seconds);
 }
 
@@ -314,6 +385,8 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         b.tcActive = in.tcActive;
         b.bodywork = bodyworkLevel(in, dt);
         b.stalled = in.stalled;
+        b.shaftSpeed = in.shaftSpeed;
+        b.shaftTorque = in.shaftTorque;
         bank->update(b, dt);
     }
 
@@ -397,7 +470,8 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         axleGain_->gain.setTarget(static_cast<float>(axleAmp), now, tau);
     }
     // (Silent with a bank of its own wind)
-    const double aeroGain = bank && bank->hasWind() ? 0.0 : clamp(u2 * 0.000012, 0.0, 0.075);
+    const double aeroGain =
+        bank && (bank->hasWind() || bank->silencesWind()) ? 0.0 : clamp(u2 * 0.000012, 0.0, 0.075);
     const double aeroCutoff = 260.0 + speedMs * 14.0;
     windFilter_->frequency.setTarget(static_cast<float>(aeroCutoff), now, 0.04);
     windGain_->gain.setTarget(static_cast<float>(aeroGain), now, 0.04);

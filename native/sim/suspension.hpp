@@ -27,6 +27,8 @@ struct SuspensionPoints {
     bool strut = false;
     /// How much the leverage of spring and damper grows with travel (per m)
     double leverageGrowth = 0.0;
+
+    bool operator==(const SuspensionPoints&) const = default;
 };
 
 /// How a wheel stands, for its travel and the rack's place
@@ -39,7 +41,8 @@ struct WheelStance {
     /// rad, positive to the left. Each wheel has its own, from the steering arm, and travel changes it a
     /// little.
     double steer = 0.0;
-    // Where the kingpin meets the ground, from the middle of the contact patch (m)
+    // Where the kingpin meets the ground, from the middle of the contact patch of the wheel straight ahead
+    // (m)
     /// Inwards
     double scrub = 0.0;
     /// Forwards

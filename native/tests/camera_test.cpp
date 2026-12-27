@@ -1,5 +1,4 @@
 #include "render/camera.hpp"
-#include "render/daylight.hpp"
 
 #include <doctest/doctest.h>
 
@@ -100,12 +99,24 @@ TEST_CASE("a camera may lean") {
     CHECK(camera.axes.back[2] == about(1.0));
 }
 
-TEST_CASE("the evening sun is 14 degrees up") {
-    const lcd::Daylight light = lcd::goldenHour();
-    const auto& s = light.toSun;
-    CHECK(s[0] * s[0] + s[1] * s[1] + s[2] * s[2] == about(1.0));
-    CHECK(s[1] == about(std::sin(14.0 * std::numbers::pi / 180.0)));
-    // The web version's, which it turns by 90 degrees for a car that points to +x
-    CHECK(s[0] == about(0.774913));
-    CHECK(s[2] == about(-0.583939));
+TEST_CASE("each place in the picture shows what its ray meets, also where the picture is moved across") {
+    lcd::Camera camera = lcd::cameraAt({1.0F, 2.0F, 3.0F}, {4.0F, 1.0F, -5.0F}, {0.0F, 1.0F, 0.0F}, 0.8F);
+    camera.shiftX = 0.15F;
+    camera.shiftY = -0.1F;
+    const lcd::PictureRays rays = lcd::pictureRays(camera, 1.6F);
+    const lcd::Mat4 m = camera.viewProjection(1.6F);
+    for (const float x : {-1.0F, 0.0F, 0.7F})
+        for (const float y : {-1.0F, 0.0F, 0.4F}) {
+            // y goes down in the picture
+            std::array<float, 4> clip{};
+            for (std::size_t row = 0; row < 4; row++) {
+                clip[row] = m[12 + row];
+                for (std::size_t i = 0; i < 3; i++)
+                    clip[row] +=
+                        m[4 * i + row] *
+                        (camera.position[i] + 30.0F * (x * rays.right[i] - y * rays.up[i] - rays.back[i]));
+            }
+            CHECK(clip[0] / clip[3] == about(x));
+            CHECK(clip[1] / clip[3] == about(y));
+        }
 }

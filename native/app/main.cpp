@@ -1,25 +1,33 @@
 #include "app/content_paths.hpp"
 #include "app/frame_timings.hpp"
+#include "app/loaded_scene.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
-#include "audio/car_sound_files.hpp"
-#include "content/body_floor.hpp"
-#include "content/car_file.hpp"
-#include "content/track_file.hpp"
+#include "content/full_garage.hpp"
+#include "content/game_content.hpp"
+#include "content/garage_file.hpp"
+#include "content/player_settings.hpp"
 #include "core/strict_fp.hpp"
+#include "sim/day_clock.hpp"
+#include "sim/weather.hpp"
 
 #include <QCommandLineParser>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTime>
 #include <QVulkanInstance>
 
+#include <algorithm>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -59,39 +67,197 @@ int main(int argc, char** argv) {
     const QCommandLineOption timings("timings",
                                      "Print the frame rate and the graphics card's time every second.");
     const QCommandLineOption tone("tone", "Play a quiet test tone from the start.");
-    const QCommandLineOption carFile("car", "The model to show: a GLB file.", "file",
-                                     lcd::builtInFile(LCD_DEFAULT_CAR));
-    const QCommandLineOption trackFile("track", "The circuit to show: a track_data.json file.", "file",
-                                       lcd::builtInFile(LCD_DEFAULT_TRACK));
+    const QCommandLineOption carFile("car",
+                                     "The car to drive this time: the id of a listed one (such as "
+                                     "mod:test.pontiac-1958/bonneville-58), or a model's GLB file to show.",
+                                     "id or file");
+    const QCommandLineOption trackFile("track",
+                                       "The circuit to drive this time: the id of a listed one (such as test_pad), "
+                                       "or a track_data.json file.",
+                                       "id or file");
+    const QCommandLineOption modFolder("mods",
+                                       "A folder of mod packages to list too, before the usual ones (more than "
+                                       "one may be given).",
+                                       "folder");
     const QCommandLineOption at("at", "With --view: look at the road this many metres round the lap instead.",
                                 "metres");
     const QCommandLineOption view(
         "view",
         "For pictures: look at the car from here and hide the panel. Two angles in radians "
-        "and metres away, such as 0.65,0.2,8.",
+        "and metres away, such as 0.65,0.2,8. With --player or --autopilot: at the driven car.",
         "yaw,pitch,distance");
+    const QCommandLineOption braking("braking", "With --view: the car's brake lamps are on.");
+    const QCommandLineOption dirt("dirt", "With --view: how dirty the car is, 0 to 1.", "share");
     const QCommandLineOption recording("recording", "The drive to play: a trace of a lap.", "file",
                                        lcd::builtInRecording());
     const QCommandLineOption drive("drive",
-                                   "For pictures: the recorded drive from here (chase, cockpit or around), "
+                                   "For pictures: the recorded drive from here (cockpit, dash, tv_pod, hood, "
+                                   "nose, chase, helicopter...), "
                                    "this many seconds in, such as chase,30.",
                                    "view,seconds");
     const QCommandLineOption autopilot("autopilot", "Let the autopilot drive from the start.");
-    const QCommandLineOption player("player", "Drive the car yourself from the start, with the keys or a gamepad.");
-    const QCommandLineOption feedback("ffb", "Turn the wheel's force feedback on from the start, for this run.");
-    const QCommandLineOption settingsFile(
-        "settings",
-        "The file the settings are kept in, instead of settings.json in the system's config folder; empty for "
-        "none. Pictures and the self-test keep none.",
-        "file");
-    options.addOptions({validate, selfTest, timings, tone, carFile, trackFile, view, at, recording, drive, autopilot,
-                        player, feedback, settingsFile});
+    const QCommandLineOption player("player",
+                                    "Drive the car yourself from the start, with the keys or a gamepad.");
+    const QCommandLineOption feedback("ffb",
+                                      "Turn the wheel's force feedback on from the start, for this run.");
+    const QCommandLineOption settingsFile("settings",
+                                          "The file the settings are kept in, instead of settings.json in "
+                                          "the system's config folder; empty for "
+                                          "none. Pictures and the self-test keep none.",
+                                          "file");
+    const QCommandLineOption kit(
+        "kit",
+        "Show the interface's parts, as the web's /kit page does, instead of the game: all of "
+        "them, or one group alone (type-roles, buttons, setting-rows, choices, tabs-and-lists, text-fields, "
+        "surfaces, badges, prompts, a-settings-screen, over-scene).",
+        "group");
+    const QCommandLineOption fullscreen("fullscreen",
+                                        "Start fullscreen this time, whatever the settings keep (F11 or Alt+Enter "
+                                        "switch, and that is kept).");
+    const QCommandLineOption pits("pits",
+                                  "With --player: start this many metres before your own pit box, called in, such as "
+                                  "0 or 150.",
+                                  "metres");
+    const QCommandLineOption crash("crash",
+                                   "With --player or --autopilot: start with the car "
+                                   "broken as by a wall, and how fast it met it (m/s): front, rear, left or right, "
+                                   "such as front,14.",
+                                   "side,speed");
+    const QCommandLineOption odometer("odometer",
+                                      "Show the HUD's odometer from the start (O shows and hides it): metres along "
+                                      "the lap, the offset from the centreline and the place in the world.");
+    const QCommandLineOption usage("usage",
+                                   "Show the processors' and the graphics card's use from the start (U shows and "
+                                   "hides it).");
+    const QCommandLineOption fullGarage(
+        "full-garage", "Offer in the Garage what the web version left out in December 2026 too: springs, "
+                       "dampers, brakes, differential and more on the Scirocco and cars made on it.");
+    const QCommandLineOption crowdFlashes(
+        "crowd-flashes", "Cameras flash in the stands at night. Off, as in the web version, whose "
+                         "players found them distracting.");
+    const QCommandLineOption flags(
+        "flags", "To look at them: the marshals near the car show this flag: green, yellow, double or blue.",
+        "flag");
+    const QCommandLineOption cloudSeed(
+        "cloud-seed",
+        "Which clouds there are, by a number, instead of others each time the weather "
+        "starts. Pictures have those of 1.",
+        "number");
+    const QCommandLineOption field(
+        "field",
+        QString("So many other cars, up to %1, that the computer drives while a drive goes on; otherwise they keep "
+                "their places around the player's, to look at and to measure. They are of its model in its "
+                "liveries, or of the listed models whose ids follow, as in 20,ID,ID.")
+            .arg(lcd::CarField::kMostCars),
+        "count");
+    const QCommandLineOption fieldApart("field-apart",
+                                        "The cars of --field start in a bunch before the player's, so many metres "
+                                        "from each other, instead of all round the lap.",
+                                        "metres");
+    const QCommandLineOption windowed("windowed", "Start in a window this time, whatever the settings keep.");
+    const QCommandLineOption dev("dev",
+                                 "Start at the test panel (the scene's own controls, devices, sound and force tests) "
+                                 "instead of the title screen.");
+    const QCommandLineOption graphics("graphics",
+                                      "The graphics, whatever the settings say: low, medium or high, then if "
+                                      "wanted the scene's resolution in "
+                                      "percent and \"sharpen\", as in medium,70,sharpen.",
+                                      "preset");
+    const QCommandLineOption shadows("shadows",
+                                     "The sun's shadows, whatever Quality in the settings says: none, even "
+                                     "(the same edge everywhere) or soft "
+                                     "(softer the farther what throws them is).",
+                                     "kind");
+    const QCommandLineOption time("time",
+                                  "The hour drives start at this time, whatever the settings keep: 19:30, or "
+                                  "dawn, morning, noon, midday, afternoon, golden_hour, dusk or night.",
+                                  "hour");
+    const QCommandLineOption weather(
+        "weather",
+        "Drives start in this weather, whatever the settings keep: clear, overcast, "
+        "light_rain, heavy_rain, drying or dynamic.",
+        "name");
+    const QCommandLineOption effects(
+        "effects",
+        "To look at them: the driven car's rear tyres smoke or slide, or all are on "
+        "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
+        "list");
+    options.addOptions({effects,      weather,      time,       graphics,  validate,  shadows,  selfTest,
+                        timings,      tone,         carFile,    trackFile, modFolder, view,     at,
+                        braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits, crash,
+                        settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
+                        fullGarage,   crowdFlashes, flags,      cloudSeed, field, fieldApart});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
+    lcd::offerFullGarage(options.isSet(fullGarage));
 
+    if (options.isSet(fullscreen) && options.isSet(windowed))
+        return fail("--fullscreen and --windowed: one or the other");
     if (const char* problem = lcd::strictFpProblem())
         return fail(QString("This build's arithmetic is wrong for the physics: ") + problem);
+
+    std::optional<lcd::GraphicsChoice> graphicsWanted;
+    if (options.isSet(graphics)) {
+        const QStringList levels{"low", "medium", "high"}; // As lcd::GraphicsChoice::Quality
+        QStringList wanted = options.value(graphics).split(',');
+        graphicsWanted.emplace();
+        const auto level = levels.indexOf(wanted.takeFirst());
+        graphicsWanted->quality = static_cast<lcd::GraphicsChoice::Quality>(level);
+        graphicsWanted->sharpen = !wanted.isEmpty() && wanted.last() == "sharpen";
+        if (graphicsWanted->sharpen)
+            wanted.removeLast();
+        bool isNumber = true;
+        if (!wanted.isEmpty())
+            graphicsWanted->renderScale = wanted.takeFirst().toDouble(&isNumber) / 100.0;
+        const double scale = graphicsWanted->renderScale;
+        if (level < 0 || !isNumber || !(scale >= 0.5 && scale <= 1.5) || !wanted.isEmpty())
+            return fail(
+                "--graphics takes low, medium or high, then a resolution from 50 to 150 and \"sharpen\"");
+    }
+    lcd::CarParticles::Forced forced;
+    bool flames = false;
+    for (const QString& effect : options.value(effects).split(',', Qt::SkipEmptyParts)) {
+        if (effect == "smoke")
+            forced.smoke = true;
+        else if (effect == "slide")
+            forced.slide = true;
+        else if (effect == "gravel")
+            forced.ground = lcd::Surface::Gravel;
+        else if (effect == "grass")
+            forced.ground = lcd::Surface::Grass;
+        else if (effect == "paved")
+            forced.ground = lcd::Surface::Runoff;
+        else if (effect == "flames")
+            flames = true;
+        else
+            return fail("--effects takes smoke, slide, flames, and gravel, grass or paved");
+    }
+    const QStringList shadowKinds{"none", "even", "soft"}; // As lcd::SunShadows
+    if (options.isSet(shadows) && !shadowKinds.contains(options.value(shadows)))
+        return fail("--shadows takes none, even or soft");
+
+    std::optional<double> hour;
+    if (options.isSet(time)) {
+        const QString wanted = options.value(time);
+        hour = lcd::hourOf(wanted.toStdString());
+        if (const QTime clock = QTime::fromString(wanted, "H:mm"); clock.isValid())
+            hour = clock.hour() + clock.minute() / 60.0;
+        if (!hour)
+            return fail("--time takes an hour, such as 19:30, or the name of a time of day, such as dusk");
+    }
+
+    const std::optional<lcd::WeatherKind> sky = lcd::weatherOf(options.value(weather).toStdString());
+    if (options.isSet(weather) && !sky)
+        return fail("--weather takes clear, overcast, light_rain, heavy_rain, drying or dynamic");
+
+    const std::map<QString, lcd::PostFlag> flagNames{{"green", lcd::PostFlag::Green},
+                                                    {"yellow", lcd::PostFlag::Yellow},
+                                                    {"double", lcd::PostFlag::DoubleYellow},
+                                                    {"blue", lcd::PostFlag::Blue}};
+    const auto flag = flagNames.find(options.value(flags));
+    if (options.isSet(flags) && flag == flagNames.end())
+        return fail("--flags takes green, yellow, double or blue");
 
     std::vector<double> from;
     for (const QString& number : options.value(view).split(',', Qt::SkipEmptyParts)) {
@@ -112,26 +278,110 @@ int main(int argc, char** argv) {
     }
 
     const QStringList moment = options.value(drive).split(',');
-    const QStringList seats{"chase", "cockpit", "around"}; // As SceneControls::Seat
-    bool momentIsGood = moment.size() == 2 && seats.contains(moment[0]);
+    const std::optional<lcd::DrivingView> seat = lcd::drivingViewNamed(moment[0].toStdString());
+    bool momentIsGood = moment.size() == 2 && seat;
     const double seconds = momentIsGood ? moment[1].toDouble(&momentIsGood) : 0.0;
     if (options.isSet(drive) && !(momentIsGood && std::isfinite(seconds) && !options.isSet(view)))
         return fail("--drive takes a view and a number, such as chase,30, and no --view");
 
-    lcd::Model car;
-    double bodyDrop = 0.0;
-    std::optional<lcd::CarData> carData;
-    std::optional<lcd::ModSound> modSound;
-    std::optional<lcd::Track> track;
+    // The player's settings, unless only pictures are taken or the program tests itself
+    QString settingsPath;
+    if (!options.isSet(selfTest) && !options.isSet(view) && !options.isSet(drive))
+        settingsPath = options.isSet(settingsFile)
+                           ? options.value(settingsFile)
+                           : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.json";
+    // None kept yet: the title screen offers the quick setup, as the web's first visit does
+    const bool firstRun = settingsPath.isEmpty() || !QFileInfo::exists(settingsPath);
+    // Only for the car and circuit kept: the scene reads them all again (useSettings)
+    const lcd::PlayerSettings keptChoice = settingsPath.isEmpty()
+                                         ? lcd::PlayerSettings{}
+                                         : lcd::SettingsFile(std::filesystem::path(settingsPath.toStdString())).load();
+
+    // The cars and circuits: the folders given, the player's own (none for the self-test, which is the same
+    // everywhere), the web version's while running from the repository, and the built-in content
+    lcd::ContentPlaces places;
+    // The self-test's own package, to choose: as long as the program runs
+    QTemporaryDir selfTestMods;
+    if (options.isSet(selfTest)) {
+        try {
+            if (!selfTestMods.isValid())
+                throw std::runtime_error("No temporary folder for the self-test's package");
+            lcd::SelfTest::writeContent(lcd::builtInFolder().toStdString(), selfTestMods.path().toStdString());
+        } catch (const std::exception& e) {
+            return fail(QString::fromUtf8(e.what()));
+        }
+        places.modFolders.emplace_back(selfTestMods.path().toStdString());
+    }
+    for (const QString& folder : options.values(modFolder))
+        places.modFolders.emplace_back(folder.toStdString());
+    if (!options.isSet(selfTest))
+        for (const QString& folder : lcd::modFolders())
+            places.modFolders.emplace_back(folder.toStdString());
+    places.builtIn = lcd::builtInFolder().toStdString();
+    const auto game = std::make_shared<const lcd::GameContent>(lcd::readGameContent(places));
+    for (const lcd::ContentPackage& package : game->packages)
+        for (const std::string& error : package.errors)
+            std::fprintf(stderr, "Mod %s: %s\n", package.id.c_str(), error.c_str());
+
+    std::optional<lcd::LoadedCar> car;
+    std::optional<lcd::LoadedTrack> track;
     try {
-        track.emplace(lcd::loadTrack(options.value(trackFile).toStdString()));
-        const std::filesystem::path model = options.value(carFile).toStdString();
-        car = lcd::loadModel(model);
-        // A model on its own is shown as it is
-        carData = lcd::carOfModel(model);
-        modSound = lcd::modSoundOf(model);
-        if (carData)
-            bodyDrop = lcd::floorGap(car, *carData).value_or(0.0);
+        // A file, as it is (listed, it has its id); else a listed one's id
+        std::filesystem::path carPath;
+        std::string carId;
+        if (options.isSet(carFile)) {
+            const QString value = options.value(carFile);
+            if (QFileInfo(value).isFile()) {
+                carPath = value.toStdString();
+                for (const lcd::ContentCar& listed : game->cars)
+                    if (std::error_code e; std::filesystem::equivalent(listed.model, carPath, e))
+                        carId = listed.id;
+            } else if (const lcd::ContentCar* listed = game->car(value.toStdString())) {
+                if (listed->notDrivable)
+                    return fail(QString("%1: %2").arg(value, QString::fromStdString(*listed->notDrivable)));
+                carPath = listed->model;
+                carId = listed->id;
+            } else {
+                return fail(QString("--car %1: no such file, and no car listed by that id").arg(value));
+            }
+        } else if (const lcd::ContentCar* listed = lcd::startCar(*game, keptChoice.car)) {
+            carPath = listed->model;
+            carId = listed->id;
+        } else {
+            carPath = lcd::builtInFile(LCD_DEFAULT_CAR).toStdString();
+        }
+        std::filesystem::path trackPath;
+        std::string trackId;
+        std::filesystem::path trackPackage;
+        if (options.isSet(trackFile)) {
+            const QString value = options.value(trackFile);
+            if (QFileInfo(value).isFile()) {
+                trackPath = value.toStdString();
+                for (const lcd::ContentTrack& listed : game->tracks)
+                    if (std::error_code e; std::filesystem::equivalent(listed.data, trackPath, e)) {
+                        trackId = listed.id;
+                        trackPackage = listed.package;
+                    }
+            } else if (const lcd::ContentTrack* listed = game->track(value.toStdString())) {
+                trackPath = listed->data;
+                trackId = listed->id;
+                trackPackage = listed->package;
+            } else {
+                return fail(QString("--track %1: no such file, and no circuit listed by that id").arg(value));
+            }
+        } else if (const lcd::ContentTrack* listed = lcd::startTrack(*game, keptChoice.track)) {
+            trackPath = listed->data;
+            trackId = listed->id;
+            trackPackage = listed->package;
+        } else {
+            trackPath = lcd::builtInFile(LCD_DEFAULT_TRACK).toStdString();
+        }
+        track.emplace(lcd::loadTrackScene(trackPath, trackId, trackPackage));
+        const lcd::ContentCar* wearer = game->car(carId);
+        car.emplace(lcd::loadCar(carPath, carId,
+                                 wearer ? lcd::wornLivery(*wearer, keptChoice.carSkins) : lcd::WornLivery{}));
+        for (const std::string& note : car->notes)
+            std::fprintf(stderr, "%s\n", note.c_str());
     } catch (const std::exception& e) {
         return fail(QString::fromUtf8(e.what()));
     }
@@ -169,28 +419,51 @@ int main(int argc, char** argv) {
 
     int exitCode = 0;
     {
-        lcd::RenderWindow window(instance, std::move(car), bodyDrop, std::move(*track),
-                                 options.value(recording).toStdString(), std::move(carData));
+        lcd::RenderWindow window(instance, game, std::move(*car), std::move(*track),
+                                 {.file = options.value(recording).toStdString(),
+                                  .car = lcd::builtInFile(LCD_DEFAULT_CAR).toStdString(),
+                                  .track = lcd::builtInFile(LCD_DEFAULT_TRACK).toStdString()});
         window.setTitle("LibreCorsa Desktop");
-        if (carData) {
-            // The car's own bank, as the web plays it; without one, or with one that can't be read here, the
-            // engine loops built into the program
-            lcd::CarSoundSource source{.limiterRpm = carData->gearbox.limiter, .physicsLimiterRpm = std::nullopt};
-            std::shared_ptr<const lcd::CarSoundFiles> files;
-            if (modSound) {
-                try {
-                    files = std::make_shared<lcd::CarSoundFiles>(lcd::bankFiles(modSound->folder));
-                    source = {.limiterRpm = modSound->limiterRpm, .physicsLimiterRpm = carData->gearbox.limiter};
-                    for (const std::string& note : files->bank->notes)
-                        std::fprintf(stderr, "Sound bank: %s\n", note.c_str());
-                } catch (const std::exception& e) {
-                    std::fprintf(stderr, "%s\nThe built-in engine sound plays instead.\n", e.what());
-                }
+        if (options.isSet(field)) {
+            const QStringList parts = options.value(field).split(',');
+            bool number = false;
+            lcd::FieldWish wish{.cars = parts.first().toUInt(&number), .ids = {}};
+            if (!number || wish.cars > lcd::CarField::kMostCars)
+                return fail(QString("--field takes a number up to %1, then the ids of listed cars if wanted")
+                                .arg(lcd::CarField::kMostCars));
+            for (const QString& id : parts.mid(1))
+                wish.ids.push_back(id.toStdString());
+            if (options.isSet(fieldApart)) {
+                wish.apart = options.value(fieldApart).toDouble(&number);
+                if (!number || !(*wish.apart >= 6.0))
+                    return fail("--field-apart takes metres, 6 or more");
             }
-            if (!files)
-                files = std::make_shared<lcd::CarSoundFiles>(lcd::bundledLoops());
-            window.scene().setCarSound(std::move(files), source);
+            try {
+                window.setField(std::move(wish));
+            } catch (const std::exception& e) {
+                return fail(QString::fromUtf8(e.what()));
+            }
         }
+        window.setPage(QUrl(QStringLiteral("qrc:/qml/Main.qml")),
+                       {// The self-test goes on to the test panel after the title screen
+                        {QStringLiteral("dev"), options.isSet(dev) || options.isSet(selfTest)},
+                        {QStringLiteral("firstRun"), firstRun}});
+        // The test panel instead of the title screen
+        if (options.isSet(dev))
+            window.scene().setTitle(false);
+        if (options.isSet(kit)) {
+            const QString group = options.value(kit);
+            if (!QStringList{"all", "type-roles", "buttons", "setting-rows", "choices", "tabs-and-lists",
+                             "text-fields", "surfaces", "badges", "prompts", "a-settings-screen", "over-scene"}.contains(group))
+                return fail("--kit takes all, type-roles, buttons, setting-rows, choices, tabs-and-lists, text-fields, "
+                            "surfaces, badges, prompts, a-settings-screen or over-scene");
+            window.setPage(QUrl(QStringLiteral("qrc:/qml/Kit.qml")),
+                           {{QStringLiteral("only"), group == "all" ? QString() : group}});
+        }
+        if (graphicsWanted)
+            window.setGraphics(*graphicsWanted);
+        if (options.isSet(shadows))
+            window.setShadows(static_cast<lcd::SunShadows>(shadowKinds.indexOf(options.value(shadows))));
         window.resize(1280, 720);
         window.onError = [](const QString& why) {
             fail(why);
@@ -215,26 +488,33 @@ int main(int argc, char** argv) {
         std::optional<lcd::SelfTest> test;
         if (options.isSet(selfTest))
             test.emplace(window, validationMessages);
-        if (options.isSet(view))
-            window.scene().takePictureFrom(from[0], from[1], from[2], metres);
-        if (options.isSet(drive) &&
-            !window.scene().takePictureAt(seconds,
-                                          static_cast<lcd::SceneControls::Seat>(seats.indexOf(moment[0]))))
+        if (options.isSet(drive) && !window.scene().takePictureAt(seconds, *seat))
             return fail(window.scene().problem());
-        // The player's settings, unless only pictures are taken or the program tests itself
-        if (!options.isSet(selfTest) && !options.isSet(view) && !options.isSet(drive)) {
-            const QString file =
-                options.isSet(settingsFile)
-                    ? options.value(settingsFile)
-                    : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.json";
-            if (!file.isEmpty())
-                window.scene().useSettings(lcd::SettingsFile(std::filesystem::path(file.toStdString())));
+        if (!settingsPath.isEmpty()) {
+            const std::filesystem::path settings(settingsPath.toStdString());
+            window.scene().useSettings(lcd::SettingsFile(settings));
+            // The garage's setups beside them, as the web keeps them apart in the browser
+            window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
         }
-        // Quit in the pause menu (or Ctrl+Q): as the window's own close button
+        window.scene().forceEffects(forced, flames);
+        if (hour)
+            window.scene().startAt(*hour);
+        if (sky)
+            window.scene().startIn(*sky);
+        // Quit on the title screen (or Ctrl+Q): as the window's own close button
         QObject::connect(&window.scene(), &lcd::SceneControls::quitAsked, &window, &QWindow::close,
                          Qt::QueuedConnection);
         if (options.isSet(feedback))
             window.scene().turnForceFeedback(true);
+        if (options.isSet(odometer))
+            window.scene().setOdometerShown(true);
+        window.scene().setCrowdFlashes(options.isSet(crowdFlashes));
+        if (options.isSet(flags))
+            window.scene().setShownFlag(flag->second);
+        if (options.isSet(cloudSeed) || options.isSet(view) || options.isSet(drive))
+            window.scene().setCloudSeed(options.isSet(cloudSeed) ? options.value(cloudSeed).toUInt() : 1U);
+        if (options.isSet(usage))
+            window.scene().setUsageShown(true);
         if (options.isSet(autopilot) || options.isSet(player)) {
             if (options.isSet(autopilot))
                 window.scene().setAutopilot(true);
@@ -242,13 +522,24 @@ int main(int argc, char** argv) {
                 window.scene().setLive(true);
             if (!window.scene().live())
                 return fail("This car has no physics to drive it with");
+            if (options.isSet(pits))
+                window.scene().startInPits(options.value(pits).toDouble());
+            if (options.isSet(crash)) {
+                const QStringList hit = options.value(crash).split(',');
+                window.scene().hitCar(hit.value(0).toStdString(), hit.value(1).toDouble());
+            }
         }
+        if (options.isSet(view))
+            window.scene().takePictureFrom(from[0], from[1], from[2], metres, options.isSet(braking),
+                                           std::clamp(options.value(dirt).toDouble(), 0.0, 1.0));
         if (options.isSet(tone)) {
             window.sound().setPlaying(true);
             if (!window.sound().playing())
                 return fail(window.sound().status());
         }
-        window.show();
+        window.showAsKept(options.isSet(fullscreen) ? std::optional(true)
+                          : options.isSet(windowed) ? std::optional(false)
+                                                    : std::nullopt);
         exitCode = QGuiApplication::exec();
     }
     // The renderer is gone by now, and validation has seen whether it cleaned up

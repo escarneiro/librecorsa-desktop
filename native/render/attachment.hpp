@@ -4,7 +4,7 @@
 
 namespace lcd {
 
-/// An image on the card that is drawn to, of the window's size
+/// An image on the card that is drawn to
 class Attachment {
 public:
     Attachment(const Device& device, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect,
@@ -17,10 +17,13 @@ public:
     /// Makes it this big; its contents are lost. The card must not be using it.
     /// @returns false when it had that size already, and nothing changed
     bool resize(VkExtent2D extent);
+    /// It then has no size until resize(), if it had other samples. The card must not be using it.
+    void setSamples(VkSampleCountFlagBits samples);
 
     VkImage image() const { return image_; }
     VkImageView view() const { return view_; }
     VkExtent2D extent() const { return extent_; }
+    VkSampleCountFlagBits samples() const { return samples_; }
 
 private:
     void destroy();

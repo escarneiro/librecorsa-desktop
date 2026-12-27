@@ -1,7 +1,7 @@
 #include "audio/car_sound.hpp"
 #include "audio/car_sound_files.hpp"
 #include "audio/sound_bank.hpp"
-#include "audio/sound_file.hpp"
+#include "audio/sound_buffer.hpp"
 #include "audio/sound_graph.hpp"
 #include "core/jsmath.hpp"
 
@@ -15,7 +15,6 @@
 #include <fstream>
 #include <iterator>
 #include <numbers>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -35,11 +34,6 @@ std::vector<char> readFile(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-std::shared_ptr<const lcd::SoundBuffer> decoded(const std::filesystem::path& path) {
-    const std::vector<char> bytes = readFile(path);
-    return std::make_shared<lcd::SoundBuffer>(lcd::decodeSound(std::as_bytes(std::span(bytes))));
-}
-
 lcd::CarSoundInputs inputsOf(const Json& f) {
     lcd::CarSoundInputs in;
     in.speedKmh = f.at("speedKmh");
@@ -49,6 +43,8 @@ lcd::CarSoundInputs inputsOf(const Json& f) {
     in.gear = f.at("gear");
     in.tcCut = f.at("tcCut");
     in.tcActive = f.at("tcActive");
+    in.shaftSpeed = f.at("shaftRadS");
+    in.shaftTorque = f.at("shaftNm");
     in.stalled = f.at("stalled");
     in.boostBar = f.at("boostBar");
     for (std::size_t i = 0; i < 4; i++) {
@@ -161,19 +157,11 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
         lcd::CarSoundFiles files;
         if (car == "scirocco") {
             files = loops;
-        } else if (car == "bonneville") {
-            if (!lcd::readsVorbis()) {
-                MESSAGE("skipped, built without libvorbis: " << name);
-                continue;
-            }
-            const std::vector<char> text = readFile(kRepository / kBank / "manifest.json");
-            files.bank = lcd::readBankManifest(std::string_view(text.data(), text.size()));
-            for (const auto& view : files.bank->engine)
-                for (const auto& loop : view)
-                    files.bankFiles[loop.file] = decoded(kRepository / kBank / loop.file);
         } else if (car == "local") {
             files = lcd::bankFiles(drive.at("folder").get<std::string>());
         } else if (car == "madeup") {
+            // A made-up bank, or the Bonneville's manifest: made-up files either way, so that no decoder's build
+            // comes into it (see the tool; decoding is checked in sound_graph_test.cpp)
             files.bank = lcd::readBankManifest(drive.at("bank").at("manifest").dump());
             for (const Json& file : drive.at("bank").at("files"))
                 if (file.at("present"))
@@ -189,7 +177,7 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
 
         lcd::SoundGraph graph(sampleRate);
         lcd::CarSound sound(graph, graph.destination(), files, source, seed);
-        CHECK(sound.usesBank() == (car == "bonneville" || car == "madeup" || car == "local"));
+        CHECK(sound.usesBank() == (car == "madeup" || car == "local"));
         Driver driver(sound, frames, step, sampleRate);
         graph.start(&driver);
         std::vector<float> stereo(static_cast<std::size_t>(step) * 2);
@@ -267,7 +255,7 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     // Every part the web version reads: those it plays for the player's car are played, the others read past
     const std::string whole = "{" + engine + R"(,
         "source": "made up", "loopSeconds": 2, "silentEvents": [], "limiterParamEffect": {}, "engineFront": [],
-        "throttleGainFront": {}, "cone": {}, "driveline": {}, "mgu": {}, "granular": {"tracks": []},
+        "throttleGainFront": {}, "cone": {}, "mgu": {}, "granular": {"tracks": []},
         "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1.2}],
         "transmission": [{"file": "g.ogg", "layer": "on", "drivetrainSpeed": 70, "gain": [[0, 1]],
                           "eq": [{"db": [0, -3, 2], "hz": [400, 3000], "slope": 1}]}],
@@ -313,8 +301,9 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
 
     CHECK(refusal("{" + engine + R"(, "sirens": []})").ends_with("sirens: not a part of a sound bank"));
     CHECK(refusal("{" + engine + R"(, "oneshots": [{"file": "pop.ogg"}]})").ends_with("oneshots[0].role: missing"));
-    CHECK(refusal("{" + engine + R"(, "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1, "gain": [[0, 1]]}]})")
-              .ends_with("turbo[0].gain: not a part of a loop"));
+    CHECK(refusal("{" + engine +
+                  R"(, "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1, "rpm": [[0, 1]]}]})")
+              .ends_with("turbo[0].rpm: not a part of a loop"));
     CHECK(refusal(R"({"engine": {"ext": [], "int": [{"file": "../x.ogg", "layer": "up", "rpm": -1}]}})") ==
           "Sound bank: manifest.json can't be played:\n  engine.ext: no loops\n  engine.int[0].file: not a file name "
           "in the bank's folder\n  engine.int[0].layer: neither \"on\" nor \"off\"\n  engine.int[0].rpm: not above 0");
@@ -373,7 +362,65 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     CHECK(refusal(R"({"engine": {"ext": {}, "int": [)" + loop + "]}}").ends_with("engine.ext: no loops"));
     CHECK(refusal(R"({"engine": {"ext": [{"file": "a.ogg", "layer": "on", "rpm": 0}], "int": [)" + loop + "]}}")
               .ends_with("engine.ext[0].rpm: not above 0"));
+    // A loop at 0 is one that a table of its own tells the speed of
+    const auto still = [&](const std::string& rpm, const std::string& rate) {
+        return refusal(R"({"engine": {"ext": [{"file": "a.ogg", "layer": "on", "rpm": )" + rpm + R"(, "rate": )" + rate +
+                       R"(}], "int": [)" + loop + "]}}");
+    };
+    CHECK(still("0", "[[0, 1], [4500, 1]]") == "read");
+    CHECK(still("0", "[]").ends_with("engine.ext[0].rpm: not above 0"));
+    CHECK(still("-1", "[[0, 1], [4500, 1]]").ends_with("engine.ext[0].rpm: not above 0"));
     CHECK(refusal("{" + engine + R"(, "flatEngine": false, "shift": {"throttleCut": false}})") == "read");
+
+    // The gearbox's and the turbo's own events, with what they leave out
+    const lcd::SoundBankManifest box = lcd::readBankManifest("{" + engine + R"(,
+        "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1, "gain": [[0, 1]], "rate": [[0, 1]], "throttle": [[0, 1]]}],
+        "turboMix": {"view": {"ext": 0.5}, "maxBoost": 1.4, "bovBelow": 0.3, "bovThrottle": [[0, 1]]},
+        "driveline": {"kmhPerRadS": 1.1, "torqueRefNm": 1500, "gain": {"ext": 0.4}},
+        "gearWhine": {"file": "w.ogg", "baseHz": 900, "teeth": [14, 17]},
+        "gearMesh": {"gears": [{"drive": "d1.ogg", "coast": "c1.ogg", "shaftHz": 80}], "speedLevel": {"dbPerDoubling": 5},
+                     "resonances": [{"hz": 500, "db": 3}], "lowpassHz": 6000},
+        "gearMeshInt": {"gears": [{"drive": "d2.ogg", "coast": "c2.ogg", "shaftHz": 90, "ratio": 9}], "gain": {"int": 0.7}},
+        "tractionControl": {"file": "c.ogg", "views": {"ext": {"file": "ce.ogg"}, "int": {"file": "ci.ogg"}}},
+        "silentEvents": ["limiter", "wind"]})");
+    CHECK(box.turbo.at(0).rate.size() == 1);
+    CHECK(box.turboMix->view == std::array<double, 2>{0.5, 0.0});
+    CHECK(box.turboMix->blowOffBelow == 0.3);
+    CHECK(box.driveline->view == std::array<double, 2>{0.4, 1.0});
+    CHECK(box.driveline->floor == 0.15);
+    CHECK(!box.driveline->fullCoastTorque);
+    CHECK(box.gearWhine->teeth == std::vector<double>{14.0, 17.0});
+    CHECK(box.gearWhine->floor == 0.2);
+    CHECK(box.gearMesh->dbPerDoubling == 5.0);
+    CHECK(!box.gearMesh->refHz);
+    CHECK(box.gearMesh->resonances.at(0).q == 1.0);
+    CHECK(!box.gearMesh->pairs.at(0).ratio);
+    CHECK(box.gearMeshInside->pairs.at(0).ratio == 9.0);
+    CHECK(box.gearMeshInside->view == std::array<double, 2>{1.0, 0.7});
+    CHECK(box.noWind);
+    CHECK(!read.noWind);
+    // (A recording for both views isn't played, nor asked for, where each has its own)
+    CHECK(box.files() == std::vector<std::string>{"a.ogg", "c1.ogg", "c2.ogg", "ce.ogg", "ci.ogg", "d1.ogg",
+                                                  "d2.ogg", "t.ogg", "w.ogg"});
+    CHECK(
+        lcd::readBankManifest(
+            "{" + engine + R"(, "tractionControl": {"file": "c.ogg", "views": {"ext": {"file": "ce.ogg"}}}})")
+            .files() == std::vector<std::string>{"a.ogg", "c.ogg"});
+    refuses(R"("turboMix": {"maxBoost": 1})", "turboMix.view: missing");
+    refuses(R"("turboMix": {"view": {}, "maxBoost": 1, "bovThrottle": []})",
+            "turboMix.bovThrottle: an empty table");
+    refuses(R"("driveline": {"kmhPerRadS": 1})", "driveline.torqueRefNm: missing");
+    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 0, "teeth": [1]})", "gearWhine.baseHz: not above 0");
+    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 1, "teeth": []})",
+            "gearWhine.teeth: not a list of numbers");
+    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 1, "teeth": ["x"]})",
+            "gearWhine.teeth: not a list of numbers");
+    refuses(R"("gearMesh": {"gears": []})", "gearMesh.gears: no gears");
+    refuses(R"("gearMeshInt": {"gears": [{"drive": "../d.ogg", "coast": "c.ogg", "shaftHz": 1}]})",
+            "gearMeshInt.gears[0].drive: not a file name in the bank's folder");
+    refuses(R"("gearMesh": {"gears": [{"drive": "d.ogg", "coast": "c.ogg"}]})",
+            "gearMesh.gears[0].shaftHz: missing");
+    refuses(R"("silentEvents": "wind")", "silentEvents: not a list");
 }
 
 TEST_CASE("tables are read as the web's lerpTable reads them") {
@@ -384,4 +431,148 @@ TEST_CASE("tables are read as the web's lerpTable reads them") {
     CHECK(lcd::lerpTable(table, 1.0) == 3.0);
     CHECK(lcd::lerpTable(table, 1.5) == 4.5);
     CHECK(lcd::lerpTable(table, 9.0) == 4.0);
+}
+
+TEST_CASE("the player's volume scales the car's sound, and changes only when it is changed") {
+    constexpr double kRate = 48000.0;
+    constexpr int kStep = 1024;
+    lcd::CarSoundFiles loops;
+    for (std::size_t i = 0; i < loops.loops.size(); i++)
+        loops.loops[i] = madeUpLoop(i, 48000, kRate);
+    lcd::CarSoundSource source;
+    source.limiterRpm = 7000.0;
+    // A second of an engine held at 4000 rpm, at a volume
+    const auto heard = [&](double volume, bool muted) {
+        lcd::CarSoundInputs in;
+        in.rpm = 4000.0;
+        in.throttle = 0.6;
+        in.speedKmh = 80.0;
+        in.volume = volume;
+        in.muted = muted;
+        lcd::SoundGraph graph(kRate);
+        lcd::CarSound sound(graph, graph.destination(), loops, source, 7);
+        Driver driver(sound, std::vector<lcd::CarSoundInputs>(60, in), kStep, kRate);
+        graph.start(&driver);
+        std::vector<float> stereo(static_cast<std::size_t>(kStep) * 2);
+        std::vector<float> last;
+        for (int k = 0; k < 47; k++) {
+            graph.render(stereo);
+            if (k >= 40)
+                last.insert(last.end(), stereo.begin(), stereo.end());
+        }
+        return last;
+    };
+    const std::vector<float> full = heard(1.0, false);
+    const std::vector<float> half = heard(0.5, false);
+    const std::vector<float> none = heard(0.3, true);
+    double loud = 0.0;
+    double worst = 0.0;
+    for (std::size_t i = 0; i < full.size(); i++) {
+        loud = std::max(loud, std::abs(static_cast<double>(full[i])));
+        worst = std::max(worst, std::abs(static_cast<double>(half[i]) - 0.5 * static_cast<double>(full[i])));
+        CHECK(std::abs(none[i]) < 1e-6f);
+    }
+    CHECK(loud > 0.01);
+    // The compressor after the player's gain hears a quieter car: a little off half, never much
+    CHECK(worst < 0.05 * loud);
+    CHECK(heard(1.0, false) == full);
+}
+
+TEST_CASE("the tones of a rolling start are heard over the car, but not paused or muted") {
+    constexpr double kRate = 48000.0;
+    constexpr int kStep = 1024;
+    lcd::CarSoundFiles loops;
+    for (std::size_t i = 0; i < loops.loops.size(); i++)
+        loops.loops[i] = madeUpLoop(i, 48000, kRate);
+    lcd::CarSoundSource source;
+    source.limiterRpm = 7000.0;
+    // What a tone adds to a quiet car, on the left (0.6 s from when it starts)
+    const auto added = [&](const std::vector<lcd::RaceCue>& cues, bool paused, bool muted) {
+        std::array<std::vector<float>, 2> heard;
+        for (const bool with : {false, true}) {
+            lcd::CarSoundInputs in;
+            in.rpm = 900.0;
+            in.volume = 0.1;
+            in.paused = paused;
+            in.muted = muted;
+            lcd::SoundGraph graph(kRate);
+            lcd::CarSound sound(graph, graph.destination(), loops, source, 7);
+            Driver driver(sound, std::vector<lcd::CarSoundInputs>(60, in), kStep, kRate);
+            graph.start(&driver);
+            std::vector<float> stereo(static_cast<std::size_t>(kStep) * 2);
+            for (int k = 0; k < 48; k++) {
+                if (with && k == 20)
+                    for (const lcd::RaceCue cue : cues)
+                        sound.play(cue);
+                graph.render(stereo);
+                if (k >= 20)
+                    for (std::size_t i = 0; i < stereo.size(); i += 2)
+                        heard[with].push_back(stereo[i]);
+            }
+        }
+        for (std::size_t i = 0; i < heard[0].size(); i++)
+            heard[1][i] -= heard[0][i];
+        return heard[1];
+    };
+    const auto loudest = [](const std::vector<float>& sound, double from, double to) {
+        double most = 0.0;
+        for (auto i = static_cast<std::size_t>(from * kRate); i < static_cast<std::size_t>(to * kRate); i++)
+            most = std::max(most, std::abs(static_cast<double>(sound.at(i))));
+        return most;
+    };
+    // How much of a pitch is in it, before it fades
+    const auto pitch = [](const std::vector<float>& sound, double hertz) {
+        double a = 0.0;
+        double b = 0.0;
+        constexpr std::size_t kFrom = 960;
+        constexpr std::size_t kFrames = 1920;
+        for (std::size_t i = kFrom; i < kFrom + kFrames; i++) {
+            const double turn = 2.0 * std::numbers::pi * hertz * static_cast<double>(i) / kRate;
+            a += static_cast<double>(sound.at(i)) * std::cos(turn);
+            b += static_cast<double>(sound.at(i)) * std::sin(turn);
+        }
+        return 2.0 * std::hypot(a, b) / kFrames;
+    };
+
+    const std::vector<float> count = added({lcd::RaceCue::Count}, false, false);
+    const double loud = loudest(count, 0.0, 0.06);
+    CHECK(loud > 0.01);
+    CHECK(pitch(count, 880.0) > 0.7 * loud);
+    CHECK(pitch(count, 880.0) < 0.95 * loud); // a triangle's: 8 / pi^2
+    CHECK(pitch(count, 2640.0) == doctest::Approx(pitch(count, 880.0) / 9.0).epsilon(0.1).scale(0.0));
+    CHECK(pitch(count, 1760.0) < 0.05 * loud);
+    // Gone soon after
+    CHECK(loudest(count, 0.3, 0.55) < 0.002 * loud);
+
+    const std::vector<float> green = added({lcd::RaceCue::Green}, false, false);
+    CHECK(pitch(green, 1760.0) > 0.01);
+    CHECK(pitch(green, 1319.0) ==
+          doctest::Approx(pitch(green, 1760.0) * 0.22 / (0.44 * 0.8106)).epsilon(0.1).scale(0.0));
+    CHECK(loudest(green, 0.15, 0.2) > 0.3 * loudest(green, 0.0, 0.06));
+
+    // Each as loud as the web's gain has it, for as long
+    CHECK(pitch(green, 1760.0) / pitch(count, 880.0) == doctest::Approx(0.44 / 0.42).epsilon(0.05).scale(0.0));
+    CHECK(loudest(count, 0.1, 0.1025) / loud == doctest::Approx(std::exp(-(0.1 - 0.0605) / 0.0242)).epsilon(0.12).scale(0.0));
+    CHECK(loudest(green, 0.25, 0.2525) / loudest(green, 0.1, 0.11) ==
+          doctest::Approx(0.44 * std::exp(-(0.25 - 0.154) / 0.0616) / (0.44 + 0.22 * 0.9)).epsilon(0.2).scale(0.0));
+
+    // (`scale(0)`: else doctest's tolerance is a share of the number and 1 together)
+    // Two, the second a little after
+    const std::vector<float> blue = added({lcd::RaceCue::Blue}, false, false);
+    CHECK(pitch(blue, 1175.0) / pitch(count, 880.0) == doctest::Approx(0.3 / (0.42 * 0.8106)).epsilon(0.05).scale(0.0));
+    CHECK(pitch(blue, 880.0) < 0.1 * pitch(blue, 1175.0));
+    const std::vector<float> second(blue.begin() + static_cast<std::ptrdiff_t>(0.16 * kRate), blue.end());
+    CHECK(pitch(second, 880.0) == doctest::Approx(pitch(blue, 1175.0)).epsilon(0.05).scale(0.0));
+    CHECK(loudest(blue, 0.32, 0.36) > 0.3 * loudest(blue, 0.0, 0.06));
+    // Each fades from 0.55 of its length on
+    CHECK(loudest(blue, 0.12, 0.1225) / loudest(blue, 0.02, 0.06) ==
+          doctest::Approx(std::exp(-(0.12 - 0.088) / 0.0352)).epsilon(0.06).scale(0.0));
+    CHECK(loudest(blue, 0.4, 0.4025) / loudest(second, 0.03, 0.09) ==
+          doctest::Approx(std::exp(-(0.4 - 0.293) / 0.0572)).epsilon(0.06).scale(0.0));
+    CHECK(loudest(blue, 0.147, 0.1499) < 0.25 * loudest(blue, 0.156, 0.17));
+
+    // The next one takes over from the last
+    CHECK(added({lcd::RaceCue::Count, lcd::RaceCue::Green}, false, false) == green);
+    CHECK(loudest(added({lcd::RaceCue::Count}, true, false), 0.0, 0.55) == 0.0);
+    CHECK(loudest(added({lcd::RaceCue::Green}, false, true), 0.0, 0.55) == 0.0);
 }

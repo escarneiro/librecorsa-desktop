@@ -78,6 +78,12 @@ void LapTimer::moved() {
     times_.counts = false;
 }
 
+void LapTimer::putBack() {
+    shortStart_ = false;
+    restingAtStart_ = false;
+    times_.counts = false;
+}
+
 void LapTimer::standAt(double s) {
     lastS_ = s;
     cuts_.reset();
@@ -158,7 +164,7 @@ void LapTimer::finishSector(int sector) {
 
 void LapTimer::finishLap(double speed) {
     const double took = time_ - lapStart_;
-    const bool counts = !shortStart_ && times_.counts;
+    const bool counts = !shortStart_ && times_.counts && !undecided_;
     shortStart_ = false;
     finishSector(3);
     lapStart_ = time_;

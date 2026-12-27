@@ -2,7 +2,29 @@
 add_library(lcd_hud STATIC
     blade.cpp
     blade.hpp
+    damage_words.cpp
+    damage_words.hpp
+    hud_map.cpp
+    hud_map.hpp
     hud_format.cpp
-    hud_format.hpp)
+    hud_format.hpp
+    hud_mirror.cpp
+    hud_mirror.hpp
+    hud_notices.cpp
+    hud_notices.hpp
+    mfd_sheets.cpp
+    mfd_sheets.hpp
+    pit_sheets.cpp
+    pit_sheets.hpp
+    race_control.cpp
+    race_control.hpp
+    race_feed.cpp
+    race_feed.hpp
+    race_tables.cpp
+    race_tables.hpp
+    start_board.cpp
+    start_board.hpp
+    tyre_card.cpp
+    tyre_card.hpp)
 target_include_directories(lcd_hud PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_hud PUBLIC lcd_sim)

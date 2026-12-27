@@ -1,14 +1,39 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Shapes
+import "ui" as Ui
+import "race" as Race
 
 // The web version's default HUD layout, Blade (BladeHud.tsx), as far as it is ported: the instrument across the bottom
 // centre (speed, the raised gear tile with the rev lights closing in on it, the delta to the best lap, the revs) and
-// the lap timing top right. Hard plates only: no radius, no blur. Sizes are the web's CSS pixels, scaled as its
+// the lap timing top right, the order window's header and the circuit's map top left. Hard plates only: no radius, no blur. Sizes are the web's CSS pixels, scaled as its
 // `useBladeFit` scales them; colours are its palette (globals.css). The readings are HudModel's (hud_model.hpp).
 Item {
     id: hud
 
     required property QtObject model
+    /// The in-car menu's (MfdModel), and the keys and buttons that it shows (ControlBindings)
+    required property QtObject mfd
+    required property QtObject bindings
+    /// The race against the computer's drivers (RaceModel), while `racing`
+    required property QtObject race
+    property bool racing: false
+    property bool paused: false
+    /// The hour and the weather are SceneControls'
+    required property QtObject day
+    /// The odometer, for testing (SceneControls::odometerShown)
+    property bool odometerShown: false
+    /// Where the top centre is free from (px): under what else is drawn there
+    property real topTaken: 0
+    /// The mirror at the top of the screen, which the scene draws (SceneControls::mirrorPlace)
+    property rect mirror
+    /// Down to where a race's start has the top centre (px)
+    property real startEnd: 0
+    /// Under the mirror
+    readonly property real mirrorEnd: mirror.height > 0 ? mirror.y + mirror.height + 10 : 0
+
+    /// Of the odometer
+    readonly property real odometerTop: Math.max(edge, mirrorEnd)
 
     // useBladeFit: past 2.4:1 the HUD keeps to a centred frame, and it shrinks with a smaller screen to 0.9
     readonly property real frameW: Math.min(width, height * 2.4)
@@ -29,6 +54,8 @@ Item {
     // The skew of every slanted part: -12°
     readonly property real slant: Math.tan(12 * Math.PI / 180)
 
+    readonly property string monoFamily: mono.name
+
     FontLoader {
         id: mono
         source: "qrc:/fonts/geist-mono.woff2"
@@ -36,6 +63,14 @@ Item {
     FontLoader {
         id: display
         source: "qrc:/fonts/chakra-petch-700-italic.woff2"
+    }
+
+    function clock(hour) {
+        const minutes = Math.round(hour * 60) % (24 * 60);
+        return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+    }
+    function warmth(degrees) {
+        return Math.round(day.fahrenheit ? degrees * 9 / 5 + 32 : degrees) + "°";
     }
 
     // Text in the HUD's mono face (lc-mono, tabular figures) at a weight of its variable font
@@ -87,6 +122,56 @@ Item {
             PathLine { x: slanted.width - slanted.height / 2 * hud.slant; y: slanted.height }
             PathLine { x: -slanted.height / 2 * hud.slant; y: slanted.height }
             PathLine { x: slanted.height / 2 * hud.slant; y: 0 }
+        }
+    }
+    // A warning at the top centre (WrongWayNotice, LowFuelNotice): a glass pill with its badge and a word beside it,
+    // ringed in its tone; an urgent one glows and pulses (lc-alert)
+    component Notice: Item {
+        id: notice
+
+        property string tone: "bad"
+        property string icon
+        property string title
+        property string detail
+        property bool urgent: false
+        readonly property color ring: tone === "bad" ? Ui.Theme.alpha(Ui.Theme.loss, 0.7) : Ui.Theme.alpha(Ui.Theme.caution, 0.6)
+
+        /// One slim line (the web's `compact`): no detail, 28 px high
+        readonly property bool slim: hud.model.noticesCompact
+
+        width: noticeRow.width + (slim ? 16 : 22)
+        height: slim ? 28 : 36
+
+        Race.NoticeGlass {
+            anchors.fill: parent
+            ring: notice.ring
+            urgent: notice.urgent
+        }
+        Row {
+            id: noticeRow
+
+            x: notice.slim ? 5 : 7
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: notice.slim ? 6 : 8
+
+            Ui.Badge {
+                anchors.verticalCenter: parent.verticalCenter
+                tone: notice.tone
+                variant: "solid"
+                size: "sm"
+                icon: notice.icon
+                text: notice.title
+            }
+            Mono {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !notice.slim
+                text: notice.detail
+                size: 9
+                weight: 700
+                tracking: 0.18
+                font.capitalization: Font.AllUppercase
+                color: hud.fog
+            }
         }
     }
     // A cell of the lap timing's grid: its label left, its value right
@@ -148,6 +233,472 @@ Item {
                 color: parent.parent.tone
             }
         }
+    }
+
+    // ---- Top left: the order window's header, and the circuit under it ----
+    Column {
+        id: topLeft
+        x: hud.edge
+        y: hud.edge
+        width: 408
+        transform: Scale {
+            xScale: hud.fit
+            yScale: hud.fit
+        }
+
+        Race.OrderWindow {
+            objectName: "hudRace"
+            visible: hud.racing
+            width: parent.width
+            race: hud.race
+        }
+        // OrderHeader: the session, the lap, and the chip of a lap that won't count
+        Rectangle {
+            objectName: "hudOrderHeader"
+            visible: !hud.racing
+            width: parent.width
+            height: 36
+            color: hud.plate
+
+            Item {
+                id: sessionCell
+                width: sessionWord.implicitWidth + 28
+                height: parent.height
+                Text {
+                    id: sessionWord
+                    x: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: hud.model.session
+                    font.family: display.name
+                    font.pixelSize: 17
+                    font.bold: true
+                    font.italic: true
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 17 * 0.01
+                    color: hud.chalk
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    width: 1
+                    height: parent.height
+                    color: "#1fffffff" // white at 12 %
+                }
+            }
+            Mono {
+                objectName: "hudLapWord"
+                anchors.left: sessionCell.right
+                anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                text: hud.model.lapWord
+                size: 16
+                weight: 700
+                font.capitalization: Font.AllUppercase
+            }
+            Rectangle {
+                visible: hud.model.lapInvalid
+                anchors.right: parent.right
+                height: parent.height
+                width: invalidRow.implicitWidth + 28
+                color: hud.loss
+                Row {
+                    id: invalidRow
+                    x: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    Ui.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "trackLimits"
+                        size: 14
+                        colour: hud.voidInk
+                    }
+                    Mono {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Invalid"
+                        size: 11
+                        weight: 800
+                        tracking: 0.14
+                        font.capitalization: Font.AllUppercase
+                        color: hud.voidInk
+                    }
+                }
+            }
+        }
+
+        // OrderFooter: the weather, of which what doesn't fit goes, the last first; and the track limits
+        Rectangle {
+            objectName: "hudWeather"
+            width: parent.width
+            height: 26
+            color: hud.deep
+
+            Rectangle {
+                width: parent.width
+                height: 1
+                color: "#1fffffff"
+            }
+            Flow {
+                x: 12
+                y: 1
+                width: parent.width - 36 - limits.width
+                height: 25
+                spacing: 12
+                clip: true
+
+                component Cell: Item {
+                    default property alias parts: cells.data
+                    width: cells.implicitWidth
+                    height: 25
+                    Row {
+                        id: cells
+                        height: parent.height
+                        spacing: 6
+                    }
+                }
+                component Reading: Cell {
+                    property alias name: word.text
+                    property alias value: figure.text
+                    Label {
+                        id: word
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Mono {
+                        id: figure
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 12
+                        weight: 700
+                        tracking: 0.04
+                    }
+                }
+
+                Cell {
+                    visible: hud.day.timePasses
+                    Mono {
+                        objectName: "hudClock"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: hud.clock(hud.day.hour)
+                        size: 12
+                        weight: 700
+                        tracking: 0.04
+                    }
+                }
+                Cell {
+                    Ui.Icon {
+                        visible: hud.day.raining
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: hud.day.rainingHard ? "weatherStorm" : "weatherRain"
+                        size: 12
+                        colour: hud.cyan
+                    }
+                    Label {
+                        objectName: "hudSurface"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: hud.day.roadSurface
+                        color: hud.day.raining ? hud.cyan : hud.slate
+                    }
+                }
+                Reading {
+                    objectName: "hudAir"
+                    name: "Air"
+                    value: hud.warmth(hud.day.airTemperature)
+                }
+                Reading {
+                    objectName: "hudTrack"
+                    name: "Track"
+                    value: hud.warmth(hud.day.roadTemperature)
+                }
+            }
+            Row {
+                id: limits
+
+                readonly property var foot: hud.model.limitsFoot
+
+                objectName: "hudLimits"
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                y: 1
+                height: 25
+                spacing: 6
+
+                Mono {
+                    visible: text !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: limits.foot.penalty
+                    size: 12
+                    weight: 700
+                    color: hud.loss
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Limits"
+                }
+                Mono {
+                    objectName: "hudLimitsCount"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: limits.foot.count
+                    size: 12
+                    weight: 700
+                    tracking: 0.04
+                    color: limits.foot.any ? Ui.Theme.caution : hud.chalk
+                }
+                Row {
+                    visible: limits.foot.squares > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    leftPadding: 2
+                    spacing: 3
+
+                    Repeater {
+                        model: limits.foot.squares
+
+                        Rectangle {
+                            required property int index
+
+                            width: 8
+                            height: 8
+                            color: index < limits.foot.filled ? Ui.Theme.caution : Ui.Theme.line
+                        }
+                    }
+                }
+            }
+        }
+        // The map's margin
+        Item {
+            width: 1
+            height: 24
+        }
+
+        // BladeMap: the circuit in map units, shown through its viewBox; zoomed, turned about the car and cut to
+        // a circle round it
+        Item {
+            id: map
+            objectName: "hudMap"
+            x: 8
+            width: hud.model.mapWidth
+            height: hud.model.mapHeight
+
+            readonly property real u: hud.model.mapUnit
+            readonly property rect box: hud.model.mapViewBox
+            readonly property point car: hud.model.mapCar
+            readonly property bool local: hud.model.mapLocal
+            readonly property var start: hud.model.mapStart
+
+            // From map units to the box: the viewBox's corner to 0, then pixels
+            component InMap: Item {
+                id: inMap
+                property bool turned: false
+                transform: [
+                    Rotation {
+                        origin.x: map.car.x
+                        origin.y: map.car.y
+                        angle: inMap.turned && map.local ? hud.model.mapRotation : 0
+                    },
+                    Translate {
+                        x: -map.box.x
+                        y: -map.box.y
+                    },
+                    Scale {
+                        xScale: 1 / map.u
+                        yScale: 1 / map.u
+                    }
+                ]
+            }
+            component Road: ShapePath {
+                fillColor: "transparent"
+                joinStyle: ShapePath.RoundJoin
+                capStyle: ShapePath.RoundCap
+                PathSvg {
+                    path: hud.model.mapPath
+                }
+            }
+            component StartLine: ShapePath {
+                fillColor: "transparent"
+                capStyle: ShapePath.FlatCap
+                startX: map.start[0]
+                startY: map.start[1]
+                PathLine {
+                    x: map.start[2]
+                    y: map.start[3]
+                }
+            }
+
+            Item {
+                id: drawing
+                width: map.width
+                height: map.height
+                // Zoomed, only the circle round the car shows
+                layer.enabled: map.local
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: circleMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
+
+                // The road's dark edge: one stroke at 72 %, its overlaps not darker (as an SVG path's). The strokes
+                // are triangles drawn at 4 times the size and shrunk, for smooth edges: the curve renderer leaves
+                // specks where the path's many short pieces meet, and Qt's multisampled layers trip Vulkan's
+                // synchronisation checks when redrawn every frame
+                Item {
+                    width: map.width
+                    height: map.height
+                    opacity: 0.72
+                    layer.enabled: true
+                    layer.textureSize: Qt.size(width * 4, height * 4)
+                    layer.mipmap: true
+                    layer.smooth: true
+                    InMap {
+                        turned: true
+                        Shape {
+                            Road {
+                                strokeColor: hud.voidInk
+                                strokeWidth: 11 * map.u
+                            }
+                        }
+                    }
+                }
+                Item {
+                    width: map.width
+                    height: map.height
+                    layer.enabled: true
+                    layer.textureSize: Qt.size(width * 4, height * 4)
+                    layer.mipmap: true
+                    layer.smooth: true
+                InMap {
+                    turned: true
+                    Shape {
+                        Road {
+                            strokeColor: hud.chalk
+                            strokeWidth: 4 * map.u
+                        }
+                        StartLine {
+                            strokeColor: hud.voidInk
+                            strokeWidth: 7 * map.u
+                        }
+                        StartLine {
+                            strokeColor: hud.chalk
+                            strokeWidth: 4 * map.u
+                        }
+                    }
+                }
+                }
+            }
+            Item {
+                id: circleMask
+                width: map.width
+                height: map.height
+                visible: false
+                layer.enabled: true
+                Rectangle {
+                    // r × 0.98 round the car, which is in the middle
+                    readonly property real d: 2 * map.u > 0 ? 2 * hud.model.mapRadius * 0.98 / map.u : 0
+                    x: (map.width - d) / 2
+                    y: (map.height - d) / 2
+                    width: d
+                    height: d
+                    radius: d / 2
+                    antialiasing: true
+                    color: "black"
+                }
+            }
+
+            InMap {
+                Shape {
+                    preferredRendererType: Shape.CurveRenderer
+                    // Zoomed: the ring round what is shown
+                    ShapePath {
+                        fillColor: "transparent"
+                        strokeColor: map.local ? Qt.rgba(0xf5 / 255, 0xf7 / 255, 0xfa / 255, 0.16) : "transparent"
+                        strokeWidth: 1.5 * map.u
+                        PathAngleArc {
+                            centerX: map.car.x
+                            centerY: map.car.y
+                            radiusX: hud.model.mapRadius * 0.98
+                            radiusY: hud.model.mapRadius * 0.98
+                            startAngle: 0
+                            sweepAngle: 360
+                        }
+                    }
+                }
+            }
+            // The race's other cars, the leader over the rest, and the player's over all
+            component Dot: Rectangle {
+                id: dot
+
+                property point at
+                property real reach: 10.5
+                property string number
+                property real numberSize: 10.5
+                property color ink: hud.voidInk
+
+                x: (at.x - map.box.x) / map.u - reach
+                y: (at.y - map.box.y) / map.u - reach
+                width: 2 * reach
+                height: width
+                radius: reach
+                antialiasing: true
+                border.color: hud.voidInk
+
+                Mono {
+                    anchors.centerIn: parent
+                    text: dot.number
+                    size: dot.numberSize
+                    weight: 800
+                    color: dot.ink
+                }
+            }
+            Repeater {
+                model: hud.model.mapCars.length
+
+                Dot {
+                    required property int index
+                    readonly property var car: hud.model.mapCars[index] ?? ({ x: 0, y: 0 })
+
+                    objectName: "hudMapCar"
+                    visible: car.shown === true
+                    opacity: car.out ? 0.45 : 1
+                    at: Qt.point(car.x, car.y)
+                    color: car.colour ?? "transparent"
+                    border.width: 2
+                    number: car.position ?? ""
+                    numberSize: car.size ?? 10.5
+                    ink: car.dark ? hud.voidInk : hud.chalk
+                }
+            }
+            Dot {
+                objectName: "hudMapPlayer"
+                at: map.car
+                reach: 13.25
+                color: hud.volt
+                border.width: 2.5
+                number: hud.model.mapPlace > 0 ? hud.model.mapPlace : ""
+                numberSize: hud.model.mapPlaceSize
+            }
+        }
+        Item {
+            width: 1
+            height: 12
+            visible: damagePanel.visible
+        }
+        DamagePanel {
+            id: damagePanel
+
+            objectName: "damagePanel"
+            width: parent.width
+            damage: hud.model.damage
+        }
+    }
+
+    // A frame round the mirror, so that its sky is never taken for the real one
+    Item {
+        objectName: "mirrorFrame"
+        visible: hud.mirror.height > 0
+        x: hud.mirror.x
+        y: hud.mirror.y
+        width: hud.mirror.width
+        height: hud.mirror.height
+
+        Ui.BoxShadow { anchors.fill: parent; radius: 6; offsetY: 14; blur: 40; colour: "#80000000" }
+        Ui.BoxShadow { anchors.fill: parent; radius: 6; spread: 4; colour: "#24ffffff" }
+        Ui.BoxShadow { anchors.fill: parent; radius: 6; spread: 3; colour: hud.voidInk }
     }
 
     // ---- Top right: lap timing ----
@@ -415,6 +966,208 @@ Item {
                 font.bold: true
                 font.italic: true
                 color: hud.voidInk
+            }
+        }
+    }
+    // Bottom right: the in-car menu, beside the blade where there is room for it (its end slants away), else above.
+    // Which of them holds until the room is 8 px past the limit, so a line that grows doesn't make it hop
+    Mfd {
+        id: mfdPanel
+
+        objectName: "mfd"
+        model: hud.mfd
+        bindings: hud.bindings
+
+        readonly property real room: hud.width / 2 - hud.edge - blade.width / 2 * hud.fit - width * hud.fit
+        property bool beside: true
+        onRoomChanged: beside = room >= (beside ? -8 : 8)
+
+        anchors.right: parent.right
+        anchors.rightMargin: hud.edge
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round(108 * hud.fit))
+        transform: Scale {
+            origin.x: mfdPanel.width
+            origin.y: mfdPanel.height
+            xScale: hud.fit
+            yScale: hud.fit
+        }
+    }
+
+    // What happens in the race, clear of the order window; nothing is used up while the car waits
+    Race.Broadcast {
+        objectName: "hudBroadcast"
+        visible: hud.racing && !hud.paused
+        race: hud.race
+        anchors.right: parent.right
+        anchors.rightMargin: Math.min(24, Math.max(14, hud.width * 0.022))
+        y: parent.height * 0.38
+        transformOrigin: Item.TopRight
+        scale: hud.fit
+    }
+
+    // The odometer, for finding a place on the circuit while testing: not the web's, top centre
+    Rectangle {
+        objectName: "hudOdometer"
+        visible: hud.odometerShown
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: hud.odometerTop
+        width: odometerText.implicitWidth + 28
+        height: 36
+        color: hud.plate
+        transformOrigin: Item.Top
+        scale: hud.fit
+
+        Mono {
+            id: odometerText
+            anchors.centerIn: parent
+            text: hud.model.odometer
+            size: 16
+            weight: 600
+        }
+    }
+
+    // The warnings, one under another, below the odometer and what else has the top centre
+    Column {
+        objectName: "hudNotices"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(20, hud.topTaken, hud.mirrorEnd, hud.startEnd, hud.odometerShown ? hud.odometerTop + 44 * hud.fit : 0)
+        spacing: 12
+        transformOrigin: Item.Top
+        scale: hud.fit
+
+        // The race's last lap, as the leader starts it
+        Rectangle {
+            objectName: "finalLapNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.racing && hud.race.finalLap
+            width: lastLap.width + 26
+            height: 40
+            radius: Ui.Theme.rowRadius
+            color: Ui.Theme.alpha(Ui.Theme.void_, 0.84)
+            border.width: 1
+            border.color: Ui.Theme.alpha(Ui.Theme.caution, 0.7)
+
+            Row {
+                id: lastLap
+
+                x: 10
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+
+                Race.Flag {
+                    anchors.verticalCenter: parent.verticalCenter
+                    kind: "white"
+                    size: 22
+                }
+                Ui.UiText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "disp"
+                    size: 17
+                    lineHeightFactor: 1
+                    color: Ui.Theme.caution
+                    text: "Final lap"
+                }
+            }
+        }
+        Race.ControlNotice {
+            objectName: "limitsNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.model.limits
+            slim: hud.model.noticesCompact
+        }
+        Notice {
+            objectName: "wrongWayNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.model.wrongWay
+            icon: "warning"
+            title: "Wrong way"
+            detail: "Turn around"
+            urgent: true
+        }
+        PitPill {
+            objectName: "pitPill"
+            anchors.horizontalCenter: parent.horizontalCenter
+            pit: hud.model.pit
+        }
+        Notice {
+            objectName: "lowFuelNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.model.lowFuel !== ""
+            tone: urgent ? "bad" : "warn"
+            icon: "fuel"
+            title: urgent ? "Fuel critical" : "Low fuel"
+            detail: hud.model.fuelLeft
+            urgent: hud.model.lowFuel === "critical"
+        }
+        RecoveryPrompt {
+            objectName: "recoveryPrompt"
+            anchors.horizontalCenter: parent.horizontalCenter
+            recovery: hud.model.recovery
+            bindings: hud.bindings
+            slim: hud.model.noticesCompact
+            onTowAsked: hud.day.askTow()
+        }
+        Race.FlagNotice {
+            objectName: "safetyCarPlate"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.race.safetyCar
+            slim: hud.model.noticesCompact
+        }
+        Race.FlagNotice {
+            objectName: "flagNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.race.flag
+            slim: hud.model.noticesCompact
+        }
+        Race.ControlNotice {
+            objectName: "raceCall"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.race.call
+            slim: hud.model.noticesCompact
+        }
+        DamageAlert {
+            objectName: "damageAlert"
+            anchors.horizontalCenter: parent.horizontalCenter
+            alert: hud.model.damageAlert
+        }
+        // A preset of the car's dials put on, or saved: one line, for a moment
+        Rectangle {
+            objectName: "presetNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.mfd.notice.name !== undefined
+            width: presetRow.width + 28
+            height: 32
+            radius: height / 2
+            color: Ui.Theme.alpha(Ui.Theme.carbon, 0.95)
+            border.width: 1
+            border.color: Ui.Theme.line
+
+            Row {
+                id: presetRow
+
+                anchors.centerIn: parent
+                spacing: 6
+
+                Ui.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "ers"
+                    size: 16
+                    colour: Ui.Theme.slate
+                }
+                Ui.UiText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 13
+                    weight: 400
+                    color: Ui.Theme.fog
+                    text: hud.mfd.notice.label ?? ""
+                }
+                Ui.UiText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 13
+                    weight: 600
+                    text: hud.mfd.notice.name ?? ""
+                }
             }
         }
     }

@@ -296,7 +296,7 @@ Made for this project. © 2026 Alp Yalay, all rights reserved ([its licence](doc
 * **Three.js** by Ricardo Cabello / Mr.doob and contributors (MIT)
 * **AMD FidelityFX Super Resolution 1** by Advanced Micro Devices, Inc. (MIT): the edge-adaptive upscale (EASU) and the sharpening (RCAS) that fill the screen when WebGL draws below its resolution (Render resolution under 100 %, or automatic quality's resolution steps), ported to GLSL in `src/lib/render/golden-hour-environment.ts` (`EASU_GLSL`) from `ffx_fsr1.h` ([GPUOpen-Effects/FidelityFX-FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR)). Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
 * **Three.js TAAUNode** (MIT, three.js authors): Ultra's temporal upscaling (`src/lib/render/webgpu/taau.ts`), three r187's TAAU resolve with its history test and reconstruction changed for a camera following a car.
-* **Basis Universal** by Binomial LLC (Apache-2.0): the transcoder in `public/basis/` (the build that ships with Three.js) turns the circuits' KTX2 textures into the GPU's compressed formats in the browser.
+* **Basis Universal** by Binomial LLC (Apache-2.0): the transcoder in `public/basis/` (the build that ships with Three.js) turns the circuits' KTX2 textures into the GPU's compressed formats in the browser. The native version builds the same version's transcoder from `native/third_party/basisu`, for its models' and liveries' KTX2 pictures.
 * **React** by Meta Platforms, Inc. (MIT)
 * **Tailwind CSS** by Tailwind Labs (MIT)
 * **Framer Motion** by Motion Division (MIT)
@@ -308,6 +308,8 @@ Made for this project. © 2026 Alp Yalay, all rights reserved ([its licence](doc
 
 ### Third-party code
 
+* **The native version's icons** (`native/app/qml/ui/icons.js`, written by `native/tools/export-icons.ts`): beside the game's own symbols, the shapes of [**Lucide**](https://lucide.dev) icons by Lucide Contributors (ISC License), some of them derived from **Feather** by Cole Bemis (MIT License); both texts are in `native/third_party/lucide/LICENSE`.
+* **Rounded box shadows** (`native/app/qml/ui/shaders/box_shadow.frag`): written after the method of Evan Wallace's "Fast Rounded Rectangle Shadows" (2016).
 * **The native version's sound nodes** (`native/audio/param.cpp`, `nodes.cpp`, `sound_graph.cpp`, `compressor.cpp`): ported to C++ from [**Chromium**](https://chromium.googlesource.com/chromium/src) 157.0.8103.38's Web Audio (`third_party/blink/renderer/modules/webaudio/`, `platform/audio/`), so that the car sounds as it does in Chrome. Copyright 2022 The Chromium Authors, Copyright (C) 2010, 2011 Google Inc.; BSD 3-Clause licences, whose full texts are in `native/audio/LICENSE.chromium` and at the top of `native/audio/compressor.cpp`.
 * **Keyboard and controller steering assist, keyboard pedal help** (`src/lib/sim/steering-assist.ts`, `src/lib/input/keyboard-pedals.ts`, the pedal slip margins in `src/lib/sim/tyre-slip.ts`, the grip-limit trigger feedback in `src/lib/sim/gamepad-haptics.ts`; ported to C++ in `native/sim/steering_assist.cpp` and `native/input/driving.cpp`): adapted from [**AC-Advanced-Gamepad-Assist**](https://github.com/adam10603/AC-Advanced-Gamepad-Assist) (v1.5.5) by **Adam D.** (`@adam10603`), licensed under the MIT License:
 

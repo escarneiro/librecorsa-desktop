@@ -1,0 +1,15 @@
+#version 460
+
+// Makes broken pixels of what was drawn around the car black, before they are blurred over all of what it reflects (the
+// web version's src/lib/render/finite-guard.ts)
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 6) in;
+layout(set = 0, binding = 1, rgba16f) uniform image2DArray drawn;
+
+void main() {
+    ivec3 pixel = ivec3(gl_GlobalInvocationID);
+    // By their bits, as a driver may leave out isnan
+    const uvec3 broken = uvec3(0x7f800000u);
+    if (any(equal(floatBitsToUint(imageLoad(drawn, pixel).rgb) & broken, broken)))
+        imageStore(drawn, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+}

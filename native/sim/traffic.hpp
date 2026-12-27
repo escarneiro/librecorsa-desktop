@@ -1,0 +1,64 @@
+#pragma once
+
+#include "sim/computer_drivers.hpp"
+#include "sim/race.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace lcd {
+
+/// The computer's cars out on the circuit with the player, each with a driver. Without a race between them
+/// they lap at their own pace, rolling from the start, and pass, give room and go round each other and the
+/// player as in one. The player feels the air behind them, and their touch.
+class Traffic {
+public:
+    struct Wish {
+        /// Their models, which the cars take in turn
+        std::vector<CarData> kinds{};
+        std::size_t cars = 0;
+        double skill = kUsualSkill;
+        /// They start in a bunch before the player, as fast as it is and so far from each other (m);
+        /// otherwise all round the lap
+        std::optional<double> apart{};
+    };
+    /// They wait for `start`. None on a hill climb, where nobody laps
+    /// @param edges the player's car's
+    Traffic(const Wish& wish, const Track& track, Ground* ground, const Walls* walls,
+            std::shared_ptr<const AutopilotEdges> edges);
+
+    /// From the player's car on, each on its line and as new
+    /// @param player has to live as long as this, or until the next start
+    /// @param seed the same one makes the same drive
+    void start(DrivenCar& player, std::uint32_t seed, DamageLevel damage);
+    /// From the grid, all of them and the player's car, in a race. As new, the player's car too
+    /// @param seed the same one makes the same grid. The lights are never the same twice
+    void startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup);
+    /// The race, if they are in one
+    Race* race() { return race_ ? &*race_ : nullptr; }
+    /// The player's, for the others' touch to break. Has to live as long
+    void setPlayerDamage(CarDamage& damage) { field_.playerDamage = &damage; }
+    /// After the player's own step, in the weather that its car has
+    /// @param wall what a barrier broke on the player's car in it (`PitCrew::wallBroke`)
+    void drive(double seconds, std::optional<double> wall = {});
+    /// What their touch did to the player's car in the last step
+    std::span<const CarDamage::Hit> playerHits() const { return field_.playerHits(); }
+
+    /// In the order of the cars. Those that the marshals took away stay in it (`ComputerDriver::removed`)
+    const std::vector<std::unique_ptr<ComputerDriver>>& drivers() const { return field_.drivers(); }
+
+private:
+    const Track& track_;
+    std::vector<std::unique_ptr<DrivenCar>> cars_;
+    DriverField field_;
+    std::optional<double> apart_;
+    /// None before the start
+    DrivenCar* player_ = nullptr;
+    std::optional<Race> race_;
+};
+
+} // namespace lcd

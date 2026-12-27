@@ -28,6 +28,8 @@ void CarSoundPlayer::beforeQuantum(double) noexcept {
     if (resync_.exchange(false, std::memory_order_relaxed))
         car_->resync();
     car_->frame(latest_.read(), static_cast<double>(kStep) / graph_.sampleRate());
+    if (const int cue = cue_.exchange(-1, std::memory_order_relaxed); cue >= 0)
+        car_->play(static_cast<RaceCue>(cue));
 }
 
 } // namespace lcd

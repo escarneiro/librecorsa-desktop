@@ -129,8 +129,9 @@ struct VehicleWheel {
     /// About the road's normal, and the same as the steering feels it
     double aligning = 0.0;
     double aligningAtRack = 0.0;
-    /// From turning the wheel on the spot
+    /// From turning the wheel on the spot, and the same as the steering feels it
     double twisting = 0.0;
+    double twistingAtRack = 0.0;
     double twist = 0.0;
     /// What the wheel steers by itself, without the driver. NaN before the first step.
     double ownSteer = std::numeric_limits<double>::quiet_NaN();
@@ -205,14 +206,20 @@ struct Drivetrain {
     int gear = 1;
     /// rad/s
     double engineSpeed = 0.0;
-    /// The throttle plate, from 0 to 1
+    /// The throttle plate as the engine's air follows it, from 0 to 1
     double plate = 0.0;
+    /// The turbo's, as in `TurboData`, and those of `EngineData::moreTurbos`
+    double boost = 0.0;
+    std::vector<double> moreBoosts;
     /// 1 when closed
     double clutch = 1.0;
     /// 1 when the engine turns faster than the gearbox by its idle speed or more
     double clutchSlip = 0.0;
     /// The most that the differential holds the wheels together with
     double locking = 0.0;
+    /// With four-wheel drive: what the coupling in the middle gives the other axle (Nm), and that one's `locking`
+    double coupled = 0.0;
+    double coupledLocking = 0.0;
     // Of the half shafts: their mean, and half of what they differ by
     double shaftTwist = 0.0;
     double shaftTwistDifference = 0.0;
@@ -242,6 +249,8 @@ struct AirForces {
     double downforce = 0.0;
     /// The front axle's part
     double frontDownforce = 0.0;
+    /// And the rear's, on a car with a map
+    double rearDownforce = 0.0;
     double drag = 0.0;
     /// Degrees that the air comes from the side
     double yaw = 0.0;
@@ -314,10 +323,14 @@ struct VehicleSetup {
     double rearToe = 0.0;
     /// Steps of `BrakeData::shareStep`
     double brakeShareSteps = 0.0;
+    /// The front share's move under a hard pedal, as the driver dials it. Missing: the car's own
+    std::optional<double> brakeMigration = std::nullopt;
     // 1 as usual
     double frontDucts = 1.0;
     double rearDucts = 1.0;
     double engineBraking = 1.0;
+    /// The most boost that the wastegate lets the turbos make, as a share of theirs: 0.4 at the least
+    double wastegate = 1.0;
     /// From 1 to 5, where the throttle gets softer and the engine weaker
     int engineMap = 1;
     /// The differential's dials, from 1 to 12: without throttle, and with
@@ -329,6 +342,8 @@ struct VehicleSetup {
     std::optional<bool> blankets = std::nullopt;
     /// Cars without blankets start with cold tyres and brakes
     bool coldStart = false;
+    /// The front wheels' angle at full lock (rad), after the garage's steering ratio. Missing: the car's.
+    std::optional<double> lock = std::nullopt;
 };
 
 /// How much of the physics counts. All of it is the usual.
@@ -376,9 +391,8 @@ struct Surroundings {
     double spray = 0.0;
 };
 
-/// Not ported yet: cars with a turbo, hybrid or electric drive, moving wings or four driven wheels
-/// (`car_file` refuses them), the simpler physics of the computer drivers' cars, and driving along a pit lane
-/// without physics.
+/// Not ported yet: cars with a hybrid or electric drive or moving wings (`car_file` refuses them), and driving along
+/// a pit lane without physics.
 class Vehicle {
 public:
     /// @param ground has to live as long as the vehicle, or until `setGround`
@@ -407,6 +421,11 @@ public:
     void fitTyres(std::size_t compound);
     /// psi
     void setColdPressure(std::size_t wheel, double pressure);
+    /// For the garage's changes to the car's data. What the vehicle worked out from the car when it was made
+    /// (its tyres, curves, brake lags, outline and rake at rest) stays. `refit` after it.
+    void changeCar(const CarData& car);
+    /// The front wheels' angle at full lock (rad)
+    double lock() const { return setup.lock.value_or(lock_); }
     void setGround(Ground& ground) { ground_ = &ground; }
     /// Barriers, which have to live as long; none with nullptr
     void setWalls(const Walls* walls) { walls_ = walls; }
@@ -418,8 +437,12 @@ public:
     /// What the last step was given, as it took it (pedals clamped): the web's `lastInputs`
     const DriverInput& lastInput() const { return lastInput_; }
     double engineRpm() const;
+    /// The turbo's pressure on a gauge that shows 1 without boost (bar)
+    double boostBar() const;
     /// A wheel's load, at rest on level ground
     double restingLoad(bool front) const;
+    /// How much less it brakes in the tow of another car than without one (m/s²)
+    double brakingLostToTow() const;
     /// No numbers that mean the physics has blown up
     bool isSane() const;
 
@@ -430,9 +453,19 @@ public:
     Surroundings surroundings;
     /// Tyres lose grip for good when overheated
     bool racing = false;
+    /// The lighter physics of a computer driver's car (the web's `aiLitePhysics`), at about half the cost: two parts to
+    /// a step, the ground looked for once every two steps (every one with a wheel in the air) and taken as flat in
+    /// between, by its middle only for a tyre, and the tyres' heat worked out every fourth step. The car settles
+    /// as any other.
+    bool light = false;
+    /// The gearbox goes down a gear out of a corner where that gives clearly more power, for a computer driver (the
+    /// web's `aiKickdown`)
+    bool kickdown = false;
     /// Called from `step` at the start of each hit, and when one gets a lot harder
     std::function<void(const WallImpact&)> onWallImpact;
     void refit();
+    /// The wheels that the engine drives, left and right: of the main axle, with four-wheel drive
+    std::array<std::size_t, 2> driven() const;
 
 private:
     /// The body's, in the world
@@ -489,15 +522,26 @@ private:
         double bank = 0.0;
     };
     Slope slopeAt(GroundPoint where, double heading, double height);
-    void part(double time, const DriverInput& input);
-    void placeMounts(double time);
+    /// How one part of a step looks at the ground
+    struct Looking {
+        bool now = true;
+        /// Seconds since it last did
+        double since = 0.0;
+        /// The step's first part
+        bool first = true;
+    };
+    void part(double time, const DriverInput& input, const Looking& looking);
+    void placeMounts(const Looking& looking);
     bool findGround(VehicleWheel& wheel);
+    const std::array<WheelStance, 2>& rearStances();
     void climb(VehicleWheel& wheel, double time) const;
     void pressSprings(double time, const std::array<WheelStance, 4>& stances);
     void pressSprings(const AxleData& axle, VehicleWheel& left, VehicleWheel& right, double leftLeverage,
                       double rightLeverage, double pitching, double time, double heaveGap) const;
     void pushHub(VehicleWheel& wheel, const Footing& on, const Vector3& force, double time);
     void twistBody(double time);
+    /// From the car's data
+    void setTwist();
     void move(double time);
     void addForce(const Vector3& force, const Vector3& point);
     double rollMoment(const Vector3& force, const Vector3& point) const;
@@ -507,7 +551,7 @@ private:
     const AxleData& axle(const VehicleWheel& wheel) const { return wheel.front ? car_.front : car_.rear; }
     const Tyre& tyre(const VehicleWheel& wheel) const { return tyres_[wheel.front ? 0 : 1]; }
     WheelGround groundUnderWheel(const VehicleWheel& wheel) const;
-    void touchFloor();
+    void touchFloor(bool first);
     void finishStep(const Vector3& before);
 
     // vehicle_tyres.cpp
@@ -530,6 +574,7 @@ private:
     void pull(int direction);
     void putInNeutral();
     bool shiftTo(int gear);
+    bool wantsKickdown(const AutoShiftInput& car) const;
 
     // vehicle_drive.cpp
     void drive(double time, const DriverInput& input, const PerWheel& roadTorque);
@@ -537,21 +582,39 @@ private:
     bool ownClutch() const { return !setup.automaticClutch && !setup.automaticGearbox; }
     double closeClutch(const DriverInput& input, double rpm) const;
     double closeClutchByItself(const DriverInput& input, double rpm) const;
-    double openThrottle(const DriverInput& input, double rpm, double speed, bool shiftingDown);
+    double openThrottle(double time, const DriverInput& input, double rpm, double speed, bool shiftingDown);
+    /// `VehicleSetup::wastegate` within its limits
+    double wastegate() const;
+    /// The share of its torque that an engine has while its turbos are behind
+    double torqueForBoost(double rpm, double plate) const;
+    void spool(double time);
+    double limiterShare(double rpm) const;
     bool shiftingDown() const;
-    Engine runEngine(const DriverInput& input, double rpm, double speed, double& clutch);
+    Engine runEngine(double time, const DriverInput& input, double rpm, double speed, double& clutch);
     void brake(double time, const DriverInput& input, double engineBraking);
-    void turnWheels(double time, const Engine& engine, double clutch, const PerWheel& roadTorque);
+    void lockByBrakes(bool power);
+    void turnWheels(double time, const Engine& engine, double clutch, const DriverInput& input,
+                    const PerWheel& roadTorque);
     /// Turns of the engine for one of the wheels: negative in reverse, 0 in neutral
     double ratio() const;
     double roadRpm(int gear, double speed) const;
     int gearForSpeed(double speed) const;
-    std::array<std::size_t, 2> driven() const;
+    /// Of the other axle
+    std::array<std::size_t, 2> notDriven() const;
     /// Their mean (rad/s)
     double drivenSpin() const;
 
     // vehicle_air.cpp
     void pushAir(double time);
+    /// The car's place in the air
+    struct Air;
+    double towShare() const;
+    Air airNow(double frontPoint, double rearPoint);
+    void pushByWings(double time, const Air& air);
+    void pushByMap(double time, const Air& air, const AeroMap& map);
+    Vector3 onFloor(double forwards) const;
+    void dragAlong(const Vector3& air, double speed, double force);
+    void pushFromSide(const Vector3& air);
 
     // vehicle_walls.cpp
     void makeOutline(const Compound& compound);
@@ -564,7 +627,7 @@ private:
     // vehicle_heat.cpp
     void resetTyres();
     bool tyresAreSane() const;
-    void heat();
+    void heat(double time);
     struct TyreWork;
     void heatTyre(VehicleWheel& wheel, const TyreWork& work) const;
     double wearTyre(VehicleWheel& wheel, const TyreWork& work) const;
@@ -586,13 +649,26 @@ private:
     Curve overrun_;
     Curve throttle_;
     std::optional<Curve> torqueForGear_;
+    /// `FourWheelDrive::mostByGear`
+    std::optional<Curve> couplingByGear_;
     struct Wing {
         Curve lift;
         Curve drag;
         Curve liftForHeight;
         Curve dragForHeight;
+        std::optional<Curve> liftForYaw;
+        std::optional<Curve> dragForYaw;
     };
     std::vector<Wing> wings_;
+    struct MapLean {
+        explicit MapLean(const AeroMap::Lean& lean)
+            : lift(lean.lift), drag(lean.drag), balance(lean.balance) {}
+        Curve lift;
+        Curve drag;
+        Curve balance;
+    };
+    /// With a map of lift and drag: for roll, and for air from the side
+    std::optional<std::array<MapLean, 2>> mapLeans_;
     /// Where barriers touch the car, from its centre, and which of them go round it in order
     std::vector<Vector3> outline_;
     std::vector<std::size_t> outlineOrder_;
@@ -641,6 +717,29 @@ private:
     double engineWork_ = 0.0;
     double shaftWork_ = 0.0;
     int parts_ = 0;
+
+    // ---- With the lighter physics
+    unsigned lightSteps_ = 0;
+    /// Seconds since the ground was looked for
+    double sinceLook_ = 0.0;
+    /// Flat ground through a place where it was found
+    struct Plane {
+        bool found = false;
+        GroundPoint place;
+        double height = 0.0;
+        Vector3 normal{0.0, 1.0, 0.0};
+        double at(const Vector3& point) const;
+    };
+    /// Under each wheel
+    std::array<Plane, 4> planes_;
+    /// Under the floor's ends
+    std::array<Plane, 2> floorPlanes_;
+    /// The rear links as they were last worked out, and for which travels and loaded radii
+    std::array<WheelStance, 2> rearStances_;
+    std::array<double, 4> rearStancesFor_{std::numeric_limits<double>::quiet_NaN(),
+                                          std::numeric_limits<double>::quiet_NaN(),
+                                          std::numeric_limits<double>::quiet_NaN(),
+                                          std::numeric_limits<double>::quiet_NaN()};
 };
 
 } // namespace lcd

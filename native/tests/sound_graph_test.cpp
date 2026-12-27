@@ -281,8 +281,8 @@ TEST_CASE("damaged sound files are refused with a message") {
         }
         return std::string("decoded");
     };
-    CHECK(refused({}) == "Unreadable sound: neither Ogg Vorbis nor WAV");
-    CHECK(refused({'f', 'L', 'a', 'C', 0, 0}) == "Unreadable sound: neither Ogg Vorbis nor WAV");
+    CHECK(refused({}) == "Unreadable sound: neither Ogg Vorbis, Ogg Opus nor WAV");
+    CHECK(refused({'f', 'L', 'a', 'C', 0, 0}) == "Unreadable sound: neither Ogg Vorbis, Ogg Opus nor WAV");
     CHECK(refused({'O', 'g', 'g', 'S', 1, 2, 3})
               .starts_with(lcd::readsVorbis() ? "Unreadable sound: not Ogg Vorbis, or damaged"
                                               : "Unreadable sound: built without libvorbis"));

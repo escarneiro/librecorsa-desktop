@@ -1,6 +1,10 @@
 # content: cars, tracks and what else the game reads from files. No Qt, SDL or Vulkan here.
 find_package(meshoptimizer REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
+# The web's text rules (search folding, localeCompare), as V8 does them
+find_package(ICU REQUIRED COMPONENTS uc i18n)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LCD_WEBP REQUIRED IMPORTED_TARGET libwebp)
 find_path(LCD_STB_DIR stb_image.h PATH_SUFFIXES stb REQUIRED DOC "Folder of stb_image.h")
 
 # Apart, as our warnings are not for other people's code
@@ -8,30 +12,126 @@ add_library(lcd_stb_image STATIC stb_image.cpp)
 target_include_directories(lcd_stb_image SYSTEM PUBLIC ${LCD_STB_DIR})
 
 add_library(lcd_content STATIC
+    bindings.cpp
+    bindings.hpp
     body_floor.cpp
+    hood_view.cpp
+    circuit_ground.cpp
+    circuit_ground.hpp
+    circuit_model.cpp
+    circuit_model.hpp
     body_floor.hpp
+    hood_view.hpp
+    car_driver.cpp
+    car_driver.hpp
+    car_finish.cpp
+    car_finish.hpp
+    car_dash.cpp
+    car_dash.hpp
+    car_fumes.cpp
+    car_fumes.hpp
+    car_lamps.cpp
+    car_lamps.hpp
+    cabin.cpp
+    cabin.hpp
+    car_mirrors.cpp
+    car_mirrors.hpp
+    car_livery.cpp
+    car_livery.hpp
+    car_dents.cpp
+    car_dents.hpp
+    car_levels.cpp
+    car_levels.hpp
+    car_extras.cpp
+    car_extras.hpp
     car_file.cpp
     car_file.hpp
     car_patch.cpp
     car_patch.hpp
     car_rig.cpp
     car_rig.hpp
+    car_signals.cpp
+    car_wheels.cpp
+    car_wheels.hpp
+    car_signals.hpp
+    content_browser.cpp
+    content_browser.hpp
+    crowd.cpp
+    crowd.hpp
+    flag_posts.cpp
+    flag_posts.hpp
+    marshal_stations.cpp
+    marshal_stations.hpp
+    dash_page.cpp
+    dash_page.hpp
+    extfx_values.cpp
+    extfx_values.hpp
+    game_content.cpp
+    game_content.hpp
     image.cpp
     image.hpp
+    garage_file.cpp
+    garage_file.hpp
+    json_numbers.cpp
+    car_wipers.cpp
+    car_wipers.hpp
+    clip.cpp
+    clip.hpp
+    ktx2.cpp
+    ktx2.hpp
+    json_numbers.hpp
+    headlamps.cpp
+    headlamps.hpp
+    lamp_parts.cpp
+    lamp_parts.hpp
+    locale_text.cpp
+    locale_text.hpp
+    mod_manifest.cpp
+    mod_manifest.hpp
     model.cpp
+    full_garage.cpp
+    full_garage.hpp
     model.hpp
     model_buffers.cpp
     model_buffers.hpp
     player_settings.cpp
     player_settings.hpp
     recorded_drive.cpp
+    tuner_presets.cpp
+    tuner_presets.hpp
+    setup_share.cpp
+    setup_share.hpp
+    three_tree.cpp
+    visual_road.cpp
+    seam_fill.cpp
+    shadow_casters.cpp
+    circuit_walls.cpp
+    other_car.cpp
+    other_car.hpp
+    pit_road.cpp
+    three_tree.hpp
     recorded_drive.hpp
     track_file.cpp
     track_file.hpp
     track_scenery.cpp
+    stand_in_driver.cpp
+    stand_in_driver.hpp
+    tyre_look.cpp
+    tyre_look.hpp
+    tyre_seating.cpp
+    tyre_seating.hpp
+    windscreen.cpp
+    windscreen.hpp
     track_scenery.hpp)
+# As the transcoder itself, whose inline functions it shares (third_party/CMakeLists.txt)
+set_source_files_properties(ktx2.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
-    PRIVATE lcd_stb_image meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json)
+    PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
+lcd_embed(lcd_content cars/nissan-r33-jgtc.json kSkylineR33)
+lcd_embed(lcd_content cars/nissan-r32-jtcc.json kSkylineR32)
+lcd_embed(lcd_content cars/stand-in-driver.glb kStandInDriver)
+lcd_embed(lcd_content setup-share-cars.json kShareCars)
+lcd_embed(lcd_content full-garage.json kFullGarage)

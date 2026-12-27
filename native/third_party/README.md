@@ -3,6 +3,7 @@
 | Folder | Version | Source | Licence | Used by |
 | :-- | :-- | :-- | :-- | :-- |
 | `doctest/` | 2.5.3 | https://github.com/doctest/doctest | MIT | Tests only, not part of the program |
+| `basisu/` | 1.50.0.2 | https://github.com/BinomialLLC/basis_universal, `transcoder/` | Apache 2.0 (`LICENSE`) | `content/ktx2`. The version whose WebAssembly build Three.js 0.187.0 ships; only the tables of the formats we use |
 | `v8-math/` | V8 14.6.202.34 | https://github.com/v8/v8, `src/base/` | BSD 3-Clause (`LICENSE`); the functions are adapted from Sun's fdlibm (`LICENSE.fdlibm`) | `core/jsmath` |
 
 Shaders in `render/shaders/` are ours, but hold formulas and one table ported from others:
@@ -19,4 +20,4 @@ Chrome:
 | :-- | :-- | :-- |
 | `audio/param.cpp`, `nodes.cpp`, `sound_graph.cpp`, `compressor.cpp` | Chromium 157.0.8103.38 (https://chromium.googlesource.com/chromium/src), `third_party/blink/renderer/modules/webaudio/` and `platform/audio/`: the AudioParam time line, biquad, oscillator, buffer source, gain and dynamics compressor | BSD 3-Clause, The Chromium Authors and Google Inc.; the notices are in `audio/LICENSE.chromium` and at the top of `compressor.cpp` |
 
-The vendored folders' files are unmodified, except `v8-math/stand-ins/`, which is ours: the few lines of other V8 headers that the maths needs. To update one, replace it from the release tag and change the version here.
+The vendored folders' files are unmodified, except `v8-math/stand-ins/`, which is ours: the few lines of other V8 headers that the maths needs, and `basisu/zstd/zstd.h`, ours too: it takes the system's Zstandard. To update one, replace it from the release tag and change the version here.

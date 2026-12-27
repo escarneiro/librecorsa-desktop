@@ -1,21 +1,57 @@
 #pragma once
 
+#include "sim/car_damage.hpp"
 #include "sim/car_pose.hpp"
+#include "sim/car_recovery.hpp"
 #include "sim/driven_car.hpp"
+#include "sim/pit_stop.hpp"
 #include "sim/surface.hpp"
+#include "sim/track_limits.hpp"
+#include "sim/tyre_marks.hpp"
 #include "sim/tyre_slip.hpp"
 
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <optional>
 
 namespace lcd {
 
 /// What others need of a driven car at one moment: to draw it, and for the instruments
+/// One tyre and its brake as the web version's telemetry has them, rounded as there (°C, psi)
+struct TyreReading {
+    /// Of the tread: 0.6 of its surface and 0.4 of its core, whole
+    double temp = 0.0;
+    /// The surface's strips, left to right as seen from behind
+    std::array<double, 3> bands{};
+    /// Of the most worn strip, whole
+    double wearPct = 0.0;
+    // From 0 to 1, to 3 places
+    double flatSpot = 0.0;
+    double graining = 0.0;
+    double blistering = 0.0;
+    double dirt = 0.0;
+    /// To 1 place
+    double psi = 0.0;
+    /// Hot, for the most grip
+    double bestPsi = 0.0;
+    // The disc's, whole
+    double brake = 0.0;
+    double brakeCore = 0.0;
+    /// The pads' grip as a share of the best, to 3 places
+    double padGrip = 1.0;
+};
+
+struct RaceState;
+
 struct DriveState {
     CarPose pose;
     /// Where and how it moves along the circuit
     CarPlace place;
     LapTimes times;
+    /// What an accelerometer fixed to the body reads along the body's own up: 1 at rest on level ground, more
+    /// over a bump, 0 in the air. Downforce doesn't show in it.
+    double chassisG = 1.0;
     /// rad/s, + forward
     std::array<double, kWheels> wheelSpeeds{};
 
@@ -35,11 +71,58 @@ struct DriveState {
     /// The pedals as the car took them, 0 to 1 (the aids' cuts come after)
     double throttle = 0.0;
     double brake = 0.0;
+    /// The player's pedal, whatever the car makes of it: 1 when it is down
+    double clutch = 0.0;
     bool stalled = false;
+    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    double shaftSpeed = 0.0;
+    double shaftTorque = 0.0;
+    /// What a boost gauge shows: the air's pressure is 1 bar
+    double boostBar = 1.0;
+    /// How far each wheel is pressed up from rest, to a hundredth of a mm (mm)
+    std::array<double, kWheels> travels{};
     /// How fast each wheel's suspension is compressed (m/s)
     std::array<double, kWheels> travelSpeeds{};
     /// What each wheel is on, or was last on when in the air
     std::array<Surface, kWheels> surfaces{};
+    /// Where each wheel hangs from the body, in the world: over its tyre
+    std::array<Vector3, kWheels> wheelPlaces{};
+    /// How each tyre slides, for its marks
+    std::array<TyreSlide, kWheels> slides{};
+    std::array<TyreReading, kWheels> tyres{};
+    /// The front tyres' best temperatures, low and high
+    std::array<double, 2> tyreWindow{};
+
+    /// The hour and the weather on the circuit, if it has them (DrivenCar::setWeather)
+    std::optional<WeatherNow> weather;
+    /// How wet the road under it is, 0 to 1
+    double wetness = 0.0;
+    /// What the cars ahead throw up around it from a wet road, 0 to 1
+    double spray = 0.0;
+    // How warm the air and the road are (°C)
+    double air = 0.0;
+    double road = 0.0;
+
+    /// The tyres on it
+    CompoundSlot compound = CompoundSlot::Soft;
+    /// The player's stops; none on a circuit without a pit lane, unless the limiter is on
+    std::optional<PitReading> pit;
+    /// The car can't go on, and how to get it to the pits
+    std::optional<RecoveryReading> recovery;
+    /// What is broken; none while the car is as new, or only scratched
+    std::optional<DamageReading> damage;
+    /// It is out, and waits for a new run (PitCrew::wrecked)
+    bool wrecked = false;
+
+    /// The race that it is in. Looked at some twenty times a second; the lights each time that they change
+    std::shared_ptr<const RaceState> race;
+    /// The player's track limits
+    LimitsReading limits{};
+    /// Its race is over: the autopilot takes it round, or stops it, whatever the player does
+    bool coolsDown = false;
+
+    /// For the braking guide shown to the player (LiveGuide)
+    GuideReading guide;
 
     /// Steps of `kVehicleStep` since the drive began
     std::uint64_t steps = 0;

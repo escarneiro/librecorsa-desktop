@@ -1,0 +1,82 @@
+#include "sim/player_limits.hpp"
+
+#include "sim/driven_car.hpp"
+#include "sim/flying_start.hpp"
+#include "sim/race.hpp"
+
+#include <limits>
+
+namespace lcd {
+
+PlayerLimits::PlayerLimits(DrivenCar& car, const Track& track)
+    : car_(car), track_(track),
+      lastCorner_(lastCornerFrom(track.length(), track.data().turns, track.data().pointToPoint.has_value())),
+      flyingStart_(track.data().pointToPoint ? std::numeric_limits<double>::infinity()
+                                             : flyingStart(track).s),
+      laps_(track.length()),
+      limits_(track.length(), [this](double from, double to) { return usualTime(from, to); }) {}
+
+/// On the best lap, or as fast as the car could be
+std::optional<double> PlayerLimits::usualTime(double from, double to) {
+    if (const std::optional<double> best = laps_.referenceGapS(from, to, track_.length()))
+        return best;
+    if (!guides_)
+        guides_.emplace(car_.vehicle().car(), track_.samples());
+    return secondsBetween(guides_->at(car_.guideReading().share).plan.speed, track_.length(), from, to);
+}
+
+void PlayerLimits::newRun(std::optional<LimitsRules> rules) {
+    limits_.reset(rules);
+    car_.judgedLater = rules.has_value();
+    car_.undecided = false;
+    run_++;
+    // A race has its own best lap
+    if (rules)
+        laps_.reset();
+}
+
+void PlayerLimits::judge(double seconds, Race* race) {
+    const CarPlace& at = car_.place();
+    const LapTimes& times = car_.times();
+    const TrackSample here = track_.sampleAt(at.s);
+    const DriverInput& input = car_.vehicle().lastInput();
+    laps_.update({.lapCount = static_cast<double>(times.lap),
+                  .lastLapTimeMs = times.last,
+                  .bestLapTimeMs = times.best,
+                  .trackDistanceM = at.s,
+                  .currentLapTimeMs = times.now,
+                  .runId = run_});
+    const std::optional<PointToPoint>& climb = track_.data().pointToPoint;
+    using WallRule = LimitsFrame::WallRule;
+    WallRule walls = WallRule::Lap;
+    if (climb)
+        walls = at.s > climb->finishS && at.s <= climb->endS ? WallRule::None : WallRule::Run;
+    const auto verdict =
+        limits_.watch({.seconds = seconds,
+                       .judged = !car_.autopilotDrives && !at.pit &&
+                                 (race == nullptr || race->phase() == RaceState::Phase::Racing),
+                       .lap = times.lap,
+                       .lapTime = times.now,
+                       .s = at.s,
+                       .lastCorner = at.s >= lastCorner_ || (times.outLap && at.s >= flyingStart_),
+                       .offTrack = at.offTrack,
+                       .throttle = input.throttle,
+                       .brake = input.brake,
+                       .lateral = at.lateral,
+                       .curvature = here.curvature,
+                       .halfWidth = here.width / 2.0,
+                       .behindBest = laps_.delta(at.s, times.now),
+                       .position = race != nullptr ? race->playerPosition() : std::nullopt,
+                       .speed = at.forwards,
+                       .x = at.position.x,
+                       .z = at.position.z,
+                       .wall = car_.wallContact(),
+                       .wallRule = walls});
+    if (verdict && verdict->costsLap() && verdict->lap == times.lap)
+        car_.spoilLap();
+    car_.undecided = limits_.undecided();
+    if (race != nullptr)
+        race->judgeLimits(limits_.penalty(), limits_.disqualified());
+}
+
+} // namespace lcd

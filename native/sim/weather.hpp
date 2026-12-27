@@ -1,0 +1,103 @@
+#pragma once
+
+#include "core/vector3.hpp"
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string_view>
+
+/// A session's weather and what it does to the road (the web's `sim/weather.ts`): the hour, clouds, rain,
+/// wind, the air's and the road's temperatures, and the water on the road, which rain brings and which runs
+/// off, dries and is swept off the racing line by the cars. All of it follows from what the session starts
+/// with.
+///
+/// Clouds, rain and wetness go from 0 to 1, water is in mm, temperatures in °C. For later (milestone 8):
+/// forecasts of the player's own.
+
+namespace lcd {
+
+/// Dynamic changes as it goes, the others stay
+enum class WeatherKind { Clear, Overcast, LightRain, HeavyRain, Drying, Dynamic };
+/// By the web's names, in the order of the kinds
+inline constexpr std::array<std::string_view, 6> kWeatherNames{"clear",      "overcast", "light_rain",
+                                                               "heavy_rain", "drying",   "dynamic"};
+/// None for no such name
+std::optional<WeatherKind> weatherOf(std::string_view name);
+
+/// How much more or less water than elsewhere stands at a place of the road, from 0.55 to 1.55: more on the
+/// low side of a banking, in the gutters and hollows, less on a climb
+/// @param lateral metres right of the centreline
+/// @param banking degrees, + with the right side lower
+/// @param slope percent
+double puddleShare(double s, double lateral, double banking, double slope, double halfWidth);
+
+class Weather {
+public:
+    struct Start {
+        WeatherKind kind = WeatherKind::Clear;
+        double hour = 14.0;
+        /// Hours on the circuit for each real one; 0 for an hour that stays. The weather goes on in real time
+        /// then.
+        double pace = 0.0;
+        /// Of dynamic weather
+        double seed = 1.0;
+    };
+    /// @param length the lap's, in metres
+    Weather(double length, const Start& start);
+
+    void advance(double seconds);
+    /// A car passes and takes some of the racing line's water with it
+    /// @param fromLine metres
+    /// @param speed m/s
+    void sweep(double s, double fromLine, double speed, double seconds);
+
+    double hour() const { return hour_; }
+    double cloud() const { return cloud_; }
+    double rain() const { return rain_; }
+    double air() const { return air_; }
+    /// Follows the hour and the weather slowly
+    double road() const { return road_; }
+    /// m/s, in the world
+    const Vector3& wind() const { return wind_; }
+
+    /// Away from the racing line
+    double water() const { return water_; }
+    /// On the line, over the whole lap
+    double lineWater() const;
+    /// @param line the racing line's place there, as `lateral`
+    double waterAt(double s, double lateral, double line) const;
+
+private:
+    /// The line dries by itself in each part of the lap
+    static constexpr std::size_t kParts = 64;
+    std::size_t part(double s) const;
+
+    double length_;
+    Start start_;
+    double hour_;
+    /// Seconds of weather since the start
+    double passed_ = 0.0;
+    double cloud_ = 0.0;
+    double rain_ = 0.0;
+    double air_ = 0.0;
+    double road_ = 0.0;
+    Vector3 wind_;
+    double water_ = 0.0;
+    /// Of `water_`, on the racing line
+    std::array<double, kParts> onLine_{};
+};
+
+/// What there is to see of it at one moment
+struct WeatherNow {
+    double hour = 14.0;
+    double cloud = 0.0;
+    double rain = 0.0;
+    // On the road, away from the racing line and on it
+    double water = 0.0;
+    double lineWater = 0.0;
+    Vector3 wind;
+};
+WeatherNow weatherNow(const Weather& weather);
+
+} // namespace lcd

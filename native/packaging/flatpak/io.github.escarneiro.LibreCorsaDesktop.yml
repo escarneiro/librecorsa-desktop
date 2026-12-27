@@ -1,7 +1,7 @@
 # LibreCorsa Desktop as a Flatpak. See native/README.md, "Packaging", for how to build and install it.
 app-id: io.github.escarneiro.LibreCorsaDesktop
 runtime: org.kde.Platform
-# Qt 6, Vulkan, glslang and libvorbis come with the runtime and its SDK
+# Qt 6, Vulkan, glslang, ICU, libvorbis and opusfile come with the runtime and its SDK
 runtime-version: '6.11'
 sdk: org.kde.Sdk
 command: librecorsa-desktop
@@ -15,6 +15,8 @@ finish-args:
   - --socket=pulseaudio
   # Converted cars and circuits of one's own, given with --car and --track: read only
   - --filesystem=home:ro
+  # The Garage's exported setups go to Downloads, as a browser's would
+  - --filesystem=xdg-download
 # flatpak-builder copies each module's licence to /app/share/licenses/<app ID>/<module>/; the program installs
 # the rest of its own there too
 cleanup:

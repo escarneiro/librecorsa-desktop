@@ -3,6 +3,7 @@
 #include "content/model_buffers.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -25,8 +26,15 @@ using glb::number;
 using glb::place;
 
 /// Quantization needs no work of its own: accessors of every number type are read anyway
-constexpr std::array<const char*, 4> kKnownExtensions{"EXT_meshopt_compression", "KHR_mesh_quantization",
-                                                      "KHR_materials_clearcoat", "KHR_materials_specular"};
+constexpr std::array<const char*, 7> kKnownExtensions{
+    "EXT_meshopt_compression", "KHR_mesh_quantization", "KHR_materials_clearcoat", "KHR_materials_specular",
+    "EXT_texture_webp",        "KHR_texture_basisu",    "KHR_texture_transform"};
+
+/// Those that make Three.js's loader give a MeshPhysicalMaterial
+constexpr std::array<const char*, 9> kPhysicalExtensions{
+    "KHR_materials_clearcoat",    "KHR_materials_diffuse_roughness", "KHR_materials_dispersion",
+    "KHR_materials_iridescence",  "KHR_materials_sheen",             "KHR_materials_transmission",
+    "KHR_materials_volume",       "KHR_materials_ior",               "KHR_materials_specular"};
 
 constexpr Matrix kIdentity{1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
 
@@ -85,8 +93,9 @@ std::array<double, N> numbers(const Json& object, const char* key, std::array<do
 }
 
 Matrix localMatrix(const Json& node) {
+    // Three.js's loader takes a matrix apart into the node's place, turn and scale, and its own comes of those
     if (node.contains("matrix"))
-        return numbers<16>(node, "matrix", kIdentity);
+        return recomposed(multiply(numbers<16>(node, "matrix", kIdentity), kIdentity));
     const auto [tx, ty, tz] = numbers<3>(node, "translation", {0.0, 0.0, 0.0});
     const auto [x, y, z, w] = numbers<4>(node, "rotation", {0.0, 0.0, 0.0, 1.0});
     const auto [sx, sy, sz] = numbers<3>(node, "scale", {1.0, 1.0, 1.0});
@@ -109,6 +118,9 @@ public:
         for (const Json& mesh : list(document(), "meshes"))
             model_.meshes.push_back(readMesh(mesh));
         readNodes();
+        readSkins();
+        for (const Json& animation : list(document(), "animations"))
+            model_.animations.push_back(readAnimation(animation));
         return std::move(model_);
     }
 
@@ -151,7 +163,11 @@ private:
             }
         };
         Texture out;
-        const auto image = place(texture, "source", model_.images.size());
+        // A KTX2 picture first, then a WebP one, as Three.js takes them; the plain one is their stand-in
+        const Json& extensions = child(texture, "extensions");
+        const Json& ktx2 = child(extensions, "KHR_texture_basisu");
+        const Json& webp = child(extensions, "EXT_texture_webp");
+        const auto image = place(!ktx2.empty() ? ktx2 : !webp.empty() ? webp : texture, "source", model_.images.size());
         if (!image)
             fail("a texture without a picture");
         out.image = *image;
@@ -178,6 +194,16 @@ private:
         return place(use, "index", model_.textures.size());
     }
 
+    /// Only for the pictures that converters repeat: the others are drawn as they lie
+    static PicturePlace placeOf(const Json& owner, const char* key) {
+        const Json& from = child(child(child(owner, key), "extensions"), "KHR_texture_transform");
+        PicturePlace out;
+        out.offset = numbers(from, "offset", out.offset);
+        out.scale = numbers(from, "scale", out.scale);
+        out.rotation = from.value("rotation", out.rotation);
+        return out;
+    }
+
     Material readMaterial(const Json& from) const {
         const Json& pbr = child(from, "pbrMetallicRoughness");
         const Json& extensions = child(from, "extensions");
@@ -185,6 +211,9 @@ private:
         const Json& clearcoat = child(extensions, "KHR_materials_clearcoat");
         Material m;
         m.name = from.value("name", "");
+        // What Three.js's loader makes of it, which the web's rules for circuits look at
+        m.unlit = extensions.contains("KHR_materials_unlit");
+        m.physical = std::ranges::any_of(kPhysicalExtensions, [&](const char* e) { return extensions.contains(e); });
         m.baseColor = numbers(pbr, "baseColorFactor", m.baseColor);
         m.metallic = pbr.value("metallicFactor", m.metallic);
         m.roughness = pbr.value("roughnessFactor", m.roughness);
@@ -202,6 +231,7 @@ private:
             m.alphaMode = AlphaMode::Blend;
         else if (alpha != "OPAQUE")
             fail("unknown transparency \"" + alpha + "\"");
+        m.depthWrite = m.alphaMode != AlphaMode::Blend;
         m.alphaCutoff = from.value("alphaCutoff", m.alphaCutoff);
         m.doubleSided = from.value("doubleSided", m.doubleSided);
         m.baseColorTexture = textureIn(pbr, "baseColorTexture");
@@ -209,15 +239,47 @@ private:
         m.normalTexture = textureIn(from, "normalTexture");
         m.occlusionTexture = textureIn(from, "occlusionTexture");
         m.emissiveTexture = textureIn(from, "emissiveTexture");
+        m.specularTexture = textureIn(specular, "specularTexture");
+        m.clearcoatTexture = textureIn(clearcoat, "clearcoatTexture");
+        m.metallicRoughnessPlace = placeOf(pbr, "metallicRoughnessTexture");
+        m.specularPlace = placeOf(specular, "specularTexture");
+        m.clearcoatPlace = placeOf(clearcoat, "clearcoatTexture");
+        if (from.contains("extras"))
+            m.extras = from["extras"].dump();
         return m;
     }
 
     Mesh readMesh(const Json& from) {
         Mesh mesh;
         mesh.name = from.value("name", "");
+        if (from.contains("extras"))
+            mesh.extras = from["extras"].dump();
         for (const Json& part : list(from, "primitives"))
             mesh.parts.push_back(readPart(part));
         return mesh;
+    }
+
+    /// `createPrimitiveKey`: a value as JavaScript writes it into a string ("undefined" when it isn't there)
+    static std::string geometryKey(const Json& from) {
+        const auto text = [](const Json& object, const char* key) -> std::string {
+            if (!object.is_object() || !object.contains(key))
+                return "undefined";
+            const Json& value = object[key];
+            return value.is_string() ? value.get<std::string>() : value.dump();
+        };
+        const auto attributesKey = [&](const Json& attributes) {
+            std::string out;
+            if (attributes.is_object())
+                for (const auto& [name, value] : attributes.items()) // nlohmann keeps keys sorted, as `.sort()`
+                    out += name + ":" + (value.is_string() ? value.get<std::string>() : value.dump()) + ";";
+            return out;
+        };
+        std::string key = text(from, "indices") + ":" + attributesKey(from.value("attributes", Json::object())) + ":" +
+                          text(from, "mode");
+        if (from.contains("targets") && from["targets"].is_array())
+            for (const Json& target : from["targets"])
+                key += ":" + attributesKey(target);
+        return key;
     }
 
     MeshPart readPart(const Json& from) {
@@ -234,17 +296,40 @@ private:
         const std::vector<float> normals = buffers_.floats(*normal, 3);
         const std::size_t count = positions.size() / 3;
         std::vector<float> uvs(count * 2, 0.0F);
-        if (const auto uv = place(attributes, "TEXCOORD_0", accessors))
+        const auto uv = place(attributes, "TEXCOORD_0", accessors);
+        if (uv)
             uvs = buffers_.floats(*uv, 2);
         if (normals.size() != count * 3 || uvs.size() != count * 2)
             fail("a mesh whose lists don't match");
 
         MeshPart part;
+        part.geometry = geometryKey(from);
+        const Json& positionAccessor = list(document(), "accessors").at(*position);
+        part.positionType = positionAccessor.value("componentType", 5126u);
+        part.positionNormalized = positionAccessor.value("normalized", false);
+        const Json& normalAccessor = list(document(), "accessors").at(*normal);
+        part.normalType = normalAccessor.value("componentType", 5126u);
+        part.normalNormalized = normalAccessor.value("normalized", false);
+        if (uv) {
+            const Json& uvAccessor = list(document(), "accessors").at(*uv);
+            part.uvType = uvAccessor.value("componentType", 5126u);
+            part.uvNormalized = uvAccessor.value("normalized", false);
+        } else {
+            part.uvType = 0;
+        }
+        // Three.js names an attribute it doesn't know by its name in small letters
+        if (attributes.is_object())
+            for (const auto& [name, value] : attributes.items()) {
+                std::string small = name;
+                std::ranges::transform(small, small.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                part.drifting = part.drifting || small == "_drift";
+            }
         part.vertices.resize(count);
         for (std::size_t i = 0; i < count; i++)
             part.vertices[i] = {{positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]},
                                 {normals[3 * i], normals[3 * i + 1], normals[3 * i + 2]},
                                 {uvs[2 * i], uvs[2 * i + 1]}};
+        readSkinned(attributes, count, part);
         if (const auto indices = place(from, "indices", accessors)) {
             part.indices = buffers_.indices(*indices);
         } else {
@@ -256,6 +341,100 @@ private:
             fail("a mesh with impossible triangles");
         part.material = place(from, "material", model_.materials.size());
         return part;
+    }
+
+    void readSkinned(const Json& attributes, std::size_t count, MeshPart& part) {
+        const std::size_t accessors = list(document(), "accessors").size();
+        const auto joints = place(attributes, "JOINTS_0", accessors);
+        const auto weights = place(attributes, "WEIGHTS_0", accessors);
+        if (!joints || !weights)
+            return;
+        const std::vector<float> which = buffers_.floats(*joints, 4);
+        const std::vector<float> much = buffers_.floats(*weights, 4);
+        if (which.size() != count * 4 || much.size() != count * 4)
+            fail("a mesh whose lists don't match");
+        part.skinned.resize(count);
+        for (std::size_t i = 0; i < count; i++) {
+            SkinnedVertex& v = part.skinned[i];
+            // Three.js's SkinnedMesh.normalizeSkinWeights
+            double sum = 0.0;
+            for (std::size_t c = 0; c < 4; c++)
+                sum += std::abs(double{much[4 * i + c]});
+            const double scale = 1.0 / sum;
+            for (std::size_t c = 0; c < 4; c++) {
+                const float joint = which[4 * i + c];
+                if (!(joint >= 0.0F && joint <= 65535.0F))
+                    fail("a mesh with impossible bones");
+                v.joints[c] = static_cast<std::uint32_t>(joint);
+                v.weights[c] = std::isfinite(scale) ? static_cast<float>(much[4 * i + c] * scale) : c == 0 ? 1.0F : 0.0F;
+            }
+        }
+    }
+
+    void readSkins() {
+        for (const Json& from : list(document(), "skins")) {
+            Skin skin;
+            for (const Json& joint : list(from, "joints")) {
+                if (!joint.is_number_unsigned() || joint.get<std::size_t>() >= model_.nodes.size())
+                    fail("a skin with an impossible bone");
+                skin.joints.push_back(joint.get<std::size_t>());
+            }
+            skin.toJoint.assign(skin.joints.size(), kIdentity);
+            if (const auto fitted = place(from, "inverseBindMatrices", list(document(), "accessors").size())) {
+                const std::vector<float> all = buffers_.floats(*fitted, 16);
+                if (all.size() < skin.joints.size() * 16)
+                    fail("a skin whose lists don't match");
+                for (std::size_t i = 0; i < skin.joints.size() * 16; i++)
+                    skin.toJoint[i / 16][i % 16] = double{all[i]};
+            }
+            model_.skins.push_back(std::move(skin));
+        }
+        const Json& nodes = list(document(), "nodes");
+        for (std::size_t n = 0; n < nodes.size(); n++) {
+            const auto skin = place(nodes[n], "skin", model_.skins.size());
+            if (!skin || !model_.nodes[n].mesh)
+                continue;
+            // Nothing may reach past the skin's bones when it is drawn
+            const std::size_t bones = model_.skins[*skin].joints.size();
+            for (const MeshPart& part : model_.meshes[*model_.nodes[n].mesh].parts)
+                for (const SkinnedVertex& v : part.skinned)
+                    if (std::ranges::any_of(v.joints, [&](std::uint32_t j) { return j >= bones; }))
+                        fail("a mesh with impossible bones");
+            model_.nodes[n].skin = skin;
+        }
+    }
+
+    Animation readAnimation(const Json& from) {
+        Animation out;
+        out.name = from.value("name", "");
+        const Json& samplers = list(from, "samplers");
+        const std::size_t accessors = list(document(), "accessors").size();
+        for (const Json& moved : list(from, "channels")) {
+            const Json& target = child(moved, "target");
+            const auto node = place(target, "node", model_.nodes.size());
+            const auto which = place(moved, "sampler", samplers.size());
+            const std::string path = target.value("path", "");
+            if (!node || !which || (path != "translation" && path != "rotation" && path != "scale"))
+                continue;
+            const Json& sampler = samplers[*which];
+            const std::string between = sampler.value("interpolation", "LINEAR");
+            const auto input = place(sampler, "input", accessors);
+            const auto output = place(sampler, "output", accessors);
+            if (!input || !output || (between != "LINEAR" && between != "STEP"))
+                continue;
+            AnimationChannel channel{*node,
+                                     path == "rotation"      ? AnimationChannel::Path::Turn
+                                     : path == "translation" ? AnimationChannel::Path::Position
+                                                             : AnimationChannel::Path::Scale,
+                                     between == "STEP",
+                                     buffers_.floats(*input, 1),
+                                     {}};
+            channel.values = buffers_.floats(*output, channel.width());
+            if (channel.times.empty() || channel.values.size() != channel.times.size() * channel.width())
+                fail("an animation whose lists don't match");
+            out.channels.push_back(std::move(channel));
+        }
+        return out;
     }
 
     void readNodes() {
@@ -277,6 +456,7 @@ private:
                 if (parent)
                     fail("a node with two parents");
                 parent = i;
+                model_.nodes[i].children.push_back(c.get<std::size_t>());
             }
         // With one parent each, a way up longer than there are nodes goes in a circle. Marking what is known
         // to end keeps this quick for long chains.
@@ -291,6 +471,23 @@ private:
             for (const std::size_t n : way)
                 ends[n] = true;
         }
+        for (const Json& from : list(document(), "scenes")) {
+            Scene scene;
+            scene.name = from.value("name", "");
+            if (from.contains("extras"))
+                scene.extras = from["extras"].dump();
+            for (const Json& r : list(from, "nodes")) {
+                if (!r.is_number_unsigned() || r.get<std::size_t>() >= nodes.size())
+                    fail("a scene with an impossible node");
+                scene.nodes.push_back(r.get<std::size_t>());
+            }
+            model_.scenes.push_back(std::move(scene));
+        }
+        // The scene the file names, else its first, as Three.js's loader takes
+        if (const auto shown = place(document(), "scene", model_.scenes.size()); shown || !model_.scenes.empty()) {
+            model_.shownScene = shown.value_or(0);
+            model_.roots = model_.scenes[*model_.shownScene].nodes;
+        }
     }
 
     Chunks chunks_;
@@ -299,6 +496,12 @@ private:
 };
 
 } // namespace
+
+std::array<std::array<double, 3>, 2> PicturePlace::rows() const {
+    const double c = std::cos(rotation);
+    const double s = std::sin(rotation);
+    return {{{scale[0] * c, scale[0] * s, offset[0]}, {-scale[1] * s, scale[1] * c, offset[1]}}};
+}
 
 std::vector<Matrix> Model::worldMatrices() const {
     std::vector<std::optional<Matrix>> known(nodes.size());

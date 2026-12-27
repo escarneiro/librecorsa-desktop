@@ -1,0 +1,64 @@
+#pragma once
+
+#include <limits>
+#include <optional>
+#include <vector>
+
+namespace lcd {
+
+/// A car's laps: counted over the start line, each once (the web's `LapClock`)
+class LapClock {
+public:
+    explicit LapClock(double length) : length_(length) {}
+
+    /// On the grid, or wherever it starts. Behind the line its distance is negative
+    void start(double s);
+
+    /// When the car's race is over
+    struct Finish {
+        /// Once it has done so many laps
+        double laps = std::numeric_limits<double>::infinity();
+        /// The chequered flag is out: the next time that it crosses the line
+        bool flag = false;
+    };
+    /// @param now seconds since the start
+    /// @returns whether it has just completed a lap. After the flag none counts any more
+    bool update(double s, double now, const Finish& finish);
+    /// The same where nobody counts them
+    bool update(double s, double now) { return update(s, now, Finish{}); }
+
+    /// Metres since the line at the start
+    double distance() const { return distance_; }
+    double startedAt() const { return startedAt_; }
+    int laps() const { return laps_; }
+    /// So many it had completed at that moment
+    int lapsBy(double now) const;
+    /// The place that it was last told of
+    double lastPlace() const { return s_; }
+    // Whole milliseconds. Without laps too short to be one
+    std::optional<double> last() const { return last_; }
+    std::optional<double> best() const { return best_; }
+
+    /// When it took the flag (seconds since the start), and after how many laps
+    std::optional<double> finishedAt() const { return finishedAt_; }
+    int finishLaps() const { return finishLaps_; }
+
+private:
+    double length_;
+    double s_ = 0.0;
+    double distance_ = 0.0;
+    double startedAt_ = 0.0;
+    double lapFrom_ = 0.0;
+    int laps_ = 0;
+    std::optional<double> last_;
+    std::optional<double> best_;
+    std::optional<double> finishedAt_;
+    int finishLaps_ = 0;
+    struct Crossing {
+        int laps;
+        double at;
+    };
+    std::vector<Crossing> crossings_;
+};
+
+} // namespace lcd

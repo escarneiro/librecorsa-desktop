@@ -28,6 +28,8 @@ public:
     void set(const CarSoundInputs& in);
     /// After a gap, such as the car put back on the grid: shifts and lifts aren't heard from it
     void resync() { resync_.store(true, std::memory_order_relaxed); }
+    /// A tone over the engine
+    void play(RaceCue cue) { cue_.store(static_cast<int>(cue), std::memory_order_relaxed); }
     int gaps() const { return output_ ? output_->gaps() : 0; }
     bool usesBank() const { return car_->usesBank(); }
 
@@ -41,6 +43,8 @@ private:
     std::unique_ptr<CarSound> car_;
     Latest<CarSoundInputs> latest_;
     std::atomic<bool> resync_ = false;
+    /// A RaceCue, -1 for none
+    std::atomic<int> cue_ = -1;
     std::uint64_t quantum_ = 0;
     /// Last, so that it stops before the rest goes
     std::optional<AudioOutput> output_;

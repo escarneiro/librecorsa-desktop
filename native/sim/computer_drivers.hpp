@@ -1,0 +1,342 @@
+#pragma once
+
+#include "sim/car_damage.hpp"
+#include "sim/cars_together.hpp"
+#include "sim/dice.hpp"
+#include "sim/driven_car.hpp"
+#include "sim/driver_hands.hpp"
+#include "sim/driver_tuning.hpp"
+#include "sim/lap_clock.hpp"
+#include "sim/race_incidents.hpp"
+#include "sim/racecraft.hpp"
+#include "sim/section_learning.hpp"
+#include "sim/traffic_plan.hpp"
+
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// The computer's drivers in a field of cars (the web's `AiOpponentField` in `ai-opponents.ts`). Each has a
+/// pace, good and bad laps, corners that it brakes too late for, and hands that lose the car after a knock.
+/// Its car's own autopilot finds the way round, and a `TrafficPlan` the way past the others.
+///
+/// For later: stops (8.16). The web's drive plans are left out: no car that runs here has one.
+namespace lcd {
+
+struct DriverProfile {
+    /// Three letters, on boards and maps
+    std::string_view code;
+    /// 0xRRGGBB
+    std::uint32_t colour = 0;
+    /// Share of the car's limits that it drives at, at the usual skill
+    double pace = 1.0;
+    /// From -1, waits for a clear gap, to 1, throws the car in
+    double aggression = 0.0;
+    /// Added to how alike its laps are
+    double steadiness = 0.0;
+};
+/// Made up, in the order of a grid: the web's five regulars, then its reserves
+std::span<const DriverProfile> driverProfiles();
+
+/// One driver and its car. A `DriverField` takes them all through each frame, in the order of the functions
+/// here
+class ComputerDriver {
+public:
+    /// The corners of a circuit, which all drivers on it share
+    struct Circuit {
+        explicit Circuit(const Track& track);
+        std::optional<std::size_t> cornerAt(double s) const;
+
+        const Track& track;
+        std::vector<LapSection> corners;
+
+    private:
+        /// By every 5 m, the web's grid
+        std::vector<std::optional<std::size_t>> at_;
+    };
+    /// @param car has to live as long, on the circuit, and is given over to the autopilot
+    ComputerDriver(DrivenCar& car, const Circuit& circuit, const DriverProfile& profile, double skill);
+
+    void setSkill(double skill);
+    double skill() const { return skill_; }
+
+    /// Before its first frame, once its car is where it starts from: at rest on the grid, or rolling anywhere
+    /// @param seed of the race. The same one makes the same race
+    /// @param standing it waits for a start, and takes its time to react
+    void ready(std::uint32_t seed, int race, bool standing, DamageLevel damage);
+    /// Its lap's form. After `ready`, once the car feels the weather
+    void newLap();
+
+    /// The weather around the car, which sweeps the road dry; and which tyres it calls for. Those go on at
+    /// once, at the start or later on (for 8.16: in the pits)
+    /// @param called what the water on the line calls for
+    void feel(Weather& weather, std::optional<CompoundSlot> called, double seconds);
+    /// The car as the others see it
+    RoadCar seen() const;
+    /// For its plan among them
+    RoadDriver mind(const Weather* weather) const;
+    /// How fast to go, and where across the road
+    /// @param course from its `mind`
+    /// @param now seconds since the start
+    void follow(const Course& course, double inWeather, double seconds, double now);
+    /// The same before a rolling start's green flag
+    /// @param course from `TrafficPlan::formUp`
+    void formUp(const Course& course, double inWeather, double seconds);
+    /// The flag is green: goes on as before until it reacts
+    /// @param pace of the rolling start (m/s)
+    /// @param grid where it started from, 0 for the front
+    void green(double now, double pace, std::size_t grid);
+    /// @param now seconds since the start
+    /// @param clear as `DriverHands::drive`
+    void drive(double seconds, double now, bool clear);
+    /// Another car touched it
+    /// @param speed how fast they closed on each other (m/s)
+    /// @param held whose wheel and pedals a startled driver holds on to
+    /// @returns what that broke, as `CarDamage::Report::severity`
+    std::optional<double> touched(const CarTouch::Side& how, double speed, const ComputerDriver& held);
+    /// It stands about: goes on, or waits for the marshals
+    /// @returns whether they are to move it (`moved`)
+    bool stuck(double seconds);
+    /// @param lateral where they set it down, metres right of the road's middle
+    void moved(double lateral);
+    /// What this frame did to the car, what it teaches, and the laps
+    /// @param heat what happens to it makes everybody careful
+    /// @param finish when its race is over
+    struct Broken {
+        /// By a barrier, as `CarDamage::Report::severity`
+        std::optional<double> wall{};
+        /// It is out of the race
+        bool out = false;
+    };
+    Broken judge(double seconds, double now, const LapClock::Finish& finish, IncidentHeat& heat);
+
+    DrivenCar& car() const { return car_; }
+    const DriverProfile& profile() const { return profile_; }
+    const DriverHands& hands() const { return hands_; }
+    const SectionLearning& learning() const { return learning_; }
+    const CarDamage& damage() const { return damage_; }
+    const LapClock& clock() const { return clock_; }
+    /// Metres right of its line, for its start lane and other cars
+    double aside() const { return aside_; }
+    /// Where on the way there it is going to, and how fast (m, m/s)
+    double goal() const { return goal_; }
+    double rate() const { return rate_; }
+    /// Of the car's limits, in this lap
+    double pace() const { return pace_; }
+    /// The same before a lap's own form
+    double usualPace() const { return basePace_; }
+    /// Added to its aggression: how hard this race is
+    double boldness = 0.0;
+    /// Added to its caution, after a mistake that race control called
+    double careful = 0.0;
+    double skillCaution() const { return level_.caution; }
+    /// Out of the race, and taken away once it has stood for some seconds: nobody can touch it any more
+    bool retired() const { return retiredAt_.has_value(); }
+    bool removed() const { return removed_; }
+    /// Seconds since the start
+    std::optional<double> retiredAt() const { return retiredAt_; }
+
+    struct Tally {
+        int spins = 0;
+        int mistakes = 0;
+        /// By marshals too
+        int recoveries = 0;
+        int marshals = 0;
+    };
+    const Tally& tally() const { return tally_; }
+
+private:
+    enum class Mistake { Lockup, MissedApex, ExitSnap };
+    struct TyreCall {
+        CompoundSlot wanted = CompoundSlot::Soft;
+        double waited = 0.0;
+        /// The one for a dry road
+        CompoundSlot slick = CompoundSlot::Soft;
+    };
+
+    HandledCar handled() const;
+    double lineHere() const;
+    void retune();
+    void chooseTyres(CompoundSlot called, double seconds);
+    double tyreGrip() const;
+    double coldPace() const;
+
+    DrivenCar& car_;
+    const Circuit& circuit_;
+    DriverProfile profile_;
+    double skill_ = kUsualSkill;
+    SkillLevel level_;
+    Dice dice_;
+    Dice damageDice_;
+    DriverHands hands_;
+    SectionLearning learning_;
+    CarDamage damage_;
+    LapClock clock_;
+    /// Of the car's limits: the driver's own, and this lap's
+    double basePace_ = 1.0;
+    double pace_ = 1.0;
+    /// More of the brakes kept in reserve, by corner
+    std::vector<float> late_;
+    std::optional<std::size_t> mistakeAt_;
+    Mistake mistake_ = Mistake::MissedApex;
+    /// The car's own speeds that the target was made from
+    std::optional<std::uint64_t> ownVersion_;
+    BrakingBySpeed braking_{};
+    /// Seconds after the start
+    double reacts_ = 0.0;
+    struct Rolling {
+        double pace;
+        double until;
+    };
+    std::optional<Rolling> rolling_;
+    double aside_ = 0.0;
+    double goal_ = 0.0;
+    double rate_ = 0.0;
+    /// An error under pressure, and until when there is no other (s)
+    std::optional<Slip> slip_;
+    double calmUntil_ = 0.0;
+    /// Another car touched it in this frame
+    bool touched_ = false;
+    std::optional<TyreCall> tyres_;
+    /// The last step's downforce behind other cars, of its own
+    double wakeShare_ = 1.0;
+    std::uint64_t wallHits_ = 0;
+    double stuck_ = 0.0;
+    std::optional<double> retiredAt_;
+    bool removed_ = false;
+    Tally tally_;
+};
+
+/// The share of its dry pace that a driver takes a car round at in this weather, on the tyres that it has
+double paceIn(const Weather& weather, const DrivenCar& car, const Track& track);
+
+/// All of them on one circuit, among whom the player may be
+class DriverField {
+public:
+    explicit DriverField(const Track& track);
+
+    /// Before `start`
+    ComputerDriver& add(DrivenCar& car, const DriverProfile& profile, double skill = kUsualSkill);
+    /// Everyone is where they start from
+    /// @param standing for a start from the grid; otherwise they are on their way
+    /// @param weather for all, or none: dry
+    /// @param player nullptr without one. Has to live until the next start. While its autopilot drives, it
+    /// races by the others' rules, but neither passes nor covers
+    void start(std::uint32_t seed, bool standing, DamageLevel damage = DamageLevel::Reduced,
+               Weather* weather = nullptr, DrivenCar* player = nullptr);
+    /// One step for all of them. After the player's, if there is one, and after the weather went on. The
+    /// player feels the air behind the others from its next step on, and their touch at once
+    /// @param laps after so many, or once somebody has done them, a car's race is over at the line. It goes
+    /// on as before, but for the errors of a driver under pressure
+    void drive(double seconds, Weather* weather = nullptr,
+               double laps = std::numeric_limits<double>::infinity());
+    /// Race control watches the next `drive`, with flags. In a race it always does
+    struct Watch {
+        /// For when the virtual safety car goes in
+        Dice& dice;
+        /// Not before a rolling start's green flag, and until the player has finished or is out
+        bool racing = true;
+        /// The leader is near its last line
+        bool closing = false;
+    };
+    std::optional<Watch> watch;
+    /// What the player did under the flags. After `drive`
+    /// @param racing the player's race goes on
+    std::vector<RaceCall> judgePlayer(double seconds, bool racing);
+    /// What the last `drive` has to say of the virtual safety car
+    const std::vector<RaceCall>& calls() const { return calls_; }
+    // While the player's race goes on: the flag where its car is, for somebody else's trouble, and who is
+    // about to lap it
+    Yellow playerYellow() const;
+    std::optional<BlueFlags::Shown> playerBlue() const;
+    const SafetyCar& safetyCar() const { return safetyCar_; }
+    const YellowPasses& passes() const { return passes_; }
+    /// All that are out
+    const YellowZones& yellows() const { return plan_.yellows(); }
+    /// Everybody rolls up to the start at this speed (m/s), in the order of the grid: no racing yet
+    /// @param grid each car's place, the player's last
+    void roll(double pace, std::vector<std::size_t> grid);
+    /// And is let go
+    /// @param now of the race (s)
+    /// @param atOnce somebody was put elsewhere, so there is no start to speak of
+    void green(double now, bool atOnce);
+    /// Instead of `drive`, while everybody waits for the start: the player's autopilot, if that is to drive,
+    /// stays in its lane
+    void hold();
+    /// Otherwise its autopilot, if that drives, only keeps off the cars ahead: the player's race is over
+    bool playerRaces = true;
+    /// The player's car is out of the race
+    /// @param crashed it can't go on, which the others take as a warning
+    void retirePlayer(bool crashed = true);
+    /// The player's own, for the others' touch to break; without one `playerHits` only tells of it
+    CarDamage* playerDamage = nullptr;
+    /// Its autopilot's, as `ComputerDriver::boldness`
+    double playerBoldness = 0.0;
+    /// What a barrier broke on it in this step, as `CarDamage::Report::severity`. Before `drive`
+    std::optional<double> playerWall;
+
+    const std::vector<std::unique_ptr<ComputerDriver>>& drivers() const { return drivers_; }
+    /// What the others did to the player's car in the last step
+    const std::vector<CarDamage::Hit>& playerHits() const { return playerHits_; }
+    /// What happened on the road in it, for race control
+    const std::vector<Incident>& incidents() const { return incidents_; }
+    /// How far the player's car is
+    const LapClock& playerClock() const { return playerClock_; }
+    /// Seconds since the start
+    double now() const { return now_; }
+
+private:
+    /// Nobody is beside the car, or comes up behind it
+    bool clearBehind(const DrivenCar& car) const;
+    /// Who is on the road, and the air behind them
+    void stirAir();
+    void lookAtRoad();
+    /// The player's autopilot among the others
+    void guidePlayer(const Weather* weather, double seconds);
+    /// The same after its race
+    void keepPlayerOff(double seconds);
+    /// Somebody has taken the flag
+    bool flagIsOut() const;
+    /// Yellow flags and the virtual safety car
+    void raiseFlags(double seconds, const Watch& with);
+    void touch(const CarTouch& touch);
+    const OwnPace& paceOf(const CarData& car);
+
+    ComputerDriver::Circuit circuit_;
+    std::vector<std::unique_ptr<ComputerDriver>> drivers_;
+    CarsTogether together_;
+    TrafficPlan plan_;
+    IncidentHeat heat_;
+    /// The player's last; nullptr for one that isn't there
+    std::vector<DrivenCar*> cars_;
+    /// Of each car, and by model
+    std::vector<const OwnPace*> paces_;
+    std::map<std::string, OwnPace, std::less<>> pacesByModel_;
+
+    DrivenCar* player_ = nullptr;
+    LapClock playerClock_;
+    /// Metres right of its line. None while the player drives
+    std::optional<double> playerAside_;
+    bool playerRetired_ = false;
+    std::vector<CarDamage::Hit> playerHits_;
+    std::vector<Incident> incidents_;
+
+    SafetyCar safetyCar_;
+    YellowPasses passes_;
+    BlueFlags blue_;
+    std::vector<RaceCall> calls_;
+
+    double now_ = 0.0;
+    int races_ = 0;
+    /// m/s, before a rolling start's green flag
+    std::optional<double> rolling_;
+    std::vector<std::size_t> grid_;
+};
+
+} // namespace lcd
