@@ -2,7 +2,7 @@
 # test.sh: runs the test programs that `build.sh test` made, in this computer's Wine, the longest one in parts beside
 # each other. Needs Wine and bubblewrap: the tests look for the repository where the build had it, in /source.
 # Those that compare with the web to the last bit fail where a power is taken: Windows' own `pow` rounds the last digit
-# otherwise now and then. Linked with glibc's algorithm instead, they passed (2026-12-27)
+# otherwise now and then. With one and the same `pow`, Linux and Windows gave the same numbers (2026-12-27)
 set -euo pipefail
 out=$(cd "$(dirname "$0")/../../.." && pwd)/native/build/windows
 export WINEPREFIX=${WINEPREFIX:-$out/wine} WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
