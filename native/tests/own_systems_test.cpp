@@ -1,7 +1,9 @@
 // The systems of an Assetto Corsa car that only the desktop version drives (`desktop` in physics.json).
 //
 // "handling probe" is a tool, not a check: LCD_HANDLING_CAR=<car's model.glb> brakes and floors that car in corners on
-// flat ground and counts the spins. LCD_HANDLING_PRESET=pro for its own aids; LCD_HANDLING_TC a level.
+// flat ground and counts the spins. LCD_HANDLING_PRESET=pro for its own aids; LCD_HANDLING_TC a level;
+// LCD_HANDLING_DRIVER=holds with steering that keeps the corner's load, not held still; =catches also countersteers
+// against a slide, 0.2 s late and by 200 degrees of the wheel a second at most; =firmly twice as much and as fast.
 #include "content/car_file.hpp"
 #include "content/track_file.hpp"
 #include "sim/car_control.hpp"
@@ -261,9 +263,14 @@ TEST_CASE("handling probe") {
     const lcd::CarData data = lcd::carOfModel(model).value();
     const char* preset = std::getenv("LCD_HANDLING_PRESET");
     const char* level = std::getenv("LCD_HANDLING_TC");
+    const char* driver = std::getenv("LCD_HANDLING_DRIVER");
+    const bool firmly = driver && std::string(driver) == "firmly";
+    const bool catches = firmly || (driver && std::string(driver) == "catches");
+    const bool holds = catches || (driver && std::string(driver) == "holds");
     for (const bool braking : {true, false}) {
         int spins = 0;
         int tried = 0;
+        double slides = 0.0;
         std::string where;
         for (const double speed : {100.0, 160.0})
             for (const double pedal : braking ? std::array{0.25, 0.6} : std::array{0.5, 1.0})
@@ -280,24 +287,38 @@ TEST_CASE("handling probe") {
                         std::printf("%s TC%d ABS%d: ", braking ? "braking " : "throttle", int(car.aids.traction), int(car.aids.abs));
                     car.toPlace(100.0, speed / 3.6);
                     double steer = 0.0;
+                    double counter = 0.0;
+                    std::array<double, 100> seen{}; // the slide, 0.2 s long
+                    double most = 0.0;
                     tried++;
                     const char* on = std::getenv("LCD_HANDLING_TRACE");
                     for (int i = 0; i < 4000; i++) {
                         const double t = i * 0.002;
                         const lcd::VehicleState& now = car.vehicle().state();
                         const double kmh = car.vehicle().speed() * 3.6;
-                        if (t < 5.0)
+                        if (t < 5.0 || holds)
                             steer += std::clamp((aim - std::abs(now.lateralG)) * 0.4, -0.12, 0.12) * 0.002;
                         const double hold = std::clamp(0.12 + (speed - kmh) * 0.08, 0.0, 0.6);
                         lcd::PlayerInput input;
                         input.throttle = t < 5.0 ? hold : braking ? 0.0 : pedal;
                         input.brake = t >= 5.0 && braking ? pedal : 0.0;
-                        input.steer = steer;
+                        if (catches) {
+                            const double late = seen[static_cast<std::size_t>(i) % seen.size()];
+                            const double wanted = std::copysign(std::max(0.0, std::abs(late) - 1.5) / (firmly ? 15.0 : 30.0), late);
+                            counter += std::clamp(wanted - counter, firmly ? -0.004 : -0.002, firmly ? 0.004 : 0.002);
+                        }
+                        input.steer = steer - counter;
                         input.steeringWheel = true;
                         car.drive(0.002, input);
                         const double side = std::atan2(car.place().sideways, car.place().forwards) / kDegree;
-                        if (on && t > 4.9 && i % 50 == 0)
-                            std::printf("\n   %.1f s %3.0f km/h gear %d %4.2f g slide %5.1f, slip ratios %.2f %.2f, cut %.2f, lock %4.0f, rear %5.2f, front share %.2f", t, kmh, now.drive.gear, now.lateralG, side, now.wheels[2].slipRatio, now.wheels[3].slipRatio, car.electronics().traction(), now.drive.locking, now.wheels[2].steer / kDegree, now.drive.brakeShare);
+                        seen[static_cast<std::size_t>(i) % seen.size()] = side;
+                        most = std::max(most, std::abs(side));
+                        if (on && t > 4.9 && i % 25 == 0)
+                            {
+                            std::printf("\n   %.2f s %3.0f km/h gear %d %5.2f g slide %5.1f steer %5.2f front %5.2f cut %.2f |", t, kmh, now.drive.gear, now.lateralG, side, steer, now.wheels[0].steer / kDegree, car.electronics().traction());
+                            for (const lcd::VehicleWheel& w : now.wheels)
+                                std::printf(" %5.0f N %5.1f deg %5.2f mu %5.2f %5.2f |", w.load, w.slipAngle / kDegree, w.slipRatio, w.forceAlong / std::max(1.0, w.load), w.forceSideways / std::max(1.0, w.load));
+                        }
                         if (std::abs(side) > 30.0 && kmh > 15.0) {
                             spins++;
                             char text[64];
@@ -306,7 +327,8 @@ TEST_CASE("handling probe") {
                             break;
                         }
                     }
+                    slides += most;
                 }
-        std::printf("spins %d of %d%s\n", spins, tried, where.c_str());
+        std::printf("spins %d of %d, most slide on average %.1f%s\n", spins, tried, slides / tried, where.c_str());
     }
 }

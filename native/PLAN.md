@@ -859,7 +859,12 @@ imported car can drive otherwise than in the web; the game's own cars, and mods 
   cars on a base, so a setup made for one went on the others). What was saved under the base's name stays in the file, for
   the base. A shared setup still names the base, as the web's does. And the car's own traction control on Semi-pro too,
   where its base has less.
-- [ ] **A.4 Spins at full throttle**, which none of that solves.
+- [x] **A.4 Spins at full throttle.** Nothing in the physics to mend: the trial held the steering still while the car sped up
+  from 100 to 126 km/h, past what its tyres hold, and nobody caught the slide. With a driver who eases the steering and
+  countersteers (`LCD_HANDLING_DRIVER=catches`), spins of 12 with the car's own traction control: Porsche 1, SLS 0, Lotus 0,
+  GT-R 0; without it Porsche 2, SLS 3. The Porsche's last one is full power in second gear at 0.9 g, which takes more grip
+  than its rear tyres have. Tried without gain: a race car's faster traction control, one that watches for a slide,
+  deeper cuts, a slower gear change, and each of the car's systems taken away in turn.
 - [ ] **A.5 The user's cars imported anew.**
 
 ### Later milestones
