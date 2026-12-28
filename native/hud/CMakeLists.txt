@@ -16,6 +16,12 @@ add_library(lcd_hud STATIC
     cars_about.cpp
     cars_about.hpp
     input_trace.cpp
+    lap_card.cpp
+    lap_card.hpp
+    suspension_card.cpp
+    suspension_card.hpp
+    tyre_advice.cpp
+    tyre_advice.hpp
     input_trace.hpp
     mfd_sheets.cpp
     mfd_sheets.hpp

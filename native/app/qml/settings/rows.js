@@ -4587,6 +4587,24 @@ var rows = {
   "key": "hud.deltaBar",
   "def": true
  },
+ "lapSummary": {
+  "id": "lapSummary",
+  "kind": "toggle",
+  "label": "Lap summary",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.lapSummary",
+  "def": true
+ },
+ "engineeringTelemetry": {
+  "id": "engineeringTelemetry",
+  "kind": "toggle",
+  "label": "Suspension & aero telemetry",
+  "hint": "Live wheel grip, bumpstop travel, ride height, aero balance and diff lock",
+  "advanced": false,
+  "key": "hud.engineeringTelemetry",
+  "def": false
+ },
  "inputTrace": {
   "id": "inputTrace",
   "kind": "toggle",

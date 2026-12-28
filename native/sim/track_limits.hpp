@@ -111,6 +111,8 @@ struct LimitsCall {
     Kind kind = Kind::Warning;
     std::string text;
     std::string detail;
+    /// For touching a barrier
+    bool wall = false;
 
     bool operator==(const LimitsCall&) const = default;
 };
@@ -243,7 +245,7 @@ private:
     Verdict big(double seconds, double shorter, std::optional<double> gained);
     Verdict strike(Reason reason);
     Verdict charge(Reason reason, int lap, double points, int places = 0);
-    void say(LimitsCall::Kind kind, std::string text, std::string detail);
+    void say(LimitsCall::Kind kind, std::string text, std::string detail, bool wall = false);
 
     double length_;
     Compare compare_;

@@ -829,6 +829,8 @@ private:
     MfdRepeat mfdWays_;
     MfdButton mfdButton_;
     bool hudShown_ = true;
+    /// The key that gives and takes the autopilot, or empty
+    QString autopilotKey_;
     bool odometerShown_ = false;
     bool crowdFlashes_ = false;
     std::optional<std::uint32_t> cloudSeed_;

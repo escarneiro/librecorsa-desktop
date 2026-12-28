@@ -46,6 +46,22 @@ struct TyreReading {
 
 struct RaceState;
 
+/// For whoever sets the car up: the HUD's "Suspension & aero"
+struct ChassisReading {
+    /// Of each wheel, how far it still may go up to its bump stop: below 0 it presses on it (m)
+    std::array<double, kWheels> stopGaps{};
+    /// Of the most force that each tyre has, the share in use
+    std::array<double, kWheels> gripUsed{};
+    /// Of the floor over the road, between the axles (m)
+    double height = 0.0;
+    /// The front's share of the downforce (percent), 0 without any
+    double balance = 0.0;
+    /// What the differential holds the driven wheels together with (Nm)
+    double locking = 0.0;
+    /// It touches a barrier
+    bool wall = false;
+};
+
 struct DriveState {
     CarPose pose;
     /// Where and how it moves along the circuit
@@ -83,6 +99,7 @@ struct DriveState {
     /// Of the steering wheel's force, while the player feels it
     std::optional<ForceReading> force;
     bool stalled = false;
+    ChassisReading chassis;
     /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
     double shaftSpeed = 0.0;
     double shaftTorque = 0.0;

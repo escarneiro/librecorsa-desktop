@@ -272,6 +272,10 @@ struct PlayerSettings {
     bool splitGaps = true;
     /// The bar beside the delta to the best lap (`hud.deltaBar`)
     bool deltaBar = true;
+    /// What the last lap was like, once it is over, in practice (`hud.lapSummary`)
+    bool lapSummary = true;
+    /// How the tyres, the suspension and the air work (`hud.engineeringTelemetry`)
+    bool suspensionCard = false;
     /// The trace of the pedals and the steering beside a wheel's force meter too (`hud.inputTrace`)
     bool inputTrace = false;
     /// Frames a second in the corner (`hud.showFps`)

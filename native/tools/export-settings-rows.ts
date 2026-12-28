@@ -31,6 +31,8 @@ import {
   mirror,
   ffbEffects,
   deltaBar,
+  lapSummary,
+  engineeringTelemetry,
   playerNames,
   radar,
   hudAdvanced,
@@ -327,6 +329,8 @@ add(radar);
 add(playerNames);
 add(hudAdvanced.find((row) => row.id === "splitGaps")!);
 add(deltaBar);
+add(lapSummary);
+add(engineeringTelemetry);
 add(hudAdvanced.find((row) => row.id === "inputTrace")!);
 add(fpsCounter);
 add(shiftBeep);

@@ -896,7 +896,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [x] | **H.1** Blade whole (`BladeHud.tsx`): the tyres' cell (compound, wear, puncture, the four temperatures), fuel, the electronics (TC, ABS, brake bias, engine map, lit while they cut), and the three sectors under the lap times | M | Texts, tones and marks are the web's over made-up cars and laps; side by side with its picture |
 | [x] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
 | [x] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
-| [ ] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
+| [x] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
 | [ ] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
 | [ ] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
 | [ ] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
@@ -944,6 +944,21 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
 - 20,000 made-up fields through the web's own `evaluateRadar`, `OverheadNameplateProjector` and `SplitGaps` give the same
   cars, arcs, places and words (`cars-about-reference.ts`); seen in a race of ten
 - Other than in the web: H hides the names too. Names of players online and their badges come with milestone 11
+
+#### H.4, what it built
+
+- `sim/lap_recorder` sums up each lap in practice (sectors, speeds, share of full throttle and braking, the lowest speed
+  through each corner against the best before) and `hud/lap_card` words it; `LapSummary.qml` shows a line at the bottom
+  right for six seconds, and all of it on a click. Esc folds the card before it pauses. Row: Lap summary, on by default
+- `hud/suspension_card` and `SuspensionPlate.qml`: slip, travel left and grip of each wheel, ride height, aero balance,
+  diff lock and the aids at work, under the in-car menu. Row: Suspension & aero telemetry, off by default
+- Notices: the view changed to, "HUD off" with the key that brings it back, the autopilot and how to take over, and the
+  tyres that the road asks for (`hud/tyre_advice`; never for a car with one tyre only)
+- 6,000 made-up laps, readings and changes of the weather through the web's own components give the same numbers and
+  words (`lap-card-reference.ts`)
+- Other than in the web: the lap's number is the one that the HUD shows, and the best is this session's (no lap is kept
+  yet). Left out: posting a lap online and its ghost (milestones 9, 11), the moving wing's row, and the web's fitting of
+  the right tyres by itself when the conditions are chosen
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

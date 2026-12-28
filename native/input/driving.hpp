@@ -165,6 +165,8 @@ public:
         return frame(held, pressed, {}, gamepad, std::nullopt, car, seconds);
     }
 
+    /// The player drove with a gamepad or a wheel last, not with keys
+    bool onPedals() const { return drivenWith_ == Device::Pad || drivenWith_ == Device::Wheel; }
     /// Pedals up and the rim's filter at the centre, as after a pause
     void reset();
 

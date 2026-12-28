@@ -286,6 +286,7 @@ void SceneControls::setContent(Content content) {
     problem_.clear();
     emit problemChanged();
     hud_.setContent(*track_, data_ ? data_->revLights : std::array<double, 2>{});
+    hud_.setOneTyre(data_ && !data_->garage.onlyTyre.empty());
     loadSetup();
     park();
     titleCamera_.reset();
@@ -1270,6 +1271,8 @@ void SceneControls::useSettings(SettingsFile file) {
     turnForceFeedback(settings_.wheel.ffbEnabled);
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     hud_.setMapLocal(settings_.mapMode == "local");
+    hud_.setLapsTold(settings_.lapSummary);
+    hud_.setSuspensionShown(settings_.suspensionCard);
     hud_.setNoticesCompact(settings_.noticeSize == "compact");
     hud_.setTemperatureUnit(fahrenheit() ? hud::TemperatureUnit::Fahrenheit : hud::TemperatureUnit::Celsius);
     hud_.setMessages(settings_.raceMessages == "penalties" ? hud::RaceMessages::Penalties
@@ -1459,6 +1462,8 @@ void SceneControls::putSetupOn() {
 
 void SceneControls::applySettings() {
     const std::vector<std::string>& limiter = keysOf(settings_.keys, KeyAction::PitLimiter);
+    const std::vector<std::string>& autopilotKeys = keysOf(settings_.keys, KeyAction::Autopilot);
+    autopilotKey_ = autopilotKeys.empty() ? QString() : bindings_->nameOf(autopilotKeys.front());
     hud_.setLimiterKey(limiter.empty() ? "" : bindings_->nameOf(limiter.front()).toStdString());
     controls_.pad = padTuning(settings_.pad);
     controls_.keys = keyTuning(settings_.keyboard, settings_.assistPreset);
@@ -1558,6 +1563,8 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
         emit speedUnitChanged();
     }
     hud_.setMapLocal(settings_.mapMode == "local");
+    hud_.setLapsTold(settings_.lapSummary);
+    hud_.setSuspensionShown(settings_.suspensionCard);
     hud_.setNoticesCompact(settings_.noticeSize == "compact");
     hud_.setTemperatureUnit(fahrenheit() ? hud::TemperatureUnit::Fahrenheit : hud::TemperatureUnit::Celsius);
     hud_.setMessages(settings_.raceMessages == "penalties" ? hud::RaceMessages::Penalties
@@ -2108,6 +2115,7 @@ SceneState SceneControls::drawn() {
         const RaceDrivers drivers = RaceDrivers::of(
             settings_, live_->state().race != nullptr ? live_->state().race->order.size() : 0);
         hud_.setForce(forceReading());
+        hud_.setTakeOverKey(controls_.onPedals() ? QString() : autopilotKey_);
         hud_.update(live_->state(), runId_, nowMs, drivers);
         if (settings_.showFps)
             hud_.countFrame(nowMs);
@@ -2678,6 +2686,10 @@ void SceneControls::handle(QEvent* event) {
             break;
         if (press->isAutoRepeat() && live_)
             break;
+        if (press->key() == Qt::Key_Escape && live() && hud_.lapOpen()) {
+            hud_.setLapOpen(false);
+            break;
+        }
         if (press->key() == Qt::Key_Escape) {
             setPaused(true);
             break;

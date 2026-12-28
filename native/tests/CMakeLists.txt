@@ -93,6 +93,7 @@ add_executable(lcd_hud_tests
     hud_mirror_test.cpp
     hud_notices_test.cpp
     input_trace_test.cpp
+    lap_card_test.cpp
     cars_about_test.cpp
     main.cpp
     mfd_sheets_test.cpp

@@ -30,6 +30,10 @@ Item {
     property bool odometerShown: false
     /// The strength that the force's meter suggests, for this car
     signal forceTaken
+
+    /// The car's class, in words and as a badge's colour
+    property string className
+    property string classColour: "amber"
     /// Where the top centre is free from (px): under what else is drawn there
     property real topTaken: 0
     /// The mirror at the top of the screen, which the scene draws (SceneControls::mirrorPlace)
@@ -76,6 +80,10 @@ Item {
         id: display
         source: "qrc:/fonts/chakra-petch-700-italic.woff2"
     }
+
+    readonly property var viewNames: ({ cockpit: "Cockpit", dash: "Dash", tv_pod: "T-cam", hood: "Hood", nose: "Nose",
+                                        chase_close: "Chase close", chase: "Chase", chase_far: "Chase far", around: "Around the car",
+                                        cockpit_shoulder: "Shoulder", chase_low: "Chase low", helicopter: "Helicopter" })
 
     function clock(hour) {
         const minutes = Math.round(hour * 60) % (24 * 60);
@@ -534,6 +542,8 @@ Item {
         property string icon
         property string title
         property string detail
+        /// What the slim line keeps of it
+        property string slimDetail
         property bool urgent: false
         readonly property color ring: tone === "bad" ? Ui.Theme.alpha(Ui.Theme.loss, 0.7) : Ui.Theme.alpha(Ui.Theme.caution, 0.6)
 
@@ -565,8 +575,8 @@ Item {
             }
             Mono {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: !notice.slim
-                text: notice.detail
+                visible: text !== ""
+                text: notice.slim ? notice.slimDetail : notice.detail
                 size: 9
                 weight: 700
                 tracking: 0.18
@@ -1708,20 +1718,64 @@ Item {
         model: hud.mfd
         bindings: hud.bindings
 
-        readonly property real room: hud.width / 2 - hud.cornerEdge - blade.width / 2 * hud.fit - width * hud.fit
+        readonly property real widest: Math.max(width, suspensionPlate.visible ? suspensionPlate.width : 0)
+        readonly property real room: hud.width / 2 - hud.cornerEdge - blade.width / 2 * hud.fit - widest * hud.fit
         property bool beside: true
         onRoomChanged: beside = room >= (beside ? -8 : 8)
 
         anchors.right: parent.right
         anchors.rightMargin: hud.cornerEdge
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round(108 * hud.fit))
+        readonly property real floor: hud.edge + (beside ? 0 : Math.round(108 * hud.fit))
+        anchors.bottomMargin: floor + (suspensionPlate.visible ? (suspensionPlate.height + 8) * hud.fit : 0)
         transform: Scale {
             origin.x: mfdPanel.width
             origin.y: mfdPanel.height
             xScale: hud.fit
             yScale: hud.fit
         }
+    }
+    // Under it, for whoever asked to see how the suspension works
+    SuspensionPlate {
+        id: suspensionPlate
+
+        objectName: "suspensionPlate"
+        now: hud.model.suspension
+        className: hud.className
+        classColour: hud.classColour
+        anchors.right: parent.right
+        anchors.rightMargin: hud.cornerEdge
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: mfdPanel.floor
+        transform: Scale {
+            origin.x: suspensionPlate.width
+            origin.y: suspensionPlate.height
+            xScale: hud.fit
+            yScale: hud.fit
+        }
+    }
+    // The lap just driven, above what it would cover at the bottom right
+    LapSummary {
+        id: lapSummary
+
+        objectName: "lapSummary"
+        // In the window's own pixels: over the menu, and over the blade where it reaches so far
+        readonly property real overMenu: mfdPanel.visible ? mfdPanel.y + mfdPanel.height * (1 - hud.fit) : hud.height
+        readonly property bool overBlade: hud.width - 16 - width < hud.width / 2 + blade.width / 2 * hud.fit
+        readonly property real bottomAt: Math.min(hud.height - 16, overMenu - 10, overBlade ? hud.height - hud.edge - blade.height * hud.fit - 10 : hud.height)
+
+        lap: hud.model.lap
+        open: hud.model.lapOpen
+        waiting: hud.paused || !hud.visible
+        // It covers what is above it, not the timing at the top of a window that leaves no room
+        room: Math.max(280, bottomAt - 16)
+        x: hud.width - 16 - width
+        width: Math.min(440, hud.width - 32)
+        y: Math.max(16, bottomAt - height)
+        z: 2
+        onOpened: hud.model.lapOpen = true
+        onFolded: hud.model.lapOpen = false
+        onClosed: hud.model.closeLap()
     }
 
     // Bottom left: the driver's inputs, the steering wheel's force in their place where it has one, or both
@@ -1915,6 +1969,63 @@ Item {
             call: hud.race.call
             slim: hud.model.noticesCompact
         }
+        // Why the car doesn't follow the player's hands
+        Notice {
+            objectName: "inputOffNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: title !== ""
+            tone: "warn"
+            icon: "warning"
+            title: hud.model.inputOff.title ?? ""
+            detail: hud.model.inputOff.detail ?? ""
+            slimDetail: hud.model.inputOff.how ?? ""
+        }
+        // The road asks for other tyres
+        Item {
+            objectName: "tyreCall"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.model.tyreCall.words !== undefined
+            width: Math.max(240, tyreCallRow.width + 20)
+            height: 34
+
+            Race.NoticeGlass {
+                anchors.fill: parent
+                ring: Ui.Theme.alpha(Ui.Theme.info, 0.6)
+            }
+            Row {
+                id: tyreCallRow
+
+                x: 10
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 12
+
+                Ui.Badge {
+                    anchors.verticalCenter: parent.verticalCenter
+                    tone: "info"
+                    variant: "solid"
+                    size: "sm"
+                    text: "Tyres"
+                }
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+
+                    Garage.CompoundGlyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        compound: hud.model.tyreCall.compound ?? "soft"
+                        width: 15
+                        height: 15
+                    }
+                    Ui.UiText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "disp"
+                        size: 15
+                        lineHeightFactor: 1
+                        text: hud.model.tyreCall.words ?? ""
+                    }
+                }
+            }
+        }
         DamageAlert {
             objectName: "damageAlert"
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1956,6 +2067,63 @@ Item {
                     size: 13
                     weight: 600
                     text: hud.mfd.notice.name ?? ""
+                }
+            }
+        }
+        // The view just changed to
+        Rectangle {
+            id: viewNotice
+
+            property string view: hud.day.seat
+            property bool told: false
+
+            objectName: "viewNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: told && !hud.paused
+            width: viewRow.width + 28
+            height: 32
+            radius: height / 2
+            color: Ui.Theme.alpha(Ui.Theme.carbon, 0.95)
+            border.width: 1
+            border.color: Ui.Theme.line
+            onViewChanged: {
+                told = hud.visible && !hud.paused;
+                if (told)
+                    viewTold.restart();
+            }
+
+            Timer {
+                id: viewTold
+
+                interval: 2200
+                onTriggered: viewNotice.told = false
+            }
+            Connections {
+                target: hud
+
+                function onVisibleChanged() {
+                    if (!hud.visible)
+                        viewNotice.told = false;
+                }
+            }
+            Row {
+                id: viewRow
+
+                anchors.centerIn: parent
+                spacing: 6
+
+                Ui.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "camera"
+                    size: 16
+                    colour: Ui.Theme.slate
+                }
+                Ui.UiText {
+                    objectName: "viewName"
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 13
+                    weight: 600
+                    text: hud.viewNames[viewNotice.view] ?? viewNotice.view
                 }
             }
         }

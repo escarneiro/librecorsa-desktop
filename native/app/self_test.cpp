@@ -2568,6 +2568,86 @@ const char* SelfTest::tryInputs() {
                : "the inputs don't come back once the wheel is gone";
 }
 
+const char* SelfTest::tryLapCard() {
+    SceneControls& scene = window_.scene();
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
+    QQuickItem* root = window_.overlay()->root();
+    const auto shows = [&](const char* name) { return visibleItem(root, name) != nullptr; };
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto here = [](auto&& holds) { return [holds](const DriveState&) { return holds(); }; };
+    const auto press = [&](int which) {
+        for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent event(type, which, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        }
+        scene.state();
+    };
+    const PlayerSettings before = scene.settings();
+
+    // A lap: its line, all of it, and away
+    LapSummary lap;
+    lap.lap = 1;
+    lap.time = 83456.0;
+    lap.sectors = {30000.0, 28000.0, 25456.0};
+    lap.topSpeed = 200.0;
+    lap.corners.push_back({.number = 1, .name = "First", .speed = 80.0, .best = 90.0});
+    hud->tellOf(lap);
+    if (!shows("lapLine") || shows("lapCard") || text("lapTime") != "1:23.456")
+        return "the lap just driven isn't told of";
+    hud->setLapOpen(true);
+    if (!shows("lapCard") || shows("lapLine") || text("lapCornerName") != "First")
+        return "the lap's line doesn't open into its card";
+    const QString metric = hud->lap()["figures"].toList().value(0).toMap()["value"].toString();
+    scene.setSpeedUnit("mph");
+    const QString imperial = hud->lap()["figures"].toList().value(0).toMap()["value"].toString();
+    scene.changeSettings(before);
+    if (metric != "200" || imperial != "124")
+        return "the lap's speeds don't follow the speed's unit";
+    press(Qt::Key_Escape);
+    if (scene.paused() || shows("lapCard") || !shows("lapLine"))
+        return "Esc doesn't fold the lap's card before it pauses";
+    scene.setSettings({{"hud.lapSummary", false}});
+    if (shows("lapLine") || !hud->lap().isEmpty())
+        return "the lap stays though it is switched off";
+    scene.changeSettings(before);
+
+    // The suspension's panel
+    if (shows("suspensionPlate"))
+        return "the suspension shows though nobody asked for it";
+    scene.setSettings({{"hud.engineeringTelemetry", true}});
+    const bool panel = driveUntil(3.0, here([&] {
+                                      return shows("suspensionPlate") && text("suspensionSlip") != "" &&
+                                             hud->suspension()["wheels"].toList().size() == 4;
+                                  }));
+    scene.changeSettings(before);
+    if (!panel || !driveUntil(3.0, here([&] { return !shows("suspensionPlate"); })))
+        return "the suspension's panel doesn't come and go with its setting";
+
+    // Notices: the view, the HUD hidden, and who drives
+    const QString view = scene.seatName();
+    scene.setSeatName(view == "hood" ? "nose" : "hood");
+    if (!shows("viewNotice") || text("viewName") != (view == "hood" ? "Nose" : "Hood"))
+        return "the new view's name doesn't show";
+    scene.setSeatName(view);
+    press(Qt::Key_H);
+    if (scene.hudShown() || !shows("hudHiddenNote"))
+        return "the HUD goes without a word";
+    press(Qt::Key_H);
+    if (!scene.hudShown() || shows("hudHiddenNote"))
+        return "the HUD is back, but its notice stays";
+    const bool drove = scene.autopilot();
+    scene.setAutopilot(true);
+    const bool said = driveUntil(3.0, here([&] { return shows("inputOffNotice"); }));
+    scene.setAutopilot(false);
+    const bool unsaid = driveUntil(3.0, here([&] { return !shows("inputOffNotice"); }));
+    scene.setAutopilot(drove);
+    scene.changeSettings(before);
+    return said && unsaid ? nullptr : "the HUD doesn't say when the autopilot drives";
+}
+
 const char* SelfTest::tryCarsAbout() {
     SceneControls& scene = window_.scene();
     auto* hud = qobject_cast<HudModel*>(scene.hud());
@@ -2619,6 +2699,8 @@ const char* SelfTest::tryDamage() {
     if (const char* problem = tryBlade())
         return problem;
     if (const char* problem = tryInputs())
+        return problem;
+    if (const char* problem = tryLapCard())
         return problem;
     scene.hitCar("front", 14.0);
     if (!driveUntil(3.0, broken))

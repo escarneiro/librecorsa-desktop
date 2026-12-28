@@ -133,9 +133,9 @@ void TrackLimits::reset(std::optional<LimitsRules> rules) {
     *this = std::move(anew);
 }
 
-void TrackLimits::say(LimitsCall::Kind kind, std::string text, std::string detail) {
+void TrackLimits::say(LimitsCall::Kind kind, std::string text, std::string detail, bool wall) {
     call_ = std::make_shared<const LimitsCall>(
-        LimitsCall{.kind = kind, .text = std::move(text), .detail = std::move(detail)});
+        LimitsCall{.kind = kind, .text = std::move(text), .detail = std::move(detail), .wall = wall});
     calledAt_ = now_;
 }
 
@@ -290,7 +290,7 @@ std::optional<TrackLimits::Verdict> TrackLimits::outsideRace(const LimitsFrame& 
     if (started && nextLap_) {
         deleted = true;
         if (nextForWall_)
-            say(Kind::LapDeleted, "Wall contact · lap deleted", "Touched a barrier before the line");
+            say(Kind::LapDeleted, "Wall contact · lap deleted", "Touched a barrier before the line", true);
         else
             say(Kind::LapDeleted, kDeleted, "Off before the line");
         nextLap_ = nextForWall_ = false;
@@ -311,7 +311,8 @@ std::optional<TrackLimits::Verdict> TrackLimits::outsideRace(const LimitsFrame& 
         nextLap_ = nextForWall_ = true;
     if ((touched || nextToo) && !deleted) {
         deleted = true;
-        say(Kind::LapDeleted, "Wall contact · lap deleted", nextToo ? "Next lap too" : "Touched a barrier");
+        say(Kind::LapDeleted, "Wall contact · lap deleted", nextToo ? "Next lap too" : "Touched a barrier",
+            true);
     }
     if (!deleted)
         return {};
@@ -331,7 +332,8 @@ std::optional<TrackLimits::Verdict> TrackLimits::wallInRace(const LimitsFrame& f
     const Verdict deleted{Verdict::Kind::LapDeleted, f.lap};
     if (started && nextForWall_) {
         nextLap_ = nextForWall_ = false;
-        say(LimitsCall::Kind::LapDeleted, "Wall contact · lap deleted", "Touched a barrier before the line");
+        say(LimitsCall::Kind::LapDeleted, "Wall contact · lap deleted", "Touched a barrier before the line",
+            true);
         return deleted;
     }
     if (f.wallRule == LimitsFrame::WallRule::Lap && onWall_ && touchesNow_ && f.lastCorner)
@@ -339,7 +341,7 @@ std::optional<TrackLimits::Verdict> TrackLimits::wallInRace(const LimitsFrame& f
     if (!touched)
         return {};
     if (rules_->scoring == LimitsRules::Scoring::Off) {
-        say(LimitsCall::Kind::LapDeleted, "Wall contact · lap deleted", "Touched a barrier");
+        say(LimitsCall::Kind::LapDeleted, "Wall contact · lap deleted", "Touched a barrier", true);
         return deleted;
     }
     return charge(Reason::Wall, f.lap, 1.0);

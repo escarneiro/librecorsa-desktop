@@ -50,6 +50,8 @@ Item {
         settings: root.scene.settingValues
         onForceTaken: root.scene.takeSuggestedForce()
         day: root.scene
+        className: titleScreen.classNames[titleScreen.car.classId] || "Road"
+        classColour: titleScreen.classColours[titleScreen.car.classId] || "amber"
         race: root.scene.race
         racing: root.scene.racing
         paused: root.scene.paused
@@ -80,6 +82,50 @@ Item {
         onMenuAsked: root.scene.toTitle()
         onPauseAsked: root.scene.paused = true
         visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+    }
+
+    // The HUD just hidden, and how to have it back
+    Rectangle {
+        id: hiddenNote
+
+        property bool told: false
+
+        objectName: "hudHiddenNote"
+        visible: told && root.scene.live && !root.scene.forPictures && !root.pageOpen && !root.scene.paused
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        width: hiddenText.width + 32
+        height: 36
+        radius: Ui.Theme.rowRadius
+        color: Ui.Theme.alpha(Ui.Theme.void_, 0.84)
+        border.width: 1
+        border.color: Ui.Theme.white(0.1)
+
+        Connections {
+            target: root.scene
+
+            function onHudShownChanged() {
+                hiddenNote.told = !root.scene.hudShown;
+                hiddenTold.restart();
+            }
+        }
+        Timer {
+            id: hiddenTold
+
+            interval: 2500
+            onTriggered: hiddenNote.told = false
+        }
+        Ui.UiText {
+            id: hiddenText
+
+            readonly property string key: (root.scene.bindings.keys["hud"] ?? [])[0] ?? ""
+
+            anchors.centerIn: parent
+            role: "title"
+            size: 13
+            text: key !== "" ? "HUD off · " + key + " to show" : "HUD off"
+        }
     }
 
     // Without the HUD the car that can't go on still says so

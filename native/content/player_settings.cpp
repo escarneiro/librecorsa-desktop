@@ -215,6 +215,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"hud", "showPlayerNames"}, s.carNames);
     visit.boolean({"hud", "splitGaps"}, s.splitGaps);
     visit.boolean({"hud", "deltaBar"}, s.deltaBar);
+    visit.boolean({"hud", "lapSummary"}, s.lapSummary);
+    visit.boolean({"hud", "engineeringTelemetry"}, s.suspensionCard);
     visit.boolean({"hud", "inputTrace"}, s.inputTrace);
     visit.boolean({"hud", "showFps"}, s.showFps);
     visit.boolean({"hud", "shiftBeep"}, s.shiftBeep);

@@ -154,6 +154,8 @@ const FIELDS: Field[] = [
   [["hud", "showPlayerNames"], "boolean"],
   [["hud", "splitGaps"], "boolean"],
   [["hud", "deltaBar"], "boolean"],
+  [["hud", "lapSummary"], "boolean"],
+  [["hud", "engineeringTelemetry"], "boolean"],
   [["hud", "inputTrace"], "boolean"],
   [["hud", "showFps"], "boolean"],
   [["hud", "shiftBeep"], "boolean"],

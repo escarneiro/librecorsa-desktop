@@ -46,13 +46,16 @@ static bool sameView(const hud::BladeMapView& a, const hud::BladeMapView& b) {
 }
 
 HudModel::HudModel(const Track& track, std::array<double, 2> revRange, QObject* parent)
-    : QObject(parent), revRange_(revRange), tracker_(track.length()) {
+    : QObject(parent), revRange_(revRange), recorder_(track.length(), track.data().turns),
+      tracker_(track.length()) {
     setContent(track, revRange);
 }
 
 void HudModel::setContent(const Track& track, std::array<double, 2> revRange) {
     revRange_ = revRange;
     tracker_ = LapDeltaTracker(track.length());
+    recorder_ = LapRecorder(track.length(), track.data().turns);
+    closeLap();
     trackLength_ = track.length();
     track_ = &track;
     pointToPoint_ = track.data().pointToPoint.has_value();
@@ -67,6 +70,9 @@ void HudModel::setContent(const Track& track, std::array<double, 2> revRange) {
     lowFuelWatch_ = {};
     wrongWay_ = false;
     lowFuel_.reset();
+    inputOff_.clear();
+    tyreAdvice_ = {};
+    tyreCall_.clear();
     emit noticesChanged();
     damageAlerts_ = {};
     alertEnds_ = 0.0;
@@ -305,8 +311,12 @@ void HudModel::updateNotices(const DriveState& car, std::uint64_t runId, double 
     const bool sameFuel =
         lowFuel.has_value() == lowFuel_.has_value() &&
         (!lowFuel || (lowFuel->level == lowFuel_->level && lowFuel->lapsLeft == lowFuel_->lapsLeft));
-    if (wrongWay == wrongWay_ && sameFuel)
+    QVariantMap inputOff = inputOffOf(car);
+    QVariantMap tyreCall = tyreCallOf(car, nowMs);
+    if (wrongWay == wrongWay_ && sameFuel && inputOff == inputOff_ && tyreCall == tyreCall_)
         return;
+    inputOff_ = std::move(inputOff);
+    tyreCall_ = std::move(tyreCall);
     wrongWay_ = wrongWay;
     lowFuel_ = lowFuel;
     emit noticesChanged();
@@ -501,6 +511,8 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     } else if (times.lap - 1 < lapBase_) {
         lapBase_ = std::max(0, times.lap - 1);
     }
+    updateLap(car, runId);
+    updateSuspension(car);
     // Tenths of a metre: the odometer changes only when the text does
     const QString odometer =
         QStringLiteral("%1 m of %2 · %3 m %4 · x %5 z %6")
@@ -527,6 +539,174 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     if (cells)
         emit cellsChanged();
     emit changed();
+}
+
+void HudModel::setUnit(hud::SpeedUnit unit) {
+    if (std::exchange(unit_, unit) != unit && !lap_.isEmpty())
+        tellLap();
+}
+
+void HudModel::forgetBest() {
+    tracker_.reset();
+    recorder_ = LapRecorder(trackLength_, track_->data().turns);
+    closeLap();
+}
+
+void HudModel::setLapsTold(bool told) {
+    lapsTold_ = told;
+    if (!told)
+        closeLap();
+}
+
+void HudModel::setLapOpen(bool open) {
+    if (open == lapOpen_ || (open && lap_.isEmpty()))
+        return;
+    lapOpen_ = open;
+    emit lapOpenChanged();
+}
+
+void HudModel::closeLap() {
+    setLapOpen(false);
+    if (lap_.isEmpty())
+        return;
+    lap_.clear();
+    emit lapChanged();
+}
+
+void HudModel::updateLap(const DriveState& car, std::uint64_t runId) {
+    // In practice only: a race tells of its laps itself
+    if (car.race || car.qualifying) {
+        closeLap();
+        return;
+    }
+    if (std::exchange(heard_, car.limits.call) != car.limits.call && car.limits.call &&
+        car.limits.call->wall && car.limits.call->kind == LimitsCall::Kind::LapDeleted)
+        recorder_.touchedWall(car.times.lap);
+    std::optional<LapSummary> lap = recorder_.update({.runId = runId,
+                                                      .times = car.times,
+                                                      .s = car.place.s,
+                                                      .speed = car.place.forwards * 3.6,
+                                                      .throttle = car.throttle,
+                                                      .brake = car.brake,
+                                                      .autopilot = car.autopilot});
+    if (!lap || !lapsTold_)
+        return;
+    tellOf(*std::move(lap));
+}
+
+void HudModel::tellOf(LapSummary lap) {
+    told_ = std::move(lap);
+    toldNumber_ = std::max(1, told_->lap - lapBase_);
+    tellings_++;
+    setLapOpen(false);
+    tellLap();
+}
+
+void HudModel::tellLap() {
+    const hud::LapCard card = hud::lapCard(*told_, toldNumber_, unit_, pointToPoint_);
+    const auto status = [](const hud::LapCard::Status& s) {
+        QVariantMap out{{"words", text(s.words)}, {"tone", "neutral"}, {"icon", ""}};
+        if (s.trend) {
+            out["trend"] = *s.trend;
+            out["tone"] = *s.trend > 0 ? "good" : *s.trend < 0 ? "bad" : "neutral";
+        } else if (s.tone == hud::Tone::Loss) {
+            out["tone"] = "bad";
+            out["icon"] = "trackLimits";
+        } else if (s.tone == hud::Tone::Caution) {
+            out["tone"] = "warn";
+            out["icon"] = "warning";
+        } else if (s.tone == hud::Tone::Best) {
+            out["tone"] = "best";
+            out["icon"] = "success";
+        }
+        return out;
+    };
+    QVariantList sectors;
+    for (const hud::LapCard::Sector& sector : card.sectors)
+        sectors.append(QVariantMap{{"time", text(sector.time)},
+                                   {"words", text(sector.words)},
+                                   {"colour", colour(sector.tone)},
+                                   {"slower", sector.tone == hud::Tone::Caution}});
+    QVariantList figures;
+    for (const hud::LapCard::Figure& figure : card.figures)
+        figures.append(QVariantMap{{"value", text(figure.value)}, {"words", text(figure.words)}});
+    QVariantList corners;
+    for (const hud::LapCard::Corner& corner : card.corners)
+        corners.append(QVariantMap{{"number", corner.number},
+                                   {"name", text(corner.name)},
+                                   {"speed", text(corner.speed)},
+                                   {"change", text(corner.change)},
+                                   {"colour", colour(corner.tone)},
+                                   {"changed", corner.tone != hud::Tone::Slate},
+                                   {"height", corner.height}});
+    lap_ = {{"number", tellings_},       {"title", text(card.title)},
+            {"time", text(card.time)},   {"line", status(card.line)},
+            {"card", status(card.card)}, {"sectors", sectors},
+            {"figures", figures},        {"theoretical", text(card.theoretical)},
+            {"corners", corners},        {"picked", static_cast<int>(card.picked)}};
+    emit lapChanged();
+}
+
+void HudModel::updateSuspension(const DriveState& car) {
+    std::optional<hud::SuspensionCard> card;
+    if (suspensionShown_)
+        card = hud::suspensionCard(car);
+    if (card == suspensionCard_)
+        return;
+    suspensionCard_ = std::move(card);
+    suspension_.clear();
+    if (suspensionCard_) {
+        QVariantList wheels;
+        for (const hud::SuspensionCard::Wheel& wheel : suspensionCard_->wheels)
+            wheels.append(
+                QVariantMap{{"slip", text(wheel.slip)},
+                            {"gap", text(wheel.gap)},
+                            {"gapColour", colour(wheel.gapTone)},
+                            {"grip", text(wheel.grip)},
+                            // The web's fog where there is some to spare
+                            {"gripColour", wheel.gripTone == hud::Tone::Chalk ? QColor(0xc5, 0xcb, 0xd8)
+                                                                              : colour(wheel.gripTone)},
+                            {"fill", wheel.fill}});
+        suspension_ = {{"wheels", wheels},
+                       {"height", text(suspensionCard_->height)},
+                       {"balance", text(suspensionCard_->balance)},
+                       {"locking", text(suspensionCard_->locking)},
+                       {"traction", suspensionCard_->traction},
+                       {"abs", suspensionCard_->abs},
+                       {"wall", suspensionCard_->wall}};
+    }
+    emit suspensionChanged();
+}
+
+QVariantMap HudModel::inputOffOf(const DriveState& car) const {
+    // The lap after a race's flag is the game's to drive
+    if (!car.autopilot || car.coolsDown || (car.race && car.race->phase == RaceState::Phase::Finished))
+        return {};
+    const QString how = takeOverKey_.isEmpty() ? QStringLiteral("Press a pedal to take over")
+                                               : takeOverKey_ + QStringLiteral(" to take over");
+    return {{"title", QStringLiteral("Autopilot")},
+            {"detail", QStringLiteral("The car drives itself · ") + how},
+            {"how", how}};
+}
+
+QVariantMap HudModel::tyreCallOf(const DriveState& car, double nowMs) {
+    if (!car.weather || oneTyre_)
+        return {};
+    const std::optional<TyreKind> call = tyreAdvice_.update(car.weather->lineWater, car.compound, nowMs);
+    if (!call || (car.pit && car.pit->phase != PitPhase::Track) ||
+        (car.race &&
+         (car.race->phase == RaceState::Phase::Finished || car.race->phase == RaceState::Phase::Lights)))
+        return {};
+    // Faster than this it is on its way (km/h)
+    constexpr double kDriving = 15.0;
+    const bool in = car.pit && std::abs(car.place.forwards) * 3.6 > kDriving;
+    const auto [compound, name, inside] = *call == TyreKind::Wet ? std::array{"wet", "Full wets", "full wets"}
+                                          : *call == TyreKind::Intermediate
+                                              ? std::array{"intermediate", "Intermediates", "intermediates"}
+                                              : std::array{"soft", "Slicks", "slicks"};
+    return {{"compound", compound},
+            {"words",
+             in ? QStringLiteral("Box for %1").arg(inside) : QStringLiteral("%1 recommended").arg(name)}};
 }
 
 bool HudModel::updateMapCars(const RaceState* race, const RaceDrivers& drivers) {

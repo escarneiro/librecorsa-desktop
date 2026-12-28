@@ -6,10 +6,14 @@
 #include "hud/hud_map.hpp"
 #include "hud/hud_notices.hpp"
 #include "hud/input_trace.hpp"
+#include "hud/lap_card.hpp"
 #include "hud/race_control.hpp"
+#include "hud/suspension_card.hpp"
+#include "hud/tyre_advice.hpp"
 #include "sim/car_damage.hpp"
 #include "sim/force_meter.hpp"
 #include "sim/lap_delta.hpp"
+#include "sim/lap_recorder.hpp"
 #include "sim/setup_data.hpp"
 
 #include <QColor>
@@ -96,6 +100,21 @@ class HudModel : public QObject {
     /// fastest, opacity, x, y (its bottom's middle, px)}
     Q_PROPERTY(QVariantList names READ names NOTIFY namesChanged)
 
+    /// The lap just driven (`hud::LapCard`), until it is put away: {number (another with each lap), title,
+    /// time, line, card (each {words, tone, icon, trend}), sectors ({time, words, colour, slower}), figures
+    /// ({value, words}), theoretical, corners ({number, name, speed, change, colour, bar (its colour),
+    /// height}), picked}; or empty
+    Q_PROPERTY(QVariantMap lap READ lap NOTIFY lapChanged)
+    /// It is opened: all of it, not only the line
+    Q_PROPERTY(bool lapOpen READ lapOpen WRITE setLapOpen NOTIFY lapOpenChanged)
+    /// How the suspension works (`hud::SuspensionCard`), while the player wants to see it: {wheels ({slip,
+    /// gap, gapColour, grip, gripColour, fill}), height, balance, locking, traction, abs, wall}; or empty
+    Q_PROPERTY(QVariantMap suspension READ suspension NOTIFY suspensionChanged)
+    /// Why the car doesn't follow the player's hands: {title, detail, how}, or empty
+    Q_PROPERTY(QVariantMap inputOff READ inputOff NOTIFY noticesChanged)
+    /// The tyres that the road asks for: {compound, words}, or empty
+    Q_PROPERTY(QVariantMap tyreCall READ tyreCall NOTIFY noticesChanged)
+
     /// The warnings at the top centre (`hud/hud_notices`): "wrong way" is up
     Q_PROPERTY(bool wrongWay READ wrongWay NOTIFY noticesChanged)
     /// "low", "critical" or none
@@ -166,7 +185,7 @@ public:
     /// @param drivers of its race, if it is in one
     void update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers);
     /// The speed's unit, from the next frame
-    void setUnit(hud::SpeedUnit unit) { unit_ = unit; }
+    void setUnit(hud::SpeedUnit unit);
     void setTemperatureUnit(hud::TemperatureUnit unit) { temperature_ = unit; }
     /// The dials as the car has them, for its electronics
     void setTuner(const GarageTuner& tuner) { tuner_ = tuner; }
@@ -205,7 +224,7 @@ public:
     /// No car driven: the HUD goes
     void hide();
     /// Another car: its laps aren't comparable with the last one's
-    void forgetBest() { tracker_.reset(); }
+    void forgetBest();
     /// Where the best lap was when, for the time between two places on the circuit
     const LapDeltaTracker& bestLap() const { return tracker_; }
     /// To the best lap in the last update, + slower
@@ -214,6 +233,14 @@ public:
     void setContent(const Track& track, std::array<double, 2> revRange);
     /// The map zoomed round the car (the `hud.mapMode` setting's "local"), from the next frame
     void setMapLocal(bool local);
+    /// The `hud.lapSummary` setting
+    void setLapsTold(bool told);
+    /// The `hud.engineeringTelemetry` setting
+    void setSuspensionShown(bool shown) { suspensionShown_ = shown; }
+    /// A car with only one kind of tyre is never called in for others
+    void setOneTyre(bool one) { oneTyre_ = one; }
+    /// What takes the car back from the autopilot: a key's name, or none for a pedal
+    void setTakeOverKey(const QString& key) { takeOverKey_ = key; }
     /// The `hud.raceMessages` setting
     void setMessages(hud::RaceMessages shows) { messages_ = shows; }
     /// The `hud.noticeSize` setting's "compact"
@@ -260,6 +287,15 @@ public:
     QVariantList splits() const { return splits_; }
     double radarOpacity() const { return radar_.opacity; }
     QVariantList names() const { return names_; }
+    QVariantMap lap() const { return lap_; }
+    bool lapOpen() const { return lapOpen_; }
+    void setLapOpen(bool open);
+    /// Tells of a lap: for the tests, a made-up one
+    void tellOf(LapSummary lap);
+    Q_INVOKABLE void closeLap();
+    QVariantMap suspension() const { return suspension_; }
+    QVariantMap inputOff() const { return inputOff_; }
+    QVariantMap tyreCall() const { return tyreCall_; }
     bool wrongWay() const { return wrongWay_; }
     QString lowFuel() const;
     QString fuelLeft() const;
@@ -298,6 +334,9 @@ signals:
     void splitsChanged();
     void radarChanged();
     void namesChanged();
+    void lapChanged();
+    void lapOpenChanged();
+    void suspensionChanged();
     void noticesChanged();
     void noticesCompactChanged();
     void limitsChanged();
@@ -319,6 +358,11 @@ private:
     void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
     void updateInputs(const DriveState& car, std::uint64_t runId);
     void updateForce(double nowMs);
+    void updateLap(const DriveState& car, std::uint64_t runId);
+    void tellLap();
+    void updateSuspension(const DriveState& car);
+    QVariantMap inputOffOf(const DriveState& car) const;
+    QVariantMap tyreCallOf(const DriveState& car, double nowMs);
     void updateSplits(const RaceState* race, const RaceDrivers& drivers);
     /// @returns whether any moved
     bool updateMapCars(const RaceState* race, const RaceDrivers& drivers);
@@ -346,6 +390,25 @@ private:
     std::vector<QColor> radarColours_;
     hud::CarNames carNames_;
     QVariantList names_;
+    LapRecorder recorder_;
+    /// What race control said last
+    std::shared_ptr<const LimitsCall> heard_;
+    bool lapsTold_ = true;
+    std::optional<LapSummary> told_;
+    /// Of the lap told of, as the HUD counts them
+    int toldNumber_ = 0;
+    /// Of the laps told of since the start
+    int tellings_ = 0;
+    QVariantMap lap_;
+    bool lapOpen_ = false;
+    bool suspensionShown_ = false;
+    std::optional<hud::SuspensionCard> suspensionCard_;
+    QVariantMap suspension_;
+    QString takeOverKey_;
+    QVariantMap inputOff_;
+    bool oneTyre_ = false;
+    hud::TyreAdvice tyreAdvice_;
+    QVariantMap tyreCall_;
     CompoundSlot compound_ = CompoundSlot::Soft;
     LapDeltaTracker tracker_;
     std::optional<double> deltaS_;

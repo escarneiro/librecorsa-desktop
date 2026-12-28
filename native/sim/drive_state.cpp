@@ -66,6 +66,8 @@ DriveState stateOf(const DrivenCar& car) {
                          .slip = wheel.slip,
                          .speed = js::hypot(wheel.sliding, wheel.speedSideways),
                          .locked = lockedShare(wheel.sliding, wheel.speedAlong)};
+        out.chassis.stopGaps[i] = wheel.stopGap;
+        out.chassis.gripUsed[i] = wheel.gripUsed;
         // As the web's F12026CarSim telemetry
         TyreReading& tyre = out.tyres[i];
         const auto thousandths = [](double x) { return js::round(x * 1000.0) / 1000.0; };
@@ -89,6 +91,11 @@ DriveState stateOf(const DrivenCar& car) {
     out.throttle = vehicle.lastInput().throttle;
     out.brake = vehicle.lastInput().brake;
     out.stalled = from.drive.stall.stalled;
+    const AirForces& air = from.air;
+    out.chassis.height = 0.5 * (air.frontHeight + air.rearHeight);
+    out.chassis.balance = air.downforce > 1.0 ? 100.0 * air.frontDownforce / air.downforce : 0.0;
+    out.chassis.locking = from.drive.locking;
+    out.chassis.wall = from.walls.now;
     const auto [left, right] = vehicle.driven();
     out.shaftSpeed = 0.5 * (from.wheels[left].spin + from.wheels[right].spin);
     out.shaftTorque = from.wheels[left].driveTorque + from.wheels[right].driveTorque;
