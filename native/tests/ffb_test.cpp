@@ -2,6 +2,7 @@
 #include "sim/drive_force.hpp"
 #include "sim/ffb_shaper.hpp"
 #include "sim/ffb_toolbox.hpp"
+#include "sim/force_meter.hpp"
 
 #include "core/jsmath.hpp"
 
@@ -262,6 +263,39 @@ std::map<std::string, Function> functions() {
             values.push_back(v);
         return values;
     };
+    struct Metering {
+        lcd::ForceMeter meter;
+        double now = 5000.0;
+        double before = 5000.0;
+        double gain = 1.0;
+        double curve = 1.0;
+        double hard = 1.0;
+    };
+    auto m = std::make_shared<Metering>();
+    out["meter"] = [=](Draw& d, int i) {
+        if (i == 0) {
+            *m = {};
+            m->meter.add(0.0, 0.0, 1.0, 1.0, 0.0, m->now);
+            m->meter.reset();
+        }
+        if (d.chance(0.0004))
+            m->hard = d.in.within(0.0, 1.8);
+        if (d.chance(0.0002))
+            m->gain = d.chance(0.1) ? 0.0 : d.in.within(0.05, 2.0);
+        if (d.chance(0.0002))
+            m->curve = d.in.within(0.5, 2.0);
+        if (d.chance(0.0001))
+            m->meter.reset();
+        m->now += d.chance(0.001) ? d.in.within(100.0, 3000.0) : d.in.within(5.0, 30.0);
+        const double shaped = d.in.within(-m->hard, m->hard);
+        const double force = shaped + d.in.within(-0.1, 0.1);
+        // The web's own step between two frames
+        const double seconds = std::min(0.1, (m->now - m->before) / 1000.0);
+        m->before = m->now;
+        m->meter.add(force, shaped, m->gain, m->curve, seconds, m->now);
+        const lcd::ForceReading& got = m->meter.reading();
+        return std::vector{got.force, got.clips ? 1.0 : 0.0, got.peak, got.suggested.value_or(kNaN)};
+    };
     return out;
 }
 
@@ -350,4 +384,20 @@ TEST_CASE("the shift light comes on as early as the web version's on a steady ri
                 on = i;
         CHECK(on == rise.frame);
     }
+}
+
+TEST_CASE("the force's meter suggests another strength from 0.05 away") {
+    const auto suggested = [](double force, double gain) {
+        lcd::ForceMeter meter;
+        for (int i = 0; i < 700; i++)
+            meter.add(force, force, gain, 1.0, 0.016, 5000.0 + i * 16.0);
+        return meter.reading().suggested;
+    };
+    // At 0.545 of the wheel's strength both would be better at 0.15: 0.052 from the first, 0.048 from the
+    // second
+    CHECK(suggested(0.545, 0.098) == std::optional(0.15));
+    CHECK_FALSE(suggested(0.545, 0.102));
+    // Every force from twice the wheel's strength up counts as that
+    CHECK(suggested(3.0, 0.5) == std::optional(0.2));
+    CHECK(suggested(2.0, 0.5) == std::optional(0.2));
 }

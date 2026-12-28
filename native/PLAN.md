@@ -894,7 +894,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **H.1** Blade whole (`BladeHud.tsx`): the tyres' cell (compound, wear, puncture, the four temperatures), fuel, the electronics (TC, ABS, brake bias, engine map, lit while they cut), and the three sectors under the lap times | M | Texts, tones and marks are the web's over made-up cars and laps; side by side with its picture |
-| [ ] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
+| [x] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
 | [ ] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
 | [ ] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
 | [ ] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
@@ -918,6 +918,21 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
 - 10,000 made-up cars and laps through the web's own Blade give the same texts, tones and colours (`hud-reference.ts`);
   its picture beside ours differs by the rev bar alone: a mod car's here goes by its own rev lights, in the web by those of
   the car that it was made on
+
+#### H.2, what it built
+
+- Bottom left (`hud/input_trace`, `InputsPlate` in `Hud.qml`): six seconds of throttle, brake and steering, the pedals'
+  position dashed where an aid holds them back, the stretches under traction control and ABS marked, the two pedal bars, and
+  the angle of the front wheels. With a wheel that pushes back, its meter in that place (`sim/force_meter`): the force, the
+  peak, "Clipping", and after ten seconds of driving a better strength for this car, taken with a click; both with Input trace on
+- A car can have its own strength and minimum force (`wheel.ffbPerCar`), in the web's file format. Settings has two rows
+  for it, one for the chosen car and one that clears them all; the web lists each car instead
+- Rows: Size, Delta bar, Input trace, Frame rate counter (Display, HUD), Shift beep (Audio)
+- Checked: the web's component on a pretend canvas draws the same lines, and its force feedback given made-up forces reads
+  the same on the meter, to the last bit (`input-trace-reference.ts`, `ffb-reference.ts`); pictures beside the web's; a
+  pretend wheel (`uinput`) driven in the program
+- Other than in the web: the trace stands still while the car waits; the meter hears the strongest of 16 ms of force, not
+  one in 16; the HUD doesn't also grow by itself on screens past 2200 x 1300, as Size does that
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

@@ -4,6 +4,7 @@ add_library(lcd_hud STATIC
     blade.hpp
     damage_words.cpp
     damage_words.hpp
+    frame_rate.hpp
     hud_map.cpp
     hud_map.hpp
     hud_format.cpp
@@ -12,6 +13,8 @@ add_library(lcd_hud STATIC
     hud_mirror.hpp
     hud_notices.cpp
     hud_notices.hpp
+    input_trace.cpp
+    input_trace.hpp
     mfd_sheets.cpp
     mfd_sheets.hpp
     pit_sheets.cpp
@@ -26,6 +29,7 @@ add_library(lcd_hud STATIC
     qualifying_words.hpp
     race_tables.cpp
     race_tables.hpp
+    shift_beep.hpp
     start_board.cpp
     start_board.hpp
     tyre_card.cpp

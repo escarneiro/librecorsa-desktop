@@ -91,6 +91,9 @@ FocusScope {
         adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust },
         resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
                       action: texts.display.camera.resetSeatsButton },
+        // A car's own strength, from the force's meter in the HUD (the web lists every such car)
+        carForce: { id: "carForce", kind: "action", label: texts.carForce.label, action: texts.carForce.useGlobal },
+        carForces: { id: "carForces", kind: "action", label: texts.carForce.clearAllLabel, action: texts.carForce.clearAll },
         testDirection: { id: "testDirection", kind: "test", label: texts.forces.testDirection, hint: texts.forces.testDirectionHint }
     })
     /// What holds the seat's panel open in a text of the web's
@@ -104,6 +107,18 @@ FocusScope {
             seatPanelAsked();
         else if (row.id === "resetSeats")
             resetSeats.open();
+        else if (row.id === "carForce")
+            scene.clearCarForce();
+        else if (row.id === "carForces")
+            scene.clearCarForces();
+    }
+    /// A row of the force that the chosen car has its own value for: its name there, or ""
+    function carForceKey(row) {
+        const key = row.id === "ffbGain" ? "gain" : row.id === "ffbMinForce" ? "minForce" : "";
+        return key !== "" && scene.carForce[key] !== undefined ? key : "";
+    }
+    function percent(share) {
+        return Math.round(share * 100) + "%";
     }
     readonly property var emptyRow: ({ id: "", kind: "", label: "", options: [], min: 0, max: 1, step: 1, labels: [] })
     function rowOf(id) {
@@ -155,7 +170,7 @@ FocusScope {
         ] },
         { id: "ffb", label: texts.screen.categories.ffb, icon: "forceFeedback", tabs: [
             { id: "main", label: texts.screen.tabs.ffb.main, cards: [
-                { title: texts.forces.title, rows: ["ffbEnabled", "ffbGain", "ffbInvert", "testDirection"] },
+                { title: texts.forces.title, rows: ["ffbEnabled", "ffbGain", "carForce", "carForces", "ffbInvert", "testDirection"] },
                 // Off, the effects have nothing to say: they come back with the switch
                 { title: texts.forces.effects, description: () => texts.forces.effectsDescription, shown: () => screen.ffbOn,
                   rows: ["ffbDamping", "ffbKerb", "ffbAbs", "ffbSlip", "ffbShift"] },
@@ -165,7 +180,7 @@ FocusScope {
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
             { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur", "maxVisibleCars"] }] },
-            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse"] }] },
+            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["hudScale", "deltaBar", "inputTrace", "virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse", "showFps"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
                 { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
@@ -178,7 +193,7 @@ FocusScope {
         ] },
         { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [
             { id: "main", label: texts.screen.tabs.audio.main, cards: [
-                { title: texts.audio.sound, rows: ["volume", "kerbs", "muted"] },
+                { title: texts.audio.sound, rows: ["volume", "kerbs", "shiftBeep", "muted"] },
                 { title: texts.audio.interfaceSound, shown: () => UiSounds.available, rows: ["uiSound", "uiSoundSet", "uiSoundVolume"] }
             ] }
         ] },
@@ -300,6 +315,8 @@ FocusScope {
         return null;
     }
     function valueOf(row, from) {
+        if (!from && carForceKey(row) !== "")
+            return scene.carForce[carForceKey(row)];
         from = from || values;
         switch (row.special) {
         case "assistLevel": {
@@ -326,6 +343,10 @@ FocusScope {
         return from[row.key];
     }
     function write(row, v) {
+        if (carForceKey(row) !== "") {
+            scene.setCarForce(carForceKey(row), v);
+            return;
+        }
         const out = {};
         switch (row.special) {
         case "assistLevel":
@@ -388,6 +409,8 @@ FocusScope {
             return row.off;
         if ((row.id === "ffbGain" || row.id === "ffbInvert") && !ffbOn)
             return "";
+        if (row.id === "carForce" && scene.carForce.gain === undefined)
+            return texts.carForce.noneHint;
         if ((row.id === "uiSoundSet" || row.id === "uiSoundVolume") && !values["audio.uiSound"])
             return texts.audio.interfaceSoundOff;
         if (row.id === "sharpLow" && values["graphics.quality"] !== "low")
@@ -412,6 +435,9 @@ FocusScope {
     }
     /// A row that has nothing to say now
     function isHidden(row) {
+        // Where only this car has its own, the row above clears it
+        if (row.id === "carForces")
+            return scene.carForces <= (scene.carForce.gain === undefined ? 0 : 1);
         return row.id === "trackEdgeColour" && !values["racingLineStyle.edges"];
     }
     function hintOf(row) {
@@ -424,6 +450,12 @@ FocusScope {
         // Not in the row itself: another key would make every row anew, and the cursor would lose its place
         if (row.id === "adjustSeat")
             return seatKeysIn(texts.display.camera.adjustSeatHint);
+        if (carForceKey(row) !== "")
+            return texts.carForce[carForceKey(row) + "Hint"].replace("{car}", "this car")
+                .replace("{global}", percent(values["wheel." + row.id]));
+        if (row.id === "carForce")
+            return texts.carForce.hintEditing.replace("{strength}", percent(scene.carForce.gain))
+                .replace("{minForce}", percent(scene.carForce.minForce));
         if (row.id === "realism")
             return texts.realism[values.realism] ?? "";
         if (row.id === "practiceDamage")

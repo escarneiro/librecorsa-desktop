@@ -2501,6 +2501,71 @@ const char* SelfTest::tryBlade() {
     return warmer ? nullptr : "the HUD's tyres aren't shown in Fahrenheit";
 }
 
+const char* SelfTest::tryInputs() {
+    SceneControls& scene = window_.scene();
+    const auto* hud = qobject_cast<HudModel*>(scene.hud());
+    QQuickItem* root = window_.overlay()->root();
+    const auto shows = [&](const char* name) { return visibleItem(root, name) != nullptr; };
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto here = [](auto&& holds) { return [holds](const DriveState&) { return holds(); }; };
+    const PlayerSettings before = scene.settings();
+
+    // The pedals and the steering
+    if (!driveUntil(3.0, [&](const DriveState& car) {
+            return shows("hudTrace") && std::abs(hud->pedals()["throttle"].toDouble() - car.throttle) < 0.2 &&
+                   hud->trace().draw(hud->traceNow(), 216.0).lines.size() >= 3 &&
+                   text("hudSteerAngle").endsWith(QChar(0xb0));
+        }))
+        return "the HUD's inputs aren't the car's";
+
+    // The rows of the HUD's settings
+    const auto* bar = visibleItem(root, "hudBlade");
+    const double usual = bar != nullptr ? bar->mapRectToScene(bar->boundingRect()).width() : 0.0;
+    scene.setSettings({{"hud.scale", 1.25}, {"hud.deltaBar", false}, {"hud.showFps", true}});
+    const bool changed =
+        driveUntil(3.0, here([&] {
+                       const double now =
+                           bar != nullptr ? bar->mapRectToScene(bar->boundingRect()).width() : 0.0;
+                       return std::abs(now - usual * 1.25) < 1.0 && !shows("hudDeltaBar") &&
+                              shows("hudFrameRate") && hud->frameRate().endsWith(" FPS");
+                   }));
+    scene.changeSettings(before);
+    if (!changed)
+        return "the HUD's size, delta bar or frame rate doesn't follow the settings";
+    if (!driveUntil(3.0, here([&] { return shows("hudDeltaBar") && !shows("hudFrameRate"); })))
+        return "the HUD doesn't go back to the usual settings";
+
+    // A steering wheel's force in the inputs' place, and its suggestion taken
+    scene.pretendForce(ForceReading{.force = -0.5, .clips = true, .peak = 0.8, .suggested = 0.7});
+    const bool meter = driveUntil(3.0, here([&] {
+                                      return text("hudForce") == "-50%" &&
+                                             text("hudForceClips") == "Clipping" && !shows("hudTrace");
+                                  }));
+    scene.setSettings({{"hud.inputTrace", true}});
+    const bool both = driveUntil(3.0, here([&] { return shows("hudForce") && shows("hudTrace"); }));
+    QQuickItem* take = visibleItem(root, "hudTakeForce");
+    const bool asked = take != nullptr && take->property("text").toString() == "Set this car to 70%" &&
+                       QMetaObject::invokeMethod(take, "clicked");
+    const bool taken = scene.carForce()["gain"].toDouble() == 0.7 && scene.carForces() == 1 &&
+                       scene.settings().wheel.ffbGain == before.wheel.ffbGain;
+    scene.setCarForce("minForce", 0.1);
+    const bool own = scene.carForce()["minForce"].toDouble() == 0.1;
+    scene.clearCarForce();
+    const bool cleared = scene.carForce().isEmpty() && scene.carForces() == 0;
+    scene.pretendForce(std::nullopt);
+    scene.changeSettings(before);
+    if (!meter || !both)
+        return "the force's meter doesn't show in the HUD";
+    if (!asked || !taken || !own || !cleared)
+        return "the force's suggestion doesn't become the car's own";
+    return driveUntil(3.0, here([&] { return !shows("hudForce") && shows("hudTrace"); }))
+               ? nullptr
+               : "the inputs don't come back once the wheel is gone";
+}
+
 const char* SelfTest::tryDamage() {
     SceneControls& scene = window_.scene();
     const auto* hud = qobject_cast<HudModel*>(scene.hud());
@@ -2518,6 +2583,8 @@ const char* SelfTest::tryDamage() {
     if (!driveUntil(3.0, whole) || panel->isVisible() || alert->isVisible())
         return "a new run begins with a broken car, or the HUD says so";
     if (const char* problem = tryBlade())
+        return problem;
+    if (const char* problem = tryInputs())
         return problem;
     scene.hitCar("front", 14.0);
     if (!driveUntil(3.0, broken))

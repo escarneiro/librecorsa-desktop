@@ -417,9 +417,27 @@ TEST_CASE("the wheel's force plays while the player drives with it, and only the
             CHECK(feelUntil(drive, [&] { return wheel.last < -0.9; }, 470.0));
             CHECK(feelUntil(drive, [&] { return wheel.last > 0.9; }, -470.0));
         }
+        SUBCASE("its meter follows it, and starts over when asked") {
+            CHECK(feelUntil(
+                drive,
+                [&] {
+                    const auto force = drive.state().force;
+                    return force && force->force < -0.9 && force->peak > 0.9;
+                },
+                470.0));
+            CHECK(drive.state().steerInput == std::optional(0.0));
+            CHECK(drive.state().steeringLock > 5.0);
+            CHECK(drive.state().steeringLock < 90.0);
+            // Let go, it falls from the peak
+            CHECK(feelUntil(drive, [&] { return std::abs(drive.state().force->force) < 0.5; }, 0.0));
+            CHECK(drive.state().force->peak > 0.5);
+            drive.resetForceMeter();
+            CHECK(feelUntil(drive, [&] { return drive.state().force->peak < 0.5; }, 0.0));
+        }
         SUBCASE("paused") {
             drive.setPaused(true);
             CHECK(feelUntil(drive, [&] { return !wheel.playing; }, 0.0));
+            CHECK(feelUntil(drive, [&] { return !drive.state().force; }, 0.0));
             const int plays = wheel.plays;
             sleepMs(50);
             CHECK(wheel.plays == plays);
@@ -436,8 +454,18 @@ TEST_CASE("the wheel's force plays while the player drives with it, and only the
         SUBCASE("the autopilot drives") {
             drive.ask([](lcd::DrivenCar& car) { car.autopilotDrives = true; });
             CHECK(feelUntil(drive, [&] { return !wheel.playing; }, 0.0));
+            CHECK(feelUntil(drive, [&] { return !drive.state().force && !drive.state().steerInput; }, 0.0));
         }
         SUBCASE("keys or a stick, or a wheel that can't be read") {
+            // What the player steers with is told as it is given, by whichever it was
+            lcd::PlayerInput stick;
+            stick.stick = -0.5;
+            CHECK(feelUntil(
+                drive, [&] { return drive.state().steerInput == std::optional(-0.5); }, 0.0, stick));
+            lcd::PlayerInput right;
+            right.keys = 1.0;
+            CHECK(
+                feelUntil(drive, [&] { return drive.state().steerInput == std::optional(1.0); }, 0.0, right));
             lcd::PlayerInput keys;
             keys.keys = 0.0;
             CHECK(feelUntil(drive, [&] { return !wheel.playing; }, 0.0, keys));

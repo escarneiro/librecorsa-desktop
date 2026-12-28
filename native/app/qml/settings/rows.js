@@ -4502,6 +4502,91 @@ var rows = {
    }
   ]
  },
+ "hudScale": {
+  "id": "hudScale",
+  "kind": "slider",
+  "label": "Size",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.scale",
+  "def": 1,
+  "min": 0.75,
+  "max": 1.5,
+  "step": 0.05,
+  "values": [
+   0.75,
+   0.8,
+   0.85,
+   0.9,
+   0.95,
+   1,
+   1.05,
+   1.1,
+   1.15,
+   1.2,
+   1.25,
+   1.3,
+   1.35,
+   1.4,
+   1.45,
+   1.5
+  ],
+  "labels": [
+   "75%",
+   "80%",
+   "85%",
+   "90%",
+   "95%",
+   "100%",
+   "105%",
+   "110%",
+   "115%",
+   "120%",
+   "125%",
+   "130%",
+   "135%",
+   "140%",
+   "145%",
+   "150%"
+  ],
+  "mark": 1
+ },
+ "deltaBar": {
+  "id": "deltaBar",
+  "kind": "toggle",
+  "label": "Delta bar",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.deltaBar",
+  "def": true
+ },
+ "inputTrace": {
+  "id": "inputTrace",
+  "kind": "toggle",
+  "label": "Input trace",
+  "hint": null,
+  "advanced": true,
+  "key": "hud.inputTrace",
+  "def": false
+ },
+ "showFps": {
+  "id": "showFps",
+  "kind": "toggle",
+  "label": "Frame rate counter",
+  "hint": "Shows frames per second in the top-right corner while driving",
+  "advanced": false,
+  "key": "hud.showFps",
+  "def": false
+ },
+ "shiftBeep": {
+  "id": "shiftBeep",
+  "kind": "toggle",
+  "label": "Shift beep",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.shiftBeep",
+  "def": false
+ },
  "mapMode": {
   "id": "mapMode",
   "kind": "segmented",
@@ -5744,6 +5829,21 @@ var texts = {
   "effects": "Effects",
   "effectsDescription": "Turn off centring spring in your wheel driver.",
   "fineTuning": "Fine tuning"
+ },
+ "carForce": {
+  "label": "Per-car strength",
+  "noneHint": "No car overrides set. Adjust per-car strength from the in-car force meter",
+  "none": "None",
+  "carLabel": "Per-car strength: {car}",
+  "hint": "{strength} strength, {minForce} minimum force. Overrides Strength and Minimum force",
+  "hintThisCar": "{strength} strength, {minForce} minimum force. Overrides Strength and Minimum force for this car",
+  "clear": "Clear",
+  "hintEditing": "{strength} strength, {minForce} minimum force. Active car: Strength and Minimum force above adjust these values",
+  "useGlobal": "Use global",
+  "clearAllLabel": "Clear all per-car strength overrides",
+  "clearAll": "Clear all",
+  "gainHint": "Editing per-car strength for {car} (set from the force meter). Global strength is {global}.",
+  "minForceHint": "Editing per-car minimum force for {car}. Global minimum force is {global}."
  },
  "freeLook": {
   "title": "Look around",

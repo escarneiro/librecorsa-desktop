@@ -60,6 +60,7 @@ private:
     const char* tryDamage();
     /// The HUD's tyres, fuel and electronics against the car's own
     const char* tryBlade();
+    const char* tryInputs();
     /// A race from the title screen: its panel's start, then its lights, and the same race once more
     const char* askForRace();
     const char* tryRace();

@@ -64,6 +64,8 @@ public:
     void setForce(ForceOutput* output, const FfbSettings& settings = {});
     /// The force's settings from the next step on, the wheel held as it is (none let go)
     void setForceSettings(const FfbSettings& settings);
+    /// The force's meter starts over: the strength is another
+    void resetForceMeter();
     /// Does something to the car between two steps, such as putting it on the grid. In the order asked.
     /// @param change runs on the drive's thread, and must not throw
     void ask(std::function<void(DrivenCar&)> change);
@@ -125,6 +127,8 @@ private:
     /// The limiter before a rolling start's green flag, and let go of there
     void rollUp(const Race* race);
     void releaseForce();
+    /// What the player steers with now
+    std::optional<double> steerInput() const;
     void publish(Clock::time_point moment, bool waits);
     void lookAtRace();
     void beginRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified);

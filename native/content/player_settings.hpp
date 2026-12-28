@@ -76,8 +76,16 @@ struct PadSettings {
     bool operator==(const PadSettings&) const = default;
 };
 
-/// `wheel`: the base, its pedals and its force (per-car strengths and telemetry are left alone, and the
-/// bindings, which go by the browser's numbers)
+/// A car's own force, in the place of the wheel's
+struct CarForce {
+    double gain = 1.0;
+    double minForce = 0.0;
+
+    bool operator==(const CarForce&) const = default;
+};
+
+/// `wheel`: the base, its pedals and its force (telemetry is left alone, and the bindings, which go by the
+/// browser's numbers)
 struct WheelSettings {
     /// "direct_drive" or "belt_gear"
     std::string type = "direct_drive";
@@ -90,6 +98,8 @@ struct WheelSettings {
     bool ffbEnabled = false;
     double ffbGain = 1.0;
     double ffbMinForce = 0.0;
+    /// By car, as its garage goes (`CarData::garageKey`): `ffbPerCar`
+    std::map<std::string, CarForce> carForces;
     double ffbCurve = 1.0;
     double ffbKerb = 0.35;
     double ffbAbs = 0.2;
@@ -252,6 +262,16 @@ struct PlayerSettings {
     std::string speedUnit = "kmh";
     /// The HUD's circuit map: the whole lap, "full", or zoomed round the car, "local" (`hud.mapMode`)
     std::string mapMode = "full";
+    /// Times the HUD's usual size (`hud.scale`)
+    double hudScale = 1.0;
+    /// The bar beside the delta to the best lap (`hud.deltaBar`)
+    bool deltaBar = true;
+    /// The trace of the pedals and the steering beside a wheel's force meter too (`hud.inputTrace`)
+    bool inputTrace = false;
+    /// Frames a second in the corner (`hud.showFps`)
+    bool showFps = false;
+    /// A tone just under the limiter, to change up at (`hud.shiftBeep`)
+    bool shiftBeep = false;
     /// The mirror at the top of the screen: "auto", "always" or "off" (`hud.virtualMirror`)
     std::string virtualMirror = "auto";
     /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)

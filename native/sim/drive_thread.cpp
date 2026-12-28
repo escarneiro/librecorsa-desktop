@@ -78,6 +78,11 @@ void DriveThread::setForceSettings(const FfbSettings& settings) {
     force_.settings = settings;
 }
 
+void DriveThread::resetForceMeter() {
+    const std::lock_guard lock(forceLock_);
+    force_.resetMeter();
+}
+
 void DriveThread::releaseForce() {
     if (forceOutput_ != nullptr)
         forceOutput_->release();
@@ -395,11 +400,31 @@ void DriveThread::lookAtRace() {
     raceSeen_ = steps_;
 }
 
+std::optional<double> DriveThread::steerInput() const {
+    const auto source = car_.steeringAssist().source();
+    if (car_.autopilotDrives || coolDown_.active() || !source)
+        return std::nullopt;
+    switch (*source) {
+    case SteeringAssist::Source::Keyboard:
+        return input_.keys.value_or(0.0);
+    case SteeringAssist::Source::Stick:
+        return input_.stick.value_or(0.0);
+    case SteeringAssist::Source::Direct:
+        break;
+    }
+    return input_.steer.value_or(0.0);
+}
+
 void DriveThread::publish(Clock::time_point moment, bool waits) {
     Published& next = published_.next();
     next.drive = stateOf(car_);
     next.drive.steps = steps_;
     next.drive.clutch = input_.clutch;
+    next.drive.steerInput = steerInput();
+    {
+        const std::lock_guard lock(forceLock_);
+        next.drive.force = feeling_ ? std::optional(force_.meter()) : std::nullopt;
+    }
     next.drive.pit = crew_.pit();
     next.drive.recovery = crew_.recovery();
     next.drive.damage = crew_.damaged();

@@ -43,7 +43,7 @@ const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "nodes"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "carForces"] | [string[], "nodes"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -140,6 +140,7 @@ const FIELDS: Field[] = [
   [["wheel", "ffbFilterS"], "number", 0, 0.05],
   [["wheel", "ffbDownforceComp"], "number", 0, 1],
   [["wheel", "ffbCollisionGuard"], "boolean"],
+  [["wheel", "ffbPerCar"], "carForces"],
   [["audio", "volume"], "number", 0, 1],
   [["audio", "kerbs"], "number", 0, 1.5],
   [["audio", "muted"], "boolean"],
@@ -148,6 +149,11 @@ const FIELDS: Field[] = [
   [["audio", "uiSoundSet"], "choice", ["felt", "desk", "marimba"]],
   [["audio", "uiSoundVolume"], "number", 0, 1],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
+  [["hud", "scale"], "number", 0.75, 1.5],
+  [["hud", "deltaBar"], "boolean"],
+  [["hud", "inputTrace"], "boolean"],
+  [["hud", "showFps"], "boolean"],
+  [["hud", "shiftBeep"], "boolean"],
   [["hud", "mapMode"], "choice", ["full", "local"]],
   [["hud", "virtualMirror"], "choice", ["auto", "always", "off"]],
   [["hud", "noticeSize"], "choice", ["full", "compact"]],
@@ -195,6 +201,16 @@ function seatsOf(): unknown {
   const out: Record<string, unknown> = {};
   for (const car of ["lc26", "mod:test.pontiac-1958/bonneville-58", "a car", ""])
     if (chance(0.4)) out[car] = chance(0.1) ? value([[]]) : { ...(chance(0.7) ? { cockpit: seat() } : {}), ...(chance(0.5) ? { dash: seat() } : {}), ...(chance(0.1) ? { nose: seat() } : {}) };
+  return out;
+}
+
+/** Cars' own forces: whole, past their limits, or none at all */
+function carForcesOf(): unknown {
+  if (chance(0.1)) return value([[], null, 1]);
+  const part = (most: number) => (chance(0.1) ? value([TOO_BIG, "0.1", null]) : within(-most * 0.3, most * 1.3));
+  const out: Record<string, unknown> = {};
+  for (const car of ["lc26", "mod:vw-scirocco-gtx/a", "a car", ""])
+    if (chance(0.5)) out[car] = chance(0.1) ? value([[]]) : { ...(chance(0.9) ? { gain: part(2) } : {}), ...(chance(0.9) ? { minForce: part(0.2) } : {}) };
   return out;
 }
 
@@ -254,6 +270,7 @@ function nodesIn(): unknown {
 /** A value for a field: often of its kind, in its range, at its ends or past them */
 function fieldValue(f: Field): unknown {
   if (f[1] === "seats") return seatsOf();
+  if (f[1] === "carForces") return carForcesOf();
   if (f[1] === "nodes") return nodesIn();
   if (f[1] === "keys") return keysIn();
   if (f[1] === "padButtons") return padButtonsIn();

@@ -17,7 +17,8 @@ PadTuning padTuning(const PadSettings& pad);
 KeyTuning keyTuning(const KeyboardSettings& keys, const std::string& preset);
 /// The wheel's rotation, dead zone, filter and brake curve
 WheelTuning wheelTuning(const WheelSettings& wheel);
-FfbSettings ffbSettings(const WheelSettings& wheel);
+/// @param car whose own strength and minimum force, where it has them, come before the wheel's (`garageKey`)
+FfbSettings ffbSettings(const WheelSettings& wheel, const std::string& car = {});
 
 /// The wheel's settings for a base of this type where the player chose none: each field the file leaves at the
 /// web's (direct drive) default takes the type's own, as the web's first-run wheel setup would set it

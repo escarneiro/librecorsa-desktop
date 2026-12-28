@@ -30,7 +30,9 @@ import {
   driverBody,
   mirror,
   ffbEffects,
+  deltaBar,
   hudAdvanced,
+  hudSize,
   ffbFineTuning,
   ffbOn,
   ffbStrength,
@@ -61,6 +63,8 @@ import {
   renderScale,
   roadDetailBlur,
   sharpen,
+  shiftBeep,
+  fpsCounter,
   sharpLow,
   speedUnit,
   steerStick,
@@ -315,7 +319,12 @@ add(mirror);
 add(speedUnit);
 add(temperatureUnit);
 add(pressureUnit);
-// The HUD's: only the map's mode so far (the circuit map, step 5.7)
+// The HUD's
+add(hudSize);
+add(deltaBar);
+add(hudAdvanced.find((row) => row.id === "inputTrace")!);
+add(fpsCounter);
+add(shiftBeep);
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
 add(raceMessages);
@@ -401,6 +410,7 @@ const texts = {
   inputCheck: setupText.inputCheck,
   tuning: setupText.tuning,
   forces: setupText.forces,
+  carForce: { ...setupText.perCar, gainHint: settingsText.rows.ffbGain.hintOwn, minForceHint: settingsText.rows.ffbMinForce.hintOwn },
   freeLook: { title: setupText.freeLook.title, offStickPedals: settingsText.rows.freeLook.offStickPedals, offSteerStick: settingsText.rows.freeLook.offSteerStick, off: settingsText.rows.freeLookRange.off },
   // The bindings' cards
   keyBindings: setupText.keyBindings,

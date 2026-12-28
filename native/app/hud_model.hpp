@@ -1,10 +1,13 @@
 #pragma once
 
 #include "hud/blade.hpp"
+#include "hud/frame_rate.hpp"
 #include "hud/hud_map.hpp"
 #include "hud/hud_notices.hpp"
+#include "hud/input_trace.hpp"
 #include "hud/race_control.hpp"
 #include "sim/car_damage.hpp"
+#include "sim/force_meter.hpp"
 #include "sim/lap_delta.hpp"
 #include "sim/setup_data.hpp"
 
@@ -74,6 +77,15 @@ class HudModel : public QObject {
     Q_PROPERTY(QVariantMap fuel READ fuel NOTIFY cellsChanged)
     /// TC, ABS, bias and the engine's map: {name, value, off, working}
     Q_PROPERTY(QVariantList electronics READ electronics NOTIFY cellsChanged)
+
+    /// The pedals, what the aids let through of them, and the front wheels: {throttle, throttleOut, tc,
+    /// brake, brakeOut, abs, steer, angle ("12.3°")}. The trace of them is `trace`
+    Q_PROPERTY(QVariantMap pedals READ pedals NOTIFY inputsChanged)
+    /// The steering wheel's force, while one has it: {force, clips, peak, amount, peakText, suggested (0 for
+    /// none), suggestion}; else empty
+    Q_PROPERTY(QVariantMap force READ force NOTIFY forceChanged)
+    /// Frames a second, "--" at first
+    Q_PROPERTY(QString frameRate READ frameRate NOTIFY frameRateChanged)
 
     /// The warnings at the top centre (`hud/hud_notices`): "wrong way" is up
     Q_PROPERTY(bool wrongWay READ wrongWay NOTIFY noticesChanged)
@@ -149,6 +161,14 @@ public:
     void setTemperatureUnit(hud::TemperatureUnit unit) { temperature_ = unit; }
     /// The dials as the car has them, for its electronics
     void setTuner(const GarageTuner& tuner) { tuner_ = tuner; }
+    /// What the steering wheel's force does, from the next frame; none where no wheel pushes back
+    void setForce(const std::optional<ForceReading>& force) { reading_ = force; }
+    /// A picture was drawn, for the frame rate
+    void countFrame(double nowMs);
+    void forgetFrames();
+    const hud::InputTrace& trace() const { return trace_; }
+    /// Of the trace: the driven time, so nothing passes while the car waits (ms)
+    double traceNow() const { return traceNow_; }
     /// What the pit limiter's key is called, or empty
     void setLimiterKey(const std::string& name) { limiterKey_ = name; }
     /// No car driven: the HUD goes
@@ -203,6 +223,9 @@ public:
     QVariantMap tyreSet() const;
     QVariantMap fuel() const;
     QVariantList electronics() const;
+    QVariantMap pedals() const;
+    QVariantMap force() const { return force_; }
+    QString frameRate() const;
     bool wrongWay() const { return wrongWay_; }
     QString lowFuel() const;
     QString fuelLeft() const;
@@ -235,6 +258,9 @@ signals:
     void changed();
     /// The tyres, the fuel or the electronics
     void cellsChanged();
+    void inputsChanged();
+    void forceChanged();
+    void frameRateChanged();
     void noticesChanged();
     void noticesCompactChanged();
     void limitsChanged();
@@ -254,6 +280,8 @@ private:
     void updatePit(const DriveState& car);
     void updateLimits(const DriveState& car, const RaceDrivers& drivers);
     void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
+    void updateInputs(const DriveState& car, std::uint64_t runId);
+    void updateForce(double nowMs);
     /// @returns whether any moved
     bool updateMapCars(const RaceState* race, const RaceDrivers& drivers);
     void updateNotices(const DriveState& car, std::uint64_t runId, double nowMs);
@@ -262,6 +290,19 @@ private:
     hud::SpeedUnit unit_ = hud::SpeedUnit::Kmh;
     hud::TemperatureUnit temperature_ = hud::TemperatureUnit::Celsius;
     GarageTuner tuner_{};
+    hud::InputTrace trace_;
+    hud::InputSample inputs_;
+    double steeringLock_ = 0.0;
+    // The aids work on the pedals
+    bool tractionWorks_ = false;
+    bool absWorks_ = false;
+    double traceNow_ = 0.0;
+    double sampledAt_ = 0.0;
+    std::uint64_t traceRun_ = 0;
+    std::optional<ForceReading> reading_;
+    double forceShownAt_ = 0.0;
+    QVariantMap force_;
+    hud::FrameRate frameRate_;
     CompoundSlot compound_ = CompoundSlot::Soft;
     LapDeltaTracker tracker_;
     std::optional<double> deltaS_;

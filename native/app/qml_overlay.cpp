@@ -4,6 +4,7 @@
 #include "app/force_test.hpp"
 #include "app/glass_area.hpp"
 #include "app/input_status.hpp"
+#include "app/input_trace_item.hpp"
 #include "app/scene_controls.hpp"
 #include "app/sound_test.hpp"
 #include "app/ui_cues.hpp"
@@ -26,6 +27,7 @@ QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, const QUrl& pa
       control_(std::make_unique<Control>(window)), quick_(std::make_unique<QQuickWindow>(control_.get())) {
     static const bool registered = [] {
         qmlRegisterType<GlassArea>("LibreCorsa.Native", 1, 0, "GlassArea");
+        qmlRegisterType<InputTraceItem>("LibreCorsa.Native", 1, 0, "InputTraceItem");
         qmlRegisterType<FocusNav>("LibreCorsa.Native", 1, 0, "FocusNav");
         qmlRegisterUncreatableType<Nav>("LibreCorsa.Native", 1, 0, "Nav", "Nav only marks parts: Nav.zone and so on");
         QJSEngine::setObjectOwnership(&Navigation::instance(), QJSEngine::CppOwnership);

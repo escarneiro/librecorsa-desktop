@@ -27,6 +27,8 @@ add_executable(librecorsa-desktop
     glass_area.cpp
     glass_area.hpp
     input_status.cpp
+    input_trace_item.cpp
+    input_trace_item.hpp
     input_status.hpp
     loaded_scene.cpp
     loaded_scene.hpp

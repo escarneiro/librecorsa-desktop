@@ -2,6 +2,7 @@
 
 #include "sim/driven_car.hpp"
 #include "sim/ffb_shaper.hpp"
+#include "sim/force_meter.hpp"
 
 #include <optional>
 
@@ -47,9 +48,24 @@ public:
     FfbShaped step(const DrivenCar& car, double throttle, std::optional<double> rim, double carLock);
     /// Out of the car: the next step starts afresh
     void reset();
+    const ForceReading& meter() const { return meter_.reading(); }
+    /// Another strength: what was measured with the last one counts no more
+    void resetMeter();
 
 private:
+    void measure(const FfbShaped& force);
+
+    /// The meter hears of the strongest of so many steps, some 60 times a second as the web version's
+    static constexpr int kMeterSteps = 8;
+
     FfbShaper shaper_;
+    ForceMeter meter_;
+    double meterMs_ = 0.0;
+    int measured_ = 0;
+    // Of the steps since it last heard
+    double strongest_ = 0.0;
+    double strongestShaped_ = 0.0;
+    double downforceComp_ = 0.0;
     /// The step's torque, as the one sample of it
     double sample_ = 0.0;
 };

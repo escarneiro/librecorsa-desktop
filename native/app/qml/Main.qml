@@ -47,6 +47,8 @@ Item {
         model: root.scene.hud
         mfd: root.scene.mfd
         bindings: root.scene.bindings
+        settings: root.scene.settingValues
+        onForceTaken: root.scene.takeSuggestedForce()
         day: root.scene
         race: root.scene.race
         racing: root.scene.racing

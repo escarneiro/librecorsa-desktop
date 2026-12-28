@@ -92,6 +92,7 @@ add_executable(lcd_hud_tests
     hud_map_test.cpp
     hud_mirror_test.cpp
     hud_notices_test.cpp
+    input_trace_test.cpp
     main.cpp
     mfd_sheets_test.cpp
     pit_sheets_test.cpp

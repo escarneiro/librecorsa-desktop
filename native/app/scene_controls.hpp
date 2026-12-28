@@ -28,6 +28,7 @@
 #include "content/windscreen.hpp"
 #include "core/chance.hpp"
 #include "hud/hud_mirror.hpp"
+#include "hud/shift_beep.hpp"
 #include "input/controls.hpp"
 #include "input/driving.hpp"
 #include "input/extra_switches.hpp"
@@ -115,6 +116,10 @@ class SceneControls : public QObject {
     Q_PROPERTY(QVariantMap seatShift READ seatShift NOTIFY seatPanelChanged)
     /// Some car's seat isn't as the car has it
     Q_PROPERTY(bool seatsMoved READ seatsMoved NOTIFY settingsChanged)
+    /// The strength and minimum force of the chosen car's own, {gain, minForce}, empty where it drives with
+    /// the wheel's; and how many cars have theirs
+    Q_PROPERTY(QVariantMap carForce READ carForce NOTIFY carForceChanged)
+    Q_PROPERTY(int carForces READ carForces NOTIFY carForceChanged)
     /// The car's own, from the cockpit (degrees)
     Q_PROPERTY(double carFieldOfView READ carFieldOfView NOTIFY contentChanged)
     /// A race's result is shown: its buttons take keys and pad first, the rest stay the drive's
@@ -346,6 +351,8 @@ public:
     /// The podium takes this for the drive's own race, to look at the end of one without driving it; none for
     /// its own
     void pretendRace(std::shared_ptr<const RaceState> race) { pretended_ = std::move(race); }
+    /// The same for the force of a steering wheel
+    void pretendForce(const std::optional<ForceReading>& force) { pretendedForce_ = force; }
     /// The program closes (`quitAsked`)
     Q_INVOKABLE void quit() { emit quitAsked(); }
     /// The car waits while the player moves the seat in the cockpit or dash view (the web's SeatPanel.tsx):
@@ -363,6 +370,15 @@ public:
     Q_INVOKABLE void resetSeat() { moveSeat(std::nullopt); }
     /// Every car's
     Q_INVOKABLE void resetSeats();
+    /// The strength that the force's meter suggests becomes the car's own
+    Q_INVOKABLE void takeSuggestedForce();
+    /// @param key "gain" or "minForce"; nothing for a car without its own
+    Q_INVOKABLE void setCarForce(const QString& key, double value);
+    /// Back to the wheel's: this car, or all of them
+    Q_INVOKABLE void clearCarForce();
+    Q_INVOKABLE void clearCarForces();
+    QVariantMap carForce() const;
+    int carForces() const { return static_cast<int>(settings_.wheel.carForces.size()); }
     bool seatsMoved() const { return !settings_.seats.empty(); }
     double carFieldOfView() const;
     QStringList menuItems() const;
@@ -552,6 +568,7 @@ signals:
     void raceSettingsAsked();
     void titleChanged();
     void settingsChanged();
+    void carForceChanged();
     void settingsOpenChanged();
     void resultsOpenChanged();
     /// The pause menu's Settings: the interface opens its screen
@@ -655,6 +672,10 @@ private:
     /// Writes to the garage file; what goes wrong is told as the problem
     bool keepSetup(const std::function<void(GarageFile&)>& keep);
     /// The wheel's settings for the base plugged in
+    /// What the wheel's force does; none where the player has no wheel that pushes back
+    std::optional<ForceReading> forceReading();
+    /// The force as the chosen car has it
+    FfbSettings forceSettings() const;
     WheelSettings playerWheel() const;
     /// The recording's car as it is now
     CarPose drivenPose() const;
@@ -782,6 +803,7 @@ private:
     RaceModel raceModel_;
     RaceShow show_;
     std::shared_ptr<const RaceState> pretended_;
+    std::optional<ForceReading> pretendedForce_;
     /// The race's result is on the screen, under a menu too
     bool resultShown_ = false;
     /// The last frame's picture was the show's
@@ -800,6 +822,7 @@ private:
     bool driving_ = false;
     std::optional<CarData> data_;
     HudModel hud_;
+    hud::ShiftBeep shiftBeep_;
     std::unique_ptr<MfdModel> mfd_;
     MfdRepeat mfdWays_;
     MfdButton mfdButton_;

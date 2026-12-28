@@ -195,6 +195,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"wheel", "ffbFilterS"}, w.ffbFilterS, 0.0, 0.05);
     visit.number({"wheel", "ffbDownforceComp"}, w.ffbDownforceComp, 0.0, 1.0);
     visit.boolean({"wheel", "ffbCollisionGuard"}, w.ffbCollisionGuard);
+    visit.carForces({"wheel", "ffbPerCar"}, w.carForces);
     visit.wheelButtons({"desktop", "wheelButtons"}, w.buttons);
     visit.wheelRim({"desktop", "wheelSteer"}, w.axes.steer);
     visit.wheelAxis({"desktop", "wheelThrottle"}, w.axes.throttle);
@@ -209,6 +210,11 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"audio", "uiSoundSet"}, s.audio.uiSoundSet, {"felt", "desk", "marimba"});
     visit.number({"audio", "uiSoundVolume"}, s.audio.uiSoundVolume, 0.0, 1.0);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
+    visit.number({"hud", "scale"}, s.hudScale, 0.75, 1.5);
+    visit.boolean({"hud", "deltaBar"}, s.deltaBar);
+    visit.boolean({"hud", "inputTrace"}, s.inputTrace);
+    visit.boolean({"hud", "showFps"}, s.showFps);
+    visit.boolean({"hud", "shiftBeep"}, s.shiftBeep);
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
     visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
@@ -612,6 +618,22 @@ struct Reader {
         choice({"padTuning", "steerStick"}, pad.steerStick, {"left", "right"});
         pad.pedals = pedalSourcesIn(at(doc, {"padTuning", "pedalSources"}), pad.steerStick == "right");
     }
+    void carForces(Path path, std::map<std::string, CarForce>& forces) const {
+        forces.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_object())
+            return;
+        const auto numberIn = [](const Json& own, const char* key) {
+            const Json* x = field(own, key);
+            return x && x->is_number() ? x->get<double>() : NAN;
+        };
+        for (const auto& [car, own] : v->items()) {
+            const double gain = numberIn(own, "gain");
+            const double least = numberIn(own, "minForce");
+            if (std::isfinite(gain) && std::isfinite(least))
+                forces[car] = {clamp(gain, 0.0, 2.0), clamp(least, 0.0, 0.2)};
+        }
+    }
     void wheelButtons(Path path, WheelButtons& buttons) const {
         const Json* v = at(doc, path);
         if (v == nullptr || !v->is_object())
@@ -811,6 +833,12 @@ struct Writer {
             out.push_back(jsonOf(preset));
         placeOf(doc, path) = out;
     }
+    void carForces(Path path, const std::map<std::string, CarForce>& forces) const {
+        Json out = Json::object();
+        for (const auto& [car, own] : forces)
+            out[car] = {{"gain", own.gain}, {"minForce", own.minForce}};
+        placeOf(doc, path) = out;
+    }
     void wheelType(const WheelSettings& wheel) const {
         // A type the player never chose stays unsaved, as the web's first-run setup would still ask for it
         if (wheel.typeChosen)
@@ -864,6 +892,7 @@ struct Lister {
     void steerStick(const PadSettings& pad) const {
         out.emplace_back("padTuning.steerStick", pad.steerStick);
     }
+    void carForces(Path, const std::map<std::string, CarForce>&) const {}
     void wheelButtons(Path, const WheelButtons&) const {}
     void wheelAxis(Path, const std::optional<WheelAxis>&) const {}
     void wheelRim(Path, const std::optional<WheelRim>&) const {}
@@ -959,6 +988,7 @@ struct Setter {
         if (pad.steerStick != before)
             pad.pedals = pedalsOffSteeringStick(pad.pedals, pad.steerStick == "right");
     }
+    void carForces(Path, std::map<std::string, CarForce>&) const {}
     void wheelButtons(Path, WheelButtons&) const {}
     void wheelAxis(Path, std::optional<WheelAxis>&) const {}
     void wheelRim(Path, std::optional<WheelRim>&) const {}

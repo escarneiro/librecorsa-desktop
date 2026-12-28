@@ -75,6 +75,8 @@ add_library(lcd_sim STATIC
     ffb_shaper.hpp
     ffb_toolbox.cpp
     ffb_toolbox.hpp
+    force_meter.cpp
+    force_meter.hpp
     driver_head.cpp
     driver_head.hpp
     driver_seat.cpp

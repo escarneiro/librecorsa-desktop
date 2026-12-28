@@ -322,11 +322,104 @@ QString HudModel::fuelLeft() const {
     return lowFuel_ ? text(js::toFixed(lowFuel_->lapsLeft, 1)) + QStringLiteral(" laps left") : QString();
 }
 
+void HudModel::updateInputs(const DriveState& car, std::uint64_t runId) {
+    // Some 60 times a second at most: the trace holds so many changes, whatever the screen shows
+    constexpr double kApartMs = 16.0;
+    const double now = static_cast<double>(car.steps) * kVehicleStep * 1000.0;
+    if (std::exchange(traceRun_, runId) != runId || now < traceNow_) {
+        trace_.clear();
+        sampledAt_ = now - kApartMs;
+    } else if (now == traceNow_) {
+        return;
+    }
+    traceNow_ = now;
+    if (now - sampledAt_ >= kApartMs) {
+        sampledAt_ = now;
+        // The cuts to 3 places, as the web's telemetry has them
+        const auto through = [](double left) {
+            return 1.0 - js::round(js::max(0.0, 1.0 - left) * 1000.0) / 1000.0;
+        };
+        inputs_ = {.throttle = car.throttle,
+                   .brake = car.brake,
+                   .steering = car.pose.steering,
+                   .steerInput = car.steerInput,
+                   .throttleOut = car.throttle * through(car.traction),
+                   .brakeOut = car.brake * through(car.brakes)};
+        trace_.add(inputs_, now);
+        steeringLock_ = car.steeringLock;
+        tractionWorks_ = car.traction < 0.98;
+        absWorks_ = car.brakes < 0.98;
+    }
+    emit inputsChanged();
+}
+
+QVariantMap HudModel::pedals() const {
+    return {
+        {"throttle", inputs_.throttle},
+        {"throttleOut", inputs_.throttleOut},
+        {"tc", tractionWorks_},
+        {"brake", inputs_.brake},
+        {"brakeOut", inputs_.brakeOut},
+        {"abs", absWorks_},
+        {"steer", std::clamp(inputs_.steering, -1.0, 1.0)},
+        {"angle", text(js::toFixed(std::abs(inputs_.steering * steeringLock_), 1)) + QStringLiteral("°")}};
+}
+
+void HudModel::updateForce(double nowMs) {
+    constexpr double kApartMs = 100.0;
+    if (!reading_) {
+        if (!force_.isEmpty()) {
+            force_.clear();
+            emit forceChanged();
+        }
+        return;
+    }
+    if (!force_.isEmpty() && nowMs - forceShownAt_ < kApartMs)
+        return;
+    forceShownAt_ = nowMs;
+    const ForceReading& r = *reading_;
+    const double force = std::clamp(r.force, -1.0, 1.0);
+    const auto percent = [](double share) {
+        return QString::number(static_cast<int>(js::round(share * 100.0))) + QStringLiteral("%");
+    };
+    QVariantMap now{
+        {"force", force},
+        {"clips", r.clips},
+        {"peak", std::min(1.0, r.peak)},
+        {"amount", (force >= 0.0 ? QStringLiteral("+") : QStringLiteral("-")) + percent(std::abs(force))},
+        {"peakText", percent(r.peak)},
+        {"suggested", r.suggested.value_or(0.0)},
+        {"suggestion", r.suggested ? QStringLiteral("Set this car to ") + percent(*r.suggested) : QString()}};
+    if (now == force_)
+        return;
+    force_ = std::move(now);
+    emit forceChanged();
+}
+
+void HudModel::countFrame(double nowMs) {
+    if (frameRate_.add(nowMs))
+        emit frameRateChanged();
+}
+
+void HudModel::forgetFrames() {
+    if (!frameRate_.rate())
+        return;
+    frameRate_.reset();
+    emit frameRateChanged();
+}
+
+QString HudModel::frameRate() const {
+    return frameRate_.rate() ? text(js::text(*frameRate_.rate())) + QStringLiteral(" FPS")
+                             : QStringLiteral("--");
+}
+
 void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers) {
     updateNotices(car, runId, nowMs);
     updatePit(car);
     updateLimits(car, drivers);
     updateDamage(car, runId, nowMs);
+    updateInputs(car, runId);
+    updateForce(nowMs);
     const LapTimes& times = car.times;
     // The delta as the web's HUD keeps it: no trace on the out-lap, where no lap is timed
     std::optional<double> deltaS;

@@ -4,6 +4,7 @@
 #include "sim/car_pose.hpp"
 #include "sim/car_recovery.hpp"
 #include "sim/driven_car.hpp"
+#include "sim/force_meter.hpp"
 #include "sim/pit_stop.hpp"
 #include "sim/qualifying.hpp"
 #include "sim/surface.hpp"
@@ -74,6 +75,13 @@ struct DriveState {
     double brake = 0.0;
     /// The player's pedal, whatever the car makes of it: 1 when it is down
     double clutch = 0.0;
+    /// What the player steers with, before the steering assist: a key, the stick or the rim, -1 to 1. None
+    /// while somebody else drives
+    std::optional<double> steerInput;
+    /// The front wheels' angle at full lock (degrees)
+    double steeringLock = 0.0;
+    /// Of the steering wheel's force, while the player feels it
+    std::optional<ForceReading> force;
     bool stalled = false;
     /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
     double shaftSpeed = 0.0;

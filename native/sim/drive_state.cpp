@@ -94,6 +94,7 @@ DriveState stateOf(const DrivenCar& car) {
     out.shaftTorque = from.wheels[left].driveTorque + from.wheels[right].driveTorque;
     out.boostBar = vehicle.boostBar();
     out.pose.steering = car.steering();
+    out.steeringLock = car.vehicle().lock() * kDegrees;
     out.pose.longitudinalG = from.longitudinalG;
     // The vehicle's is + to the left
     out.pose.lateralG = -from.lateralG;

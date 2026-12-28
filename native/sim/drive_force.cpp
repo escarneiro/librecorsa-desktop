@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace lcd {
 
@@ -82,7 +83,32 @@ FfbShaped DriveForce::step(const DrivenCar& car, double throttle, std::optional<
     // The newest part's once the car was put back after its step, as no step has given one
     sample_ = car.vehicle().placedSinceStep() ? -car.vehicle().state().steering.now : telemetry.torque;
     telemetry.samples = {&sample_, 1};
-    return shaper_.shape(telemetry, settings, kVehicleStep, rim, carLock);
+    const FfbShaped out = shaper_.shape(telemetry, settings, kVehicleStep, rim, carLock);
+    measure(out);
+    return out;
+}
+
+void DriveForce::measure(const FfbShaped& force) {
+    if (std::exchange(downforceComp_, settings.downforceComp) != settings.downforceComp)
+        meter_.forget();
+    const auto stronger = [](double a, double b) { return std::abs(b) > std::abs(a) ? b : a; };
+    strongest_ = stronger(strongest_, force.force);
+    strongestShaped_ = stronger(strongestShaped_, force.shaped);
+    if (++measured_ < kMeterSteps)
+        return;
+    constexpr double kSeconds = kMeterSteps * kVehicleStep;
+    meterMs_ += kSeconds * 1000.0;
+    meter_.add(strongest_, strongestShaped_, settings.gain, settings.curve, kSeconds, meterMs_);
+    measured_ = 0;
+    strongest_ = 0.0;
+    strongestShaped_ = 0.0;
+}
+
+void DriveForce::resetMeter() {
+    meter_.reset();
+    measured_ = 0;
+    strongest_ = 0.0;
+    strongestShaped_ = 0.0;
 }
 
 void DriveForce::reset() {

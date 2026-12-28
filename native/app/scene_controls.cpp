@@ -94,6 +94,8 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     // The panel shows both
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::seatPanelChanged);
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::menuItemsChanged);
+    connect(this, &SceneControls::settingsChanged, this, &SceneControls::carForceChanged);
+    connect(this, &SceneControls::contentChanged, this, &SceneControls::carForceChanged);
     connect(this, &SceneControls::liveChanged, this, &SceneControls::menuItemsChanged);
     connect(this, &SceneControls::seatChanged, this, &SceneControls::seatPanelChanged);
     bindings_ = std::make_unique<ControlBindings>(
@@ -861,6 +863,62 @@ void SceneControls::resetSeats() {
     changeSettings(next);
 }
 
+FfbSettings SceneControls::forceSettings() const {
+    return ffbSettings(playerWheel(), data_ ? data_->garageKey : std::string());
+}
+
+QVariantMap SceneControls::carForce() const {
+    const auto own = settings_.wheel.carForces.find(data_ ? data_->garageKey : std::string());
+    if (own == settings_.wheel.carForces.end())
+        return {};
+    return {{"gain", own->second.gain}, {"minForce", own->second.minForce}};
+}
+
+std::optional<ForceReading> SceneControls::forceReading() {
+    if (pretendedForce_ || !feel_ || !live_)
+        return pretendedForce_;
+    // At rest while somebody else drives
+    return live_->state().force.value_or(ForceReading{});
+}
+
+void SceneControls::takeSuggestedForce() {
+    const std::optional<ForceReading> reading = forceReading();
+    if (!live_ || !data_ || !reading || !reading->suggested)
+        return;
+    PlayerSettings next = settings_;
+    const auto [own, added] = next.wheel.carForces.try_emplace(data_->garageKey);
+    if (added)
+        own->second.minForce = playerWheel().ffbMinForce;
+    own->second.gain = *reading->suggested;
+    changeSettings(next);
+    live_->resetForceMeter();
+}
+
+void SceneControls::setCarForce(const QString& key, double value) {
+    PlayerSettings next = settings_;
+    const auto own = next.wheel.carForces.find(data_ ? data_->garageKey : std::string());
+    if (own == next.wheel.carForces.end() || !std::isfinite(value))
+        return;
+    if (key == QLatin1String("gain"))
+        own->second.gain = std::clamp(value, 0.0, 2.0);
+    else if (key == QLatin1String("minForce"))
+        own->second.minForce = std::clamp(value, 0.0, 0.2);
+    changeSettings(next);
+}
+
+void SceneControls::clearCarForce() {
+    PlayerSettings next = settings_;
+    if (data_)
+        next.wheel.carForces.erase(data_->garageKey);
+    changeSettings(next);
+}
+
+void SceneControls::clearCarForces() {
+    PlayerSettings next = settings_;
+    next.wheel.carForces.clear();
+    changeSettings(next);
+}
+
 bool SceneControls::seatPanelKey(const QKeyEvent& press) {
     if (!seatPanel_)
         return false;
@@ -1432,7 +1490,7 @@ void SceneControls::applySettings() {
             crew.damage().level = level;
         });
     if (feel_)
-        live_->setForceSettings(ffbSettings(playerWheel()));
+        live_->setForceSettings(forceSettings());
 }
 
 void SceneControls::startInPits(double metres) {
@@ -1581,7 +1639,7 @@ void SceneControls::feel() {
         return;
     }
     feelDevice_ = wheel_->device;
-    live_->setForce(feel_.get(), ffbSettings(playerWheel()));
+    live_->setForce(feel_.get(), forceSettings());
 }
 
 void SceneControls::setAutopilot(bool drives) {
@@ -2049,13 +2107,20 @@ SceneState SceneControls::drawn() {
         const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
         const RaceDrivers drivers = RaceDrivers::of(
             settings_, live_->state().race != nullptr ? live_->state().race->order.size() : 0);
+        hud_.setForce(forceReading());
         hud_.update(live_->state(), runId_, nowMs, drivers);
+        if (settings_.showFps)
+            hud_.countFrame(nowMs);
+        else
+            hud_.forgetFrames();
         mfd_->update(live_->state(), runId_, nowMs, drivers, hud_.bestLap(), track_->length());
         const auto tone =
             raceModel_.update(live_->state(), launchRevs(data_->launchRevs, data_->gearbox.limiter),
                               settings_, nowMs, waiting());
-        if (tone && sound_)
-            sound_->play(*tone);
+        const bool changeUp = shiftBeep_.update(live_->state().gear, js::round(live_->state().engineRpm),
+                                                data_->gearbox.limiter, settings_.shiftBeep);
+        if (sound_ && (tone || changeUp))
+            sound_->play(tone.value_or(RaceCue::Shift));
         if (!waiting())
             resultShown_ = resultsOpen_;
         show_.update(RaceShow::Frame{.race = pretended_ ? pretended_ : live_->state().race,

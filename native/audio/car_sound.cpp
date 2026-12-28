@@ -91,11 +91,13 @@ BufferSourceNode& loop(SoundGraph& graph, const std::shared_ptr<const SoundBuffe
     return node;
 }
 
+enum class CueWave { Sine, Triangle, Square };
+
 struct CueTone {
     double hertz;
     double seconds;
     double level;
-    bool triangle;
+    CueWave shape;
     /// After the first (s)
     double from = 0.0;
 };
@@ -121,13 +123,18 @@ std::shared_ptr<const SoundBuffer> cueOf(std::span<const CueTone> tones, double 
                                  (t > falls ? std::exp(-(t - falls) / (tone.seconds * 0.22)) : 1.0);
             const double turn = 2.0 * std::numbers::pi * tone.hertz * t;
             double wave = std::sin(turn);
-            if (tone.triangle) {
-                // As many of its partials as the rate can carry
+            // As many of their partials as the rate can carry
+            if (tone.shape == CueWave::Triangle) {
                 wave = 0.0;
                 double sign = 1.0;
                 for (int k = 1; k * tone.hertz < rate / 2.0; k += 2, sign = -sign)
                     wave += sign * std::sin(turn * k) / (k * k);
                 wave *= 8.0 / (std::numbers::pi * std::numbers::pi);
+            } else if (tone.shape == CueWave::Square) {
+                wave = 0.0;
+                for (int k = 1; k * tone.hertz < rate / 2.0; k += 2)
+                    wave += std::sin(turn * k) / k;
+                wave *= 4.0 / std::numbers::pi;
             }
             sound[from + i] += static_cast<float>(level * wave);
         }
@@ -184,12 +191,16 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
 
     noise_ = pinkNoise(graph.sampleRate(), 2.5, random_);
 
-    // A5, and A6 with E6 (`rolling_countdown` and `rolling_green`)
-    cues_ = {cueOf(std::array{CueTone{880.0, 0.11, 0.42, true}}, graph.sampleRate()),
-             cueOf(std::array{CueTone{1760.0, 0.28, 0.44, true}, CueTone{1319.0, 0.2, 0.22, false}},
+    // A5, A6 with E6, D6 and A5, and a short high one (`rolling_countdown`, `rolling_green`, `blue_flag`,
+    // `shift`)
+    cues_ = {cueOf(std::array{CueTone{880.0, 0.11, 0.42, CueWave::Triangle}}, graph.sampleRate()),
+             cueOf(std::array{CueTone{1760.0, 0.28, 0.44, CueWave::Triangle},
+                              CueTone{1319.0, 0.2, 0.22, CueWave::Sine}},
                    graph.sampleRate()),
-             cueOf(std::array{CueTone{1175.0, 0.16, 0.3, false}, CueTone{880.0, 0.26, 0.3, false, 0.15}},
-                   graph.sampleRate())};
+             cueOf(std::array{CueTone{1175.0, 0.16, 0.3, CueWave::Sine},
+                              CueTone{880.0, 0.26, 0.3, CueWave::Sine, 0.15}},
+                   graph.sampleRate()),
+             cueOf(std::array{CueTone{2600.0, 0.055, 0.32, CueWave::Square}}, graph.sampleRate())};
     cue_ = &graph.add<BufferSourceNode>(cues_[0]);
     cue_->connect(*master_);
 

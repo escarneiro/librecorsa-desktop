@@ -169,7 +169,11 @@ to the best lap with its bar, at the bottom, between the tyres (their set, what 
 puncture), the fuel with the laps it lasts, and the traction control, ABS, brake bias and engine map as they are set; top
 right the lap's time and the last, best, optimal (best sectors) and predicted lap, with the lap's three sectors under
 them; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
-round the car with the road ahead pointing up (Settings › Display › HUD, in Advanced). They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+round the car with the road ahead pointing up (Settings › Display › HUD, in Advanced); bottom left the last six seconds of
+throttle, brake and steering with the pedals' bars, or, with a wheel that pushes back, its force meter, which says when the
+force clips and suggests a better strength for this car (a click takes it; Settings › Controls › Force feedback clears it).
+Settings › Display › HUD sizes it all from 75 to 150 % and has rows for the delta bar, the inputs beside a wheel's meter and
+a frame rate counter; Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
 driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › Display › HUD says so. (A warning of low fuel is there too, but as in the web version
 only races burn fuel, so it waits for them.) "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it

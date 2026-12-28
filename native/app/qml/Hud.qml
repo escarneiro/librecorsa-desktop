@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
+import LibreCorsa.Native
 import "ui" as Ui
 import "garage" as Garage
 import "race" as Race
@@ -17,6 +18,8 @@ Item {
     /// The in-car menu's (MfdModel), and the keys and buttons that it shows (ControlBindings)
     required property QtObject mfd
     required property QtObject bindings
+    /// The player's settings (SceneControls::settingValues)
+    required property var settings
     /// The race against the computer's drivers (RaceModel), while `racing`
     required property QtObject race
     property bool racing: false
@@ -25,6 +28,8 @@ Item {
     required property QtObject day
     /// The odometer, for testing (SceneControls::odometerShown)
     property bool odometerShown: false
+    /// The strength that the force's meter suggests, for this car
+    signal forceTaken
     /// Where the top centre is free from (px): under what else is drawn there
     property real topTaken: 0
     /// The mirror at the top of the screen, which the scene draws (SceneControls::mirrorPlace)
@@ -39,7 +44,9 @@ Item {
 
     // useBladeFit: past 2.4:1 the HUD keeps to a centred frame, and it shrinks with a smaller screen to 0.9
     readonly property real frameW: Math.min(width, height * 2.4)
+    // Times the player's own size
     readonly property real fit: Math.round(Math.min(1, Math.max(0.9, Math.min(frameW / 1920, height / 900))) * 50) / 50
+                                * settings["hud.scale"]
     // EDGE: clamp(14px, 1.67cqw, 32px)
     readonly property real edge: Math.min(32, Math.max(14, width * 0.0167))
 
@@ -106,6 +113,236 @@ Item {
     component TightLabel: Label {
         height: size
         verticalAlignment: Text.AlignVCenter
+    }
+    // A pedal: what the electronics let through, and above it, striped, what they took (PedalBars' Bar)
+    component PedalBar: Column {
+        id: pedal
+        property string name
+        property real asked
+        property real through
+        property bool works
+        property color ink
+        spacing: 4
+
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 12
+            height: 64
+            radius: 2
+            color: "#12ffffff"
+            border.width: 1
+            border.color: "#0dffffff"
+            clip: true
+            Rectangle {
+                width: parent.width
+                height: parent.height * pedal.through
+                y: parent.height - height
+                color: pedal.ink
+            }
+            Item {
+                id: taken
+                objectName: "hudPedalCut"
+                visible: pedal.asked - pedal.through > 0.005
+                width: parent.width
+                height: parent.height * Math.max(0, pedal.asked - pedal.through)
+                y: parent.height * (1 - pedal.asked)
+                clip: true
+                Shape {
+                    // Bands of 3 px at 135°, the other ones at 60 %
+                    ShapePath {
+                        strokeWidth: -1
+                        fillColor: "#99ffb300"
+                        PathRectangle { width: 12; height: 64 }
+                    }
+                    ShapePath {
+                        strokeColor: "#ffb300"
+                        strokeWidth: 3
+                        fillColor: "transparent"
+                        PathMultiline {
+                            paths: Array.from({ length: 10 }, (_, i) => [Qt.point(-2, i * 8.485), Qt.point(14, i * 8.485 - 16)])
+                        }
+                    }
+                }
+                // As the pump of an ABS, 2.5 a second
+                Timer {
+                    interval: 200
+                    repeat: true
+                    running: taken.visible && pedal.works
+                    onTriggered: taken.opacity = taken.opacity < 1 ? 1 : 0.6
+                    onRunningChanged: if (!running) taken.opacity = 1
+                }
+            }
+        }
+        Label {
+            objectName: "hudPedalName"
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: pedal.name
+            size: 9
+            tracking: 0.06
+            color: pedal.works ? "#ffb300" : hud.slate
+        }
+    }
+    // The last five seconds of the pedals and the steering, and the pedals now (BladeInputs)
+    component InputsPlate: Rectangle {
+        readonly property var pedals: hud.model.pedals
+        width: legend.width > 0 ? inputsRow.width + 28 : 0
+        height: inputsColumn.height + 22
+        color: hud.plate
+
+        Column {
+            id: inputsColumn
+            x: 14
+            y: 10
+            spacing: 6
+            // In a line as high as the web's
+            Row {
+                id: legend
+                height: 22
+                topPadding: 8
+                spacing: 10
+                Label { text: "Thr"; size: 9; tracking: 0.12; color: "#00e676" }
+                Label { text: "Brk"; size: 9; tracking: 0.12; color: hud.loss }
+                Row {
+                    spacing: 4
+                    Label { text: "Str"; size: 9; tracking: 0.12; color: hud.cyan }
+                    Label {
+                        objectName: "hudSteerAngle"
+                        width: Math.max(implicitWidth, 27)
+                        horizontalAlignment: Text.AlignRight
+                        text: pedals.angle
+                        size: 9
+                        tracking: 0.12
+                        color: hud.cyan
+                    }
+                }
+            }
+            Row {
+                id: inputsRow
+                spacing: 10
+                InputTraceItem {
+                    objectName: "hudTrace"
+                    anchors.bottom: parent.bottom
+                    width: 216
+                    height: 64
+                    detail: hud.fit * Screen.devicePixelRatio
+                    model: hud.model
+                }
+                Column {
+                    spacing: 6
+                    Row {
+                        spacing: 8
+                        PedalBar { name: "ABS"; asked: pedals.brake; through: pedals.brakeOut; works: pedals.abs; ink: hud.loss }
+                        PedalBar { name: "TC"; asked: pedals.throttle; through: pedals.throttleOut; works: pedals.tc; ink: "#00e676" }
+                    }
+                    Rectangle {
+                        width: parent.width
+                        height: 5
+                        color: "#12ffffff"
+                        clip: true
+                        Rectangle { x: parent.width / 2; width: 1; height: parent.height; color: "#66f5f7fa" }
+                        Rectangle {
+                            objectName: "hudSteerBar"
+                            x: parent.width / 2 * (1 + Math.min(0, pedals.steer))
+                            width: parent.width / 2 * Math.abs(pedals.steer)
+                            height: parent.height
+                            color: hud.cyan
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // How much of the wheel's force is in use, and the strength that would suit it (FfbMeter)
+    component ForcePlate: Rectangle {
+        id: forcePlate
+        readonly property var now: hud.model.force
+        readonly property color ink: now.clips ? hud.loss : hud.cyan
+        width: 256
+        height: forceColumn.height + 26
+        color: hud.plate
+        border.width: 1
+        border.color: "#14ffffff"
+
+        Column {
+            id: forceColumn
+            x: 15
+            y: 13
+            width: parent.width - 30
+            spacing: 8
+            Item {
+                width: parent.width
+                height: 16
+                Label { anchors.verticalCenter: parent.verticalCenter; text: "Force feedback"; size: 9 }
+                Rectangle {
+                    anchors.right: parent.right
+                    width: clipText.implicitWidth + 14
+                    height: 16
+                    color: forcePlate.now.clips ? hud.loss : "transparent"
+                    border.width: forcePlate.now.clips ? 0 : 1
+                    border.color: hud.titanium
+                    Label {
+                        id: clipText
+                        objectName: "hudForceClips"
+                        anchors.centerIn: parent
+                        text: forcePlate.now.clips ? "Clipping" : "In range"
+                        size: 9
+                        tracking: 0.1
+                        color: forcePlate.now.clips ? hud.voidInk : hud.slate
+                    }
+                }
+            }
+            Rectangle {
+                width: parent.width
+                height: 10
+                color: hud.titanium
+                clip: true
+                Rectangle {
+                    objectName: "hudForceBar"
+                    x: parent.width / 2 * (1 + Math.min(0, forcePlate.now.force || 0))
+                    width: parent.width / 2 * Math.abs(forcePlate.now.force || 0)
+                    height: parent.height
+                    color: forcePlate.ink
+                }
+                Repeater {
+                    model: [-1, 1]
+                    Rectangle {
+                        required property int modelData
+                        visible: forcePlate.now.peak > 0
+                        x: parent.width / 2 * (1 + modelData * (forcePlate.now.peak || 0))
+                        width: 1
+                        height: parent.height
+                        color: "#ccffffff"
+                    }
+                }
+                Rectangle { x: parent.width / 2; width: 1; height: parent.height; color: "#80f5f7fa" }
+            }
+            Item {
+                width: parent.width
+                height: 18
+                Tight {
+                    objectName: "hudForce"
+                    text: forcePlate.now.amount || ""
+                    size: 18
+                    color: forcePlate.now.clips ? hud.loss : hud.chalk
+                }
+                Row {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    spacing: 4
+                    TightLabel { anchors.bottom: parent.bottom; text: "Peak"; size: 9 }
+                    Tight { text: forcePlate.now.peakText || ""; size: 11; color: hud.fog }
+                }
+            }
+            Ui.Button {
+                objectName: "hudTakeForce"
+                visible: (forcePlate.now.suggested || 0) > 0
+                anchors.right: parent.right
+                size: "sm"
+                activeFocusOnTab: false
+                text: forcePlate.now.suggestion || ""
+                onClicked: hud.forceTaken()
+            }
+        }
     }
     // The slanted hairline between two cells (Rule): top-3 bottom-3, skewed -12°
     component Rule: Shape {
@@ -1114,6 +1351,8 @@ Item {
                     color: hud.model.deltaColor
                 }
                 Rectangle {
+                    objectName: "hudDeltaBar"
+                    visible: hud.settings["hud.deltaBar"]
                     x: 24
                     y: parent.height - 10 - height
                     width: 112
@@ -1268,6 +1507,55 @@ Item {
             origin.y: mfdPanel.height
             xScale: hud.fit
             yScale: hud.fit
+        }
+    }
+
+    // Bottom left: the driver's inputs, the steering wheel's force in their place where it has one, or both
+    Column {
+        id: inputs
+
+        objectName: "hudInputs"
+        readonly property bool forceShown: hud.model.force.amount !== undefined
+        readonly property real room: Math.min(hud.width, hud.height * 2.4) / 2 - hud.cornerEdge - blade.width / 2 * hud.fit - width * hud.fit
+        property bool beside: true
+        onRoomChanged: beside = room >= (beside ? -8 : 8)
+
+        anchors.left: parent.left
+        anchors.leftMargin: hud.cornerEdge
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round(108 * hud.fit))
+        spacing: 8
+        transform: Scale {
+            origin.y: inputs.height
+            xScale: hud.fit
+            yScale: hud.fit
+        }
+
+        InputsPlate {
+            visible: !inputs.forceShown || hud.settings["hud.inputTrace"]
+        }
+        ForcePlate {
+            visible: inputs.forceShown
+        }
+    }
+
+    // The frame rate, in the corner itself (FpsCounter)
+    Rectangle {
+        objectName: "hudFrameRate"
+        visible: hud.settings["hud.showFps"]
+        anchors.right: parent.right
+        anchors.rightMargin: 6
+        y: 6
+        width: rateText.implicitWidth + 12
+        height: 15
+        radius: 8
+        color: "#b308090d" // void at 70 %
+
+        Tight {
+            id: rateText
+            anchors.centerIn: parent
+            text: hud.model.frameRate
+            size: 11
         }
     }
 
