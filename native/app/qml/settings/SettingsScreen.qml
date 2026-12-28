@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
 import LibreCorsa.Native
+import "../hud/layouts.js" as Layouts
 import "../ui"
 import "rows.js" as Defs
 
@@ -40,6 +41,7 @@ FocusScope {
         // Open already, the focus is on something of its own
         if (!visible)
             opener = Window.activeFocusItem;
+        device = Navigation.pad ? "controller" : bindings.axesPlugged ? "wheel" : "keyboard";
         screen.categoryId = categoryId || "driving";
         if (tabId)
             setTab(tabId);
@@ -88,6 +90,10 @@ FocusScope {
         driverColour: { id: "driverColour", kind: "colour", key: "profile.color", label: texts.profile.colour, def: "#E10600",
                         options: ["#E10600", "#00D2BE", "#FF8700", "#0600EF", "#006F62", "#2B4562", "#B6BABD", "#CCFF00"].map((c, i) => ({
                             id: c, label: texts.profile.colours[["red", "teal", "orange", "blue", "racingGreen", "navy", "silver", "lime"][i]] })) },
+        // As a list, for the pause; as pictures under Display
+        hudLayout: { id: "hudLayout", kind: "select", key: "hud.preset", special: "hudLayout", label: "HUD layout", def: "blade",
+                     options: Layouts.layouts },
+        autopilot: { id: "autopilot", kind: "toggle", special: "autopilot", label: "Autopilot", def: false },
         adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust },
         resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
                       action: texts.display.camera.resetSeatsButton },
@@ -126,7 +132,23 @@ FocusScope {
     }
 
     // What the screen shows, as the web's panes lay the rows out (with the rows this version has)
-    readonly property var categories: [
+    /// What a driver changes in a drive's pause, each card a step from its whole page (the web's QuickSettings.tsx)
+    readonly property var quick: ({
+        id: "quick", label: "Quick settings", icon: "settings", tabs: [{ id: "main", label: "Quick settings", cards: [
+            { title: texts.screen.tabs.display.camera, link: ["display", "camera"], rows: ["camera", "cockpitFovDeg"] },
+            { title: "View", link: ["display", "hud"], rows: ["virtualMirror", "racingLine", "hudLayout", "autopilot"] },
+            quickInput,
+            { title: texts.screen.categories.audio, link: ["audio", "main"], rows: ["volume", "muted"] },
+            { title: texts.screen.tabs.display.graphics, link: ["display", "graphics"], rows: ["quality", "windowMode"] }
+        ] }]
+    })
+    /// Of what the car is driven with, as the screen opens: a change in between would take the cursor's row away
+    property string device: "keyboard"
+    readonly property var quickInput: device === "controller"
+        ? { title: texts.screen.tabs.controls.controller, link: ["controls", "controller"], rows: ["padSensitivity"] }
+        : device === "wheel" ? { title: texts.screen.tabs.controls.wheel, link: ["ffb", "main"], rows: ["ffbGain"] }
+        : { title: texts.screen.tabs.controls.keyboard, link: ["controls", "keyboard"], rows: ["steerSensitivity"] }
+    readonly property var categories: (scene.live ? [quick] : []).concat([
         { id: "driving", label: texts.screen.categories.driving, icon: "assists", tabs: [
             { id: "assists", label: texts.screen.tabs.driving.assists, cards: [
                 { title: texts.driving.drivingAids, rows: ["assistLevel", "racingLine"],
@@ -180,7 +202,7 @@ FocusScope {
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
             { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur", "maxVisibleCars"] }] },
-            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: texts.display.hud.title, rows: ["hudScale", "deltaBar", "lapSummary", "radar", "showPlayerNames", "splitGaps", "engineeringTelemetry", "inputTrace", "virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse", "showFps"] }] },
+            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: "Layout", bindings: "layouts", rows: [] }, { title: texts.display.hud.title, rows: ["hudScale", "deltaBar", "lapSummary", "radar", "showPlayerNames", "splitGaps", "engineeringTelemetry", "inputTrace", "virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse", "showFps"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
                 { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
@@ -200,7 +222,7 @@ FocusScope {
         { id: "profile", label: texts.screen.tabs.profile.driver, icon: "profile", tabs: [
             { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverCode", "driverColour"] }] }
         ] }
-    ]
+    ])
 
     property string categoryId: "driving"
     property var tabByCategory: ({})
@@ -211,6 +233,12 @@ FocusScope {
     /// Set by the custom rotation's choice: the slider shows while it is on, or while the rotation is none of the presets
     property bool customRotation: false
 
+    /// Another page, with the cursor in it
+    function goTo(category, tab) {
+        categoryId = category;
+        setTab(tab);
+        Qt.callLater(() => nav.focusZone("settings-pane"));
+    }
     function setTab(id) {
         const next = Object.assign({}, tabByCategory);
         next[category.id] = id;
@@ -282,13 +310,17 @@ FocusScope {
             return bindings.wheelChanged;
         case "rim":
             return bindings.wheelAxes.steer.own === true;
+        case "layouts":
+            return values["hud.preset"] !== defaults["hud.preset"];
         case "pedals":
             return pedalAxes.some(part => bindings.wheelAxes[part].own === true);
         }
         return false;
     }
     function resetBindings(which) {
-        if (which === "keys")
+        if (which === "layouts")
+            scene.setSettings({ "hud.preset": defaults["hud.preset"] });
+        else if (which === "keys")
             bindings.resetKeys();
         else if (which === "pad")
             bindings.resetPad();
@@ -337,6 +369,10 @@ FocusScope {
             return String(from["graphics.fpsCap"]);
         case "fieldOfView":
             return from.cockpitFovDeg || carFieldOfView;
+        case "hudLayout":
+            return Layouts.shown(from["hud.preset"]);
+        case "autopilot":
+            return from === values && scene.autopilot;
         case "camera":
             return row.options.some(o => o.id === from.camera) ? from.camera : "chase";
         }
@@ -345,6 +381,10 @@ FocusScope {
     function write(row, v) {
         if (carForceKey(row) !== "") {
             scene.setCarForce(carForceKey(row), v);
+            return;
+        }
+        if (row.special === "autopilot") {
+            scene.autopilot = v;
             return;
         }
         const out = {};
@@ -460,6 +500,8 @@ FocusScope {
             return texts.realism[values.realism] ?? "";
         if (row.id === "practiceDamage")
             return texts.practiceDamage[values.practiceDamage] ?? "";
+        if (row.id === "autopilot")
+            return bindings.keys.autopilot?.[0] ? "Key " + bindings.keys.autopilot[0] : "";
         if (row.id === "muted")
             return bindings.keys.mute[0] ? "Key " + bindings.keys.mute[0] : "";
         return row.hint || "";
@@ -497,11 +539,11 @@ FocusScope {
         }
         }
     }
-    function shownRows(ids) {
+    function shownRows(ids, all) {
         const out = [];
         for (const id of ids) {
             const row = rowOf(id);
-            if (!row || (row.advanced && detail === "simple"))
+            if (!row || (row.advanced && detail === "simple" && !all))
                 continue;
             if (id === "customRotation") {
                 const r = values["wheel.rotationDeg"];
@@ -726,7 +768,7 @@ FocusScope {
                         Repeater {
                             // In Simple a card of Advanced rows alone is left out (the web's SettingsCard)
                             model: screen.advancedOnly ? [] : screen.tab.cards.filter(c => (!c.shown || c.shown())
-                                && (screen.detail === "advanced" || (c.bindings && !c.advanced) || !screen.allRows(c).every(id => screen.rowOf(id).advanced)))
+                                && (screen.detail === "advanced" || (c.bindings && !c.advanced) || c.link || !screen.allRows(c).every(id => screen.rowOf(id).advanced)))
 
                             Card {
                                 id: card
@@ -736,7 +778,7 @@ FocusScope {
                                     screen.values;
                                     screen.detail;
                                     screen.customRotation;
-                                    return screen.shownRows(modelData.rows);
+                                    return screen.shownRows(modelData.rows, modelData.link !== undefined);
                                 }
                                 readonly property var changedRows: {
                                     screen.values;
@@ -747,13 +789,20 @@ FocusScope {
                                 title: modelData.title
                                 description: modelData.description ? modelData.description() : ""
                                 action: Button {
+                                    readonly property var link: card.modelData.link
+
+                                    objectName: link ? "quickLink-" + link.join("-") : ""
                                     variant: "ghost"
                                     size: "sm"
-                                    icon: "reset"
-                                    text: screen.texts.field.reset
-                                    visible: card.changedRows.length > 0 || screen.ownBindings(card.modelData.bindings)
-                                    Nav.skip: true
+                                    icon: link ? "settings" : "reset"
+                                    text: link ? "All settings" : screen.texts.field.reset
+                                    visible: !!link || card.changedRows.length > 0 || screen.ownBindings(card.modelData.bindings)
+                                    Nav.skip: !link
                                     onClicked: {
+                                        if (link) {
+                                            screen.goTo(link[0], link[1]);
+                                            return;
+                                        }
                                         resetCard.rows = card.changedRows;
                                         resetCard.bindings = card.modelData.bindings || "";
                                         resetCard.title = screen.texts.field.resetTitle.replace("{card}", card.modelData.title);
@@ -889,7 +938,7 @@ FocusScope {
     }
     /// A card's part that isn't made of rows
     readonly property var partKinds: ({ keys: keysKind, pad: padKind, wheel: wheelKind, fixed: fixedKind, rim: rimKind, pedals: pedalsKind,
-                                        check: checkKind, curves: curvesKind })
+                                        check: checkKind, curves: curvesKind, layouts: layoutsKind })
     // What the wheel and the gamepad say is followed only for someone to see
     Binding {
         target: screen.bindings
@@ -930,6 +979,15 @@ FocusScope {
             bindings: screen.bindings
             values: screen.values
             family: screen.bindings.family || Navigation.family
+        }
+    }
+    Component {
+        id: layoutsKind
+
+        HudLayoutPicker {
+            objectName: "hudLayoutPicker"
+            value: Layouts.shown(screen.values["hud.preset"])
+            onChosen: id => screen.scene.setSettings({ "hud.preset": id })
         }
     }
     Component {

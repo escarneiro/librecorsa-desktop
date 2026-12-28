@@ -176,7 +176,9 @@ In a race the gaps to the cars before and behind stand under the map, and names 
 while a car is close beside or behind.
 After each lap in practice a line sums it up, and a click on it shows the sectors, the speeds and each corner; Settings also
 has a panel with how the suspension, the tyres' grip and the air work. Settings › Display › HUD sizes it all from 75 to 150 % and has rows for those, the delta bar, the inputs beside a wheel's meter and
-a frame rate counter; Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+a frame rate counter. There the layout is chosen too, by its picture: Blade, as told here, Trackside (nearly no
+panels: readouts in the corners, the cars near on the road, a rev dial) or Minimal (speed, gear, delta, lap). In a drive's
+pause, Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
 driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › Display › HUD says so. (A warning of low fuel is there too, but as in the web version
 only races burn fuel, so it waits for them.) "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it

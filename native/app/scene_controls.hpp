@@ -156,6 +156,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool raining READ raining NOTIFY conditionsChanged)
     Q_PROPERTY(bool rainingHard READ rainingHard NOTIFY conditionsChanged)
     Q_PROPERTY(bool timePasses READ timePasses NOTIFY conditionsChanged)
+    /// On, or flashed
+    Q_PROPERTY(bool headlights READ headlights NOTIFY headlightsChanged)
     /// How temperatures are shown
     Q_PROPERTY(bool fahrenheit READ fahrenheit NOTIFY settingsChanged)
     /// What the title screen says of the circuit and the car (title_content.hpp)
@@ -482,6 +484,7 @@ public:
     QString roadSurface() const { return QString::fromLatin1(shownDay_.surface); }
     bool raining() const { return shownDay_.raining; }
     bool rainingHard() const { return shownDay_.rainingHard; }
+    bool headlights() const { return headlightsShown_; }
     bool timePasses() const { return settings_.timeScale > 0.0; }
     bool fahrenheit() const { return settings_.temperatureUnit == "f"; }
     QString weather() const;
@@ -578,6 +581,7 @@ signals:
     /// The pause menu's Conditions
     void conditionsAsked();
     void conditionsChanged();
+    void headlightsChanged();
     /// The pause menu's Main menu: the interface asks first, as this ends the drive (`toTitle`)
     void titleAsked();
     /// The player asked to close the program
@@ -767,6 +771,8 @@ private:
     const Headlamps* headlamps_ = nullptr;
     HeadlightSwitch lights_;
     HeadlightButton lightsButton_;
+    /// As the HUD tells it
+    bool headlightsShown_ = false;
     FlashTimer flash_;
     /// The flash's key
     bool flashing_ = false;

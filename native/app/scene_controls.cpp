@@ -1271,6 +1271,8 @@ void SceneControls::useSettings(SettingsFile file) {
     turnForceFeedback(settings_.wheel.ffbEnabled);
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     hud_.setMapLocal(settings_.mapMode == "local");
+    hud_.setLayout(settings_.hudLayout);
+    hud_.setPressureUnit(settings_.pressureUnit == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);
     hud_.setLapsTold(settings_.lapSummary);
     hud_.setSuspensionShown(settings_.suspensionCard);
     hud_.setNoticesCompact(settings_.noticeSize == "compact");
@@ -1563,6 +1565,8 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
         emit speedUnitChanged();
     }
     hud_.setMapLocal(settings_.mapMode == "local");
+    hud_.setLayout(settings_.hudLayout);
+    hud_.setPressureUnit(settings_.pressureUnit == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);
     hud_.setLapsTold(settings_.lapSummary);
     hud_.setSuspensionShown(settings_.suspensionCard);
     hud_.setNoticesCompact(settings_.noticeSize == "compact");
@@ -2464,6 +2468,10 @@ void SceneControls::lightLamps(double seconds, const CarPose& car, const CarShap
     if (headlamps_ == nullptr)
         return;
     const bool on = lights_.on(sky_.elevation, sky_.rain);
+    if (headlightsShown_ != (on || flashing_)) {
+        headlightsShown_ = on || flashing_;
+        emit headlightsChanged();
+    }
     const Headlamps::Beam beam = headlamps_->beam(on, flashing_);
     const std::vector<PartGlow> glass = headlamps_->glass(beam, titled());
     state.carGlow.insert(state.carGlow.end(), glass.begin(), glass.end());

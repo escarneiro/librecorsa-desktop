@@ -8,6 +8,7 @@ import "ui"
 import "title"
 import "conditions"
 import "race"
+import "hud/layouts.js" as Layouts
 
 // The title screen over the live scene (the web's TitleMenu): the logo and the input in use at the top; bottom left the
 // rail with what the port has (Drive, the circuit and the car, Settings, Credits and Quit); bottom right what Drive
@@ -562,7 +563,7 @@ FocusScope {
                     size: 14
                     lineHeightFactor: 1.5
                     horizontalAlignment: Text.AlignRight
-                    text: "Blade"
+                    text: Layouts.layouts.find(l => l.id === Layouts.shown(title.scene.settingValues["hud.preset"])).label
                 }
 
                 UiText {

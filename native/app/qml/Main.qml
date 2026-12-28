@@ -73,7 +73,7 @@ Item {
         anchors.fill: parent
         race: root.scene.race
         show: root.scene.raceShow
-        topTaken: Math.max(hud.topTaken, hud.mirrorEnd)
+        topTaken: Math.max(hud.topTaken, hud.mirrorEnd, hud.layoutEnd)
         fit: hud.fit
         bindings: root.scene.bindings
         autopilot: root.scene.autopilot
@@ -529,7 +529,7 @@ Item {
         // From the pause menu, chosen by the game's pad reading: opened after this frame, or the menus' pad reading
         // would hand the screen the same press of A
         function onSettingsAsked() {
-            Qt.callLater(() => settingsScreen.open());
+            Qt.callLater(() => settingsScreen.open(root.scene.live ? "quick" : "driving"));
         }
         function onGarageAsked() {
             Qt.callLater(() => garageScreen.open());

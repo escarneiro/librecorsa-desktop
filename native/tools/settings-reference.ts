@@ -161,6 +161,7 @@ const FIELDS: Field[] = [
   [["hud", "shiftBeep"], "boolean"],
   [["hud", "mapMode"], "choice", ["full", "local"]],
   [["hud", "virtualMirror"], "choice", ["auto", "always", "off"]],
+  [["hud", "preset"], "choice", ["blade", "trackside", "pit-wall", "endurance", "racing-line", "bare", "touring", "formula", "gt-sim", "tinypedal", "irdashies", "racevision", "h2h", "retro", "blocks", "grand-prix"]],
   [["hud", "noticeSize"], "choice", ["full", "compact"]],
   [["hud", "raceMessages"], "choice", ["all", "penalties"]],
   [["hud", "mfdAutoCollapse"], "boolean"],

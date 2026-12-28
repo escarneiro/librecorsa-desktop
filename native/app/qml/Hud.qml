@@ -2,15 +2,15 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import LibreCorsa.Native
+import "hud"
 import "ui" as Ui
 import "garage" as Garage
 import "race" as Race
+import "hud/layouts.js" as Layouts
 
-// The web version's default HUD layout, Blade (BladeHud.tsx), the instrument across the bottom centre
-// (tyres, fuel, speed, the raised gear tile with the rev lights closing in on it, the delta to the best lap, the revs,
-// the electronics), the lap timing with its three sectors top right, the order window and the circuit's map top left.
-// Hard plates only: no radius, no blur. Sizes are the web's CSS pixels, scaled as its
-// `useBladeFit` scales them; colours are its palette (globals.css). The readings are HudModel's (hud_model.hpp).
+// The HUD: one of the layouts in hud/ (`hud.preset`), and what is the same over all of them (F1TelemetryHud.tsx): the names
+// and the radar over the road, the gaps in the race, the damage, the in-car menu, the notices. The layout says where it
+// leaves room (HudLayout.qml).
 Item {
     id: hud
 
@@ -43,19 +43,15 @@ Item {
     /// Under the mirror
     readonly property real mirrorEnd: mirror.height > 0 ? mirror.y + mirror.height + 10 : 0
 
+    /// Under what the layout has at the top centre
+    readonly property real layoutEnd: layout.item?.topEnd ?? 0
     /// Of the odometer
-    readonly property real odometerTop: Math.max(edge, mirrorEnd)
+    readonly property real odometerTop: Math.max(edge, mirrorEnd, layoutEnd)
 
-    // useBladeFit: past 2.4:1 the HUD keeps to a centred frame, and it shrinks with a smaller screen to 0.9
-    readonly property real frameW: Math.min(width, height * 2.4)
-    // Times the player's own size
-    readonly property real fit: Math.round(Math.min(1, Math.max(0.9, Math.min(frameW / 1920, height / 900))) * 50) / 50
-                                * settings["hud.scale"]
-    // EDGE: clamp(14px, 1.67cqw, 32px)
-    readonly property real edge: Math.min(32, Math.max(14, width * 0.0167))
-
-    // CORNER_EDGE: the bottom corners sit a little closer to the side
-    readonly property real cornerEdge: Math.min(20, Math.max(10, width * 0.0104))
+    // As the layout shown has them
+    readonly property real fit: layout.item?.fit ?? 1
+    readonly property real edge: layout.item?.edge ?? 14
+    readonly property real cornerEdge: layout.item?.cornerEdge ?? 10
 
     readonly property color volt: "#ccff00"
     readonly property color cyan: "#00e5ff"
@@ -67,61 +63,12 @@ Item {
     readonly property color chalk: "#f5f7fa"
     readonly property color fog: "#c5cbd8"
     readonly property color loss: "#ff2a3c"
-    // The skew of every slanted part: -12°
-    readonly property real slant: Math.tan(12 * Math.PI / 180)
-
-    readonly property string monoFamily: mono.name
-
-    FontLoader {
-        id: mono
-        source: "qrc:/fonts/geist-mono.woff2"
-    }
-    FontLoader {
-        id: display
-        source: "qrc:/fonts/chakra-petch-700-italic.woff2"
-    }
+    readonly property string monoFamily: Ui.Theme.mono
 
     readonly property var viewNames: ({ cockpit: "Cockpit", dash: "Dash", tv_pod: "T-cam", hood: "Hood", nose: "Nose",
                                         chase_close: "Chase close", chase: "Chase", chase_far: "Chase far", around: "Around the car",
                                         cockpit_shoulder: "Shoulder", chase_low: "Chase low", helicopter: "Helicopter" })
 
-    function clock(hour) {
-        const minutes = Math.round(hour * 60) % (24 * 60);
-        return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
-    }
-    function warmth(degrees) {
-        return Math.round(day.fahrenheit ? degrees * 9 / 5 + 32 : degrees) + "°";
-    }
-
-    // Text in the HUD's mono face (lc-mono, tabular figures) at a weight of its variable font
-    component Mono: Text {
-        property int weight: 600
-        property real tracking: 0
-        font.family: mono.name
-        property real size: 16
-        font.pixelSize: size
-        font.variableAxes: ({ "wght": weight })
-        font.features: ({ "tnum": 1 })
-        font.letterSpacing: size * tracking
-        color: hud.chalk
-    }
-    // A label: 10 px, bold, tracked 0.16 em, upper case, slate (LBL)
-    component Label: Mono {
-        size: 10
-        weight: 700
-        tracking: 0.16
-        font.capitalization: Font.AllUppercase
-        color: hud.slate
-    }
-    // Text whose box is only as high as its size (leading-none)
-    component Tight: Mono {
-        height: size
-        verticalAlignment: Text.AlignVCenter
-    }
-    component TightLabel: Label {
-        height: size
-        verticalAlignment: Text.AlignVCenter
-    }
     // A pedal: what the electronics let through, and above it, striped, what they took (PedalBars' Bar)
     component PedalBar: Column {
         id: pedal
@@ -352,37 +299,6 @@ Item {
             }
         }
     }
-    // The slanted hairline between two cells (Rule): top-3 bottom-3, skewed -12°
-    component Rule: Shape {
-        width: 1
-        height: parent.height
-        ShapePath {
-            strokeColor: "#1fffffff"
-            strokeWidth: 1
-            fillColor: "transparent"
-            startX: (parent.height - 24) / 2 * hud.slant
-            startY: 12
-            PathLine {
-                x: -(parent.height - 24) / 2 * hud.slant
-                y: parent.height - 12
-            }
-        }
-    }
-    // A box skewed -12° about its centre, as CSS's -skew-x-12
-    component Slanted: Shape {
-        id: slanted
-        property color fill: "transparent"
-        ShapePath {
-            strokeWidth: -1
-            fillColor: slanted.fill
-            startX: slanted.height / 2 * hud.slant
-            startY: 0
-            PathLine { x: slanted.width + slanted.height / 2 * hud.slant; y: 0 }
-            PathLine { x: slanted.width - slanted.height / 2 * hud.slant; y: slanted.height }
-            PathLine { x: -slanted.height / 2 * hud.slant; y: slanted.height }
-            PathLine { x: slanted.height / 2 * hud.slant; y: 0 }
-        }
-    }
 
     // A car before or behind the player's: its gap, and how that moved (SplitGaps' Split)
     component SplitRow: Item {
@@ -585,66 +501,6 @@ Item {
             }
         }
     }
-    // A cell of the lap timing's grid: its label left, its value right
-    component TimeCell: Item {
-        property string label
-        property string value
-        property color tone: hud.chalk
-        property bool ruled: false
-        property int trend: 0
-        property bool mark: false
-        width: 196
-        height: 33
-        Rectangle {
-            width: parent.width
-            height: 1
-            color: "#12ffffff"
-        }
-        Rectangle {
-            visible: parent.ruled
-            anchors.right: parent.right
-            width: 1
-            height: parent.height
-            color: "#12ffffff"
-        }
-        Mono {
-            x: 16
-            anchors.verticalCenter: parent.verticalCenter
-            text: parent.label
-            size: 11
-            weight: 700
-            tracking: 0.18
-            font.capitalization: Font.AllUppercase
-            color: hud.slate
-        }
-        Row {
-            anchors.right: parent.right
-            anchors.rightMargin: 16
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
-            // Trend: an arrow, up for gaining
-            Mono {
-                visible: parent.parent.trend !== 0
-                anchors.verticalCenter: parent.verticalCenter
-                text: parent.parent.trend > 0 ? "\u25b2" : "\u25bc"
-                size: 9
-                color: parent.parent.tone
-            }
-            // The track limits' mark on a lap that didn't count
-            Mono {
-                visible: parent.parent.mark
-                anchors.verticalCenter: parent.verticalCenter
-                text: "\u26a0"
-                size: 11
-                color: parent.parent.tone
-            }
-            Mono {
-                text: parent.parent.value
-                size: 16
-                color: parent.parent.tone
-            }
-        }
-    }
 
     // ---- Over the road, under everything else: the names of the cars and the radar ----
     Item {
@@ -668,7 +524,7 @@ Item {
         detail: hud.fit * Screen.devicePixelRatio
         model: hud.model
         opacity: hud.model.radarOpacity
-        visible: opacity > 0
+        visible: opacity > 0 && !layout.item?.ownRadar
 
         Behavior on opacity {
             NumberAnimation {
@@ -678,444 +534,67 @@ Item {
         }
     }
 
-    // ---- Top left: the order window's header, and the circuit under it ----
+
+    Loader {
+        id: layout
+
+        /// By the web's names (layouts.js)
+        readonly property var kinds: ({ blade: blade, trackside: trackside, bare: minimal })
+
+        objectName: "hudLayout"
+        anchors.fill: parent
+        sourceComponent: kinds[Layouts.shown(hud.settings["hud.preset"])]
+
+        Component {
+            id: blade
+
+            BladeLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+            }
+        }
+        Component {
+            id: trackside
+
+            TracksideLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+            }
+        }
+        Component {
+            id: minimal
+
+            MinimalLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+            }
+        }
+    }
+
+    // Under what the layout has at the top left
     Column {
-        id: topLeft
-        x: hud.edge
-        y: hud.edge
-        width: 408
+        id: leftExtra
+
+        x: layout.item?.extraX ?? 0
+        y: layout.item?.extraY ?? 0
+        width: layout.item?.extraWidth ?? 0
         transform: Scale {
             xScale: hud.fit
             yScale: hud.fit
         }
 
-        Race.OrderWindow {
-            objectName: "hudRace"
-            visible: hud.racing
-            width: parent.width
-            race: hud.race
-        }
-        // OrderHeader: the session, the lap, and the chip of a lap that won't count
-        Rectangle {
-            objectName: "hudOrderHeader"
-            visible: !hud.racing
-            width: parent.width
-            height: 36
-            color: hud.plate
-
-            Item {
-                id: sessionCell
-                width: sessionWord.implicitWidth + 28
-                height: parent.height
-                Text {
-                    id: sessionWord
-                    x: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: hud.model.session
-                    font.family: display.name
-                    font.pixelSize: 17
-                    font.bold: true
-                    font.italic: true
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 17 * 0.01
-                    color: hud.chalk
-                }
-                Rectangle {
-                    anchors.right: parent.right
-                    width: 1
-                    height: parent.height
-                    color: "#1fffffff" // white at 12 %
-                }
-            }
-            Mono {
-                objectName: "hudLapWord"
-                anchors.left: sessionCell.right
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                text: hud.model.lapWord
-                size: 16
-                weight: 700
-                font.capitalization: Font.AllUppercase
-            }
-            Rectangle {
-                visible: hud.model.lapInvalid
-                anchors.right: parent.right
-                height: parent.height
-                width: invalidRow.implicitWidth + 28
-                color: hud.loss
-                Row {
-                    id: invalidRow
-                    x: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 6
-                    Ui.Icon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "trackLimits"
-                        size: 14
-                        colour: hud.voidInk
-                    }
-                    Mono {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Invalid"
-                        size: 11
-                        weight: 800
-                        tracking: 0.14
-                        font.capitalization: Font.AllUppercase
-                        color: hud.voidInk
-                    }
-                }
-            }
-        }
-
-        // OrderFooter: the weather, of which what doesn't fit goes, the last first; and the track limits
-        Rectangle {
-            objectName: "hudWeather"
-            width: parent.width
-            height: 26
-            color: hud.deep
-
-            Rectangle {
-                width: parent.width
-                height: 1
-                color: "#1fffffff"
-            }
-            Flow {
-                x: 12
-                y: 1
-                width: parent.width - 36 - limits.width
-                height: 25
-                spacing: 12
-                clip: true
-
-                component Cell: Item {
-                    default property alias parts: cells.data
-                    width: cells.implicitWidth
-                    height: 25
-                    Row {
-                        id: cells
-                        height: parent.height
-                        spacing: 6
-                    }
-                }
-                component Reading: Cell {
-                    property alias name: word.text
-                    property alias value: figure.text
-                    Label {
-                        id: word
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Mono {
-                        id: figure
-                        anchors.verticalCenter: parent.verticalCenter
-                        size: 12
-                        weight: 700
-                        tracking: 0.04
-                    }
-                }
-
-                Cell {
-                    visible: hud.day.timePasses
-                    Mono {
-                        objectName: "hudClock"
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: hud.clock(hud.day.hour)
-                        size: 12
-                        weight: 700
-                        tracking: 0.04
-                    }
-                }
-                Cell {
-                    Ui.Icon {
-                        visible: hud.day.raining
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: hud.day.rainingHard ? "weatherStorm" : "weatherRain"
-                        size: 12
-                        colour: hud.cyan
-                    }
-                    Label {
-                        objectName: "hudSurface"
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: hud.day.roadSurface
-                        color: hud.day.raining ? hud.cyan : hud.slate
-                    }
-                }
-                Reading {
-                    objectName: "hudAir"
-                    name: "Air"
-                    value: hud.warmth(hud.day.airTemperature)
-                }
-                Reading {
-                    objectName: "hudTrack"
-                    name: "Track"
-                    value: hud.warmth(hud.day.roadTemperature)
-                }
-            }
-            Row {
-                id: limits
-
-                readonly property var foot: hud.model.limitsFoot
-
-                objectName: "hudLimits"
-                anchors.right: parent.right
-                anchors.rightMargin: 12
-                y: 1
-                height: 25
-                spacing: 6
-
-                Mono {
-                    visible: text !== ""
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: limits.foot.penalty
-                    size: 12
-                    weight: 700
-                    color: hud.loss
-                }
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Limits"
-                }
-                Mono {
-                    objectName: "hudLimitsCount"
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: limits.foot.count
-                    size: 12
-                    weight: 700
-                    tracking: 0.04
-                    color: limits.foot.any ? Ui.Theme.caution : hud.chalk
-                }
-                Row {
-                    visible: limits.foot.squares > 0
-                    anchors.verticalCenter: parent.verticalCenter
-                    leftPadding: 2
-                    spacing: 3
-
-                    Repeater {
-                        model: limits.foot.squares
-
-                        Rectangle {
-                            required property int index
-
-                            width: 8
-                            height: 8
-                            color: index < limits.foot.filled ? Ui.Theme.caution : Ui.Theme.line
-                        }
-                    }
-                }
-            }
-        }
-        // The map's margin
-        Item {
-            width: 1
-            height: 24
-        }
-
-        // BladeMap: the circuit in map units, shown through its viewBox; zoomed, turned about the car and cut to
-        // a circle round it
-        Item {
-            id: map
-            objectName: "hudMap"
-            x: 8
-            width: hud.model.mapWidth
-            height: hud.model.mapHeight
-
-            readonly property real u: hud.model.mapUnit
-            readonly property rect box: hud.model.mapViewBox
-            readonly property point car: hud.model.mapCar
-            readonly property bool local: hud.model.mapLocal
-            readonly property var start: hud.model.mapStart
-
-            // From map units to the box: the viewBox's corner to 0, then pixels
-            component InMap: Item {
-                id: inMap
-                property bool turned: false
-                transform: [
-                    Rotation {
-                        origin.x: map.car.x
-                        origin.y: map.car.y
-                        angle: inMap.turned && map.local ? hud.model.mapRotation : 0
-                    },
-                    Translate {
-                        x: -map.box.x
-                        y: -map.box.y
-                    },
-                    Scale {
-                        xScale: 1 / map.u
-                        yScale: 1 / map.u
-                    }
-                ]
-            }
-            component Road: ShapePath {
-                fillColor: "transparent"
-                joinStyle: ShapePath.RoundJoin
-                capStyle: ShapePath.RoundCap
-                PathSvg {
-                    path: hud.model.mapPath
-                }
-            }
-            component StartLine: ShapePath {
-                fillColor: "transparent"
-                capStyle: ShapePath.FlatCap
-                startX: map.start[0]
-                startY: map.start[1]
-                PathLine {
-                    x: map.start[2]
-                    y: map.start[3]
-                }
-            }
-
-            Item {
-                id: drawing
-                width: map.width
-                height: map.height
-                // Zoomed, only the circle round the car shows
-                layer.enabled: map.local
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: circleMask
-                    maskThresholdMin: 0.5
-                    maskSpreadAtMin: 1.0
-                }
-
-                // The road's dark edge: one stroke at 72 %, its overlaps not darker (as an SVG path's). The strokes
-                // are triangles drawn at 4 times the size and shrunk, for smooth edges: the curve renderer leaves
-                // specks where the path's many short pieces meet, and Qt's multisampled layers trip Vulkan's
-                // synchronisation checks when redrawn every frame
-                Item {
-                    width: map.width
-                    height: map.height
-                    opacity: 0.72
-                    layer.enabled: true
-                    layer.textureSize: Qt.size(width * 4, height * 4)
-                    layer.mipmap: true
-                    layer.smooth: true
-                    InMap {
-                        turned: true
-                        Shape {
-                            Road {
-                                strokeColor: hud.voidInk
-                                strokeWidth: 11 * map.u
-                            }
-                        }
-                    }
-                }
-                Item {
-                    width: map.width
-                    height: map.height
-                    layer.enabled: true
-                    layer.textureSize: Qt.size(width * 4, height * 4)
-                    layer.mipmap: true
-                    layer.smooth: true
-                InMap {
-                    turned: true
-                    Shape {
-                        Road {
-                            strokeColor: hud.chalk
-                            strokeWidth: 4 * map.u
-                        }
-                        StartLine {
-                            strokeColor: hud.voidInk
-                            strokeWidth: 7 * map.u
-                        }
-                        StartLine {
-                            strokeColor: hud.chalk
-                            strokeWidth: 4 * map.u
-                        }
-                    }
-                }
-                }
-            }
-            Item {
-                id: circleMask
-                width: map.width
-                height: map.height
-                visible: false
-                layer.enabled: true
-                Rectangle {
-                    // r × 0.98 round the car, which is in the middle
-                    readonly property real d: 2 * map.u > 0 ? 2 * hud.model.mapRadius * 0.98 / map.u : 0
-                    x: (map.width - d) / 2
-                    y: (map.height - d) / 2
-                    width: d
-                    height: d
-                    radius: d / 2
-                    antialiasing: true
-                    color: "black"
-                }
-            }
-
-            InMap {
-                Shape {
-                    preferredRendererType: Shape.CurveRenderer
-                    // Zoomed: the ring round what is shown
-                    ShapePath {
-                        fillColor: "transparent"
-                        strokeColor: map.local ? Qt.rgba(0xf5 / 255, 0xf7 / 255, 0xfa / 255, 0.16) : "transparent"
-                        strokeWidth: 1.5 * map.u
-                        PathAngleArc {
-                            centerX: map.car.x
-                            centerY: map.car.y
-                            radiusX: hud.model.mapRadius * 0.98
-                            radiusY: hud.model.mapRadius * 0.98
-                            startAngle: 0
-                            sweepAngle: 360
-                        }
-                    }
-                }
-            }
-            // The race's other cars, the leader over the rest, and the player's over all
-            component Dot: Rectangle {
-                id: dot
-
-                property point at
-                property real reach: 10.5
-                property string number
-                property real numberSize: 10.5
-                property color ink: hud.voidInk
-
-                x: (at.x - map.box.x) / map.u - reach
-                y: (at.y - map.box.y) / map.u - reach
-                width: 2 * reach
-                height: width
-                radius: reach
-                antialiasing: true
-                border.color: hud.voidInk
-
-                Mono {
-                    anchors.centerIn: parent
-                    text: dot.number
-                    size: dot.numberSize
-                    weight: 800
-                    color: dot.ink
-                }
-            }
-            Repeater {
-                model: hud.model.mapCars.length
-
-                Dot {
-                    required property int index
-                    readonly property var car: hud.model.mapCars[index] ?? ({ x: 0, y: 0 })
-
-                    objectName: "hudMapCar"
-                    visible: car.shown === true
-                    opacity: car.out ? 0.45 : 1
-                    at: Qt.point(car.x, car.y)
-                    color: car.colour ?? "transparent"
-                    border.width: 2
-                    number: car.position ?? ""
-                    numberSize: car.size ?? 10.5
-                    ink: car.dark ? hud.voidInk : hud.chalk
-                }
-            }
-            Dot {
-                objectName: "hudMapPlayer"
-                at: map.car
-                reach: 13.25
-                color: hud.volt
-                border.width: 2.5
-                number: hud.model.mapPlace > 0 ? hud.model.mapPlace : ""
-                numberSize: hud.model.mapPlaceSize
-            }
-        }
         // The cars before and behind in the race (SplitGaps)
         Item {
             width: 1
@@ -1176,540 +655,9 @@ Item {
         Ui.BoxShadow { anchors.fill: parent; radius: 6; spread: 3; colour: hud.voidInk }
     }
 
-    // ---- Top right: lap timing ----
-    Rectangle {
-        id: timing
-        width: 392
-        height: header.height + 66 + sectorRow.height
-        color: hud.plate
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.topMargin: hud.edge
-        anchors.rightMargin: hud.edge
-        transform: Scale {
-            origin.x: timing.width
-            origin.y: 0
-            xScale: hud.fit
-            yScale: hud.fit
-        }
 
-        Item {
-            id: header
-            width: parent.width
-            height: 13 + 36 + 11
-            Tight {
-                x: 16
-                y: 13
-                text: hud.model.lapClock
-                size: 40
-                height: 36
-                tracking: -0.02
-                color: hud.model.lapInvalid ? hud.loss : hud.chalk
-            }
-            Column {
-                anchors.right: parent.right
-                anchors.rightMargin: 16
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 12
-                spacing: 7
-                Tight {
-                    anchors.right: parent.right
-                    text: "Lap time"
-                    size: 11
-                    weight: 700
-                    tracking: 0.18
-                    font.capitalization: Font.AllUppercase
-                    color: hud.slate
-                }
-                Tight {
-                    anchors.right: parent.right
-                    text: hud.model.tag === "" ? " " : hud.model.tag
-                    size: 11
-                    weight: 700
-                    tracking: 0.18
-                    color: hud.model.tagColor
-                }
-            }
-        }
-        // The lap's three sectors: a bar in the colour of how it went, or filling up as the car runs through it
-        Rectangle {
-            id: sectorRow
-
-            y: header.height + 66
-            width: parent.width
-            height: 1 + 5 + 7 + 13 + 7
-            color: hud.deep
-
-            Rectangle {
-                width: parent.width
-                height: 1
-                color: "#12ffffff"
-            }
-            Repeater {
-                model: 3
-
-                Item {
-                    id: sectorCell
-
-                    required property int index
-                    readonly property var now: hud.model.sectors[index]
-
-                    objectName: "hudSector"
-                    x: index * (width + 2)
-                    y: 1
-                    width: (sectorRow.width - 4) / 3
-                    height: 32
-
-                    Rectangle {
-                        width: parent.width
-                        height: 5
-                        color: sectorCell.now.done ? sectorCell.now.colour : hud.titanium
-
-                        Rectangle {
-                            visible: !sectorCell.now.done
-                            width: parent.width * sectorCell.now.fill
-                            height: parent.height
-                            color: hud.fog
-                        }
-                    }
-                    Tight {
-                        id: sectorTime
-                        x: 10
-                        y: 12
-                        text: sectorCell.now.time
-                        size: 13
-                        color: sectorCell.now.done ? sectorCell.now.colour : sectorCell.now.lit ? hud.chalk : Ui.Theme.dim
-                    }
-                    Tight {
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.baseline: sectorTime.baseline
-                        text: sectorCell.now.tag
-                        size: 10
-                        weight: 800
-                        tracking: 0.06
-                        font.capitalization: Font.AllUppercase
-                        color: sectorCell.now.done ? sectorCell.now.colour : hud.slate
-                    }
-                }
-            }
-        }
-        Grid {
-            anchors.top: header.bottom
-            columns: 2
-            TimeCell {
-                label: "Last"
-                value: hud.model.last
-                tone: hud.model.lastInvalid ? hud.loss : hud.chalk
-                mark: hud.model.lastMark
-                ruled: true
-            }
-            TimeCell {
-                label: "Best"
-                value: hud.model.best
-                tone: hud.model.bestColor
-            }
-            TimeCell {
-                label: "Optimal"
-                value: hud.model.optimal
-                tone: hud.model.optimalColor
-                ruled: true
-            }
-            TimeCell {
-                label: "Pred"
-                value: hud.model.predicted
-                tone: hud.model.predictedColor
-                trend: hud.model.predictedTrend
-            }
-        }
-    }
-
-    // ---- Bottom centre: the blade ----
-    Item {
-        id: blade
-        objectName: "hudBlade"
-        // The cells, with the gear at the centre
-        readonly property real tyresW: 238
-        readonly property real fuelW: 150
-        readonly property real speedW: 152
-        readonly property real gearGap: 112
-        readonly property real deltaW: 152
-        readonly property real rpmW: 162
-        readonly property real electronicsW: 226
-        readonly property real speedX: tyresW + fuelW
-        readonly property real deltaX: speedX + speedW + gearGap
-        width: deltaX + deltaW + rpmW + electronicsW
-        height: 132
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: hud.edge
-        transform: Scale {
-            origin.x: blade.width / 2
-            origin.y: blade.height
-            xScale: hud.fit
-            yScale: hud.fit
-        }
-
-        // Rev lights: two strips that fill from the ends in towards the gear
-        Row {
-            anchors.right: parent.horizontalCenter
-            anchors.rightMargin: 62
-            y: parent.height - 87 - 10
-            spacing: 4
-            Repeater {
-                model: 8
-                Slanted {
-                    required property int index
-                    width: 31
-                    height: 10
-                    fill: hud.model.leds[index] !== undefined && hud.model.leds[index].a > 0 ? hud.model.leds[index] : "#cc08090d"
-                }
-            }
-        }
-        Row {
-            anchors.left: parent.horizontalCenter
-            anchors.leftMargin: 72
-            y: parent.height - 87 - 10
-            spacing: 4
-            layoutDirection: Qt.RightToLeft
-            Repeater {
-                model: 8
-                Slanted {
-                    required property int index
-                    width: 31
-                    height: 10
-                    fill: hud.model.leds[index] !== undefined && hud.model.leds[index].a > 0 ? hud.model.leds[index] : "#cc08090d"
-                }
-            }
-        }
-
-        // The plate: slanted ends
-        Shape {
-            id: bar
-            y: parent.height - 80
-            width: parent.width
-            height: 80
-            ShapePath {
-                strokeWidth: -1
-                fillColor: hud.plate
-                startX: 17
-                startY: 0
-                PathLine { x: bar.width; y: 0 }
-                PathLine { x: bar.width - 17; y: bar.height }
-                PathLine { x: 0; y: bar.height }
-                PathLine { x: 17; y: 0 }
-            }
-
-            // Tyres: the set and what is left of it, and each one's temperature
-            Item {
-                width: blade.tyresW
-                height: parent.height
-
-                Row {
-                    x: 30
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 12
-
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 7
-
-                        Row {
-                            spacing: 6
-
-                            Garage.CompoundGlyph {
-                                width: 17
-                                height: 17
-                                compound: hud.model.tyreSet.compound
-                            }
-                            Tight {
-                                objectName: "hudCompound"
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: hud.model.tyreSet.word
-                                size: 13
-                                weight: 700
-                                font.capitalization: Font.AllUppercase
-                            }
-                        }
-                        TightLabel {
-                            objectName: "hudTyreLife"
-                            text: hud.model.tyreSet.life
-                            color: hud.model.tyreSet.lifeColour
-                        }
-                    }
-                    Grid {
-                        anchors.verticalCenter: parent.verticalCenter
-                        columns: 2
-                        columnSpacing: 11
-                        rowSpacing: 6
-
-                        Repeater {
-                            model: 4
-
-                            Row {
-                                id: corner
-
-                                required property int index
-                                readonly property var tyre: hud.model.tyres[index]
-
-                                spacing: 6
-
-                                Rectangle {
-                                    width: 9
-                                    height: 22
-                                    color: corner.tyre.heat
-                                }
-                                Tight {
-                                    objectName: "hudTyreTemp"
-                                    visible: !corner.tyre.flat
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: corner.tyre.temp
-                                    size: 16
-                                    color: corner.tyre.outside ? corner.tyre.heat : hud.chalk
-                                }
-                                Ui.Icon {
-                                    objectName: "hudFlatTyre"
-                                    visible: corner.tyre.flat
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: "puncture"
-                                    size: 16
-                                    colour: hud.loss
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // Fuel: what is in the tank, the laps that it lasts, and in a race how many of them are past the flag
-            Item {
-                x: blade.tyresW
-                width: blade.fuelW
-                height: parent.height
-                Rule {}
-                TightLabel {
-                    x: 16
-                    y: 10
-                    text: "Fuel"
-                }
-                Tight {
-                    id: fuelKg
-                    objectName: "hudFuel"
-                    x: 16
-                    y: 10 + 10 + 7
-                    text: hud.model.fuel.kg
-                    size: 27
-                    color: hud.model.fuel.short ? hud.loss : hud.chalk
-                }
-                Tight {
-                    anchors.left: fuelKg.right
-                    anchors.leftMargin: 5
-                    anchors.baseline: fuelKg.baseline
-                    text: "kg"
-                    size: 11
-                    font.capitalization: Font.AllUppercase
-                    color: hud.slate
-                }
-                Row {
-                    x: 16
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 10
-                    spacing: 8
-
-                    Tight {
-                        objectName: "hudFuelLaps"
-                        text: hud.model.fuel.laps
-                        size: 11
-                        weight: 700
-                        font.capitalization: Font.AllUppercase
-                        color: hud.model.fuel.known ? hud.chalk : hud.slate
-                    }
-                    Tight {
-                        objectName: "hudFuelMargin"
-                        visible: text !== ""
-                        text: hud.model.fuel.margin
-                        size: 11
-                        weight: 700
-                        color: hud.model.fuel.marginShort ? hud.loss : Ui.Theme.gain
-                    }
-                }
-            }
-            // Speed
-            Item {
-                x: blade.speedX
-                width: blade.speedW
-                height: parent.height
-                Rule {}
-                Column {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 22
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 5
-                    Tight {
-                        anchors.right: parent.right
-                        text: hud.model.speed
-                        size: 52
-                        tracking: -0.03
-                    }
-                    TightLabel {
-                        anchors.right: parent.right
-                        text: hud.model.speedUnit
-                    }
-                }
-            }
-            // Delta to the best lap
-            Item {
-                x: blade.deltaX
-                width: blade.deltaW
-                height: parent.height
-                TightLabel {
-                    x: 24
-                    y: 10
-                    text: "\u0394 best lap"
-                }
-                Tight {
-                    x: 24
-                    y: 10 + 10 + 5
-                    text: hud.model.delta
-                    size: 33
-                    tracking: -0.02
-                    color: hud.model.deltaColor
-                }
-                Rectangle {
-                    objectName: "hudDeltaBar"
-                    visible: hud.settings["hud.deltaBar"]
-                    x: 24
-                    y: parent.height - 10 - height
-                    width: 112
-                    height: 4
-                    color: hud.titanium
-                    Rectangle {
-                        visible: hud.model.deltaBar > 0
-                        width: parent.width / 2 * hud.model.deltaBar
-                        height: parent.height
-                        x: hud.model.deltaGaining ? parent.width / 2 - width : parent.width / 2
-                        color: hud.model.deltaColor
-                    }
-                    Rectangle {
-                        x: parent.width / 2
-                        y: -3
-                        width: 1
-                        height: 10
-                        color: hud.fog
-                    }
-                }
-            }
-            // Revs: a car without a hybrid shows them in the energy's place
-            Item {
-                x: blade.deltaX + blade.deltaW
-                width: blade.rpmW
-                height: parent.height
-                Rule {}
-                TightLabel {
-                    x: 16
-                    y: 10
-                    text: "RPM"
-                }
-                Tight {
-                    x: 16
-                    y: 10 + 10 + 7
-                    text: hud.model.rpm
-                    size: 27
-                }
-                Rectangle {
-                    x: 16
-                    y: parent.height - 10 - height
-                    width: parent.width - 32
-                    height: 5
-                    color: hud.titanium
-                    clip: true
-                    Rectangle {
-                        width: parent.width * hud.model.rpmBar
-                        height: parent.height
-                        color: hud.model.rpmColor
-                    }
-                }
-            }
-            // The driver's aids, the brakes' balance and the engine's map: an aid's name lights while it works
-            Item {
-                x: blade.deltaX + blade.deltaW + blade.rpmW
-                width: blade.electronicsW
-                height: parent.height
-                Rule {}
-                Item {
-                    id: dialRow
-
-                    // Of each dial, for spreading them over the row (justify-between)
-                    property var widths: [0, 0, 0, 0]
-                    readonly property real slack: (width - widths.reduce((sum, w) => sum + w, 0)) / 3
-
-                    x: 20
-                    width: parent.width - 20 - 34
-                    height: 10 + 7 + 22
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    Repeater {
-                        model: 4
-
-                        Item {
-                            id: dial
-
-                            required property int index
-                            readonly property var now: hud.model.electronics[index]
-
-                            objectName: "hudDial"
-                            x: dialRow.widths.slice(0, index).reduce((sum, w) => sum + w + dialRow.slack, 0)
-                            onWidthChanged: dialRow.widths = dialRow.widths.map((w, i) => i === index ? width : w)
-                            width: Math.max(dialName.width, dialValue.width)
-                            height: parent.height
-
-                            Rectangle {
-                                visible: dial.now.working
-                                x: -4
-                                y: -2
-                                width: dialName.width + 8
-                                height: 14
-                                color: Ui.Theme.caution
-                            }
-                            TightLabel {
-                                id: dialName
-                                text: dial.now.name
-                                color: dial.now.working ? hud.voidInk : hud.slate
-                            }
-                            Tight {
-                                id: dialValue
-                                y: 17
-                                height: 22
-                                verticalAlignment: Text.AlignVCenter
-                                text: dial.now.value
-                                size: dial.now.off ? 15 : 22
-                                font.capitalization: Font.AllUppercase
-                                color: dial.now.off ? hud.slate : hud.chalk
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // The gear: a raised slanted tile, volt, the shift colour at the shift point
-        Slanted {
-            x: parent.width / 2 - 58
-            width: 116
-            height: 132
-            fill: hud.model.shift ? hud.cyan : hud.volt
-            Text {
-                anchors.centerIn: parent
-                anchors.verticalCenterOffset: -2
-                text: hud.model.gear
-                font.family: display.name
-                font.pixelSize: 116
-                font.bold: true
-                font.italic: true
-                color: hud.voidInk
-            }
-        }
-    }
-    // Bottom right: the in-car menu, beside the blade where there is room for it (its end slants away), else above.
+    // Bottom right: the in-car menu, beside the layout's instrument where there is room for it, else above; or at the top
+    // right, under what the layout has there.
     // Which of them holds until the room is 8 px past the limit, so a line that grows doesn't make it hop
     Mfd {
         id: mfdPanel
@@ -1719,18 +667,18 @@ Item {
         bindings: hud.bindings
 
         readonly property real widest: Math.max(width, suspensionPlate.visible ? suspensionPlate.width : 0)
-        readonly property real room: hud.width / 2 - hud.cornerEdge - blade.width / 2 * hud.fit - widest * hud.fit
+        readonly property real room: hud.width / 2 - hud.cornerEdge - (layout.item?.bottomWidth ?? 0) / 2 * hud.fit - widest * hud.fit
+        readonly property bool atTop: (layout.item?.menuTop ?? 0) > 0
         property bool beside: true
         onRoomChanged: beside = room >= (beside ? -8 : 8)
 
-        anchors.right: parent.right
-        anchors.rightMargin: hud.cornerEdge
-        anchors.bottom: parent.bottom
-        readonly property real floor: hud.edge + (beside ? 0 : Math.round(108 * hud.fit))
-        anchors.bottomMargin: floor + (suspensionPlate.visible ? (suspensionPlate.height + 8) * hud.fit : 0)
+        readonly property real floor: hud.edge + (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fit))
+        readonly property real ceiling: atTop ? layout.item.menuTop + (visible ? (height + 8) * hud.fit : 0) : 0
+        x: hud.width - hud.cornerEdge - width
+        y: atTop ? layout.item.menuTop : hud.height - floor - (suspensionPlate.visible ? (suspensionPlate.height + 8) * hud.fit : 0) - height
         transform: Scale {
             origin.x: mfdPanel.width
-            origin.y: mfdPanel.height
+            origin.y: mfdPanel.atTop ? 0 : mfdPanel.height
             xScale: hud.fit
             yScale: hud.fit
         }
@@ -1743,13 +691,11 @@ Item {
         now: hud.model.suspension
         className: hud.className
         classColour: hud.classColour
-        anchors.right: parent.right
-        anchors.rightMargin: hud.cornerEdge
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: mfdPanel.floor
+        x: hud.width - hud.cornerEdge - width
+        y: mfdPanel.atTop ? mfdPanel.ceiling : hud.height - mfdPanel.floor - height
         transform: Scale {
             origin.x: suspensionPlate.width
-            origin.y: suspensionPlate.height
+            origin.y: mfdPanel.atTop ? 0 : suspensionPlate.height
             xScale: hud.fit
             yScale: hud.fit
         }
@@ -1759,10 +705,12 @@ Item {
         id: lapSummary
 
         objectName: "lapSummary"
-        // In the window's own pixels: over the menu, and over the blade where it reaches so far
-        readonly property real overMenu: mfdPanel.visible ? mfdPanel.y + mfdPanel.height * (1 - hud.fit) : hud.height
-        readonly property bool overBlade: hud.width - 16 - width < hud.width / 2 + blade.width / 2 * hud.fit
-        readonly property real bottomAt: Math.min(hud.height - 16, overMenu - 10, overBlade ? hud.height - hud.edge - blade.height * hud.fit - 10 : hud.height)
+        // In the window's own pixels: over the menu or what the layout has in that corner, and over the bottom's middle
+        // where it reaches so far
+        readonly property real overCorner: (layout.item?.rightTaken ?? 0) > 0 ? hud.height - hud.edge - layout.item.rightTaken * hud.fit
+                                           : mfdPanel.visible && !mfdPanel.atTop ? mfdPanel.y + mfdPanel.height * (1 - hud.fit) : hud.height
+        readonly property bool overMiddle: hud.width - 16 - width < hud.width / 2 + (layout.item?.bottomWidth ?? 0) / 2 * hud.fit
+        readonly property real bottomAt: Math.min(hud.height - 16, overCorner - 10, overMiddle ? hud.height - hud.edge - (layout.item?.bottomTaken ?? 0) * hud.fit - 10 : hud.height)
 
         lap: hud.model.lap
         open: hud.model.lapOpen
@@ -1778,20 +726,22 @@ Item {
         onClosed: hud.model.closeLap()
     }
 
-    // Bottom left: the driver's inputs, the steering wheel's force in their place where it has one, or both
+    // Bottom left: the driver's inputs (where the layout keeps them there), the steering wheel's force in their place where
+    // it has one, or both
     Column {
         id: inputs
 
         objectName: "hudInputs"
         readonly property bool forceShown: hud.model.force.amount !== undefined
-        readonly property real room: Math.min(hud.width, hud.height * 2.4) / 2 - hud.cornerEdge - blade.width / 2 * hud.fit - width * hud.fit
+        readonly property real room: Math.min(hud.width, hud.height * 2.4) / 2 - hud.cornerEdge - (layout.item?.bottomWidth ?? 0) / 2 * hud.fit - width * hud.fit
         property bool beside: true
         onRoomChanged: beside = room >= (beside ? -8 : 8)
 
         anchors.left: parent.left
         anchors.leftMargin: hud.cornerEdge
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round(108 * hud.fit))
+        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fit))
+                              + ((layout.item?.leftTaken ?? 0) > 0 ? (layout.item.leftTaken + 8) * hud.fit : 0)
         spacing: 8
         transform: Scale {
             origin.y: inputs.height
@@ -1800,11 +750,22 @@ Item {
         }
 
         InputsPlate {
-            visible: !inputs.forceShown || hud.settings["hud.inputTrace"]
+            visible: (layout.item?.inputsAtLeft ?? false) && (!inputs.forceShown || hud.settings["hud.inputTrace"])
         }
         ForcePlate {
             visible: inputs.forceShown
         }
+    }
+
+    // The inputs over the bottom's middle, for whoever asked for them
+    InputsPlate {
+        objectName: "hudInputsMiddle"
+        visible: hud.settings["hud.inputTrace"] && layout.item !== null && !layout.item.inputsAtLeft && !layout.item.ownInputs
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: hud.edge + ((layout.item?.bottomTaken ?? 0) + 40) * hud.fit
+        transformOrigin: Item.Bottom
+        scale: hud.fit
     }
 
     // The frame rate, in the corner itself (FpsCounter)
@@ -1864,7 +825,7 @@ Item {
     Column {
         objectName: "hudNotices"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.max(20, hud.topTaken, hud.mirrorEnd, hud.startEnd, hud.odometerShown ? hud.odometerTop + 44 * hud.fit : 0)
+        y: Math.max(20, hud.topTaken, hud.mirrorEnd, hud.startEnd, hud.layoutEnd, hud.odometerShown ? hud.odometerTop + 44 * hud.fit : 0)
         spacing: 12
         transformOrigin: Item.Top
         scale: hud.fit

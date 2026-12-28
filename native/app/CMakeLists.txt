@@ -89,6 +89,18 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/Title.qml
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
+    qml/hud/BladeLayout.qml
+    qml/hud/CircuitMap.qml
+    qml/hud/HudLayout.qml
+    qml/hud/Label.qml
+    qml/hud/MinimalLayout.qml
+    qml/hud/Mono.qml
+    qml/hud/Rule.qml
+    qml/hud/Slanted.qml
+    qml/hud/Tight.qml
+    qml/hud/TightLabel.qml
+    qml/hud/TracksideLayout.qml
+    qml/hud/layouts.js
     qml/race/QualifyingClock.qml
     qml/race/PodiumBoard.qml
     qml/race/PodiumNames.qml
@@ -113,6 +125,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/settings/BindingStatus.qml
     qml/settings/BindingTable.qml
     qml/settings/FixedKeys.qml
+    qml/settings/HudLayoutPicker.qml
     qml/settings/KeyBindings.qml
     qml/settings/PadBindings.qml
     qml/settings/PadCheck.qml
@@ -222,6 +235,8 @@ foreach(font geist-variable:geist geist-mono-variable:geist-mono chakra-petch-60
 endforeach()
 set_source_files_properties(${LCD_FONTS}/OFL-Geist.txt PROPERTIES QT_RESOURCE_ALIAS OFL-Geist.txt)
 set_source_files_properties(${LCD_FONTS}/OFL-ChakraPetch.txt PROPERTIES QT_RESOURCE_ALIAS OFL-ChakraPetch.txt)
+file(GLOB LCD_HUD_PICTURES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/hud/*.png)
+qt_add_resources(librecorsa-desktop hud-pictures PREFIX / FILES ${LCD_HUD_PICTURES})
 qt_add_resources(librecorsa-desktop fonts PREFIX /fonts
     FILES ${LCD_FONT_FILES} ${LCD_FONTS}/OFL-Geist.txt ${LCD_FONTS}/OFL-ChakraPetch.txt)
 

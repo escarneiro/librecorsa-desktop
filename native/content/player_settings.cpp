@@ -222,6 +222,9 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"hud", "shiftBeep"}, s.shiftBeep);
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
     visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
+    visit.choice({"hud", "preset"}, s.hudLayout,
+                 {"blade", "trackside", "pit-wall", "endurance", "racing-line", "bare", "touring", "formula",
+                  "gt-sim", "tinypedal", "irdashies", "racevision", "h2h", "retro", "blocks", "grand-prix"});
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
     visit.choice({"hud", "towerGaps"}, s.towerGaps, {"interval", "leader"});
     visit.choice({"hud", "raceMessages"}, s.raceMessages, {"all", "penalties"});

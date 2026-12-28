@@ -7,6 +7,7 @@
 #include "hud/hud_notices.hpp"
 #include "hud/input_trace.hpp"
 #include "hud/lap_card.hpp"
+#include "hud/layout_parts.hpp"
 #include "hud/race_control.hpp"
 #include "hud/suspension_card.hpp"
 #include "hud/tyre_advice.hpp"
@@ -99,6 +100,23 @@ class HudModel : public QObject {
     /// Over the other cars, the nearest first: {label, place ("P3" or empty), podium (1 to 3, else 0),
     /// fastest, opacity, x, y (its bottom's middle, px)}
     Q_PROPERTY(QVariantList names READ names NOTIFY namesChanged)
+
+    // What only some layouts show, worked out while one of them does (`setLayout`)
+    /// Rev lights from the left, transparent while dark
+    Q_PROPERTY(QVariantList revStrip READ revStrip NOTIFY changed)
+    /// "11 480", and its share of a dial that has the shift point at 90 %
+    Q_PROPERTY(QString revs READ revs NOTIFY changed)
+    Q_PROPERTY(double revDial READ revDial NOTIFY changed)
+    /// The session's line (`hud::SessionStrip`): {clock, flag, colour, chequered, lap, lastLap}
+    Q_PROPERTY(QVariantMap sessionLine READ sessionLine NOTIFY partsChanged)
+    /// The cars near on the road: {position, code, colour, player, gap, laps, change, trend}, the farthest
+    /// ahead first
+    Q_PROPERTY(QVariantList road READ road NOTIFY partsChanged)
+    /// The tyres with their brakes: {temp, fill, light, flat, pressure, brake, brakeTemp}, the front left
+    /// first
+    Q_PROPERTY(QVariantList tyreBlocks READ tyreBlocks NOTIFY partsChanged)
+    /// "bar" or "psi"
+    Q_PROPERTY(QString pressureUnit READ pressureUnit NOTIFY partsChanged)
 
     /// The lap just driven (`hud::LapCard`), until it is put away: {number (another with each lap), title,
     /// time, line, card (each {words, tone, icon, trend}), sectors ({time, words, colour, slower}), figures
@@ -233,6 +251,9 @@ public:
     void setContent(const Track& track, std::array<double, 2> revRange);
     /// The map zoomed round the car (the `hud.mapMode` setting's "local"), from the next frame
     void setMapLocal(bool local);
+    /// The `hud.preset` setting: what it shows is worked out
+    void setLayout(const std::string& layout);
+    void setPressureUnit(hud::PressureUnit unit) { pressure_ = unit; }
     /// The `hud.lapSummary` setting
     void setLapsTold(bool told);
     /// The `hud.engineeringTelemetry` setting
@@ -287,6 +308,13 @@ public:
     QVariantList splits() const { return splits_; }
     double radarOpacity() const { return radar_.opacity; }
     QVariantList names() const { return names_; }
+    QVariantList revStrip() const;
+    QString revs() const;
+    double revDial() const;
+    QVariantMap sessionLine() const { return sessionLine_; }
+    QVariantList road() const { return road_; }
+    QVariantList tyreBlocks() const { return tyreBlocks_; }
+    QString pressureUnit() const;
     QVariantMap lap() const { return lap_; }
     bool lapOpen() const { return lapOpen_; }
     void setLapOpen(bool open);
@@ -334,6 +362,7 @@ signals:
     void splitsChanged();
     void radarChanged();
     void namesChanged();
+    void partsChanged();
     void lapChanged();
     void lapOpenChanged();
     void suspensionChanged();
@@ -358,6 +387,7 @@ private:
     void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
     void updateInputs(const DriveState& car, std::uint64_t runId);
     void updateForce(double nowMs);
+    void updateParts(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers);
     void updateLap(const DriveState& car, std::uint64_t runId);
     void tellLap();
     void updateSuspension(const DriveState& car);
@@ -390,6 +420,17 @@ private:
     std::vector<QColor> radarColours_;
     hud::CarNames carNames_;
     QVariantList names_;
+    /// A layout that shows more than Blade does
+    bool parts_ = false;
+    hud::PressureUnit pressure_ = hud::PressureUnit::Bar;
+    double rpm_ = 0.0;
+    /// Driven in this run (s), without the pauses
+    double driven_ = 0.0;
+    std::optional<std::uint64_t> drivenRun_;
+    std::optional<double> drivenAt_;
+    QVariantMap sessionLine_;
+    QVariantList road_;
+    QVariantList tyreBlocks_;
     LapRecorder recorder_;
     /// What race control said last
     std::shared_ptr<const LimitsCall> heard_;

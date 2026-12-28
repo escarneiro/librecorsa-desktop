@@ -77,6 +77,8 @@ struct RadarArc {
     double to = 0.0;
 };
 RadarArc radarArc(const Radar::Car& beside);
+/// The Trackside layout's, outside the car (`TracksideRadar.tsx`)
+RadarArc farRadarArc(const Radar::Car& beside);
 
 /// A name as it is drawn: its bottom's middle, in the picture's pixels
 struct CarName {

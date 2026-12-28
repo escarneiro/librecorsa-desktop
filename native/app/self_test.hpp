@@ -62,6 +62,7 @@ private:
     const char* tryBlade();
     const char* tryInputs();
     const char* tryLapCard();
+    const char* tryLayouts();
     const char* tryCarsAbout();
     /// A race from the title screen: its panel's start, then its lights, and the same race once more
     const char* askForRace();

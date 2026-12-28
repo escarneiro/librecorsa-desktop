@@ -529,16 +529,95 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     const QString lapWord = times.outLap ? QStringLiteral("Out lap")
                                          : (pointToPoint_ ? QStringLiteral("Run %1") : QStringLiteral("Lap %1"))
                                                .arg(std::max(1, times.lap - lapBase_));
-    if (shown_ && readings == r_ && lapWord == lapWord_ && car.compound == compound_)
+    const double rpm = std::exchange(rpm_, in.rpm);
+    const bool same = lapWord == lapWord_ && (!parts_ || rpm == rpm_);
+    lapWord_ = lapWord;
+    updateParts(car, runId, nowMs, drivers);
+    if (shown_ && readings == r_ && same && car.compound == compound_)
         return;
     const bool cells = !sameCells(readings, r_) || car.compound != compound_;
     r_ = readings;
     compound_ = car.compound;
-    lapWord_ = lapWord;
     shown_ = true;
     if (cells)
         emit cellsChanged();
     emit changed();
+}
+
+void HudModel::setLayout(const std::string& layout) {
+    parts_ = layout != "blade";
+}
+
+QVariantList HudModel::revStrip() const {
+    QVariantList list;
+    if (parts_)
+        for (const std::optional<hud::Tone>& light : hud::revStrip(rpm_, revRange_, 12))
+            list.append(light ? colour(*light) : QColor(Qt::transparent));
+    return list;
+}
+
+QString HudModel::revs() const {
+    return text(hud::spacedRevs(rpm_));
+}
+
+double HudModel::revDial() const {
+    return hud::revDial(rpm_, revRange_[1]);
+}
+
+QString HudModel::pressureUnit() const {
+    return pressure_ == hud::PressureUnit::Psi ? QStringLiteral("psi") : QStringLiteral("bar");
+}
+
+void HudModel::updateParts(const DriveState& car, std::uint64_t runId, double nowMs,
+                           const RaceDrivers& drivers) {
+    // The clock runs whatever is shown. A longer wait than this between two frames was a pause (ms)
+    constexpr double kPause = 1000.0;
+    if (drivenRun_ != runId) {
+        drivenRun_ = runId;
+        driven_ = 0.0;
+    } else if (drivenAt_ && nowMs - *drivenAt_ < kPause) {
+        driven_ += js::max(0.0, nowMs - *drivenAt_) / 1000.0;
+    }
+    drivenAt_ = nowMs;
+    if (!parts_)
+        return;
+
+    const hud::SessionStrip strip = hud::sessionStrip(
+        car.race.get(), car.qualifying ? car.qualifying->left : driven_, lapWord_.toStdString());
+    QVariantMap line{{"clock", text(strip.clock)},   {"flag", text(strip.flag)},
+                     {"colour", colour(strip.tone)}, {"chequered", strip.chequered},
+                     {"lap", text(strip.lap)},       {"lastLap", strip.lastLap}};
+    QVariantList road;
+    if (car.race)
+        for (const hud::RoadRow& row :
+             hud::roadRows(*car.race, trackLength_, car.times.best ? car.times.best : car.times.last))
+            road.append(QVariantMap{{"position", row.position},
+                                    {"code", drivers.code(row.car)},
+                                    {"colour", drivers.colour(row.car)},
+                                    {"player", row.player},
+                                    {"gap", text(row.gap)},
+                                    {"laps", text(row.laps)},
+                                    {"change", text(row.change)},
+                                    {"trend", row.trend}});
+    std::array<bool, kWheels> flat{};
+    if (car.damage)
+        flat = car.damage->punctured;
+    QVariantList tyres;
+    for (const hud::TyreBlock& block :
+         hud::tyreBlocks(car.tyres, car.tyreWindow, flat, temperature_, pressure_))
+        tyres.append(QVariantMap{{"temp", text(block.temperature)},
+                                 {"fill", block.flat ? colour(hud::Tone::Loss) : colourOf(block.fill)},
+                                 {"light", block.lightInk},
+                                 {"flat", block.flat},
+                                 {"pressure", text(block.pressure)},
+                                 {"brake", colourOf(block.brake)},
+                                 {"brakeTemp", text(block.brakeTemperature)}});
+    if (line == sessionLine_ && road == road_ && tyres == tyreBlocks_)
+        return;
+    sessionLine_ = std::move(line);
+    road_ = std::move(road);
+    tyreBlocks_ = std::move(tyres);
+    emit partsChanged();
 }
 
 void HudModel::setUnit(hud::SpeedUnit unit) {

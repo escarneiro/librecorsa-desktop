@@ -133,6 +133,16 @@ RadarArc radarArc(const Radar::Car& beside) {
     return {.radius = js::max(3.0, js::min(8.2, across)), .from = middle - kHalf, .to = middle + kHalf};
 }
 
+RadarArc farRadarArc(const Radar::Car& beside) {
+    const double across = std::abs(beside.blip.x);
+    const double shift = js::atan2(beside.blip.z, js::max(2.5, across)) * 0.5;
+    const double middle = beside.side == 1 ? shift : std::numbers::pi - shift;
+    constexpr double kHalf = (38.0 * std::numbers::pi) / 180.0;
+    return {.radius = js::min(Radar::kRange * 0.8, js::max(4.0, across + Radar::kCarWidth / 2.0 + 1.5)),
+            .from = middle - kHalf,
+            .to = middle + kHalf};
+}
+
 std::vector<CarName> CarNames::look(std::span<const Car> cars, const View& view) {
     std::vector<CarName> seen;
     for (const Car& car : cars) {

@@ -121,7 +121,7 @@ compared with what the web version gives for the same inputs.
 | 6: converted circuits and cars | Done |
 | 7: graphics | Done, up to the web version's High quality |
 | 8: racing | Done: qualifying, races with their starts, stops, damage, penalties and flags, and the podium |
-| The rest of the HUD | Planned |
+| The rest of the HUD | Under way |
 | 9 to 12: replays, full sound, online, more hardware | Later |
 
 ### What works now
@@ -138,8 +138,8 @@ compared with what the web version gives for the same inputs.
 - **Views**: chase, cockpit, hood, bumper and others, with a seat and field of view you can set for each car.
 - **Controls**: keyboard, gamepads (the DualShock 4 among them) and wheels with force feedback. Every key and button can be
   changed. The Logitech G29 works as it is; other wheels, pedals, clutches and handbrakes are calibrated in Settings.
-- **HUD**: the web version's default layout (Blade), without all its cells yet: speed, gear, rev lights, lap times, the
-  delta to the best lap, the circuit's map and the race's order. The in-car menu turns the car's dials and plans the
+- **HUD**: three of the web version's layouts (Blade, Trackside and Minimal), chosen by picture in Settings: speed, gear,
+  rev lights, lap times, the delta to the best lap, tyres, fuel, the circuit's map, the race's order and a radar. The in-car menu turns the car's dials and plans the
   pit stop.
 - **Garage**: the car's setup sheet, setups saved by name, and share codes and files that work with the web version's.
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the

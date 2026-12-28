@@ -897,7 +897,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [x] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
 | [x] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
 | [x] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
-| [ ] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
+| [x] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
 | [ ] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
 | [ ] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
 | [ ] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
@@ -959,6 +959,24 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
 - Other than in the web: the lap's number is the one that the HUD shows, and the best is this session's (no lap is kept
   yet). Left out: posting a lap online and its ghost (milestones 9, 11), the moving wing's row, and the web's fitting of
   the right tyres by itself when the conditions are chosen
+
+#### H.5, what it built
+
+- A layout is a part of its own: `qml/hud/HudLayout.qml` is what each is given (the readings, the race, the settings) and
+  what it says of itself (how much of the bottom and top it has, where the gaps and the in-car menu go), so `Hud.qml`
+  keeps only what is the same over all of them. Blade is `BladeLayout.qml`, unchanged to look at
+- **Trackside** and **Minimal** (`bare`), and `hud/layout_parts` for what they show: the session's strip with its flag,
+  the cars near on the road, tyres with pressures and brakes, rev lights, the dial. 12,000 made-up cars and races give the
+  web's own words and colours (`layouts-reference.ts`)
+- Choosing: pictures on Settings › Display › HUD (`HudLayoutPicker.qml`; the web's drawings, by
+  `tools/export-hud-previews.ts`), and a list in the pause. `hud.preset` keeps the web's names; a layout that isn't here
+  yet stays saved and shows as Blade
+- **Quick settings**: from the pause menu, Settings opens on a first page with what a driver changes in a drive (view,
+  mirror, racing line, layout, autopilot, the device's strength or feel, volume, graphics, full screen), each card with a
+  way to its whole page. In the web it is a tab of the pause menu
+- Other than in the web: the circuit's map keeps the numbers on its dots in Trackside; text has a dark outline instead of
+  a soft halo. Left out: the battery and moving wing of the dial (no car here has them), and of Quick settings what isn't
+  here: free and TV cameras, music, spotter, vibration, mouse and touch
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

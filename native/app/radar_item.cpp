@@ -86,7 +86,9 @@ void RadarItem::paint(QPainter* painter) {
     painter->scale(width() / (2.0 * range), height() / (2.0 * range));
 
     QRadialGradient ground(QPointF(0.0, 0.0), range);
-    ground.setColorAt(0.0, faded(kVoid, 0.58));
+    ground.setColorAt(0.0, faded(kVoid, bare_ ? 0.78 : 0.58));
+    if (bare_)
+        ground.setColorAt(0.75, faded(kVoid, 0.6));
     ground.setColorAt(1.0, faded(kVoid, 0.0));
     painter->setPen(Qt::NoPen);
     painter->setBrush(ground);
@@ -94,13 +96,16 @@ void RadarItem::paint(QPainter* painter) {
 
     const QColor chalk = HudModel::colour(hud::Tone::Chalk);
     painter->setBrush(Qt::NoBrush);
-    for (const auto& [radius, opacity] : {std::pair{0.32, 0.14}, std::pair{0.64, 0.08}}) {
-        painter->setPen(QPen(faded(chalk, opacity), 0.25));
-        painter->drawEllipse(QPointF(0.0, 0.0), range * radius, range * radius);
+    if (!bare_) {
+        for (const auto& [radius, opacity] : {std::pair{0.32, 0.14}, std::pair{0.64, 0.08}}) {
+            painter->setPen(QPen(faded(chalk, opacity), 0.25));
+            painter->drawEllipse(QPointF(0.0, 0.0), range * radius, range * radius);
+        }
     }
-    painter->setPen(QPen(faded(chalk, 0.06), 0.25, Qt::SolidLine, Qt::FlatCap));
-    painter->drawLine(QPointF(0.0, -range), QPointF(0.0, range));
-    painter->drawLine(QPointF(-range, 0.0), QPointF(range, 0.0));
+    const double reach = bare_ ? range * 0.76 : range;
+    painter->setPen(QPen(faded(chalk, bare_ ? 0.14 : 0.06), bare_ ? 0.16 : 0.25, Qt::SolidLine, Qt::FlatCap));
+    painter->drawLine(QPointF(0.0, -reach), QPointF(0.0, reach));
+    painter->drawLine(QPointF(-reach, 0.0), QPointF(reach, 0.0));
 
     const auto warning = [](const hud::Radar::Car& car) {
         return HudModel::colour(car.overlap == 2 ? hud::Tone::Loss : hud::Tone::Caution);
@@ -109,15 +114,18 @@ void RadarItem::paint(QPainter* painter) {
         if (!side)
             continue;
         const hud::Radar::Car& car = radar.cars[*side];
-        const hud::RadarArc arc = hud::radarArc(car);
-        painter->setPen(QPen(faded(warning(car), std::max(0.55, car.opacity)), car.overlap == 2 ? 2.1 : 1.6,
-                             Qt::SolidLine, Qt::RoundCap));
+        const hud::RadarArc arc = bare_ ? hud::farRadarArc(car) : hud::radarArc(car);
+        if (bare_)
+            painter->setPen(QPen(warning(car), car.overlap == 2 ? 1.0 : 0.75, Qt::SolidLine, Qt::FlatCap));
+        else
+            painter->setPen(QPen(faded(warning(car), std::max(0.55, car.opacity)),
+                                 car.overlap == 2 ? 2.1 : 1.6, Qt::SolidLine, Qt::RoundCap));
         painter->drawArc(QRectF(-arc.radius, -arc.radius, 2.0 * arc.radius, 2.0 * arc.radius),
                          static_cast<int>(std::lround(arc.from * kDegrees * 16.0)),
                          static_cast<int>(std::lround((arc.to - arc.from) * kDegrees * 16.0)));
     }
     for (const hud::Radar::Car& car : radar.cars) {
-        const QColor ink = car.overlap > 0 ? warning(car) : model_->radarColour(car.blip.car);
+        const QColor ink = car.overlap > 0 && !bare_ ? warning(car) : model_->radarColour(car.blip.car);
         painter->save();
         painter->translate(car.blip.x, -car.blip.z);
         painter->rotate(car.blip.yaw * kDegrees);

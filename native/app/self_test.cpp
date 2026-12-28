@@ -1398,6 +1398,31 @@ const char* SelfTest::tryInput() {
         const auto* settingsScreen = window_.overlay()->root()->findChild<QQuickItem*>("settingsScreen");
         if (settingsScreen == nullptr || !settingsScreen->isVisible())
             return "the pause menu's Settings didn't open the Settings screen";
+        if (settingsScreen->property("categoryId") != "quick")
+            return "the pause's Settings don't open on the quick ones";
+        // From a card to its whole page, where a layout is picked by its picture
+        const PlayerSettings pictured = scene.settings();
+        auto* screen = const_cast<QQuickItem*>(settingsScreen);
+        QQuickItem* link = nullptr;
+        for (int i = 0; i < 4 && link == nullptr; i++) {
+            screen->ensurePolished();
+            QCoreApplication::sendPostedEvents();
+            link = shownItem(screen, "quickLink-display-hud");
+        }
+        if (link == nullptr || !QMetaObject::invokeMethod(link, "clicked"))
+            return "the quick settings have no way to the HUD's page";
+        QCoreApplication::sendPostedEvents();
+        QQuickItem* tile = shownItem(screen, "hudLayout-bare");
+        if (tile == nullptr)
+            return "the HUD's page has no pictures of the layouts";
+        tile->forceActiveFocus();
+        press(Qt::Key_Return);
+        if (scene.settings().hudLayout != "bare" || !tile->property("chosen").toBool() ||
+            shownItem(screen, "hudLayout-blade")->property("chosen").toBool())
+            return "a layout's picture doesn't choose it";
+        scene.changeSettings(pictured);
+        QMetaObject::invokeMethod(screen, "open", Q_ARG(QVariant, "quick"), Q_ARG(QVariant, QVariant()));
+        QCoreApplication::sendPostedEvents();
         // Its keys are its own, even those it leaves (W isn't the pause menu's Up while it is open): Esc steps back
         // from the categories, closed onto the pause menu
         press(Qt::Key_W);
@@ -2568,6 +2593,53 @@ const char* SelfTest::tryInputs() {
                : "the inputs don't come back once the wheel is gone";
 }
 
+const char* SelfTest::tryLayouts() {
+    SceneControls& scene = window_.scene();
+    const auto* hud = qobject_cast<HudModel*>(scene.hud());
+    QQuickItem* root = window_.overlay()->root();
+    const auto shows = [&](const char* name) { return visibleItem(root, name) != nullptr; };
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto top = [&](const char* name) {
+        const QQuickItem* item = root->findChild<QQuickItem*>(name);
+        return item != nullptr ? item->mapRectToScene(item->boundingRect()).top() : -1.0;
+    };
+    const PlayerSettings before = scene.settings();
+    const QString best = hud->best();
+
+    scene.setSettings({{"hud.preset", "trackside"}});
+    const bool trackside = driveUntil(3.0, [&](const DriveState&) {
+        const QQuickItem* strip = visibleItem(root, "tracksideSession");
+        return strip != nullptr && !shows("hudBlade") && text("tracksideSpeed") == hud->speed() &&
+               text("tracksideGear") == hud->gear() && text("tracksideLap") == hud->lapWord() &&
+               hud->tyreBlocks().size() == 4 && shows("tracksideTyres") &&
+               // The notices start under the session, the in-car menu is at the top
+               top("hudNotices") >= strip->mapRectToScene(strip->boundingRect()).bottom() &&
+               top("mfd") < root->height() / 2.0;
+    });
+    scene.setSettings({{"hud.preset", "bare"}, {"hud.inputTrace", true}});
+    const bool bare = driveUntil(3.0, [&](const DriveState&) {
+        return shows("minimalPlate") && !shows("tracksideSession") && text("minimalSpeed") == hud->speed() &&
+               text("minimalLap") == hud->lapWord() && hud->revStrip().size() == 12 &&
+               !shows("minimalFlag") && shows("hudInputsMiddle") && top("mfd") > root->height() / 2.0;
+    });
+    // One that isn't here yet, as a later version may have saved it
+    scene.setSettings({{"hud.preset", "grand-prix"}, {"hud.inputTrace", false}});
+    const bool other = driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); });
+    const bool kept = scene.settings().hudLayout == "grand-prix" && hud->best() == best;
+    scene.changeSettings(before);
+    if (!trackside)
+        return "the Trackside layout doesn't show the drive";
+    if (!bare)
+        return "the Minimal layout doesn't show the drive";
+    if (!other || !kept)
+        return "another layout loses the lap, or an unknown one doesn't show as Blade";
+    return driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); }) ? nullptr
+                                                                                 : "Blade doesn't come back";
+}
+
 const char* SelfTest::tryLapCard() {
     SceneControls& scene = window_.scene();
     auto* hud = qobject_cast<HudModel*>(scene.hud());
@@ -2699,6 +2771,8 @@ const char* SelfTest::tryDamage() {
     if (const char* problem = tryBlade())
         return problem;
     if (const char* problem = tryInputs())
+        return problem;
+    if (const char* problem = tryLayouts())
         return problem;
     if (const char* problem = tryLapCard())
         return problem;

@@ -17,6 +17,8 @@ add_library(lcd_hud STATIC
     cars_about.hpp
     input_trace.cpp
     lap_card.cpp
+    layout_parts.cpp
+    layout_parts.hpp
     lap_card.hpp
     suspension_card.cpp
     suspension_card.hpp

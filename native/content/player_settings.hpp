@@ -284,6 +284,8 @@ struct PlayerSettings {
     bool shiftBeep = false;
     /// The mirror at the top of the screen: "auto", "always" or "off" (`hud.virtualMirror`)
     std::string virtualMirror = "auto";
+    /// Which HUD it is (`hud.preset`, by the web's names); one that isn't here yet shows as Blade
+    std::string hudLayout = "blade";
     /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
     std::string noticeSize = "full";
     /// The gaps of the HUD's order: to the car ahead ("interval": the Blade's are then to the player) or
