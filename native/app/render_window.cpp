@@ -47,6 +47,11 @@ ShownCircuit shownCircuit(const LoadedTrack& track) {
     return {track.scenery, track.road, track.crowd};
 }
 
+/// As the model itself is painted, which takes no room on the card besides
+LiveryPaint plainPaint(const LoadedCar& car) {
+    return readLivery(car.liverySlots, std::nullopt);
+}
+
 std::vector<ShownFieldCar> shownField(const std::vector<LoadedFieldCar>& field) {
     std::vector<ShownFieldCar> out;
     for (const LoadedFieldCar& kind : field) {
@@ -86,6 +91,7 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const Game
     : game_(std::move(game)), car_(std::make_unique<LoadedCar>(std::move(car))), rig_(rigOf(*car_)),
       track_(std::make_unique<LoadedTrack>(std::move(track))), recording_(std::move(recording)),
       scene_(track_->track, *rig_, {}, std::nullopt) {
+    ghostPaint_ = plainPaint(*car_);
     scene_.setGameContent(game_);
     scene_.setContent(content());
     QObject::connect(&scene_, &SceneControls::loadAsked, this,
@@ -94,6 +100,8 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const Game
                      });
     QObject::connect(&scene_, &SceneControls::fieldAsked, this,
                      [this](int cars) { askField(static_cast<std::size_t>(cars)); });
+    QObject::connect(&scene_, &SceneControls::ghostCarAsked, this,
+                     [this](const QString& carId) { askGhost(carId.toStdString()); });
     setSurfaceType(QSurface::VulkanSurface);
     setVulkanInstance(&instance);
     nextFrame_.setSingleShot(true);
@@ -212,7 +220,8 @@ SceneControls::Content RenderWindow::content() const {
             .soundSource = car_->soundSource,
             .others = practises ? others() : std::vector<OtherCars::Kind>(),
             .otherCars = practises ? fieldWish_.cars : 0,
-            .othersApart = fieldWish_.apart};
+            .othersApart = fieldWish_.apart,
+            .ghost = ghostBody()};
 }
 
 std::vector<OtherCars::Kind> RenderWindow::others() const {
@@ -228,11 +237,78 @@ std::vector<OtherCars::Kind> RenderWindow::others() const {
     return out;
 }
 
+std::vector<ShownFieldCar> RenderWindow::shownCars(const std::vector<LoadedFieldCar>& field,
+                                                   const LiveryPaint& ghost,
+                                                   const LoadedCar* ghostCar) const {
+    static const CarLevels kAlwaysWhole;
+    std::vector<ShownFieldCar> out = shownField(field);
+    out.push_back({ghostCar != nullptr ? &ghostCar->model : nullptr, kAlwaysWhole, {&ghost}});
+    return out;
+}
+
+GhostCar::Body RenderWindow::ghostBody() const {
+    return {.car = ghost_.car ? ghost_.car.get() : car_.get(),
+            .rig = ghost_.car ? ghost_.rig.get() : rig_.get(),
+            .kind = field_.size()};
+}
+
+void RenderWindow::askGhost(const std::string& carId) {
+    ghostWanted_ = carId == car_->id ? std::string() : carId;
+    const std::string shown = ghost_.car ? ghost_.car->id : std::string();
+    const ContentCar* listed = game_ && !ghostWanted_.empty() ? game_->car(ghostWanted_) : nullptr;
+    // The one it has does until another is there
+    if (listed == nullptr || ghostWanted_ == shown || ghostLoading_.valid())
+        return;
+    ghostReading_ = ghostWanted_;
+    ghostLoading_ = std::async(std::launch::async, [file = listed->model, id = listed->id] {
+        try {
+            return std::make_unique<LoadedCar>(loadCar(file, id));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "The ghost's car can't be read: %s\n", e.what());
+            return std::unique_ptr<LoadedCar>();
+        }
+    });
+}
+
+void RenderWindow::finishGhost() {
+    using namespace std::chrono_literals;
+    const auto show = [&](std::unique_ptr<LoadedCar> car) {
+        GhostModel next;
+        if (car)
+            next = {std::move(car), nullptr};
+        if (next.car)
+            next.rig = rigOf(*next.car);
+        LiveryPaint paint = plainPaint(next.car ? *next.car : *car_);
+        try {
+            if (renderer_)
+                renderer_->setModels(shownCar(*car_), shownCircuit(*track_),
+                                     shownCars(field_, paint, next.car.get()));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "The ghost's car can't be shown: %s\n", e.what());
+            return;
+        }
+        std::swap(ghost_, next);
+        ghostPaint_ = std::move(paint);
+        scene_.setGhostBody(ghostBody());
+    };
+    if (ghostLoading_.valid() && ghostLoading_.wait_for(0s) == std::future_status::ready) {
+        std::unique_ptr<LoadedCar> car = ghostLoading_.get();
+        // Unless another is wanted by now
+        if (ghostReading_ != ghostWanted_)
+            askGhost(ghostWanted_);
+        else if (car)
+            show(std::move(car));
+    } else if (ghostWanted_.empty() && ghost_.car) {
+        show(nullptr);
+    }
+}
+
 void RenderWindow::setField(FieldWish wish) {
     std::vector<LoadedFieldCar> field = loadField(wish, *game_, *car_);
     std::vector<std::unique_ptr<CarRig>> rigs = rigsOf(field);
     if (renderer_)
-        renderer_->setModels(shownCar(*car_), shownCircuit(*track_), shownField(field));
+        renderer_->setModels(shownCar(*car_), shownCircuit(*track_),
+                             shownCars(field, ghostPaint_, ghost_.car.get()));
     std::swap(field_, field);
     std::swap(fieldRigs_, rigs);
     practiceWish_ = fieldWish_ = std::move(wish);
@@ -321,11 +397,15 @@ void RenderWindow::finishLoading() {
     auto track = loaded.track ? std::make_unique<LoadedTrack>(std::move(*loaded.track)) : nullptr;
     auto rig = car ? rigOf(*car) : nullptr;
     auto fieldRigs = rigsOf(loaded.field);
+    // A new car is its own ghost
+    LiveryPaint ghostPaint = car ? plainPaint(*car) : LiveryPaint();
+    GhostModel ghost;
     try {
         // Onto the card first: if that fails, what is shown stays
         if (renderer_)
             renderer_->setModels(shownCar(car ? *car : *car_), shownCircuit(track ? *track : *track_),
-                                 shownField(loaded.wish ? loaded.field : field_));
+                                 shownCars(loaded.wish ? loaded.field : field_,
+                                           car ? ghostPaint : ghostPaint_, car ? nullptr : ghost_.car.get()));
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
         scene_.setLoading(false, QString::fromUtf8(e.what()));
@@ -339,6 +419,9 @@ void RenderWindow::finishLoading() {
             std::fprintf(stderr, "%s\n", note.c_str());
         std::swap(car_, car);
         std::swap(rig_, rig);
+        std::swap(ghost_, ghost);
+        ghostPaint_ = std::move(ghostPaint);
+        ghostWanted_.clear();
     }
     if (loaded.wish) {
         std::swap(field_, loaded.field);
@@ -352,6 +435,7 @@ void RenderWindow::finishLoading() {
         scene_.setContent(content());
     else
         scene_.setOthers({}, 0);
+    scene_.setGhostBody(ghostBody());
     scene_.setLoading(false);
     startLoading();
     // Its livery may have been changed while it was loading
@@ -529,10 +613,12 @@ bool RenderWindow::tryDrawFrame() {
             renderer_->attach(surface);
         else
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, shownCar(*car_),
-                                                   shownCircuit(*track_), shownField(field_));
+                                                   shownCircuit(*track_),
+                                                   shownCars(field_, ghostPaint_, ghost_.car.get()));
     }
     finishLoading();
     finishLivery();
+    finishGhost();
     if (!overlay_) {
         overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, page_, pageProperties_, scene_, input_,
                                                 sound_, force_);

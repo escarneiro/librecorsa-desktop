@@ -133,6 +133,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
 
     visit.boolean({"pitGuide"}, s.pitGuide);
     visit.boolean({"racingLine"}, s.racingLine);
+    visit.boolean({"ghost"}, s.ghost);
     RacingLineSettings& line = s.line;
     visit.choice({"racingLineStyle", "shows"}, line.shows, {"full", "zones"});
     visit.boolean({"racingLineStyle", "followsGrip"}, line.followsGrip);

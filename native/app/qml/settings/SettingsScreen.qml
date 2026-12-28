@@ -43,6 +43,7 @@ FocusScope {
         // Open already, the focus is on something of its own
         if (!visible)
             opener = Window.activeFocusItem;
+        ghostFiles = scene.ghostFiles();
         device = Navigation.pad ? "controller" : bindings.axesPlugged ? "wheel" : "keyboard";
         screen.categoryId = categoryId || "driving";
         if (tabId)
@@ -61,6 +62,8 @@ FocusScope {
         opener = null;
         screen.closed();
     }
+    /// Ghosts to choose from, as the screen opens
+    property var ghostFiles: []
     /// Where the focus was: it goes back there on closing
     property Item opener: null
 
@@ -97,6 +100,10 @@ FocusScope {
                      options: Layouts.layouts },
         editLayout: { id: "editLayout", kind: "action", label: "Edit layout", action: "Edit",
                       hint: "Move, resize and hide the HUD's groups, for each layout" },
+        // The web takes one from its lap times' page
+        ghostLap: { id: "ghostLap", kind: "select", special: "ghostLap", label: "Ghost's lap", def: "",
+                    hint: "Your best, or a ghost file of this circuit in Downloads, Documents or on the desktop",
+                    options: [{ id: "", label: "Your best lap" }].concat(ghostFiles) },
         autopilot: { id: "autopilot", kind: "toggle", special: "autopilot", label: "Autopilot", def: false },
         adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust },
         resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
@@ -162,7 +169,7 @@ FocusScope {
                   more: { label: texts.driving.lineOptions, less: texts.driving.lineOptionsHide,
                           rows: ["racingLineShows", "racingLineFollowsGrip", "racingLineLength", "racingLineOpacity", "racingLineColour",
                               "racingLineShape", "racingLineWarning", "trackEdges", "trackEdgeColour"] },
-                  after: ["pitGuide", "autoGearbox", "autoClutch", "gamepadAssist"] },
+                  after: ["ghost", "ghostLap", "pitGuide", "autoGearbox", "autoClutch", "gamepadAssist"] },
                 { title: texts.driving.pedalHelp, rows: ["exitAssist", "brakeAssist"] },
                 { title: texts.driving.onTrack, rows: ["realism", "practiceDamage"] }
             ] },
@@ -387,6 +394,8 @@ FocusScope {
             return Layouts.shown(from["hud.preset"]);
         case "autopilot":
             return from === values && scene.autopilot;
+        case "ghostLap":
+            return from === values ? scene.ghostChoice : "";
         case "camera":
             return row.options.some(o => o.id === from.camera) ? from.camera : "chase";
         }
@@ -399,6 +408,10 @@ FocusScope {
         }
         if (row.special === "autopilot") {
             scene.autopilot = v;
+            return;
+        }
+        if (row.special === "ghostLap") {
+            scene.raceGhost(v);
             return;
         }
         const out = {};

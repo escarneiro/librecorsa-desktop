@@ -233,6 +233,15 @@ var rows = {
    }
   ]
  },
+ "ghost": {
+  "id": "ghost",
+  "kind": "toggle",
+  "label": "Best-lap ghost",
+  "hint": null,
+  "advanced": false,
+  "key": "ghost",
+  "def": true
+ },
  "pitGuide": {
   "id": "pitGuide",
   "kind": "toggle",

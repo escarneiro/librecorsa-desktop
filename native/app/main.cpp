@@ -159,6 +159,11 @@ int main(int argc, char** argv) {
                 "liveries, or of the listed models whose ids follow, as in 20,ID,ID.")
             .arg(lcd::CarField::kMostCars),
         "count");
+    const QCommandLineOption ghost(
+        "ghost",
+        "The ghost drives the lap in FILE, saved here or by the web version, for the "
+        "circuit shown.",
+        "FILE");
     const QCommandLineOption fieldApart("field-apart",
                                         "The cars of --field start in a bunch before the player's, so many metres "
                                         "from each other, instead of all round the lap.",
@@ -191,11 +196,12 @@ int main(int argc, char** argv) {
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
-    options.addOptions({effects,      weather,      time,       graphics,  validate,  shadows,  selfTest,
-                        timings,      tone,         carFile,    trackFile, modFolder, view,     at,
-                        braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits, crash,
-                        settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
-                        fullGarage,   crowdFlashes, flags,      cloudSeed, field, fieldApart});
+    options.addOptions({effects,    weather, time,         graphics,     validate,   shadows,   selfTest,
+                        timings,    tone,    carFile,      trackFile,    modFolder,  view,      at,
+                        braking,    dirt,    recording,    drive,        autopilot,  player,    feedback,
+                        pits,       crash,   settingsFile, kit,          fullscreen, windowed,  dev,
+                        odometer,   usage,   fullGarage,   crowdFlashes, flags,      cloudSeed, field,
+                        fieldApart, ghost});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -506,6 +512,8 @@ int main(int argc, char** argv) {
             window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
             window.scene().useLaps(lcd::LapFiles(settings.parent_path() / "laps"));
         }
+        if (options.isSet(ghost) && !window.scene().raceGhost(options.value(ghost)))
+            return fail(window.scene().problem());
         window.scene().forceEffects(forced, flames);
         if (hour)
             window.scene().startAt(*hour);

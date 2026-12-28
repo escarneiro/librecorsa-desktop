@@ -114,6 +114,13 @@ private:
     /// What the scene drives and the title says, of what is loaded now
     SceneControls::Content content() const;
     std::vector<OtherCars::Kind> others() const;
+    /// The field as it is drawn, and after it the car that the ghost has
+    std::vector<ShownFieldCar> shownCars(const std::vector<LoadedFieldCar>& field, const LiveryPaint& ghost,
+                                         const LoadedCar* ghostCar) const;
+    GhostCar::Body ghostBody() const;
+    /// The ghost is to look like this listed car; "" for the player's (SceneControls::ghostCarAsked)
+    void askGhost(const std::string& carId);
+    void finishGhost();
 
     /// What a loading gives
     struct Loaded {
@@ -137,6 +144,16 @@ private:
     std::vector<LoadedFieldCar> field_;
     /// As field_, for those with a model of their own
     std::vector<std::unique_ptr<CarRig>> fieldRigs_;
+    /// The ghost's car, if it isn't the player's; what it wears; and the one that is being read
+    struct GhostModel {
+        std::unique_ptr<LoadedCar> car;
+        std::unique_ptr<CarRig> rig;
+    };
+    GhostModel ghost_;
+    LiveryPaint ghostPaint_;
+    std::string ghostWanted_;
+    std::string ghostReading_;
+    std::future<std::unique_ptr<LoadedCar>> ghostLoading_;
     Recording recording_;
     /// Asked for and not loading yet ("" for none)
     std::string wantCar_;

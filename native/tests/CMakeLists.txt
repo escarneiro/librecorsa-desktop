@@ -166,6 +166,7 @@ add_executable(lcd_content_tests
     ground_test.cpp
     live_guide_test.cpp
     ktx2_test.cpp
+    lap_ghost_test.cpp
     lap_recording_test.cpp
     main.cpp
     model_test.cpp

@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -98,6 +99,56 @@ LapRecording lapOf(double time, double length = 2000.0, double lag = 0.0) {
 }
 
 } // namespace
+
+TEST_CASE("laps: files to and from the web version") {
+    const Json reference = Json::parse(contents(kRepository / "native/tests/lap_file_reference.json"));
+    REQUIRE(reference.at("files").size() == 6);
+    for (const Json& file : reference.at("files")) {
+        LapRecording lap = lapOf(60000.0);
+        lap.trackId = file.at("trackId");
+        lap.vehicle = file.at("vehicle");
+        lap.time = file.at("lapTimeMs");
+        CHECK(ghostFileName(lap) == file.at("name").get<std::string>());
+    }
+
+    const Folder folder;
+    const std::filesystem::path downloads = folder.path / "Downloads";
+    const std::filesystem::path desk = folder.path / "Desktop";
+    LapRecording lap = lapOf(83456.0);
+    lap.trackId = "mod:a.b/c";
+    const std::filesystem::path first = writeGhostFile(downloads, lap);
+    CHECK(first == downloads / "ghost-mod-a-b-c-vw-scirocco-gtx-1.23.456.json");
+    CHECK(readLapFile(first) == lap);
+    CHECK_FALSE(readLapFile(downloads / "none.json"));
+
+    // The newest first; another circuit's, and what isn't a lap's by its name, are left out
+    lap.time = 80000.0;
+    const std::filesystem::path second = writeGhostFile(desk, lap);
+    LapRecording other = lap;
+    other.trackId = "mod:a.b/cd";
+    writeGhostFile(downloads, other);
+    std::filesystem::copy_file(first, downloads / "ghost-mod-a-b-c-vw-scirocco-gtx-1.23.456 (1).json");
+    std::filesystem::copy_file(first, downloads / "lap.json");
+    std::filesystem::copy_file(first, downloads / "ghost-mod-a-b-c-x.txt");
+    std::filesystem::create_directory(downloads / "ghost-mod-a-b-c-folder.json");
+    const auto age = [](const std::filesystem::path& file, int hours) {
+        std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() -
+                                                   std::chrono::hours(hours));
+    };
+    age(first, 3);
+    age(second, 2);
+    age(downloads / "ghost-mod-a-b-c-vw-scirocco-gtx-1.23.456 (1).json", 1);
+    std::vector<std::string> named;
+    for (const GhostFile& file : ghostFiles({downloads, folder.path / "none", desk}, "mod:a.b/c"))
+        named.push_back(file.lap);
+    CHECK(named == std::vector<std::string>{"vw-scirocco-gtx-1.23.456 (1)", "vw-scirocco-gtx-1.20.000",
+                                            "vw-scirocco-gtx-1.23.456"});
+    for (int i = 0; i < 45; i++)
+        std::filesystem::copy_file(first, desk / ("ghost-mod-a-b-c-" + std::to_string(i) + ".json"));
+    CHECK(ghostFiles({desk}, "mod:a.b/c").size() == 40);
+    // The folder can't be made: a file has its name
+    CHECK_THROWS_AS(writeGhostFile(first / "in it", lap), std::runtime_error);
+}
 
 TEST_CASE("laps: recorded as the web version records them") {
     Made made;

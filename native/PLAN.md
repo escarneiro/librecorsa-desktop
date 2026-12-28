@@ -1086,7 +1086,7 @@ as before.
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **9.1** Laps kept: the recording that `sim/lap_recorder` left out (`lap-recorder.ts`, `lap-types.ts`), the best lap for each circuit, car and kind of lap (aids, realism, wet or dry) and the last one, in files of our own beside the settings (`ghost-store.ts`, `ghost-summaries.ts`), and the check of a lap that comes from a file (`lap-plausibility.ts`). The delta then starts from the kept best, not only the session's | L | Recordings equal the web's to the last bit; a best lap is there after a restart; damaged files are refused |
-| [ ] | **9.2** The ghost: the best lap's car, see-through, driving along (`visual-fx.ts`, `ghost-align.ts`: moved onto a circuit imported anew, faded near the player's car), its setting, and laps written to and read from the web's own `.json` files | M | The ghost is where the web's is at every moment; a lap goes from the web version to here and back |
+| [x] | **9.2** The ghost: the best lap's car, see-through, driving along (`visual-fx.ts`, `ghost-align.ts`: moved onto a circuit imported anew, faded near the player's car), its setting, and laps written to and read from the web's own `.json` files | M | The ghost is where the web's is at every moment; a lap goes from the web version to here and back |
 | [ ] | **9.3** The player's times and races: best laps in the circuit browser and on the title screen, the last races and the driver's totals by car and circuit (`race-history.ts`, `driver-stats.ts`, `RacesCard.tsx`), and their part of the result page left out of 8.12 | M | A race and a few laps show up in each of them, after a restart too |
 | [ ] | **9.4** The lap telemetry page (`lap-analysis.ts`, `LapTelemetryView.tsx`): speed, pedals, gear and steering of two laps over the distance, the line on the map, and what it says about each corner | L | The figures and remarks are the web's to the last bit; the page looks like it, with a pad too |
 | [ ] | **9.5** Telemetry over UDP for dashboards, SimHub and motion rigs (`telemetry-out.ts`), 60 a second in the web's format, sent by the program itself without a bridge; off until switched on, to this computer or one in the home network | S | The packets equal the web's for the same drive; a small listener gets them |
@@ -1115,8 +1115,21 @@ as before.
 - The delta, the lap foretold and the lap's card compare with the kept best of the class driven now. That goes for races
   too. The web's delta knows only the session's.
 - There is no setting for the driver's name yet: laps say "Driver", the web's name until one is given.
-- `lap_plausibility` is ported and tested but nothing calls it yet: it is for laps from others, which 9.2 reads. The
-  player's own aren't put to it, as its limits are the web's cars' and a mod may well be faster.
+- `lap_plausibility` is ported and tested but nothing calls it: the web puts only laps for its online boards to it, not
+  a file that a player opens (9.2). Its limits are the web's cars', and a mod may well be faster.
+
+9.2, the ghost (`sim/lap_ghost`, `app/ghost_car`, `render/car_field`):
+
+- The best lap's car of the class driven now, in practice alone. It is where the web's is to the last bit, over made-up
+  laps of two circuits, also when the lap is of another version of the circuit and is moved onto this one.
+- It is one more car of the field, drawn last and see-through: 30 % of it, less within 12 m of the player's car and
+  nothing within 4 m. It has no shadow, dirt or headlights. The mirrors show it, the car's reflections don't.
+- "Save ghost file" on the lap's card writes the last lap to Downloads, under the web's name for it. Settings › Driving ›
+  Driving aids has "Best-lap ghost" and "Ghost's lap": the best, or a file for this circuit found in Downloads, Documents
+  or on the desktop. A chosen one stays until the car or circuit changes. `--ghost FILE` does it from the command line.
+- The ghost of another listed car's lap looks like that car, in the model's own paint. A car that isn't there is shown as
+  the player's, without a word.
+- Not ported: the outline round the ghost of the web's Ultra preset, which the port hasn't.
 
 Left to milestone 11, as they need the online boards: time trials and the weekly challenge (`time-trial.ts`), the lap board and
 its row in the HUD, other drivers' laps as ghosts, the career's board, replays of online races.

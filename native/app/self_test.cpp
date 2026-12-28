@@ -409,7 +409,46 @@ const char* SelfTest::graphicsStep(int k) {
             window_.renderer()->cloudsShown() != (std::string_view(kChoices[n].quality) != "low"))
             return "clouds were drawn on Low, or not on Medium or High";
     }
-    if (n >= kChoices.size()) {
+    if (n >= kChoices.size() && ghostFrom_ >= 0) {
+        // Drawn alone on the circuit, after some frames with other cars and without it
+        SceneControls& scene = window_.scene();
+        const std::string own = scene.lapOwner().modCar;
+        // Then another car's lap, whose ghost looks like that car, and the best, which looks like the
+        // player's
+        const std::string looks = ghostStage_ == 1 ? std::string(kCopiedCar) : own;
+        const bool drawn = window_.renderer()->ghostShown() && scene.ghostCar().body() &&
+                           scene.ghostCar().body()->car->id == looks;
+        if (!drawn && k - ghostFrom_ < (ghostStage_ == 0 ? 12 : 600)) {
+            // It is left behind while the other car is read
+            if (ghostStage_ == 1 && (k - ghostFrom_) % 10 == 9)
+                raceAnothersGhost();
+            return nullptr;
+        }
+        if (!drawn)
+            return ghostStage_ == 0   ? "the ghost wasn't drawn"
+                   : ghostStage_ == 1 ? "the ghost doesn't look like the car that drove its lap"
+                                      : "the ghost of the best lap doesn't look like the player's car";
+        ghostFrom_ = k;
+        if (ghostStage_++ == 0) {
+            raceAnothersGhost();
+            return nullptr;
+        }
+        if (ghostStage_ == 2) {
+            scene.raceGhost({});
+            scene.useLaps(LapFiles(std::filesystem::path(ghostFolder_.path().toStdString()) / "again"));
+            scene.keepLap(ghostLap(25.0, 600000.0));
+            scene.waitForLap();
+            return nullptr;
+        }
+        window_.scene().useLaps(std::nullopt);
+        window_.scene().setLive(false);
+        // The rest goes on among the others
+        window_.setField({.cars = 3, .ids = {}, .apart = 14.0});
+        window_.resize(windowedSize_);
+        graphicsDone_ = true;
+    } else if (n >= kChoices.size()) {
+        if (window_.renderer()->ghostShown())
+            return "a ghost was drawn among other cars";
         if (window_.scene().live() && window_.scene().mirrorPlace().isEmpty())
             return "the HUD's mirror wasn't drawn";
         if (window_.scene().live() && window_.scene().othersMoving() == 0)
@@ -424,6 +463,16 @@ const char* SelfTest::graphicsStep(int k) {
         window_.scene().chooseWeather("clear");
         window_.scene().setSettings({{"hud.virtualMirror", "auto"}, {"racingLineStyle.edges", false}});
         window_.scene().setSeatName(graphicsSeat_);
+        if (window_.scene().live() && !window_.scene().lapOwner().trackId.empty()) {
+            window_.setField({});
+            // Which stopped the drive
+            window_.scene().setAutopilot(true);
+            window_.scene().useLaps(LapFiles(std::filesystem::path(ghostFolder_.path().toStdString())));
+            window_.scene().keepLap(ghostLap(25.0, 600000.0));
+            window_.scene().waitForLap();
+            ghostFrom_ = k;
+            return nullptr;
+        }
         window_.scene().setLive(false);
         window_.resize(windowedSize_);
         graphicsDone_ = true;
@@ -2093,6 +2142,8 @@ const char* SelfTest::tryInput() {
         }
         if (const char* problem = tryKeptLaps(true))
             return problem;
+        if (const char* problem = tryGhost())
+            return problem;
         // The racing line: R hides and shows it; the lines along the road's edges come by their setting
         {
             const PlayerSettings before = scene.settings();
@@ -2668,6 +2719,135 @@ const char* SelfTest::tryKeptLaps(bool alone) {
     scene.changeSettings(before);
     if (!comparesWith(90000.0))
         return done("the best lap doesn't come back with its realism");
+    return done(nullptr);
+}
+
+LapRecorder::Lap SelfTest::ghostLap(double metres, double time) {
+    SceneControls& scene = window_.scene();
+    const LapOwnerKey owner = scene.lapOwner();
+    const SceneState now = scene.state();
+    const auto car = scene.liveState();
+    const double height = now.carPlace[1] - (car ? car->times.now / 1000.0 : 0.0);
+    const Vec3& back = now.camera.axes.back;
+    const double level = std::hypot(back[0], back[2]);
+    LapRecorder::Lap lap;
+    LapRecording& r = lap.recording;
+    r.trackId = owner.trackId;
+    r.vehicle = owner.vehicle;
+    r.modCar = owner.modCar;
+    r.mod = !owner.modCar.empty();
+    r.driverName = "Driver";
+    r.driverCode = "DRV";
+    r.time = time;
+    r.sectors = {time / 3.0, time / 3.0, time / 3.0};
+    r.conditions = scene.lapConditions();
+    r.geometry = trackGeometryKey(scene.track());
+    for (double t = 0.0; t <= time / 1000.0; t += 0.05) {
+        r.data.resize(r.data.size() + kLapStride);
+        double* sample = &r.data[r.data.size() - kLapStride];
+        sample[kLapTime] = t;
+        sample[kLapPlace] = t;
+        sample[kLapX] = now.carPlace[0] - back[0] / level * metres;
+        sample[kLapY] = height + t;
+        sample[kLapZ] = now.carPlace[2] - back[2] / level * metres;
+        sample[kLapQw] = 1.0;
+    }
+    lap.summary.valid = true;
+    lap.summary.time = time;
+    return lap;
+}
+
+void SelfTest::raceAnothersGhost() {
+    LapRecording lap = ghostLap(25.0, 600000.0).recording;
+    lap.modCar = kCopiedCar;
+    window_.scene().raceGhost(QString::fromStdString(
+        writeGhostFile(std::filesystem::path(ghostFolder_.path().toStdString()), lap).string()));
+}
+
+const char* SelfTest::tryGhost() {
+    SceneControls& scene = window_.scene();
+    const LapOwnerKey owner = scene.lapOwner();
+    const QTemporaryDir folder;
+    if (owner.trackId.empty() || !folder.isValid())
+        return "the ghost has no circuit or folder for its laps";
+    const std::filesystem::path place = folder.path().toStdString();
+    const PlayerSettings before = scene.settings();
+    scene.useLaps(LapFiles(place / "laps"));
+    scene.setGhostFolders({.exports = place, .imports = {place}});
+    const auto done = [&](const char* problem) {
+        scene.raceGhost({});
+        scene.useLaps(std::nullopt);
+        scene.setGhostFolders({});
+        scene.changeSettings(before);
+        return problem;
+    };
+    const auto ghostIn = [](const SceneState& state) -> const FieldCar* {
+        for (const FieldCar& car : state.others)
+            if (car.ghost)
+                return &car;
+        return nullptr;
+    };
+
+    if (ghostIn(scene.state()) != nullptr)
+        return done("there is a ghost before any lap");
+    scene.keepLap(ghostLap(25.0, 90000.0));
+    const double base = scene.ghostCar().lap() != nullptr ? scene.ghostCar().lap()->at(0, kLapY) : 0.0;
+    if (!driveUntil(5.0, [&](const DriveState& car) {
+            const SceneState seen = scene.state();
+            const FieldCar* ghost = ghostIn(seen);
+            const LapRecording* lap = scene.ghostCar().lap();
+            if (ghost == nullptr || lap == nullptr)
+                return false;
+            const double time = car.times.now / 1000.0;
+            const double away =
+                std::hypot(lap->at(0, kLapX) - seen.carPlace[0], base + time - seen.carPlace[1],
+                           lap->at(0, kLapZ) - seen.carPlace[2]);
+            return std::abs(ghost->place[1] - base - time) < 0.5 &&
+                   std::abs(double{*ghost->ghost} - kGhostOpacity * ghostFade(away)) < 0.05;
+        }))
+        return done("the best lap's ghost isn't where it was driven at this time of the lap");
+    scene.waitForLap();
+    scene.setSettings({{"ghost", false}});
+    if (ghostIn(scene.state()) != nullptr)
+        return done("the ghost is there though its setting is off");
+
+    // Out to a file and in again, which brings it back; then a better lap leaves it
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
+    hud->tellOf(ghostLap(25.0, 90000.0).summary);
+    hud->setLapOpen(true);
+    QQuickItem* saver = visibleItem(window_.overlay()->root(), "lapSaver");
+    if (saver == nullptr || !QMetaObject::invokeMethod(saver, "clicked"))
+        return done("the lap's card can't save it");
+    hud->closeLap();
+    const QVariantList files = scene.ghostFiles();
+    if (files.size() != 1)
+        return done("the lap wasn't saved as a ghost's file");
+    const QString file = files[0].toMap()["id"].toString();
+    if (!scene.raceGhost(file) || !scene.settings().ghost || scene.ghostChoice() != file)
+        return done("the ghost's file isn't raced");
+    scene.keepLap(ghostLap(25.0, 80000.0));
+    scene.waitForLap();
+    if (scene.ghostCar().lap() == nullptr || scene.ghostCar().lap()->time != 90000.0)
+        return done("a better lap took the chosen ghost's place");
+    // Another circuit's isn't taken
+    LapRecording other = ghostLap(25.0, 70000.0).recording;
+    other.trackId = "elsewhere";
+    if (scene.raceGhost(QString::fromStdString(writeGhostFile(place / "other", other).string())) ||
+        scene.raceGhost(QString::fromStdString((place / "none.json").string())) ||
+        scene.ghostChoice() != file)
+        return done("another circuit's lap, or none, is raced");
+    // The best again
+    if (!scene.raceGhost({}))
+        return done("the best lap's ghost can't be chosen");
+    if (!driveUntil(3.0, [&](const DriveState&) {
+            return scene.ghostCar().lap() != nullptr && scene.ghostCar().lap()->time == 80000.0;
+        }))
+        return done("the best lap's ghost doesn't come back");
+    // Not on top of the player's own car
+    scene.keepLap(ghostLap(0.0, 60000.0));
+    scene.waitForLap();
+    if (scene.ghostCar().lap()->time != 60000.0)
+        return done("a better lap doesn't become the ghost");
     return done(nullptr);
 }
 

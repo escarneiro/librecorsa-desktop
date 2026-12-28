@@ -22,6 +22,22 @@ std::optional<LapRecording> readLap(std::string_view json);
 /// As JSON.stringify writes it
 std::string lapText(const LapRecording& lap);
 
+/// A lap from a file of the player's. None as `readLap`, or for one that is too big or can't be read
+std::optional<LapRecording> readLapFile(const std::filesystem::path& file);
+/// What the web version calls a lap's file: "ghost-CIRCUIT-CAR-M.SS.mmm.json" (`exportLapFile`)
+std::string ghostFileName(const LapRecording& lap);
+/// Writes the lap to the folder under that name, over an older file of the same one
+/// @throws std::runtime_error when it can't be written
+std::filesystem::path writeGhostFile(const std::filesystem::path& folder, const LapRecording& lap);
+/// Files of that name for a circuit, the newest first; a browser may have put " (1)" at their end
+struct GhostFile {
+    std::filesystem::path path;
+    /// What its name says after the circuit's: the car and the time
+    std::string lap;
+};
+std::vector<GhostFile> ghostFiles(const std::vector<std::filesystem::path>& folders,
+                                  std::string_view trackId);
+
 /// The car that a lap is kept under besides its model (`lapModCar`): its mod's, "mod:?" for a mod that it
 /// doesn't name, "" for the game's own
 std::string lapModCar(const LapRecording& lap);

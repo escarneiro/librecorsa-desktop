@@ -336,6 +336,8 @@ struct PlayerSettings {
     /// The racing line on the road (`racingLine`)
     bool racingLine = true;
     RacingLineSettings line;
+    /// A best lap's ghost drives along in practice (`ghost`)
+    bool ghost = true;
     /// The way into the pit box on the road, once called in (`pitGuide`)
     bool pitGuide = true;
     /// What each key does (`keys`; the port's own actions in `desktop.keys`), and each of a gamepad's buttons

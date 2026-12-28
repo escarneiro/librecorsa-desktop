@@ -44,6 +44,8 @@ add_executable(librecorsa-desktop
     input_status.hpp
     loaded_scene.cpp
     loaded_scene.hpp
+    ghost_car.cpp
+    ghost_car.hpp
     other_cars.cpp
     other_cars.hpp
     main.cpp

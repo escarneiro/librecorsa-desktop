@@ -93,6 +93,8 @@ public:
     const DriveState& state();
     /// The car at this moment: the newest state, carried on to it
     CarPose pose(Clock::time_point moment = Clock::now());
+    /// The time of the lap at the moment that `pose` shows (s)
+    double lapTime(Clock::time_point moment = Clock::now());
     const CarShape& shape() const { return shape_; }
 
     /// One of the computer's cars

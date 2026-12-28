@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { getActiveTrackData, setActiveTrack } from "../../src/lib/track-data";
 import { trackGeometryKey } from "../../src/lib/sim/ghost-align";
 import { validateLapRecording } from "../../src/lib/sim/lap-recorder";
+import { exportLapFile } from "../../src/lib/sim/ghost-store";
 import { isLapModCarId } from "../../src/lib/sim/lap-types";
 
 const row = (t: number, s: number, x = s) => [t, s, x, 0, 0, 0, 0, 0, 1, 100, 1, 0, 0, 3];
@@ -85,4 +86,13 @@ const shapes = [
 });
 const a = (n: number) => "a".repeat(n);
 const modCars = ["mod:a.b/c", "mod:a.b/c ", "mod:a.b", "mod:.b/c", "mod:a./c", "mod:a.b/", "a.b/c", "mod:-a.b/c", "mod:a-_1.0b/9", `mod:${a(16)}.${a(24)}/${a(16)}`, `mod:${a(17)}.b/c`, `mod:a.${a(25)}/c`, `mod:a.b/${a(17)}`, "mod:a.b/c/d", "mod:?", ""].map((id) => ({ id, is: isLapModCarId(id) }));
-console.log(JSON.stringify({ laps, shapes, modCars }, null, 1));
+// What a lap's file is called when it is saved
+const saved = { download: "", href: "", click() {}, remove() {} };
+(globalThis as Record<string, unknown>).document = { createElement: () => saved, body: { appendChild() {} } };
+const files = [
+  ["test_pad", "vw-scirocco-gtx", 83456], ["mod:a.b/c", "lc26", 59999.6], ["mod:a.b--c/d_1", "é x", 60000], ["é", "::", 599999.4], ["a", "b", 61001], ["", "-", 3723004],
+].map(([trackId, vehicle, lapTimeMs]) => {
+  exportLapFile({ ...base, trackId, vehicle, lapTimeMs } as never);
+  return { trackId, vehicle, lapTimeMs, name: saved.download };
+});
+console.log(JSON.stringify({ laps, shapes, modCars, files }, null, 1));

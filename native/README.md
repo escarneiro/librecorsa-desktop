@@ -423,6 +423,8 @@ npx tsx native/tools/track-limits-reference.ts > native/tests/track_limits_refer
 marshals' posts show is in `sim/post_flags`; `content/flag_posts` finds the posts and `render/flag_panels_look` draws their
 panels. `--flags yellow` (or `green`, `double`, `blue`) lights the next one, to look at it.
 
+`--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
+
 `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):
 

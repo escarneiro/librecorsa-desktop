@@ -3,6 +3,7 @@
 #include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 
+#include <QTemporaryDir>
 #include <QTimer>
 
 #include <filesystem>
@@ -62,6 +63,15 @@ private:
     const char* tryBlade();
     const char* tryInputs();
     const char* tryKeptLaps(bool alone);
+    /// The ghost of a lap: where and when it is, how much is seen of it, and its files
+    const char* tryGhost();
+    /// A lap that stays so far ahead of where the car is now, and rises by a metre a second: level with it
+    /// now
+    LapRecorder::Lap ghostLap(double metres, double time);
+    QTemporaryDir ghostFolder_;
+    int ghostFrom_ = -1;
+    int ghostStage_ = 0;
+    void raceAnothersGhost();
     const char* tryLapCard();
     const char* tryLayouts();
     const char* tryGameLayouts();

@@ -196,6 +196,11 @@ CarPose DriveThread::pose(Clock::time_point moment) {
     return carriedOn(newest.drive, later(newest, moment));
 }
 
+double DriveThread::lapTime(Clock::time_point moment) {
+    const Published& newest = published_.read();
+    return newest.drive.times.now / 1000.0 + (newest.waits ? 0.0 : later(newest, moment));
+}
+
 double DriveThread::later(const Published& than, Clock::time_point moment) const {
     return std::clamp(seconds(moment - than.moment) * pace_, -kFarthestCarried, kFarthestCarried);
 }

@@ -3,6 +3,7 @@
 #include "app/browser_model.hpp"
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
+#include "app/ghost_car.hpp"
 #include "app/hud_editor_model.hpp"
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
@@ -188,6 +189,8 @@ class SceneControls : public QObject {
     /// RaceShow
     Q_PROPERTY(QObject* raceShow READ raceShow CONSTANT)
     Q_PROPERTY(QVariantList raceGrid READ raceGrid NOTIFY settingsChanged)
+    /// What the ghost drives (`raceGhost`)
+    Q_PROPERTY(QString ghostChoice READ ghostChoice NOTIFY ghostChanged)
     /// Why the last car or circuit chosen couldn't be loaded, or empty
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadingChanged)
     /// The Garage (GarageModel): the car's setup
@@ -244,6 +247,7 @@ public:
         std::size_t otherCars = 0;
         /// Traffic::Wish::apart
         std::optional<double> othersApart{};
+        std::optional<GhostCar::Body> ghost{};
     };
     /// The cars about the player's from now on. They have to last until the next call of this or `setContent`
     void setOthers(std::vector<OtherCars::Kind> kinds, std::size_t cars, std::optional<double> apart = {});
@@ -467,6 +471,18 @@ public:
     void keepLap(LapRecorder::Lap lap);
     /// Until the last lap is written
     void waitForLap();
+    /// Laps as files, in the web version's own form: the last one driven, to where downloads go
+    Q_INVOKABLE void saveLap();
+    /// Those for this circuit in the usual folders, for a list: { id (its path), label }
+    Q_INVOKABLE QVariantList ghostFiles() const;
+    /// The ghost drives this file's lap from now on, and is shown (the web's `handleImportGhost`); "" for the
+    /// best lap again. What is wrong with the file goes to `problem`
+    Q_INVOKABLE bool raceGhost(const QString& file);
+    /// As `raceGhost` was asked; "" for the best
+    QString ghostChoice() const { return ghostChoice_; }
+    void setGhostFolders(GarageModel::Folders folders) { ghostFolders_ = std::move(folders); }
+    void setGhostBody(const GhostCar::Body& body) { ghost_.setBody(body); }
+    const GhostCar& ghostCar() const { return ghost_; }
     /// What a lap would be kept as now; for its class, and the car that it would be kept for
     LapConditions lapConditions() const;
     LapOwnerKey lapOwner() const;
@@ -612,6 +628,11 @@ signals:
     void loadAsked(const QString& carId, const QString& trackId);
     /// A race is to start among so many: the window loads them, calls `setOthers`, and then `raceReady`
     void fieldAsked(int cars);
+    /// The ghost's lap was driven in this listed car: it is to look like it. "" for the player's
+    void ghostCarAsked(const QString& carId);
+    void ghostChanged();
+    /// Something went well: to be said in a few words
+    void done(const QString& what);
     /// The car browser was left with a car picked and "Choose car" not pressed: it is taken, and the player
     /// told
     void carChangedTo(const QString& title);
@@ -948,6 +969,19 @@ private:
     CarParticles particles_{chance()};
     TyreSpray spray_{chance()};
     OtherCars others_;
+    GhostCar ghost_;
+    /// The lap it drives was chosen, and stays when a better one is driven; else it is the best (the web's
+    /// `ghostSourceRef`)
+    bool ghostChosen_ = false;
+    QString ghostChoice_;
+    GarageModel::Folders ghostFolders_ = garageFolders();
+    /// The lap that the HUD's card tells of
+    std::optional<LapRecording> lastLap_;
+    /// The best lap of now, as the ghost, unless another was chosen
+    void ghostOfBest(const LapRecording* best);
+    /// Moved onto this circuit if it is of another version of it
+    void setGhostLap(const LapRecording& lap);
+    void showGhost(double seconds, Clock::time_point now, const CarPose& car, SceneState& state);
     /// Where the camera was in the last frame
     Vector3 lastEye_;
     LineGuide lineGuide_;

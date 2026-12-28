@@ -18,6 +18,8 @@ Item {
     signal opened
     signal folded
     signal closed
+    /// The lap is wanted as a file
+    signal savedAsked
 
     readonly property bool shown: lap.title !== undefined
     readonly property int number: lap.number ?? 0
@@ -531,13 +533,25 @@ Item {
                     }
                 }
 
-                Button {
-                    objectName: "lapCloser"
+                Row {
                     anchors.right: parent.right
-                    size: "sm"
-                    text: "Close"
-                    activeFocusOnTab: false
-                    onClicked: summary.closed()
+                    spacing: 8
+
+                    Button {
+                        objectName: "lapSaver"
+                        size: "sm"
+                        variant: "ghost"
+                        text: "Save ghost file"
+                        activeFocusOnTab: false
+                        onClicked: summary.savedAsked()
+                    }
+                    Button {
+                        objectName: "lapCloser"
+                        size: "sm"
+                        text: "Close"
+                        activeFocusOnTab: false
+                        onClicked: summary.closed()
+                    }
                 }
             }
         }

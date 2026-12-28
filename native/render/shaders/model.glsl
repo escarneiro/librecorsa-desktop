@@ -138,6 +138,7 @@ uint glowsOfPart() { return glows; }
 vec3 glowOfPart() { return glow; }
 vec4 grimeOfCar() { return carGrime; }
 vec4 groundUnderCar() { return carGround; }
+float ghostOfCar() { return 0.0; }
 /// Whether the car keeps the rain off this place
 bool keptDry(vec3 place) {
     return dot(dryGlass.xyz, place) + dryGlass.w < 0.0 && abs(dot(dryDoors.xyz, place) + dryDoors.w) < 1.0;
@@ -162,7 +163,8 @@ struct OtherCar {
     uint nodes;
     uint bones;
     uint parts;
-    uint unused;
+    // How much is seen of a ghost; 0 for a car that is there
+    float ghost;
 };
 struct PartState {
     // As in the other `Part`
@@ -196,5 +198,6 @@ uint glowsOfPart() { return stateOfPart().glows; }
 vec3 glowOfPart() { return stateOfPart().glow; }
 vec4 grimeOfCar() { return others[THIS_CAR].grime; }
 vec4 groundUnderCar() { return others[THIS_CAR].ground; }
+float ghostOfCar() { return others[THIS_CAR].ghost; }
 bool keptDry(vec3 place) { return false; }
 #endif

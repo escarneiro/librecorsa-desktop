@@ -798,5 +798,43 @@
    "id": "",
    "is": false
   }
+ ],
+ "files": [
+  {
+   "trackId": "test_pad",
+   "vehicle": "vw-scirocco-gtx",
+   "lapTimeMs": 83456,
+   "name": "ghost-test_pad-vw-scirocco-gtx-1.23.456.json"
+  },
+  {
+   "trackId": "mod:a.b/c",
+   "vehicle": "lc26",
+   "lapTimeMs": 59999.6,
+   "name": "ghost-mod-a-b-c-lc26-1.00.000.json"
+  },
+  {
+   "trackId": "mod:a.b--c/d_1",
+   "vehicle": "é x",
+   "lapTimeMs": 60000,
+   "name": "ghost-mod-a-b--c-d_1--x-1.00.000.json"
+  },
+  {
+   "trackId": "é",
+   "vehicle": "::",
+   "lapTimeMs": 599999.4,
+   "name": "ghost-----9.59.999.json"
+  },
+  {
+   "trackId": "a",
+   "vehicle": "b",
+   "lapTimeMs": 61001,
+   "name": "ghost-a-b-1.01.001.json"
+  },
+  {
+   "trackId": "",
+   "vehicle": "-",
+   "lapTimeMs": 3723004,
+   "name": "ghost----62.03.004.json"
+  }
  ]
 }

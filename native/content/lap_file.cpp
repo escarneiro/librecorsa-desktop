@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <system_error>
@@ -180,6 +181,22 @@ std::optional<std::string> contents(const std::filesystem::path& file) {
 std::optional<LapRecording> lapIn(const std::filesystem::path& file) {
     const std::optional<std::string> text = contents(file);
     return text ? readLap(*text) : std::nullopt;
+}
+
+/// What the web leaves of a name in a file's: anything else becomes a dash
+std::string inFileName(std::string_view name) {
+    std::string out;
+    bool dashed = false;
+    for (const char c : name) {
+        const bool kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                          c == '_' || c == '-';
+        if (kept)
+            out += c;
+        else if (!dashed)
+            out += '-';
+        dashed = !kept;
+    }
+    return out;
 }
 
 LapOwnerKey ownerOf(const LapRecording& lap) {
@@ -390,6 +407,49 @@ std::filesystem::path LapFiles::bestFile(const LapOwnerKey& car, const LapCondit
 
 std::filesystem::path LapFiles::latestFile(const LapOwnerKey& car) const {
     return folder_ / "latest" / fileName(keyOf(car));
+}
+
+std::optional<LapRecording> readLapFile(const std::filesystem::path& file) {
+    return lapIn(file);
+}
+
+std::string ghostFileName(const LapRecording& lap) {
+    const auto total = static_cast<long long>(js::max(0.0, js::round(lap.time)));
+    std::array<char, 40> time{};
+    std::snprintf(time.data(), time.size(), "%lld.%02lld.%03lld", total / 60000, total % 60000 / 1000,
+                  total % 1000);
+    return "ghost-" + inFileName(lap.trackId) + "-" + inFileName(lap.vehicle) + "-" + time.data() + ".json";
+}
+
+std::filesystem::path writeGhostFile(const std::filesystem::path& folder, const LapRecording& lap) {
+    std::filesystem::path file = folder / ghostFileName(lap);
+    write(file, lapText(lap));
+    return file;
+}
+
+std::vector<GhostFile> ghostFiles(const std::vector<std::filesystem::path>& folders,
+                                  std::string_view trackId) {
+    // A folder may be full of other things
+    constexpr std::size_t kMost = 40;
+    const std::string start = "ghost-" + inFileName(trackId) + "-";
+    std::vector<std::pair<std::filesystem::file_time_type, GhostFile>> found;
+    for (const std::filesystem::path& folder : folders) {
+        std::error_code error;
+        for (std::filesystem::directory_iterator at(folder, error), end; !error && at != end;
+             at.increment(error)) {
+            const std::string name = at->path().stem().string();
+            std::error_code wrong;
+            if (!name.starts_with(start) || at->path().extension() != ".json" || !at->is_regular_file(wrong))
+                continue;
+            found.emplace_back(at->last_write_time(wrong), GhostFile{at->path(), name.substr(start.size())});
+        }
+    }
+    std::ranges::stable_sort(found, std::greater<>{}, [](const auto& f) { return f.first; });
+    std::vector<GhostFile> out;
+    for (auto& [when, file] : found)
+        if (out.size() < kMost)
+            out.push_back(std::move(file));
+    return out;
 }
 
 std::optional<LapRecording> LapFiles::best(const LapOwnerKey& car, const LapConditions& conditions) const {

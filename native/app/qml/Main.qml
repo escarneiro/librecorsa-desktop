@@ -50,6 +50,7 @@ Item {
         editor: root.scene.hudEditor
         settings: root.scene.settingValues
         onForceTaken: root.scene.takeSuggestedForce()
+        onLapSaveAsked: root.scene.saveLap()
         onSettingAsked: (key, value) => root.scene.setSettings({ [key]: value })
         day: root.scene
         className: titleScreen.classNames[titleScreen.car.classId] || "Road"
@@ -579,6 +580,9 @@ Item {
 
         function onCarChangedTo(title) {
             toasts.show("Car changed to " + title, "good");
+        }
+        function onDone(what) {
+            toasts.show(what, "good");
         }
     }
     // What went wrong shows in the test panel; without it, as a toast

@@ -102,6 +102,7 @@ add_library(lcd_sim STATIC
     live_guide.cpp
     live_guide.hpp
     lap_delta.cpp
+    lap_ghost.cpp
     lap_recorder.cpp
     lap_recording.cpp
     lap_recording.hpp
@@ -109,6 +110,7 @@ add_library(lcd_sim STATIC
     lap_plausibility.hpp
     lap_recorder.hpp
     lap_delta.hpp
+    lap_ghost.hpp
     flags.cpp
     flags.hpp
     post_flags.cpp

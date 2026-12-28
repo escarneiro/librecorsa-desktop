@@ -285,6 +285,12 @@ void SceneControls::setContent(Content content) {
     show_.setCircuit(*track_, groundShown());
     screens_.clear();
     others_.setContent(std::move(content.others), content.otherCars, *track_, content.othersApart);
+    ghost_.setBody(content.ghost);
+    ghost_.clear();
+    ghostChosen_ = false;
+    ghostChoice_.clear();
+    emit ghostChanged();
+    lastLap_.reset();
     setCarSound(std::move(content.sound), content.soundSource);
     data_ = std::move(content.data);
     recordingFile_ = std::move(content.recording);
@@ -1430,20 +1436,23 @@ void SceneControls::followLapClass() {
         const std::optional<LapRecording> best = laps_->best(lapOwner(), now);
         keptBest_ = best ? std::optional(best->time) : std::nullopt;
         hud_.setBest(best ? &*best : nullptr);
+        ghostOfBest(best ? &*best : nullptr);
     }
 }
 
 void SceneControls::keepLap(LapRecorder::Lap lap) {
+    LapRecording& kept = lap.recording;
+    kept.setup = sharedSetupJson(garage_->ofLap());
+    lastLap_ = kept;
     // Not with other cars about, as in the web version: their tow makes a lap faster
     if (!laps_ || carId_.empty() || trackId_.empty() || others_.count() > 0)
         return;
-    LapRecording& kept = lap.recording;
-    kept.setup = sharedSetupJson(garage_->ofLap());
     const bool counts = lap.summary.valid && !lap.summary.autopilot;
     if (counts && kept.conditions && lapClass(*kept.conditions) == lapClass_ &&
         (!keptBest_ || kept.time < *keptBest_)) {
         keptBest_ = kept.time;
         hud_.setBest(&kept);
+        ghostOfBest(&kept);
     }
     waitForLap();
     lapWritten_ =
@@ -1457,6 +1466,73 @@ void SceneControls::keepLap(LapRecorder::Lap lap) {
                 return std::string(e.what());
             }
         });
+}
+
+void SceneControls::ghostOfBest(const LapRecording* best) {
+    if (ghostChosen_)
+        return;
+    if (best != nullptr)
+        setGhostLap(*best);
+    else
+        ghost_.clear();
+}
+
+void SceneControls::setGhostLap(const LapRecording& lap) {
+    ghost_.drive(alignedTo(lap, *track_).lap);
+}
+
+void SceneControls::saveLap() {
+    if (!lastLap_)
+        return;
+    try {
+        if (ghostFolders_.exports.empty())
+            throw std::runtime_error("There is no folder for downloads");
+        const std::filesystem::path file = writeGhostFile(ghostFolders_.exports, *lastLap_);
+        emit done("Saved as " + QString::fromStdString(file.string()));
+    } catch (const std::exception& e) {
+        problem_ = QString::fromUtf8(e.what());
+        emit problemChanged();
+    }
+}
+
+QVariantList SceneControls::ghostFiles() const {
+    QVariantList out;
+    for (const GhostFile& file : lcd::ghostFiles(ghostFolders_.imports, trackId_))
+        out.append(QVariantMap{{"id", QString::fromStdString(file.path.string())},
+                               {"label", QString::fromStdString(file.lap)}});
+    return out;
+}
+
+bool SceneControls::raceGhost(const QString& file) {
+    const auto choose = [&](bool chosen) {
+        ghostChosen_ = chosen;
+        ghostChoice_ = chosen ? file : QString();
+        emit ghostChanged();
+    };
+    if (file.isEmpty()) {
+        choose(false);
+        ghost_.clear();
+        emit ghostCarAsked({});
+        // Its best is read again
+        lapClass_.clear();
+        return true;
+    }
+    const std::optional<LapRecording> lap = readLapFile(file.toStdString());
+    if (!lap || lap->trackId != trackId_) {
+        problem_ = lap ? QString("That ghost is of another circuit: ") + QString::fromStdString(lap->trackId)
+                       : QString("That file has no lap that can be read: ") + file;
+        emit problemChanged();
+        return false;
+    }
+    choose(true);
+    setGhostLap(*lap);
+    // In the shape of the car that drove it, if it is one of the player's
+    const std::string car = lapModCar(*lap);
+    const ContentCar* listed = game_ ? game_->car(car) : nullptr;
+    emit ghostCarAsked(listed != nullptr && !listed->notDrivable ? QString::fromStdString(car) : QString());
+    if (!settings_.ghost)
+        setSettings({{"ghost", true}});
+    return true;
 }
 
 void SceneControls::waitForLap() {
@@ -2404,11 +2480,22 @@ SceneState SceneControls::drawn() {
     lightLamps(seconds, car, shape, readings.car, around, state);
     nameOthers(onLap, state);
     others_.show(state, state.frozen ? 0.0 : seconds);
+    showGhost(state.frozen ? 0.0 : seconds, now, car, state);
     lastEye_ = {state.camera.position[0], state.camera.position[1], state.camera.position[2]};
     giveOff(state.frozen ? 0.0 : seconds, car, shape, readings.car, state);
     placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
                  state);
     return state;
+}
+
+void SceneControls::showGhost(double seconds, Clock::time_point now, const CarPose& car, SceneState& state) {
+    // In practice alone
+    if (!live_ || race_ || others_.count() > 0 || !settings_.ghost)
+        return;
+    CarSurroundings lamps;
+    lamps.sunElevationDeg = sky_.elevation;
+    lamps.rain = sky_.rain;
+    ghost_.show(state, live_->lapTime(now), car.position, lamps, seconds);
 }
 
 void SceneControls::setPicture(const Picture& picture) {
