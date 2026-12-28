@@ -94,6 +94,7 @@ DriveState stateOf(const DrivenCar& car) {
     const AirForces& air = from.air;
     out.chassis.height = 0.5 * (air.frontHeight + air.rearHeight);
     out.chassis.balance = air.downforce > 1.0 ? 100.0 * air.frontDownforce / air.downforce : 0.0;
+    out.chassis.downforce = air.downforce;
     out.chassis.locking = from.drive.locking;
     out.chassis.wall = from.walls.now;
     const auto [left, right] = vehicle.driven();

@@ -75,6 +75,7 @@ TEST_CASE("the HUD map is the web's, and the Blade draws it as the web's") {
         CHECK(map.lengthM == want.at("lengthM").get<double>());
         CHECK(map.unitsPerM == want.at("unitsPerM").get<double>());
         CHECK(map.path == want.at("path").get<std::string>());
+        CHECK(map.sectorPaths == want.at("sectorPaths").get<std::array<std::string, 3>>());
         REQUIRE(map.points.size() == want.at("points").size());
         for (std::size_t i = 0; i < map.points.size(); i++) {
             CHECK(map.points[i][0] == want.at("points")[i][0].get<double>());

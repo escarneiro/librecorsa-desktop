@@ -63,6 +63,7 @@ void HudModel::setContent(const Track& track, std::array<double, 2> revRange) {
     mapPath_ = QString::fromStdString(map_.path);
     progress_ = 0.0;
     view_ = map_.points.empty() ? hud::BladeMapView{} : hud::bladeMap(map_, progress_, mapLocal_);
+    tables_.clear();
     lapRun_.reset();
     lapBase_ = 0;
     wrongWayWatch_ = {};
@@ -356,6 +357,7 @@ void HudModel::updateInputs(const DriveState& car, std::uint64_t runId) {
                    .throttleOut = car.throttle * through(car.traction),
                    .brakeOut = car.brake * through(car.brakes)};
         trace_.add(inputs_, now);
+        clutch_ = std::clamp(car.clutch, 0.0, 1.0);
         steeringLock_ = car.steeringLock;
         tractionWorks_ = car.traction < 0.98;
         absWorks_ = car.brakes < 0.98;
@@ -365,6 +367,7 @@ void HudModel::updateInputs(const DriveState& car, std::uint64_t runId) {
 
 QVariantMap HudModel::pedals() const {
     return {
+        {"clutch", clutch_},
         {"throttle", inputs_.throttle},
         {"throttleOut", inputs_.throttleOut},
         {"tc", tractionWorks_},
@@ -533,6 +536,15 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     const bool same = lapWord == lapWord_ && (!parts_ || rpm == rpm_);
     lapWord_ = lapWord;
     updateParts(car, runId, nowMs, drivers);
+    tables_.update(car, in,
+                   {.runId = runId,
+                    .fuelPerLap = fuelUse_.perLap(),
+                    .temperature = temperature_,
+                    .pressure = pressure_,
+                    .tuner = tuner_,
+                    .lapLength = trackLength_,
+                    .shown = parts_,
+                    .drivers = drivers});
     if (shown_ && readings == r_ && same && car.compound == compound_)
         return;
     const bool cells = !sameCells(readings, r_) || car.compound != compound_;
@@ -548,10 +560,10 @@ void HudModel::setLayout(const std::string& layout) {
     parts_ = layout != "blade";
 }
 
-QVariantList HudModel::revStrip() const {
+QVariantList HudModel::revLights(int lights) const {
     QVariantList list;
     if (parts_)
-        for (const std::optional<hud::Tone>& light : hud::revStrip(rpm_, revRange_, 12))
+        for (const std::optional<hud::Tone>& light : hud::revStrip(rpm_, revRange_, lights))
             list.append(light ? colour(*light) : QColor(Qt::transparent));
     return list;
 }
@@ -916,6 +928,28 @@ QColor HudModel::colour(hud::Tone tone) {
         break;
     }
     return QColor(0x00, 0xe5, 0xff);
+}
+
+QVariantMap HudModel::beside() const {
+    const auto overlap = [this](const std::optional<std::size_t>& car) {
+        return car ? radar_.cars[*car].overlap : 0;
+    };
+    return {{"left", overlap(radar_.left)}, {"right", overlap(radar_.right)}};
+}
+
+double HudModel::closeRadarOpacity() const {
+    double opacity = 0.0;
+    for (const hud::Radar::Car& car : radar_.cars)
+        if (hud::besideRange(car.blip))
+            opacity = std::max(opacity, car.opacity);
+    return opacity;
+}
+
+QVariantList HudModel::mapSectors() const {
+    QVariantList out;
+    for (const std::string& path : map_.sectorPaths)
+        out.append(text(path));
+    return out;
 }
 
 QVariantList HudModel::leds() const {

@@ -899,7 +899,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [x] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
 | [x] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
 | [x] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
-| [ ] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
+| [x] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
 | [ ] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
 | [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
 | [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
@@ -992,6 +992,21 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
   (`hud-parts-reference.ts`), and the settings' comparison has the saved parts
 - Other than in the web: it opens in a drive only, from the pause (there also from the title screen); the radar shows
   while it is placed, with no car near. Left out: the touch controls' part of it
+
+#### H.7, what it built
+
+- **Racing line**: the cars near on the road with their gaps and how these change, a delta bar with the lap it leads to,
+  the lap's time, the circuit, one cluster at the bottom, a round radar for cars alongside, and a plate of four pages
+  (Tyres, Fuel, Car, and in a race Order). **Endurance**: the whole order with last laps, the times, the conditions, a
+  round rev counter, the car from above, the fuel to the flag, and three pages (Tyres, Relative, Laps). **Pit wall**:
+  tables only: sectors, cars before and behind, the cars near, the delta bar, a call for a car beside, and five pages
+  (Order or Laps, Fuel, Tyres, Car, Damage). The pages change with the mouse; the first two layouts remember theirs
+- What they read is worked out once for all (`hud/field_rows`, `hud/run_book`, `app/hud_tables`: the model's `tables`), so
+  the layouts to come take it from there. 1,500 made-up races, tanks, tyres, sectors and laps print the same words as the
+  web's own components do (`tools/tables-reference.ts` draws them and reads the page). The map has its three sectors' paths
+- Other than in the web: a car's three letters stand where the web has the driver's name (the computer's drivers have no
+  other name here); Pit wall's weather is a plate of its own at the top right; Endurance's conditions have no wind. Left
+  out, as no car here has them: the battery, boost, the moving wing, the differential set from the seat
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

@@ -50,6 +50,7 @@ Item {
         editor: root.scene.hudEditor
         settings: root.scene.settingValues
         onForceTaken: root.scene.takeSuggestedForce()
+        onSettingAsked: (key, value) => root.scene.setSettings({ [key]: value })
         day: root.scene
         className: titleScreen.classNames[titleScreen.car.classId] || "Road"
         classColour: titleScreen.classColours[titleScreen.car.classId] || "amber"

@@ -3,6 +3,7 @@
 #include "app/hud_model.hpp"
 
 #include <QPainter>
+#include <QPainterPath>
 #include <QRadialGradient>
 
 #include <algorithm>
@@ -75,10 +76,60 @@ void RadarItem::resize() {
     update();
 }
 
+void RadarItem::paintClose(QPainter* painter, const hud::Radar& radar) const {
+    constexpr double range = hud::kBesideRange;
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->translate(width() / 2.0, height() / 2.0);
+    painter->scale(width() / (2.0 * range), height() / (2.0 * range));
+    QRadialGradient ground(QPointF(0.0, 0.0), range);
+    ground.setColorAt(0.0, faded(kVoid, 0.8));
+    ground.setColorAt(0.72, faded(kVoid, 0.62));
+    ground.setColorAt(1.0, faded(kVoid, 0.0));
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(ground);
+    painter->drawEllipse(QPointF(0.0, 0.0), range, range);
+    constexpr double reach = range * 0.76;
+    painter->setPen(QPen(faded(HudModel::colour(hud::Tone::Chalk), 0.14), 0.15, Qt::SolidLine, Qt::FlatCap));
+    painter->drawLine(QPointF(0.0, -reach), QPointF(0.0, reach));
+    painter->drawLine(QPointF(-reach, 0.0), QPointF(reach, 0.0));
+
+    QPainterPath disc;
+    disc.addEllipse(QPointF(0.0, 0.0), range * 0.94, range * 0.94);
+    painter->setClipPath(disc);
+    for (const hud::Radar::Car& car : radar.cars) {
+        if (!hud::besideRange(car.blip))
+            continue;
+        painter->save();
+        painter->translate(car.blip.x, -car.blip.z);
+        painter->rotate(car.blip.yaw * kDegrees);
+        painter->setPen(QPen(kVoid, 0.22));
+        painter->setBrush(faded(model_->radarColour(car.blip.car), std::max(0.3, car.opacity)));
+        painter->drawRect(carBox());
+        painter->restore();
+    }
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(kVolt);
+    painter->drawRect(carBox());
+    for (const std::optional<std::size_t>& side : {radar.left, radar.right}) {
+        if (!side || !hud::besideRange(radar.cars[*side].blip))
+            continue;
+        const hud::Radar::Car& car = radar.cars[*side];
+        const double x = car.side * (hud::Radar::kCarWidth / 2.0 + 0.3);
+        const double y = hud::Radar::kCarLength / 2.0 + 0.5;
+        painter->setPen(QPen(HudModel::colour(car.overlap == 2 ? hud::Tone::Loss : hud::Tone::Caution), 0.6,
+                             Qt::SolidLine, Qt::FlatCap));
+        painter->drawLine(QPointF(x, -y), QPointF(x, y));
+    }
+}
+
 void RadarItem::paint(QPainter* painter) {
     if (!model_)
         return;
     const hud::Radar& radar = model_->radar();
+    if (close_) {
+        paintClose(painter, radar);
+        return;
+    }
     constexpr double range = hud::Radar::kRange;
     painter->setRenderHint(QPainter::Antialiasing);
     // From here on in metres, the player's car in the middle

@@ -32,6 +32,8 @@ Item {
     property bool odometerShown: false
     /// The strength that the force's meter suggests, for this car
     signal forceTaken
+    /// A layout's own choice, for the settings file: the page that its box has open
+    signal settingAsked(string key, var value)
 
     /// The car's class, in words and as a badge's colour
     property string className
@@ -556,7 +558,7 @@ Item {
         id: layout
 
         /// By the web's names (layouts.js)
-        readonly property var kinds: ({ blade: blade, trackside: trackside, bare: minimal })
+        readonly property var kinds: ({ blade: blade, trackside: trackside, "pit-wall": pitWall, endurance: endurance, "racing-line": racingLine, bare: minimal })
 
         objectName: "hudLayout"
         anchors.fill: parent
@@ -589,6 +591,48 @@ Item {
             }
         }
         Component {
+            id: pitWall
+
+            PitWallLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+                onChosen: (key, value) => hud.settingAsked(key, value)
+            }
+        }
+        Component {
+            id: endurance
+
+            EnduranceLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+                onChosen: (key, value) => hud.settingAsked(key, value)
+            }
+        }
+        Component {
+            id: racingLine
+
+            RacingLineLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+                onChosen: (key, value) => hud.settingAsked(key, value)
+            }
+        }
+        Component {
             id: minimal
 
             MinimalLayout {
@@ -603,6 +647,12 @@ Item {
         }
     }
 
+    // What the layout goes on under
+    Binding {
+        target: layout.item
+        property: "extraTaken"
+        value: leftExtra.height * hud.fit
+    }
     // Under what the layout has at the top left
     Column {
         id: leftExtra
@@ -628,7 +678,7 @@ Item {
             id: splitGaps
 
             objectName: "hudSplits"
-            visible: hud.settings["hud.splitGaps"] && splitRows.count > 0
+            visible: hud.settings["hud.splitGaps"] && splitRows.count > 0 && !layout.item?.ownSplits
             width: parent.width
             height: splitColumn.height + 22
             color: Ui.Theme.alpha(Ui.Theme.void_, 0.84)
@@ -661,6 +711,7 @@ Item {
             objectName: "damagePanel"
             width: parent.width
             damage: hud.model.damage
+            visible: damage.overall !== undefined && !layout.item?.ownDamage
         }
     }
 
@@ -680,7 +731,7 @@ Item {
 
 
     // Bottom right: the in-car menu, beside the layout's instrument where there is room for it, else above; or at the top
-    // right, under what the layout has there.
+    // right, under what the layout has there; or over the box that the layout has in a bottom corner.
     // Which of them holds until the room is 8 px past the limit, so a line that grows doesn't make it hop
     Mfd {
         id: mfdPanel
@@ -693,22 +744,26 @@ Item {
         readonly property real room: hud.width / 2 - hud.cornerEdge - (layout.item?.bottomWidth ?? 0) / 2 * hud.fitOf("bottom-center")
                                       - widest * hud.fitOf("bottom-right")
         readonly property bool atTop: (layout.item?.menuTop ?? 0) > 0
+        readonly property string over: layout.item?.menuOver ?? ""
+        readonly property bool atLeft: over === "left"
+        readonly property string corner: atTop ? "top-right" : atLeft ? "bottom-left" : "bottom-right"
         property bool beside: true
         onRoomChanged: beside = room >= (beside ? -8 : 8)
 
-        readonly property real floor: hud.edge + (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fitOf("bottom-center")))
+        readonly property real floor: hud.edge + (over !== "" ? ((atLeft ? layout.item.leftTaken : layout.item.rightTaken) + 8) * hud.fit
+                                                  : beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fitOf("bottom-center")))
         readonly property real ceiling: atTop ? layout.item.menuTop + (visible ? (height + 8) * hud.fit : 0) : 0
-        x: hud.width - hud.cornerEdge - width
+        x: atLeft ? hud.cornerEdge : hud.width - hud.cornerEdge - width
         y: atTop ? layout.item.menuTop : hud.height - floor - (suspensionPlate.visible ? (suspensionPlate.height + 8) * hud.fit : 0) - height
         transform: [
             Scale {
-                origin.x: mfdPanel.width
+                origin.x: mfdPanel.atLeft ? 0 : mfdPanel.width
                 origin.y: mfdPanel.atTop ? 0 : mfdPanel.height
                 xScale: hud.fit
                 yScale: hud.fit
             },
-            PartMove { editor: hud.editor; target: mfdPanel; part: mfdPanel.atTop ? "top-right" : "bottom-right"
-                       originY: mfdPanel.atTop ? hud.edge : hud.height - mfdPanel.floor }
+            PartMove { editor: hud.editor; target: mfdPanel; part: mfdPanel.corner
+                       originY: mfdPanel.atTop ? hud.edge : hud.height - (mfdPanel.over !== "" ? hud.edge : mfdPanel.floor) }
         ]
     }
     // Under it, for whoever asked to see how the suspension works
@@ -719,17 +774,17 @@ Item {
         now: hud.model.suspension
         className: hud.className
         classColour: hud.classColour
-        x: hud.width - hud.cornerEdge - width
+        x: mfdPanel.atLeft ? hud.cornerEdge : hud.width - hud.cornerEdge - width
         y: mfdPanel.atTop ? mfdPanel.ceiling : hud.height - mfdPanel.floor - height
         transform: [
             Scale {
-                origin.x: suspensionPlate.width
+                origin.x: mfdPanel.atLeft ? 0 : suspensionPlate.width
                 origin.y: mfdPanel.atTop ? 0 : suspensionPlate.height
                 xScale: hud.fit
                 yScale: hud.fit
             },
-            PartMove { editor: hud.editor; target: suspensionPlate; part: mfdPanel.atTop ? "top-right" : "bottom-right"
-                       originY: mfdPanel.atTop ? hud.edge : hud.height - mfdPanel.floor }
+            PartMove { editor: hud.editor; target: suspensionPlate; part: mfdPanel.corner
+                       originY: mfdPanel.atTop ? hud.edge : hud.height - (mfdPanel.over !== "" ? hud.edge : mfdPanel.floor) }
         ]
     }
     // The lap just driven, above what it would cover at the bottom right
@@ -739,8 +794,8 @@ Item {
         objectName: "lapSummary"
         // In the window's own pixels: over the menu or what the layout has in that corner, and over the bottom's middle
         // where it reaches so far
-        readonly property real overCorner: (layout.item?.rightTaken ?? 0) > 0 ? hud.height - hud.edge - layout.item.rightTaken * hud.fit
-                                           : mfdPanel.visible && !mfdPanel.atTop ? mfdPanel.y + mfdPanel.height * (1 - hud.fit) : hud.height
+        readonly property real overCorner: mfdPanel.visible && mfdPanel.corner === "bottom-right" ? mfdPanel.y + mfdPanel.height * (1 - hud.fit)
+                                           : (layout.item?.rightTaken ?? 0) > 0 ? hud.height - hud.edge - layout.item.rightTaken * hud.fit : hud.height
         readonly property bool overMiddle: hud.width - 16 - width < hud.width / 2 + (layout.item?.bottomWidth ?? 0) / 2 * hud.fit
         readonly property real bottomAt: Math.min(hud.height - 16, overCorner - 10, overMiddle ? hud.height - hud.edge - (layout.item?.bottomTaken ?? 0) * hud.fit - 10 : hud.height)
 
@@ -770,19 +825,22 @@ Item {
         property bool beside: true
         onRoomChanged: beside = room >= (beside ? -8 : 8)
 
-        anchors.left: parent.left
-        anchors.leftMargin: hud.cornerEdge
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fitOf("bottom-center")))
-                              + ((layout.item?.leftTaken ?? 0) > 0 ? (layout.item.leftTaken + 8) * hud.fit : 0)
+        /// In the other corner, over what the layout has there
+        readonly property bool atRight: layout.item?.forceAtRight ?? false
+        readonly property real taken: (atRight ? layout.item?.rightTaken : layout.item?.leftTaken) ?? 0
+
+        x: atRight ? hud.width - hud.cornerEdge - width : hud.cornerEdge
+        y: hud.height - height - hud.edge - (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fitOf("bottom-center")))
+           - (taken > 0 ? (taken + 8) * hud.fit : 0)
         spacing: 8
         transform: [
             Scale {
+                origin.x: inputs.atRight ? inputs.width : 0
                 origin.y: inputs.height
                 xScale: hud.fit
                 yScale: hud.fit
             },
-            PartMove { editor: hud.editor; target: inputs; part: "bottom-left"; originY: (layout.item?.leftTaken ?? 0) > 0 ? hud.height - hud.edge : inputs.y + inputs.height }
+            PartMove { editor: hud.editor; target: inputs; part: inputs.atRight ? "bottom-right" : "bottom-left"; originY: inputs.taken > 0 ? hud.height - hud.edge : inputs.y + inputs.height }
         ]
 
         InputsPlate {

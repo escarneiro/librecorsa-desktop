@@ -136,7 +136,7 @@ const out = CIRCUITS.map(([id, text]) => {
   return {
     id,
     track: text,
-    map: { w: map.w, h: map.h, path: map.path, lengthM: map.lengthM, unitsPerM: map.unitsPerM, points: map.points },
+    map: { w: map.w, h: map.h, path: map.path, sectorPaths: map.sectorPaths, lengthM: map.lengthM, unitsPerM: map.unitsPerM, points: map.points },
     places,
     views,
   };

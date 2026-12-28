@@ -203,6 +203,15 @@ TEST_CASE("the radar sees the others from the player's seat") {
     CHECK_FALSE(radarBlip(0, place + Vector3{30.01, 0.0, 0.0}, turn, place, turn));
 }
 
+TEST_CASE("the Racing line's radar has the cars within its ring") {
+    const double far = kBesideRange + Radar::kCarLength / 2.0;
+    CHECK(besideRange({.car = 0, .x = -9.4, .z = far - 0.1}));
+    CHECK(besideRange({.car = 0, .x = 9.4, .z = 0.1 - far}));
+    CHECK_FALSE(besideRange({.car = 0, .x = 9.6}));
+    CHECK_FALSE(besideRange({.car = 0, .z = far + 0.1}));
+    CHECK_FALSE(besideRange({.car = 0, .z = -far - 0.1}));
+}
+
 TEST_CASE("a name follows a picture that is moved aside") {
     CarNames names;
     CarNames::View view{.eye = {},

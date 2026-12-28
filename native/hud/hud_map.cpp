@@ -63,6 +63,26 @@ HudMap buildHudMap(const Track& track) {
     }
     if (!course)
         out.path += "Z";
+    for (std::size_t sector = 0; sector < out.sectorPaths.size(); sector++) {
+        const auto inside = [&](std::size_t k) {
+            return samples[order[k]].sector == static_cast<int>(sector) + 1;
+        };
+        std::string& path = out.sectorPaths[sector];
+        const auto add = [&](std::size_t k, bool begins) {
+            const auto& [x, y] = out.points[order[k]];
+            path += (begins ? "M" : "L") + js::toFixed(x, 1) + " " + js::toFixed(y, 1);
+        };
+        for (std::size_t k = 0; k < order.size(); k++) {
+            if (!inside(k))
+                continue;
+            add(k, k == 0 || !inside(k - 1));
+            // One of the next sector too, so that they join
+            const bool last = k + 1 == order.size();
+            const std::size_t next = last ? 0 : k + 1;
+            if (!(last && course) && !inside(next))
+                add(next, false);
+        }
+    }
     out.w = js::round((maxX - minX) / span * 1000.0);
     out.h = js::round((maxZ - minZ) / span * 1000.0);
     out.unitsPerM = 1000.0 / span;

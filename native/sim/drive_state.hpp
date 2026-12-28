@@ -56,6 +56,8 @@ struct ChassisReading {
     double height = 0.0;
     /// The front's share of the downforce (percent), 0 without any
     double balance = 0.0;
+    /// N
+    double downforce = 0.0;
     /// What the differential holds the driven wheels together with (Nm)
     double locking = 0.0;
     /// It touches a barrier

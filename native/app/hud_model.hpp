@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/hud_tables.hpp"
 #include "hud/blade.hpp"
 #include "hud/cars_about.hpp"
 #include "hud/frame_rate.hpp"
@@ -52,6 +53,8 @@ class HudModel : public QObject {
     Q_PROPERTY(QString delta READ delta NOTIFY changed)
     Q_PROPERTY(QColor deltaColor READ deltaColor NOTIFY changed)
     Q_PROPERTY(double deltaBar READ deltaBar NOTIFY changed)
+    /// To the best lap (s), 0 without one
+    Q_PROPERTY(double deltaSeconds READ deltaSeconds NOTIFY changed)
     Q_PROPERTY(bool deltaGaining READ deltaGaining NOTIFY changed)
     Q_PROPERTY(QString rpm READ rpm NOTIFY changed)
     Q_PROPERTY(double rpmBar READ rpmBar NOTIFY changed)
@@ -84,8 +87,8 @@ class HudModel : public QObject {
     /// TC, ABS, bias and the engine's map: {name, value, off, working}
     Q_PROPERTY(QVariantList electronics READ electronics NOTIFY cellsChanged)
 
-    /// The pedals, what the aids let through of them, and the front wheels: {throttle, throttleOut, tc,
-    /// brake, brakeOut, abs, steer, angle ("12.3°")}. The trace of them is `trace`
+    /// The pedals, what the aids let through of them, and the front wheels: {clutch, throttle, throttleOut,
+    /// tc, brake, brakeOut, abs, steer, angle ("12.3°")}. The trace of them is `trace`
     Q_PROPERTY(QVariantMap pedals READ pedals NOTIFY inputsChanged)
     /// The steering wheel's force, while one has it: {force, clips, peak, amount, peakText, suggested (0 for
     /// none), suggestion}; else empty
@@ -95,11 +98,18 @@ class HudModel : public QObject {
     /// The cars before and behind the player's in the race: {code, colour, ahead, gap, change, trend}
     /// (`hud::SplitLine`)
     Q_PROPERTY(QVariantList splits READ splits NOTIFY splitsChanged)
+    /// How far a car is beside the player's on each side: {left, right}, 0 for none, 1 in part, 2 fully
+    Q_PROPERTY(QVariantMap beside READ beside NOTIFY radarChanged)
+    /// Of a radar that only looks beside the car (`hud::besideRange`)
+    Q_PROPERTY(double closeRadarOpacity READ closeRadarOpacity NOTIFY radarChanged)
     /// Of the radar (0 to 1), 0 with nobody close
     Q_PROPERTY(double radarOpacity READ radarOpacity NOTIFY radarChanged)
     /// Over the other cars, the nearest first: {label, place ("P3" or empty), podium (1 to 3, else 0),
     /// fastest, opacity, x, y (its bottom's middle, px)}
     Q_PROPERTY(QVariantList names READ names NOTIFY namesChanged)
+
+    /// The race's tables, the run's laps, the fuel and the tyres in full
+    Q_PROPERTY(QObject* tables READ tables CONSTANT)
 
     // What only some layouts show, worked out while one of them does (`setLayout`)
     /// Rev lights from the left, transparent while dark
@@ -168,6 +178,9 @@ class HudModel : public QObject {
 
     /// The circuit as SVG path data, in map units (`HudMap`)
     Q_PROPERTY(QString mapPath READ mapPath NOTIFY mapChanged)
+    /// Each sector of it; and how wide and high the whole is (map units)
+    Q_PROPERTY(QVariantList mapSectors READ mapSectors NOTIFY mapChanged)
+    Q_PROPERTY(QPointF mapSize READ mapSize NOTIFY mapChanged)
     /// Zoomed round the car, heading up
     Q_PROPERTY(bool mapLocal READ mapLocal NOTIFY mapChanged)
     /// The warnings as one slim line each, without the detail
@@ -278,6 +291,7 @@ public:
     QVariantList leds() const;
     QString delta() const { return text(r_.delta); }
     QColor deltaColor() const { return colour(r_.deltaTone); }
+    double deltaSeconds() const { return deltaS_.value_or(0.0); }
     double deltaBar() const { return r_.deltaBar; }
     bool deltaGaining() const { return r_.deltaGaining; }
     QString rpm() const { return text(r_.rpm); }
@@ -306,9 +320,15 @@ public:
     QVariantMap force() const { return force_; }
     QString frameRate() const;
     QVariantList splits() const { return splits_; }
+    QObject* tables() { return &tables_; }
+    HudTables& tableModel() { return tables_; }
+    QVariantMap beside() const;
+    double closeRadarOpacity() const;
     double radarOpacity() const { return radar_.opacity; }
     QVariantList names() const { return names_; }
-    QVariantList revStrip() const;
+    QVariantList revStrip() const { return revLights(12); }
+    /// So many rev lights: a binding also has to read `rpm`
+    Q_INVOKABLE QVariantList revLights(int lights) const;
     QString revs() const;
     double revDial() const;
     QVariantMap sessionLine() const { return sessionLine_; }
@@ -332,10 +352,14 @@ public:
     QVariantMap recovery() const { return recovery_; }
     QVariantMap damage() const { return damage_; }
     QVariantMap damageAlert() const { return damageAlert_; }
-    QString session() const { return QStringLiteral("Practice"); }
+    QString session() const {
+        return qualifying_.isEmpty() ? QStringLiteral("Practice") : QStringLiteral("Qualifying");
+    }
     QString lapWord() const { return lapWord_; }
     QString odometer() const { return odometer_; }
     QString mapPath() const { return mapPath_; }
+    QVariantList mapSectors() const;
+    QPointF mapSize() const { return {map_.w, map_.h}; }
     bool mapLocal() const { return view_.local; }
     bool noticesCompact() const { return noticesCompact_; }
     QVariantMap limits() const;
@@ -405,6 +429,8 @@ private:
     hud::InputTrace trace_;
     hud::InputSample inputs_;
     double steeringLock_ = 0.0;
+    double clutch_ = 0.0;
+    HudTables tables_;
     // The aids work on the pedals
     bool tractionWorks_ = false;
     bool absWorks_ = false;

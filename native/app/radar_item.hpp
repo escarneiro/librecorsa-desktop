@@ -1,5 +1,7 @@
 #pragma once
 
+#include "hud/cars_about.hpp"
+
 #include <QPointer>
 #include <QQuickPaintedItem>
 
@@ -18,6 +20,8 @@ class RadarItem : public QQuickPaintedItem {
     /// As the Trackside layout has it: a cross on a darker ground, the arcs farther out, each car in its own
     /// colour
     Q_PROPERTY(bool bare MEMBER bare_ NOTIFY bareChanged)
+    /// As the Racing line layout has it: only what is beside the car, larger, and a bar on that side
+    Q_PROPERTY(bool close MEMBER close_ NOTIFY closeChanged)
 
 public:
     explicit RadarItem(QQuickItem* parent = nullptr);
@@ -33,16 +37,19 @@ signals:
     void modelChanged();
     void detailChanged();
     void bareChanged();
+    void closeChanged();
 
 protected:
     void geometryChange(const QRectF& now, const QRectF& before) override;
 
 private:
     void resize();
+    void paintClose(QPainter* painter, const hud::Radar& radar) const;
 
     QPointer<HudModel> model_;
     qreal detail_ = 1.0;
     bool bare_ = false;
+    bool close_ = false;
 };
 
 } // namespace lcd

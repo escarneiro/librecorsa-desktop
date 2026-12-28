@@ -238,6 +238,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"hud", "mfdAutoCollapse"}, s.mfdFolds);
     visit.choice({"desktop", "mfdTab"}, s.mfdTab, {"car", "pit", "info"});
     visit.choice({"desktop", "mfdSheet"}, s.mfdSheet, {"rel", "stnd", "tyre"});
+    visit.choice({"desktop", "racingLinePage"}, s.racingLinePage, {"tyres", "fuel", "car", "order"});
+    visit.choice({"desktop", "endurancePage"}, s.endurancePage, {"tyres", "relative", "laps"});
     visit.pitPlans({"desktop", "pitPlans"}, s.pitPlans);
     visit.presets({"tunerPresets"}, s.tunerPresets);
     visit.choice({"graphics", "quality"}, s.quality, {"low", "medium", "high"});

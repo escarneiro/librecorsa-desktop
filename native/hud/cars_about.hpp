@@ -69,6 +69,11 @@ struct Radar {
 /// Those ahead in the driver's own sight are left out, and far ones fade
 Radar radarOf(std::span<const RadarBlip> blips);
 
+/// Of a radar that shows the cars beside only, from its middle to its edge (m) (`RacingLineHud.tsx`)
+inline constexpr double kBesideRange = 9.5;
+/// It is on that one
+bool besideRange(const RadarBlip& blip);
+
 /// The arc that warns of a car beside: round the player's, from one angle to the other (rad, + upwards from
 /// the right, as in mathematics)
 struct RadarArc {

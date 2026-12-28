@@ -312,6 +312,10 @@ struct PlayerSettings {
     /// `desktop.mfdSheet`: the web keeps them in the browser's storage)
     std::string mfdTab = "info";
     std::string mfdSheet = "rel";
+    /// The page that the Racing line and Endurance layouts of the HUD last had open (kept there by the web
+    /// too)
+    std::string racingLinePage = "tyres";
+    std::string endurancePage = "tyres";
     /// The plans for a stop (`desktop.pitPlans`: in the browser's storage too)
     PitPlans pitPlans = kUsualPitPlans;
     /// `tunerPresets`

@@ -50,6 +50,18 @@ Item {
     /// It shows them itself
     property bool ownInputs: false
     property bool ownRadar: false
+    property bool ownDamage: false
+    property bool ownSplits: false
+    /// The in-car menu goes over the layout's own box in this corner: "right", "left" (so high as `rightTaken` or
+    /// `leftTaken`), or where it finds room with neither
+    property string menuOver: ""
+    /// The wheel's force meter goes to the bottom right, over what the layout has there
+    property bool forceAtRight: false
+    /// How high what Hud.qml has under `extraY` is (px), so that the layout can go on below it
+    property real extraTaken: 0
+
+    /// The player chose something that the settings file keeps
+    signal chosen(string key, var value)
 
     readonly property color volt: "#ccff00"
     readonly property color cyan: "#00e5ff"
@@ -61,6 +73,7 @@ Item {
     readonly property color chalk: "#f5f7fa"
     readonly property color fog: "#c5cbd8"
     readonly property color loss: "#ff2a3c"
+    readonly property color hair: "#14ffffff" // white at 8 %
     // The skew of every slanted part: -12°
     readonly property real slant: Math.tan(12 * Math.PI / 180)
 

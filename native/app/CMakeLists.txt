@@ -21,6 +21,8 @@ add_executable(librecorsa-desktop
     hud_editor_model.hpp
     hud_model.cpp
     hud_model.hpp
+    hud_tables.cpp
+    hud_tables.hpp
     key_codes.cpp
     key_codes.hpp
     line_guide.cpp
@@ -93,16 +95,26 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
     qml/hud/BladeLayout.qml
     qml/hud/CircuitMap.qml
+    qml/hud/Corner.qml
+    qml/hud/CutPlate.qml
+    qml/hud/EnduranceLayout.qml
+    qml/hud/GapMove.qml
+    qml/hud/Heading.qml
     qml/hud/HudLayout.qml
     qml/hud/Label.qml
     qml/hud/MinimalLayout.qml
     qml/hud/Mono.qml
     qml/hud/PartMove.qml
+    qml/hud/PitWallLayout.qml
+    qml/hud/Plaque.qml
+    qml/hud/RacingLineLayout.qml
     qml/hud/Rule.qml
     qml/hud/Slanted.qml
     qml/hud/Tight.qml
     qml/hud/TightLabel.qml
+    qml/hud/TrackMap.qml
     qml/hud/TracksideLayout.qml
+    qml/hud/WeatherPlate.qml
     qml/hud/layouts.js
     qml/race/QualifyingClock.qml
     qml/race/PodiumBoard.qml

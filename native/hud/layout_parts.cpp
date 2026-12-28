@@ -188,6 +188,8 @@ std::vector<RoadRow> roadRows(const RaceState& race, double lapLength, std::opti
                     row.trend = (*split->grew < 0.0) == before ? 1 : -1;
             }
         }
+        if (!it.player)
+            row.road = (near.gap > 0.0 ? "\u2212" : "+") + formatGap(near.gap, true);
         if (near.laps != 0)
             row.laps = (near.laps > 0 ? "+" : "\u2212") + std::to_string(std::abs(near.laps)) + "L";
         out.push_back(std::move(row));

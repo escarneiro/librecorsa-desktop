@@ -771,7 +771,7 @@ const char* SelfTest::tryRaceScreens() {
         return item != nullptr ? item->property("text").toString() : QString();
     };
     const auto* race = static_cast<RaceModel*>(scene.race());
-    const auto* hud = static_cast<HudModel*>(scene.hud());
+    auto* hud = static_cast<HudModel*>(scene.hud());
     if (text("hudRaceLap") != "1 lap" || visibleItem(root, "hudOrderHeader") != nullptr)
         return "the HUD doesn't say that it is a race";
     const QVariantList order = race->order();
@@ -800,6 +800,38 @@ const char* SelfTest::tryRaceScreens() {
         mfd->standings().value("rows").toList().size() != 4 || text("mfdRange").isEmpty())
         return "the in-car menu doesn't show the race's standings";
     scene.changeSettings(before);
+    // The order in the layouts with tables of their own
+    struct Table {
+        const char* layout;
+        const char* row;
+        int rows;
+    };
+    for (const Table& table : {Table{"racing-line", "racingLineRow", 4},
+                               Table{"endurance", "enduranceRow", 4}, Table{"pit-wall", "pitWallRow", 4}}) {
+        scene.setSettings({{"hud.preset", table.layout}});
+        const auto drawn = [&] {
+            int count = 0;
+            std::vector<QQuickItem*> left{root};
+            while (!left.empty()) {
+                QQuickItem* item = left.back();
+                left.pop_back();
+                if (!item->isVisible())
+                    continue;
+                count += item->objectName() == table.row ? 1 : 0;
+                for (QQuickItem* child : item->childItems())
+                    left.push_back(child);
+            }
+            return count;
+        };
+        if (!soon([&] { return drawn() == table.rows; }))
+            return "a layout with tables doesn't show the race's order";
+    }
+    const QVariantMap mine = hud->tableModel().rows().value(3).toMap();
+    const bool told =
+        mine["player"].toBool() && mine["position"].toInt() == 4 && text("pitWallPlace") == "P4";
+    scene.changeSettings(before);
+    if (!told || !soon([&] { return visibleItem(root, "hudOrderRow") != nullptr; }))
+        return "the race's tables don't know the player";
     return nullptr;
 }
 
@@ -2677,7 +2709,7 @@ const char* SelfTest::tryHudEditor(QQuickItem* settings) {
 
 const char* SelfTest::tryLayouts() {
     SceneControls& scene = window_.scene();
-    const auto* hud = qobject_cast<HudModel*>(scene.hud());
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
     QQuickItem* root = window_.overlay()->root();
     const auto shows = [&](const char* name) { return visibleItem(root, name) != nullptr; };
     const auto text = [&](const char* name) {
@@ -2707,6 +2739,55 @@ const char* SelfTest::tryLayouts() {
                text("minimalLap") == hud->lapWord() && hud->revStrip().size() == 12 &&
                !shows("minimalFlag") && shows("hudInputsMiddle") && top("mfd") > root->height() / 2.0;
     });
+    // The three with pages: a page asked for shows, and two of them remember it
+    QObject* tables = hud->tables();
+    const auto page = [&](const char* tab, const char* setting) {
+        QQuickItem* item = visibleItem(root, tab);
+        if (item == nullptr)
+            return false;
+        const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, at, window_.mapToGlobal(at), Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                              Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        }
+        QCoreApplication::sendPostedEvents();
+        return setting == nullptr ||
+               scene.settingValues()[setting].toString() == QString(tab).section('-', 1);
+    };
+    const auto counted = [&](const char* name, int least) {
+        return tables->property(name).toList().size() >= least;
+    };
+    scene.setSettings({{"hud.preset", "racing-line"}, {"hud.inputTrace", false}});
+    const bool racingLine = driveUntil(3.0,
+                                       [&](const DriveState&) {
+                                           return shows("racingLineCluster") && !shows("minimalPlate") &&
+                                                  text("racingLineSpeed") == hud->speed() &&
+                                                  text("racingLineGear") == hud->gear() &&
+                                                  counted("sectors", 3) && counted("tyres", 4);
+                                       }) &&
+                            page("racingLineTab-fuel", "desktop.racingLinePage");
+    scene.setSettings({{"hud.preset", "endurance"}});
+    const bool endurance = driveUntil(3.0,
+                                      [&](const DriveState&) {
+                                          return shows("enduranceGear") && !shows("racingLineCluster") &&
+                                                 text("enduranceSpeed") == hud->speed() &&
+                                                 text("enduranceGear") == hud->gear() &&
+                                                 text("enduranceClock") == hud->lapClock() &&
+                                                 // The in-car menu stands on the pages
+                                                 top("mfd") > 0.0 && top("mfd") < top("endurancePage");
+                                      }) &&
+                           page("enduranceTab-laps", "desktop.endurancePage");
+    scene.setSettings({{"hud.preset", "pit-wall"}});
+    const bool pitWall =
+        driveUntil(3.0,
+                   [&](const DriveState&) {
+                       return shows("pitWallPlace") && !shows("enduranceGear") &&
+                              text("pitWallSpeed") == hud->speed() && text("pitWallGear") == hud->gear() &&
+                              text("pitWallClock") == hud->lapClock() && shows("pitWallTyre");
+                   }) &&
+        page("pitWallTab-damage", nullptr) && !shows("pitWallTyre");
     // One that isn't here yet, as a later version may have saved it
     scene.setSettings({{"hud.preset", "grand-prix"}, {"hud.inputTrace", false}});
     const bool other = driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); });
@@ -2716,6 +2797,12 @@ const char* SelfTest::tryLayouts() {
         return "the Trackside layout doesn't show the drive";
     if (!bare)
         return "the Minimal layout doesn't show the drive";
+    if (!racingLine)
+        return "the Racing line layout doesn't show the drive, or its pages don't change";
+    if (!endurance)
+        return "the Endurance layout doesn't show the drive, or its pages don't change";
+    if (!pitWall)
+        return "the Pit wall layout doesn't show the drive, or its pages don't change";
     if (!other || !kept)
         return "another layout loses the lap, or an unknown one doesn't show as Blade";
     return driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); }) ? nullptr

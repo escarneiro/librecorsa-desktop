@@ -54,6 +54,8 @@ struct RoadRow {
     /// The gap's change, once known; and whether it is to the player's good (1), isn't (-1) or stays (0)
     std::string change;
     int trend = 0;
+    /// To it along the road, as the Endurance layout counts it: "−1.204" for a car ahead
+    std::string road;
 
     bool operator==(const RoadRow&) const = default;
 };

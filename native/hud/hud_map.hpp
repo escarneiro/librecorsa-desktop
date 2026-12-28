@@ -21,6 +21,8 @@ struct HudMap {
     /// The samples in driving order as SVG path data ("M12.3 45.6L…", "Z" closing a circuit), to 1 place as the web
     /// writes it; a point-to-point course starts before its start line and leaves out the stretch with no road
     std::string path;
+    /// The same for each sector, reaching into the next one so that they join
+    std::array<std::string, 3> sectorPaths;
     double lengthM = 0.0;
     double unitsPerM = 0.0;
 };

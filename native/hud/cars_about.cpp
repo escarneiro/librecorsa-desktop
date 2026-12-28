@@ -125,6 +125,10 @@ Radar radarOf(std::span<const RadarBlip> blips) {
     return out;
 }
 
+bool besideRange(const RadarBlip& blip) {
+    return std::abs(blip.x) < kBesideRange && std::abs(blip.z) < kBesideRange + Radar::kCarLength / 2.0;
+}
+
 RadarArc radarArc(const Radar::Car& beside) {
     const double across = std::abs(beside.blip.x);
     const double shift = js::atan2(beside.blip.z, js::max(2.5, across)) * 0.45;
