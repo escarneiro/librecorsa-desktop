@@ -2132,8 +2132,8 @@ SceneState SceneControls::drawn() {
         if (qualifying_ && live_->state().race != nullptr)
             raceBegins(*live_->state().race);
         const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
-        const RaceDrivers drivers = RaceDrivers::of(
-            settings_, live_->state().race != nullptr ? live_->state().race->order.size() : 0);
+        // Not by the race's own list: each `state()` may be a newer one, in which the race has only just begun
+        const RaceDrivers drivers = RaceDrivers::of(settings_, others_.count() + 1);
         hud_.setForce(forceReading());
         hud_.gameModel().setDevice(kDeviceNames[static_cast<std::size_t>(controls_.drivenWith())]);
         hud_.setTakeOverKey(controls_.onPedals() ? QString() : autopilotKey_);
