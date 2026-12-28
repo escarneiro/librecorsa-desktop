@@ -15,7 +15,10 @@ const layouts = [
     { id: "tinypedal", label: "TinyPedal", detail: "Telemetry bars, trailing trace, relative, and fuel", author: "s-victor", licence: "GPL-3.0", link: "https://github.com/TinyPedal/TinyPedal" },
     { id: "irdashies", label: "irDashies", detail: "Standings, lap timer, inputs and shift lights", author: "tariknz", licence: "MIT", link: "https://github.com/tariknz/irdashies" },
     { id: "racevision", label: "RaceVision", detail: "Standings, relative, input pill and graph", author: "mpavich2", licence: "MIT", link: "https://github.com/mpavich2/RaceVision" },
-    { id: "h2h", label: "Head to Head", detail: "Cars ahead and behind, with gaps and lap deltas", author: "emilioSp", licence: "MIT", link: "https://github.com/emilioSp/h2h-iracing" }
+    { id: "h2h", label: "Head to Head", detail: "Cars ahead and behind, with gaps and lap deltas", author: "emilioSp", licence: "MIT", link: "https://github.com/emilioSp/h2h-iracing" },
+    { id: "retro", label: "Retro UI", detail: "Warm instruments: round dial, delta bar, laps", author: "toastbuilds", licence: "MIT", link: "https://github.com/toastbuilds/assetto-corsa-retro-engineering-hud" },
+    { id: "blocks", label: "Blocks", detail: "Square dark blocks: timing, sectors, tyres, fuel", author: "C1XTZ", licence: "GPL-3.0", link: "https://github.com/C1XTZ/ac-rennsporthud" },
+    { id: "grand-prix", label: "Grand Prix", detail: "Race order, round speed cluster, gear and laps", author: "adamikoo", licence: "MIT", link: "https://github.com/adamikoo", site: "AvgSpots", siteLink: "https://avgspots.com" }
 ];
 
 /// Any that isn't here shows as Blade

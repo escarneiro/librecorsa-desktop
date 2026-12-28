@@ -104,6 +104,9 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/hud/IrDashiesLayout.qml
     qml/hud/RaceVisionLayout.qml
     qml/hud/TinyPedalLayout.qml
+    qml/hud/RetroLayout.qml
+    qml/hud/BlocksLayout.qml
+    qml/hud/GrandPrixLayout.qml
     qml/hud/Arc.qml
     qml/hud/BladeLayout.qml
     qml/hud/CircuitMap.qml

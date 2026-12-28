@@ -77,6 +77,7 @@ Item {
         race: root.scene.race
         show: root.scene.raceShow
         topTaken: Math.max(hud.topTaken, hud.mirrorEnd, hud.layoutEnd)
+        bottomTaken: hud.centreTaken
         fit: hud.fit
         editor: root.scene.hudEditor
         bindings: root.scene.bindings

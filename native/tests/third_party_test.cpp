@@ -2,6 +2,7 @@
 // functions, for the same made-up cars and races (tests/third_party_reference.inc, from
 // tools/third-party-reference.ts)
 #include "fingerprint.hpp"
+#include "hud/race_screens.hpp"
 #include "hud/third_party.hpp"
 #include "hud/tiny_pedal.hpp"
 
@@ -344,4 +345,119 @@ TEST_CASE("a car in the pit lane says so, and for how long it has stood in its b
     CHECK(pitWord(rows[1]) == "PIT 2.4");
     CHECK(pitWord(rows[2]) == "PIT");
     CHECK(pitWord(ListRow{.out = true, .inPits = true}).empty());
+}
+
+TEST_CASE("Blocks' colours, words and flag are the web version's") {
+    check("blocks", [](Made& made, Fingerprint& print) {
+        const auto time = [&] { return 60000.0 + made.number(5.0) / 2.0; };
+        const double ms = time();
+        const std::optional<double> delta =
+            made.maybe(0.1, [&] { return made.chance(0.05) ? kNaN : made.within(-13.0, 13.0); });
+        const auto best = made.maybe(0.2, time);
+        const auto previous = made.maybe(0.3, time);
+        const Tone tone = blocksSector(ms, best, previous, made.chance(0.5));
+        print.add(tone == Tone::Best ? 0 : tone == Tone::Gain ? 1 : tone == Tone::Loss ? 2 : 3);
+        print.add(blocksDelta(delta));
+    });
+    check("flagRow", [](Made& made, Fingerprint& print) {
+        const bool final = made.chance(0.4);
+        std::optional<RaceState> race;
+        if (!made.chance(0.15)) {
+            race = RaceState{};
+            race->phase = RaceState::Phase::Racing;
+            // The last lap, or not
+            race->laps = 5;
+            race->lap = final ? 5 : 2;
+            if (made.chance(0.15)) {
+                race->safetyCar = SafetyCar::Shown{};
+                race->safetyCar->ending = made.chance(0.5);
+                race->safetyCar->spare = made.within(-1.5, 1.5);
+            }
+            if (!made.chance(0.6))
+                race->yellow = std::array{Yellow::Single, Yellow::Double}[made.pick(2.0)];
+            if (made.chance(0.15))
+                race->phase = RaceState::Phase::Finished;
+            if (made.chance(0.3))
+                race->blue = BlueFlags::Shown{.car = 7};
+            const bool warned = made.chance(0.5);
+            if (race->blue)
+                race->blue->warned = warned;
+            race->order.push_back({.player = true, .lap = race->lap});
+            const bool disqualified = made.chance(0.2);
+            const bool out = made.chance(0.2);
+            // While it races, the car is in it
+            const bool over = race->phase == RaceState::Phase::Finished;
+            race->order[0].disqualified = over && disqualified;
+            race->order[0].out = over && out;
+        }
+        LimitsReading limits;
+        limits.quarters = made.chance(0.5);
+        if (made.chance(0.1)) {
+            limits.pending = LimitsReading::Pending{};
+            limits.pending->stage = LimitsReading::Pending::Stage::GiveBack;
+        }
+        if (made.chance(0.15)) {
+            LimitsCall call;
+            call.kind = LimitsCall::Kind::LapDeleted;
+            limits.call = std::make_shared<const LimitsCall>(call);
+        }
+        limits.of = made.chance(0.3) ? 0 : 3;
+        limits.points = limits.quarters ? made.number(12.0) / 4.0 : made.number(3.0);
+        const bool off = made.chance(0.3);
+        const double lapTime = made.within(0.0, 12000.0);
+        const auto got = blocksFlag(race ? &*race : nullptr, limits, off, made.chance(0.3), lapTime,
+                                    [](std::size_t car) { return std::string(car == 7 ? "ABC" : "?"); });
+        print.add(got ? static_cast<double>(got->kind) : -1.0);
+        if (got)
+            addText(print, got->text);
+    });
+    // Half a millisecond is no difference, nor is half a second too fast for the safety car
+    CHECK(blocksSector(60000.49, 60000.0, {}, true) == Tone::Best);
+    CHECK(blocksSector(60000.51, 60000.0, {}, true) == Tone::Caution);
+    RaceState race;
+    race.phase = RaceState::Phase::Racing;
+    race.safetyCar = SafetyCar::Shown{};
+    const auto kind = [&](double spare) {
+        race.safetyCar->spare = spare;
+        return blocksFlag(&race, {}, false, false, 0.0, {})->kind;
+    };
+    CHECK(kind(-0.49) == BlocksFlag::Kind::Yellow);
+    CHECK(kind(-0.51) == BlocksFlag::Kind::Wrong);
+}
+
+TEST_CASE("the gaps in Blocks and Grand Prix are the web version's") {
+    check("gapWords", [](Made& made, Fingerprint& print) {
+        RaceState race;
+        race.order = field(made);
+        for (RaceState::Standing& it : race.order)
+            it.lap = 1 + made.number(5.0);
+        const GapsTo gaps = made.chance(0.5) ? GapsTo::Leader : GapsTo::Player;
+        // As in the web, whose sum needs the gap of the car before
+        for (const ListRow& row : orderRows(race, gaps, kLength, std::nullopt, race.order.size()))
+            addText(print, blocksGap(row, gaps, race.order[0].lap));
+        const auto me = std::ranges::find(race.order, true, &RaceState::Standing::player);
+        const auto rows = grandPrixRows(race.order.size(), static_cast<std::size_t>(me - race.order.begin()));
+        print.add(static_cast<double>(rows.size()));
+        for (const std::size_t row : rows)
+            print.add(static_cast<double>(row));
+        addText(print, grandPrixGap(race, made.pick(static_cast<double>(race.order.size())), gaps));
+    });
+    check("tyres", [](Made& made, Fingerprint& print) {
+        const GrandPrixTyres tyres = grandPrixTyres(static_cast<CompoundSlot>(made.pick(5.0)));
+        print.add(grandPrixHeat(std::round(made.within(55.0, 120.0))));
+        print.add(grandPrixWear(std::round(made.within(25.0, 75.0))));
+        addText(print, std::string(1, tyres.letter));
+        print.add(tyres.colour);
+    });
+    CHECK(grandPrixRows(9, {}) == std::vector<std::size_t>{0, 1, 2, 3, 4, 5});
+    RaceState race;
+    race.order = {{.car = 0, .best = 61000.0}, {.car = 1, .gap = 3.0, .inPits = true}};
+    race.order[1].box = RaceState::Standing::Box{.done = 2.44, .total = 9.0};
+    CHECK(grandPrixGap(race, 1, GapsTo::Leader) == "PIT 2.4");
+    // On the road, a car ahead has the minus
+    CHECK(retroGap({.gap = 1.42}) == "\u22121.4");
+    CHECK(retroGap({.gap = -0.84}) == "+0.8");
+    CHECK(retroGap({.gap = 0.0}) == "+0.0");
+    CHECK(retroGap({.player = true, .gap = 5.0}) == "0.0");
+    CHECK(retroGap({.gap = 1.0, .inPits = true}) == "PIT");
 }

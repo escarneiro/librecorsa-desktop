@@ -811,7 +811,8 @@ const char* SelfTest::tryRaceScreens() {
           Table{"touring", "gtRow", 4}, Table{"formula", "f1Row", 4}, Table{"gt-sim", "accRow", 7},
           Table{"tinypedal", "tinyNear", 4}, Table{"irdashies", "irOrder", 4},
           Table{"racevision", "visionOrder", 4}, Table{"racevision", "visionNear", 4},
-          Table{"h2h", "h2hAhead", 1}, Table{"pit-wall", "pitWallRow", 4}}) {
+          Table{"h2h", "h2hAhead", 1}, Table{"retro", "retroRow", 4}, Table{"blocks", "blocksRow", 4},
+          Table{"grand-prix", "grandPrixRow", 4}, Table{"pit-wall", "pitWallRow", 4}}) {
         scene.setSettings({{"hud.preset", table.layout}});
         const auto drawn = [&] {
             int count = 0;
@@ -2821,10 +2822,10 @@ const char* SelfTest::tryLayouts() {
         scene.changeSettings(before);
         return problem;
     }
-    // One that isn't here yet, as a later version may have saved it
-    scene.setSettings({{"hud.preset", "grand-prix"}, {"hud.inputTrace", false}});
+    // Back in the first, after all the others
+    scene.setSettings({{"hud.preset", "blade"}, {"hud.inputTrace", false}});
     const bool other = driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); });
-    const bool kept = scene.settings().hudLayout == "grand-prix" && hud->best() == best;
+    const bool kept = hud->best() == best;
     scene.changeSettings(before);
     if (!trackside)
         return "the Trackside layout doesn't show the drive";
@@ -2837,7 +2838,7 @@ const char* SelfTest::tryLayouts() {
     if (!pitWall)
         return "the Pit wall layout doesn't show the drive, or its pages don't change";
     if (!other || !kept)
-        return "another layout loses the lap, or an unknown one doesn't show as Blade";
+        return "changing the layout loses the lap, or Blade doesn't come back";
     return driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); }) ? nullptr
                                                                                  : "Blade doesn't come back";
 }
@@ -2961,6 +2962,37 @@ const char* SelfTest::tryOtherLayouts() {
                    text("h2hGear") == hud->gear();
         }))
         return "the Head to Head layout doesn't show the drive";
+
+    scene.setSettings({{"hud.preset", "retro"}});
+    if (!soon([&] {
+            return shows("retroDial") && !shows("h2hCells") && shows("retroTyres") && shows("retroLaps") &&
+                   shows("retroMap") && !shows("retroRow") && text("retroSpeed") == hud->speed() &&
+                   text("retroGear") == hud->gear() &&
+                   (!shows("retroDelta") || place("hudNotices").top() >= place("retroDelta").bottom());
+        }))
+        return "the Retro layout doesn't show the drive";
+
+    scene.setSettings({{"hud.preset", "blocks"}});
+    if (!soon([&] {
+            // Its corners go one by one as the window gets narrower
+            return shows("blocksCentre") && !shows("retroDial") && shows("blocksSector") &&
+                   shows("blocksInputs") == (root->width() >= 1024.0) &&
+                   shows("blocksTyres") == (root->width() >= 1536.0) && !shows("blocksRow") &&
+                   !shows("blocksPlace") && text("blocksSpeed") == hud->speed() &&
+                   text("blocksGear") == hud->gear() && !others.running().isEmpty() &&
+                   others.sectors().size() == 3 &&
+                   (!shows("blocksDelta") || place("hudNotices").top() >= place("blocksDelta").bottom());
+        }))
+        return "the Blocks layout doesn't show the drive";
+
+    scene.setSettings({{"hud.preset", "grand-prix"}});
+    if (!soon([&] {
+            return shows("grandPrixCluster") && !shows("blocksCentre") && shows("grandPrixLap") &&
+                   shows("grandPrixWear") && shows("grandPrixMap") && !shows("grandPrixRow") &&
+                   text("grandPrixSpeed") == hud->speed() && text("grandPrixGear") == hud->gear() &&
+                   !text("grandPrixClock").isEmpty() && others.tyres().size() == 4;
+        }))
+        return "the Grand Prix layout doesn't show the drive";
     return nullptr;
 }
 

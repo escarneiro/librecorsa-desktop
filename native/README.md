@@ -183,8 +183,8 @@ panels: readouts in the corners, the cars near on the road, a rev dial), Racing 
 or digital instruments, arcs for a car in the blind spot, the start as a ring), F1-Like (the order, sectors, two dials) and
 ACC-Like (timing, the cars near, race control's line, a radar, tyres by strips; ' changes its list to the order). The first
 and last of these have a switch for each part, shown under the pictures. Under them are layouts after other projects' HUDs, with
-their authors, licences and sources: TinyPedal (many small tables, each with its switch), irDashies, RaceVision and Head to Head
-(the car before and the one behind). In a drive's
+their authors, licences and sources: TinyPedal (many small tables, each with its switch), irDashies, RaceVision, Head to Head
+(the car before and the one behind), Retro UI (a round dial), Blocks and Grand Prix. In a drive's
 pause, Edit layout there moves, resizes and hides the groups of the one chosen, with the mouse, the keys or a pad, and
 Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of

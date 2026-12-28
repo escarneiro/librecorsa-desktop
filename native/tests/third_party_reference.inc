@@ -9,4 +9,8 @@ constexpr Reference kReferences[] = {
     {"neighbours", 0x08a12449u, 0x6ad9e9b9u},
     {"texts", 0x10e204f2u, 0x9cfd8acbu},
     {"sides", 0xd098c729u, 0x03896618u},
+    {"blocks", 0x6d3ef988u, 0x46d51cb1u},
+    {"gapWords", 0x24857a55u, 0x48f5663fu},
+    {"tyres", 0xa02a2451u, 0xd08c87d6u},
+    {"flagRow", 0x8716bd6au, 0xce0bae48u},
 };

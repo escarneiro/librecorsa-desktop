@@ -50,6 +50,8 @@ add_library(lcd_hud STATIC
     shift_beep.hpp
     start_board.cpp
     start_board.hpp
+    race_screens.cpp
+    race_screens.hpp
     third_party.cpp
     third_party.hpp
     tiny_pedal.cpp

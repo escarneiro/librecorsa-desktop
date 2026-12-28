@@ -902,7 +902,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [x] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
 | [x] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
 | [x] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
-| [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
+| [x] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
 
 The rest of the web's HUD belongs to other milestones: the full-screen podium and its row came with 8.18, the
 career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
@@ -1037,6 +1037,18 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
 - Other than in the web: codes stand where it has drivers' names. TinyPedal's pit estimate shows the longer of tyres and repair. Head to
   Head's face (Courier New) is the system's, or what it puts in its place. Left out: battery, electric motor and moving wing
   (no car here has them) and "lights off by hand"
+
+#### H.10, what it built
+
+- **Retro** (a round dial, the cars near, a delta strip), **Blocks** (the whole order, sectors with a flag under them, inputs,
+  tyres by strips) and **Grand Prix** (six lines of the order, two round dials, tyre wear), in the picker with their
+  credits and in `THIRD_PARTY_NOTICES.md`. With them all sixteen of the web's layouts are here
+- What they work out is in `hud/race_screens`, compared with the web's own code to the last bit (the same tool as H.9's)
+- Other than in the web: Grand Prix has only its face for a closed car (its cluster round an open car's halo waits for such
+  a car) and so a picture of its own in the picker, not its card of driving aids, as the in-car menu always stands there, and says
+  OUT for a car that is out; codes stand for drivers' names; no battery or moving wing
+- "Hold throttle for lights out" now keeps above the layout's instruments in a small window
+- Found on the way, there since 8.12: the program could end as a race began (`96993610b`)
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

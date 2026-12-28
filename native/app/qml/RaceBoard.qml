@@ -16,6 +16,8 @@ Item {
     required property QtObject show
     /// Of the window's top, by the mirror (px)
     property real topTaken: 0
+    /// What the HUD has at the bottom centre
+    property real bottomTaken: 0
     /// How much the HUD is enlarged
     property real fit: 1
     /// Where the player has put the HUD's groups (HudEditorModel)
@@ -67,7 +69,7 @@ Item {
     Rectangle {
         objectName: "holdThrottle"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.72
+        y: Math.min(parent.height * 0.72, parent.height - board.bottomTaken - height - 8)
         transformOrigin: Item.Center
         scale: board.fit
         visible: board.race.phase === "lights" && board.race.launch.clutch === undefined && board.race.jumpPenalty === 0 && !board.autopilot

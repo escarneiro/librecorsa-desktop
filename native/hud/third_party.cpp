@@ -31,6 +31,7 @@ ListRow rowOf(const RaceState& race, const Standing& it, std::optional<double> f
     ListRow out{.car = it.car,
                 .player = it.player,
                 .position = static_cast<int>(&it - race.order.data()) + 1,
+                .lap = it.lap,
                 .out = it.out,
                 .finished = it.finished,
                 .inPits = it.inPits,

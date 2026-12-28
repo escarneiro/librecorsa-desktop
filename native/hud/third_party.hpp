@@ -26,6 +26,8 @@ struct ListRow {
     std::optional<double> gap{};
     /// Laps ahead of the player's
     double laps = 0.0;
+    /// The one it is in
+    int lap = 0;
     bool out = false;
     bool finished = false;
     bool inPits = false;

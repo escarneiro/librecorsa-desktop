@@ -52,6 +52,9 @@ Item {
     /// Of the odometer
     readonly property real odometerTop: Math.max(edge, mirrorEnd, layoutEnd)
 
+    /// By what the layout has at the bottom centre
+    readonly property real centreTaken: edge + (layout.item?.bottomTaken ?? 0) * fit
+
     // As the layout shown has them
     readonly property real fit: layout.item?.fit ?? 1
     readonly property real edge: layout.item?.edge ?? 14
@@ -559,7 +562,7 @@ Item {
 
         /// By the web's names (layouts.js)
         readonly property var kinds: ({ blade: blade, trackside: trackside, "pit-wall": pitWall, endurance: endurance, "racing-line": racingLine, bare: minimal, touring: gtLike, formula: f1Like, "gt-sim": accLike,
-                                          tinypedal: tinyPedal, irdashies: irDashies, racevision: raceVision, h2h: headToHead })
+                                          tinypedal: tinyPedal, irdashies: irDashies, racevision: raceVision, h2h: headToHead, retro: retro, blocks: blocks, "grand-prix": grandPrix })
 
         objectName: "hudLayout"
         anchors.fill: parent
@@ -718,6 +721,45 @@ Item {
             id: headToHead
 
             HeadToHeadLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+            }
+        }
+        Component {
+            id: retro
+
+            RetroLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+            }
+        }
+        Component {
+            id: blocks
+
+            BlocksLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+            }
+        }
+        Component {
+            id: grandPrix
+
+            GrandPrixLayout {
                 model: hud.model
                 race: hud.race
                 day: hud.day

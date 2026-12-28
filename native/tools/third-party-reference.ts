@@ -11,6 +11,7 @@ import path from "node:path";
 import { transformSync } from "esbuild";
 
 import * as data from "../../src/components/hud/third-party-data";
+import { formatGap, formatLapTime, lapMark } from "../../src/components/hud/hud-format";
 import * as tiny from "../../src/components/hud/styles/tinypedal-data";
 import { printFingerprints, within } from "./fingerprint";
 
@@ -175,4 +176,64 @@ const sides = () => {
   return [...(got.left ?? [-1]), ...(got.right ?? [-1])];
 };
 
-printFingerprints("third-party-reference.ts", 400, { cells, revs, fuel, flags, lists, neighbours, texts, sides });
+const COLOURS = { HUD_BEST: 0, HUD_GAIN: 1, HUD_LOSS: 2, HUD_CAUTION: 3 };
+const { sectorFill } = own("BlocksHud.tsx", "function sectorFill", "// ---- Leaderboard", ["sectorFill"], { lapMark, ...COLOURS });
+const grandPrix = own("GrandPrixHud.tsx", "function tyreTempColor", "function sessionLabel", ["tyreTempColor", "tyreWearColor"]);
+const { compoundMeta } = own("GrandPrixHud.tsx", "function compoundMeta", "/**", ["compoundMeta"]);
+const { compactStandings } = own("GrandPrixHud.tsx", "function compactStandings", "/**", ["compactStandings"]);
+const blocks = () => {
+  const ms = 60000 + pick(5) / 2;
+  const deltaS = chance(0.1) ? null : chance(0.05) ? NaN : within(-13, 13);
+  const { k } = own("BlocksHud.tsx", "const k = has", "const w = ", ["k"], { has: deltaS !== null && Number.isFinite(deltaS), deltaS, DELTA_BAR_S: 10 });
+  return [sectorFill(ms, maybe(0.2, () => 60000 + pick(5) / 2), maybe(0.3, () => 60000 + pick(5) / 2), chance(0.5)), k];
+};
+const PIT = (e: any) => (e.inPit && !e.retired && !e.finished ? "PIT" : null);
+const gapWords = () => {
+  const standings = field().map((e) => ({ ...e, lap: 1 + pick(5) })) as any[];
+  const gaps = chance(0.5) ? "leader" : "interval";
+  const w = { out: "Out", finished: "Finished", leader: "Leader", lapsDown: (n: number) => `+${n} Lap${n === 1 ? "" : "s"}` };
+  const { gapText } = own("BlocksHud.tsx", "const gapText", "return (\n    <section", ["gapText"], { w, pitGap: PIT, leaderLap: standings[0].lap, gaps });
+  const me = compactStandings(standings).flatMap(({ i }: any) => [i]);
+  // In Grand Prix's: a car that is out says so before anything else
+  const i = pick(standings.length);
+  const e = standings[i];
+  const { gap } = e.retired
+    ? { gap: "OUT" }
+    : own("GrandPrixHud.tsx", "const gap =\n                    pitGap(e)", "const cMeta", ["gap"], { pitGap: PIT, e, i, standings, towerGaps: gaps, formatGap, formatLapTime });
+  return [...standings.flatMap((e, i) => textOf(gapText(e, i + 1))), me.length, ...me, ...textOf(gap)];
+};
+const tyres = () => {
+  const meta = compoundMeta(COMPOUNDS[pick(5)]);
+  return [colour(grandPrix.tyreTempColor(Math.round(within(55, 120)))), colour(grandPrix.tyreWearColor(Math.round(within(25, 75)))), ...textOf(meta.letter), colour(meta.color)];
+};
+const flagRow = () => {
+  const final = chance(0.4);
+  const race = maybe(0.15, () => {
+    const vsc = chance(0.15) ? { phase: chance(0.5) ? "ending" : "deployed", deltaS: within(-1.5, 1.5) } : undefined;
+    const yellow = chance(0.6) ? 0 : 1 + pick(2);
+    return {
+      phase: chance(0.15) ? "finished" : "racing", vsc, yellow: yellow > 0, doubleYellow: yellow === 2, blueFlag: chance(0.3) ? "ABC" : null, blueFlagWarn: chance(0.5),
+      disqualified: chance(0.2), retired: chance(0.2),
+    };
+  });
+  const weighted = chance(0.5);
+  const tl = {
+    pending: chance(0.1) ? { stage: "give_back" } : null, message: chance(0.15) ? { kind: "lap_invalid" } : null, strikesPerPenalty: chance(0.3) ? 0 : 3,
+    ladder: { scoring: weighted ? "weighted_pts" : "strikes" }, warnings: weighted ? pick(12) / 4 : pick(3),
+  };
+  const t = { offTrack: chance(0.3), currentLapTimeMs: within(0, 12000) };
+  const lapInvalid = chance(0.3);
+  if (tl.pending) return [-1];
+  const w = {
+    raceFinished: "Race finished", vsc: (m: any) => `VSC · ${m.delta}s`, vscEnding: (m: any) => `VSC ending · ${m.delta}s`, doubleYellow: "Double yellow", yellowFlag: "Yellow flag",
+    offTrackStrikes: (a: string, b: number) => `Off track · ${a}/${b}`, offTrack: "Off track", lapDeleted: "Lap deleted", lastLap: "Last lap",
+    blueFlag: (warn: boolean, driver: string) => (warn ? `Blue flag · Yield now to ${driver}` : `Blue flag · Let ${driver} through`),
+  };
+  const out = race?.disqualified ? "Disqualified" : race?.retired ? "Retired" : null;
+  const { row } = own("BlocksHud.tsx", "const row =\n    race?.phase", "if (!row)", ["row"], { race, tl, t, w, out, lapInvalid, onFinalLap: () => race !== null && final });
+  if (!row) return [-1];
+  const fill = ["player", "flag-black", "flag-yellow", "flag-blue", "flag-white"].findIndex((name) => row.cls.includes(`bg-(--blk-${name})`));
+  return [fill, ...textOf(row.text)];
+};
+
+printFingerprints("third-party-reference.ts", 400, { cells, revs, fuel, flags, lists, neighbours, texts, sides, blocks, gapWords, tyres, flagRow });

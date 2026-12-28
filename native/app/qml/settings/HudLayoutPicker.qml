@@ -16,6 +16,39 @@ Column {
 
     spacing: 16
 
+    component Credit: Item {
+        id: said
+
+        property string text
+        property string link
+
+        width: line.width
+        height: 16
+
+        Row {
+            id: line
+
+            spacing: 4
+            UiText {
+                role: "hint"
+                size: 11
+                lineHeightFactor: 1.45
+                font.underline: true
+                color: over.containsMouse ? Theme.chalk : Theme.slate
+                text: said.text
+            }
+            Icon { anchors.verticalCenter: parent.verticalCenter; name: "externalLink"; size: 12; colour: over.containsMouse ? Theme.chalk : Theme.slate }
+        }
+        MouseArea {
+            id: over
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: Qt.openUrlExternally(said.link)
+        }
+    }
+
     component Grid: Flow {
         id: grid
 
@@ -49,34 +82,22 @@ Column {
                     onSelected: picker.chosen(cell.modelData.id)
                 }
                 // For the pointer only: the pad and the arrows go from tile to tile
-                Item {
+                Row {
                     visible: cell.modelData.author !== undefined
                     x: 13
-                    width: credit.width
-                    height: 16
+                    spacing: 6
 
-                    Row {
-                        id: credit
-
-                        spacing: 4
-                        UiText {
-                            objectName: "hudCredit-" + cell.modelData.id
-                            role: "hint"
-                            size: 11
-                            lineHeightFactor: 1.45
-                            font.underline: true
-                            color: over.containsMouse ? Theme.chalk : Theme.slate
-                            text: "by " + (cell.modelData.author ?? "") + " · " + (cell.modelData.licence ?? "")
-                        }
-                        Icon { anchors.verticalCenter: parent.verticalCenter; name: "externalLink"; size: 12; colour: over.containsMouse ? Theme.chalk : Theme.slate }
+                    Credit {
+                        objectName: "hudCredit-" + cell.modelData.id
+                        text: "by " + (cell.modelData.author ?? "") + " · " + (cell.modelData.licence ?? "")
+                        link: cell.modelData.link ?? ""
                     }
-                    MouseArea {
-                        id: over
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: Qt.openUrlExternally(cell.modelData.link)
+                    // The author's own site
+                    Credit {
+                        objectName: "hudCreditSite-" + cell.modelData.id
+                        visible: link !== ""
+                        text: cell.modelData.site ?? ""
+                        link: cell.modelData.siteLink ?? ""
                     }
                 }
             }

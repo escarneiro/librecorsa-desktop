@@ -138,10 +138,9 @@ compared with what the web version gives for the same inputs.
 - **Views**: chase, cockpit, hood, bumper and others, with a seat and field of view you can set for each car.
 - **Controls**: keyboard, gamepads (the DualShock 4 among them) and wheels with force feedback. Every key and button can be
   changed. The Logitech G29 works as it is; other wheels, pedals, clutches and handbrakes are calibrated in Settings.
-- **HUD**: thirteen of the web version's layouts (Blade, Trackside, Racing line, Endurance, Pit wall,
-  Minimal, GT-Like, F1-Like, ACC-Like, and four after other projects' HUDs: TinyPedal, irDashies, RaceVision and Head to
-  Head), chosen by picture in Settings: speed, gear,
-  rev lights, lap times, the delta to the best lap, tyres, fuel, the circuit's map, the race's order and a radar.
+- **HUD**: the web version's sixteen layouts (Blade, Trackside, Racing line, Endurance, Pit wall,
+  Minimal, GT-Like, F1-Like, ACC-Like, and seven under "Third-party": TinyPedal, irDashies, RaceVision,
+  Head to Head, Retro UI, Blocks and Grand Prix), chosen by picture in Settings: speed, gear, rev lights, lap times, the delta to the best lap, tyres, fuel, the circuit's map, the race's order and a radar.
   Its groups can be moved, resized and hidden. The in-car menu turns the car's dials and plans the
   pit stop.
 - **Garage**: the car's setup sheet, setups saved by name, and share codes and files that work with the web version's.
@@ -154,7 +153,6 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- Three more HUD layouts after other projects' HUDs (Retro UI, Blocks, Grand Prix).
 - Replays and ghosts, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 

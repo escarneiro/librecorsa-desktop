@@ -26,7 +26,8 @@ class RadarItem : public QQuickPaintedItem {
     /// As the ACC-Like layout has it: a plate, 11 high for each 8 across, with a zone on each side that
     /// lights up
     Q_PROPERTY(bool zones MEMBER zones_ NOTIFY zonesChanged)
-    /// As a layout after another project's HUD has it: "tinypedal", "irdashies" or "racevision"
+    /// As a layout after another project's HUD has it: "tinypedal", "irdashies", "racevision",
+    /// "retro" (no ground: its plate is the layout's) or "blocks"
     Q_PROPERTY(QString guise MEMBER guise_ NOTIFY guiseChanged)
     /// From the middle to the edge (m), in the usual one
     Q_PROPERTY(qreal range MEMBER range_ NOTIFY rangeChanged)
@@ -58,8 +59,8 @@ private:
     void paintClose(QPainter* painter, const hud::Radar& radar) const;
     void paintZones(QPainter* painter, const hud::Radar& radar) const;
     void paintTiny(QPainter* painter, const hud::Radar& radar) const;
-    /// irDashies' disc, or RaceVision's square
-    void paintPanel(QPainter* painter, const hud::Radar& radar, bool square) const;
+    /// irDashies' disc, RaceVision's square, Retro's lines or Blocks'
+    void paintPanel(QPainter* painter, const hud::Radar& radar) const;
 
     QPointer<HudModel> model_;
     qreal detail_ = 1.0;
