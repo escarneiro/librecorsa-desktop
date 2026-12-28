@@ -375,6 +375,156 @@ Item {
             PathLine { x: slanted.height / 2 * hud.slant; y: 0 }
         }
     }
+
+    // A car before or behind the player's: its gap, and how that moved (SplitGaps' Split)
+    component SplitRow: Item {
+        id: splitRow
+        required property var modelData
+        readonly property color ink: modelData.trend > 0 ? Ui.Theme.gain : modelData.trend < 0 ? Ui.Theme.loss : hud.chalk
+
+        width: parent ? parent.width : 0
+        height: 20
+
+        Ui.UiText {
+            anchors.verticalCenter: parent.verticalCenter
+            role: "hudLbl"
+            text: splitRow.modelData.ahead ? "Ahead" : "Behind"
+        }
+        Rectangle {
+            x: 60
+            anchors.verticalCenter: parent.verticalCenter
+            width: 4
+            height: 14
+            radius: 2
+            color: splitRow.modelData.colour
+        }
+        Ui.UiText {
+            objectName: "hudSplitCode"
+            x: 72
+            anchors.verticalCenter: parent.verticalCenter
+            role: "data"
+            size: 12
+            font.letterSpacing: 1.2
+            text: splitRow.modelData.code
+        }
+        Ui.UiText {
+            objectName: "hudSplitGap"
+            anchors.right: parent.right
+            anchors.rightMargin: 52
+            anchors.verticalCenter: parent.verticalCenter
+            role: "data"
+            size: 13
+            color: splitRow.ink
+            text: splitRow.modelData.gap
+        }
+        Row {
+            x: parent.width - 44
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            visible: splitRow.modelData.change !== ""
+
+            Race.Trend {
+                visible: splitRow.modelData.trend !== 0
+                anchors.verticalCenter: parent.verticalCenter
+                size: 8
+                up: splitRow.modelData.trend > 0
+                colour: splitRow.ink
+            }
+            Rectangle {
+                visible: splitRow.modelData.trend === 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6
+                height: 2
+                radius: 0.5
+                color: hud.slate
+            }
+            Ui.UiText {
+                role: "data"
+                size: 10
+                color: splitRow.modelData.trend !== 0 ? splitRow.ink : hud.slate
+                text: splitRow.modelData.change
+            }
+        }
+    }
+
+    // A name over another car: its place, and whether it has the fastest lap (.lc-nameplate)
+    component NamePlate: Rectangle {
+        id: plate
+        required property int index
+        readonly property var car: hud.model.names[index] ?? null
+        readonly property color medal: [Ui.Theme.alpha(hud.chalk, 0.16), Ui.Theme.podiumGold, Ui.Theme.podiumSilver, Ui.Theme.podiumBronze][car?.podium ?? 0]
+
+        objectName: "hudName"
+        visible: car !== null
+        x: Math.round((car?.x ?? 0) * 2 - width) / 2
+        y: (car?.y ?? 0) - height
+        // The nearest over the others
+        z: -index
+        opacity: car?.opacity ?? 0
+        width: plateRow.width + 16
+        height: Math.max(plateRow.height, 13) + 8
+        radius: height / 2
+        color: Ui.Theme.alpha(Ui.Theme.void_, 0.76)
+        border.width: 1
+        border.color: medal
+
+        Row {
+            id: plateRow
+            anchors.centerIn: parent
+            spacing: 5
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: (plate.car?.place ?? "") !== ""
+                width: rankText.implicitWidth + (plate.car?.podium ? 10 : 0)
+                height: plate.car?.podium ? 13 : 9
+                radius: height / 2
+                color: plate.car?.podium ? plate.medal : "transparent"
+
+                Tight {
+                    id: rankText
+                    objectName: "hudNamePlace"
+                    anchors.centerIn: parent
+                    size: 9
+                    weight: 800
+                    tracking: 0.06
+                    color: plate.car?.podium ? hud.voidInk : hud.slate
+                    text: plate.car?.place ?? ""
+                }
+            }
+            Tight {
+                objectName: "hudNameText"
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, 148)
+                elide: Text.ElideRight
+                size: 11
+                weight: 700
+                tracking: 0.04
+                color: plate.car?.podium ? plate.medal : hud.chalk
+                text: plate.car?.label ?? ""
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: plate.car?.fastest ?? false
+                width: fastestText.implicitWidth + 12
+                height: 15
+                radius: height / 2
+                color: Ui.Theme.alpha(Ui.Theme.best, 0.22)
+                border.width: 1
+                border.color: Ui.Theme.alpha(Ui.Theme.best, 0.55)
+
+                Tight {
+                    id: fastestText
+                    anchors.centerIn: parent
+                    size: 9
+                    weight: 800
+                    tracking: 0.08
+                    color: Ui.Theme.bestInk
+                    text: "FL"
+                }
+            }
+        }
+    }
     // A warning at the top centre (WrongWayNotice, LowFuelNotice): a glass pill with its badge and a word beside it,
     // ringed in its tone; an urgent one glows and pulses (lc-alert)
     component Notice: Item {
@@ -482,6 +632,38 @@ Item {
                 text: parent.parent.value
                 size: 16
                 color: parent.parent.tone
+            }
+        }
+    }
+
+    // ---- Over the road, under everything else: the names of the cars and the radar ----
+    Item {
+        anchors.fill: parent
+        clip: true
+
+        Repeater {
+            // As many as can show at once (CarNames), so that none is made anew
+            model: 12
+
+            NamePlate {}
+        }
+    }
+    RadarItem {
+        objectName: "hudRadar"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height * 0.58 - height / 2
+        width: 168
+        height: 168
+        scale: hud.fit
+        detail: hud.fit * Screen.devicePixelRatio
+        model: hud.model
+        opacity: hud.model.radarOpacity
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 150
+                easing.type: Easing.OutQuad
             }
         }
     }
@@ -922,6 +1104,38 @@ Item {
                 border.width: 2.5
                 number: hud.model.mapPlace > 0 ? hud.model.mapPlace : ""
                 numberSize: hud.model.mapPlaceSize
+            }
+        }
+        // The cars before and behind in the race (SplitGaps)
+        Item {
+            width: 1
+            height: 12
+            visible: splitGaps.visible
+        }
+        Rectangle {
+            id: splitGaps
+
+            objectName: "hudSplits"
+            visible: hud.settings["hud.splitGaps"] && splitRows.count > 0
+            width: parent.width
+            height: splitColumn.height + 22
+            color: Ui.Theme.alpha(Ui.Theme.void_, 0.84)
+            border.width: 1
+            border.color: Ui.Theme.alpha("white", 0.1)
+
+            Column {
+                id: splitColumn
+                x: 15
+                y: 11
+                width: parent.width - 30
+                spacing: 6
+
+                Repeater {
+                    id: splitRows
+                    model: hud.model.splits
+
+                    SplitRow {}
+                }
             }
         }
         Item {

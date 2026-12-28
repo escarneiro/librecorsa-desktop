@@ -1,6 +1,7 @@
 #pragma once
 
 #include "hud/blade.hpp"
+#include "hud/cars_about.hpp"
 #include "hud/frame_rate.hpp"
 #include "hud/hud_map.hpp"
 #include "hud/hud_notices.hpp"
@@ -86,6 +87,14 @@ class HudModel : public QObject {
     Q_PROPERTY(QVariantMap force READ force NOTIFY forceChanged)
     /// Frames a second, "--" at first
     Q_PROPERTY(QString frameRate READ frameRate NOTIFY frameRateChanged)
+    /// The cars before and behind the player's in the race: {code, colour, ahead, gap, change, trend}
+    /// (`hud::SplitLine`)
+    Q_PROPERTY(QVariantList splits READ splits NOTIFY splitsChanged)
+    /// Of the radar (0 to 1), 0 with nobody close
+    Q_PROPERTY(double radarOpacity READ radarOpacity NOTIFY radarChanged)
+    /// Over the other cars, the nearest first: {label, place ("P3" or empty), podium (1 to 3, else 0),
+    /// fastest, opacity, x, y (its bottom's middle, px)}
+    Q_PROPERTY(QVariantList names READ names NOTIFY namesChanged)
 
     /// The warnings at the top centre (`hud/hud_notices`): "wrong way" is up
     Q_PROPERTY(bool wrongWay READ wrongWay NOTIFY noticesChanged)
@@ -165,8 +174,30 @@ public:
     void setForce(const std::optional<ForceReading>& force) { reading_ = force; }
     /// A picture was drawn, for the frame rate
     void countFrame(double nowMs);
+    /// The cars about the player's in this frame, once its camera is known. None with nobody about
+    struct About {
+        struct Car {
+            /// In the field's order
+            std::size_t car = 0;
+            Vector3 place;
+            Quaternion turn;
+            /// It is in the picture
+            bool drawn = false;
+        };
+        std::vector<Car> cars;
+        Vector3 place;
+        Quaternion turn;
+        hud::CarNames::View view;
+        /// What of it the player wants to see
+        bool radar = true;
+        bool names = true;
+    };
+    void setAbout(const About& about, const RaceState* race, const RaceDrivers& drivers);
     void forgetFrames();
     const hud::InputTrace& trace() const { return trace_; }
+    const hud::Radar& radar() const { return radar_; }
+    /// Of another car on the radar
+    QColor radarColour(std::size_t car) const;
     /// Of the trace: the driven time, so nothing passes while the car waits (ms)
     double traceNow() const { return traceNow_; }
     /// What the pit limiter's key is called, or empty
@@ -226,6 +257,9 @@ public:
     QVariantMap pedals() const;
     QVariantMap force() const { return force_; }
     QString frameRate() const;
+    QVariantList splits() const { return splits_; }
+    double radarOpacity() const { return radar_.opacity; }
+    QVariantList names() const { return names_; }
     bool wrongWay() const { return wrongWay_; }
     QString lowFuel() const;
     QString fuelLeft() const;
@@ -261,6 +295,9 @@ signals:
     void inputsChanged();
     void forceChanged();
     void frameRateChanged();
+    void splitsChanged();
+    void radarChanged();
+    void namesChanged();
     void noticesChanged();
     void noticesCompactChanged();
     void limitsChanged();
@@ -282,6 +319,7 @@ private:
     void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
     void updateInputs(const DriveState& car, std::uint64_t runId);
     void updateForce(double nowMs);
+    void updateSplits(const RaceState* race, const RaceDrivers& drivers);
     /// @returns whether any moved
     bool updateMapCars(const RaceState* race, const RaceDrivers& drivers);
     void updateNotices(const DriveState& car, std::uint64_t runId, double nowMs);
@@ -303,6 +341,11 @@ private:
     double forceShownAt_ = 0.0;
     QVariantMap force_;
     hud::FrameRate frameRate_;
+    QVariantList splits_;
+    hud::Radar radar_;
+    std::vector<QColor> radarColours_;
+    hud::CarNames carNames_;
+    QVariantList names_;
     CompoundSlot compound_ = CompoundSlot::Soft;
     LapDeltaTracker tracker_;
     std::optional<double> deltaS_;

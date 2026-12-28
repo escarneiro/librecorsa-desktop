@@ -211,6 +211,9 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"audio", "uiSoundVolume"}, s.audio.uiSoundVolume, 0.0, 1.0);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.number({"hud", "scale"}, s.hudScale, 0.75, 1.5);
+    visit.boolean({"hud", "radar"}, s.radar);
+    visit.boolean({"hud", "showPlayerNames"}, s.carNames);
+    visit.boolean({"hud", "splitGaps"}, s.splitGaps);
     visit.boolean({"hud", "deltaBar"}, s.deltaBar);
     visit.boolean({"hud", "inputTrace"}, s.inputTrace);
     visit.boolean({"hud", "showFps"}, s.showFps);

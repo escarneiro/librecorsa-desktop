@@ -264,6 +264,12 @@ struct PlayerSettings {
     std::string mapMode = "full";
     /// Times the HUD's usual size (`hud.scale`)
     double hudScale = 1.0;
+    /// The cars close by, round the player's in the middle of the screen (`hud.radar`)
+    bool radar = true;
+    /// Names over the other cars (`hud.showPlayerNames`)
+    bool carNames = true;
+    /// The gaps to those next in a race's order (`hud.splitGaps`)
+    bool splitGaps = true;
     /// The bar beside the delta to the best lap (`hud.deltaBar`)
     bool deltaBar = true;
     /// The trace of the pedals and the steering beside a wheel's force meter too (`hud.inputTrace`)

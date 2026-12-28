@@ -2264,6 +2264,7 @@ SceneState SceneControls::drawn() {
     aimCamera(seconds, car, shape, state);
     wetGlass(state.frozen ? 0.0 : seconds, car, shape, state);
     lightLamps(seconds, car, shape, readings.car, around, state);
+    nameOthers(onLap, state);
     others_.show(state, state.frozen ? 0.0 : seconds);
     lastEye_ = {state.camera.position[0], state.camera.position[1], state.camera.position[2]};
     giveOff(state.frozen ? 0.0 : seconds, car, shape, readings.car, state);
@@ -2534,6 +2535,35 @@ void SceneControls::wetGlass(double seconds, const CarPose& car, const CarShape&
         state.carGrime.dry = dryCabin(*glass_->windscreen, frame.body);
     state.glassWater = &glassWater_;
     state.glassBody = single(frame.body);
+}
+
+void SceneControls::nameOthers(const CarPose& car, const SceneState& state) {
+    HudModel::About about;
+    const RaceState* race = live_ ? live_->state().race.get() : nullptr;
+    // Nobody is named on the podium
+    if (live_ && show_.cars() == nullptr) {
+        const auto wide = [](const Vec3& v) { return Vector3{v[0], v[1], v[2]}; };
+        for (const OtherCars::Seen& other : others_.seen())
+            about.cars.push_back({.car = other.car,
+                                  .place = other.pose->position,
+                                  .turn = other.pose->orientation,
+                                  .drawn = other.drawn});
+        about.place = car.position;
+        about.turn = car.orientation;
+        const Camera& camera = state.camera;
+        about.view = {.eye = wide(camera.position),
+                      .right = wide(camera.axes.right),
+                      .up = wide(camera.axes.up),
+                      .ahead = wide(camera.axes.back) * -1.0,
+                      .tangent = std::tan(static_cast<double>(camera.fieldOfView) / 2.0),
+                      .width = picture_.width,
+                      .height = picture_.height,
+                      .shiftX = camera.shiftX,
+                      .shiftY = camera.shiftY};
+        about.radar = settings_.radar && (race == nullptr || race->phase != RaceState::Phase::Lights);
+        about.names = settings_.carNames && picture_.width > 0.0 && picture_.height > 0.0;
+    }
+    hud_.setAbout(about, race, RaceDrivers::of(settings_, others_.count() + 1));
 }
 
 void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state) {

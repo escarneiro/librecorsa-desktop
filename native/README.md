@@ -172,7 +172,8 @@ them; top left the session and the lap, and the circuit's map with the car on it
 round the car with the road ahead pointing up (Settings › Display › HUD, in Advanced); bottom left the last six seconds of
 throttle, brake and steering with the pedals' bars, or, with a wheel that pushes back, its force meter, which says when the
 force clips and suggests a better strength for this car (a click takes it; Settings › Controls › Force feedback clears it).
-Settings › Display › HUD sizes it all from 75 to 150 % and has rows for the delta bar, the inputs beside a wheel's meter and
+In a race the gaps to the cars before and behind stand under the map, and names with places over the cars; a radar comes up
+while a car is close beside or behind. Settings › Display › HUD sizes it all from 75 to 150 % and has rows for those, the delta bar, the inputs beside a wheel's meter and
 a frame rate counter; Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
 driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › Display › HUD says so. (A warning of low fuel is there too, but as in the web version

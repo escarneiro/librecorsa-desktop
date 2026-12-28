@@ -4551,6 +4551,33 @@ var rows = {
   ],
   "mark": 1
  },
+ "radar": {
+  "id": "radar",
+  "kind": "toggle",
+  "label": "Proximity radar",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.radar",
+  "def": true
+ },
+ "showPlayerNames": {
+  "id": "showPlayerNames",
+  "kind": "toggle",
+  "label": "Player nameplates",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.showPlayerNames",
+  "def": true
+ },
+ "splitGaps": {
+  "id": "splitGaps",
+  "kind": "toggle",
+  "label": "Split gaps",
+  "hint": null,
+  "advanced": true,
+  "key": "hud.splitGaps",
+  "def": true
+ },
  "deltaBar": {
   "id": "deltaBar",
   "kind": "toggle",

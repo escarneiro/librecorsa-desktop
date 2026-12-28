@@ -420,6 +420,7 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     updateDamage(car, runId, nowMs);
     updateInputs(car, runId);
     updateForce(nowMs);
+    updateSplits(car.race.get(), drivers);
     const LapTimes& times = car.times;
     // The delta as the web's HUD keeps it: no trace on the out-lap, where no lap is timed
     std::optional<double> deltaS;
@@ -554,6 +555,78 @@ bool HudModel::updateMapCars(const RaceState* race, const RaceDrivers& drivers) 
     mapPlace_ = place;
     mapCars_ = std::move(now);
     return true;
+}
+
+void HudModel::updateSplits(const RaceState* race, const RaceDrivers& drivers) {
+    QVariantList now;
+    if (race != nullptr && race->phase == RaceState::Phase::Racing)
+        for (const bool ahead : {true, false}) {
+            const std::optional<Split>& split = ahead ? race->splits.ahead : race->splits.behind;
+            if (!split)
+                continue;
+            const hud::SplitLine line = hud::splitLine(*split, ahead);
+            now.append(QVariantMap{{"code", drivers.code(line.car)},
+                                   {"colour", drivers.colour(line.car)},
+                                   {"ahead", ahead},
+                                   {"gap", text(line.gap)},
+                                   {"change", text(line.change)},
+                                   {"trend", line.trend}});
+        }
+    if (now == splits_)
+        return;
+    splits_ = std::move(now);
+    emit splitsChanged();
+}
+
+void HudModel::setAbout(const About& about, const RaceState* race, const RaceDrivers& drivers) {
+    std::vector<hud::RadarBlip> blips;
+    std::vector<hud::CarNames::Car> named;
+    const std::vector<hud::NameRank> ranks =
+        race != nullptr ? hud::nameRanks(*race) : std::vector<hud::NameRank>();
+    for (const About::Car& car : about.cars) {
+        if (about.radar)
+            if (const auto blip = hud::radarBlip(car.car, car.place, car.turn, about.place, about.turn))
+                blips.push_back(*blip);
+        if (about.names && car.drawn) {
+            const hud::NameRank rank = car.car < ranks.size() ? ranks[car.car] : hud::NameRank{};
+            named.push_back({.car = car.car,
+                             .place = car.place,
+                             .label = drivers.code(car.car).toStdString(),
+                             .rank = rank.rank,
+                             .fastest = rank.fastest});
+        }
+    }
+
+    hud::Radar radar = hud::radarOf(blips);
+    if (!radar.cars.empty() || !radar_.cars.empty()) {
+        radar_ = std::move(radar);
+        for (const hud::Radar::Car& car : radar_.cars) {
+            if (radarColours_.size() <= car.blip.car)
+                radarColours_.resize(car.blip.car + 1);
+            radarColours_[car.blip.car] = QColor(drivers.colour(car.blip.car));
+        }
+        emit radarChanged();
+    }
+
+    QVariantList names;
+    for (const hud::CarName& name : carNames_.look(named, about.view)) {
+        // To half pixels, so that it doesn't tremble
+        names.append(QVariantMap{{"label", text(name.label)},
+                                 {"place", name.rank > 0 ? QStringLiteral("P%1").arg(name.rank) : QString()},
+                                 {"podium", name.rank <= 3 ? name.rank : 0},
+                                 {"fastest", name.fastest},
+                                 {"opacity", js::round(name.opacity * 100.0) / 100.0},
+                                 {"x", js::round(name.x * 2.0) / 2.0},
+                                 {"y", js::round((name.y - hud::CarNames::kLift) * 2.0) / 2.0}});
+    }
+    if (names == names_)
+        return;
+    names_ = std::move(names);
+    emit namesChanged();
+}
+
+QColor HudModel::radarColour(std::size_t car) const {
+    return car < radarColours_.size() ? radarColours_[car] : colour(hud::Tone::Slate);
 }
 
 void HudModel::hide() {

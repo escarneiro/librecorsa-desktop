@@ -31,6 +31,8 @@ import {
   mirror,
   ffbEffects,
   deltaBar,
+  playerNames,
+  radar,
   hudAdvanced,
   hudSize,
   ffbFineTuning,
@@ -321,6 +323,9 @@ add(temperatureUnit);
 add(pressureUnit);
 // The HUD's
 add(hudSize);
+add(radar);
+add(playerNames);
+add(hudAdvanced.find((row) => row.id === "splitGaps")!);
 add(deltaBar);
 add(hudAdvanced.find((row) => row.id === "inputTrace")!);
 add(fpsCounter);

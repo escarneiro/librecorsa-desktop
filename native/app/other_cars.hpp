@@ -76,6 +76,14 @@ public:
     void show(SceneState& state, double seconds);
 
     std::size_t count() const { return cars_.size(); }
+    /// Those on the circuit, as `advance` left them
+    struct Seen {
+        std::size_t car = 0;
+        const CarPose* pose = nullptr;
+        /// In the picture, not only near
+        bool drawn = false;
+    };
+    std::vector<Seen> seen() const;
     /// Whether others drive on the circuit, so that the driver wants to see behind
     bool about() const { return !cars_.empty(); }
 

@@ -13,6 +13,8 @@ add_library(lcd_hud STATIC
     hud_mirror.hpp
     hud_notices.cpp
     hud_notices.hpp
+    cars_about.cpp
+    cars_about.hpp
     input_trace.cpp
     input_trace.hpp
     mfd_sheets.cpp

@@ -702,6 +702,8 @@ private:
     /// The rain on the glass before the driver
     void wetGlass(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
     /// Which mirrors show the road behind, once the camera is there
+    /// The HUD's radar and the names over the others, seen by the scene's camera
+    void nameOthers(const CarPose& car, const SceneState& state);
     void placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state);
     /// Whether the title screen's own camera looks at the standing car
     bool titled() const { return title_ && !driving_ && !live_ && !forPictures_; }

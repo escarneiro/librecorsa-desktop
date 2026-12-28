@@ -895,7 +895,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | :-- | :-- | :-: | :-- |
 | [x] | **H.1** Blade whole (`BladeHud.tsx`): the tyres' cell (compound, wear, puncture, the four temperatures), fuel, the electronics (TC, ABS, brake bias, engine map, lit while they cut), and the three sectors under the lap times | M | Texts, tones and marks are the web's over made-up cars and laps; side by side with its picture |
 | [x] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
-| [ ] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
+| [x] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
 | [ ] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
 | [ ] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
 | [ ] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
@@ -933,6 +933,17 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
   pretend wheel (`uinput`) driven in the program
 - Other than in the web: the trace stands still while the car waits; the meter hears the strongest of 16 ms of force, not
   one in 16; the HUD doesn't also grow by itself on screens past 2200 x 1300, as Size does that
+
+#### H.3, what it built
+
+- `hud/cars_about`, drawn by `Hud.qml` and `app/radar_item`: under the map, the cars before and behind in a race's order
+  with the gap and how it moved in four seconds; under the horizon, the radar, which fades in when a car is close outside
+  the driver's own view and warns on the side where one is beside, yellow, then red; over the other cars, their names with
+  the place in the race (the first three as medals) and "FL" for the fastest lap, twelve at most, none over another
+- Rows, on by default as in the web: Proximity radar, Player nameplates, Split gaps
+- 20,000 made-up fields through the web's own `evaluateRadar`, `OverheadNameplateProjector` and `SplitGaps` give the same
+  cars, arcs, places and words (`cars-about-reference.ts`); seen in a race of ten
+- Other than in the web: H hides the names too. Names of players online and their badges come with milestone 11
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

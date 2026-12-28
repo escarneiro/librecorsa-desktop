@@ -723,6 +723,8 @@ const char* SelfTest::tryRace() {
     scene.state();
     if (lights->isVisible())
         return "the race's lights stayed";
+    if (const char* problem = tryCarsAbout())
+        return problem;
     if (const char* problem = tryPodium())
         return problem;
     // The same race from its lights
@@ -2564,6 +2566,38 @@ const char* SelfTest::tryInputs() {
     return driveUntil(3.0, here([&] { return !shows("hudForce") && shows("hudTrace"); }))
                ? nullptr
                : "the inputs don't come back once the wheel is gone";
+}
+
+const char* SelfTest::tryCarsAbout() {
+    SceneControls& scene = window_.scene();
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
+    QQuickItem* root = window_.overlay()->root();
+    const auto shows = [&](const char* name) { return visibleItem(root, name) != nullptr; };
+    const PlayerSettings before = scene.settings();
+    // One car stands on the grid while the others drive off
+    if (!driveUntil(10.0, [&](const DriveState&) { return !hud->names().isEmpty() && shows("hudName"); }))
+        return "the cars about have no names";
+    const QVariantMap name = hud->names().value(0).toMap();
+    if (!name["place"].toString().startsWith("P") || name["label"].toString().isEmpty())
+        return "a name over a car doesn't say whose it is";
+    if (!driveUntil(10.0,
+                    [&](const DriveState&) { return hud->splits().size() == 1 && shows("hudSplits"); }) ||
+        !hud->splits().value(0).toMap()["ahead"].toBool())
+        return "the HUD has no gap to the next in the race";
+    scene.setSettings({{"hud.showPlayerNames", false}, {"hud.splitGaps", false}});
+    const bool gone = driveUntil(3.0, [&](const DriveState&) {
+        return hud->names().isEmpty() && !shows("hudSplits") && !shows("hudName");
+    });
+    scene.changeSettings(before);
+    if (!gone)
+        return "the names or gaps stay though they are switched off";
+    // Nobody comes by: a made-up car, beside
+    HudModel::About about;
+    about.cars.push_back({.car = 0, .place = {-3.0, 0.0, 0.0}, .turn = {}, .drawn = true});
+    hud->setAbout(about, nullptr, RaceDrivers::of(before, 2));
+    if (hud->radarOpacity() != 1.0 || !hud->radar().right)
+        return "the radar doesn't show a car beside";
+    return nullptr;
 }
 
 const char* SelfTest::tryDamage() {

@@ -248,6 +248,14 @@ void OtherCars::advance(const Player& player, std::span<const std::optional<Driv
     }
 }
 
+std::vector<OtherCars::Seen> OtherCars::seen() const {
+    std::vector<Seen> out;
+    for (std::size_t i = 0; i < cars_.size(); i++)
+        if (cars_[i].there)
+            out.push_back({.car = i, .pose = &cars_[i].now.pose, .drawn = cars_[i].drawn.has_value()});
+    return out;
+}
+
 void OtherCars::show(SceneState& state, double seconds) {
     const Vec3& at = state.camera.position;
     const Vector3 eye{at[0], at[1], at[2]};
