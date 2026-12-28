@@ -425,6 +425,9 @@ panels. `--flags yellow` (or `green`, `double`, `blue`) lights the next one, to 
 
 `--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
 
+What the player has driven is kept beside `settings.json`: best laps in `laps/`, the last 50 races in `races.json` and the
+totals shown in Settings › Driver in `driver.json` (`content/driver_record`), each in the web version's own form.
+
 `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):
 

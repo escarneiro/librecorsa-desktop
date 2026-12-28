@@ -153,7 +153,7 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- Replays and ghosts, the other cars' sound, online play, triple screens and VR.
+- Replays, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the

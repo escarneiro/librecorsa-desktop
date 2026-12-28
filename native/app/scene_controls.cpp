@@ -164,6 +164,13 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
         QObject::connect(this, signal, this, &SceneControls::refreshBrowsers);
 }
 
+SceneControls::~SceneControls() {
+    // Nobody hears a signal any more
+    blockSignals(true);
+    live_.reset();
+    followStint();
+}
+
 GarageModel::Folders SceneControls::garageFolders() {
     // An exported setup goes where a browser's download would; Load .json looks there and in the usual places
     const auto place = [](QStandardPaths::StandardLocation where) {
@@ -193,7 +200,9 @@ void SceneControls::refreshBrowsers() {
                                     .loadingTrack = loading_ ? loadingTrack_ : std::string(),
                                     .loading = loading_,
                                     .speedUnit = settings_.speedUnit,
-                                    .carSkins = settings_.carSkins};
+                                    .carSkins = settings_.carSkins,
+                                    .bests = bests_,
+                                    .driven = lapOwner()};
     carBrowser_->setWorld(world);
     circuitBrowser_->setWorld(world);
 }
@@ -595,6 +604,8 @@ void SceneControls::setLive(bool live) {
         instruments_.clear();
         emit instrumentsChanged();
     }
+    raceKept_.reset();
+    followStint();
     instrumentsAt_ = 0;
     watch(live);
     emit liveChanged();
@@ -625,6 +636,7 @@ void SceneControls::setPaused(bool paused) {
         closeSeatPanel();
     livePaused_ = paused;
     live_->setPaused(paused);
+    followStint();
     // The button that chose Resume or Grid start is still down
     if (!paused)
         holdButtons();
@@ -1389,6 +1401,148 @@ void SceneControls::useLaps(std::optional<LapFiles> files) {
     lapClass_.clear();
     keptBest_.reset();
     hud_.setBest(nullptr);
+    bests_.clear();
+    emit bestLapsChanged();
+    if (laps_)
+        lapWritten_ = std::async(std::launch::async, [files = *laps_] { return Written{{}, files.bests()}; });
+}
+
+void SceneControls::followLaps() {
+    if (lapWritten_.valid() && lapWritten_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        waitForLap();
+}
+
+void SceneControls::useRecord(std::optional<DriverRecord> record) {
+    record_ = std::move(record);
+    emit recordChanged();
+}
+
+void SceneControls::saveRecord() {
+    try {
+        record_->save();
+    } catch (const std::exception& e) {
+        problem_ = QString::fromUtf8(e.what());
+        emit problemChanged();
+    }
+    emit recordChanged();
+}
+
+void SceneControls::followStint() {
+    const bool drives = live_ && !livePaused_;
+    if (drives == stint_.has_value())
+        return;
+    if (drives) {
+        stint_ = {Clock::now(), carId_, trackId_};
+        return;
+    }
+    const Stint stint = *std::exchange(stint_, std::nullopt);
+    // As for laps: what isn't in the list has no name to keep it under
+    if (!record_ || stint.carId.empty() || stint.trackId.empty())
+        return;
+    record_->drove(std::chrono::duration<double>(Clock::now() - stint.since).count(), stint.carId,
+                   stint.trackId);
+    saveRecord();
+}
+
+void SceneControls::keepRace(const RaceState* race) {
+    std::optional<RaceRecord> now;
+    if (race != nullptr && race->phase == RaceState::Phase::Finished)
+        now = raceRecordOf(race->results, race->closed);
+    if (!now || !record_ || carId_.empty() || trackId_.empty()) {
+        // The next result is another race's
+        raceKept_.reset();
+        return;
+    }
+    const bool fastest = playerHasFastest(race->results);
+    if (raceKept_) {
+        now->id = raceKept_->id;
+        now->at = raceKept_->at;
+    } else {
+        const qint64 ms = QDateTime::currentMSecsSinceEpoch();
+        now->id = QString::number(ms, 36).toStdString() + "-" + std::to_string(runId_);
+        now->at = static_cast<double>(ms);
+    }
+    now->carId = carId_;
+    now->trackId = trackId_;
+    if (now == raceKept_ && fastest == raceFastest_)
+        return;
+    raceKept_ = now;
+    raceFastest_ = fastest;
+    record_->raced(*now, fastest);
+    saveRecord();
+}
+
+QVariantList SceneControls::recentRaces() const {
+    constexpr std::size_t kShown = 5;
+    QVariantList out;
+    if (!record_)
+        return out;
+    for (const RaceRecord& race : record_->races()) {
+        if (out.size() == kShown)
+            break;
+        const std::optional<double> gained = placesGained(race);
+        out.append(QVariantMap{
+            {"date",
+             QLocale::c().toString(QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(race.at)).date(),
+                                   QStringLiteral("d MMM"))},
+            {"circuit", circuitName(race.trackId)},
+            {"place", race.finish ? "P" + QString::number(*race.finish) : QStringLiteral("DNF")},
+            {"out", !race.finish},
+            {"field", race.field},
+            {"gained", gained.value_or(0.0)},
+            {"moved", gained.has_value()},
+            {"best", QString::fromStdString(hud::formatLapTime(race.best))}});
+    }
+    return out;
+}
+
+QVariantList SceneControls::driverTotals() const {
+    QVariantList out;
+    if (!record_)
+        return out;
+    // Whole thousands are set apart, as the web's English does
+    const QLocale words(QLocale::English, QLocale::UnitedStates);
+    const DriverStats& s = record_->stats();
+    const auto add = [&](const char* label, const QString& value, bool wide = false) {
+        out.append(QVariantMap{{"label", QString::fromLatin1(label)}, {"value", value}, {"wide", wide}});
+    };
+    const auto whole = [&](double n) { return words.toString(n, 'f', 0); };
+    const QString none = QStringLiteral("None yet");
+    const double minutes = std::floor(s.driven / 60.0);
+    add("Time driven", minutes >= 60.0 ? QStringLiteral("%1 h %2 min")
+                                             .arg(whole(std::floor(minutes / 60.0)))
+                                             .arg(static_cast<int>(std::fmod(minutes, 60.0)))
+                                       : QStringLiteral("%1 min").arg(static_cast<int>(minutes)));
+    add("Distance", words.toString(s.distance / 1000.0, 'f', 1) + " km");
+    add("Races", whole(s.races));
+    add("Wins", whole(s.wins));
+    add("Podiums", whole(s.podiums));
+    add("Fastest laps", whole(s.fastestLaps));
+    const std::optional<double> average = s.averageFinish();
+    add("Average finish", average ? "P" + words.toString(*average, 'f', 1) : none);
+    add("Retirements", whole(s.races - s.finishes));
+    const std::string car = mostDriven(s.cars);
+    const std::string track = mostDriven(s.tracks);
+    const ContentCar* listed = game_ ? game_->car(car) : nullptr;
+    add("Most driven car", car.empty() ? none : QString::fromStdString(listed ? listed->title : car), true);
+    add("Most driven circuit", track.empty() ? none : circuitName(track), true);
+    return out;
+}
+
+QString SceneControls::circuitName(const std::string& id) const {
+    const ContentTrack* listed = game_ ? game_->track(id) : nullptr;
+    return QString::fromStdString(listed != nullptr ? listed->name : id);
+}
+
+QVariantMap SceneControls::personalBest() const {
+    const LapOwnerKey own = lapOwner();
+    // Another car's never stands in
+    const std::vector<CircuitBest> all = bestLapsByCar(bests_, own.trackId, true);
+    const auto mine = std::ranges::find_if(
+        all, [&](const CircuitBest& b) { return b.vehicle == own.vehicle && b.modCar == own.modCar; });
+    if (own.trackId.empty() || mine == all.end())
+        return {};
+    return {{"time", QString::fromStdString(hud::formatLapTime(mine->time))}, {"older", mine->olderPhysics}};
 }
 
 LapOwnerKey SceneControls::lapOwner() const {
@@ -1424,8 +1578,6 @@ LapConditions SceneControls::lapConditions() const {
 }
 
 void SceneControls::followLapClass() {
-    if (lapWritten_.valid() && lapWritten_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-        waitForLap();
     // A circuit or car from a file that isn't in the list has no name to keep laps under
     if (!laps_ || carId_.empty() || trackId_.empty())
         return;
@@ -1444,6 +1596,9 @@ void SceneControls::keepLap(LapRecorder::Lap lap) {
     LapRecording& kept = lap.recording;
     kept.setup = sharedSetupJson(garage_->ofLap());
     lastLap_ = kept;
+    // Written with the stint it is part of
+    if (record_ && !carId_.empty() && !trackId_.empty())
+        record_->drove(kept.trackLength.value_or(0.0));
     // Not with other cars about, as in the web version: their tow makes a lap faster
     if (!laps_ || carId_.empty() || trackId_.empty() || others_.count() > 0)
         return;
@@ -1461,9 +1616,9 @@ void SceneControls::keepLap(LapRecorder::Lap lap) {
                 files.keepLatest(written);
                 if (counts)
                     files.keepBest(written);
-                return std::string();
+                return Written{{}, files.bests()};
             } catch (const std::exception& e) {
-                return std::string(e.what());
+                return Written{e.what(), files.bests()};
             }
         });
 }
@@ -1538,8 +1693,14 @@ bool SceneControls::raceGhost(const QString& file) {
 void SceneControls::waitForLap() {
     if (!lapWritten_.valid())
         return;
-    if (const std::string wrong = lapWritten_.get(); !wrong.empty()) {
-        problem_ = QString::fromStdString(wrong);
+    Written written = lapWritten_.get();
+    if (bests_ != written.bests) {
+        bests_ = std::move(written.bests);
+        refreshBrowsers();
+        emit bestLapsChanged();
+    }
+    if (!written.wrong.empty()) {
+        problem_ = QString::fromStdString(written.wrong);
         emit problemChanged();
     }
 }
@@ -2298,6 +2459,7 @@ SceneState SceneControls::drawn() {
         driven_ = std::fmod(driven_ + seconds, recording_->length());
 
     steer();
+    followLaps();
     const bool driven = driving_ || live_;
     CarPose car = parked_;
     CarShape shape = parkedShape_;
@@ -2340,6 +2502,7 @@ SceneState SceneControls::drawn() {
                                      .result = resultShown_,
                                      .seconds = waiting() ? 0.0 : seconds},
                      settings_);
+        keepRace(pretended_ ? pretended_.get() : live_->state().race.get());
         takeFitted(live_->state());
         // A wreck starts anew by itself, once: the car says so for a moment longer
         const bool wrecked = live_->state().wrecked;

@@ -573,8 +573,10 @@ FocusScope {
                 }
                 UiText {
                     Layout.preferredHeight: height
-                    readonly property string best: title.scene && title.scene.hud ? title.scene.hud.best : ""
-                    readonly property bool none: !/[0-9]/.test(best)
+                    readonly property var best: title.scene ? title.scene.personalBest : ({})
+                    readonly property bool none: best.time === undefined
+
+                    objectName: "titleBest"
 
                     Layout.fillWidth: true
                     role: none ? "rowLabel" : "data"
@@ -582,8 +584,8 @@ FocusScope {
                     weight: 600
                     lineHeightFactor: 1.5
                     horizontalAlignment: Text.AlignRight
-                    color: none ? Theme.fog : Theme.chalk
-                    text: none ? "No time yet" : best
+                    color: none || best.older ? Theme.fog : Theme.chalk
+                    text: none ? "No time yet" : (best.older ? "Old physics  " : "") + best.time
                 }
             }
         }

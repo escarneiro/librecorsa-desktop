@@ -85,8 +85,12 @@ add_library(lcd_content STATIC
     headlamps.cpp
     headlamps.hpp
     lamp_parts.cpp
+    driver_record.cpp
+    driver_record.hpp
     lap_file.cpp
     lap_file.hpp
+    whole_file.cpp
+    whole_file.hpp
     lamp_parts.hpp
     locale_text.cpp
     locale_text.hpp

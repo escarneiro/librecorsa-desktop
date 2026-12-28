@@ -343,6 +343,42 @@ TEST_CASE("laps: the best ones shown for a circuit") {
     CHECK(print.matches(kReferences[2]));
 }
 
+TEST_CASE("laps: the best ones of mods, as this program shows them") {
+    const auto lap = [](const char* modCar, double time, bool old = false, const char* track = "a") {
+        BestLap out;
+        out.car = {track, "lc26", modCar};
+        out.time = time;
+        out.revision = lapRevision("lc26") - (old ? 1.0 : 0.0);
+        return out;
+    };
+    const std::vector<BestLap> laps{
+        lap("one", 90.0),  lap("two", 80.0),  lap("two", 81.0), lap("three", 70.0, true),
+        lap("four", 85.0), lap("five", 86.0), lap("", 95.0),    lap("six", 1.0, false, "b")};
+    CHECK(bestLapsByCar(laps, "a").size() == 1);
+    CHECK(bestLapFor(laps, "a", "lc26", "nobody")->time == 95.0);
+    CHECK(bestLapFor(laps, "a", "lc26", "one", true)->time == 90.0);
+    CHECK(bestLapFor(laps, "a", "lc26", "one", true)->chosenCar);
+    const auto fastest = bestLapFor(laps, "a", "lc26", "nobody", true);
+    CHECK(fastest->modCar == "two");
+    CHECK(fastest->time == 80.0);
+    CHECK_FALSE(fastest->chosenCar);
+
+    const auto names = [&](const char* modCar) {
+        std::string out;
+        for (const CircuitBest& best : bestLapsShown(laps, "a", "lc26", modCar))
+            out += best.modCar + (best.chosenCar ? "! " : " ");
+        return out;
+    };
+    CHECK(names("nobody") == "two four five one ");
+    CHECK(names("two") == "two! four five one ");
+    CHECK(names("one") == "two four five one! ");
+    CHECK(names("three") == "two four five three! ");
+    CHECK(names("") == "two four five ! ");
+    CHECK(bestLapsShown(laps, "c", "lc26", "one").empty());
+    // One mod's id on another car is another car
+    CHECK_FALSE(bestLapsShown(laps, "a", "lc25", "two").front().chosenCar);
+}
+
 TEST_CASE("laps: what help counts as") {
     Made made;
     Fingerprint print;

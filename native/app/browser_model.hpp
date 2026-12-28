@@ -3,6 +3,7 @@
 #include "content/car_livery.hpp"
 #include "content/content_browser.hpp"
 #include "content/game_content.hpp"
+#include "content/lap_file.hpp"
 #include "content/player_settings.hpp"
 
 #include <QObject>
@@ -38,8 +39,8 @@ class BrowserModel : public QObject {
     Q_PROPERTY(QVariantMap filterChoices READ filterChoices NOTIFY filterChoicesChanged)
     /// The wall: [{key, label, count, runs: [{key, ids: [id]}]}]
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
-    /// Each listed card by its id: {id, title, meta, picture, outline, classId, quality, hillclimb, layouts, inUse,
-    /// favorite}
+    /// Each listed card by its id: {id, title, meta, picture, outline, classId, quality, hillclimb, layouts,
+    /// inUse, favorite, best: a circuit's best lap {time, own, older, car}, if there is one}
     Q_PROPERTY(QVariantMap cards READ cards NOTIFY cardsChanged)
     /// The detail pane's: empty for none
     Q_PROPERTY(QVariantMap detail READ detail NOTIFY detailChanged)
@@ -76,6 +77,9 @@ public:
         /// "kmh" or "mph": circuits' lengths in km or miles
         std::string speedUnit = "kmh";
         CarSkins carSkins = {};
+        /// The player's best laps, for the circuits' cards, and the car whose own come first
+        std::vector<BestLap> bests = {};
+        LapOwnerKey driven = {};
     };
 
     BrowserModel(Kind kind, Hooks hooks, QObject* parent = nullptr);
@@ -153,6 +157,7 @@ private:
     std::optional<std::string> inUse() const;
     std::optional<std::size_t> indexOf(const std::string& id) const;
     std::string lengthText(double metres) const;
+    QVariantMap bestOf(const CircuitBest& best) const;
     /// Works out each circuit's outline, on a thread of its own
     void startOutlines();
 

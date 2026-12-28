@@ -1061,6 +1061,18 @@ const char* SelfTest::tryPodium() {
     }
     over->phase = RaceState::Phase::Finished;
     over->closed = true;
+    // Its result is kept, too
+    struct Kept {
+        SceneControls& scene;
+        QTemporaryDir folder{};
+        explicit Kept(SceneControls& of) : scene(of) {
+            scene.useRecord(DriverRecord(folder.path().toStdString()));
+        }
+        ~Kept() { scene.useRecord(std::nullopt); }
+        Kept(const Kept&) = delete;
+        Kept& operator=(const Kept&) = delete;
+        std::vector<RaceRecord> races() const { return DriverRecord(folder.path().toStdString()).races(); }
+    } const kept(scene);
     // Only the first has seen the flag: it waits, and nothing is shown yet
     auto early = std::make_shared<RaceState>(*over);
     early->closed = false;
@@ -1069,10 +1081,15 @@ const char* SelfTest::tryPodium() {
     scene.pretendRace(early);
     if (!stage("waits") || show->takesScreen() || show->films() || visibleItem(root, "hudRaceLap") == nullptr)
         return "the podium doesn't wait for the first three";
+    if (const auto races = kept.races(); races.size() != 1 || races[0].finish || races[0].closed)
+        return "a race that others still drive isn't kept";
     scene.pretendRace(over);
     if (!stage("cars") || !show->films() || show->cars() == nullptr ||
         show->cars()->slotOf(player) == nullptr || show->cars()->slotOf(2) != nullptr)
         return "the first three's cars aren't on the podium";
+    if (const auto races = kept.races();
+        races.size() != 1 || races[0].finish != 2.0 || races[0].field != 4.0 || !races[0].closed)
+        return "a race's result isn't kept as it firms up";
     const auto shownText = [&](const char* name) {
         const QQuickItem* item = visibleItem(root, name);
         return item != nullptr ? item->property("text").toString() : QString();
@@ -1111,6 +1128,10 @@ const char* SelfTest::tryPodium() {
     scene.pretendRace(over);
     if (!stage("cars"))
         return "the first three's cars went with the full-screen podium";
+    const auto* result = root->findChild<QQuickItem*>("raceResults");
+    if (kept.races().size() != 2 || result == nullptr || result->property("history").toList().size() != 2 ||
+        scene.driverTotals().at(2).toMap().value("value").toString() != "2")
+        return "the next race isn't kept, or the result page doesn't have it";
     pressKey(Qt::Key_Space);
     if (!show->podiumStage().isEmpty())
         return "the full-screen podium can't be turned off";
@@ -2651,6 +2672,8 @@ const char* SelfTest::tryKeptLaps(bool alone) {
     const LapFiles files(folder.path().toStdString());
     const PlayerSettings before = scene.settings();
     const auto done = [&](const char* problem) {
+        scene.setPaused(false);
+        scene.useRecord(std::nullopt);
         scene.useLaps(std::nullopt);
         scene.changeSettings(before);
         return problem;
@@ -2694,6 +2717,9 @@ const char* SelfTest::tryKeptLaps(bool alone) {
         scene.waitForLap();
         return done(files.latest(owner) ? "a lap among other cars is kept" : nullptr);
     }
+    scene.useRecord(DriverRecord(folder.path().toStdString()));
+    if (!scene.personalBest().isEmpty())
+        return done("the title has a best lap where none was driven");
     scene.keepLap(lapOf(90000.0));
     scene.waitForLap();
     LapRecorder::Lap cut = lapOf(80000.0);
@@ -2711,6 +2737,26 @@ const char* SelfTest::tryKeptLaps(bool alone) {
     scene.useLaps(files);
     if (!comparesWith(90000.0))
         return done("the best lap isn't there after a restart");
+    // The title and the circuits' browser have it, and the totals what was driven until the pause
+    scene.waitForLap();
+    const QVariantMap own = scene.personalBest();
+    if (own.value("time").toString() != "1:30.000" || own.value("older").toBool())
+        return done("the title doesn't have the best lap");
+    auto* circuits = qobject_cast<BrowserModel*>(scene.circuitBrowser());
+    circuits->reset();
+    const QVariantList bests = circuits->detail().value("bests").toList();
+    if (circuits->cards().value(circuits->selectedId()).toMap().value("best").toMap() !=
+        bests.value(0).toMap())
+        return done("the circuit's card doesn't have its page's best lap");
+    if (bests.size() != 1 || bests.at(0).toMap().value("time").toString() != "1:30.000" ||
+        !bests.at(0).toMap().value("own").toBool())
+        return done("the circuit's page doesn't have the best lap");
+    scene.setPaused(true);
+    const DriverRecord again(folder.path().toStdString());
+    if (again.stats().distance != 2.0 * length || !(again.stats().driven >= 1.0) ||
+        again.stats().cars.size() != 1 || again.stats() != scene.record()->stats())
+        return done("what was driven isn't in the driver's totals");
+    scene.setPaused(false);
     PlayerSettings other = before;
     other.realism = before.realism == "full" ? "standard" : "full";
     scene.changeSettings(other);

@@ -168,6 +168,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/settings/HudLayoutPicker.qml
     qml/settings/KeyBindings.qml
     qml/settings/PadBindings.qml
+    qml/settings/DriverTotals.qml
     qml/settings/PadCheck.qml
     qml/settings/PadCurves.qml
     qml/settings/SettingsScreen.qml

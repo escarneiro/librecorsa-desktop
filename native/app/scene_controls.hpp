@@ -20,6 +20,7 @@
 #include "content/car_rig.hpp"
 #include "content/car_wheels.hpp"
 #include "content/car_wipers.hpp"
+#include "content/driver_record.hpp"
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
 #include "content/headlamps.hpp"
@@ -189,6 +190,9 @@ class SceneControls : public QObject {
     /// RaceShow
     Q_PROPERTY(QObject* raceShow READ raceShow CONSTANT)
     Q_PROPERTY(QVariantList raceGrid READ raceGrid NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList recentRaces READ recentRaces NOTIFY recordChanged)
+    Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
+    Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
     /// What the ghost drives (`raceGhost`)
     Q_PROPERTY(QString ghostChoice READ ghostChoice NOTIFY ghostChanged)
     /// Why the last car or circuit chosen couldn't be loaded, or empty
@@ -210,6 +214,7 @@ public:
     /// @param data the car's physics. Without them it can't be driven.
     SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording,
                   std::optional<CarData> data);
+    ~SceneControls() override;
 
     /// What is driven now
     struct Content {
@@ -471,6 +476,15 @@ public:
     void keepLap(LapRecorder::Lap lap);
     /// Until the last lap is written
     void waitForLap();
+    /// The player's races and totals are kept in this folder. Without a call, or without a folder: nowhere
+    void useRecord(std::optional<DriverRecord> record);
+    const std::optional<DriverRecord>& record() const { return record_; }
+    /// Those shown by the result: [{date, circuit, place, out, field, gained, moved, best}], the newest first
+    QVariantList recentRaces() const;
+    /// The totals for Settings: [{label, value, wide}]
+    QVariantList driverTotals() const;
+    /// The driven car's best lap here: {time, older}, empty without one
+    QVariantMap personalBest() const;
     /// Laps as files, in the web version's own form: the last one driven, to where downloads go
     Q_INVOKABLE void saveLap();
     /// Those for this circuit in the usual folders, for a list: { id (its path), label }
@@ -631,6 +645,8 @@ signals:
     /// The ghost's lap was driven in this listed car: it is to look like it. "" for the player's
     void ghostCarAsked(const QString& carId);
     void ghostChanged();
+    void recordChanged();
+    void bestLapsChanged();
     /// Something went well: to be said in a few words
     void done(const QString& what);
     /// The car browser was left with a car picked and "Choose car" not pressed: it is taken, and the player
@@ -895,7 +911,31 @@ private:
     std::string lapClass_;
     std::optional<double> keptBest_;
     /// The last lap being written, on a thread of its own: what went wrong, or ""
-    std::future<std::string> lapWritten_;
+    struct Written {
+        std::string wrong;
+        /// All the best laps, if they could be read
+        std::vector<BestLap> bests;
+    };
+    std::future<Written> lapWritten_;
+    std::vector<BestLap> bests_;
+    /// Takes in what has been written, if it has
+    void followLaps();
+    std::optional<DriverRecord> record_;
+    /// Driving, and not paused, since then, and in what
+    struct Stint {
+        Clock::time_point since;
+        std::string carId;
+        std::string trackId;
+    };
+    std::optional<Stint> stint_;
+    void followStint();
+    /// The race under way as it was last kept, once the player has a result
+    std::optional<RaceRecord> raceKept_;
+    bool raceFastest_ = false;
+    void keepRace(const RaceState* race);
+    void saveRecord();
+    /// As the list has it, or the id of one that is gone
+    QString circuitName(const std::string& id) const;
     /// Reads the best lap of the class now driven, when that has changed
     void followLapClass();
     std::unique_ptr<GarageModel> garage_;

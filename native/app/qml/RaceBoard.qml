@@ -31,6 +31,8 @@ Item {
     readonly property real reach: start.implicitHeight > 0 ? start.y + start.implicitHeight * fit : 0
 
     property string circuit
+    /// SceneControls::recentRaces
+    property var history: []
     readonly property bool resultsShown: visible && finished && flagSeen && show.podium === ""
     /// Nothing of the drive over the podium
     readonly property bool podiumShown: visible && (show.podium === "cars" || show.podium === "board")
@@ -131,6 +133,7 @@ Item {
         anchors.fill: parent
         race: board.race
         circuit: board.circuit
+        history: board.history
         visible: board.resultsShown
         onRestartAsked: board.restartAsked()
         onMenuAsked: board.menuAsked()

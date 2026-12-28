@@ -65,10 +65,12 @@ struct BestLap {
 };
 
 /// The best to show for a circuit (`bestLapForCircuit`): laps of today's physics come before older ones, and
-/// the chosen car's before others'. A mod's lap is never shown for another car
+/// the chosen car's before others'. A mod's lap is never shown for another car, as in the web, unless `mods`:
+/// here nearly every car is one, and is called by its own name
 struct CircuitBest {
     double time = 0.0;
     std::string vehicle;
+    std::string modCar{};
     /// Of the car asked for
     bool chosenCar = false;
     /// Only older physics have one
@@ -77,10 +79,14 @@ struct CircuitBest {
     bool operator==(const CircuitBest&) const = default;
 };
 std::optional<CircuitBest> bestLapFor(const std::vector<BestLap>& laps, std::string_view trackId,
-                                      std::string_view vehicle, std::string_view modCar);
+                                      std::string_view vehicle, std::string_view modCar, bool mods = false);
 /// The best of each of the game's own cars there, today's physics first, then the fastest
 /// (`bestLapsByVehicleForCircuit`)
-std::vector<CircuitBest> bestLapsByCar(const std::vector<BestLap>& laps, std::string_view trackId);
+std::vector<CircuitBest> bestLapsByCar(const std::vector<BestLap>& laps, std::string_view trackId,
+                                       bool mods = false);
+/// Of those with mods the first four, with the chosen car's among them if it has one (`selectDetailPbs`)
+std::vector<CircuitBest> bestLapsShown(const std::vector<BestLap>& laps, std::string_view trackId,
+                                       std::string_view vehicle, std::string_view modCar);
 
 /// The folder of the laps: `best`, one file for each circuit, car and class, `latest`, one for each circuit
 /// and car, and `summaries.json`, which can be deleted: it is made again from the rest.

@@ -2,6 +2,7 @@
 
 #include "content/json_numbers.hpp"
 #include "content/setup_share.hpp"
+#include "content/whole_file.hpp"
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 
@@ -14,7 +15,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <stdexcept>
@@ -166,20 +166,8 @@ std::string keyOf(const LapOwnerKey& car) {
     return car.trackId + "|" + car.vehicle + (car.modCar.empty() ? "" : "|" + car.modCar);
 }
 
-std::optional<std::string> contents(const std::filesystem::path& file) {
-    std::error_code error;
-    const auto size = std::filesystem::file_size(file, error);
-    if (error || size > kLapFileMost)
-        return std::nullopt;
-    std::ifstream in(file, std::ios::binary);
-    std::string text(static_cast<std::size_t>(size), '\0');
-    if (!in.read(text.data(), static_cast<std::streamsize>(size)))
-        return std::nullopt;
-    return text;
-}
-
 std::optional<LapRecording> lapIn(const std::filesystem::path& file) {
-    const std::optional<std::string> text = contents(file);
+    const std::optional<std::string> text = contentsOf(file, kLapFileMost);
     return text ? readLap(*text) : std::nullopt;
 }
 
@@ -201,25 +189,6 @@ std::string inFileName(std::string_view name) {
 
 LapOwnerKey ownerOf(const LapRecording& lap) {
     return {lap.trackId, lap.vehicle, lapModCar(lap)};
-}
-
-/// Through a file beside it, then renamed: whole or not at all
-void write(const std::filesystem::path& file, const std::string& text) {
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    if (error)
-        throw std::runtime_error("Can't make " + file.parent_path().string() + ": " + error.message());
-    const std::filesystem::path next = std::filesystem::path(file) += ".new";
-    {
-        std::ofstream out(next, std::ios::binary | std::ios::trunc);
-        out << text;
-        out.flush();
-        if (!out)
-            throw std::runtime_error("Can't write " + next.string());
-    }
-    std::filesystem::rename(next, file, error);
-    if (error)
-        throw std::runtime_error("Can't replace " + file.string() + ": " + error.message());
 }
 
 } // namespace
@@ -356,7 +325,7 @@ std::string lapModCar(const LapRecording& lap) {
 }
 
 std::optional<CircuitBest> bestLapFor(const std::vector<BestLap>& laps, std::string_view trackId,
-                                      std::string_view vehicle, std::string_view modCar) {
+                                      std::string_view vehicle, std::string_view modCar, bool mods) {
     // Today's physics and the chosen car, today's and any, older and the chosen, older and any
     std::array<const BestLap*, 4> found{};
     for (const BestLap& lap : laps) {
@@ -369,36 +338,58 @@ std::optional<CircuitBest> bestLapFor(const std::vector<BestLap>& laps, std::str
         };
         if (!vehicle.empty() && lap.car.vehicle == vehicle && lap.car.modCar == modCar)
             take(found[older]);
-        if (lap.car.modCar.empty())
+        if (mods || lap.car.modCar.empty())
             take(found[older + 1]);
     }
     for (std::size_t i = 0; i < found.size(); i++)
         if (found[i] != nullptr)
             return CircuitBest{.time = found[i]->time,
                                .vehicle = found[i]->car.vehicle,
+                               .modCar = found[i]->car.modCar,
                                .chosenCar = i % 2 == 0,
                                .olderPhysics = i >= 2};
     return std::nullopt;
 }
 
-std::vector<CircuitBest> bestLapsByCar(const std::vector<BestLap>& laps, std::string_view trackId) {
+std::vector<CircuitBest> bestLapsByCar(const std::vector<BestLap>& laps, std::string_view trackId,
+                                       bool mods) {
     std::vector<CircuitBest> out;
     for (const BestLap& lap : laps) {
-        if (lap.car.trackId != trackId || !lap.car.modCar.empty())
+        if (lap.car.trackId != trackId || (!mods && !lap.car.modCar.empty()))
             continue;
-        const bool older = lap.revision != lapRevision(lap.car.vehicle);
-        const auto known = std::ranges::find(out, lap.car.vehicle, &CircuitBest::vehicle);
+        const CircuitBest best{.time = lap.time,
+                               .vehicle = lap.car.vehicle,
+                               .modCar = lap.car.modCar,
+                               .chosenCar = false,
+                               .olderPhysics = lap.revision != lapRevision(lap.car.vehicle)};
+        const auto known = std::ranges::find_if(
+            out, [&](const CircuitBest& b) { return b.vehicle == best.vehicle && b.modCar == best.modCar; });
         if (known == out.end())
-            out.push_back(
-                {.time = lap.time, .vehicle = lap.car.vehicle, .chosenCar = false, .olderPhysics = older});
-        else if ((known->olderPhysics && !older) || (known->olderPhysics == older && lap.time < known->time))
-            *known = {
-                .time = lap.time, .vehicle = lap.car.vehicle, .chosenCar = false, .olderPhysics = older};
+            out.push_back(best);
+        else if ((known->olderPhysics && !best.olderPhysics) ||
+                 (known->olderPhysics == best.olderPhysics && best.time < known->time))
+            *known = best;
     }
     std::ranges::stable_sort(out, [](const CircuitBest& a, const CircuitBest& b) {
         return a.olderPhysics != b.olderPhysics ? b.olderPhysics : a.time < b.time;
     });
     return out;
+}
+
+std::vector<CircuitBest> bestLapsShown(const std::vector<BestLap>& laps, std::string_view trackId,
+                                       std::string_view vehicle, std::string_view modCar) {
+    constexpr std::size_t kMost = 4;
+    std::vector<CircuitBest> all = bestLapsByCar(laps, trackId, true);
+    const auto own = std::ranges::find_if(
+        all, [&](const CircuitBest& b) { return b.vehicle == vehicle && b.modCar == modCar; });
+    if (own != all.end()) {
+        own->chosenCar = true;
+        if (own - all.begin() >= static_cast<std::ptrdiff_t>(kMost))
+            all[kMost - 1] = *own;
+    }
+    if (all.size() > kMost)
+        all.resize(kMost);
+    return all;
 }
 
 std::filesystem::path LapFiles::bestFile(const LapOwnerKey& car, const LapConditions& conditions) const {
@@ -423,7 +414,7 @@ std::string ghostFileName(const LapRecording& lap) {
 
 std::filesystem::path writeGhostFile(const std::filesystem::path& folder, const LapRecording& lap) {
     std::filesystem::path file = folder / ghostFileName(lap);
-    write(file, lapText(lap));
+    writeWhole(file, lapText(lap));
     return file;
 }
 
@@ -472,20 +463,20 @@ bool LapFiles::keepBest(const LapRecording& lap) {
     const LapOwnerKey car = ownerOf(lap);
     if (const auto before = best(car, *lap.conditions); before && before->time <= lap.time)
         return false;
-    write(bestFile(car, *lap.conditions), text);
+    writeWhole(bestFile(car, *lap.conditions), text);
     return true;
 }
 
 void LapFiles::keepLatest(const LapRecording& lap) {
     const std::string text = lapText(lap);
     if (readLap(text))
-        write(latestFile(ownerOf(lap)), text);
+        writeWhole(latestFile(ownerOf(lap)), text);
 }
 
 std::vector<BestLap> LapFiles::bests() const {
     const std::filesystem::path summaries = folder_ / "summaries.json";
     Json known = Json::object();
-    if (const auto text = contents(summaries))
+    if (const auto text = contentsOf(summaries, kLapFileMost))
         if (auto read = parsed(*text); read && read->is_object())
             known = std::move(*read);
 
@@ -539,7 +530,7 @@ std::vector<BestLap> LapFiles::bests() const {
     }
     if (next != known) {
         try {
-            write(summaries, next.dump(1) + "\n");
+            writeWhole(summaries, next.dump(1) + "\n");
         } catch (const std::runtime_error&) {
             // Only slower the next time
         }

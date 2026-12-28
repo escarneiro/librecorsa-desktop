@@ -19,6 +19,8 @@ Item {
     property bool forceCursor: false
     /// Badges under the text
     default property alias badges: badgeRow.data
+    /// A line of one's own between the text and the badges
+    property alias note: noteSlot.data
     /// Over the frame's top left corner: an "In use" badge
     property alias overlay: overlaySlot.data
     /// Drawn in the frame, over the stand-in: a picture of one's own (a car fitted in, a circuit's outline)
@@ -201,6 +203,13 @@ Item {
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
+        }
+        Item {
+            id: noteSlot
+
+            width: parent.width
+            height: childrenRect.height
+            visible: height > 0
         }
         Flow {
             id: badgeRow

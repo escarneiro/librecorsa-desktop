@@ -75,6 +75,7 @@ Item {
 
         objectName: "raceBoard"
         anchors.fill: parent
+        history: root.scene.recentRaces
         race: root.scene.race
         show: root.scene.raceShow
         topTaken: Math.max(hud.topTaken, hud.mirrorEnd, hud.layoutEnd)

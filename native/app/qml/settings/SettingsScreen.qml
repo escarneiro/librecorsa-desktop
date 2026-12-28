@@ -241,7 +241,8 @@ FocusScope {
             ] }
         ] },
         { id: "profile", label: texts.screen.tabs.profile.driver, icon: "profile", tabs: [
-            { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverCode", "driverColour"] }] }
+            { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverCode", "driverColour"] },
+                { title: "Your stats", description: () => "Combined totals across all sessions. Visible only to you.", bindings: "totals", rows: [] }] }
         ] }
     ])
 
@@ -973,7 +974,7 @@ FocusScope {
     }
     /// A card's part that isn't made of rows
     readonly property var partKinds: ({ keys: keysKind, pad: padKind, wheel: wheelKind, fixed: fixedKind, rim: rimKind, pedals: pedalsKind,
-                                        check: checkKind, curves: curvesKind, layouts: layoutsKind })
+                                        check: checkKind, curves: curvesKind, layouts: layoutsKind, totals: totalsKind })
     // What the wheel and the gamepad say is followed only for someone to see
     Binding {
         target: screen.bindings
@@ -1004,6 +1005,14 @@ FocusScope {
         PadCheck {
             objectName: "padCheck"
             bindings: screen.bindings
+        }
+    }
+    Component {
+        id: totalsKind
+
+        DriverTotals {
+            objectName: "driverTotals"
+            figures: screen.scene.driverTotals
         }
     }
     Component {
