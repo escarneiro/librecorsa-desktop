@@ -58,6 +58,8 @@ private:
     /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them
     const char* tryPits();
     const char* tryDamage();
+    /// The HUD's tyres, fuel and electronics against the car's own
+    const char* tryBlade();
     /// A race from the title screen: its panel's start, then its lights, and the same race once more
     const char* askForRace();
     const char* tryRace();

@@ -165,8 +165,10 @@ The web version's fourth set, made in the browser for when its files don't load,
 Graphics can cap the frames drawn at 30, 60, 90 or 120 a second (none by default: as many as the screen shows); the
 keys, pedals and wheel are still read about as often as without. While the car is driven, the web version's own HUD, its default layout (Blade), shows
 the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
-to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
-predicted lap; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
+to the best lap with its bar, at the bottom, between the tyres (their set, what is left of it, each one's temperature or
+puncture), the fuel with the laps it lasts, and the traction control, ABS, brake bias and engine map as they are set; top
+right the lap's time and the last, best, optimal (best sectors) and predicted lap, with the lap's three sectors under
+them; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
 round the car with the road ahead pointing up (Settings › Display › HUD, in Advanced). They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
 driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › Display › HUD says so. (A warning of low fuel is there too, but as in the web version

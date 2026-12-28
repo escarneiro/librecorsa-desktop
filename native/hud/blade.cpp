@@ -2,9 +2,11 @@
 
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
+#include "hud/mfd_sheets.hpp"
 #include "sim/rev_range.hpp"
 
 #include <cmath>
+#include <utility>
 
 namespace lcd::hud {
 
@@ -22,6 +24,87 @@ Tone bandTone(RevLedBand band) {
         break;
     }
     return Tone::Shift;
+}
+
+bool some(const std::optional<double>& ms) {
+    return ms && *ms != 0.0 && !std::isnan(*ms);
+}
+
+BladeReadings::Dial dial(std::string value, bool working = false) {
+    return {.value = std::move(value), .off = false, .working = working};
+}
+
+BladeReadings::Dial aid(double level, bool working) {
+    if (level > 0.0)
+        return dial(js::text(level), working);
+    return {.value = "Off", .off = true, .working = working};
+}
+
+// LapTiming's row of three
+void readSectors(const BladeInputs& t, BladeReadings& r) {
+    const auto done = [&](std::size_t i) {
+        return !t.outLap && static_cast<int>(i) + 1 < t.currentSector && t.sectorTimesMs[i] > 0.0;
+    };
+    const double clock = lapClockMs(t.currentLapTimeMs, t.outLap);
+    double before = 0.0;
+    for (std::size_t i = 0; i < 3; i++)
+        if (done(i))
+            before += t.sectorTimesMs[i];
+    const double running = js::max(0.0, clock - before);
+    for (std::size_t i = 0; i < 3; i++) {
+        BladeReadings::Sector& out = r.sectors[i];
+        const double ms = t.sectorTimesMs[i];
+        const std::optional<double> best = t.bestSectorTimesMs[i];
+        const bool current = !t.outLap && static_cast<int>(i) + 1 == t.currentSector;
+        const bool runs = current && clock > 0.0;
+        out.lit = done(i) || runs;
+        out.time = done(i) ? formatSectorTime(ms) : runs ? formatSectorTime(running) : "--";
+        out.fill = current && some(best) ? js::min(1.0, running / *best) : 0.0;
+        out.tag = "S" + std::to_string(i + 1);
+        if (!done(i))
+            continue;
+        if (some(best) && ms > *best + 0.5) {
+            out.mark = Tone::Caution;
+            out.tag += " +" + js::toFixed((ms - *best) / 1000.0, 2);
+        } else {
+            out.mark = t.race ? Tone::Gain : Tone::Best;
+            out.tag += t.race ? " PB" : " best";
+        }
+    }
+}
+
+// TyreCell
+void readTyres(const BladeInputs& t, BladeReadings& r) {
+    constexpr std::array kCompounds{"Soft", "Med", "Hard", "Inter", "Wet"};
+    r.compound = kCompounds[static_cast<std::size_t>(t.compound)];
+    double worn = t.tyreWear[0];
+    for (const double wear : t.tyreWear)
+        worn = js::max(worn, wear);
+    const double life = js::max(0.0, js::round(100.0 - worn));
+    r.tyreLife = "Life " + js::text(life) + "%";
+    r.tyreLifeTone = life < 25.0 ? Tone::Loss : life < 50.0 ? Tone::Caution : Tone::Slate;
+    for (std::size_t i = 0; i < r.tyres.size(); i++) {
+        const double temp = t.tyreTemps[i];
+        r.tyres[i] = {.temp = formatTemperature(temp, t.temperature),
+                      .heat = tyreHeatColour(temp, t.tyreWindow),
+                      .outside = temp > t.tyreWindow[1] || temp < t.tyreWindow[0] - 25.0,
+                      .flat = t.punctured[i]};
+    }
+}
+
+// FuelCell
+void readFuel(const BladeInputs& t, BladeReadings& r) {
+    const std::optional<double> laps = fuelLapsLeft(t.fuel, t.fuelPerLap);
+    std::optional<double> margin;
+    if (laps && t.race && t.race->running && t.race->laps && *t.race->laps != 0)
+        margin = *laps - js::max(0.0, *t.race->laps - (t.race->lap - 1 + t.race->progress));
+    r.fuel = js::toFixed(t.fuel, 1);
+    r.fuelShort = margin ? *margin < 0.0 : laps && *laps < 1.0;
+    r.fuelLapsKnown = laps.has_value();
+    r.fuelLaps = (laps ? js::toFixed(*laps, 1) : std::string("--")) + " laps";
+    if (margin)
+        r.fuelMargin = (*margin < 0.0 ? "\u2212" : "+") + js::toFixed(std::abs(*margin), 1);
+    r.fuelMarginShort = margin && *margin < 0.0;
 }
 
 } // namespace
@@ -56,18 +139,29 @@ BladeReadings bladeReadings(const BladeInputs& t) {
     r.rpmBar = frac;
     r.rpmTone = r.shift ? Tone::Shift : frac >= 0.94 ? Tone::Red : frac >= 0.86 ? Tone::Caution : Tone::Chalk;
 
-    // LapTiming, alone on the circuit: the session's best is the player's own
-    const std::optional<double> sessionBest =
+    readTyres(t, r);
+    readFuel(t, r);
+    // ElectronicsCell
+    r.traction = aid(t.tractionLevel, t.tractionCuts);
+    r.abs = aid(t.absLevel, t.absCuts);
+    r.bias = dial(js::toFixed(t.brakeBias, 1));
+    r.engineMap = dial(js::text(t.engineMap));
+
+    // LapTiming
+    readSectors(t, r);
+    std::optional<double> sessionBest =
         t.bestLapTimeMs && *t.bestLapTimeMs > 0.0 ? t.bestLapTimeMs : std::optional<double>();
+    if (t.race && t.race->best && *t.race->best > 0.0 && (!sessionBest || *t.race->best < *sessionBest))
+        sessionBest = t.race->best;
     const bool bestIsSession = t.bestLapTimeMs && sessionBest && *t.bestLapTimeMs <= *sessionBest + 0.5;
     const std::optional<double> optimal = idealLapMs(t.bestSectorTimesMs);
     const std::optional<double> predicted = t.outLap ? std::nullopt : predictedLapMs(t.bestLapTimeMs, t.deltaS);
     r.lapClock = formatLapClock(t.currentLapTimeMs, t.outLap);
     r.lapInvalid = t.lapInvalid;
-    r.tag = t.lapInvalid                                  ? BladeReadings::Tag::Invalid
-            : t.outLap                                    ? BladeReadings::Tag::OutLap
+    r.tag = t.lapInvalid                               ? BladeReadings::Tag::Invalid
+            : t.outLap && !t.race                      ? BladeReadings::Tag::OutLap
             : t.deltaS && *t.deltaS < 0.0 && !t.outLap ? BladeReadings::Tag::OnPb
-                                                          : BladeReadings::Tag::None;
+                                                       : BladeReadings::Tag::None;
     r.last = formatLapTime(t.lastLapTimeMs);
     r.lastInvalid = !t.lastLapValid;
     r.lastMark = !t.lastLapValid && t.lastLapTimeMs && *t.lastLapTimeMs != 0.0 && !std::isnan(*t.lastLapTimeMs);

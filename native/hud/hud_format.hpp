@@ -51,4 +51,7 @@ std::optional<double> idealLapMs(const std::array<std::optional<double>, 3>& bes
 /// The lap the live delta foretells: the best plus the delta (`predictedLapMs`)
 std::optional<double> predictedLapMs(std::optional<double> bestLapMs, std::optional<double> deltaS);
 
+/// Laps that so much fuel lasts (kg), once a lap's use was measured (`fuelLapsLeft`)
+std::optional<double> fuelLapsLeft(double fuel, std::optional<double> perLap);
+
 } // namespace lcd::hud

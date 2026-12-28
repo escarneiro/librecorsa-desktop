@@ -1213,6 +1213,7 @@ void SceneControls::useSettings(SettingsFile file) {
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setNoticesCompact(settings_.noticeSize == "compact");
+    hud_.setTemperatureUnit(fahrenheit() ? hud::TemperatureUnit::Fahrenheit : hud::TemperatureUnit::Celsius);
     hud_.setMessages(settings_.raceMessages == "penalties" ? hud::RaceMessages::Penalties
                                                            : hud::RaceMessages::All);
     emit speedUnitChanged();
@@ -1321,6 +1322,7 @@ void SceneControls::loadSetup() {
     }
     setup_.tuner = shownTuner();
     mfd_->setTuner(setup_.tuner);
+    hud_.setTuner(setup_.tuner);
     garage_->setWorld({.car = &*data_,
                        .ownTyres = own,
                        .setup = setup_,
@@ -1365,6 +1367,7 @@ void SceneControls::setDials(const GarageTuner& dials) {
         live_->ask([dials](DrivenCar& car) { car.setTuner(dials); });
     setup_.tuner = shownTuner();
     mfd_->setTuner(setup_.tuner);
+    hud_.setTuner(setup_.tuner);
     // The aid levels it touched, as the car then has them (the web's `onPlayer`)
     GarageTuner touched{};
     bool any = false;
@@ -1498,6 +1501,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setNoticesCompact(settings_.noticeSize == "compact");
+    hud_.setTemperatureUnit(fahrenheit() ? hud::TemperatureUnit::Fahrenheit : hud::TemperatureUnit::Celsius);
     hud_.setMessages(settings_.raceMessages == "penalties" ? hud::RaceMessages::Penalties
                                                            : hud::RaceMessages::All);
     if (settings_.wheel.ffbEnabled != before.wheel.ffbEnabled)
@@ -1530,6 +1534,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     saveSettings();
     setup_.tuner = shownTuner();
     mfd_->setTuner(setup_.tuner);
+    hud_.setTuner(setup_.tuner);
     garage_->setTuner(setup_.tuner);
 }
 

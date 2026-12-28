@@ -1,15 +1,16 @@
 #pragma once
 
 #include "hud/hud_format.hpp"
+#include "hud/tyre_card.hpp"
 
 #include <array>
 #include <optional>
 #include <string>
 
-/// What the web version's default HUD layout, Blade (`BladeHud.tsx`), shows of the car and the lap, worked out as
-/// its parts do: the text, and each part's colour by its meaning (the palette is the drawing's). For now its
-/// speed, gear, rev lights, revs and delta in the instrument across the bottom, and the lap timing at the top right.
-/// Not yet: tyres, fuel, electronics, the order window, the map, the sectors' row, the inputs.
+/// What the web version's default HUD layout, Blade (`BladeHud.tsx`), shows of the car and the lap, worked
+/// out as its parts do: the text, and each part's colour by its meaning (the palette is the drawing's): the
+/// instrument across the bottom, with tyres, fuel, speed, gear, rev lights, delta, revs and electronics, and
+/// the lap timing at the top right. The order window and the map are elsewhere (`race_tables`, `hud_map`).
 namespace lcd::hud {
 
 /// The palette's colours by meaning (`globals.css`, `palette.css`)
@@ -35,7 +36,46 @@ struct BladeInputs {
     /// The running lap won't count
     bool lapInvalid = false;
     std::array<std::optional<double>, 3> bestSectorTimesMs;
+    /// The last time through each, 0 before; and the one that the car is in, from 1
+    std::array<double, 3> sectorTimesMs{};
+    int currentSector = 1;
     SpeedUnit unit = SpeedUnit::Kmh;
+    TemperatureUnit temperature = TemperatureUnit::Celsius;
+
+    /// The front left first (°C, %)
+    std::array<double, 4> tyreTemps{};
+    std::array<double, 4> tyreWear{};
+    std::array<double, 2> tyreWindow{85.0, 105.0};
+    std::array<bool, 4> punctured{};
+    CompoundSlot compound = CompoundSlot::Soft;
+
+    /// kg, and in a lap once one was measured
+    double fuel = 0.0;
+    std::optional<double> fuelPerLap;
+
+    /// 0 is off
+    double tractionLevel = 0.0;
+    double absLevel = 0.0;
+    /// At the front (%)
+    double brakeBias = 0.0;
+    double engineMap = 1.0;
+    /// They work right now
+    bool tractionCuts = false;
+    bool absCuts = false;
+
+    /// In a race against others
+    struct Race {
+        /// The best lap of anybody in it (ms)
+        std::optional<double> best;
+        /// The lights are out, and the player has not seen the flag
+        bool running = false;
+        /// Of a race over laps; and the player's, from 1
+        std::optional<int> laps;
+        int lap = 1;
+        /// Of the lap, 0 to 1
+        double progress = 0.0;
+    };
+    std::optional<Race> race;
 };
 
 /// The rev lights on each side of the gear, filling from the ends in towards it
@@ -82,6 +122,61 @@ struct BladeReadings {
     Tone predictedTone = Tone::Slate;
     /// The arrow beside the prediction: none, up (gaining) or down
     int predictedTrend = 0;
+
+    struct Sector {
+        /// The time through it, or so far; dim while there is none
+        std::string time;
+        bool lit = false;
+        /// "S1", "S1 best", "S1 PB", "S1 +0.21"
+        std::string tag;
+        /// Once it is done: the best, one's own best, or slower
+        std::optional<Tone> mark;
+        /// How far through it the car is, against its best time there
+        double fill = 0.0;
+
+        bool operator==(const Sector&) const = default;
+    };
+    std::array<Sector, 3> sectors;
+
+    std::string compound;
+    /// "Life 97%"
+    std::string tyreLife;
+    Tone tyreLifeTone = Tone::Slate;
+    struct Tyre {
+        std::string temp;
+        Rgb heat;
+        /// Outside its window: the number in the heat's colour too
+        bool outside = false;
+        bool flat = false;
+
+        bool operator==(const Tyre&) const = default;
+    };
+    std::array<Tyre, 4> tyres;
+
+    std::string fuel;
+    /// Not enough for the race, or for a lap
+    bool fuelShort = false;
+    /// "4.2 laps", and whether it is known
+    std::string fuelLaps;
+    bool fuelLapsKnown = false;
+    /// Laps of it past the flag, "+1.3"; empty while that isn't known
+    std::string fuelMargin;
+    bool fuelMarginShort = false;
+
+    struct Dial {
+        /// "Off" for an aid that the car goes without
+        std::string value;
+        bool off = false;
+        bool working = false;
+
+        bool operator==(const Dial&) const = default;
+    };
+    Dial traction;
+    Dial abs;
+    Dial bias;
+    Dial engineMap;
+
+    bool operator==(const BladeReadings&) const = default;
 };
 
 BladeReadings bladeReadings(const BladeInputs& t);

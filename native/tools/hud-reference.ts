@@ -11,6 +11,7 @@
  * With BLADE_LINES=1 it writes each Blade line it hashes to stderr
  */
 import "./css-stub";
+import { capturedContext } from "./context-capture";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import React from "react";
@@ -215,6 +216,90 @@ function bladeCase(i: number): number[] {
   return textOf(line);
 }
 
+/** The rest of the Blade: the sectors, tyres, fuel and electronics, one line */
+function cellsLine(html: string): string {
+  html = html.replace(/<!-- -->/g, "");
+  const parts: string[] = [];
+  // Time, tone, tag, the colour of a done one, how far the running one is
+  for (const m of html.matchAll(/<div class="min-w-0 pb-\[7px\]"><i aria-hidden="true" class="[^"]*"( style="background-color:var\(--color-lc-(\w+)\))?[^>]*>(?:<u [^>]*scaleX\(([^)]*)\)[^>]*><\/u>)?<\/i><p[^>]*><b class="([^"]*)">([^<]*)<\/b><em[^>]*>([^<]*)<\/em>/g))
+    parts.push(m[5], toneOf(m[4]), m[6], m[2] ?? "", !m[3] || m[3] === "0.000" ? "none" : m[3]);
+  if (parts.length !== 15) throw new Error("not three sectors");
+  const best = [...html.matchAll(/<b class="lc-mono text-\[16px\] leading-none font-semibold whitespace-nowrap([^"]*)">([\s\S]*?)<\/b>/g)][1];
+  parts.push(toneOf(best[1]));
+  const tag = one(html, />Lap time<\/span><span[^>]*class="([^"]*)"[^>]*>([\s\S]*?)<\/span><\/span>/);
+  parts.push(shown(tag[2]));
+  const plate = html.slice(html.indexOf('aria-label="Tyres"'));
+  const word = one(plate, /<b class="[^"]*">([^<]*)<\/b><\/span><span class="([^"]*)">([^<]*)<\/span>/);
+  parts.push(word[1], word[3], toneOf(word[2]));
+  const corners = [...plate.matchAll(/<span aria-label="([^"]*)" class="[^"]*text-\[16px\]"(?: style="color:([^"]*)")?><i[^>]*style="background-color:([^"]*)"><\/i>(?:<span>([^<]*)<\/span>)?/g)];
+  if (corners.length !== 4) throw new Error(`${corners.length} corners`);
+  for (const m of corners) parts.push(m[4] ?? "flat", m[2] ?? "", m[3]);
+  const fuel = one(plate, />Fuel<\/span>[\s\S]*?text-\[27px\] ([^"]*)">([^<]*)<\/span>[\s\S]*?mt-auto[^>]*><span class="([^"]*)">([^<]*)<\/span>(?:<span title="[^"]*" class="([^"]*)">([^<]*)<\/span>)?<\/div>/);
+  parts.push(fuel[2], toneOf(fuel[1]), fuel[4], toneOf(fuel[3]), fuel[6] ?? "", toneOf(fuel[5] ?? ""));
+  const dials = [...plate.matchAll(/<span(?: title="[^"]*")? class="flex flex-col items-start gap-\[7px\]"><span class="([^"]*)">(\w+)<\/span><span class="([^"]*)">([^<]*)<\/span>/g)];
+  if (dials.length !== 4) throw new Error(`${dials.length} dials`);
+  for (const m of dials) parts.push(m[2], m[1].includes("bg-lc-caution") ? "working" : "", m[4], toneOf(m[3]));
+  return parts.join("|");
+}
+function cellsCase(i: number): number[] {
+  const pick = <T,>(of: readonly T[]): T => of[Math.floor(within(0, of.length))];
+  const temp = () => (chance(0.1) ? pick([60, 85, 95, 105, 110, 115, 125, 45]) : around(10, 160));
+  const [t0, t1, t2, t3] = [temp(), temp(), temp(), temp()];
+  const wear = () => (chance(0.1) ? pick([50, 50.5, 75, 75.4, 100, 130]) : around(0, 100) * (chance(0.5) ? 0.4 : 1));
+  const [w0, w1, w2, w3] = [wear(), wear(), wear(), wear()];
+  const lo = Math.round(within(60, 90));
+  const hi = lo + Math.round(within(5, 40));
+  const damaged = chance(0.3);
+  const flats = [chance(0.3), chance(0.3), chance(0.3), chance(0.3)];
+  const compound = pick(["soft", "medium", "hard", "intermediate", "wet"] as const);
+  const fuel = chance(0.1) ? 0 : around(0, 90);
+  const perLap = chance(0.3) ? null : chance(0.1) ? 0.01 : within(0.4, 4);
+  const now = lapMs() ?? 0;
+  const outLap = chance(0.15);
+  const currentSector = Math.floor(within(1, 4));
+  const sector = () => (chance(0.1) ? 0 : around(5000, 60000));
+  const [s0, s1, s2] = [sector(), sector(), sector()];
+  const near = (s: number) => (chance(0.15) ? null : chance(0.1) ? s : chance(0.3) ? s + within(-2, 2) : around(5000, 60000));
+  const [b0, b1, b2] = [near(s0), near(s1), near(s2)];
+  const best = lapMs();
+  const race = chance(0.5);
+  const others = chance(0.2) ? null : best !== null && chance(0.4) ? best + within(-2, 2) : around(60000, 200000);
+  const running = chance(0.8);
+  const laps = chance(0.2) ? null : Math.floor(within(1, 30));
+  const lap = Math.floor(within(1, (laps ?? 10) + 1));
+  const progress = within(0, 1);
+  const tc = chance(0.3) ? 0 : Math.floor(within(1, 13));
+  const abs = chance(0.3) ? 0 : Math.floor(within(1, 13));
+  const bias = around(40, 70);
+  const engineMap = Math.floor(within(1, 13));
+  const tcCuts = chance(0.3);
+  const absCuts = chance(0.3);
+  // The damage lists its corners FR, FL, RR, RL
+  const damage = damaged ? { punctured: [flats[1], flats[0], flats[3], flats[2]] } : undefined;
+  const t = {
+    ...BASE,
+    tireTempsC: [t0, t1, t2, t3], tireWearPct: [w0, w1, w2, w3], tireOptimalTempC: [lo, hi],
+    practiceDamage: race ? undefined : damage,
+    fuelKg: fuel, currentLapTimeMs: now, outLap, currentSector, sectorTimesMs: [s0, s1, s2], bestSectorTimesMs: [b0, b1, b2], bestLapTimeMs: best,
+    trackProgress: progress,
+    liveTuner: { ...BASE.liveTuner, tcLevel: tc, absLevel: abs, brakeBiasPct: bias, engineMap, tcCutFraction: 0, absCutPerWheel: [0, 0, 0, 0] },
+    f12026: { ...BASE.f12026, tcActive: tcCuts, absActive: absCuts },
+    race: race
+      ? { phase: running ? "racing" : "finished", totalLaps: laps, lap, damage, position: 1, totalCars: 2,
+          standings: [{ isPlayer: true, position: 1, driverCode: "YOU", teamColorHex: "#ffffff", bestLapMs: best, lap, gapToLeaderS: 0, trackS: progress * MAP.lengthM, raceDistM: progress * MAP.lengthM }, { isPlayer: false, position: 2, driverCode: "AAA", teamColorHex: "#ff0000", bestLapMs: others, lap, gapToLeaderS: 1, trackS: 10, raceDistM: 10 }] }
+      : undefined,
+  } as unknown as CarTelemetry;
+  const props = { t, deltaS: null, map: MAP, revRange: [4000, 6000], lapInvalid: false, compound };
+  const Run = capturedContext("fuelPerLapKg");
+  const run = { laps: [], fuelPerLapKg: perLap, startFuelKg: 0, sessionS: 0, lapBase: 0 };
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(Run.Provider, { value: run }, React.createElement(BladeHud, props as never))),
+  );
+  const line = cellsLine(html);
+  if (process.env.BLADE_LINES) console.error(`${i} ${line}`);
+  return textOf(line);
+}
+
 printFingerprints("hud-reference.ts", COUNT, {
   text: (i) => textOf(String(inputAt(i))),
   textSpecial: () => {
@@ -260,4 +345,5 @@ printFingerprints("hud-reference.ts", COUNT, {
   lapDeltaTracker: (i) => (i % 250 === 0 ? trackerCase() : []),
   // Rendering takes a while: every 10th call
   blade: (i) => (i % 10 === 0 ? bladeCase(i) : []),
+  bladeCells: (i) => (i % 10 === 0 ? cellsCase(i) : []),
 });

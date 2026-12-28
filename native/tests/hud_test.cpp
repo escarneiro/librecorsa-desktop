@@ -10,9 +10,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cmath>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -57,6 +58,7 @@ std::vector<double> operator+(std::vector<double> a, const std::vector<double>& 
 }
 
 std::string bladeLine(const hud::BladeReadings& r);
+std::string cellsLine(const hud::BladeReadings& r);
 
 /// The tool's made-up inputs, drawn in its order (C++ leaves the order of a call's arguments open: each is drawn
 /// into a variable first)
@@ -146,6 +148,75 @@ struct Cases {
         }
         const std::string line = bladeLine(hud::bladeReadings(t));
         // LCD_BLADE_LINES=1: each line on stderr, to set beside the tool's (`BLADE_LINES=1`)
+        if (std::getenv("LCD_BLADE_LINES"))
+            std::fprintf(stderr, "%u %s\n", i, line.c_str());
+        return textOf(line);
+    }
+
+    double tyreTemp() {
+        constexpr std::array edges{60.0, 85.0, 95.0, 105.0, 110.0, 115.0, 125.0, 45.0};
+        return chance(0.1) ? edges[static_cast<std::size_t>(std::floor(in.within(0.0, 8.0)))]
+                           : in.around(10.0, 160.0);
+    }
+    double tyreWear() {
+        constexpr std::array edges{50.0, 50.5, 75.0, 75.4, 100.0, 130.0};
+        if (chance(0.1))
+            return edges[static_cast<std::size_t>(std::floor(in.within(0.0, 6.0)))];
+        const double worn = in.around(0.0, 100.0);
+        return worn * (chance(0.5) ? 0.4 : 1.0);
+    }
+    std::optional<double> nearTo(double sector) {
+        if (chance(0.15))
+            return std::nullopt;
+        if (chance(0.1))
+            return sector;
+        return chance(0.3) ? sector + in.within(-2.0, 2.0) : in.around(5000.0, 60000.0);
+    }
+
+    /// As the tool's: the Blade's sectors, tyres, fuel and electronics over made-up values
+    std::vector<double> cellsCase(std::uint32_t i) {
+        hud::BladeInputs t;
+        t.revRange = {4000.0, 6000.0};
+        for (double& temp : t.tyreTemps)
+            temp = tyreTemp();
+        for (double& wear : t.tyreWear)
+            wear = tyreWear();
+        t.tyreWindow[0] = js::round(in.within(60.0, 90.0));
+        t.tyreWindow[1] = t.tyreWindow[0] + js::round(in.within(5.0, 40.0));
+        const bool damaged = chance(0.3);
+        for (bool& flat : t.punctured)
+            flat = chance(0.3) && damaged;
+        t.compound = static_cast<CompoundSlot>(std::floor(in.within(0.0, 5.0)));
+        t.fuel = chance(0.1) ? 0.0 : in.around(0.0, 90.0);
+        if (!chance(0.3))
+            t.fuelPerLap = chance(0.1) ? 0.01 : in.within(0.4, 4.0);
+        t.currentLapTimeMs = lapMs().value_or(0.0);
+        t.outLap = chance(0.15);
+        t.currentSector = static_cast<int>(std::floor(in.within(1.0, 4.0)));
+        for (double& sector : t.sectorTimesMs)
+            sector = chance(0.1) ? 0.0 : in.around(5000.0, 60000.0);
+        for (std::size_t k = 0; k < 3; k++)
+            t.bestSectorTimesMs[k] = nearTo(t.sectorTimesMs[k]);
+        t.bestLapTimeMs = lapMs();
+        const bool raced = chance(0.5);
+        hud::BladeInputs::Race race;
+        if (!chance(0.2))
+            race.best = t.bestLapTimeMs && chance(0.4) ? *t.bestLapTimeMs + in.within(-2.0, 2.0)
+                                                       : in.around(60000.0, 200000.0);
+        race.running = chance(0.8);
+        if (!chance(0.2))
+            race.laps = static_cast<int>(std::floor(in.within(1.0, 30.0)));
+        race.lap = static_cast<int>(std::floor(in.within(1.0, race.laps.value_or(10) + 1.0)));
+        race.progress = in.within(0.0, 1.0);
+        if (raced)
+            t.race = race;
+        t.tractionLevel = chance(0.3) ? 0.0 : std::floor(in.within(1.0, 13.0));
+        t.absLevel = chance(0.3) ? 0.0 : std::floor(in.within(1.0, 13.0));
+        t.brakeBias = in.around(40.0, 70.0);
+        t.engineMap = std::floor(in.within(1.0, 13.0));
+        t.tractionCuts = chance(0.3);
+        t.absCuts = chance(0.3);
+        const std::string line = cellsLine(hud::bladeReadings(t));
         if (std::getenv("LCD_BLADE_LINES"))
             std::fprintf(stderr, "%u %s\n", i, line.c_str());
         return textOf(line);
@@ -273,6 +344,39 @@ std::string bladeLine(const hud::BladeReadings& r) {
     return line;
 }
 
+/// The rest of them (`cellsLine` there)
+std::string cellsLine(const hud::BladeReadings& r) {
+    using Tag = hud::BladeReadings::Tag;
+    std::vector<std::string> parts;
+    for (const hud::BladeReadings::Sector& s : r.sectors) {
+        parts.insert(parts.end(), {s.time, s.lit ? "" : "dim", s.tag, s.mark ? nameOf(*s.mark) : ""});
+        const std::string fill = js::toFixed(s.fill, 3);
+        parts.push_back(fill == "0.000" ? "none" : fill);
+    }
+    parts.push_back(nameOf(r.bestTone));
+    parts.push_back(r.tag == Tag::OutLap ? "/Out lap" : r.tag == Tag::OnPb ? "up/On a PB" : "/\u00a0");
+    parts.insert(parts.end(), {r.compound, r.tyreLife, nameOf(r.tyreLifeTone)});
+    for (const hud::BladeReadings::Tyre& tyre : r.tyres) {
+        const std::string heat = tyre.flat ? "var(--color-lc-loss)" : hud::cssText(tyre.heat);
+        parts.insert(parts.end(),
+                     {tyre.flat ? "flat" : tyre.temp, tyre.flat || tyre.outside ? heat : "", heat});
+    }
+    parts.insert(parts.end(),
+                 {r.fuel, r.fuelShort ? "loss" : "", r.fuelLaps, r.fuelLapsKnown ? "" : "slate", r.fuelMargin,
+                  r.fuelMargin.empty() ? ""
+                  : r.fuelMarginShort  ? "loss"
+                                       : "gain"});
+    const std::pair<const char*, const hud::BladeReadings::Dial*> dials[] = {
+        {"TC", &r.traction}, {"ABS", &r.abs}, {"Bias", &r.bias}, {"Map", &r.engineMap}};
+    for (const auto& [name, dial] : dials)
+        parts.insert(parts.end(),
+                     {name, dial->working ? "working" : "", dial->value, dial->off ? "slate" : ""});
+    std::string line;
+    for (std::size_t k = 0; k < parts.size(); k++)
+        line += (k ? "|" : "") + parts[k];
+    return line;
+}
+
 using Made = std::function<std::vector<double>(Cases&, std::uint32_t)>;
 
 std::vector<std::pair<std::string, Made>> made() {
@@ -375,7 +479,10 @@ std::vector<std::pair<std::string, Made>> made() {
          }},
         {"lapDeltaTracker",
          [](Cases& c, std::uint32_t i) { return i % 250 == 0 ? c.trackerCase() : std::vector<double>{}; }},
-        {"blade", [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.bladeCase(i) : std::vector<double>{}; }},
+        {"blade",
+         [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.bladeCase(i) : std::vector<double>{}; }},
+        {"bladeCells",
+         [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.cellsCase(i) : std::vector<double>{}; }},
     };
 }
 

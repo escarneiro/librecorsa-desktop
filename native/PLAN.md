@@ -888,12 +888,12 @@ Other cars' sound comes with milestone 10, except for the engine of those near b
 
 Asked for by the user on 2026-12-27, after comparing with the web at `0c8c1a1db`. The web has 16 layouts to choose from (and one for
 phones) and 19 rows under Settings › Display › HUD, beside the layout's picker, its editor and three layouts' own options.
-The port has one layout, Blade, without all its cells, and 7 of the rows: virtual mirror, race event cards, notice size, race
+The port had one layout, Blade, without all its cells, and 7 of the rows: virtual mirror, race event cards, notice size, race
 messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first, then the picker, then the layouts.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **H.1** Blade whole (`BladeHud.tsx`): the tyres' cell (compound, wear, puncture, the four temperatures), fuel, the electronics (TC, ABS, brake bias, engine map, lit while they cut), and the three sectors under the lap times | M | Texts, tones and marks are the web's over made-up cars and laps; side by side with its picture |
+| [x] | **H.1** Blade whole (`BladeHud.tsx`): the tyres' cell (compound, wear, puncture, the four temperatures), fuel, the electronics (TC, ABS, brake bias, engine map, lit while they cut), and the three sectors under the lap times | M | Texts, tones and marks are the web's over made-up cars and laps; side by side with its picture |
 | [ ] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
 | [ ] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
 | [ ] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
@@ -908,6 +908,16 @@ The rest of the web's HUD belongs to other milestones: the full-screen podium an
 career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
 is the online leaderboard, and the players' list (11). Not planned: the phones' HUD and touch controls; the energy cell, DRS beeps and
 the F1 wheel's screen, until a car here has them.
+
+H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
+
+- The tyres' set, what is left of it, each one's temperature in the colour of its window, or the puncture's mark; the
+  fuel, the laps that it lasts, and in a race how many of them are past the flag; TC, ABS, brake bias and engine map, an
+  aid's name lit while it works; three sectors under the lap times, filling as the car runs through them
+- In a race the best lap and sectors count against everybody's, as in the web
+- 10,000 made-up cars and laps through the web's own Blade give the same texts, tones and colours (`hud-reference.ts`);
+  its picture beside ours differs by the rev bar alone: a mod car's here goes by its own rev lights, in the web by those of
+  the car that it was made on
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

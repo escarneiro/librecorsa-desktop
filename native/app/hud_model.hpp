@@ -6,6 +6,7 @@
 #include "hud/race_control.hpp"
 #include "sim/car_damage.hpp"
 #include "sim/lap_delta.hpp"
+#include "sim/setup_data.hpp"
 
 #include <QColor>
 #include <QObject>
@@ -62,6 +63,17 @@ class HudModel : public QObject {
     Q_PROPERTY(QColor predictedColor READ predictedColor NOTIFY changed)
     /// 1 up (gaining), -1 down, 0 none
     Q_PROPERTY(int predictedTrend READ predictedTrend NOTIFY changed)
+
+    /// The lap's three: {time, lit, tag, done (it has a colour), colour, fill (0 to 1)}
+    Q_PROPERTY(QVariantList sectors READ sectors NOTIFY changed)
+    /// The four, the front left first: {temp, heat (colour), outside, flat}
+    Q_PROPERTY(QVariantList tyres READ tyres NOTIFY cellsChanged)
+    /// {compound (its slot's name), word, life, lifeColour}
+    Q_PROPERTY(QVariantMap tyreSet READ tyreSet NOTIFY cellsChanged)
+    /// {kg, short, laps, known, margin, marginShort}
+    Q_PROPERTY(QVariantMap fuel READ fuel NOTIFY cellsChanged)
+    /// TC, ABS, bias and the engine's map: {name, value, off, working}
+    Q_PROPERTY(QVariantList electronics READ electronics NOTIFY cellsChanged)
 
     /// The warnings at the top centre (`hud/hud_notices`): "wrong way" is up
     Q_PROPERTY(bool wrongWay READ wrongWay NOTIFY noticesChanged)
@@ -134,6 +146,9 @@ public:
     void update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers);
     /// The speed's unit, from the next frame
     void setUnit(hud::SpeedUnit unit) { unit_ = unit; }
+    void setTemperatureUnit(hud::TemperatureUnit unit) { temperature_ = unit; }
+    /// The dials as the car has them, for its electronics
+    void setTuner(const GarageTuner& tuner) { tuner_ = tuner; }
     /// What the pit limiter's key is called, or empty
     void setLimiterKey(const std::string& name) { limiterKey_ = name; }
     /// No car driven: the HUD goes
@@ -183,6 +198,11 @@ public:
     QString predicted() const { return text(r_.predicted); }
     QColor predictedColor() const { return colour(r_.predictedTone); }
     int predictedTrend() const { return r_.predictedTrend; }
+    QVariantList sectors() const;
+    QVariantList tyres() const;
+    QVariantMap tyreSet() const;
+    QVariantMap fuel() const;
+    QVariantList electronics() const;
     bool wrongWay() const { return wrongWay_; }
     QString lowFuel() const;
     QString fuelLeft() const;
@@ -213,6 +233,8 @@ public:
 
 signals:
     void changed();
+    /// The tyres, the fuel or the electronics
+    void cellsChanged();
     void noticesChanged();
     void noticesCompactChanged();
     void limitsChanged();
@@ -238,6 +260,9 @@ private:
 
     std::array<double, 2> revRange_;
     hud::SpeedUnit unit_ = hud::SpeedUnit::Kmh;
+    hud::TemperatureUnit temperature_ = hud::TemperatureUnit::Celsius;
+    GarageTuner tuner_{};
+    CompoundSlot compound_ = CompoundSlot::Soft;
     LapDeltaTracker tracker_;
     std::optional<double> deltaS_;
     hud::BladeReadings r_;
@@ -263,6 +288,8 @@ private:
     int lapBase_ = 0;
     bool pointToPoint_ = false;
     double trackLength_ = 0.0;
+    /// To know the sector that the car is in
+    const Track* track_ = nullptr;
     hud::HudMap map_;
     QString mapPath_;
     bool mapLocal_ = false;

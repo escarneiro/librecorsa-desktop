@@ -91,4 +91,10 @@ std::optional<double> predictedLapMs(std::optional<double> bestLapMs, std::optio
     return js::max(0.0, *bestLapMs + *deltaS * 1000.0);
 }
 
+std::optional<double> fuelLapsLeft(double fuel, std::optional<double> perLap) {
+    if (!perLap || !(*perLap > 0.01) || !(fuel >= 0.0))
+        return std::nullopt;
+    return fuel / *perLap;
+}
+
 } // namespace lcd::hud

@@ -7,6 +7,7 @@
 #include "app/race_model.hpp"
 #include "app/ui_cues.hpp"
 #include "content/setup_share.hpp"
+#include "core/js_text.hpp"
 #include "sim/setup_sheet.hpp"
 
 #include <QClipboard>
@@ -2370,6 +2371,9 @@ const char* SelfTest::tryMfd() {
     press(Qt::Key_Right, {}, true);
     if (!off || value(1) != "2" || scene.settings().keys.empty())
         return "the arrows held didn't turn the traction control";
+    if (const auto* hud = qobject_cast<HudModel*>(scene.hud());
+        scene.state(), hud->electronics().value(0).toMap().value("value").toString() != "2")
+        return "the HUD doesn't show the traction control's new level";
     settled();
     // The mouse, on a row and on a tab
     const auto click = [&](QQuickItem* item, double across) {
@@ -2465,6 +2469,38 @@ bool SelfTest::driveUntil(double seconds, const std::function<bool(const DriveSt
     return false;
 }
 
+const char* SelfTest::tryBlade() {
+    SceneControls& scene = window_.scene();
+    const auto* hud = qobject_cast<HudModel*>(scene.hud());
+    QQuickItem* root = window_.overlay()->root();
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    // Two moments: what the HUD shows may be a step older than the car's state
+    const auto fuel = [](double kg) { return QString::fromStdString(js::toFixed(kg, 1)); };
+    const auto agrees = [&](const DriveState& car) {
+        return text("hudFuel") == fuel(car.fuel) &&
+               text("hudTyreTemp") == QString::fromStdString(js::text(car.tyres[0].temp)) + QChar(0xb0);
+    };
+    if (!driveUntil(3.0, agrees) || !text("hudFuelLaps").endsWith(" laps") ||
+        !text("hudTyreLife").startsWith("Life ") || text("hudCompound").isEmpty())
+        return "the HUD's tyres or fuel aren't the car's";
+    if (hud->sectors().size() != 3 || visibleItem(root, "hudSector") == nullptr ||
+        visibleItem(root, "hudDial") == nullptr)
+        return "the HUD has no sectors or no electronics";
+    const PlayerSettings before = scene.settings();
+    PlayerSettings warm = before;
+    warm.temperatureUnit = "f";
+    scene.changeSettings(warm);
+    const bool warmer = driveUntil(3.0, [&](const DriveState& car) {
+        const double shown = text("hudTyreTemp").chopped(1).toDouble();
+        return std::abs(shown - (car.tyres[0].temp * 1.8 + 32.0)) <= 2.0;
+    });
+    scene.changeSettings(before);
+    return warmer ? nullptr : "the HUD's tyres aren't shown in Fahrenheit";
+}
+
 const char* SelfTest::tryDamage() {
     SceneControls& scene = window_.scene();
     const auto* hud = qobject_cast<HudModel*>(scene.hud());
@@ -2481,6 +2517,8 @@ const char* SelfTest::tryDamage() {
     scene.restart();
     if (!driveUntil(3.0, whole) || panel->isVisible() || alert->isVisible())
         return "a new run begins with a broken car, or the HUD says so";
+    if (const char* problem = tryBlade())
+        return problem;
     scene.hitCar("front", 14.0);
     if (!driveUntil(3.0, broken))
         return "a hit broke nothing";
