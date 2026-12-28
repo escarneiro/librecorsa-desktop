@@ -722,6 +722,8 @@ const char* SelfTest::tryRace() {
     scene.state();
     if (lights->isVisible())
         return "the race's lights stayed";
+    if (const char* problem = tryPodium())
+        return problem;
     // The same race from its lights
     if (const char* problem = tryRaceMenu())
         return problem;
@@ -936,6 +938,85 @@ const char* SelfTest::tryRaceMenu() {
     return nullptr;
 }
 
+const char* SelfTest::tryPodium() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    const auto* show = static_cast<RaceShow*>(scene.raceShow());
+    const auto stage = [&](const char* name) { return soon([&] { return show->podiumStage() == name; }); };
+    // The race that drives on, as if it were over: the player second of four
+    auto over = std::make_shared<RaceState>(*scene.liveState()->race);
+    const std::size_t player = over->order.size() - 1;
+    std::size_t behind = 0;
+    for (const std::size_t car : {std::size_t{1}, player, std::size_t{0}, std::size_t{2}}) {
+        RaceResult& of = over->results.emplace_back();
+        of = {.car = car, .player = car == player, .time = 80.0 + static_cast<double>(behind), .laps = 1};
+        if (behind > 0)
+            of.gap = static_cast<double>(behind);
+        of.best = 80000.0 + 1000.0 * static_cast<double>(behind);
+        behind++;
+    }
+    over->phase = RaceState::Phase::Finished;
+    over->closed = true;
+    // Only the first has seen the flag: it waits, and nothing is shown yet
+    auto early = std::make_shared<RaceState>(*over);
+    early->closed = false;
+    for (std::size_t i = 1; i < early->results.size(); i++)
+        early->results[i].time = early->results[i].gap = std::nullopt;
+    scene.pretendRace(early);
+    if (!stage("waits") || show->takesScreen() || show->films() || visibleItem(root, "hudRaceLap") == nullptr)
+        return "the podium doesn't wait for the first three";
+    scene.pretendRace(over);
+    if (!stage("cars") || !show->films() || show->cars() == nullptr ||
+        show->cars()->slotOf(player) == nullptr || show->cars()->slotOf(2) != nullptr)
+        return "the first three's cars aren't on the podium";
+    const auto shownText = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    if (visibleItem(root, "podiumPlace") == nullptr || visibleItem(root, "hudRaceLap") != nullptr ||
+        show->places().size() != 3 || !show->places().at(1).toMap().value("player").toBool())
+        return "the first three aren't named, or the HUD stays";
+    // Some frames of them drawn, too
+    if (!soon([&, frames = 0]() mutable { return ++frames > 20; }))
+        return "the podium's cars weren't drawn";
+    // A key goes on, and does nothing else: Esc doesn't pause
+    pressKey(Qt::Key_Escape);
+    if (scene.paused() || !stage("board"))
+        return "a key didn't go on from the podium's cars";
+    if (!soon([&] { return visibleItem(root, "podiumCard") != nullptr; }) ||
+        visibleItem(root, "podiumRow") == nullptr || visibleItem(root, "podiumFastest") == nullptr ||
+        shownText("podiumGap").isEmpty() || !show->films() || show->cars() != nullptr)
+        return "the podium isn't shown";
+    const QVariantMap board = show->board();
+    if (board.value("podium").toList().size() != 3 || board.value("rest").toList().size() != 1 ||
+        board.value("fastest").toMap().value("lap").toString() != "1:20.000")
+        return "the podium doesn't say who is where";
+    if (!soon([&] { return show->boardShare() > 0.01; }))
+        return "the podium's time doesn't run";
+    QQuickItem* go = visibleItem(root, "podiumContinue");
+    if (go == nullptr)
+        return "the podium has no button to go on";
+    QMetaObject::invokeMethod(go, "press");
+    scene.state();
+    if (!show->podiumStage().isEmpty() || show->takesScreen())
+        return "the podium's button didn't go on";
+    // Without the full-screen podium, only the cars
+    scene.pretendRace(nullptr);
+    scene.state();
+    scene.setSettings({{"hud.fullPodium", false}});
+    scene.pretendRace(over);
+    if (!stage("cars"))
+        return "the first three's cars went with the full-screen podium";
+    pressKey(Qt::Key_Space);
+    if (!show->podiumStage().isEmpty())
+        return "the full-screen podium can't be turned off";
+    scene.setSettings({{"hud.fullPodium", true}});
+    scene.pretendRace(nullptr);
+    if (!soon([&] { return !show->films() && visibleItem(root, "hudRaceLap") != nullptr; }))
+        return "the driver's view didn't come back after the podium";
+    return nullptr;
+}
+
 const char* SelfTest::tryRaceResult() {
     SceneControls& scene = window_.scene();
     QQuickItem* root = window_.overlay()->root();
@@ -967,6 +1048,14 @@ const char* SelfTest::tryRaceResult() {
         visibleItem(root, "raceResultsOut") == nullptr ||
         visibleItem(root, "raceResultsPlace")->property("text").toString() != "DNF")
         return "the race's result doesn't say how it ended";
+    // Out of it, there is no podium to wait for: the page at once, over the car from outside and more quietly
+    const auto* show = static_cast<RaceShow*>(scene.raceShow());
+    if (!show->podiumStage().isEmpty() || show->cars() != nullptr)
+        return "somebody who is out of the race sees the podium";
+    if (!soon([&] { return show->films() && show->volume() < 0.95; }))
+        return "the race's result isn't over the car from outside";
+    if (visibleItem(root, "hudRaceLap") != nullptr)
+        return "the HUD stayed under the race's result";
     const QQuickItem* again = visibleItem(root, "resultsRestart");
     if (again == nullptr || !soon([&] { return again->hasActiveFocus(); }))
         return "the race's result doesn't start on Restart race";
@@ -1059,6 +1148,14 @@ const char* SelfTest::tryQualifying() {
     if (!showsOfRace("raceStartsIn") || visibleItem(root, "qualifyingGrid") == nullptr ||
         visibleItem(root, "qualifyingClock") != nullptr)
         return "the grid that qualifying made isn't shown";
+    const auto* show = static_cast<RaceShow*>(scene.raceShow());
+    if (!show->films() || show->takesScreen())
+        return "no camera goes round the car on qualifying's grid";
+    scene.setSettings({{"hud.gtLike.startCamera", false}});
+    scene.state();
+    if (show->films())
+        return "the start's camera can't be turned off";
+    scene.setSettings({{"hud.gtLike.startCamera", true}});
     if (scene.menuItems()[1] != "Restart race" || scene.raceChanges())
         return "the pause menu isn't a race's after qualifying";
     // The same grid again: at once, and with other settings
@@ -1074,6 +1171,8 @@ const char* SelfTest::tryQualifying() {
     scene.state();
     if (visibleItem(root, "qualifyingGrid") != nullptr || showsOfRace("raceStartsIn"))
         return "qualifying's grid stayed under the lights";
+    if (show->films())
+        return "the start's camera stayed under the lights";
     scene.toTitle();
     return nullptr;
 }

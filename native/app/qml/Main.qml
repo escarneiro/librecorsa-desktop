@@ -56,6 +56,7 @@ Item {
         startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
         visible: model.shown && root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
+                 && !raceBoard.podiumShown && !raceBoard.resultsShown
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
         opacity: root.pageOpen ? 0 : 1
@@ -67,6 +68,7 @@ Item {
         objectName: "raceBoard"
         anchors.fill: parent
         race: root.scene.race
+        show: root.scene.raceShow
         topTaken: Math.max(hud.topTaken, hud.mirrorEnd)
         fit: hud.fit
         bindings: root.scene.bindings
@@ -84,6 +86,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: 20
         recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+                    && !raceBoard.podiumShown
                   ? root.scene.hud.recovery : ({})
         bindings: root.scene.bindings
         onTowAsked: root.scene.askTow()

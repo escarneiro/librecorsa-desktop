@@ -8,6 +8,7 @@
 #include "app/mfd_model.hpp"
 #include "app/other_cars.hpp"
 #include "app/race_model.hpp"
+#include "app/race_show.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
@@ -34,11 +35,10 @@
 #include "input/headlight_switch.hpp"
 #include "input/keys_down.hpp"
 #include "input/mfd.hpp"
+#include "render/flag_panels_look.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
-#include "render/flag_panels_look.hpp"
 #include "render/start_lamps_look.hpp"
-#include "sim/post_flags.hpp"
 #include "sim/car_grime.hpp"
 #include "sim/car_particles.hpp"
 #include "sim/day_clock.hpp"
@@ -46,6 +46,7 @@
 #include "sim/driver_seat.hpp"
 #include "sim/driving_camera.hpp"
 #include "sim/driving_view.hpp"
+#include "sim/post_flags.hpp"
 #include "sim/title_camera.hpp"
 #include "sim/track.hpp"
 #include "sim/track_ground.hpp"
@@ -170,6 +171,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool racing READ racing NOTIFY liveChanged)
     /// The race as its screens show it (RaceModel), and its grid as the settings have it (`RaceModel::grid`)
     Q_PROPERTY(QObject* race READ race CONSTANT)
+    /// RaceShow
+    Q_PROPERTY(QObject* raceShow READ raceShow CONSTANT)
     Q_PROPERTY(QVariantList raceGrid READ raceGrid NOTIFY settingsChanged)
     /// Why the last car or circuit chosen couldn't be loaded, or empty
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadingChanged)
@@ -261,6 +264,7 @@ public:
     bool racing() const { return live_ != nullptr && race_.has_value() && !qualifying_; }
     bool qualifying() const { return live_ != nullptr && qualifying_; }
     QObject* race() { return &raceModel_; }
+    QObject* raceShow() { return &show_; }
     QVariantList raceGrid() const { return RaceModel::grid(settings_); }
     QString loadProblem() const { return loadProblem_; }
     /// The window's loading: under way, or over, with why it failed if it did
@@ -339,6 +343,9 @@ public:
     /// @param side "front", "rear", "left" or "right"
     /// @param speed straight into it (m/s)
     void hitCar(std::string_view side, double speed);
+    /// The podium takes this for the drive's own race, to look at the end of one without driving it; none for
+    /// its own
+    void pretendRace(std::shared_ptr<const RaceState> race) { pretended_ = std::move(race); }
     /// The program closes (`quitAsked`)
     Q_INVOKABLE void quit() { emit quitAsked(); }
     /// The car waits while the player moves the seat in the cockpit or dash view (the web's SeatPanel.tsx):
@@ -595,7 +602,9 @@ private:
     /// @returns whether the pause menu took it
     bool menuKey(const QKeyEvent& press);
     /// The in-car menu takes presses: a car is driven, with the HUD on
-    bool mfdListens() const { return live_ && !waiting() && !settingsOpen_ && !resultsOpen_ && hudShown_; }
+    bool mfdListens() const {
+        return live_ && !waiting() && !settingsOpen_ && !resultsOpen_ && !show_.takesScreen() && hudShown_;
+    }
     /// Its dials' keys, which go on while they are held
     bool mfdKey(const QKeyEvent& press);
     /// The gamepad's buttons for the game, not the car: pause, restart, and the menu's
@@ -651,6 +660,8 @@ private:
     CarPose drivenPose() const;
     /// The view the player keeps, or behind the car where this one hasn't it
     Seat keptSeat(const std::string& view) const;
+    /// The view that the picture is from: from outside while the show films
+    Seat shownSeat() const { return show_.films() ? Seat::Chase : seat_; }
     bool hasView(Seat seat) const { return !traitsOf(seat).onCar || rig_->eye(seat) != nullptr; }
     /// The hour a drive starts at
     double startHour() const;
@@ -691,6 +702,8 @@ private:
 
     /// The car standing on the grid
     void park();
+    /// Under what is drawn
+    Ground& groundShown() { return ground_ != nullptr ? *ground_ : static_cast<Ground&>(*drawnGround_); }
     /// Its wheels as they are drawn: how far round, how blurred, and on the road
     SceneState drawn();
     void drawWheels(CarPose& car, const CarShape& shape, double seconds, SceneState& state);
@@ -767,6 +780,12 @@ private:
     /// To start anew with other settings: without another qualifying, on the last one's grid
     std::optional<RunningRace> again_;
     RaceModel raceModel_;
+    RaceShow show_;
+    std::shared_ptr<const RaceState> pretended_;
+    /// The race's result is on the screen, under a menu too
+    bool resultShown_ = false;
+    /// The last frame's picture was the show's
+    bool filmed_ = false;
     bool loading_ = false;
     QString loadProblem_;
     /// The circuit last asked for while loading

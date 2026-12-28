@@ -518,7 +518,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
 | [x] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
 | [x] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
-| [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`), the full-screen podium and its row (`PodiumOverlay.tsx`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
+| [x] | **8.18** The show around it: the cameras at start and finish (`start-orbit.ts`, `results-orbit.ts`), the full-screen podium and its row (`PodiumOverlay.tsx`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
 | [x] | **8.19** Calibrating a wheel, its pedals, a clutch and a handbrake of any make (`WheelStep.tsx`, `device-input.ts`), and a check of the gamepad; asked for by the user on 2026-12-27, done before 8.14 | M | The axes found are the web's in made-up runs; an unknown wheel drives the car |
 
 8.1, the driver's view (`sim/driver_seat`, `sim/driver_head`, `app/qml/SeatPanel.qml`):
@@ -733,7 +733,7 @@ field is made of its hosted cars; here it races with the test car and the player
 - "Final lap" as the leader starts it, and cards for a new leader, a fastest lap, a stop, a retirement and the winner; the
   battle for a place with what becomes of it. While the player drives only their own battles (Race event cards turns it off)
 - The in-car menu's Relative (who is near, and by how much a lap that changes) and Standings, which up and down scroll
-- The result two seconds after the flag, for the web's podium scene there: the table, the player's own race, and Restart
+- The result two seconds after the flag, or after the podium (8.18): the table, the player's own race, and Restart
   race or Main menu, with keys, pad or mouse. Main menu isn't in the web's. A press in its first 0.7 s does nothing, and
   Esc still pauses
 - Paused: the lap and the place, and Race settings, which count from the next start: Restart race then is "Apply & restart
@@ -840,6 +840,26 @@ field is made of its hosted cars; here it races with the test car and the player
   setup; here the car waits those milliseconds until it is
 - Left out: laps checked beforehand for the web's own circuits, the career's show of the grid, energy allowances, online
 
+8.18, the show (`sim/show_cameras`, `sim/aerial_tour`, `sim/podium`, `hud/podium_board`, `content/standing_car`,
+`app/race_show`, `qml/race/PodiumNames.qml`, `PodiumBoard.qml`):
+
+- After the flag, once the first three are in: their cars side by side by the start for 6 s, then the podium over the
+  circuit from the air for up to 30 s, with the first ten and the fastest lap, then the result. Any key, button or click
+  goes on, and does nothing else. Who retired sees the result at once; if the first three take over 30 s, it comes too
+- Settings › Display › HUD has "Full-screen podium" (off: only the cars) and "Start camera"
+- The start's camera goes round the car while the grid that qualifying made stands, and gives the driver's view back before
+  the lights. In the web only its GT-Like layout has it; here it is for the one layout there is, on by default. Without
+  qualifying the lights come at once, and there is nothing to film
+- Behind the result the car is seen from outside, driving itself round, and its sound is quieter
+- The cars on the podium are only a picture: they drive on out of sight, so the race's end isn't changed
+- Compared with the web's to the last bit: the cameras (with haze and narrow pictures), when each part comes and goes over
+  made-up races, where the cars stand on level, banked and rippled ground, and the board's rows and words
+- Left out: the career's show of the grid and its championship on the podium (milestone 9), the halftone on the cards
+- The end of milestone 8, measured at Spa (1080p, High, the card held at 2500 MHz): alone 4.57 ms a frame, with the 11
+  other cars of a full race 6.02, with 20 cars 6.47, 60 frames/s in each; the simulation took 40, 284 and 438 µs
+  of every 2 ms step, and missed none. asan and tsan over all suites, races and drives found nothing; asan's self-test
+  passes, and what it calls leaked starts in system libraries (Qt's hashing, the Vulkan driver, once Wayland's client)
+
 8.19, calibration (`input/axis_calibration`, `app/control_bindings`, `qml/settings/WheelAxes.qml`, `AxisCalibrator.qml`,
 `PadCheck.qml`, `PadCurves.qml`):
 
@@ -880,11 +900,11 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [ ] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
 | [ ] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
 | [ ] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
-| [ ] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`) | L | The same |
+| [ ] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
 | [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
 | [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
 
-The rest of the web's HUD belongs to other milestones: the full-screen podium and its row (8.18), the
+The rest of the web's HUD belongs to other milestones: the full-screen podium and its row came with 8.18, the
 career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
 is the online leaderboard, and the players' list (11). Not planned: the phones' HUD and touch controls; the energy cell, DRS beeps and
 the F1 wheel's screen, until a car here has them.

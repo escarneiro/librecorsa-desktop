@@ -265,6 +265,11 @@ struct PlayerSettings {
     std::string raceMessages = "all";
     /// A card for each of a race's events: a stop, a new leader, the fastest lap (`hud.raceEventCards`)
     bool raceCards = true;
+    /// The podium over the whole screen after a race (`hud.fullPodium`)
+    bool fullPodium = true;
+    /// A camera round the car while the grid waits for the lights (`hud.gtLike.startCamera`: the web has it
+    /// with its GT-Like HUD only)
+    bool startCamera = true;
     /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
     /// (`hud.mfdAutoCollapse`)
     bool mfdFolds = false;

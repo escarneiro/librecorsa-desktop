@@ -120,7 +120,7 @@ compared with what the web version gives for the same inputs.
 | 5: title screen, settings, browsers, garage | Done, in English only: translations are put off |
 | 6: converted circuits and cars | Done |
 | 7: graphics | Done, up to the web version's High quality |
-| 8: racing | **Under way**: races, starts, pit stops, damage, penalties and flags work |
+| 8: racing | Done: qualifying, races with their starts, stops, damage, penalties and flags, and the podium |
 | The rest of the HUD | Planned |
 | 9 to 12: replays, full sound, online, more hardware | Later |
 
@@ -130,7 +130,8 @@ compared with what the web version gives for the same inputs.
   thread of its own, with its driving aids and its autopilot. The weather and the road's temperature change the grip.
 - **Racing**: "Race AI" on the title screen sets up a race against up to 11 computer drivers, over laps or a time. It has
   standing and rolling starts (by the clutch, if you like), pit stops, damage, track limits, contacts judged, penalties,
-  yellow and blue flags and the virtual safety car, with the order and messages on the HUD and a result at the end.
+  yellow and blue flags and the virtual safety car, with the order and messages on the HUD, and the podium and
+  the result at the end.
 - **Graphics**: a Vulkan 1.3 renderer of its own, with sun shadows, live reflections, working mirrors, tyre smoke and
   marks, any hour of the day and night with headlights, clouds, rain, spray and wipers. Three qualities, the resolution
   and sharpening are in Settings.
@@ -150,7 +151,6 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- In racing: the show before and after the race.
 - The HUD's other layouts and its editor.
 - Replays and ghosts, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.

@@ -28,6 +28,8 @@ add_library(lcd_sim STATIC
     car_wake.hpp
     cars_together.cpp
     cars_together.hpp
+    aerial_tour.cpp
+    aerial_tour.hpp
     camera_feel.cpp
     camera_feel.hpp
     camera_shake.cpp
@@ -111,6 +113,10 @@ add_library(lcd_sim STATIC
     section_learning.hpp
     corner_learning.cpp
     corner_learning.hpp
+    podium.cpp
+    podium.hpp
+    show_cameras.cpp
+    show_cameras.hpp
     own_line.cpp
     own_line.hpp
     own_pace.cpp

@@ -36,6 +36,8 @@ import {
   ffbStrength,
   fieldOfView,
   frameRate,
+  fullPodium,
+  gtLikeRows,
   freeLookRows,
   headMovement,
   helmetCam,
@@ -121,6 +123,10 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   carMirrors: {
     hint: "The mirrors on the car itself: wing mirrors and the interior mirror. Off, their glass is dark and the graphics card has less to draw. The rear-view strip at the top of the screen is a separate setting: Virtual mirror (HUD), under Display > HUD.",
     why: "the port runs on no phone",
+  },
+  "gtLike.startCamera": {
+    hint: "Orbits your car on the grid while it waits after qualifying, returning to your driving view before the lights.",
+    why: "without qualifying the lights begin at once, in the web too: there is no wait to film",
   },
   noticeSize: {
     hint: "Compact shows the notices (track limits, penalties, wrong way, low fuel) as one slim line, without the detail line.",
@@ -313,6 +319,8 @@ add(pressureUnit);
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
 add(raceMessages);
+add(fullPodium);
+add(gtLikeRows.find((row) => row.id === "gtLike.startCamera")!);
 add(raceEventCards);
 add(hudAdvanced.find((row) => row.id === "towerGaps")!);
 add(hudAdvanced.find((row) => row.id === "mfdAutoCollapse")!);

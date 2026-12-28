@@ -16,6 +16,8 @@ add_library(lcd_hud STATIC
     mfd_sheets.hpp
     pit_sheets.cpp
     pit_sheets.hpp
+    podium_board.cpp
+    podium_board.hpp
     race_control.cpp
     race_control.hpp
     race_feed.cpp

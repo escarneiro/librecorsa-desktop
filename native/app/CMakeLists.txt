@@ -41,6 +41,8 @@ add_executable(librecorsa-desktop
     race_drivers.hpp
     race_model.cpp
     race_model.hpp
+    race_show.cpp
+    race_show.hpp
     render_window.cpp
     render_window.hpp
     scene_controls.cpp
@@ -84,6 +86,8 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/PauseMenu.qml qml/Title.qml
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
     qml/race/QualifyingClock.qml
+    qml/race/PodiumBoard.qml
+    qml/race/PodiumNames.qml
     qml/race/QualifyingGrid.qml
     qml/race/RacePanel.qml
     qml/race/Broadcast.qml

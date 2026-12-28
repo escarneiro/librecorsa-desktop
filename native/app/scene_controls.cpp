@@ -4,6 +4,7 @@
 #include "app/title_content.hpp"
 #include "app/ui_cues.hpp"
 #include "content/shadow_casters.hpp"
+#include "content/standing_car.hpp"
 #include "input/driving_settings.hpp"
 #include "input/free_look.hpp"
 #include "sim/setup_sheet.hpp"
@@ -270,6 +271,7 @@ void SceneControls::setContent(Content content) {
     wheelSpin_ = {};
     seating_ = TyreSeating(rig_->seatedWheels(wheels_.tyres()));
     drawnGround_.emplace(*track_);
+    show_.setCircuit(*track_, groundShown());
     screens_.clear();
     others_.setContent(std::move(content.others), content.otherCars, *track_, content.othersApart);
     setCarSound(std::move(content.sound), content.soundSource);
@@ -620,6 +622,7 @@ void SceneControls::raceBegins(const RaceState& race) {
     race_->qualified = race.qualified;
     // resetRun: as `startRun`, but the drive has started it already
     runId_++;
+    show_.restart();
     autopilot_ = false;
     restartHeld_ = false;
     controls_.reset();
@@ -646,6 +649,7 @@ void SceneControls::startRun(bool flying) {
     // or a flying lap
     closeSeatPanel();
     runId_++;
+    show_.restart();
     autopilot_ = false;
     // The grid of qualifying stays for its race's next starts, unless there is to be none
     if (race_ && settings_.race.qualifying == 0.0)
@@ -1926,8 +1930,11 @@ void SceneControls::steer() {
     }
     pressed_ = {};
     feel();
-    if (sound_)
-        sound_->set(soundOf(live_->state(), traitsOf(seat_).onCar, waiting(), settings_.audio));
+    if (!sound_)
+        return;
+    AudioSettings heard = settings_.audio;
+    heard.volume *= show_.volume();
+    sound_->set(soundOf(live_->state(), traitsOf(shownSeat()).onCar, waiting(), heard));
 }
 
 namespace {
@@ -1973,8 +1980,7 @@ void SceneControls::drawWheels(CarPose& car, const CarShape& shape, double secon
         wheel.spin = wheelSpin_.next(i, wheel.spin, rimSpeeds[i], radius, seconds);
     }
     state.carShares = wheels_.shares(rimSpeeds);
-    TyreSeating::Seated seated =
-        seating_.seat(car, shape.middle, ground_ != nullptr ? *ground_ : *drawnGround_, seconds);
+    TyreSeating::Seated seated = seating_.seat(car, shape.middle, groundShown(), seconds);
     car = seated.car;
     for (std::size_t i = 0; i < kWheels; i++) {
         if (seated.shapes[i]) {
@@ -2045,6 +2051,13 @@ SceneState SceneControls::drawn() {
                               settings_, nowMs, waiting());
         if (tone && sound_)
             sound_->play(*tone);
+        if (!waiting())
+            resultShown_ = resultsOpen_;
+        show_.update(RaceShow::Frame{.race = pretended_ ? pretended_ : live_->state().race,
+                                     .drivers = drivers,
+                                     .result = resultShown_,
+                                     .seconds = waiting() ? 0.0 : seconds},
+                     settings_);
         takeFitted(live_->state());
         // A wreck starts anew by itself, once: the car says so for a moment longer
         const bool wrecked = live_->state().wrecked;
@@ -2059,8 +2072,21 @@ SceneState SceneControls::drawn() {
     }
     // Below it is where the model's origin is: its axles are where the car's data says
     shape.middle -= rig_->axlesAhead();
+    // The first three stand on the podium, and the player's own car goes on out of sight
+    const CarPose onLap = car;
+    const Podium* podium = show_.cars();
+    if (podium != nullptr) {
+        if (const PodiumSet::Slot* slot = podium->slotOf(others_.count())) {
+            car = standingCar(*rig_, wheels_, slot->position, slot->turn, groundShown());
+            shape.middle = 0.0;
+        } else {
+            car = outOfSight(car);
+        }
+    }
     if (!live_) {
         raceModel_.clear();
+        resultShown_ = false;
+        show_.update(std::nullopt, settings_);
         hud_.hide();
         mfd_->hide();
         garage_->setLive(std::nullopt);
@@ -2079,13 +2105,13 @@ SceneState SceneControls::drawn() {
     driftClouds(state.frozen ? 0.0 : seconds);
     state.clouds = *clouds_;
     state.carPlace = {car.position.x, car.position.y, car.position.z};
-    if (live_ && !waiting())
+    if (live_ && !waiting() && !show_.takesScreen())
         state.rolling = rollingCar(live_->state(), car);
     drawWheels(car, shape, state.frozen ? 0.0 : seconds, state);
-    moveOthers(state.frozen ? 0.0 : seconds, car);
+    moveOthers(state.frozen ? 0.0 : seconds, onLap);
     throwUp(state.frozen ? 0.0 : seconds, car, state);
     state.spray = spray_.seen();
-    if (live_)
+    if (live_ && !show_.takesScreen())
         lineGuide_.advance(state.frozen ? 0.0 : seconds, live_->state(), settings_);
     else
         lineGuide_.hide();
@@ -2096,14 +2122,14 @@ SceneState SceneControls::drawn() {
         startLamps_->add(marks_, raceModel_.phase() == QLatin1String("lights")
                                      ? std::optional(raceModel_.lights())
                                      : std::nullopt);
-    judgePosts(state.frozen ? 0.0 : seconds, car);
+    judgePosts(state.frozen ? 0.0 : seconds, onLap);
     if (flagPanels_ != nullptr)
         flagPanels_->add(marks_, postFlags_, std::chrono::duration<double>(now.time_since_epoch()).count(),
                          lastEye_);
     state.pitMarks = marks_;
     state.roadEdges = lineGuide_.edges();
     state.crowdFlashes = crowdFlashes_;
-    const bool bodyGone = driven && traitsOf(seat_).onCar && !settings_.driverBody;
+    const bool bodyGone = driven && traitsOf(shownSeat()).onCar && !settings_.driverBody;
     if (!state.frozen)
         wiperSwitch_.advance(seconds, weather_.rain, state.sprayAhead);
     std::vector<CarDriver::Posed> figure;
@@ -2119,7 +2145,7 @@ SceneState SceneControls::drawn() {
             frame.movement = {live_->state().gear, car.lateralG, car.longitudinalG};
         joins(rig_->driver()->pose(driver_, frame));
         // From the driver's own eye: never the head, and in the views on the car the body as the setting says
-        if (driven && seat_ == Seat::Cockpit)
+        if (driven && shownSeat() == Seat::Cockpit)
             state.carUnseen = rig_->driver()->head();
         if (bodyGone)
             state.carHidden.insert(state.carHidden.end(), rig_->driver()->body().begin(),
@@ -2127,7 +2153,7 @@ SceneState SceneControls::drawn() {
     } else if (standIn_ != nullptr) {
         joins(
             standIn_->pose(standInDrives_, rig_->rimDegrees(car) * kPerDegree, state.frozen ? 0.0 : seconds));
-        if (driven && seat_ == Seat::Cockpit)
+        if (driven && shownSeat() == Seat::Cockpit)
             state.carUnseen = standIn_->head();
         if (bodyGone)
             state.carHidden.insert(state.carHidden.end(), standIn_->body().begin(), standIn_->body().end());
@@ -2137,6 +2163,8 @@ SceneState SceneControls::drawn() {
     readings.car.brake = picturedBraking_ ? 1.0 : 0.0;
     if (live_)
         readings = dashReadingsOf(live_->state(), hud_.deltaS());
+    if (podium != nullptr)
+        readings.car.throttle = readings.car.brake = readings.car.steering = readings.car.speedKmh = 0.0;
     workLights(now);
     const CarSurroundings around = lampsAround();
     if (extras_ != nullptr)
@@ -2208,12 +2236,15 @@ void SceneControls::moveOthers(double seconds, const CarPose& car) {
     lamps.headlights = lights_.on(sky_.elevation, sky_.rain);
     lamps.rain = sky_.rain;
     const double wetness = live_ ? live_->state().wetness : 0.0;
+    const Podium* podium = show_.cars();
+    if (podium != nullptr)
+        player.position = podium->middle();
     // Last: what they point to is gone when the drive is next asked for anything
     std::vector<std::optional<DriveThread::Other>> driven;
     if (live_)
         driven = live_->others(since_);
     others_.advance(
-        player, driven,
+        player, driven, podium,
         {.lamps = lamps,
          .wetness = wetness,
          .water = weather_.water,
@@ -2222,7 +2253,7 @@ void SceneControls::moveOthers(double seconds, const CarPose& car) {
          .most = settings_.mostCars == "auto" ? std::nullopt : std::optional(std::stoi(settings_.mostCars)),
          .camera = lastEye_,
          .now = std::chrono::duration<double>(since_.time_since_epoch()).count()},
-        ground_ != nullptr ? *ground_ : *drawnGround_, spray_, seconds);
+        groundShown(), spray_, seconds);
 }
 
 void SceneControls::judgePosts(double seconds, const CarPose& car) {
@@ -2267,7 +2298,8 @@ void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& stat
     if (state.frozen)
         return;
     const TyreSpray::Air air{weather_.water, weather_.wind.x, weather_.wind.z};
-    if (!live_) {
+    // Nor of one that stands on the podium
+    if (!live_ || show_.cars() != nullptr) {
         particles_.advance(seconds, nullptr);
         spray_.advance(seconds, nullptr, air);
         return;
@@ -2307,7 +2339,7 @@ void SceneControls::throwUp(double seconds, const CarPose& car, SceneState& stat
 
 void SceneControls::giveOff(double seconds, const CarPose& car, const CarShape& shape,
                             const CarReadings& readings, SceneState& state) {
-    if (!live_ || !fumes_.any())
+    if (!live_ || !fumes_.any() || show_.cars() != nullptr)
         return;
     fumes_.advance(seconds, readings);
     state.fumes = &fumes_;
@@ -2366,7 +2398,7 @@ void SceneControls::lightLamps(double seconds, const CarPose& car, const CarShap
         state.roadBeams.push_back(*lit);
     const Vec3& eye = state.camera.position;
     state.flares = headlamps_->flares(beam, on, readings.brake > kBraking, axes, {eye[0], eye[1], eye[2]},
-                                      (driving_ || live_) && traitsOf(seat_).onCar);
+                                      (driving_ || live_) && traitsOf(shownSeat()).onCar);
     if (!titled()) {
         const std::vector<LampFlare> others =
             rig_->lamps().flares(lamps_, readings, around, rig_->body(car, shape), seconds);
@@ -2384,6 +2416,21 @@ void SceneControls::aimCamera(double seconds, const CarPose& car, const CarShape
         state.camera.shiftX = static_cast<float>(view.frameX);
         return;
     }
+    if (show_.films()) {
+        const ShowView view =
+            show_.view(column(CarRig::axes(car, shape), 3), car.orientation,
+                       picture_.width / std::max(picture_.height, 1.0), skyLight(sky_).light.haze[3]);
+        state.camera = cameraAt(single(view.position), single(view.lookAt), {0.0F, 1.0F, 0.0F},
+                                static_cast<float>(view.fieldOfViewDeg * kPerDegree));
+        // What the car reflects is round it, or round what is looked at
+        if (show_.takesScreen())
+            state.carPlace = {view.lookAt.x, view.lookAt.y, view.lookAt.z};
+        filmed_ = true;
+        return;
+    }
+    // Back in the driver's seat at once, not on the way there
+    if (std::exchange(filmed_, false))
+        camera_.reset();
     if ((driving_ || live_) && seat_ != Seat::Around) {
         placeCamera(seconds, car, shape, state);
         return;
@@ -2404,7 +2451,7 @@ void SceneControls::aimCamera(double seconds, const CarPose& car, const CarShape
 void SceneControls::wetGlass(double seconds, const CarPose& car, const CarShape& shape, SceneState& state) {
     using On = WindscreenWater::On;
     WindscreenWater::Frame frame;
-    if ((driving_ || live_) && !titled() && seat_ == Seat::Cockpit)
+    if ((driving_ || live_) && !titled() && shownSeat() == Seat::Cockpit)
         frame.on = cabin_ ? On::Windscreen : On::Visor;
     frame.seconds = seconds;
     frame.rain = weather_.rain;
@@ -2421,7 +2468,7 @@ void SceneControls::wetGlass(double seconds, const CarPose& car, const CarShape&
 
 void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state) {
     const bool driven = driving_ || live_;
-    const ViewTraits& view = traitsOf(driven ? seat_ : Seat::Around);
+    const ViewTraits& view = traitsOf(driven ? shownSeat() : Seat::Around);
     // The driver's own; from behind the car they are small, and only worth it on High
     const bool wanted = mirrors_ != nullptr && mirrors_->live() && view.seesMirrors && !titled() &&
                         (!view.chases || picture_.quality == GraphicsChoice::Quality::High);
@@ -2447,7 +2494,7 @@ void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, doub
     const hud::MirrorChoice choice = settings_.virtualMirror == "always" ? hud::MirrorChoice::Always
                                      : settings_.virtualMirror == "off"  ? hud::MirrorChoice::Off
                                                                          : hud::MirrorChoice::Auto;
-    const bool shown = driven && place &&
+    const bool shown = driven && place && !show_.films() &&
                        hud::mirrorWanted({.view = view.hudMirror,
                                           .choice = choice,
                                           .carMirrorsCoverSides = framed && mirrors_->coverSides(),
@@ -2517,6 +2564,12 @@ void SceneControls::handle(QEvent* event) {
         // The title screen's keys are its own, and the Settings screen's; the scene behind is only to look at
         if ((title_ && !live_) || settingsOpen_)
             break;
+        // Any key goes on from the podium, and does nothing else
+        if (show_.takesScreen() && !waiting()) {
+            if (!press->isAutoRepeat())
+                show_.skip();
+            break;
+        }
         if (seatPanelKey(*press) || seatKeys(*press))
             break;
         if (live_ && menuKey(*press))
@@ -2780,6 +2833,17 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
     const auto pressed = [&](MenuButton button) {
         return down(button) && !menuBefore_[static_cast<std::size_t>(button)];
     };
+    // Any button goes on from the podium, and does nothing else
+    if (show_.takesScreen() && !waiting() && !settingsOpen_) {
+        const auto newly = [&](std::size_t i) { return now[i] && !menuBefore_[i]; };
+        bool any = actions.pressed.any();
+        for (std::size_t i = 0; i < now.size(); i++)
+            any = any || newly(i);
+        if (any)
+            show_.skip();
+        menuBefore_ = now;
+        return;
+    }
     // Each menu closes with the button that opened it too, wherever that is
     const bool pause = has(actions.pressed, PadAction::Pause);
     const bool camera = has(actions.pressed, PadAction::Camera);

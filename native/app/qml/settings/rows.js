@@ -4559,6 +4559,24 @@ var rows = {
    }
   ]
  },
+ "fullPodium": {
+  "id": "fullPodium",
+  "kind": "toggle",
+  "label": "Full-screen podium",
+  "hint": "Shows the top three on the podium, top ten and fastest lap after an AI race. Press any key to close.",
+  "advanced": false,
+  "key": "hud.fullPodium",
+  "def": true
+ },
+ "gtLike.startCamera": {
+  "id": "gtLike.startCamera",
+  "kind": "toggle",
+  "label": "Start camera",
+  "hint": "Orbits your car on the grid while it waits after qualifying, returning to your driving view before the lights.",
+  "advanced": false,
+  "key": "hud.gtLike.startCamera",
+  "def": true
+ },
  "raceEventCards": {
   "id": "raceEventCards",
   "kind": "toggle",

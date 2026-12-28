@@ -155,6 +155,8 @@ const FIELDS: Field[] = [
   [["hud", "mfdAutoCollapse"], "boolean"],
   [["hud", "towerGaps"], "choice", ["interval", "leader"]],
   [["hud", "raceEventCards"], "boolean"],
+  [["hud", "fullPodium"], "boolean"],
+  [["hud", "gtLike", "startCamera"], "boolean"],
   // Its fourth, "ultra", the port has not: never in the made-up texts
   [["graphics", "quality"], "choice", ["low", "medium", "high"]],
   [["graphics", "renderScale"], "number", 0.5, 1.5],

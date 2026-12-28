@@ -11,6 +11,8 @@ Item {
 
     /// RaceModel
     required property QtObject race
+    /// RaceShow
+    required property QtObject show
     /// Of the window's top, by the mirror (px)
     property real topTaken: 0
     /// How much the HUD is enlarged
@@ -22,7 +24,9 @@ Item {
     readonly property real reach: start.implicitHeight > 0 ? start.y + start.implicitHeight * fit : 0
 
     property string circuit
-    readonly property bool resultsShown: visible && finished && flagSeen
+    readonly property bool resultsShown: visible && finished && flagSeen && show.podium === ""
+    /// Nothing of the drive over the podium
+    readonly property bool podiumShown: visible && (show.podium === "cars" || show.podium === "board")
 
     signal restartAsked
     signal menuAsked
@@ -32,6 +36,8 @@ Item {
     StartLights {
         id: start
 
+        // Not the flag of a close finish over the podium
+        opacity: board.podiumShown ? 0 : 1
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.max(20, board.topTaken + 10)
         transformOrigin: Item.Top
@@ -82,6 +88,29 @@ Item {
                 size: 14
                 text: "Hold throttle for lights out"
             }
+        }
+    }
+
+    // Made anew for each, so that their entrances play
+    Loader {
+        objectName: "podiumNames"
+        anchors.fill: parent
+        active: board.visible && board.show.podium === "cars"
+        sourceComponent: PodiumNames {
+            places: board.show.places
+            circuit: board.circuit
+            onSkipAsked: board.show.skip()
+        }
+    }
+    Loader {
+        objectName: "podiumBoard"
+        anchors.fill: parent
+        active: board.visible && board.show.podium === "board"
+        sourceComponent: PodiumBoard {
+            board: board.show.board
+            share: board.show.boardShare
+            circuit: board.circuit
+            onSkipAsked: board.show.skip()
         }
     }
 

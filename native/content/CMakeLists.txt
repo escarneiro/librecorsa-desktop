@@ -115,6 +115,8 @@ add_library(lcd_content STATIC
     track_file.hpp
     track_scenery.cpp
     stand_in_driver.cpp
+    standing_car.cpp
+    standing_car.hpp
     stand_in_driver.hpp
     tyre_look.cpp
     tyre_look.hpp

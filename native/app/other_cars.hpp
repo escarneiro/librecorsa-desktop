@@ -7,8 +7,9 @@
 #include "render/renderer.hpp"
 #include "sim/drive_thread.hpp"
 #include "sim/ground.hpp"
-#include "sim/traffic.hpp"
+#include "sim/podium.hpp"
 #include "sim/track.hpp"
+#include "sim/traffic.hpp"
 #include "sim/visible_cars.hpp"
 
 #include <array>
@@ -65,10 +66,12 @@ public:
         double now = 0.0;
     };
     /// @param driven where the computer has them, if it drives them
+    /// @param podium those of the first three stand there instead, and no others are seen
     /// @param spray takes the water they throw up
     /// @param seconds since the last frame; 0 while everything stands still
     void advance(const Player& player, std::span<const std::optional<DriveThread::Other>> driven,
-                 const Around& around, Ground& ground, TyreSpray& spray, double seconds);
+                 const Podium* podium, const Around& around, Ground& ground, TyreSpray& spray,
+                 double seconds);
     /// Into the picture, with their shadows and lamps, once its camera is known
     void show(SceneState& state, double seconds);
 
@@ -96,6 +99,8 @@ private:
     void place(Car& car, double s, const Player& player, Ground& ground) const;
     /// Where its driver has it
     void follow(Car& car, const DriveThread::Other& driven) const;
+    /// Still, on the podium
+    void stand(Car& car, const PodiumSet::Slot& slot, Ground& ground) const;
 
     std::vector<Kind> kinds_;
     /// As `kinds_`; the cars point into it

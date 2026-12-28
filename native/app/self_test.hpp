@@ -67,6 +67,7 @@ private:
     const char* tryRaceMenu();
     /// To the title screen
     const char* tryRaceResult();
+    const char* tryPodium();
     void pressKey(int which);
     /// Within 5 s
     bool soon(const std::function<bool()>& so);

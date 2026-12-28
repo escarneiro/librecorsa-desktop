@@ -136,6 +136,7 @@ add_executable(lcd_content_tests
     own_systems_test.cpp
     pit_road_test.cpp
     pit_run_test.cpp
+    podium_test.cpp
     qualifying_test.cpp
     pit_stop_test.cpp
     flying_start_test.cpp
@@ -178,6 +179,6 @@ add_executable(lcd_content_tests
     windscreen_water_test.cpp)
 target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
-target_link_libraries(lcd_content_tests PRIVATE lcd_content nlohmann_json::nlohmann_json)
+target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json)
 target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME content COMMAND lcd_content_tests)

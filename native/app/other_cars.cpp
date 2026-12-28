@@ -1,6 +1,7 @@
 #include "app/other_cars.hpp"
 
 #include "content/shadow_casters.hpp"
+#include "content/standing_car.hpp"
 #include "core/matrix.hpp"
 #include "render/wet_road.hpp"
 
@@ -129,6 +130,16 @@ void OtherCars::follow(Car& car, const DriveThread::Other& driven) const {
         now.tyreDirt[i] = state.tyres[i].dirt;
 }
 
+void OtherCars::stand(Car& car, const PodiumSet::Slot& slot, Ground& ground) const {
+    const OtherCarModel& model = models_[car.kind];
+    // As dirty, in the same gear: the driver's hand stays on the lever
+    OtherCarNow& now = car.now;
+    now.pose = standingCar(*model.rig, *model.wheels, slot.position, slot.turn, ground);
+    now.shape.middle = 0.0;
+    now.speed = now.throttle = now.brake = now.steer = 0.0;
+    now.wheelSpeed = 0.0;
+}
+
 void OtherCars::place(Car& car, double s, const Player& player, Ground& ground) const {
     const OtherCarModel& model = models_[car.kind];
     const double lap = track_->length();
@@ -190,7 +201,8 @@ void OtherCars::place(Car& car, double s, const Player& player, Ground& ground) 
 }
 
 void OtherCars::advance(const Player& player, std::span<const std::optional<DriveThread::Other>> driven,
-                        const Around& around, Ground& ground, TyreSpray& spray, double seconds) {
+                        const Podium* podium, const Around& around, Ground& ground, TyreSpray& spray,
+                        double seconds) {
     if (cars_.empty())
         return;
     s_ = track_->project(player.position.x, player.position.z, s_).s;
@@ -198,13 +210,16 @@ void OtherCars::advance(const Player& player, std::span<const std::optional<Driv
     for (std::size_t i = 0; i < cars_.size(); i++) {
         Car& car = cars_[i];
         const DriveThread::Other* own = i < driven.size() && driven[i] ? &*driven[i] : nullptr;
-        car.there = driven.empty() || own != nullptr;
+        const PodiumSet::Slot* slot = podium != nullptr ? podium->slotOf(i) : nullptr;
+        car.there = podium != nullptr ? slot != nullptr : driven.empty() || own != nullptr;
         if (!car.there) {
             // It takes no other's place in the picture
             seen_[i].toCamera = seen_[i].toPlayer = kNowhere;
             continue;
         }
-        if (own != nullptr)
+        if (slot != nullptr)
+            stand(car, *slot, ground);
+        else if (own != nullptr)
             follow(car, *own);
         else
             place(car, *s_ + car.ahead, player, ground);
