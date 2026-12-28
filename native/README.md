@@ -179,7 +179,10 @@ has a panel with how the suspension, the tyres' grip and the air work. Settings 
 a frame rate counter. There the layout is chosen too, by its picture: Blade, as told here, Trackside (nearly no
 panels: readouts in the corners, the cars near on the road, a rev dial), Racing line
 (the cars near, a delta bar, one cluster, four pages), Endurance (the whole order, a round rev counter, the car's state), Pit wall
-(tables, nothing else) or Minimal (speed, gear, delta, lap). In a drive's
+(tables, nothing else), Minimal (speed, gear, delta, lap), or one after a kind of game: GT-Like (a lap timer at the top, round
+or digital instruments, arcs for a car in the blind spot, the start as a ring), F1-Like (the order, sectors, two dials) and
+ACC-Like (timing, the cars near, race control's line, a radar, tyres by strips; ' changes its list to the order). The first
+and last of these have a switch for each part, shown under the pictures. In a drive's
 pause, Edit layout there moves, resizes and hides the groups of the one chosen, with the mouse, the keys or a pad, and
 Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of

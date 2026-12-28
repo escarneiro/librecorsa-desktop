@@ -52,6 +52,11 @@ Item {
     property bool ownRadar: false
     property bool ownDamage: false
     property bool ownSplits: false
+    /// It says itself what race control and the flags say, and how the pit stop goes
+    property bool ownCalls: false
+    property bool ownPit: false
+    /// The in-car menu's panel, where a layout has to keep clear of it
+    property Item menuPanel: null
     /// The in-car menu goes over the layout's own box in this corner: "right", "left" (so high as `rightTaken` or
     /// `leftTaken`), or where it finds room with neither
     property string menuOver: ""

@@ -25,10 +25,17 @@ struct HudMap {
     std::array<std::string, 3> sectorPaths;
     double lengthM = 0.0;
     double unitsPerM = 0.0;
+    /// Where the box's corner is in the world (x, z)
+    std::array<double, 2> origin{};
 };
 
 /// From the track as the game drives it (the web's `getActiveTrackData(1200)`)
 HudMap buildHudMap(const Track& track);
+
+/// Another line on it as SVG path data, an open one, through no more than about 160 of its points (the pit
+/// lane of `GtSide.tsx`). Empty for fewer than two
+/// @param x, z in the world
+std::string mapLine(const HudMap& map, std::span<const double> x, std::span<const double> z);
 
 /// On the outline at a lap fraction, between two samples
 std::array<double, 2> mapPoint(const HudMap& map, double progress);

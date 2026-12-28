@@ -1,5 +1,9 @@
 #include "app/line_guide.hpp"
 
+#include "core/jsmath.hpp"
+
+#include <cmath>
+
 namespace lcd {
 
 void LineGuide::setContent(const CarData& car, const Track& track, Ground* ground) {
@@ -29,20 +33,28 @@ void LineGuide::hide() {
     line_.clear();
     pits_.clear();
     edges_.clear();
+    corner_ = {};
 }
 
-void LineGuide::advance(double seconds, const DriveState& state, const PlayerSettings& settings) {
+void LineGuide::advance(double seconds, const DriveState& state, const PlayerSettings& settings,
+                        bool corner) {
     hide();
     showPits(seconds, state, settings.pitGuide);
     LineStyle style = lineStyle(settings.line);
     // In the lane the road's edges are in the way of its own lines
     if (state.place.pit && !settings.pitGuide)
         style.edges = false;
-    if (track_ == nullptr || (!settings.racingLine && !style.edges))
+    if (track_ == nullptr || (!settings.racingLine && !style.edges && !corner))
         return;
     const BrakingGuide& guide =
         live_.update(guides_->at(state.guide.share), state.guide, seconds, style.followsGrip);
     const LineCar car{state.place.s, state.place.forwards, guide};
+    if (corner) {
+        const double length = track_->length();
+        corner_ = {.target = js::round(plannedSpeed(guide, car.s, length) * 3.6),
+                   .urgency =
+                       brakingUrgency(guide, length, car.s, car.speed, std::fmod(car.s + 25.0, length))};
+    }
     if (settings.racingLine) {
         if (!lineMarks_ || lineMarks_->shape() != style.shape)
             lineMarks_.emplace(*track_, guide.line, style.shape, ground_);

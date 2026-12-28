@@ -22,6 +22,11 @@ class RadarItem : public QQuickPaintedItem {
     Q_PROPERTY(bool bare MEMBER bare_ NOTIFY bareChanged)
     /// As the Racing line layout has it: only what is beside the car, larger, and a bar on that side
     Q_PROPERTY(bool close MEMBER close_ NOTIFY closeChanged)
+    /// As the ACC-Like layout has it: a plate, 11 high for each 8 across, with a zone on each side that
+    /// lights up
+    Q_PROPERTY(bool zones MEMBER zones_ NOTIFY zonesChanged)
+    /// From the middle to the edge (m), in the usual one
+    Q_PROPERTY(qreal range MEMBER range_ NOTIFY rangeChanged)
 
 public:
     explicit RadarItem(QQuickItem* parent = nullptr);
@@ -38,6 +43,8 @@ signals:
     void detailChanged();
     void bareChanged();
     void closeChanged();
+    void zonesChanged();
+    void rangeChanged();
 
 protected:
     void geometryChange(const QRectF& now, const QRectF& before) override;
@@ -45,11 +52,14 @@ protected:
 private:
     void resize();
     void paintClose(QPainter* painter, const hud::Radar& radar) const;
+    void paintZones(QPainter* painter, const hud::Radar& radar) const;
 
     QPointer<HudModel> model_;
     qreal detail_ = 1.0;
     bool bare_ = false;
     bool close_ = false;
+    bool zones_ = false;
+    qreal range_ = hud::Radar::kRange;
 };
 
 } // namespace lcd

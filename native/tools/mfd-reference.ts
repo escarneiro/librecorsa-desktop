@@ -98,8 +98,8 @@ const cars = Array.from({ length: 160 }, () => {
 });
 
 const PRESSES: MfdPress[] = ["up", "down", "left", "right", "page", "toggle"];
-const navRuns = Array.from({ length: 40 }, (_, r) => {
-  const ctx: MfdContext = { pit: false, sheets: ["rel", "stnd", "tyre"], carRows: r === 0 ? 0 : whole(1, 11), scrollMin: 0, scrollMax: 0 };
+const navRunsOf = (length: number, sheets: MfdContext["sheets"]) => Array.from({ length }, (_, r) => {
+  const ctx: MfdContext = { pit: false, sheets, carRows: r === 0 ? 0 : whole(1, 11), scrollMin: 0, scrollMax: 0 };
   let nav = restingNav(chance(0.5));
   const folded = nav.folded;
   const steps = Array.from({ length: 60 }, () => {
@@ -111,8 +111,9 @@ const navRuns = Array.from({ length: 40 }, (_, r) => {
     if (done.effect && (done.effect.kind !== "dial" || done.effect.row !== nav.carRow)) throw new Error("not the cursor's dial");
     return [ctx.carRows, press, nav.folded, nav.tab, nav.carRow, nav.sheet, done.effect ? (done.effect as { dir: number }).dir : 0];
   });
-  return { folded, steps };
+  return { folded, sheets: sheets.length, steps };
 });
+const navRuns = navRunsOf(40, ["rel", "stnd", "tyre"]);
 
 /** [ms, active, held, pressed, the ways that fire, the menu's button] */
 const BUTTONS = ["mfdUp", "mfdDown", "mfdPrev", "mfdNext", "mfdPage"] as const;
@@ -243,5 +244,8 @@ const keptPlans = Array.from({ length: 80 }, (_, i) => {
   const raw = i === 0 ? null : Array.from({ length: pick([0, 1, 2, 3, 3, 5]) }, () => ({ compound: pick([...PIT_COMPOUNDS, "supersoft", "slick"]), repair: chance(0.6) }));
   return { raw, plans: fitPitPlans(raw as PitPlan[] | null, PIT_COMPOUNDS) };
 });
+
+// As with the GT-Like layout, which adds a sheet
+navRuns.push(...navRunsOf(12, ["rel", "stnd", "tyre", "radar"]));
 
 console.log(JSON.stringify({ tool: `mfd-reference.ts with Node ${process.versions.node}`, words: words.mfd.car.dials, cars, navRuns, buttonRuns, typed, labels, switchRuns, usual: DEFAULT_LIVE_TUNER_PRESETS, files, pitRuns, planRuns, keptPlans }));

@@ -28,6 +28,8 @@ struct TyreReading {
     std::array<double, 3> bands{};
     /// Of the most worn strip, whole
     double wearPct = 0.0;
+    /// And of each, as `bands`
+    std::array<double, 3> wears{};
     // From 0 to 1, to 3 places
     double flatSpot = 0.0;
     double graining = 0.0;
@@ -93,6 +95,8 @@ struct DriveState {
     double brake = 0.0;
     /// The player's pedal, whatever the car makes of it: 1 when it is down
     double clutch = 0.0;
+    /// How far the car's own is closed, 1 for all of it
+    double clutchGrip = 1.0;
     /// What the player steers with, before the steering assist: a key, the stick or the rim, -1 to 1. None
     /// while somebody else drives
     std::optional<double> steerInput;

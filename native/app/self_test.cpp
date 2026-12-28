@@ -806,8 +806,10 @@ const char* SelfTest::tryRaceScreens() {
         const char* row;
         int rows;
     };
-    for (const Table& table : {Table{"racing-line", "racingLineRow", 4},
-                               Table{"endurance", "enduranceRow", 4}, Table{"pit-wall", "pitWallRow", 4}}) {
+    for (const Table& table :
+         {Table{"racing-line", "racingLineRow", 4}, Table{"endurance", "enduranceRow", 4},
+          Table{"touring", "gtRow", 4}, Table{"formula", "f1Row", 4}, Table{"gt-sim", "accRow", 7},
+          Table{"pit-wall", "pitWallRow", 4}}) {
         scene.setSettings({{"hud.preset", table.layout}});
         const auto drawn = [&] {
             int count = 0;
@@ -825,6 +827,15 @@ const char* SelfTest::tryRaceScreens() {
         };
         if (!soon([&] { return drawn() == table.rows; }))
             return "a layout with tables doesn't show the race's order";
+        const QLatin1String layout(table.layout);
+        if ((layout == QLatin1String("touring") && text("gtPlace") != "4") ||
+            (layout == QLatin1String("formula") && text("f1Place") != "4") ||
+            (layout == QLatin1String("gt-sim") && text("accPlace") != "P4"))
+            return "a game's layout doesn't show the player's place";
+        // The start as a ring is GT-Like's alone
+        auto* ring = root->findChild<QQuickItem*>("startRing");
+        if (ring == nullptr || (ring->property("turn").toMap().isEmpty() && ring->isVisible()))
+            return "the start's ring is missing, or shows without a start";
     }
     const QVariantMap mine = hud->tableModel().rows().value(3).toMap();
     const bool told =
@@ -2788,6 +2799,10 @@ const char* SelfTest::tryLayouts() {
                               text("pitWallClock") == hud->lapClock() && shows("pitWallTyre");
                    }) &&
         page("pitWallTab-damage", nullptr) && !shows("pitWallTyre");
+    if (const char* problem = tryGameLayouts()) {
+        scene.changeSettings(before);
+        return problem;
+    }
     // One that isn't here yet, as a later version may have saved it
     scene.setSettings({{"hud.preset", "grand-prix"}, {"hud.inputTrace", false}});
     const bool other = driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); });
@@ -2807,6 +2822,60 @@ const char* SelfTest::tryLayouts() {
         return "another layout loses the lap, or an unknown one doesn't show as Blade";
     return driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); }) ? nullptr
                                                                                  : "Blade doesn't come back";
+}
+
+const char* SelfTest::tryGameLayouts() {
+    SceneControls& scene = window_.scene();
+    const auto* hud = qobject_cast<HudModel*>(scene.hud());
+    QQuickItem* root = window_.overlay()->root();
+    const auto shows = [&](const char* name) { return visibleItem(root, name) != nullptr; };
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto place = [&](const char* name) {
+        const QQuickItem* item = root->findChild<QQuickItem*>(name);
+        return item != nullptr ? item->mapRectToScene(item->boundingRect()) : QRectF();
+    };
+    // A part switched off goes, and comes back
+    const auto switched = [&](const char* setting, const char* name) {
+        scene.setSettings({{setting, false}});
+        const bool gone = driveUntil(3.0, [&](const DriveState&) { return !shows(name); });
+        scene.setSettings({{setting, true}});
+        return gone && driveUntil(3.0, [&](const DriveState&) { return shows(name); });
+    };
+    scene.setSettings({{"hud.preset", "touring"}, {"hud.gtLike.revCounter", "digital"}});
+    if (!driveUntil(3.0, [&](const DriveState&) {
+            return shows("gtCluster") && shows("gtLamps") && shows("gtTimer") && shows("gtTyres") &&
+                   shows("gtFuel") && text("gtSpeed") == hud->speed() && text("gtGear") == hud->gear() &&
+                   // The notices start under the lap's timer, where that has the middle
+                   (place("gtTimer").center().x() > root->width() * 0.6 ||
+                    place("hudNotices").top() >= place("gtTimer").bottom());
+        }))
+        return "the GT-Like layout doesn't show the drive";
+    scene.setSettings({{"hud.gtLike.revCounter", "analog"}, {"hud.gtLike.damage", "always"}});
+    if (!driveUntil(3.0, [&](const DriveState&) { return !shows("gtSpeed") && shows("gtDamage"); }) ||
+        !switched("hud.gtLike.timer", "gtTimer") || !switched("hud.gtLike.cluster", "gtCluster"))
+        return "the GT-Like layout's parts don't follow their settings";
+    scene.setSettings({{"hud.preset", "formula"}});
+    if (!driveUntil(3.0, [&](const DriveState&) {
+            return shows("f1Dial") && !shows("gtTimer") && shows("f1Session") &&
+                   text("f1Speed") == hud->speed() && text("f1Gear") == hud->gear() &&
+                   text("f1Clock") == hud->lapClock() && text("f1Fuel") != "0.0";
+        }))
+        return "the F1-Like layout doesn't show the drive";
+    scene.setSettings({{"hud.preset", "gt-sim"}});
+    if (!driveUntil(3.0, [&](const DriveState&) {
+            return shows("accCluster") && !shows("f1Dial") && shows("accTyres") && shows("accSession") &&
+                   text("accSpeed") == hud->speed() && text("accGear") == hud->gear() &&
+                   text("accClock") == hud->lapClock() &&
+                   // The in-car menu is at the left
+                   place("mfd").center().x() < root->width() / 2.0;
+        }))
+        return "the ACC-Like layout doesn't show the drive";
+    if (!switched("hud.gtSim.show.tyres", "accTyres") || !switched("hud.gtSim.show.timing", "accTiming"))
+        return "the ACC-Like layout's parts don't follow their settings";
+    return nullptr;
 }
 
 const char* SelfTest::tryLapCard() {

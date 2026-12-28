@@ -161,9 +161,7 @@ bool BlueFlagCue::update(double now, const std::optional<BlueFlags::Shown>& blue
     return blue->warned && !before->warned;
 }
 
-namespace {
-
-std::string wordOf(LimitsCall::Kind kind) {
+std::string limitsWord(LimitsCall::Kind kind) {
     switch (kind) {
     case LimitsCall::Kind::Warning:
         return "Warning";
@@ -183,15 +181,13 @@ std::string wordOf(LimitsCall::Kind kind) {
     return "No action";
 }
 
-std::optional<LimitsMeter> meterOf(const LimitsReading& limits, bool race) {
+std::optional<LimitsMeter> limitsMeter(const LimitsReading& limits, bool race) {
     if (!race || limits.of <= 0)
         return std::nullopt;
     if (limits.quarters)
         return LimitsMeter{.points = js::toFixed(limits.points, 2) + "/" + js::toFixed(limits.of, 1)};
     return LimitsMeter{.filled = static_cast<int>(std::floor(limits.points)), .of = limits.of, .points = {}};
 }
-
-} // namespace
 
 std::optional<LimitsNotice> limitsNotice(const LimitsReading& limits, bool offTrack, bool race,
                                          RaceMessages shows, const std::optional<PassOwed>& owed) {
@@ -227,12 +223,12 @@ std::optional<LimitsNotice> limitsNotice(const LimitsReading& limits, bool offTr
             LimitsNotice out;
             out.kind = LimitsNotice::Kind::Call;
             out.call = call->kind;
-            out.badge = wordOf(call->kind);
+            out.badge = limitsWord(call->kind);
             out.text = call->text;
             out.detail = call->detail;
             if (call->kind == Call::Warning || call->kind == Call::FinalWarning ||
                 call->kind == Call::Penalty)
-                out.meter = meterOf(limits, race);
+                out.meter = limitsMeter(limits, race);
             return out;
         }
     }
@@ -240,7 +236,7 @@ std::optional<LimitsNotice> limitsNotice(const LimitsReading& limits, bool offTr
         LimitsNotice out;
         out.text = "Track limits";
         out.detail = offTrack ? "Off track" : "Under review";
-        out.meter = meterOf(limits, race);
+        out.meter = limitsMeter(limits, race);
         return out;
     }
     return std::nullopt;

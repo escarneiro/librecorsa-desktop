@@ -165,6 +165,8 @@ public:
         return frame(held, pressed, {}, gamepad, std::nullopt, car, seconds);
     }
 
+    enum class Device { None, Keys, Pad, Wheel };
+    Device drivenWith() const { return drivenWith_; }
     /// The player drove with a gamepad or a wheel last, not with keys
     bool onPedals() const { return drivenWith_ == Device::Pad || drivenWith_ == Device::Wheel; }
     /// Pedals up and the rim's filter at the centre, as after a pause
@@ -179,7 +181,6 @@ private:
     /// A clutch on one of the pad's buttons
     double buttonClutch_ = 0.0;
     /// What the player drove with last: its clutch counts
-    enum class Device { None, Keys, Pad, Wheel };
     Device drivenWith_ = Device::None;
 };
 

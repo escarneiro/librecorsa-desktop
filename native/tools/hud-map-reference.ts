@@ -89,6 +89,25 @@ function shownMap(html: string) {
 const progressOf = () =>
   random() < 0.1 ? pick([0, 1, -0, 0.5, 0.999999, 1e-9, -0.25, 1.75, -3.2, 2, 1e-300]) : random() < 0.1 ? -2 + 5 * random() : random();
 
+/** As GtSide.tsx's `pitLanePath`, which it keeps to itself */
+function pitLanePath(map: ReturnType<typeof buildHudMap>, lane: { px: number[]; pz: number[] }): string {
+  const n = lane.px.length;
+  const step = Math.max(1, Math.floor(n / 160));
+  let d = "";
+  for (let i = 0; i < n; i += step) {
+    const x = (lane.px[i] - map.originX) * map.unitsPerM;
+    const y = (lane.pz[i] - map.originZ) * map.unitsPerM;
+    d += `${d ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  const x = (lane.px[n - 1] - map.originX) * map.unitsPerM;
+  const y = (lane.pz[n - 1] - map.originZ) * map.unitsPerM;
+  return `${d}L${x.toFixed(1)} ${y.toFixed(1)}`;
+}
+const LANES = [2, 90, 319, 320, 700].map((n) => ({
+  px: Array.from({ length: n }, (_, i) => -40 + i * 1.7 + 3 * Math.sin(i / 9)),
+  pz: Array.from({ length: n }, (_, i) => 12.5 - i * 0.61 + 5 * Math.cos(i / 14)),
+}));
+
 const replacer = (_: string, v: unknown) => (Object.is(v, -0) ? { number: "-0" } : v);
 const out = CIRCUITS.map(([id, text]) => {
   setActiveTrack(id, JSON.parse(text) as RawTrackJson);
@@ -137,6 +156,7 @@ const out = CIRCUITS.map(([id, text]) => {
     id,
     track: text,
     map: { w: map.w, h: map.h, path: map.path, sectorPaths: map.sectorPaths, lengthM: map.lengthM, unitsPerM: map.unitsPerM, points: map.points },
+    lanes: LANES.map((lane) => ({ ...lane, path: pitLanePath(map, lane) })),
     places,
     views,
   };

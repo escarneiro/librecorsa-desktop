@@ -102,6 +102,11 @@ private:
 /// The lead that the car's own cue gives (s)
 inline constexpr double kBrakeWarning = 0.65;
 
+/// The guide's speed at a place of the lap (m/s)
+/// @param s m along the lap
+/// @param length the lap's
+double plannedSpeed(const BrakingGuide& guide, double s, double length);
+
 /// How urgent braking is at a place of the lap for a car that arrives there as fast as it is now: 0 for full
 /// throttle, 0.35 to 0.95 to lift or get ready, 1 to brake at the latest there
 /// @param s where the car is, and `at` the place (m along the lap)

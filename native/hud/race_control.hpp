@@ -81,6 +81,11 @@ struct LimitsMeter {
     bool operator==(const LimitsMeter&) const = default;
 };
 
+/// Of a decision: "Final warning"
+std::string limitsWord(LimitsCall::Kind kind);
+/// None where nobody counts points
+std::optional<LimitsMeter> limitsMeter(const LimitsReading& limits, bool race);
+
 /// The track limits' notice at the top centre
 struct LimitsNotice {
     enum class Kind {

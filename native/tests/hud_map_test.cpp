@@ -81,6 +81,10 @@ TEST_CASE("the HUD map is the web's, and the Blade draws it as the web's") {
             CHECK(map.points[i][0] == want.at("points")[i][0].get<double>());
             CHECK(map.points[i][1] == want.at("points")[i][1].get<double>());
         }
+        for (const Json& lane : circuit.at("lanes"))
+            CHECK(mapLine(map, lane.at("px").get<std::vector<double>>(),
+                          lane.at("pz").get<std::vector<double>>()) == lane.at("path").get<std::string>());
+        CHECK(mapLine(map, {}, {}).empty());
         for (const Json& place : circuit.at("places")) {
             const double progress = numberOf(place.at("progress"));
             INFO("progress ", place.at("progress").dump());

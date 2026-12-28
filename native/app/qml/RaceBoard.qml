@@ -23,6 +23,8 @@ Item {
     /// ControlBindings
     required property QtObject bindings
     property bool autopilot: false
+    /// HudGames, where the HUD's layout has the start as a ring
+    property QtObject ring: null
     /// Down to where the start's lights and banners reach (px), 0 without any
     readonly property real reach: start.implicitHeight > 0 ? start.y + start.implicitHeight * fit : 0
 
@@ -46,6 +48,7 @@ Item {
         transformOrigin: Item.Top
         scale: board.fit
         race: board.race
+        ring: board.ring
     }
     LaunchCue {
         id: launchCue

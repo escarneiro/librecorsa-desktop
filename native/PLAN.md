@@ -484,7 +484,7 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | Flag panels at the marshal posts, flags on the cars' panels | 7.9 to 7.16 | Done in 8.14 |
 | Own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Done in 8.15 |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
-| The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them (H.7 to H.10) |
+| The racing line's target speed and braking cue | 7.14 | Done in H.8 (GT-Like: the gear for the corner, "Brake") |
 | The views beside the track | 7.8 | Milestone 9 |
 | Automatic quality | 7.3 | If a weaker card asks for it |
 | The gear shift paddles don't move | | Any time |
@@ -900,7 +900,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [x] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
 | [x] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
 | [x] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
-| [ ] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
+| [x] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
 | [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
 | [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
 
@@ -1007,6 +1007,23 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
 - Other than in the web: a car's three letters stand where the web has the driver's name (the computer's drivers have no
   other name here); Pit wall's weather is a plate of its own at the top right; Endurance's conditions have no wind. Left
   out, as no car here has them: the battery, boost, the moving wing, the differential set from the seat
+
+#### H.8, what it built
+
+- **GT-Like**: the order with bars and arrows that say which way each gap goes, a lap timer at the top centre, the session,
+  the circuit with its pit lane and the last laps at the right, tyres and damage at the left, and instruments with the
+  aids' lamps over them (rev lights, or a round rev counter where the car's own is round). It says who was passed, how the
+  pit stop goes, which gear the next corner wants and, if asked, when to brake; arcs at the sides show a car in the blind
+  spot; the start's lights are a ring; sectors, laps and the start have tones. A radar sheet for the in-car menu.
+  **F1-Like**: five cars of the order, the sectors' card, two round dials with the gear between, the car from above.
+  **ACC-Like**: the lap's timing, the cars near on the road or the order (`'` changes it), one line that queues all race
+  control says, a radar with zones, tyres by strips, a cluster. GT-Like and ACC-Like have a switch for each part (Settings ›
+  Display › HUD, 30 rows), and ACC-Like shrinks as the web's does where its parts would meet
+- What they work out is in `hud/gt_like` and `hud/acc_like`, put together for the layouts by `app/hud_games` (the model's
+  `games`), and compared with the web's own code to the last bit (`tools/game-layouts-reference.ts`)
+- Other than in the web: a silhouette stands where GT-Like's card has the passed car's picture; GT-Like and ACC-Like share
+  one pit panel; ACC-Like's lists have no driver names. Left out: what only online races have (the connection's meter,
+  "Lapped car ahead": milestone 11), and what no car here has (battery, overtake, moving wing)
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

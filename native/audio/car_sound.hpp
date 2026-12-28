@@ -76,8 +76,21 @@ struct CarSoundSource {
     std::optional<double> physicsLimiterRpm;
 };
 
-/// Tones over the engine: as a rolling start comes near, at its green flag, for a blue one, and to change up
-enum class RaceCue { Count, Green, Blue, Shift };
+/// Tones over the engine: as a rolling start comes near, at its green flag, for a blue one, and to change up;
+/// and the GT-Like HUD's: a sector or a lap that is the player's best or anybody's, each step of the start's
+/// countdown and its end
+enum class RaceCue {
+    Count,
+    Green,
+    Blue,
+    Shift,
+    SectorGain,
+    SectorBest,
+    LapGain,
+    LapBest,
+    StartStep,
+    StartGo
+};
 
 class CarSound {
 public:
@@ -151,7 +164,7 @@ private:
     GainNode* gravelGain_ = nullptr;
     BiquadNode* windFilter_ = nullptr;
     GainNode* windGain_ = nullptr;
-    std::array<std::shared_ptr<const SoundBuffer>, 4> cues_;
+    std::array<std::shared_ptr<const SoundBuffer>, 10> cues_;
     BufferSourceNode* cue_ = nullptr;
     std::vector<SampleLayer> samples_;
     std::unique_ptr<SoundBank> bank_;

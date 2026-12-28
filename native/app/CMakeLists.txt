@@ -19,6 +19,8 @@ add_executable(librecorsa-desktop
     frame_limiter.hpp
     hud_editor_model.cpp
     hud_editor_model.hpp
+    hud_games.cpp
+    hud_games.hpp
     hud_model.cpp
     hud_model.hpp
     hud_tables.cpp
@@ -93,25 +95,34 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/Title.qml
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
+    qml/hud/AccLikeLayout.qml
+    qml/hud/Arc.qml
     qml/hud/BladeLayout.qml
     qml/hud/CircuitMap.qml
     qml/hud/Corner.qml
     qml/hud/CutPlate.qml
     qml/hud/EnduranceLayout.qml
+    qml/hud/F1LikeLayout.qml
     qml/hud/GapMove.qml
+    qml/hud/Glass.qml
+    qml/hud/GtLikeLayout.qml
     qml/hud/Heading.qml
     qml/hud/HudLayout.qml
     qml/hud/Label.qml
     qml/hud/MinimalLayout.qml
     qml/hud/Mono.qml
     qml/hud/PartMove.qml
+    qml/hud/PitPanel.qml
     qml/hud/PitWallLayout.qml
     qml/hud/Plaque.qml
     qml/hud/RacingLineLayout.qml
     qml/hud/Rule.qml
     qml/hud/Slanted.qml
+    qml/hud/StartRing.qml
     qml/hud/Tight.qml
     qml/hud/TightLabel.qml
+    qml/hud/Tile.qml
+    qml/hud/TopDownCar.qml
     qml/hud/TrackMap.qml
     qml/hud/TracksideLayout.qml
     qml/hud/WeatherPlate.qml

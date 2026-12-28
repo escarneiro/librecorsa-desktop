@@ -20,6 +20,19 @@ Item {
     property color lineColour: Theme.chalk
     property real startWidth: 4
     property real startReach: 7
+    property color startColour: Theme.chalk
+    /// Of the road at the start, dark round the line
+    property bool startRim: true
+    /// The pit lane as a dashed line, so wide
+    property real pitWidth: 0
+    /// The room round it is so many map units, not `pad`
+    property real padUnits: -1
+    /// Zoomed, it fills its box, not a circle
+    property bool square: false
+    /// The player is an arrow along the road
+    property bool arrow: false
+    /// The player is a dot without a number, in a light ring; an arrow when zoomed
+    property bool halo: false
     /// The ring round what is shown, zoomed
     property real ring: 0.16
     /// The lap's done sectors: a colour for each, or transparent
@@ -39,10 +52,13 @@ Item {
 
     readonly property bool local: model.mapLocal
     readonly property point car: model.mapCar
-    readonly property real fitted: Math.min((boxWidth - pad * 2) / Math.max(1, model.mapSize.x), (boxHeight - pad * 2) / Math.max(1, model.mapSize.y))
+    readonly property real fitted: padUnits >= 0 ? Math.min(boxWidth / (model.mapSize.x + padUnits * 2), boxHeight / (model.mapSize.y + padUnits * 2)) : Math.min((boxWidth - pad * 2) / Math.max(1, model.mapSize.x), (boxHeight - pad * 2) / Math.max(1, model.mapSize.y))
+    /// The web's unit on a whole map 60 units wider all round, as the zoomed one keeps it
+    readonly property real haloUnit: local ? localSize / Math.max(1, model.mapSize.x + 120) : k
+    readonly property real padding: padUnits >= 0 ? padUnits * fitted : pad
     /// Pixels a map unit
     readonly property real k: local ? localSize / Math.max(1, model.mapViewBox.width) : fitted
-    readonly property point corner: local ? Qt.point(model.mapViewBox.x, model.mapViewBox.y) : Qt.point(-pad / k, -pad / k)
+    readonly property point corner: local ? Qt.point(model.mapViewBox.x, model.mapViewBox.y) : Qt.point(-padding / k, -padding / k)
     readonly property var start: {
         const s = model.mapStart;
         const long = Math.hypot(s[2] - s[0], s[3] - s[1]) || 1;
@@ -51,8 +67,8 @@ Item {
         return [x - (s[2] - s[0]) * across, y - (s[3] - s[1]) * across, x + (s[2] - s[0]) * across, y + (s[3] - s[1]) * across];
     }
 
-    width: local ? localSize : Math.ceil(model.mapSize.x * k + pad * 2)
-    height: local ? localSize : Math.ceil(model.mapSize.y * k + pad * 2)
+    width: local ? localSize : Math.ceil(model.mapSize.x * k + padding * 2)
+    height: local ? localSize : Math.ceil(model.mapSize.y * k + padding * 2)
 
     component InMap: Item {
         transform: [
@@ -101,7 +117,7 @@ Item {
     Item {
         width: map.width
         height: map.height
-        layer.enabled: map.local
+        layer.enabled: map.local && !map.square
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: circleMask
@@ -118,14 +134,31 @@ Item {
             }
         }
         Smooth {
+            visible: map.pitWidth > 0
+            opacity: 0.75
+            InMap {
+                Shape {
+                    Line {
+                        path: map.pitWidth > 0 ? map.model.mapPits : ""
+                        strokeColor: Theme.fog
+                        strokeWidth: map.pitWidth / map.k
+                        strokeStyle: ShapePath.DashLine
+                        capStyle: ShapePath.FlatCap
+                        // In the line's own widths
+                        dashPattern: [2, 1.5]
+                    }
+                }
+            }
+        }
+        Smooth {
             InMap {
                 Shape {
                     Line { path: map.model.mapPath; strokeColor: map.lineColour; strokeWidth: map.lineWidth / map.k }
                     Line { path: map.model.mapSectors[0] ?? ""; strokeColor: map.sectorColours[0] ?? "transparent"; strokeWidth: map.lineWidth / map.k }
                     Line { path: map.model.mapSectors[1] ?? ""; strokeColor: map.sectorColours[1] ?? "transparent"; strokeWidth: map.lineWidth / map.k }
                     Line { path: map.model.mapSectors[2] ?? ""; strokeColor: map.sectorColours[2] ?? "transparent"; strokeWidth: map.lineWidth / map.k }
-                    StartLine { strokeColor: Theme.void_; strokeWidth: (map.startWidth + 3) / map.k }
-                    StartLine { strokeColor: Theme.chalk; strokeWidth: map.startWidth / map.k }
+                    StartLine { strokeColor: map.startRim ? Theme.void_ : "transparent"; strokeWidth: (map.startWidth + 3) / map.k }
+                    StartLine { strokeColor: map.startColour; strokeWidth: map.startWidth / map.k }
                 }
             }
         }
@@ -147,7 +180,7 @@ Item {
         }
     }
     Rectangle {
-        visible: map.local
+        visible: map.local && !map.square
         anchors.centerIn: parent
         width: parent.width * 0.98
         height: width
@@ -204,14 +237,54 @@ Item {
             ink: car.dark ? Theme.void_ : Theme.chalk
         }
     }
+    Rectangle {
+        readonly property real reach: 46 * map.haloUnit
+        visible: map.halo
+        x: (map.car.x - map.corner.x) * map.k - reach
+        y: (map.car.y - map.corner.y) * map.k - reach
+        width: 2 * reach
+        height: width
+        radius: reach
+        antialiasing: true
+        color: Theme.alpha(map.ownColour, 0.22)
+    }
+    Rectangle {
+        readonly property real reach: 39 * map.haloUnit
+        visible: map.halo && !map.local
+        x: (map.car.x - map.corner.x) * map.k - reach
+        y: (map.car.y - map.corner.y) * map.k - reach
+        width: 2 * reach
+        height: width
+        radius: reach
+        antialiasing: true
+        color: "transparent"
+        border.width: 6 * map.haloUnit
+        border.color: Theme.chalk
+    }
     Dot {
         objectName: "hudMapPlayer"
+        visible: !map.arrow && !(map.halo && map.local)
         at: map.car
         reach: map.ownDot + 1.25
         color: map.ownColour
         border.width: 2.5
-        number: map.model.mapPlace > 0 ? map.model.mapPlace : ""
+        number: map.model.mapPlace > 0 && !map.halo ? map.model.mapPlace : ""
         numberSize: map.ownFigure
         ink: map.ownInk
+    }
+    Shape {
+        visible: map.arrow || (map.halo && map.local)
+        x: (map.car.x - map.corner.x) * map.k
+        y: (map.car.y - map.corner.y) * map.k
+        rotation: map.local ? -90 : map.model.mapHeading
+        transformOrigin: Item.TopLeft
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            strokeColor: Theme.void_
+            strokeWidth: 1.5
+            fillColor: map.ownColour
+            PathSvg { path: "M 11.25 0 L -7.5 -8.125 L -3.125 0 L -7.5 8.125 Z" }
+        }
     }
 }

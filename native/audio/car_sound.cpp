@@ -200,7 +200,29 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
              cueOf(std::array{CueTone{1175.0, 0.16, 0.3, CueWave::Sine},
                               CueTone{880.0, 0.26, 0.3, CueWave::Sine, 0.15}},
                    graph.sampleRate()),
-             cueOf(std::array{CueTone{2600.0, 0.055, 0.32, CueWave::Square}}, graph.sampleRate())};
+             cueOf(std::array{CueTone{2600.0, 0.055, 0.32, CueWave::Square}}, graph.sampleRate()),
+             // `hud_sector_pb` to `hud_count_go`
+             cueOf(std::array{CueTone{1047.0, 0.1, 0.22, CueWave::Sine},
+                              CueTone{1397.0, 0.16, 0.22, CueWave::Sine, 0.07}},
+                   graph.sampleRate()),
+             cueOf(std::array{CueTone{1047.0, 0.1, 0.22, CueWave::Sine},
+                              CueTone{1397.0, 0.12, 0.22, CueWave::Sine, 0.07},
+                              CueTone{2093.0, 0.22, 0.2, CueWave::Sine, 0.14}},
+                   graph.sampleRate()),
+             cueOf(std::array{CueTone{784.0, 0.12, 0.24, CueWave::Sine},
+                              CueTone{1047.0, 0.12, 0.24, CueWave::Sine, 0.09},
+                              CueTone{1319.0, 0.3, 0.24, CueWave::Sine, 0.18}},
+                   graph.sampleRate()),
+             cueOf(std::array{CueTone{784.0, 0.12, 0.24, CueWave::Sine},
+                              CueTone{1047.0, 0.12, 0.24, CueWave::Sine, 0.09},
+                              CueTone{1319.0, 0.14, 0.24, CueWave::Sine, 0.18},
+                              CueTone{1568.0, 0.4, 0.26, CueWave::Sine, 0.27},
+                              CueTone{3136.0, 0.3, 0.06, CueWave::Sine, 0.27}},
+                   graph.sampleRate()),
+             cueOf(std::array{CueTone{660.0, 0.1, 0.36, CueWave::Sine}}, graph.sampleRate()),
+             cueOf(std::array{CueTone{1320.0, 0.38, 0.38, CueWave::Sine},
+                              CueTone{990.0, 0.3, 0.16, CueWave::Triangle}},
+                   graph.sampleRate())};
     cue_ = &graph.add<BufferSourceNode>(cues_[0]);
     cue_->connect(*master_);
 

@@ -112,13 +112,14 @@ TEST_CASE("a press moves round the menu as the web's does") {
         MfdNav nav;
         nav.folded = run["folded"].get<bool>();
         for (const Json& step : run["steps"]) {
-            const MfdMove move = mfdPress(nav, kPresses.at(step[1].get<std::string>()), step[0].get<int>());
+            const MfdMove move = mfdPress(nav, kPresses.at(step[1].get<std::string>()), step[0].get<int>(),
+                                          false, {}, run["sheets"].get<int>());
             nav = move.nav;
             CAPTURE(step.dump());
             CHECK(nav.folded == step[2].get<bool>());
             CHECK((nav.tab == MfdTab::Car ? "car" : "info") == step[3].get<std::string>());
             CHECK(nav.row == step[4].get<int>());
-            CHECK(std::array{"rel", "stnd", "tyre"}[static_cast<std::size_t>(nav.sheet)] ==
+            CHECK(std::array{"rel", "stnd", "tyre", "radar"}[static_cast<std::size_t>(nav.sheet)] ==
                   step[5].get<std::string>());
             CHECK(move.turns == step[6].get<int>());
             turned += move.turns != 0 ? 1 : 0;

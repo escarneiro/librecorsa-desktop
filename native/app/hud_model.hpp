@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/hud_games.hpp"
 #include "app/hud_tables.hpp"
 #include "hud/blade.hpp"
 #include "hud/cars_about.hpp"
@@ -57,6 +58,9 @@ class HudModel : public QObject {
     Q_PROPERTY(double deltaSeconds READ deltaSeconds NOTIFY changed)
     Q_PROPERTY(bool deltaGaining READ deltaGaining NOTIFY changed)
     Q_PROPERTY(QString rpm READ rpm NOTIFY changed)
+    Q_PROPERTY(double engineRpm READ engineRpm NOTIFY changed)
+    /// Where the rev lights are all lit
+    Q_PROPERTY(double fullRevs READ fullRevs NOTIFY changed)
     Q_PROPERTY(double rpmBar READ rpmBar NOTIFY changed)
     Q_PROPERTY(QColor rpmColor READ rpmColor NOTIFY changed)
     Q_PROPERTY(QString lapClock READ lapClock NOTIFY changed)
@@ -110,6 +114,9 @@ class HudModel : public QObject {
 
     /// The race's tables, the run's laps, the fuel and the tyres in full
     Q_PROPERTY(QObject* tables READ tables CONSTANT)
+
+    /// What the GT-Like, F1-Like and ACC-Like layouts show beside them
+    Q_PROPERTY(QObject* games READ games CONSTANT)
 
     // What only some layouts show, worked out while one of them does (`setLayout`)
     /// Rev lights from the left, transparent while dark
@@ -178,6 +185,10 @@ class HudModel : public QObject {
 
     /// The circuit as SVG path data, in map units (`HudMap`)
     Q_PROPERTY(QString mapPath READ mapPath NOTIFY mapChanged)
+    /// And its pit lane, or empty
+    Q_PROPERTY(QString mapPits READ mapPits NOTIFY mapChanged)
+    /// Which way the car heads on it (degrees, 0 to the right)
+    Q_PROPERTY(double mapHeading READ mapHeading NOTIFY mapMoved)
     /// Each sector of it; and how wide and high the whole is (map units)
     Q_PROPERTY(QVariantList mapSectors READ mapSectors NOTIFY mapChanged)
     Q_PROPERTY(QPointF mapSize READ mapSize NOTIFY mapChanged)
@@ -251,7 +262,10 @@ public:
     /// Of the trace: the driven time, so nothing passes while the car waits (ms)
     double traceNow() const { return traceNow_; }
     /// What the pit limiter's key is called, or empty
-    void setLimiterKey(const std::string& name) { limiterKey_ = name; }
+    void setLimiterKey(const std::string& name) {
+        limiterKey_ = name;
+        games_.setLimiterKey(name);
+    }
     /// No car driven: the HUD goes
     void hide();
     /// Another car: its laps aren't comparable with the last one's
@@ -295,6 +309,8 @@ public:
     double deltaBar() const { return r_.deltaBar; }
     bool deltaGaining() const { return r_.deltaGaining; }
     QString rpm() const { return text(r_.rpm); }
+    double engineRpm() const { return rpm_; }
+    double fullRevs() const { return revRange_[1]; }
     double rpmBar() const { return r_.rpmBar; }
     QColor rpmColor() const { return colour(r_.rpmTone); }
     QString lapClock() const { return text(r_.lapClock); }
@@ -322,6 +338,8 @@ public:
     QVariantList splits() const { return splits_; }
     QObject* tables() { return &tables_; }
     HudTables& tableModel() { return tables_; }
+    QObject* games() { return &games_; }
+    HudGames& gameModel() { return games_; }
     QVariantMap beside() const;
     double closeRadarOpacity() const;
     double radarOpacity() const { return radar_.opacity; }
@@ -358,6 +376,7 @@ public:
     QString lapWord() const { return lapWord_; }
     QString odometer() const { return odometer_; }
     QString mapPath() const { return mapPath_; }
+    QString mapPits() const { return mapPits_; }
     QVariantList mapSectors() const;
     QPointF mapSize() const { return {map_.w, map_.h}; }
     bool mapLocal() const { return view_.local; }
@@ -369,6 +388,7 @@ public:
     double mapHeight() const { return view_.height; }
     double mapUnit() const { return view_.unitsPerPx; }
     double mapRotation() const;
+    double mapHeading() const;
     QPointF mapCar() const { return {view_.car[0], view_.car[1]}; }
     double mapRadius() const { return view_.radius; }
     QVariantList mapStart() const;
@@ -431,6 +451,7 @@ private:
     double steeringLock_ = 0.0;
     double clutch_ = 0.0;
     HudTables tables_;
+    HudGames games_;
     // The aids work on the pedals
     bool tractionWorks_ = false;
     bool absWorks_ = false;
@@ -506,6 +527,7 @@ private:
     const Track* track_ = nullptr;
     hud::HudMap map_;
     QString mapPath_;
+    QString mapPits_;
     bool mapLocal_ = false;
     bool noticesCompact_ = false;
     hud::RaceMessages messages_ = hud::RaceMessages::All;

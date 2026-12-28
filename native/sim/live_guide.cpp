@@ -190,6 +190,10 @@ const BrakingGuide& LiveGuide::update(const BrakingGuide& own, const GuideReadin
     return live_;
 }
 
+double plannedSpeed(const BrakingGuide& guide, double s, double length) {
+    return valueAt(guide.plan.speed, s, length);
+}
+
 double brakingUrgency(const BrakingGuide& guide, double length, double s, double speed, double at,
                       double warning) {
     const double ahead = std::fmod(at - s + length, length);

@@ -138,8 +138,8 @@ compared with what the web version gives for the same inputs.
 - **Views**: chase, cockpit, hood, bumper and others, with a seat and field of view you can set for each car.
 - **Controls**: keyboard, gamepads (the DualShock 4 among them) and wheels with force feedback. Every key and button can be
   changed. The Logitech G29 works as it is; other wheels, pedals, clutches and handbrakes are calibrated in Settings.
-- **HUD**: the web version's six own layouts (Blade, Trackside, Racing line, Endurance, Pit wall and
-  Minimal), chosen by picture in Settings: speed, gear,
+- **HUD**: nine of the web version's layouts (Blade, Trackside, Racing line, Endurance, Pit wall,
+  Minimal, GT-Like, F1-Like and ACC-Like), chosen by picture in Settings: speed, gear,
   rev lights, lap times, the delta to the best lap, tyres, fuel, the circuit's map, the race's order and a radar.
   Its groups can be moved, resized and hidden. The in-car menu turns the car's dials and plans the
   pit stop.

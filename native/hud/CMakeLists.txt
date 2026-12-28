@@ -1,5 +1,7 @@
 # hud: what the HUD shows, worked out as the web version's does. No Qt, SDL or Vulkan here: the app draws it.
 add_library(lcd_hud STATIC
+    acc_like.cpp
+    acc_like.hpp
     blade.cpp
     blade.hpp
     damage_words.cpp
@@ -7,6 +9,8 @@ add_library(lcd_hud STATIC
     field_rows.cpp
     field_rows.hpp
     frame_rate.hpp
+    gt_like.cpp
+    gt_like.hpp
     hud_map.cpp
     hud_map.hpp
     hud_format.cpp

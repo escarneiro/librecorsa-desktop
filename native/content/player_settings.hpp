@@ -215,6 +215,59 @@ struct RacePlan {
     bool operator==(const RacePlan&) const = default;
 };
 
+/// The parts of the HUD's GT-Like layout and what only it has (`hud.gtLike`)
+struct GtLikeSettings {
+    bool order = true;
+    bool timer = true;
+    /// A sound for a sector or a lap that is a best one
+    bool chimes = true;
+    bool map = true;
+    bool lapList = true;
+    bool cluster = true;
+    /// "auto" (round in road cars), "digital" or "analog"
+    std::string revCounter = "auto";
+    bool pedals = true;
+    bool tyres = true;
+    bool tyrePressure = false;
+    /// "auto" (while there is some), "always" or "off"
+    std::string damage = "auto";
+    /// The lamps of the aids and the warnings
+    bool aids = true;
+    bool blindSpot = true;
+    /// A sheet of its own in the in-car menu
+    bool mfdRadar = true;
+    bool overtake = true;
+    bool countdown = true;
+    bool countdownBeeps = true;
+    bool pitPanel = true;
+    bool session = true;
+    bool brakeCue = false;
+
+    bool operator==(const GtLikeSettings&) const = default;
+};
+
+/// The parts of the ACC-Like one (`hud.gtSim`)
+struct AccLikeSettings {
+    bool timing = true;
+    bool session = true;
+    /// Race control's calls and the pit stop are then its own; else the usual notices have them
+    bool banner = true;
+    bool relative = true;
+    bool radar = true;
+    bool cluster = true;
+    bool tyres = true;
+    bool damage = true;
+    bool pit = true;
+    /// "relative" (near on the road) or "standings"
+    std::string list = "relative";
+    /// "small", "medium" or "large"
+    std::string radarSize = "medium";
+
+    /// Of its usual size
+    double radarScale() const { return radarSize == "small" ? 0.8 : radarSize == "large" ? 1.25 : 1.0; }
+    bool operator==(const AccLikeSettings&) const = default;
+};
+
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
     /// reads as none), or none for the car's own
@@ -305,11 +358,13 @@ struct PlayerSettings {
     /// A camera round the car while the grid waits for the lights (`hud.gtLike.startCamera`: the web has it
     /// with its GT-Like HUD only)
     bool startCamera = true;
+    GtLikeSettings gtLike;
+    AccLikeSettings accLike;
     /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
     /// (`hud.mfdAutoCollapse`)
     bool mfdFolds = false;
-    /// The tab and sheet it last had open, "car", "pit" or "info", and "rel", "stnd" or "tyre" (`desktop.mfdTab`,
-    /// `desktop.mfdSheet`: the web keeps them in the browser's storage)
+    /// The tab and sheet it last had open, "car", "pit" or "info", and "rel", "stnd", "tyre" or "radar"
+    /// (`desktop.mfdTab`, `desktop.mfdSheet`: the web keeps them in the browser's storage)
     std::string mfdTab = "info";
     std::string mfdSheet = "rel";
     /// The page that the Racing line and Endurance layouts of the HUD last had open (kept there by the web

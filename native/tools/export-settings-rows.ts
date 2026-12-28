@@ -80,6 +80,7 @@ import {
   wheelBrakeCurve,
   wheelSteerFilters,
 } from "../../src/components/settings/defs";
+import { GT_SIM_ROWS } from "../../src/components/settings/gt-sim-rows";
 import { choice, toggle, wheel, type ChoiceDef, type RowDef, type SliderDef } from "../../src/components/settings/fields";
 import type { SettingsEnv } from "../../src/components/settings/env";
 import { steeringFeel } from "../../src/components/menu/steps/ControllerStep";
@@ -104,8 +105,8 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
     why: "the port leaves the controller's steering assist as it was set",
   },
   racingLineFollowsGrip: {
-    hint: "Adjusts the line to current grip: earlier braking in the wet, with more fuel, or on cold or worn tyres. Does not affect the car or AI.",
-    why: "the port's HUD has no target speed or braking cue",
+    hint: "Adjusts the line and the HUD's gear hint and braking cue to current grip: earlier in the wet, with more fuel, or on cold or worn tyres. Does not affect the car or AI.",
+    why: "the port's HUD names no target speed: only some layouts have the hint and the cue",
   },
   steerStick: { hint: "Stick pedals move to the other stick, and looking around is off while the right one steers", why: "the port's row says it once, whichever stick steers" },
   // SettingsScreen says the key the player chose
@@ -135,6 +136,14 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   "gtLike.startCamera": {
     hint: "Orbits your car on the grid while it waits after qualifying, returning to your driving view before the lights.",
     why: "without qualifying the lights begin at once, in the web too: there is no wait to film",
+  },
+  "gtLike.order": {
+    hint: "Shows your position and nearby cars with gaps, gap bars and trend arrows.",
+    why: "online comes with milestone 11",
+  },
+  "gtSim.cluster": {
+    hint: "Gear, revs, speed, fuel, pedals and driver aids.",
+    why: "no car here has a battery",
   },
   noticeSize: {
     hint: "Compact shows the notices (track limits, penalties, wrong way, low fuel) as one slim line, without the detail line.",
@@ -338,7 +347,8 @@ add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
 add(raceMessages);
 add(fullPodium);
-add(gtLikeRows.find((row) => row.id === "gtLike.startCamera")!);
+for (const row of gtLikeRows) add(row);
+for (const row of GT_SIM_ROWS) add(row);
 add(raceEventCards);
 add(hudAdvanced.find((row) => row.id === "towerGaps")!);
 add(hudAdvanced.find((row) => row.id === "mfdAutoCollapse")!);
@@ -411,7 +421,8 @@ const texts = {
       speedDescription: settingsText.display.camera.speedDescription.replace(", in VR, and on three screens", ""),
     },
     interface: settingsText.display.interface,
-    hud: { title: settingsText.display.hud.title },
+    hud: { title: settingsText.display.hud.title, gtLikeTitle: settingsText.display.hud.gtLikeTitle, gtLikeDescription: settingsText.display.hud.gtLikeDescription },
+    gtSim: { title: settingsText.display.gtSim.title },
     graphics: { title: settingsText.display.graphics.title },
   },
   pedals: setupText.pedals,

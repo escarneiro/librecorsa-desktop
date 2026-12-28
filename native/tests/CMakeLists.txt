@@ -96,6 +96,7 @@ add_executable(lcd_hud_tests
     lap_card_test.cpp
     layout_parts_test.cpp
     field_rows_test.cpp
+    game_layouts_test.cpp
     cars_about_test.cpp
     main.cpp
     mfd_sheets_test.cpp

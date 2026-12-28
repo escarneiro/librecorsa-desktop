@@ -543,7 +543,7 @@ Item {
         model: hud.model
         // Shown to be placed too, with no car near
         opacity: hud.editor.editing ? 1 : hud.model.radarOpacity
-        visible: opacity > 0 && (!hud.editor.editing || hud.settings["hud.radar"]) && !layout.item?.ownRadar
+        visible: opacity > 0 && (!hud.editor.editing || hud.settings["hud.radar"]) && !layout.item?.ownRadar && !hud.mfd.radarOpen
 
         Behavior on opacity {
             NumberAnimation {
@@ -558,7 +558,7 @@ Item {
         id: layout
 
         /// By the web's names (layouts.js)
-        readonly property var kinds: ({ blade: blade, trackside: trackside, "pit-wall": pitWall, endurance: endurance, "racing-line": racingLine, bare: minimal })
+        readonly property var kinds: ({ blade: blade, trackside: trackside, "pit-wall": pitWall, endurance: endurance, "racing-line": racingLine, bare: minimal, touring: gtLike, formula: f1Like, "gt-sim": accLike })
 
         objectName: "hudLayout"
         anchors.fill: parent
@@ -633,6 +633,47 @@ Item {
             }
         }
         Component {
+            id: gtLike
+
+            GtLikeLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+            }
+        }
+        Component {
+            id: f1Like
+
+            F1LikeLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+            }
+        }
+        Component {
+            id: accLike
+
+            AccLikeLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+                className: hud.className
+                classColour: hud.classColour
+            }
+        }
+        Component {
             id: minimal
 
             MinimalLayout {
@@ -648,6 +689,11 @@ Item {
     }
 
     // What the layout goes on under
+    Binding {
+        target: layout.item
+        property: "menuPanel"
+        value: mfdPanel
+    }
     Binding {
         target: layout.item
         property: "extraTaken"
@@ -738,6 +784,7 @@ Item {
 
         objectName: "mfd"
         model: hud.mfd
+        hud: hud.model
         bindings: hud.bindings
 
         readonly property real widest: Math.max(width, suspensionPlate.visible ? suspensionPlate.width : 0)
@@ -750,7 +797,10 @@ Item {
         property bool beside: true
         onRoomChanged: beside = room >= (beside ? -8 : 8)
 
-        readonly property real floor: hud.edge + (over !== "" ? ((atLeft ? layout.item.leftTaken : layout.item.rightTaken) + 8) * hud.fit
+        // The inputs' column has the bottom of that corner
+        readonly property real inputsUnder: atLeft && !layout.item.forceAtRight && inputs.height > 0 ? inputs.height + 8 : 0
+
+        readonly property real floor: hud.edge + (over !== "" ? ((atLeft ? layout.item.leftTaken + (layout.item.leftTaken > 0 ? 8 : 0) + inputsUnder : layout.item.rightTaken + 8)) * hud.fit
                                                   : beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fitOf("bottom-center")))
         readonly property real ceiling: atTop ? layout.item.menuTop + (visible ? (height + 8) * hud.fit : 0) : 0
         x: atLeft ? hud.cornerEdge : hud.width - hud.cornerEdge - width
@@ -977,7 +1027,7 @@ Item {
         Race.ControlNotice {
             objectName: "limitsNotice"
             anchors.horizontalCenter: parent.horizontalCenter
-            call: hud.model.limits
+            call: layout.item?.ownCalls ? ({}) : hud.model.limits
             slim: hud.model.noticesCompact
         }
         Notice {
@@ -992,7 +1042,7 @@ Item {
         PitPill {
             objectName: "pitPill"
             anchors.horizontalCenter: parent.horizontalCenter
-            pit: hud.model.pit
+            pit: layout.item?.ownPit ? ({}) : hud.model.pit
         }
         Notice {
             objectName: "lowFuelNotice"
@@ -1015,19 +1065,19 @@ Item {
         Race.FlagNotice {
             objectName: "safetyCarPlate"
             anchors.horizontalCenter: parent.horizontalCenter
-            call: hud.race.safetyCar
+            call: layout.item?.ownCalls ? ({}) : hud.race.safetyCar
             slim: hud.model.noticesCompact
         }
         Race.FlagNotice {
             objectName: "flagNotice"
             anchors.horizontalCenter: parent.horizontalCenter
-            call: hud.race.flag
+            call: layout.item?.ownCalls ? ({}) : hud.race.flag
             slim: hud.model.noticesCompact
         }
         Race.ControlNotice {
             objectName: "raceCall"
             anchors.horizontalCenter: parent.horizontalCenter
-            call: hud.race.call
+            call: layout.item?.ownCalls ? ({}) : hud.race.call
             slim: hud.model.noticesCompact
         }
         // Why the car doesn't follow the player's hands

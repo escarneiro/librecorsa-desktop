@@ -14,7 +14,8 @@
 namespace lcd {
 
 enum class MfdTab { Car, Pit, Info };
-enum class MfdSheet { Relative, Standings, Tyres };
+/// The last is there with some HUD layouts only
+enum class MfdSheet { Relative, Standings, Tyres, Radar };
 /// NextTab walks the tabs, Toggle opens or closes. The four ways mean the same on every tab: up and down pick
 /// a row, left and right change it
 enum class MfdPress { Up, Down, Left, Right, NextTab, Toggle };
@@ -89,7 +90,9 @@ struct MfdMove {
 /// @param rows how many dials the car has
 /// @param pit whether there is a Pit tab
 /// @param scrolls how far the standings go up and down
-MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit = false, std::array<int, 2> scrolls = {});
+/// @param sheets how many the Info tab has
+MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit = false, std::array<int, 2> scrolls = {},
+                 int sheets = 3);
 
 /// The four ways' buttons, which repeat while they are held
 class MfdRepeat {

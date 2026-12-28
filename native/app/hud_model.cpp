@@ -9,11 +9,13 @@
 #include "hud/race_feed.hpp"
 #include "hud/race_tables.hpp"
 #include "sim/drive_state.hpp"
+#include "sim/pit_lane.hpp"
 #include "sim/race.hpp"
 #include "sim/track.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -61,6 +63,10 @@ void HudModel::setContent(const Track& track, std::array<double, 2> revRange) {
     pointToPoint_ = track.data().pointToPoint.has_value();
     map_ = hud::buildHudMap(track);
     mapPath_ = QString::fromStdString(map_.path);
+    mapPits_.clear();
+    if (const auto& stored = track.data().pitLane)
+        if (const auto lane = PitLane::build(*stored, track, track.data().pitBoxes))
+            mapPits_ = QString::fromStdString(hud::mapLine(map_, lane->px, lane->pz));
     progress_ = 0.0;
     view_ = map_.points.empty() ? hud::BladeMapView{} : hud::bladeMap(map_, progress_, mapLocal_);
     tables_.clear();
@@ -99,6 +105,10 @@ void HudModel::setNoticesCompact(bool compact) {
         return;
     noticesCompact_ = compact;
     emit noticesCompactChanged();
+}
+
+double HudModel::mapHeading() const {
+    return map_.points.empty() ? 0.0 : hud::mapHeading(map_, progress_) * 180.0 / std::numbers::pi;
 }
 
 double HudModel::mapRotation() const {
@@ -545,6 +555,15 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
                     .lapLength = trackLength_,
                     .shown = parts_,
                     .drivers = drivers});
+    games_.update(car, in,
+                  {.runId = runId,
+                   .nowMs = nowMs,
+                   .lap = std::max(1, times.lap - lapBase_),
+                   .seconds = driven_,
+                   .lapLength = trackLength_,
+                   .fuelPerLap = in.fuelPerLap,
+                   .drivers = drivers,
+                   .radar = radar_});
     if (shown_ && readings == r_ && same && car.compound == compound_)
         return;
     const bool cells = !sameCells(readings, r_) || car.compound != compound_;
@@ -558,6 +577,7 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
 
 void HudModel::setLayout(const std::string& layout) {
     parts_ = layout != "blade";
+    games_.setLayout(layout);
 }
 
 QVariantList HudModel::revLights(int lights) const {

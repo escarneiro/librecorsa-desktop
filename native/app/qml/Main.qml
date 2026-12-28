@@ -82,6 +82,7 @@ Item {
         bindings: root.scene.bindings
         autopilot: root.scene.autopilot
         circuit: (root.content.circuit || {}).name || ""
+        ring: root.scene.settingValues["hud.preset"] === "touring" && root.scene.settingValues["hud.gtLike.countdown"] ? root.scene.hud.games : null
         onRestartAsked: root.scene.restartRace()
         onMenuAsked: root.scene.toTitle()
         onPauseAsked: root.scene.paused = true

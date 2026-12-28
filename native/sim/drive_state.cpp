@@ -77,6 +77,8 @@ DriveState stateOf(const DrivenCar& car) {
                                 : std::array{js::round(bands[0]), js::round(bands[1]), js::round(bands[2])};
         const Strips& worn = wheel.wear.strips;
         tyre.wearPct = js::round(js::max(js::max(worn[0], worn[1]), worn[2]) * 100.0);
+        for (std::size_t strip = 0; strip < worn.size(); strip++)
+            tyre.wears[strip] = js::round(worn[wheel.left ? worn.size() - 1 - strip : strip] * 100.0);
         tyre.flatSpot = thousandths(wheel.wear.flatSpot);
         tyre.graining = thousandths(wheel.wear.graining);
         tyre.blistering = thousandths(wheel.wear.blistering);
@@ -109,6 +111,7 @@ DriveState stateOf(const DrivenCar& car) {
     out.pose.verticalG = 1.0 + from.air.downforce / (vehicle.mass() * kGravity);
     out.chassisG = car.chassisG();
     out.gear = from.drive.gear;
+    out.clutchGrip = from.drive.clutch;
     out.engineRpm = vehicle.engineRpm();
     out.fuel = car.fuel();
     out.traction = car.electronics().traction();

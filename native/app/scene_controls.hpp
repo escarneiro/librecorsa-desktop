@@ -161,6 +161,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool timePasses READ timePasses NOTIFY conditionsChanged)
     /// On, or flashed
     Q_PROPERTY(bool headlights READ headlights NOTIFY headlightsChanged)
+    /// By the flash's key or button
+    Q_PROPERTY(bool headlightsFlash READ headlightsFlash NOTIFY headlightsChanged)
     /// How temperatures are shown
     Q_PROPERTY(bool fahrenheit READ fahrenheit NOTIFY settingsChanged)
     /// What the title screen says of the circuit and the car (title_content.hpp)
@@ -489,6 +491,7 @@ public:
     bool raining() const { return shownDay_.raining; }
     bool rainingHard() const { return shownDay_.rainingHard; }
     bool headlights() const { return headlightsShown_; }
+    bool headlightsFlash() const { return flashShown_; }
     bool timePasses() const { return settings_.timeScale > 0.0; }
     bool fahrenheit() const { return settings_.temperatureUnit == "f"; }
     QString weather() const;
@@ -777,6 +780,7 @@ private:
     HeadlightButton lightsButton_;
     /// As the HUD tells it
     bool headlightsShown_ = false;
+    bool flashShown_ = false;
     FlashTimer flash_;
     /// The flash's key
     bool flashing_ = false;

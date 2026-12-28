@@ -598,6 +598,41 @@ TEST_CASE("the tones of a rolling start are heard over the car, but not paused o
           doctest::Approx(std::exp(-(0.05 - 0.0303) / 0.0121)).epsilon(0.08).scale(0.0));
     CHECK(loudest(shift, 0.12, 0.55) < 0.01 * loudest(shift, 0.0, 0.03));
 
+    // The GT-Like HUD's: each of their notes when it is due, as loud as the web's gain has it
+    struct Note {
+        double hertz = 0.0;
+        double from = 0.0;
+        double level = 0.0;
+    };
+    using Cue = lcd::RaceCue;
+    const std::vector<std::pair<Cue, std::vector<Note>>> cues{
+        {Cue::SectorGain, {{1047.0, 0.0, 0.22}, {1397.0, 0.07, 0.22}}},
+        {Cue::SectorBest, {{1047.0, 0.0, 0.22}, {1397.0, 0.07, 0.22}, {2093.0, 0.14, 0.2}}},
+        {Cue::LapGain, {{784.0, 0.0, 0.24}, {1047.0, 0.09, 0.24}, {1319.0, 0.18, 0.24}}},
+        {Cue::LapBest,
+         {{784.0, 0.0, 0.24},
+          {1047.0, 0.09, 0.24},
+          {1319.0, 0.18, 0.24},
+          {1568.0, 0.27, 0.26},
+          {3136.0, 0.27, 0.06}}},
+        {Cue::StartStep, {{660.0, 0.0, 0.36}}},
+        {Cue::StartGo, {{1320.0, 0.0, 0.38}, {990.0, 0.0, 0.16 * 0.8106}}}};
+    for (const auto& [cue, notes] : cues) {
+        const std::vector<float> sound = added({cue}, false, false);
+        for (const Note& note : notes) {
+            CAPTURE(static_cast<int>(cue));
+            CAPTURE(note.hertz);
+            const auto due = static_cast<std::ptrdiff_t>(note.from * kRate);
+            const std::vector<float> from(sound.begin() + due, sound.end());
+            CHECK(pitch(from, note.hertz) / pitch(count, 880.0) ==
+                  doctest::Approx(note.level / (0.42 * 0.8106)).epsilon(0.09).scale(0.0));
+            // Not yet a little before
+            if (due > 3000)
+                CHECK(pitch({sound.begin() + due - 2880, sound.end()}, note.hertz) <
+                      0.25 * pitch(from, note.hertz));
+        }
+    }
+
     // The next one takes over from the last
     CHECK(added({lcd::RaceCue::Count, lcd::RaceCue::Green}, false, false) == green);
     CHECK(loudest(added({lcd::RaceCue::Count}, true, false), 0.0, 0.55) == 0.0);

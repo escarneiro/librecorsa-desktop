@@ -7,7 +7,10 @@ const layouts = [
     { id: "pit-wall", label: "Pit wall", detail: "Timing tables and paged detail, no gauges" },
     { id: "endurance", label: "Endurance", detail: "Full standings, tyre wear, rev dial, and car status" },
     { id: "racing-line", label: "Racing line", detail: "Relative standings, delta bar, and compact cluster" },
-    { id: "bare", label: "Minimal", detail: "Speed, gear, delta, and lap only" }
+    { id: "bare", label: "Minimal", detail: "Speed, gear, delta, and lap only" },
+    { id: "touring", label: "GT-Like", detail: "Centre lap timer, twin dials, lap list, tyres" },
+    { id: "formula", label: "F1-Like", detail: "Race tower, timing pills, energy dial, car status" },
+    { id: "gt-sim", label: "ACC-Like", detail: "Timing plate, relative, radar, cluster, and tyres" }
 ];
 
 /// Any that isn't here shows as Blade

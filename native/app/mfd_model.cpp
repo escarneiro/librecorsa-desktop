@@ -20,7 +20,7 @@ constexpr double kOrderMs = 250.0;
 /// An aid that takes more than this share off is at work
 constexpr double kWorking = 0.02;
 constexpr std::array kTabs{"car", "pit", "info"};
-constexpr std::array kSheets{"rel", "stnd", "tyre"};
+constexpr std::array kSheets{"rel", "stnd", "tyre", "radar"};
 
 template <typename Names> int indexIn(const Names& names, const std::string& name) {
     const auto found = std::ranges::find(names, name);
@@ -85,8 +85,30 @@ void MfdModel::start() {
         nav.tab = static_cast<MfdTab>(tab);
     if (const int sheet = indexIn(kSheets, settings.mfdSheet); sheet >= 0)
         nav.sheet = static_cast<MfdSheet>(sheet);
+    if (nav.sheet == MfdSheet::Radar && !radarSheet_)
+        nav.sheet = MfdSheet::Relative;
     go(nav);
     follow();
+}
+
+void MfdModel::setRadarSheet(bool shown) {
+    if (shown == radarSheet_)
+        return;
+    radarSheet_ = shown;
+    emit sheetsChanged();
+    if (!shown && nav_.sheet == MfdSheet::Radar) {
+        MfdNav nav = nav_;
+        nav.sheet = MfdSheet::Relative;
+        go(nav);
+    }
+}
+
+QStringList MfdModel::sheets() const {
+    QStringList out;
+    for (const char* sheet : kSheets)
+        if (radarSheet_ || QLatin1String(sheet) != QLatin1String("radar"))
+            out.append(QLatin1String(sheet));
+    return out;
 }
 
 void MfdModel::follow() {
@@ -269,8 +291,8 @@ void MfdModel::hide() {
 
 void MfdModel::press(MfdPress press) {
     const MfdNav before = nav_;
-    const MfdMove move =
-        mfdPress(before, press, static_cast<int>(dials_.size()), pit_.has_value(), scrolls());
+    const MfdMove move = mfdPress(before, press, static_cast<int>(dials_.size()), pit_.has_value(), scrolls(),
+                                  radarSheet_ ? 4 : 3);
     if (press == MfdPress::Toggle) {
         pressOpened_ = false;
         foldsAt_.reset();

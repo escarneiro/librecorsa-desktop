@@ -208,7 +208,11 @@ FocusScope {
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
             { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur", "maxVisibleCars"] }] },
-            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: "Layout", bindings: "layouts", rows: ["editLayout"] }, { title: texts.display.hud.title, rows: ["hudScale", "deltaBar", "lapSummary", "radar", "showPlayerNames", "splitGaps", "engineeringTelemetry", "inputTrace", "virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse", "showFps"] }] },
+            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: "Layout", bindings: "layouts", rows: ["editLayout"] }, { title: texts.display.hud.title, rows: ["hudScale", "deltaBar", "lapSummary", "radar", "showPlayerNames", "splitGaps", "engineeringTelemetry", "inputTrace", "virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse", "showFps"] },
+                { title: texts.display.hud.gtLikeTitle, description: () => texts.display.hud.gtLikeDescription, shown: () => values["hud.preset"] === "touring",
+                  rows: ["gtLike.order", "gtLike.timer", "gtLike.chimes", "gtLike.map", "gtLike.lapList", "gtLike.cluster", "gtLike.revCounter", "gtLike.pedals", "gtLike.tyres", "gtLike.tyrePressure", "gtLike.damage", "gtLike.aids", "gtLike.blindSpot", "gtLike.mfdRadar", "gtLike.overtake", "gtLike.countdown", "gtLike.countdownBeeps", "gtLike.pitPanel", "gtLike.session", "gtLike.brakeCue"] },
+                { title: texts.display.gtSim.title, shown: () => values["hud.preset"] === "gt-sim",
+                  rows: ["gtSim.timing", "gtSim.session", "gtSim.banner", "gtSim.relative", "gtSim.list", "gtSim.radar", "gtSim.radarSize", "gtSim.cluster", "gtSim.tyres", "gtSim.damage", "gtSim.pit"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
                 { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
@@ -486,6 +490,11 @@ FocusScope {
         // Where only this car has its own, the row above clears it
         if (row.id === "carForces")
             return scene.carForces <= (scene.carForce.gain === undefined ? 0 : 1);
+        // Of a part of the HUD's layout that is off
+        const part = ({ "gtLike.revCounter": "hud.gtLike.cluster", "gtLike.tyrePressure": "hud.gtLike.tyres", "gtLike.countdownBeeps": "hud.gtLike.countdown",
+                        "gtSim.list": "hud.gtSim.show.relative", "gtSim.radarSize": "hud.gtSim.show.radar" })[row.id];
+        if (part !== undefined)
+            return !values[part];
         return row.id === "trackEdgeColour" && !values["racingLineStyle.edges"];
     }
     function hintOf(row) {

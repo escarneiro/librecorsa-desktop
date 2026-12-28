@@ -26,6 +26,8 @@ namespace lcd {
 
 namespace {
 
+/// Of `DrivingControls::Device`
+constexpr std::array kDeviceNames{"", "keyboard", "controller", "wheel"};
 constexpr double kTurn = 2.0 * std::numbers::pi;
 /// A drive's start, if nothing says otherwise: midday
 constexpr double kUsualHour = 14.0;
@@ -263,6 +265,7 @@ void SceneControls::setContent(Content content) {
     fumes_.force(flames_);
     const CarEye* eye = rig_->eye(Seat::Cockpit);
     carClass_ = content.carClass;
+    hud_.gameModel().setCarClass(carClass_);
     cabin_ = cabinRoom(content.carClass, eye != nullptr ? std::optional(eye->position) : std::nullopt);
     std::optional<WindscreenWater::Glass> glass;
     if (content.glass != nullptr && content.glass->windscreen) {
@@ -1277,6 +1280,8 @@ void SceneControls::useSettings(SettingsFile file) {
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setLayout(settings_.hudLayout);
+    hud_.gameModel().setSettings(settings_.gtLike, settings_.accLike, settings_.towerGaps == "leader");
+    mfd_->setRadarSheet(hud_.gameModel().wantsRadarSheet());
     hudEditor_.setSaved(settings_.hudParts);
     hud_.setPressureUnit(settings_.pressureUnit == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);
     hud_.setLapsTold(settings_.lapSummary);
@@ -1572,6 +1577,8 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setLayout(settings_.hudLayout);
+    hud_.gameModel().setSettings(settings_.gtLike, settings_.accLike, settings_.towerGaps == "leader");
+    mfd_->setRadarSheet(hud_.gameModel().wantsRadarSheet());
     hudEditor_.setSaved(settings_.hudParts);
     hud_.setPressureUnit(settings_.pressureUnit == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);
     hud_.setLapsTold(settings_.lapSummary);
@@ -2126,6 +2133,7 @@ SceneState SceneControls::drawn() {
         const RaceDrivers drivers = RaceDrivers::of(
             settings_, live_->state().race != nullptr ? live_->state().race->order.size() : 0);
         hud_.setForce(forceReading());
+        hud_.gameModel().setDevice(kDeviceNames[static_cast<std::size_t>(controls_.drivenWith())]);
         hud_.setTakeOverKey(controls_.onPedals() ? QString() : autopilotKey_);
         hud_.update(live_->state(), runId_, nowMs, drivers);
         if (settings_.showFps)
@@ -2138,8 +2146,10 @@ SceneState SceneControls::drawn() {
                               settings_, nowMs, waiting());
         const bool changeUp = shiftBeep_.update(live_->state().gear, js::round(live_->state().engineRpm),
                                                 data_->gearbox.limiter, settings_.shiftBeep);
-        if (sound_ && (tone || changeUp))
-            sound_->play(tone.value_or(RaceCue::Shift));
+        // The start's ring has its own tones for a rolling start's count and its flag
+        const std::optional<RaceCue> asked = hud_.gameModel().cue();
+        if (sound_ && (tone || asked || changeUp))
+            sound_->play(asked ? *asked : tone.value_or(RaceCue::Shift));
         if (!waiting())
             resultShown_ = resultsOpen_;
         show_.update(RaceShow::Frame{.race = pretended_ ? pretended_ : live_->state().race,
@@ -2200,9 +2210,11 @@ SceneState SceneControls::drawn() {
     moveOthers(state.frozen ? 0.0 : seconds, onLap);
     throwUp(state.frozen ? 0.0 : seconds, car, state);
     state.spray = spray_.seen();
-    if (live_ && !show_.takesScreen())
-        lineGuide_.advance(state.frozen ? 0.0 : seconds, live_->state(), settings_);
-    else
+    if (live_ && !show_.takesScreen()) {
+        lineGuide_.advance(state.frozen ? 0.0 : seconds, live_->state(), settings_,
+                           hud_.gameModel().wantsCorner());
+        hud_.gameModel().setCorner(lineGuide_.corner());
+    } else
         lineGuide_.hide();
     state.racingLine = lineGuide_.line();
     state.racingLineOpacity = static_cast<float>(settings_.line.opacity);
@@ -2475,8 +2487,9 @@ void SceneControls::lightLamps(double seconds, const CarPose& car, const CarShap
     if (headlamps_ == nullptr)
         return;
     const bool on = lights_.on(sky_.elevation, sky_.rain);
-    if (headlightsShown_ != (on || flashing_)) {
+    if (headlightsShown_ != (on || flashing_) || flashShown_ != flashing_) {
         headlightsShown_ = on || flashing_;
+        flashShown_ = flashing_;
         emit headlightsChanged();
     }
     const Headlamps::Beam beam = headlamps_->beam(on, flashing_);
@@ -2773,6 +2786,12 @@ void SceneControls::act(KeyAction action) {
         break;
     case KeyAction::Mute:
         setSettings({{"audio.muted", !settings_.audio.muted}});
+        break;
+    case KeyAction::GtSimList:
+        // Only where the list is
+        if (settings_.hudLayout == "gt-sim")
+            setSettings(
+                {{"hud.gtSim.list", settings_.accLike.list == "relative" ? "standings" : "relative"}});
         break;
     case KeyAction::Odometer:
         setOdometerShown(!odometerShown_);

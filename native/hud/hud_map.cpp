@@ -86,6 +86,22 @@ HudMap buildHudMap(const Track& track) {
     out.w = js::round((maxX - minX) / span * 1000.0);
     out.h = js::round((maxZ - minZ) / span * 1000.0);
     out.unitsPerM = 1000.0 / span;
+    out.origin = {minX, minZ};
+    return out;
+}
+
+std::string mapLine(const HudMap& map, std::span<const double> x, std::span<const double> z) {
+    std::string out;
+    const std::size_t n = x.size();
+    if (n < 2)
+        return out;
+    const auto add = [&](std::size_t i) {
+        out += (out.empty() ? "M" : "L") + js::toFixed((x[i] - map.origin[0]) * map.unitsPerM, 1) + " " +
+               js::toFixed((z[i] - map.origin[1]) * map.unitsPerM, 1);
+    };
+    for (std::size_t i = 0; i < n; i += std::max<std::size_t>(1, n / 160))
+        add(i);
+    add(n - 1);
     return out;
 }
 

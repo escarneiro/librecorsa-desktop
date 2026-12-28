@@ -28,7 +28,8 @@ constexpr std::array kKeys{
     KeyAction::Mfd,          KeyAction::MfdUp,      KeyAction::MfdDown,        KeyAction::MfdPrev,
     KeyAction::MfdNext,      KeyAction::ExtraA,     KeyAction::ExtraB,         KeyAction::MpsPresetCycle,
     KeyAction::MpsPreset1,   KeyAction::MpsPreset2, KeyAction::MpsPreset3,     KeyAction::MpsPreset4,
-    KeyAction::PitLimiter,   KeyAction::TowToPit,   KeyAction::Usage,          KeyAction::Odometer};
+    KeyAction::PitLimiter,   KeyAction::TowToPit,   KeyAction::GtSimList,      KeyAction::Usage,
+    KeyAction::Odometer};
 constexpr std::array kButtons{
     PadAction::ShiftUp,    PadAction::ShiftDown,  PadAction::Neutral,        PadAction::Handbrake,
     PadAction::Camera,     PadAction::RacingLine, PadAction::Restart,        PadAction::Pause,
