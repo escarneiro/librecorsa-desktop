@@ -1076,15 +1076,43 @@ imported car can drive otherwise than in the web; the game's own cars, and mods 
 - [x] **A.5 The user's cars imported anew** (Porsche 911 GT3 RS, SLS, Exige S, GT-R Nismo): the models, liveries and sounds
   came out the same, only the physics changed. Each drives itself round Spa as before. Not driven by a person yet.
 
+### Milestone 9: laps, replay and career
+
+The reference is still upstream at `0c8c1a1db`. Three parts that hardly need each other: the player's laps (9.1 to 9.5), the
+replay (9.6 to 9.11) and the career (9.12 to 9.16). Within a part the order counts; the parts can change places. What is
+only arithmetic (recordings, analysis, highlights, the career's rules) is compared with the web's own code to the last bit,
+as before.
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **9.1** Laps kept: the recording that `sim/lap_recorder` left out (`lap-recorder.ts`, `lap-types.ts`), the best lap for each circuit, car and kind of lap (aids, realism, wet or dry) and the last one, in files of our own beside the settings (`ghost-store.ts`, `ghost-summaries.ts`), and the check of a lap that comes from a file (`lap-plausibility.ts`). The delta then starts from the kept best, not only the session's | L | Recordings equal the web's to the last bit; a best lap is there after a restart; damaged files are refused |
+| [ ] | **9.2** The ghost: the best lap's car, see-through, driving along (`visual-fx.ts`, `ghost-align.ts`: moved onto a circuit imported anew, faded near the player's car), its setting, and laps written to and read from the web's own `.json` files | M | The ghost is where the web's is at every moment; a lap goes from the web version to here and back |
+| [ ] | **9.3** The player's times and races: best laps in the circuit browser and on the title screen, the last races and the driver's totals by car and circuit (`race-history.ts`, `driver-stats.ts`, `RacesCard.tsx`), and their part of the result page left out of 8.12 | M | A race and a few laps show up in each of them, after a restart too |
+| [ ] | **9.4** The lap telemetry page (`lap-analysis.ts`, `LapTelemetryView.tsx`): speed, pedals, gear and steering of two laps over the distance, the line on the map, and what it says about each corner | L | The figures and remarks are the web's to the last bit; the page looks like it, with a pad too |
+| [ ] | **9.5** Telemetry over UDP for dashboards, SimHub and motion rigs (`telemetry-out.ts`), 60 a second in the web's format, sent by the program itself without a bridge; off until switched on, to this computer or one in the home network | S | The packets equal the web's for the same drive; a small listener gets them |
+| [ ] | **9.6** The cameras beside the track (`TracksideBroadcastDirector` in `camera-rig.ts`) and the free camera (`free-camera.ts`, F7), left out of 7.8, with their keys and buttons | M | The same car is filmed by the same camera from the same place as in the web |
+| [ ] | **9.7** The replay itself: the last 20 minutes of every car recorded (`replay-buffer.ts`, `replay-record.ts`) and played back at any speed, in practice and in a race, with wheels, lamps, smoke and sound | L | The played positions are the web's to the last bit; recording 20 cars costs no late frames, at a known use of memory |
+| [ ] | **9.8** The replay on the screen: its bar with laps, speed and seeking, the choice of car and view, and the followed car's HUD and its row (`ReplayBar.tsx`, `ReplayHud.tsx`, `replay-view.ts`); opened with T, from the pause and from a race's result | L | A race is watched from start to end with keys, mouse and pad |
+| [ ] | **9.9** Flashback: driving on from a moment of the replay, in practice and in races against the computer (`flashbackReplay` in `drive-session.ts`), and what it costs a lap and the track limits | L | The car, the others and the race go on from there as in the web; no lap driven so counts as a best |
+| [ ] | **9.10** Highlights (`replay-highlights.ts`): contacts, overtakes, trips off the road, slides and the fastest lap, marked on the bar and played one after another | S | The same race gives the web's list |
+| [ ] | **9.11** A clip of the replay as a video file with sound (`replay-clip/`). The web uses the browser's encoders; here it needs a library (FFmpeg, from system packages), also in the AppImage, the Windows zip and the Flatpak. *To decide: whether we want it* | L | A minute of replay plays in an ordinary player, picture and sound together |
+| [ ] | **9.12** The career's rules (`ladder.ts`, `career-state.ts`, `rivals.ts`, `score-v2.ts`, `round-tally.ts`, `adaptive-ai.ts`, `live-round.ts`): seasons, rivals, points, promotion, objectives, score, opponents who follow the player's pace, and the save | L | Made-up careers played to their end are the web's to the last bit; a save of the web's reads the same |
+| [ ] | **9.13** Which cars and circuits it is driven with. The web's ladders are made of its hosted cars and circuits; of those series only Coupé Cup (Scirocco), Touring Cup (R32) and Classic GT (R33) have a car on a base we can drive, and all the calendars are hosted circuits. *To decide.* Proposed: a ladder of our own, made from what the player has installed: series by class and power, calendars from circuits with a pit lane, the web's rules unchanged. With only the built-in car and the Test Pad, a short one | M | A career begins with the user's own library, and goes on when a car or circuit is taken away |
+| [ ] | **9.14** The career's screens (`CareerScreen.tsx`, `CareerHub.tsx`, `CareerSeasonTab.tsx`, `CareerLadderView.tsx`, `CareerModals.tsx`): starting one, season, ladder, history, the score line by line. Without the online board | L | Side by side with the web's kit pages; with keys and pad |
+| [ ] | **9.15** A round driven (`useCareerDrive.ts`): test day, qualifying and race on the round's own terms, the pause menu's panel, the championship on the podium, the debrief, retries and a round left half way | L | A season from its first round to its promotion |
+| [ ] | **9.16** The show before a round (`pre-race/`, `show-timeline.ts`, `circuit-stage.ts`): title, circuit drawn in 3D, flight, tyres, grid, and its row; silent until the music comes (milestone 10). Then the whole milestone's check: cost, memory, sanitizers | L | The scenes come at the web's times, and a press moves on; a career round from the show to the podium, by a person |
+
+Left to milestone 11, as they need the online boards: time trials and the weekly challenge (`time-trial.ts`), the lap board and
+its row in the HUD, other drivers' laps as ghosts, the career's board, replays of online races.
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **9. Laps and replay** | Ghosts, telemetry analysis, replay and its HUD, TV cameras, career and its pre-race show, UDP telemetry | 8 |
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
-| **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards (and the HUD's lap board), accounts | 8, constraint 4 |
+| **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards (the HUD's lap board and the career's too), time trials and the weekly challenge, accounts | 8, constraint 4 |
 | **12. Hardware** | Triple screens, HDR output, DualShock 4 and DualSense extras (rumble, light bar, gyro steering, touchpad, DualSense triggers), other wheel brands, OpenXR | 7 |
 | **Packaging** | Linux Flatpak done (P.1, above); releases, Windows and macOS builds in CI so portability doesn't rot | 4, constraint 2 |
 
