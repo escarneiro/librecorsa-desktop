@@ -63,6 +63,8 @@ private:
     const char* tryInputs();
     const char* tryLapCard();
     const char* tryLayouts();
+    /// From the settings' page of the HUD, with Minimal chosen
+    const char* tryHudEditor(QQuickItem* settings);
     const char* tryCarsAbout();
     /// A race from the title screen: its panel's start, then its lights, and the same race once more
     const char* askForRace();

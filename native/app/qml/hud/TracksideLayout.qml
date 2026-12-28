@@ -176,10 +176,13 @@ HudLayout {
         y: hud.edge
         width: cornerColumn.width
         height: cornerColumn.height
-        transform: Scale {
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: corner; part: "top-left" }
+        ]
 
         Scrim { x: -800; y: -340; across: 1520; down: 600 }
 
@@ -388,6 +391,7 @@ HudLayout {
         color: Ui.Theme.alpha(hud.voidInk, 0.82)
         transformOrigin: Item.Top
         scale: hud.fit
+        transform: PartMove { editor: hud.editor; target: strip; part: "top-center" }
 
         Row {
             id: stripRow
@@ -464,11 +468,14 @@ HudLayout {
         y: hud.edge
         width: conditionsColumn.width
         height: conditionsColumn.height
-        transform: Scale {
-            origin.x: conditions.width
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.x: conditions.width
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: conditions; part: "top-right" }
+        ]
 
         Scrim { x: conditions.width + 660 - across; y: -260; across: 1240; down: 440 }
 
@@ -588,11 +595,14 @@ HudLayout {
         y: hud.height - hud.edge - height
         width: 470
         height: hud.model.road.length * 37
-        transform: Scale {
-            origin.y: road.height
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.y: road.height
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: road; part: "bottom-left" }
+        ]
 
         Scrim { x: -740; y: road.height + 420 - down; across: 1400; down: 760 }
 
@@ -692,6 +702,8 @@ HudLayout {
 
     // ---- Bottom centre: the radar ----
     RadarItem {
+        id: radar
+
         objectName: "tracksideRadar"
         anchors.horizontalCenter: parent.horizontalCenter
         y: hud.height - hud.edge - height
@@ -699,10 +711,11 @@ HudLayout {
         height: 150
         transformOrigin: Item.Bottom
         scale: hud.fit
+        transform: PartMove { editor: hud.editor; target: radar; part: "bottom-center" }
         detail: hud.fit * Screen.devicePixelRatio
         bare: true
         model: hud.model
-        opacity: hud.model.radarOpacity
+        opacity: hud.editor.editing ? 1 : hud.model.radarOpacity
         visible: opacity > 0
 
         Behavior on opacity {
@@ -721,12 +734,15 @@ HudLayout {
         y: hud.height - hud.edge - height
         height: 362
         spacing: hud.wide ? 28 : 16
-        transform: Scale {
-            origin.x: cluster.width
-            origin.y: cluster.height
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.x: cluster.width
+                origin.y: cluster.height
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: cluster; part: "bottom-right" }
+        ]
 
         Item {
             // Tyres and fuel: beside each other, or one over the other

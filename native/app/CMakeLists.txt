@@ -17,6 +17,8 @@ add_executable(librecorsa-desktop
     force_test.cpp
     force_test.hpp
     frame_limiter.hpp
+    hud_editor_model.cpp
+    hud_editor_model.hpp
     hud_model.cpp
     hud_model.hpp
     key_codes.cpp
@@ -95,6 +97,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/hud/Label.qml
     qml/hud/MinimalLayout.qml
     qml/hud/Mono.qml
+    qml/hud/PartMove.qml
     qml/hud/Rule.qml
     qml/hud/Slanted.qml
     qml/hud/Tight.qml
@@ -118,6 +121,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/race/RaceSettingsScreen.qml
     qml/race/Trend.qml
     qml/Kit.qml
+    qml/HudEditor.qml
     qml/SeatPanel.qml
     qml/settings/AxisCalibrator.qml
     qml/settings/BindingRow.qml

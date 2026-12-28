@@ -3,6 +3,7 @@
 #include "app/browser_model.hpp"
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
+#include "app/hud_editor_model.hpp"
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
 #include "app/mfd_model.hpp"
@@ -97,6 +98,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(QObject* hud READ hud CONSTANT)
     /// The in-car menu (MfdModel)
     Q_PROPERTY(QObject* mfd READ mfd CONSTANT)
+    /// Where the HUD's groups are, and their editor (HudEditorModel)
+    Q_PROPERTY(QObject* hudEditor READ hudEditor CONSTANT)
     Q_PROPERTY(bool hudShown READ hudShown NOTIFY hudShownChanged)
     /// The HUD's odometer, for testing: O shows and hides it
     Q_PROPERTY(bool odometerShown READ odometerShown WRITE setOdometerShown NOTIFY odometerShownChanged)
@@ -291,6 +294,7 @@ public:
     const Track& track() const { return *track_; }
     QObject* hud() { return &hud_; }
     QObject* mfd() { return mfd_.get(); }
+    QObject* hudEditor() { return &hudEditor_; }
 
     bool spinning() const { return spinning_; }
     void setSpinning(bool spinning);
@@ -830,6 +834,7 @@ private:
     bool driving_ = false;
     std::optional<CarData> data_;
     HudModel hud_;
+    HudEditorModel hudEditor_;
     hud::ShiftBeep shiftBeep_;
     std::unique_ptr<MfdModel> mfd_;
     MfdRepeat mfdWays_;

@@ -93,6 +93,11 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     QObject::connect(carBrowser_.get(), &BrowserModel::tookPick, this, &SceneControls::carChangedTo);
     // The panel shows both
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::seatPanelChanged);
+    connect(&hudEditor_, &HudEditorModel::kept, this, [this](const HudParts& parts) {
+        PlayerSettings settings = settings_;
+        settings.hudParts = parts;
+        changeSettings(settings);
+    });
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::menuItemsChanged);
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::carForceChanged);
     connect(this, &SceneControls::contentChanged, this, &SceneControls::carForceChanged);
@@ -1272,6 +1277,7 @@ void SceneControls::useSettings(SettingsFile file) {
     hud_.setUnit(settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh);
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setLayout(settings_.hudLayout);
+    hudEditor_.setSaved(settings_.hudParts);
     hud_.setPressureUnit(settings_.pressureUnit == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);
     hud_.setLapsTold(settings_.lapSummary);
     hud_.setSuspensionShown(settings_.suspensionCard);
@@ -1566,6 +1572,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     }
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setLayout(settings_.hudLayout);
+    hudEditor_.setSaved(settings_.hudParts);
     hud_.setPressureUnit(settings_.pressureUnit == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);
     hud_.setLapsTold(settings_.lapSummary);
     hud_.setSuspensionShown(settings_.suspensionCard);

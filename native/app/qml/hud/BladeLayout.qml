@@ -87,10 +87,13 @@ HudLayout {
         x: hud.edge
         y: hud.edge
         width: 408
-        transform: Scale {
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: topLeft; part: "top-left" }
+        ]
 
         Race.OrderWindow {
             objectName: "hudRace"
@@ -330,12 +333,15 @@ HudLayout {
         anchors.right: parent.right
         anchors.topMargin: hud.edge
         anchors.rightMargin: hud.edge
-        transform: Scale {
-            origin.x: timing.width
-            origin.y: 0
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.x: timing.width
+                origin.y: 0
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: timing; part: "top-right" }
+        ]
 
         Item {
             id: header
@@ -487,12 +493,15 @@ HudLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: hud.edge
-        transform: Scale {
-            origin.x: blade.width / 2
-            origin.y: blade.height
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.x: blade.width / 2
+                origin.y: blade.height
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: blade; part: "bottom-center" }
+        ]
 
         // Rev lights: two strips that fill from the ends in towards the gear
         Row {

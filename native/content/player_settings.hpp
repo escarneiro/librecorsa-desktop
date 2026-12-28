@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/bindings.hpp"
+#include "content/hud_parts.hpp"
 #include "content/tuner_presets.hpp"
 #include "sim/camera_feel.hpp"
 #include "sim/driver_seat.hpp"
@@ -286,6 +287,8 @@ struct PlayerSettings {
     std::string virtualMirror = "auto";
     /// Which HUD it is (`hud.preset`, by the web's names); one that isn't here yet shows as Blade
     std::string hudLayout = "blade";
+    /// Where its groups were moved to, for each layout (`hud.parts`)
+    HudParts hudParts;
     /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
     std::string noticeSize = "full";
     /// The gaps of the HUD's order: to the car ahead ("interval": the Blade's are then to the player) or

@@ -47,6 +47,7 @@ Item {
         model: root.scene.hud
         mfd: root.scene.mfd
         bindings: root.scene.bindings
+        editor: root.scene.hudEditor
         settings: root.scene.settingValues
         onForceTaken: root.scene.takeSuggestedForce()
         day: root.scene
@@ -59,8 +60,9 @@ Item {
         mirror: root.scene.mirrorPlace
         startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
-        visible: model.shown && root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
-                 && !raceBoard.podiumShown && !raceBoard.resultsShown
+        // The editor opens on all of it
+        visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
+                                                       && !raceBoard.podiumShown && !raceBoard.resultsShown))
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
         opacity: root.pageOpen ? 0 : 1
@@ -75,13 +77,15 @@ Item {
         show: root.scene.raceShow
         topTaken: Math.max(hud.topTaken, hud.mirrorEnd, hud.layoutEnd)
         fit: hud.fit
+        editor: root.scene.hudEditor
         bindings: root.scene.bindings
         autopilot: root.scene.autopilot
         circuit: (root.content.circuit || {}).name || ""
         onRestartAsked: root.scene.restartRace()
         onMenuAsked: root.scene.toTitle()
         onPauseAsked: root.scene.paused = true
-        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel
+                 && (!root.scene.paused || (hudEditor.visible && root.scene.race.phase === "lights"))
     }
 
     // The HUD just hidden, and how to have it back
@@ -425,7 +429,7 @@ Item {
     PauseMenu {
         anchors.fill: parent
         scene: root.scene
-        visible: root.scene.paused && !root.scene.forPictures
+        visible: root.scene.paused && !root.scene.forPictures && !hudEditor.visible
         opacity: root.pageOpen ? 0 : 1
     }
 
@@ -481,6 +485,19 @@ Item {
                 garageScreen.close();
             root.scene.openSeatPanel();
         }
+        onLayoutEditorAsked: {
+            close();
+            hudEditor.open();
+        }
+    }
+    // In the screen's place, which comes back after it
+    HudEditor {
+        id: hudEditor
+
+        objectName: "hudEditor"
+        anchors.fill: parent
+        editor: root.scene.hudEditor
+        onClosed: settingsScreen.open("display", "hud")
     }
     // Leaving for the title screen loses the drive: asked first, the safe choice under the cursor
     Ui.ConfirmDialog {
@@ -521,7 +538,7 @@ Item {
     Binding {
         target: root.scene
         property: "settingsOpen"
-        value: root.pageOpen || quitCard.visible || restartCard.visible
+        value: root.pageOpen || hudEditor.visible || quitCard.visible || restartCard.visible
     }
     Connections {
         target: root.scene

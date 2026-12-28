@@ -898,7 +898,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [x] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
 | [x] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
 | [x] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
-| [ ] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
+| [x] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
 | [ ] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
 | [ ] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
 | [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
@@ -977,6 +977,21 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
 - Other than in the web: the circuit's map keeps the numbers on its dots in Trackside; text has a dark outline instead of
   a soft halo. Left out: the battery and moving wing of the dial (no car here has them), and of Quick settings what isn't
   here: free and TV cameras, music, spotter, vibration, mouse and touch
+
+#### H.6, what it built
+
+- **Edit layout** (Settings › Display › HUD, in a drive): the drive's own HUD with a frame round each group. Dragged a
+  group moves, and stays on the screen; its handle or the mouse wheel resizes it from 50 to 200 %; it can be hidden, and
+  put back alone or with the whole layout. The bar with its name and buttons keeps off the frames. Done and Esc keep,
+  Cancel drops
+- With the keys or a pad, which the web doesn't have: Enter or A takes a frame up, the arrows move it, Q / E or LB / RB
+  resize it, Y hides it, Delete or X puts it back
+- `content/hud_parts` has the rules and the saved form (`hud.parts`, the web's, kept for each layout; a layout saved by
+  the web reads the same), `app/hud_editor_model` the copy that is edited, and `qml/hud/PartMove.qml` moves a panel: the
+  last of its `transform`, in every layout. 3,000 made-up drags, handles and places of the bar give the web's own numbers
+  (`hud-parts-reference.ts`), and the settings' comparison has the saved parts
+- Other than in the web: it opens in a drive only, from the pause (there also from the title screen); the radar shows
+  while it is placed, with no car near. Left out: the touch controls' part of it
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

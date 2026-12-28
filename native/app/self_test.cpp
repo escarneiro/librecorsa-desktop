@@ -1420,6 +1420,8 @@ const char* SelfTest::tryInput() {
         if (scene.settings().hudLayout != "bare" || !tile->property("chosen").toBool() ||
             shownItem(screen, "hudLayout-blade")->property("chosen").toBool())
             return "a layout's picture doesn't choose it";
+        if (const char* problem = tryHudEditor(screen))
+            return problem;
         scene.changeSettings(pictured);
         QMetaObject::invokeMethod(screen, "open", Q_ARG(QVariant, "quick"), Q_ARG(QVariant, QVariant()));
         QCoreApplication::sendPostedEvents();
@@ -2591,6 +2593,86 @@ const char* SelfTest::tryInputs() {
     return driveUntil(3.0, here([&] { return !shows("hudForce") && shows("hudTrace"); }))
                ? nullptr
                : "the inputs don't come back once the wheel is gone";
+}
+
+const char* SelfTest::tryHudEditor(QQuickItem* settings) {
+    SceneControls& scene = window_.scene();
+    const auto press = [&](int which) {
+        for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent event(type, which, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window_, &event);
+        }
+        scene.state();
+        QCoreApplication::sendPostedEvents();
+    };
+    QQuickItem* root = window_.overlay()->root();
+    auto* editor = root->findChild<QQuickItem*>("hudEditor");
+    const QVariant row = QVariantMap{{"id", "editLayout"}};
+    const auto open = [&] {
+        QMetaObject::invokeMethod(settings, "act", Q_ARG(QVariant, row));
+        QCoreApplication::sendPostedEvents();
+        return editor->isVisible() && !settings->isVisible() && scene.settingsOpen();
+    };
+    if (editor == nullptr || !open())
+        return "Edit layout didn't open the HUD's editor in the settings' place";
+    QQuickItem* plate = shownItem(root, "minimalPlate");
+    QQuickItem* frame = visibleItem(editor, "hudFrame-bottom-center");
+    if (plate == nullptr || !plate->isVisible() || frame == nullptr ||
+        visibleItem(editor, "hudFrame-top-right") != nullptr)
+        return "the HUD's editor doesn't frame what the layout shows";
+    const auto placed = [plate] {
+        return plate->mapRectToScene(QRectF(0.0, 0.0, plate->width(), plate->height()));
+    };
+    const auto measure = [&] {
+        QMetaObject::invokeMethod(scene.hudEditor(), "measure", Q_ARG(QQuickItem*, editor));
+    };
+    // From where the layout has it now: the window may still be changing size
+    const auto lifted = [&] { return plate->y() + plate->height() - placed().bottom(); };
+    const QRectF before = placed();
+    if (std::abs(frame->x() + 4.0 - before.x()) > 3.0 ||
+        std::abs(frame->height() - 8.0 - before.height()) > 3.0)
+        return "the HUD's editor doesn't frame a panel where it is";
+    // Taken up, moved and made bigger by the keys, put down, and kept
+    frame->forceActiveFocus();
+    press(Qt::Key_Return);
+    for (int i = 0; i < 3; i++) {
+        press(Qt::Key_Up);
+        measure();
+    }
+    if (std::abs(lifted() - 24.0) > 0.6)
+        return "the arrows don't move the panel taken up";
+    press(Qt::Key_E);
+    if (std::abs(placed().width() / before.width() - 1.05) > 0.001 || std::abs(lifted() - 24.0) > 0.6)
+        return "E doesn't size the panel taken up about its corner";
+    press(Qt::Key_Escape);
+    if (!editor->isVisible())
+        return "Esc closed the HUD's editor with a panel taken up";
+    press(Qt::Key_Escape);
+    const HudParts kept = scene.settings().hudParts;
+    if (editor->isVisible() || !settings->isVisible() || !kept.contains("bare") ||
+        kept.at("bare").size() != 1 || kept.at("bare").at("bottom-center").scale != 1.05 ||
+        kept.at("bare").at("bottom-center").y >= 0.0)
+        return "the HUD's editor didn't keep the panel's place, or give the settings back";
+    // Hidden it is drawn faint, and dropped at Cancel it is as it was
+    if (!open())
+        return "the HUD's editor didn't open again";
+    frame->forceActiveFocus();
+    press(Qt::Key_Y);
+    if (plate->opacity() != 0.28)
+        return "Y doesn't hide the panel under the cursor";
+    QMetaObject::invokeMethod(shownItem(editor, "hudEditorCancel"), "clicked");
+    QCoreApplication::sendPostedEvents();
+    if (editor->isVisible() || plate->opacity() != 1.0 || scene.settings().hudParts != kept)
+        return "Cancel in the HUD's editor kept the change";
+    // And all put back
+    if (!open())
+        return "the HUD's editor didn't open a third time";
+    QMetaObject::invokeMethod(shownItem(editor, "hudEditorResetAll"), "clicked");
+    QMetaObject::invokeMethod(shownItem(editor, "hudEditorDone"), "clicked");
+    QCoreApplication::sendPostedEvents();
+    if (!scene.settings().hudParts.empty() || std::abs(lifted()) > 0.1)
+        return "Reset layout didn't put the panels back";
+    return nullptr;
 }
 
 const char* SelfTest::tryLayouts() {

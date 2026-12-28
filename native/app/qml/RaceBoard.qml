@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "hud"
 import "ui"
 import "race"
 
@@ -17,6 +18,8 @@ Item {
     property real topTaken: 0
     /// How much the HUD is enlarged
     property real fit: 1
+    /// Where the player has put the HUD's groups (HudEditorModel)
+    required property QtObject editor
     /// ControlBindings
     required property QtObject bindings
     property bool autopilot: false
@@ -45,12 +48,15 @@ Item {
         race: board.race
     }
     LaunchCue {
+        id: launchCue
+
         objectName: "launchCue"
         anchors.right: parent.right
         anchors.rightMargin: 16 * board.fit
         anchors.verticalCenter: parent.verticalCenter
         transformOrigin: Item.Right
         scale: board.fit
+        transform: PartMove { editor: board.editor; target: launchCue; part: "center-right" }
         race: board.race
         bindings: board.bindings
     }

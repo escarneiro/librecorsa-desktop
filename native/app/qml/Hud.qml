@@ -18,6 +18,8 @@ Item {
     /// The in-car menu's (MfdModel), and the keys and buttons that it shows (ControlBindings)
     required property QtObject mfd
     required property QtObject bindings
+    /// Where the player has put its groups, and their editing (HudEditorModel)
+    required property QtObject editor
     /// The player's settings (SceneControls::settingValues)
     required property var settings
     /// The race against the computer's drivers (RaceModel), while `racing`
@@ -52,6 +54,17 @@ Item {
     readonly property real fit: layout.item?.fit ?? 1
     readonly property real edge: layout.item?.edge ?? 14
     readonly property real cornerEdge: layout.item?.cornerEdge ?? 10
+
+    /// A group's size, of its own and the HUD's
+    function fitOf(part) {
+        return fit * (editor.parts[part]?.scale ?? 1);
+    }
+    // The layout that is moved is the one shown
+    Binding {
+        target: hud.editor
+        property: "layout"
+        value: Layouts.shown(hud.settings["hud.preset"])
+    }
 
     readonly property color volt: "#ccff00"
     readonly property color cyan: "#00e5ff"
@@ -515,16 +528,20 @@ Item {
         }
     }
     RadarItem {
+        id: radar
+
         objectName: "hudRadar"
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.58 - height / 2
         width: 168
         height: 168
         scale: hud.fit
+        transform: PartMove { editor: hud.editor; target: radar; part: "center" }
         detail: hud.fit * Screen.devicePixelRatio
         model: hud.model
-        opacity: hud.model.radarOpacity
-        visible: opacity > 0 && !layout.item?.ownRadar
+        // Shown to be placed too, with no car near
+        opacity: hud.editor.editing ? 1 : hud.model.radarOpacity
+        visible: opacity > 0 && (!hud.editor.editing || hud.settings["hud.radar"]) && !layout.item?.ownRadar
 
         Behavior on opacity {
             NumberAnimation {
@@ -555,6 +572,7 @@ Item {
                 settings: hud.settings
                 racing: hud.racing
                 mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
             }
         }
         Component {
@@ -567,6 +585,7 @@ Item {
                 settings: hud.settings
                 racing: hud.racing
                 mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
             }
         }
         Component {
@@ -579,6 +598,7 @@ Item {
                 settings: hud.settings
                 racing: hud.racing
                 mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
             }
         }
     }
@@ -590,10 +610,13 @@ Item {
         x: layout.item?.extraX ?? 0
         y: layout.item?.extraY ?? 0
         width: layout.item?.extraWidth ?? 0
-        transform: Scale {
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: leftExtra; part: "top-left"; originX: hud.edge; originY: hud.edge }
+        ]
 
         // The cars before and behind in the race (SplitGaps)
         Item {
@@ -667,21 +690,26 @@ Item {
         bindings: hud.bindings
 
         readonly property real widest: Math.max(width, suspensionPlate.visible ? suspensionPlate.width : 0)
-        readonly property real room: hud.width / 2 - hud.cornerEdge - (layout.item?.bottomWidth ?? 0) / 2 * hud.fit - widest * hud.fit
+        readonly property real room: hud.width / 2 - hud.cornerEdge - (layout.item?.bottomWidth ?? 0) / 2 * hud.fitOf("bottom-center")
+                                      - widest * hud.fitOf("bottom-right")
         readonly property bool atTop: (layout.item?.menuTop ?? 0) > 0
         property bool beside: true
         onRoomChanged: beside = room >= (beside ? -8 : 8)
 
-        readonly property real floor: hud.edge + (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fit))
+        readonly property real floor: hud.edge + (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fitOf("bottom-center")))
         readonly property real ceiling: atTop ? layout.item.menuTop + (visible ? (height + 8) * hud.fit : 0) : 0
         x: hud.width - hud.cornerEdge - width
         y: atTop ? layout.item.menuTop : hud.height - floor - (suspensionPlate.visible ? (suspensionPlate.height + 8) * hud.fit : 0) - height
-        transform: Scale {
-            origin.x: mfdPanel.width
-            origin.y: mfdPanel.atTop ? 0 : mfdPanel.height
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.x: mfdPanel.width
+                origin.y: mfdPanel.atTop ? 0 : mfdPanel.height
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: mfdPanel; part: mfdPanel.atTop ? "top-right" : "bottom-right"
+                       originY: mfdPanel.atTop ? hud.edge : hud.height - mfdPanel.floor }
+        ]
     }
     // Under it, for whoever asked to see how the suspension works
     SuspensionPlate {
@@ -693,12 +721,16 @@ Item {
         classColour: hud.classColour
         x: hud.width - hud.cornerEdge - width
         y: mfdPanel.atTop ? mfdPanel.ceiling : hud.height - mfdPanel.floor - height
-        transform: Scale {
-            origin.x: suspensionPlate.width
-            origin.y: mfdPanel.atTop ? 0 : suspensionPlate.height
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.x: suspensionPlate.width
+                origin.y: mfdPanel.atTop ? 0 : suspensionPlate.height
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: suspensionPlate; part: mfdPanel.atTop ? "top-right" : "bottom-right"
+                       originY: mfdPanel.atTop ? hud.edge : hud.height - mfdPanel.floor }
+        ]
     }
     // The lap just driven, above what it would cover at the bottom right
     LapSummary {
@@ -733,21 +765,25 @@ Item {
 
         objectName: "hudInputs"
         readonly property bool forceShown: hud.model.force.amount !== undefined
-        readonly property real room: Math.min(hud.width, hud.height * 2.4) / 2 - hud.cornerEdge - (layout.item?.bottomWidth ?? 0) / 2 * hud.fit - width * hud.fit
+        readonly property real room: Math.min(hud.width, hud.height * 2.4) / 2 - hud.cornerEdge - (layout.item?.bottomWidth ?? 0) / 2 * hud.fitOf("bottom-center")
+                                      - width * hud.fitOf("bottom-left")
         property bool beside: true
         onRoomChanged: beside = room >= (beside ? -8 : 8)
 
         anchors.left: parent.left
         anchors.leftMargin: hud.cornerEdge
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fit))
+        anchors.bottomMargin: hud.edge + (beside ? 0 : Math.round((layout.item?.bottomRest ?? 0) * hud.fitOf("bottom-center")))
                               + ((layout.item?.leftTaken ?? 0) > 0 ? (layout.item.leftTaken + 8) * hud.fit : 0)
         spacing: 8
-        transform: Scale {
-            origin.y: inputs.height
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.y: inputs.height
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: inputs; part: "bottom-left"; originY: (layout.item?.leftTaken ?? 0) > 0 ? hud.height - hud.edge : inputs.y + inputs.height }
+        ]
 
         InputsPlate {
             visible: (layout.item?.inputsAtLeft ?? false) && (!inputs.forceShown || hud.settings["hud.inputTrace"])
@@ -759,6 +795,8 @@ Item {
 
     // The inputs over the bottom's middle, for whoever asked for them
     InputsPlate {
+        id: middleInputs
+
         objectName: "hudInputsMiddle"
         visible: hud.settings["hud.inputTrace"] && layout.item !== null && !layout.item.inputsAtLeft && !layout.item.ownInputs
         anchors.horizontalCenter: parent.horizontalCenter
@@ -766,6 +804,7 @@ Item {
         anchors.bottomMargin: hud.edge + ((layout.item?.bottomTaken ?? 0) + 40) * hud.fit
         transformOrigin: Item.Bottom
         scale: hud.fit
+        transform: PartMove { editor: hud.editor; target: middleInputs; part: "bottom-center" }
     }
 
     // The frame rate, in the corner itself (FpsCounter)
@@ -823,12 +862,15 @@ Item {
 
     // The warnings, one under another, below the odometer and what else has the top centre
     Column {
+        id: notices
+
         objectName: "hudNotices"
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.max(20, hud.topTaken, hud.mirrorEnd, hud.startEnd, hud.layoutEnd, hud.odometerShown ? hud.odometerTop + 44 * hud.fit : 0)
         spacing: 12
         transformOrigin: Item.Top
         scale: hud.fit
+        transform: PartMove { editor: hud.editor; target: notices; part: "top-center" }
 
         Race.QualifyingClock {
             objectName: "qualifyingClock"

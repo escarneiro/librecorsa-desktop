@@ -34,6 +34,8 @@ FocusScope {
     /// Opens on a category (and tab), with the cursor on the categories
     /// The seat's panel is wanted, over the scene: this screen closes for it
     signal seatPanelAsked
+    /// To move the HUD's groups, on the drive's own HUD
+    signal layoutEditorAsked
     /// The driven car's own, from the driver's eye
     readonly property int carFieldOfView: Math.round(scene.carFieldOfView)
 
@@ -93,6 +95,8 @@ FocusScope {
         // As a list, for the pause; as pictures under Display
         hudLayout: { id: "hudLayout", kind: "select", key: "hud.preset", special: "hudLayout", label: "HUD layout", def: "blade",
                      options: Layouts.layouts },
+        editLayout: { id: "editLayout", kind: "action", label: "Edit layout", action: "Edit",
+                      hint: "Move, resize and hide the HUD's groups, for each layout" },
         autopilot: { id: "autopilot", kind: "toggle", special: "autopilot", label: "Autopilot", def: false },
         adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust },
         resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
@@ -111,6 +115,8 @@ FocusScope {
     function act(row) {
         if (row.id === "adjustSeat")
             seatPanelAsked();
+        else if (row.id === "editLayout")
+            layoutEditorAsked();
         else if (row.id === "resetSeats")
             resetSeats.open();
         else if (row.id === "carForce")
@@ -202,7 +208,7 @@ FocusScope {
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
             { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur", "maxVisibleCars"] }] },
-            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: "Layout", bindings: "layouts", rows: [] }, { title: texts.display.hud.title, rows: ["hudScale", "deltaBar", "lapSummary", "radar", "showPlayerNames", "splitGaps", "engineeringTelemetry", "inputTrace", "virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse", "showFps"] }] },
+            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: "Layout", bindings: "layouts", rows: ["editLayout"] }, { title: texts.display.hud.title, rows: ["hudScale", "deltaBar", "lapSummary", "radar", "showPlayerNames", "splitGaps", "engineeringTelemetry", "inputTrace", "virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse", "showFps"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
                 { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
@@ -461,6 +467,8 @@ FocusScope {
             return texts.helmetCam.off;
         if (row.id === "adjustSeat" && !scene.live)
             return seatKeysIn(texts.display.camera.adjustSeatOff);
+        if (row.id === "editLayout" && !scene.live)
+            return "Start a drive first: it is edited there, from the pause";
         if (row.id === "resetSeats" && !scene.seatsMoved)
             return texts.display.camera.resetSeatsOff;
         if (row.id === "freeLook" || row.id === "freeLookRange" || row.id === "freeLookInvertY") {

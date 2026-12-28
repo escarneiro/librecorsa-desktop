@@ -92,6 +92,11 @@ bool isWholeWithin(double x, double lo, double hi) {
     return x >= lo && x <= hi && x == std::floor(x);
 }
 
+/// The web's HUD layouts, by its names
+constexpr std::initializer_list<const char*> kHudLayouts{
+    "blade",  "trackside", "pit-wall",  "endurance",  "racing-line", "bare",  "touring", "formula",
+    "gt-sim", "tinypedal", "irdashies", "racevision", "h2h",         "retro", "blocks",  "grand-prix"};
+
 /// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
 /// `rounded` to a whole one too, `whole` takes only whole ones in the range, `boolean` takes true or false,
 /// `choice` one of its words, `oneOf` one of its numbers, `autoOr` "auto" or one of its numbers (kept as a
@@ -222,9 +227,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"hud", "shiftBeep"}, s.shiftBeep);
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
     visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
-    visit.choice({"hud", "preset"}, s.hudLayout,
-                 {"blade", "trackside", "pit-wall", "endurance", "racing-line", "bare", "touring", "formula",
-                  "gt-sim", "tinypedal", "irdashies", "racevision", "h2h", "retro", "blocks", "grand-prix"});
+    visit.choice({"hud", "preset"}, s.hudLayout, kHudLayouts);
+    visit.hudParts({"hud", "parts"}, s.hudParts);
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
     visit.choice({"hud", "towerGaps"}, s.towerGaps, {"interval", "leader"});
     visit.choice({"hud", "raceMessages"}, s.raceMessages, {"all", "penalties"});
@@ -702,6 +706,31 @@ struct Reader {
         if (nodes.size() < 2)
             nodes.clear();
     }
+    void hudParts(Path path, HudParts& parts) const {
+        parts.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_object())
+            return;
+        for (const auto& [layout, saved] : v->items()) {
+            if (!isHudLayoutKey(layout) || !saved.is_object())
+                continue;
+            HudLayoutParts kept;
+            for (const auto& [id, raw] : saved.items()) {
+                if (!isHudPart(id) || !raw.is_object())
+                    continue;
+                const auto number = [&raw](const char* key) {
+                    const Json* n = field(raw, key);
+                    return n && n->is_number() ? n->get<double>() : NAN;
+                };
+                const Json* hidden = field(raw, "hidden");
+                if (const auto part = keptHudPart({number("x"), number("y"), number("scale"),
+                                                   hidden && hidden->is_boolean() && hidden->get<bool>()}))
+                    kept.emplace(id, *part);
+            }
+            if (!kept.empty())
+                parts.emplace(layout, std::move(kept));
+        }
+    }
     void presets(Path path, TunerPresets& presets) const {
         const Json* v = at(doc, path);
         for (std::size_t i = 0; i < kTunerPresets; i++)
@@ -835,6 +864,16 @@ struct Writer {
                            {"windDirectionOctant", node.windFrom}});
         placeOf(doc, path) = out;
     }
+    void hudParts(Path path, const HudParts& parts) const {
+        Json out = Json::object();
+        for (const auto& [layout, moved] : parts)
+            for (const auto& [id, part] : moved) {
+                Json& one = out[layout][id] = {{"x", part.x}, {"y", part.y}, {"scale", part.scale}};
+                if (part.hidden)
+                    one["hidden"] = true;
+            }
+        placeOf(doc, path) = out;
+    }
     void presets(Path path, const TunerPresets& presets) const {
         Json out = Json::array();
         for (const TunerPreset& preset : presets)
@@ -905,6 +944,8 @@ struct Lister {
     void wheelAxis(Path, const std::optional<WheelAxis>&) const {}
     void wheelRim(Path, const std::optional<WheelRim>&) const {}
     void pitPlans(Path, const PitPlans&) const {}
+    // The editor has a model of its own (app/hud_editor_model.hpp)
+    void hudParts(Path, const HudParts&) const {}
     void presets(Path, const TunerPresets&) const {}
     void forecast(Path, const Forecast&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
@@ -1001,6 +1042,7 @@ struct Setter {
     void wheelAxis(Path, std::optional<WheelAxis>&) const {}
     void wheelRim(Path, std::optional<WheelRim>&) const {}
     void pitPlans(Path, PitPlans&) const {}
+    void hudParts(Path, HudParts&) const {}
     void presets(Path, TunerPresets&) const {}
     void forecast(Path, Forecast&) const {}
     void wheelType(WheelSettings& wheel) const {
@@ -1067,6 +1109,10 @@ Json read(const std::filesystem::path& path, std::string& problem) {
 }
 
 } // namespace
+
+bool isHudLayoutKey(std::string_view id) {
+    return id == "phone" || std::ranges::find(kHudLayouts, id) != kHudLayouts.end();
+}
 
 bool isDrivingCameraMode(const std::string& mode) {
     for (const char* view : kWebsViews)

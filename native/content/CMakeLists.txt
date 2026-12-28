@@ -16,6 +16,8 @@ add_library(lcd_content STATIC
     bindings.hpp
     body_floor.cpp
     hood_view.cpp
+    hud_parts.cpp
+    hud_parts.hpp
     circuit_ground.cpp
     circuit_ground.hpp
     circuit_model.cpp

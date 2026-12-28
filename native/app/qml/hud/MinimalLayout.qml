@@ -36,12 +36,15 @@ HudLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: hud.edge
-        transform: Scale {
-            origin.x: cluster.width / 2
-            origin.y: cluster.height
-            xScale: hud.fit
-            yScale: hud.fit
-        }
+        transform: [
+            Scale {
+                origin.x: cluster.width / 2
+                origin.y: cluster.height
+                xScale: hud.fit
+                yScale: hud.fit
+            },
+            PartMove { editor: hud.editor; target: cluster; part: "bottom-center" }
+        ]
 
         Rectangle {
             objectName: "minimalFlag"

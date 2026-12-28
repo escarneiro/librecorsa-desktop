@@ -11,6 +11,8 @@ Item {
     property QtObject model
     property QtObject race
     property QtObject day
+    /// Where the player has put its groups (HudEditorModel): each panel's `transform` ends with a PartMove
+    property QtObject editor
     /// The player's settings (SceneControls::settingValues)
     property var settings: ({})
     property bool racing: false

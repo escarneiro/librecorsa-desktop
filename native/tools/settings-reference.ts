@@ -9,6 +9,7 @@
  *
  *   npx tsx native/tools/settings-reference.ts > native/tests/settings_reference.json
  */
+import { HUD_PART_IDS } from "../../src/lib/settings/hud-parts";
 import { parsePlayerSettings, pushLibraryRecent, toggleLibraryFavorite, type ContentLibrary, type LibraryKind } from "../../src/lib/settings/player-settings";
 import { TIME_OF_DAY_PRESETS, applyConditionsChoice, resolveTimeOfDay, DEFAULT_SESSION_CONDITIONS, SKY_COVER_IDS, WEATHER_PRESETS } from "../../src/lib/sim/weather";
 import { SURFACE_GRIP_PRESETS, SURFACE_TIME_SCALES } from "../../src/lib/sim/track-evolution";
@@ -43,7 +44,7 @@ const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "carForces"] | [string[], "nodes"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "carForces"] | [string[], "nodes"] | [string[], "hudParts"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -162,6 +163,7 @@ const FIELDS: Field[] = [
   [["hud", "mapMode"], "choice", ["full", "local"]],
   [["hud", "virtualMirror"], "choice", ["auto", "always", "off"]],
   [["hud", "preset"], "choice", ["blade", "trackside", "pit-wall", "endurance", "racing-line", "bare", "touring", "formula", "gt-sim", "tinypedal", "irdashies", "racevision", "h2h", "retro", "blocks", "grand-prix"]],
+  [["hud", "parts"], "hudParts"],
   [["hud", "noticeSize"], "choice", ["full", "compact"]],
   [["hud", "raceMessages"], "choice", ["all", "penalties"]],
   [["hud", "mfdAutoCollapse"], "boolean"],
@@ -261,6 +263,22 @@ function pedalsIn(): unknown {
   return out;
 }
 
+/** Where the HUD's groups were moved: a few of a few layouts, past their limits, not moved, or not such */
+function hudPartsIn(): unknown {
+  if (chance(0.1)) return value([[], null, "blade"]);
+  const part = (most: number) => (chance(0.1) ? value([TOO_BIG, "3", null, 0, -0]) : within(-most, most));
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const layout of ["blade", "trackside", "h2h", "phone", "classic", "Blade"]) {
+    if (!chance(0.4)) continue;
+    out[layout] = {};
+    for (const id of [...HUD_PART_IDS, "middle", "Center"])
+      if (chance(0.3)) out[layout][id] = chance(0.1) ? value([[], null, 3]) : chance(0.1) ? { x: 0, y: 0, scale: 1.004, hidden: false }
+        : { ...(chance(0.9) ? { x: part(130) } : {}), ...(chance(0.9) ? { y: part(130) } : {}), ...(chance(0.8) ? { scale: chance(0.8) ? within(0.4, 2.2) : part(5) } : {}),
+            ...(chance(0.3) ? { hidden: value([true, false]) } : {}) };
+  }
+  return chance(0.05) ? { ...out, blade: value([[], null]) } : out;
+}
+
 /** Moments of a forecast: a few, too many, or not such */
 function nodesIn(): unknown {
   if (chance(0.1)) return value([[], null, "clear"]);
@@ -278,6 +296,7 @@ function fieldValue(f: Field): unknown {
   if (f[1] === "seats") return seatsOf();
   if (f[1] === "carForces") return carForcesOf();
   if (f[1] === "nodes") return nodesIn();
+  if (f[1] === "hudParts") return hudPartsIn();
   if (f[1] === "keys") return keysIn();
   if (f[1] === "padButtons") return padButtonsIn();
   if (f[1] === "pedals") return pedalsIn();
