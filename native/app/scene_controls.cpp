@@ -1281,6 +1281,7 @@ void SceneControls::useSettings(SettingsFile file) {
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setLayout(settings_.hudLayout);
     hud_.gameModel().setSettings(settings_.gtLike, settings_.accLike, settings_.towerGaps == "leader");
+    hud_.otherModel().setGaps(settings_.towerGaps == "leader");
     mfd_->setRadarSheet(hud_.gameModel().wantsRadarSheet());
     hudEditor_.setSaved(settings_.hudParts);
     hud_.setPressureUnit(settings_.pressureUnit == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);
@@ -1578,6 +1579,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     hud_.setMapLocal(settings_.mapMode == "local");
     hud_.setLayout(settings_.hudLayout);
     hud_.gameModel().setSettings(settings_.gtLike, settings_.accLike, settings_.towerGaps == "leader");
+    hud_.otherModel().setGaps(settings_.towerGaps == "leader");
     mfd_->setRadarSheet(hud_.gameModel().wantsRadarSheet());
     hudEditor_.setSaved(settings_.hudParts);
     hud_.setPressureUnit(settings_.pressureUnit == "psi" ? hud::PressureUnit::Psi : hud::PressureUnit::Bar);

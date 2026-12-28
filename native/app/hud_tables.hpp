@@ -78,6 +78,7 @@ public:
     /// road (the same along the road, a car ahead having the minus)}. A binding has to read `moves`
     Q_INVOKABLE QVariantList near(int lines) const;
 
+    const hud::RunBook& book() const { return book_; }
     QVariantList rows() const { return rows_; }
     int moves() const { return moves_; }
     QVariantMap flag() const { return flag_; }

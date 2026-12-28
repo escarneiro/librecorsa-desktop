@@ -5038,6 +5038,290 @@ var rows = {
   "key": "hud.gtSim.show.pit",
   "def": true
  },
+ "tinyPedal.session": {
+  "id": "tinyPedal.session",
+  "kind": "toggle",
+  "label": "Session bar",
+  "hint": "Session mode, clock, lap count, position and track-limit strikes.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.session",
+  "def": true
+ },
+ "tinyPedal.list": {
+  "id": "tinyPedal.list",
+  "kind": "segmented",
+  "label": "Race list",
+  "hint": "Show cars around you on track (Relative), the race order (Standings), both stacked, or neither.",
+  "advanced": false,
+  "key": "hud.tinyPedal.list",
+  "def": "relative",
+  "options": [
+   {
+    "id": "relative",
+    "label": "Relative"
+   },
+   {
+    "id": "standings",
+    "label": "Standings"
+   },
+   {
+    "id": "both",
+    "label": "Both"
+   },
+   {
+    "id": "off",
+    "label": "Off"
+   }
+  ]
+ },
+ "tinyPedal.timing": {
+  "id": "tinyPedal.timing",
+  "kind": "toggle",
+  "label": "Practice timing & sectors",
+  "hint": "Session, best, last and current lap times, sector splits and lap history.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.timing",
+  "def": true
+ },
+ "tinyPedal.deltabest": {
+  "id": "tinyPedal.deltabest",
+  "kind": "toggle",
+  "label": "Deltabest bar",
+  "hint": "Live delta bar and estimated lap time.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.deltabest",
+  "def": true
+ },
+ "tinyPedal.flag": {
+  "id": "tinyPedal.flag",
+  "kind": "toggle",
+  "label": "Flag bar",
+  "hint": "Pit limiter, flags, VSC, low fuel and finish alerts.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.flag",
+  "def": true
+ },
+ "tinyPedal.gear": {
+  "id": "tinyPedal.gear",
+  "kind": "toggle",
+  "label": "Gear, speed & RPM bar",
+  "hint": "Gear, speed, shift warning and RPM bar.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.gear",
+  "def": true
+ },
+ "tinyPedal.rpmLed": {
+  "id": "tinyPedal.rpmLed",
+  "kind": "toggle",
+  "label": "RPM shift LEDs",
+  "hint": "Shift light strip above the gear and pedals.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.rpmLed",
+  "def": true
+ },
+ "tinyPedal.trailing": {
+  "id": "tinyPedal.trailing",
+  "kind": "toggle",
+  "label": "Trailing telemetry graph",
+  "hint": "Live 5-second trace of pedals, FFB, wheel lock and slip.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.trailing",
+  "def": true
+ },
+ "tinyPedal.pedal": {
+  "id": "tinyPedal.pedal",
+  "kind": "toggle",
+  "label": "Pedal & FFB bars",
+  "hint": "FFB, clutch, brake and throttle bars with raw and filtered levels.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.pedal",
+  "def": true
+ },
+ "tinyPedal.steeringWheel": {
+  "id": "tinyPedal.steeringWheel",
+  "kind": "toggle",
+  "label": "Steering wheel",
+  "hint": "Rotating steering wheel beside the pedals.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.steeringWheel",
+  "def": true
+ },
+ "tinyPedal.onboard": {
+  "id": "tinyPedal.onboard",
+  "kind": "toggle",
+  "label": "Onboard electronics",
+  "hint": "TC, ABS, brake bias, migration and engine map.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.onboard",
+  "def": true
+ },
+ "tinyPedal.fuel": {
+  "id": "tinyPedal.fuel",
+  "kind": "toggle",
+  "label": "Fuel calculator",
+  "hint": "Fuel remaining, use per lap, estimated laps and pit margin.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.fuel",
+  "def": true
+ },
+ "tinyPedal.tyreTemp": {
+  "id": "tinyPedal.tyreTemp",
+  "kind": "toggle",
+  "label": "Tyre temperatures (I/M/O)",
+  "hint": "Inner, middle and outer tyre temperatures with compound.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.tyreTemp",
+  "def": true
+ },
+ "tinyPedal.tyreWear": {
+  "id": "tinyPedal.tyreWear",
+  "kind": "toggle",
+  "label": "Tyre wear",
+  "hint": "Remaining tyre tread for each corner.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.tyreWear",
+  "def": true
+ },
+ "tinyPedal.brakeTemp": {
+  "id": "tinyPedal.brakeTemp",
+  "kind": "toggle",
+  "label": "Brake temperatures",
+  "hint": "Brake disc temperatures for each corner.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.brakeTemp",
+  "def": true
+ },
+ "tinyPedal.trackMap": {
+  "id": "tinyPedal.trackMap",
+  "kind": "toggle",
+  "label": "Track map",
+  "hint": "Circuit map with start line, your car, the leader and lapped cars.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.trackMap",
+  "def": true
+ },
+ "tinyPedal.weather": {
+  "id": "tinyPedal.weather",
+  "kind": "toggle",
+  "label": "Weather strip",
+  "hint": "Air and track temperatures, rain, wetness, clock and headlights.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.weather",
+  "def": true
+ },
+ "tinyPedal.radar": {
+  "id": "tinyPedal.radar",
+  "kind": "toggle",
+  "label": "Proximity radar",
+  "hint": "Nearby cars and side-by-side overlap warnings.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.radar",
+  "def": true
+ },
+ "tinyPedal.radarSize": {
+  "id": "tinyPedal.radarSize",
+  "kind": "segmented",
+  "label": "Radar size",
+  "hint": "Diameter of TinyPedal's concentric proximity radar in the centre of the screen.",
+  "advanced": false,
+  "key": "hud.tinyPedal.radarSize",
+  "def": "medium",
+  "options": [
+   {
+    "id": "small",
+    "label": "Small"
+   },
+   {
+    "id": "medium",
+    "label": "Medium"
+   },
+   {
+    "id": "large",
+    "label": "Large"
+   }
+  ]
+ },
+ "tinyPedal.damage": {
+  "id": "tinyPedal.damage",
+  "kind": "toggle",
+  "label": "Car damage diagram",
+  "hint": "Bodywork, suspension and puncture state (shown when damaged).",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.damage",
+  "def": true
+ },
+ "tinyPedal.frictionCircle": {
+  "id": "tinyPedal.frictionCircle",
+  "kind": "toggle",
+  "label": "Friction circle & G-force",
+  "hint": "G-force plot with peak grip and live lateral and longitudinal G.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.frictionCircle",
+  "def": false
+ },
+ "tinyPedal.tyrePressure": {
+  "id": "tinyPedal.tyrePressure",
+  "kind": "toggle",
+  "label": "Tyre pressures",
+  "hint": "Live tyre pressures and deviation from target.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.tyrePressure",
+  "def": false
+ },
+ "tinyPedal.brakePressure": {
+  "id": "tinyPedal.brakePressure",
+  "kind": "toggle",
+  "label": "Brake pressure",
+  "hint": "Per-wheel brake pressure with ABS release.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.brakePressure",
+  "def": false
+ },
+ "tinyPedal.steeringMeter": {
+  "id": "tinyPedal.steeringMeter",
+  "kind": "toggle",
+  "label": "Steering angle meter",
+  "hint": "Steering bar with front-wheel angle in degrees.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.steeringMeter",
+  "def": false
+ },
+ "tinyPedal.wheelTelemetry": {
+  "id": "tinyPedal.wheelTelemetry",
+  "kind": "toggle",
+  "label": "Wheel load & slip",
+  "hint": "Vertical load share and slip angle for each wheel.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.wheelTelemetry",
+  "def": false
+ },
+ "tinyPedal.suspension": {
+  "id": "tinyPedal.suspension",
+  "kind": "toggle",
+  "label": "Ride height & rake",
+  "hint": "Ride height in millimetres and aerodynamic rake.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.suspension",
+  "def": false
+ },
+ "tinyPedal.pitEstimate": {
+  "id": "tinyPedal.pitEstimate",
+  "kind": "toggle",
+  "label": "Pit stop estimate",
+  "hint": "Box call, estimated pit stop time and next tyre compound.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.pitEstimate",
+  "def": false
+ },
+ "tinyPedal.navigation": {
+  "id": "tinyPedal.navigation",
+  "kind": "toggle",
+  "label": "Corner navigation",
+  "hint": "Current sector, corner number and name, and road gradient.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.navigation",
+  "def": false
+ },
  "raceEventCards": {
   "id": "raceEventCards",
   "kind": "toggle",
@@ -6134,6 +6418,12 @@ var texts = {
   },
   "gtSim": {
    "title": "ACC-Like elements"
+  },
+  "tinyPedal": {
+   "title": "TinyPedal widgets",
+   "description": "Toggle each core TinyPedal bar independently, or pick how the race list and radar display.",
+   "extraTitle": "TinyPedal · Telemetry & chassis",
+   "extraDescription": "Optional engineering widgets for G-force, tyre pressures, wheel load, suspension and pit stops."
   },
   "graphics": {
    "title": "Graphics"

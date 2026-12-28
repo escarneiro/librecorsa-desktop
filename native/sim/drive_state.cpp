@@ -92,9 +92,12 @@ DriveState stateOf(const DrivenCar& car) {
     out.tyreWindow = vehicle.tyre(true).data.heat.best;
     out.throttle = vehicle.lastInput().throttle;
     out.brake = vehicle.lastInput().brake;
+    out.wheelBrakes = vehicle.lastInput().brakes;
     out.stalled = from.drive.stall.stalled;
     const AirForces& air = from.air;
     out.chassis.height = 0.5 * (air.frontHeight + air.rearHeight);
+    out.chassis.frontHeight = air.frontHeight;
+    out.chassis.rearHeight = air.rearHeight;
     out.chassis.balance = air.downforce > 1.0 ? 100.0 * air.frontDownforce / air.downforce : 0.0;
     out.chassis.downforce = air.downforce;
     out.chassis.locking = from.drive.locking;

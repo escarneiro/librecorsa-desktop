@@ -2,6 +2,7 @@
 
 #include "app/hud_model.hpp"
 
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRadialGradient>
@@ -183,6 +184,138 @@ void RadarItem::paintZones(QPainter* painter, const hud::Radar& radar) const {
                       faded(kVoid, 0.55));
 }
 
+void RadarItem::paintTiny(QPainter* painter, const hud::Radar& radar) const {
+    constexpr double range = hud::Radar::kRange;
+    constexpr double wide = 5.2;
+    const QColor grid(0x88, 0x88, 0x88);
+    const QColor black(0, 0, 0);
+    const auto warning = [](int overlap) {
+        return overlap == 2 ? QColor(0xff, 0x66, 0x00) : QColor(0xff, 0xff, 0x00);
+    };
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->translate(width() / 2.0, height() / 2.0);
+    painter->scale(width() / (2.0 * range), height() / (2.0 * range));
+    QPainterPath disc;
+    disc.addEllipse(QPointF(0.0, 0.0), range, range);
+    painter->setClipPath(disc);
+    painter->fillPath(disc, faded(QColor(34, 34, 34), 0.52));
+
+    constexpr double kLine = 0.32;
+    struct Ring {
+        double radius, opacity, dash;
+    };
+    for (const auto& [radius, opacity, dash] :
+         {Ring{6.0, 0.45, 1.4}, Ring{12.0, 0.35, 1.8}, Ring{19.0, 0.28, 2.2}}) {
+        QPen pen(faded(grid, opacity), kLine, Qt::SolidLine, Qt::FlatCap);
+        pen.setDashPattern({dash / kLine, dash / kLine});
+        painter->setPen(pen);
+        painter->drawEllipse(QPointF(0.0, 0.0), radius, radius);
+    }
+    painter->setPen(QPen(faded(grid, 0.28), 0.25));
+    painter->drawLine(QPointF(0.0, -range), QPointF(0.0, range));
+    painter->drawLine(QPointF(-range, 0.0), QPointF(range, 0.0));
+    painter->setPen(QPen(faded(grid, 0.18), 0.22));
+    painter->drawLine(QPointF(-15.0, -15.0), QPointF(15.0, 15.0));
+    painter->drawLine(QPointF(-15.0, 15.0), QPointF(15.0, -15.0));
+
+    // Beside the car the ground lights up, the more the nearer
+    for (const std::optional<std::size_t>& side : {radar.left, radar.right}) {
+        if (!side)
+            continue;
+        const hud::Radar::Car& car = radar.cars[*side];
+        const bool left = car.side < 0;
+        const double x = left ? std::max(-range, car.blip.x - wide) : std::min(range - wide, car.blip.x);
+        const double opacity = 0.78 * std::max(0.5, car.opacity);
+        QLinearGradient light(x, 0.0, x + wide, 0.0);
+        light.setColorAt(left ? 1.0 : 0.0, faded(warning(car.overlap), opacity));
+        light.setColorAt(left ? 0.0 : 1.0, faded(warning(car.overlap), 0.0));
+        painter->fillRect(QRectF(x, -range, wide, 2.0 * range), light);
+    }
+    for (const hud::Radar::Car& car : radar.cars) {
+        painter->save();
+        painter->translate(car.blip.x, -car.blip.z);
+        painter->rotate(car.blip.yaw * kDegrees);
+        painter->setPen(QPen(faded(black, 0.7), 0.32));
+        painter->setBrush(
+            faded(car.overlap > 0 ? warning(car.overlap) : QColor(Qt::white), std::max(0.35, car.opacity)));
+        painter->drawRoundedRect(carBox(), 0.45, 0.45);
+        painter->restore();
+    }
+    painter->setPen(QPen(faded(black, 0.8), 0.36));
+    painter->setBrush(QColor(0xff, 0x44, 0x22));
+    painter->drawRoundedRect(carBox(), 0.45, 0.45);
+}
+
+void RadarItem::paintPanel(QPainter* painter, const hud::Radar& radar, bool square) const {
+    constexpr double range = hud::Radar::kRange;
+    const QColor grid = square ? QColor(0x84, 0x84, 0x84) : QColor(0x94, 0xa3, 0xb8);
+    const QColor player = square ? QColor(0xff, 0xd9, 0x59) : QColor(0xfc, 0xd3, 0x4d);
+    const QColor rim = square ? QColor(0, 0, 0) : QColor(15, 23, 42, 224);
+    const auto warning = [&](const hud::Radar::Car& car) {
+        return HudModel::colour(car.overlap == 2 ? hud::Tone::Loss : hud::Tone::Caution);
+    };
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QRectF whole(0.0, 0.0, width(), height());
+    if (square) {
+        painter->fillRect(whole, QColor(0, 0, 0, 204));
+        painter->setPen(QPen(QColor(255, 255, 255, 51), 1.0));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRect(whole.adjusted(0.5, 0.5, -0.5, -0.5));
+    } else {
+        painter->setPen(QPen(QColor(255, 255, 255, 26), 1.0));
+        painter->setBrush(QColor(30, 41, 59, 230));
+        painter->drawEllipse(whole.adjusted(0.5, 0.5, -0.5, -0.5));
+        QPainterPath disc;
+        disc.addEllipse(whole);
+        painter->setClipPath(disc);
+    }
+    if (square)
+        for (const std::optional<std::size_t>& side : {radar.left, radar.right}) {
+            if (!side)
+                continue;
+            const hud::Radar::Car& car = radar.cars[*side];
+            painter->fillRect(QRectF(car.side < 0 ? 1.0 : width() - 5.0, 9.0, 4.0, height() - 18.0),
+                              faded(car.overlap == 2 ? HudModel::colour(hud::Tone::Loss) : player,
+                                    std::max(0.6, car.opacity)));
+        }
+    painter->translate(width() / 2.0, height() / 2.0);
+    painter->scale(width() / (2.0 * range), height() / (2.0 * range));
+    painter->setBrush(Qt::NoBrush);
+    painter->setPen(QPen(faded(grid, square ? 0.35 : 0.28), 0.3));
+    painter->drawEllipse(QPointF(0.0, 0.0), 8.0, 8.0);
+    painter->setPen(QPen(faded(grid, square ? 0.2 : 0.18), 0.3));
+    painter->drawEllipse(QPointF(0.0, 0.0), 16.0, 16.0);
+    painter->setPen(QPen(faded(grid, square ? 0.18 : 0.14), 0.25));
+    painter->drawLine(QPointF(0.0, -range), QPointF(0.0, range));
+    painter->drawLine(QPointF(-range, 0.0), QPointF(range, 0.0));
+    if (!square)
+        for (const std::optional<std::size_t>& side : {radar.left, radar.right}) {
+            if (!side)
+                continue;
+            const hud::Radar::Car& car = radar.cars[*side];
+            const hud::RadarArc arc = hud::radarArc(car);
+            painter->setPen(QPen(faded(warning(car), std::max(0.6, car.opacity)),
+                                 car.overlap == 2 ? 2.1 : 1.5, Qt::SolidLine, Qt::RoundCap));
+            painter->drawArc(QRectF(-arc.radius, -arc.radius, 2.0 * arc.radius, 2.0 * arc.radius),
+                             static_cast<int>(std::lround(arc.from * kDegrees * 16.0)),
+                             static_cast<int>(std::lround((arc.to - arc.from) * kDegrees * 16.0)));
+        }
+    const double round = square ? 0.0 : 0.5;
+    for (const hud::Radar::Car& car : radar.cars) {
+        painter->save();
+        painter->translate(car.blip.x, -car.blip.z);
+        painter->rotate(car.blip.yaw * kDegrees);
+        painter->setPen(QPen(rim, square ? 0.35 : 0.3));
+        painter->setBrush(faded(car.overlap > 0 ? warning(car) : model_->radarColour(car.blip.car),
+                                std::max(square ? 0.35 : 0.3, car.opacity)));
+        painter->drawRoundedRect(carBox(), round, round);
+        painter->restore();
+    }
+    painter->setPen(QPen(rim, 0.35));
+    painter->setBrush(player);
+    painter->drawRoundedRect(carBox(), round, round);
+}
+
 void RadarItem::paint(QPainter* painter) {
     if (!model_)
         return;
@@ -193,6 +326,14 @@ void RadarItem::paint(QPainter* painter) {
     }
     if (zones_) {
         paintZones(painter, radar);
+        return;
+    }
+    if (guise_ == QLatin1String("tinypedal")) {
+        paintTiny(painter, radar);
+        return;
+    }
+    if (!guise_.isEmpty()) {
+        paintPanel(painter, radar, guise_ == QLatin1String("racevision"));
         return;
     }
     const double range = range_;

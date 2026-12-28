@@ -3,8 +3,9 @@ import LibreCorsa.Native
 import "../ui"
 import "../hud/layouts.js" as Layouts
 
-// Every HUD layout as a grid of pictures (the web's HudLayoutPicker.tsx), as wide as the card lets them be
-Flow {
+// Every HUD layout as a grid of pictures (the web's HudLayoutPicker.tsx), as wide as the card lets them be: the game's own,
+// then those after other open-source projects' HUDs, each with its author and a link to its source under it
+Column {
     id: picker
 
     /// The one chosen
@@ -13,25 +14,81 @@ Flow {
 
     signal chosen(string id)
 
-    spacing: 8
+    spacing: 16
 
-    Repeater {
-        model: Layouts.layouts
+    component Grid: Flow {
+        id: grid
 
-        MediaTile {
-            required property var modelData
+        property var layouts: []
 
-            objectName: "hudLayout-" + modelData.id
-            width: Math.floor((picker.width - (picker.columns - 1) * picker.spacing) / picker.columns)
-            title: modelData.label
-            source: "qrc:/hud/" + modelData.id + ".png"
-            chosen: modelData.id === picker.value
-            Nav.entry: chosen
-            Accessible.role: Accessible.RadioButton
-            Accessible.name: modelData.label
-            Accessible.description: modelData.detail
-            Accessible.checked: chosen
-            onSelected: picker.chosen(modelData.id)
+        width: picker.width
+        spacing: 8
+
+        Repeater {
+            model: grid.layouts
+
+            Column {
+                id: cell
+
+                required property var modelData
+
+                width: Math.floor((picker.width - (picker.columns - 1) * grid.spacing) / picker.columns)
+                spacing: 4
+
+                MediaTile {
+                    objectName: "hudLayout-" + cell.modelData.id
+                    width: parent.width
+                    title: cell.modelData.label
+                    source: "qrc:/hud/" + cell.modelData.id + ".png"
+                    chosen: cell.modelData.id === picker.value
+                    Nav.entry: chosen
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: cell.modelData.label
+                    Accessible.description: cell.modelData.detail + (cell.modelData.author ? ". By " + cell.modelData.author : "")
+                    Accessible.checked: chosen
+                    onSelected: picker.chosen(cell.modelData.id)
+                }
+                // For the pointer only: the pad and the arrows go from tile to tile
+                Item {
+                    visible: cell.modelData.author !== undefined
+                    x: 13
+                    width: credit.width
+                    height: 16
+
+                    Row {
+                        id: credit
+
+                        spacing: 4
+                        UiText {
+                            objectName: "hudCredit-" + cell.modelData.id
+                            role: "hint"
+                            size: 11
+                            lineHeightFactor: 1.45
+                            font.underline: true
+                            color: over.containsMouse ? Theme.chalk : Theme.slate
+                            text: "by " + (cell.modelData.author ?? "") + " · " + (cell.modelData.licence ?? "")
+                        }
+                        Icon { anchors.verticalCenter: parent.verticalCenter; name: "externalLink"; size: 12; colour: over.containsMouse ? Theme.chalk : Theme.slate }
+                    }
+                    MouseArea {
+                        id: over
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Qt.openUrlExternally(cell.modelData.link)
+                    }
+                }
+            }
         }
     }
+
+    Grid { layouts: Layouts.layouts.filter(l => !l.author) }
+    Column {
+        width: parent.width
+        spacing: 4
+        UiText { role: "rowLabel"; text: "Third-party" }
+        UiText { width: parent.width; role: "hint"; wrapMode: Text.Wrap; text: "Recreated from other open-source HUD projects, credited to their authors." }
+    }
+    Grid { layouts: Layouts.layouts.filter(l => l.author) }
 }

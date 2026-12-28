@@ -19,6 +19,7 @@ recreation of another project: adamikoo designed it for LibreCorsa and contribut
 - Layout: TinyPedal by s-victor (Xiang / S.Victor) and contributors, `src/components/hud/styles/TinyPedalHud.tsx`,
   `src/components/hud/styles/TinyPedalWidgets.tsx`, `src/components/hud/styles/tinypedal-data.ts`,
   `src/components/hud/styles/tinypedal.module.css`
+- In the desktop version: `native/app/qml/hud/TinyPedalLayout.qml`, `native/hud/tiny_pedal.cpp`
 - Source: https://github.com/TinyPedal/TinyPedal, Copyright (C) 2022-2026 TinyPedal developers
 - Licence: GNU General Public License v3.0 or later (GPL-3.0-or-later). Section 13 of the GPL v3 and of the GNU
   AGPL v3 lets the two be combined: this layout stays under the GPL v3's terms (full text in the Blocks section
@@ -36,6 +37,7 @@ recreation of another project: adamikoo designed it for LibreCorsa and contribut
 ### irDashies
 
 - Layout: irDashies by tariknz, `src/components/hud/styles/IrDashiesHud.tsx`
+- In the desktop version: `native/app/qml/hud/IrDashiesLayout.qml`
 - Source: https://github.com/tariknz/irdashies
 - Licence: MIT
 
@@ -66,6 +68,7 @@ SOFTWARE.
 ### RaceVision
 
 - Layout: RaceVision by mpavich2, `src/components/hud/styles/RaceVisionHud.tsx`
+- In the desktop version: `native/app/qml/hud/RaceVisionLayout.qml`
 - Source: https://github.com/mpavich2/RaceVision
 - Licence: MIT, as the project's licence file states it (below, unchanged)
 
@@ -96,6 +99,7 @@ SOFTWARE.
 ### Head to Head
 
 - Layout: Head to Head by emilioSp, `src/components/hud/styles/HeadToHeadHud.tsx`
+- In the desktop version: `native/app/qml/hud/HeadToHeadLayout.qml`
 - Source: https://github.com/emilioSp/h2h-iracing
 - Licence: MIT
 

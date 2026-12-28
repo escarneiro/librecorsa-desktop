@@ -809,7 +809,9 @@ const char* SelfTest::tryRaceScreens() {
     for (const Table& table :
          {Table{"racing-line", "racingLineRow", 4}, Table{"endurance", "enduranceRow", 4},
           Table{"touring", "gtRow", 4}, Table{"formula", "f1Row", 4}, Table{"gt-sim", "accRow", 7},
-          Table{"pit-wall", "pitWallRow", 4}}) {
+          Table{"tinypedal", "tinyNear", 4}, Table{"irdashies", "irOrder", 4},
+          Table{"racevision", "visionOrder", 4}, Table{"racevision", "visionNear", 4},
+          Table{"h2h", "h2hAhead", 1}, Table{"pit-wall", "pitWallRow", 4}}) {
         scene.setSettings({{"hud.preset", table.layout}});
         const auto drawn = [&] {
             int count = 0;
@@ -832,6 +834,12 @@ const char* SelfTest::tryRaceScreens() {
             (layout == QLatin1String("formula") && text("f1Place") != "4") ||
             (layout == QLatin1String("gt-sim") && text("accPlace") != "P4"))
             return "a game's layout doesn't show the player's place";
+        // The player is last: a car ahead, none behind
+        const QVariantMap duel = hud->otherModel().duel();
+        if (layout == QLatin1String("h2h") &&
+            (duel["place"].toInt() != 4 || duel["ahead"].toMap()["place"].toInt() != 3 ||
+             !duel["behind"].toMap().isEmpty()))
+            return "Head to Head doesn't show who is ahead";
         // The start as a ring is GT-Like's alone
         auto* ring = root->findChild<QQuickItem*>("startRing");
         if (ring == nullptr || (ring->property("turn").toMap().isEmpty() && ring->isVisible()))
@@ -1455,6 +1463,12 @@ const char* SelfTest::tryInput() {
         if (link == nullptr || !QMetaObject::invokeMethod(link, "clicked"))
             return "the quick settings have no way to the HUD's page";
         QCoreApplication::sendPostedEvents();
+        // Those after other projects' HUDs say whose they are
+        const QQuickItem* credit = shownItem(screen, "hudCredit-tinypedal");
+        if (credit == nullptr ||
+            credit->property("text").toString() != QStringLiteral("by s-victor \u00b7 GPL-3.0") ||
+            visibleItem(screen, "hudCredit-blade") != nullptr)
+            return "the HUD's third-party layouts don't name their authors";
         QQuickItem* tile = shownItem(screen, "hudLayout-bare");
         if (tile == nullptr)
             return "the HUD's page has no pictures of the layouts";
@@ -2803,6 +2817,10 @@ const char* SelfTest::tryLayouts() {
         scene.changeSettings(before);
         return problem;
     }
+    if (const char* problem = tryOtherLayouts()) {
+        scene.changeSettings(before);
+        return problem;
+    }
     // One that isn't here yet, as a later version may have saved it
     scene.setSettings({{"hud.preset", "grand-prix"}, {"hud.inputTrace", false}});
     const bool other = driveUntil(3.0, [&](const DriveState&) { return shows("hudBlade"); });
@@ -2875,6 +2893,74 @@ const char* SelfTest::tryGameLayouts() {
         return "the ACC-Like layout doesn't show the drive";
     if (!switched("hud.gtSim.show.tyres", "accTyres") || !switched("hud.gtSim.show.timing", "accTiming"))
         return "the ACC-Like layout's parts don't follow their settings";
+    return nullptr;
+}
+
+const char* SelfTest::tryOtherLayouts() {
+    SceneControls& scene = window_.scene();
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
+    const HudOthers& others = hud->otherModel();
+    QQuickItem* root = window_.overlay()->root();
+    const auto shows = [&](const char* name) { return visibleItem(root, name) != nullptr; };
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto place = [&](const char* name) {
+        const QQuickItem* item = root->findChild<QQuickItem*>(name);
+        return item != nullptr ? item->mapRectToScene(item->boundingRect()) : QRectF();
+    };
+    const auto soon = [&](auto&& holds) {
+        return driveUntil(3.0, [&](const DriveState&) { return holds(); });
+    };
+
+    scene.setSettings({{"hud.preset", "tinypedal"}});
+    if (!soon([&] {
+            return shows("tinyCentre") && shows("tinySession") && shows("tinyTiming") && shows("tinyLeds") &&
+                   text("tinySpeed").toInt() == hud->speed().toInt() && others.fuel()["some"].toBool() &&
+                   others.tyres().size() == 4;
+        }))
+        return "the TinyPedal layout doesn't show the drive";
+    // The pedals' trail goes on
+    const double at = others.trailNow();
+    if (!soon([&] {
+            return others.trailNow() > at && others.trail().last(others.trailNow(), 5000.0).size() > 1;
+        }))
+        return "the pedals' trail stands still";
+    // Its parts go and come: one that starts shown, one that starts hidden
+    scene.setSettings({{"hud.tinyPedal.show.rpmLed", false}, {"hud.tinyPedal.show.steeringMeter", true}});
+    if (!soon([&] { return !shows("tinyLeds") && shows("tinySteering"); }))
+        return "the TinyPedal layout's parts don't follow their settings";
+    scene.setSettings({{"hud.tinyPedal.show.rpmLed", true}, {"hud.tinyPedal.show.steeringMeter", false}});
+    if (!soon([&] { return shows("tinyLeds") && !shows("tinySteering"); }))
+        return "the TinyPedal layout's parts don't come back";
+
+    scene.setSettings({{"hud.preset", "irdashies"}});
+    if (!soon([&] {
+            return shows("irCentre") && !shows("tinyCentre") && shows("irTimer") && !shows("irStandings") &&
+                   text("irSpeed") == hud->speed() && text("irGear") == hud->gear() &&
+                   // The notices start under the delta's bar
+                   (!shows("irDelta") || place("hudNotices").top() >= place("irDelta").bottom());
+        }))
+        return "the irDashies layout doesn't show the drive";
+
+    scene.setSettings({{"hud.preset", "racevision"}});
+    if (!soon([&] {
+            // The minutes of its times have two figures
+            return shows("visionPill") && !shows("irCentre") && shows("visionLaps") &&
+                   !shows("visionAround") && text("visionGear") == hud->gear() &&
+                   text("visionClass") == "Road" && others.best().size() == hud->best().size() + 1 &&
+                   text("visionRunning") != "";
+        }))
+        return "the RaceVision layout doesn't show the drive";
+
+    scene.setSettings({{"hud.preset", "h2h"}});
+    if (!soon([&] {
+            return shows("h2hCells") && !shows("visionPill") && shows("h2hOwn") && shows("h2hRunning") &&
+                   !shows("h2hAhead") && !shows("h2hDelta") && text("h2hSpeed") == hud->speed() &&
+                   text("h2hGear") == hud->gear();
+        }))
+        return "the Head to Head layout doesn't show the drive";
     return nullptr;
 }
 

@@ -49,6 +49,13 @@ Item {
     property real rim: 2
     /// Whose place is on their dot, by it
     property var numbered: place => true
+    /// Their colour, and the rim round the player's; whether that one has a number, and whether who is out is still there
+    property var carColour: car => car.colour
+    property color ownRim: Theme.void_
+    property real ownRimWidth: 2.5
+    property bool ownNumber: true
+    property bool retired: true
+    property color ringColour: Theme.alpha(Theme.chalk, ring)
 
     readonly property bool local: model.mapLocal
     readonly property point car: model.mapCar
@@ -188,7 +195,7 @@ Item {
         antialiasing: true
         color: "transparent"
         border.width: 1.5
-        border.color: Theme.alpha(Theme.chalk, map.ring)
+        border.color: map.ringColour
     }
 
     component Dot: Rectangle {
@@ -226,11 +233,11 @@ Item {
             readonly property bool placed: car.position !== undefined && map.numbered(Number(car.position))
 
             objectName: "hudMapCar"
-            visible: car.shown === true
+            visible: car.shown === true && (map.retired || !car.out)
             opacity: car.out ? 0.5 : 1
             at: Qt.point(car.x, car.y)
             reach: (placed ? map.dot : map.plainDot) + map.rim / 2
-            color: car.colour ?? "transparent"
+            color: (car.x !== undefined && map.carColour(car)) || "transparent"
             border.width: map.rim
             number: placed ? car.position : ""
             numberSize: map.figure
@@ -265,10 +272,11 @@ Item {
         objectName: "hudMapPlayer"
         visible: !map.arrow && !(map.halo && map.local)
         at: map.car
-        reach: map.ownDot + 1.25
+        reach: map.ownDot + map.ownRimWidth / 2
         color: map.ownColour
-        border.width: 2.5
-        number: map.model.mapPlace > 0 && !map.halo ? map.model.mapPlace : ""
+        border.width: map.ownRimWidth
+        border.color: map.ownRim
+        number: map.model.mapPlace > 0 && !map.halo && map.ownNumber ? map.model.mapPlace : ""
         numberSize: map.ownFigure
         ink: map.ownInk
     }

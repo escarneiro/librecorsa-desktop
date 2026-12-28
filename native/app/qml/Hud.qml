@@ -558,7 +558,8 @@ Item {
         id: layout
 
         /// By the web's names (layouts.js)
-        readonly property var kinds: ({ blade: blade, trackside: trackside, "pit-wall": pitWall, endurance: endurance, "racing-line": racingLine, bare: minimal, touring: gtLike, formula: f1Like, "gt-sim": accLike })
+        readonly property var kinds: ({ blade: blade, trackside: trackside, "pit-wall": pitWall, endurance: endurance, "racing-line": racingLine, bare: minimal, touring: gtLike, formula: f1Like, "gt-sim": accLike,
+                                          tinypedal: tinyPedal, irdashies: irDashies, racevision: raceVision, h2h: headToHead })
 
         objectName: "hudLayout"
         anchors.fill: parent
@@ -671,6 +672,59 @@ Item {
                 editor: hud.editor
                 className: hud.className
                 classColour: hud.classColour
+            }
+        }
+        Component {
+            id: tinyPedal
+
+            TinyPedalLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+            }
+        }
+        Component {
+            id: irDashies
+
+            IrDashiesLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+            }
+        }
+        Component {
+            id: raceVision
+
+            RaceVisionLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
+                className: hud.className
+            }
+        }
+        Component {
+            id: headToHead
+
+            HeadToHeadLayout {
+                model: hud.model
+                race: hud.race
+                day: hud.day
+                settings: hud.settings
+                racing: hud.racing
+                mirrorEnd: hud.mirrorEnd
+                editor: hud.editor
             }
         }
         Component {

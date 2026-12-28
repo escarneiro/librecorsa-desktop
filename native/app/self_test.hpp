@@ -64,6 +64,7 @@ private:
     const char* tryLapCard();
     const char* tryLayouts();
     const char* tryGameLayouts();
+    const char* tryOtherLayouts();
     /// From the settings' page of the HUD, with Minimal chosen
     const char* tryHudEditor(QQuickItem* settings);
     const char* tryCarsAbout();

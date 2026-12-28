@@ -81,6 +81,7 @@ import {
   wheelSteerFilters,
 } from "../../src/components/settings/defs";
 import { GT_SIM_ROWS } from "../../src/components/settings/gt-sim-rows";
+import { TINYPEDAL_CORE_ROWS, TINYPEDAL_EXTRA_ROWS } from "../../src/components/settings/tinypedal-rows";
 import { choice, toggle, wheel, type ChoiceDef, type RowDef, type SliderDef } from "../../src/components/settings/fields";
 import type { SettingsEnv } from "../../src/components/settings/env";
 import { steeringFeel } from "../../src/components/menu/steps/ControllerStep";
@@ -140,6 +141,14 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   "gtLike.order": {
     hint: "Shows your position and nearby cars with gaps, gap bars and trend arrows.",
     why: "online comes with milestone 11",
+  },
+  "tinyPedal.gear": {
+    hint: "Gear, speed, shift warning and RPM bar.",
+    why: "no car here has a battery",
+  },
+  "tinyPedal.onboard": {
+    hint: "TC, ABS, brake bias, migration and engine map.",
+    why: "no car here has a battery or moving wings",
   },
   "gtSim.cluster": {
     hint: "Gear, revs, speed, fuel, pedals and driver aids.",
@@ -349,6 +358,8 @@ add(raceMessages);
 add(fullPodium);
 for (const row of gtLikeRows) add(row);
 for (const row of GT_SIM_ROWS) add(row);
+// No car here has a battery
+for (const row of [...TINYPEDAL_CORE_ROWS, ...TINYPEDAL_EXTRA_ROWS]) if (row.id !== "tinyPedal.electricMotor") add(row);
 add(raceEventCards);
 add(hudAdvanced.find((row) => row.id === "towerGaps")!);
 add(hudAdvanced.find((row) => row.id === "mfdAutoCollapse")!);
@@ -423,6 +434,7 @@ const texts = {
     interface: settingsText.display.interface,
     hud: { title: settingsText.display.hud.title, gtLikeTitle: settingsText.display.hud.gtLikeTitle, gtLikeDescription: settingsText.display.hud.gtLikeDescription },
     gtSim: { title: settingsText.display.gtSim.title },
+    tinyPedal: { ...settingsText.display.tinyPedal, extraDescription: "Optional engineering widgets for G-force, tyre pressures, wheel load, suspension and pit stops." },
     graphics: { title: settingsText.display.graphics.title },
   },
   pedals: setupText.pedals,

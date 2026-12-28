@@ -21,6 +21,8 @@ add_executable(librecorsa-desktop
     hud_editor_model.hpp
     hud_games.cpp
     hud_games.hpp
+    hud_others.cpp
+    hud_others.hpp
     hud_model.cpp
     hud_model.hpp
     hud_tables.cpp
@@ -35,6 +37,8 @@ add_executable(librecorsa-desktop
     input_status.cpp
     input_trace_item.cpp
     input_trace_item.hpp
+    pedal_trail_item.cpp
+    pedal_trail_item.hpp
     radar_item.cpp
     radar_item.hpp
     input_status.hpp
@@ -96,6 +100,10 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/Title.qml
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
     qml/hud/AccLikeLayout.qml
+    qml/hud/HeadToHeadLayout.qml
+    qml/hud/IrDashiesLayout.qml
+    qml/hud/RaceVisionLayout.qml
+    qml/hud/TinyPedalLayout.qml
     qml/hud/Arc.qml
     qml/hud/BladeLayout.qml
     qml/hud/CircuitMap.qml

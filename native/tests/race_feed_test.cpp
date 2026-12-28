@@ -475,6 +475,13 @@ TEST_CASE("the map has the race's other cars, the leader last") {
     race.order[1].car = 2;
     race.order[1].out = true;
     race.order[1].s = 100.0;
+    // To the nearest whole lap of the player's
+    const auto me = std::ranges::find(race.order, true, &RaceState::Standing::player);
+    REQUIRE(me != race.order.end());
+    me->distance = 1000.0;
+    race.order[0].distance = 2700.0;
+    race.order[1].distance = 300.0;
+    race.order[1].inPits = true;
     const std::vector<MapCar> cars = mapCars(race, 800.0);
     REQUIRE(cars.size() == 2);
     CHECK(cars[0].car == 2);
@@ -485,4 +492,10 @@ TEST_CASE("the map has the race's other cars, the leader last") {
     CHECK(cars[1].position == 1);
     CHECK(cars[1].progress == 0.5);
     CHECK(!cars[1].out);
+    CHECK(cars[0].inPits);
+    CHECK(!cars[1].inPits);
+    CHECK(!cars[0].leads);
+    CHECK(cars[1].leads);
+    CHECK(cars[0].laps == -1);
+    CHECK(cars[1].laps == 2);
 }

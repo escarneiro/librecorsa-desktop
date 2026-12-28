@@ -212,7 +212,11 @@ FocusScope {
                 { title: texts.display.hud.gtLikeTitle, description: () => texts.display.hud.gtLikeDescription, shown: () => values["hud.preset"] === "touring",
                   rows: ["gtLike.order", "gtLike.timer", "gtLike.chimes", "gtLike.map", "gtLike.lapList", "gtLike.cluster", "gtLike.revCounter", "gtLike.pedals", "gtLike.tyres", "gtLike.tyrePressure", "gtLike.damage", "gtLike.aids", "gtLike.blindSpot", "gtLike.mfdRadar", "gtLike.overtake", "gtLike.countdown", "gtLike.countdownBeeps", "gtLike.pitPanel", "gtLike.session", "gtLike.brakeCue"] },
                 { title: texts.display.gtSim.title, shown: () => values["hud.preset"] === "gt-sim",
-                  rows: ["gtSim.timing", "gtSim.session", "gtSim.banner", "gtSim.relative", "gtSim.list", "gtSim.radar", "gtSim.radarSize", "gtSim.cluster", "gtSim.tyres", "gtSim.damage", "gtSim.pit"] }] },
+                  rows: ["gtSim.timing", "gtSim.session", "gtSim.banner", "gtSim.relative", "gtSim.list", "gtSim.radar", "gtSim.radarSize", "gtSim.cluster", "gtSim.tyres", "gtSim.damage", "gtSim.pit"] },
+                { title: texts.display.tinyPedal.title, description: () => texts.display.tinyPedal.description, shown: () => values["hud.preset"] === "tinypedal",
+                  rows: ["tinyPedal.session", "tinyPedal.list", "tinyPedal.timing", "tinyPedal.deltabest", "tinyPedal.flag", "tinyPedal.gear", "tinyPedal.rpmLed", "tinyPedal.trailing", "tinyPedal.pedal", "tinyPedal.steeringWheel", "tinyPedal.onboard", "tinyPedal.fuel", "tinyPedal.tyreTemp", "tinyPedal.tyreWear", "tinyPedal.brakeTemp", "tinyPedal.trackMap", "tinyPedal.weather", "tinyPedal.radar", "tinyPedal.radarSize", "tinyPedal.damage"] },
+                { title: texts.display.tinyPedal.extraTitle, description: () => texts.display.tinyPedal.extraDescription, shown: () => values["hud.preset"] === "tinypedal",
+                  rows: ["tinyPedal.frictionCircle", "tinyPedal.tyrePressure", "tinyPedal.brakePressure", "tinyPedal.steeringMeter", "tinyPedal.wheelTelemetry", "tinyPedal.suspension", "tinyPedal.pitEstimate", "tinyPedal.navigation"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
                 { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
@@ -492,7 +496,8 @@ FocusScope {
             return scene.carForces <= (scene.carForce.gain === undefined ? 0 : 1);
         // Of a part of the HUD's layout that is off
         const part = ({ "gtLike.revCounter": "hud.gtLike.cluster", "gtLike.tyrePressure": "hud.gtLike.tyres", "gtLike.countdownBeeps": "hud.gtLike.countdown",
-                        "gtSim.list": "hud.gtSim.show.relative", "gtSim.radarSize": "hud.gtSim.show.radar" })[row.id];
+                        "gtSim.list": "hud.gtSim.show.relative", "gtSim.radarSize": "hud.gtSim.show.radar",
+                        "tinyPedal.radarSize": "hud.tinyPedal.show.radar" })[row.id];
         if (part !== undefined)
             return !values[part];
         return row.id === "trackEdgeColour" && !values["racingLineStyle.edges"];

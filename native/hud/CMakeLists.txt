@@ -50,6 +50,10 @@ add_library(lcd_hud STATIC
     shift_beep.hpp
     start_board.cpp
     start_board.hpp
+    third_party.cpp
+    third_party.hpp
+    tiny_pedal.cpp
+    tiny_pedal.hpp
     tyre_card.cpp
     tyre_card.hpp)
 target_include_directories(lcd_hud PUBLIC ${PROJECT_SOURCE_DIR})

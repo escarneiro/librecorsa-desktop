@@ -5,6 +5,7 @@
 #include "app/glass_area.hpp"
 #include "app/input_status.hpp"
 #include "app/input_trace_item.hpp"
+#include "app/pedal_trail_item.hpp"
 #include "app/radar_item.hpp"
 #include "app/scene_controls.hpp"
 #include "app/sound_test.hpp"
@@ -29,6 +30,7 @@ QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, const QUrl& pa
     static const bool registered = [] {
         qmlRegisterType<GlassArea>("LibreCorsa.Native", 1, 0, "GlassArea");
         qmlRegisterType<InputTraceItem>("LibreCorsa.Native", 1, 0, "InputTraceItem");
+        qmlRegisterType<PedalTrailItem>("LibreCorsa.Native", 1, 0, "PedalTrailItem");
         qmlRegisterType<RadarItem>("LibreCorsa.Native", 1, 0, "RadarItem");
         qmlRegisterType<FocusNav>("LibreCorsa.Native", 1, 0, "FocusNav");
         qmlRegisterUncreatableType<Nav>("LibreCorsa.Native", 1, 0, "Nav", "Nav only marks parts: Nav.zone and so on");

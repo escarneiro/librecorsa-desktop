@@ -901,7 +901,7 @@ messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first
 | [x] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
 | [x] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
 | [x] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
-| [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
+| [x] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
 | [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
 
 The rest of the web's HUD belongs to other milestones: the full-screen podium and its row came with 8.18, the
@@ -1024,6 +1024,19 @@ H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
 - Other than in the web: a silhouette stands where GT-Like's card has the passed car's picture; GT-Like and ACC-Like share
   one pit panel; ACC-Like's lists have no driver names. Left out: what only online races have (the connection's meter,
   "Lapped car ahead": milestone 11), and what no car here has (battery, overtake, moving wing)
+
+#### H.9, what it built
+
+- **TinyPedal** (28 rows in Settings: a switch for each part, which race list, how large the radar), **irDashies**,
+  **RaceVision** and **Head to Head**, each a part of its own in `app/qml/hud`, with its project, author and licence at the
+  file's head. The picker has them apart under "Third-party", with the author, the licence and a link to the source under
+  each picture; `THIRD_PARTY_NOTICES.md`, which every package already carries, names the port's files too
+- What they work out is in `hud/tiny_pedal` and `hud/third_party`, put together by `app/hud_others` (the model's `others`),
+  and compared with the web's own code to the last bit (`tools/third-party-reference.ts`: colours, revs, fuel, flags, lists,
+  neighbours, texts, the bars for a car alongside). The physics now also tell the ride heights and each wheel's brake
+- Other than in the web: codes stand where it has drivers' names. TinyPedal's pit estimate shows the longer of tyres and repair. Head to
+  Head's face (Courier New) is the system's, or what it puts in its place. Left out: battery, electric motor and moving wing
+  (no car here has them) and "lights off by hand"
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 

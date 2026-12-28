@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/hud_games.hpp"
+#include "app/hud_others.hpp"
 #include "app/hud_tables.hpp"
 #include "hud/blade.hpp"
 #include "hud/cars_about.hpp"
@@ -117,6 +118,8 @@ class HudModel : public QObject {
 
     /// What the GT-Like, F1-Like and ACC-Like layouts show beside them
     Q_PROPERTY(QObject* games READ games CONSTANT)
+    /// And what those after other projects' HUDs do (HudOthers)
+    Q_PROPERTY(QObject* others READ others CONSTANT)
 
     // What only some layouts show, worked out while one of them does (`setLayout`)
     /// Rev lights from the left, transparent while dark
@@ -340,6 +343,8 @@ public:
     HudTables& tableModel() { return tables_; }
     QObject* games() { return &games_; }
     HudGames& gameModel() { return games_; }
+    QObject* others() { return &others_; }
+    HudOthers& otherModel() { return others_; }
     QVariantMap beside() const;
     double closeRadarOpacity() const;
     double radarOpacity() const { return radar_.opacity; }
@@ -452,6 +457,7 @@ private:
     double clutch_ = 0.0;
     HudTables tables_;
     HudGames games_;
+    HudOthers others_;
     // The aids work on the pedals
     bool tractionWorks_ = false;
     bool absWorks_ = false;

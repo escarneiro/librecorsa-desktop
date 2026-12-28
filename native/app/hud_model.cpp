@@ -564,6 +564,18 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
                    .fuelPerLap = in.fuelPerLap,
                    .drivers = drivers,
                    .radar = radar_});
+    others_.update(car, in,
+                   {.runId = runId,
+                    .nowMs = nowMs,
+                    .lap = std::max(1, times.lap - lapBase_),
+                    .seconds = driven_,
+                    .lapLength = trackLength_,
+                    .drivers = drivers,
+                    .radar = radar_,
+                    .book = tables_.book(),
+                    .track = *track_,
+                    .force = reading_,
+                    .pressure = pressure_});
     if (shown_ && readings == r_ && same && car.compound == compound_)
         return;
     const bool cells = !sameCells(readings, r_) || car.compound != compound_;
@@ -578,6 +590,7 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
 void HudModel::setLayout(const std::string& layout) {
     parts_ = layout != "blade";
     games_.setLayout(layout);
+    others_.setLayout(layout);
 }
 
 QVariantList HudModel::revLights(int lights) const {
@@ -837,6 +850,9 @@ bool HudModel::updateMapCars(const RaceState* race, const RaceDrivers& drivers) 
                                    {"colour", colour},
                                    {"dark", hud::darkInkOn(colour.mid(1).toUInt(nullptr, 16))},
                                    {"out", cars[i].out},
+                                   {"inPits", cars[i].inPits},
+                                   {"leads", cars[i].leads},
+                                   {"laps", cars[i].laps},
                                    {"size", hud::dotNumberSize(cars[i].position, false)}});
         }
     }

@@ -268,6 +268,43 @@ struct AccLikeSettings {
     bool operator==(const AccLikeSettings&) const = default;
 };
 
+/// The parts of the TinyPedal one (`hud.tinyPedal`)
+struct TinyPedalSettings {
+    bool session = true;
+    bool timing = true;
+    bool deltabest = true;
+    bool flag = true;
+    bool gear = true;
+    bool rpmLed = true;
+    bool trailing = true;
+    bool pedal = true;
+    bool steeringWheel = true;
+    bool onboard = true;
+    bool fuel = true;
+    bool tyreTemp = true;
+    bool tyreWear = true;
+    bool brakeTemp = true;
+    bool trackMap = true;
+    bool weather = true;
+    bool radar = true;
+    bool damage = true;
+    // Off until asked for
+    bool frictionCircle = false;
+    bool tyrePressure = false;
+    bool brakePressure = false;
+    bool steeringMeter = false;
+    bool wheelTelemetry = false;
+    bool suspension = false;
+    bool pitEstimate = false;
+    bool navigation = false;
+    /// "relative" (near on the road), "standings", "both" or "off"
+    std::string list = "relative";
+    /// "small", "medium" or "large"
+    std::string radarSize = "medium";
+
+    bool operator==(const TinyPedalSettings&) const = default;
+};
+
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
     /// reads as none), or none for the car's own
@@ -360,6 +397,7 @@ struct PlayerSettings {
     bool startCamera = true;
     GtLikeSettings gtLike;
     AccLikeSettings accLike;
+    TinyPedalSettings tinyPedal;
     /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
     /// (`hud.mfdAutoCollapse`)
     bool mfdFolds = false;

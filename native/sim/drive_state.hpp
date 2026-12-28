@@ -56,6 +56,9 @@ struct ChassisReading {
     std::array<double, kWheels> gripUsed{};
     /// Of the floor over the road, between the axles (m)
     double height = 0.0;
+    // And over each axle (m)
+    double frontHeight = 0.0;
+    double rearHeight = 0.0;
     /// The front's share of the downforce (percent), 0 without any
     double balance = 0.0;
     /// N
@@ -85,6 +88,8 @@ struct DriveState {
     // Shares that the aids leave: below 1 they are working
     double traction = 1.0;
     double brakes = 1.0;
+    /// And what the ABS leaves to each wheel
+    std::array<double, kWheels> wheelBrakes{1.0, 1.0, 1.0, 1.0};
     /// The player's levels of the aids
     AidLevels aids;
     bool autopilot = false;
