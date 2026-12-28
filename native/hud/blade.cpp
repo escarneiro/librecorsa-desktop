@@ -155,7 +155,9 @@ BladeReadings bladeReadings(const BladeInputs& t) {
         sessionBest = t.race->best;
     const bool bestIsSession = t.bestLapTimeMs && sessionBest && *t.bestLapTimeMs <= *sessionBest + 0.5;
     const std::optional<double> optimal = idealLapMs(t.bestSectorTimesMs);
-    const std::optional<double> predicted = t.outLap ? std::nullopt : predictedLapMs(t.bestLapTimeMs, t.deltaS);
+    const std::optional<double> predicted =
+        t.outLap ? std::nullopt
+                 : predictedLapMs(t.deltaLapTimeMs ? t.deltaLapTimeMs : t.bestLapTimeMs, t.deltaS);
     r.lapClock = formatLapClock(t.currentLapTimeMs, t.outLap);
     r.lapInvalid = t.lapInvalid;
     r.tag = t.lapInvalid                               ? BladeReadings::Tag::Invalid

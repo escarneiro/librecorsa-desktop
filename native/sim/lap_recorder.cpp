@@ -29,7 +29,8 @@ double rounded(double x, double places) {
 
 } // namespace
 
-LapRecorder::LapRecorder(double length, std::span<const Turn> turns) : length_(length) {
+LapRecorder::LapRecorder(double length, std::span<const Turn> turns, Owner owner)
+    : length_(length), owner_(std::move(owner)) {
     for (const Turn& turn : turns)
         corners_.push_back(
             {.turn = turn, .reach = js::min(kCornerReach, length / 2.0), .best = std::nullopt});
@@ -59,30 +60,77 @@ void LapRecorder::beginLap(bool seen) {
     seen_ = seen;
     valid_ = true;
     autopilot_ = false;
-    samples_.clear();
+    wallHit_ = false;
+    sampledAt_.reset();
+    conditions_.reset();
+    devices_.clear();
+    data_.clear();
+}
+
+void LapRecorder::addSample(const Frame& frame, double t) {
+    const Vector3& p = frame.position;
+    const Quaternion& q = frame.orientation;
+    data_.insert(data_.end(),
+                 {rounded(t, 1e3), rounded(frame.s, 10.0), rounded(p.x, 100.0), rounded(p.y, 100.0),
+                  rounded(p.z, 100.0), rounded(q.x, 1e4), rounded(q.y, 1e4), rounded(q.z, 1e4),
+                  rounded(q.w, 1e4), rounded(frame.speed, 10.0), rounded(frame.throttle, 100.0),
+                  rounded(frame.brake, 100.0), rounded(frame.steering, 1e3), rounded(frame.gear, 1.0)});
+}
+
+void LapRecorder::noteConditions(const Frame& frame) {
+    if (frame.autopilot)
+        autopilot_ = true;
+    if (!frame.conditions)
+        return;
+    const auto place = [](const auto& order, std::string_view name) {
+        return std::ranges::find(order, name) - order.begin();
+    };
+    LapConditions next = *frame.conditions;
+    next.input.clear();
+    next.revision = lapRevision(owner_.vehicle);
+    if (conditions_) {
+        const LapConditions& before = *conditions_;
+        if (place(kAssistOrder, before.assists) > place(kAssistOrder, next.assists))
+            next.assists = before.assists;
+        if (place(kRealismOrder, before.realism) < place(kRealismOrder, next.realism))
+            next.realism = before.realism;
+        next.wet = next.wet || before.wet;
+        next.fixedSetup = next.fixedSetup && before.fixedSetup;
+        // A moment when it isn't known leaves it as it was
+        if (before.damage)
+            next.damage = *before.damage && next.damage.value_or(true);
+    }
+    conditions_ = std::move(next);
 }
 
 void LapRecorder::collect(const Frame& frame) {
     if (!seen_)
         return;
-    if (frame.autopilot)
-        autopilot_ = true;
+    noteConditions(frame);
+    if (!frame.input.empty()) {
+        const auto known = std::ranges::find(devices_, frame.input, &std::pair<std::string, int>::first);
+        if (known == devices_.end())
+            devices_.emplace_back(frame.input, 1);
+        else
+            known->second++;
+    }
     if (!frame.times.counts)
         valid_ = false;
     const double t = frame.times.now / 1000.0;
-    if (!std::isfinite(t) || (!samples_.empty() && t < samples_.back().t + kSamplePeriod - 1e-9))
+    if (!std::isfinite(t) || (sampledAt_ && t < *sampledAt_ + kSamplePeriod - 1e-9))
         return;
-    samples_.push_back({.t = t,
-                        .s = rounded(frame.s, 10.0),
-                        .speed = rounded(frame.speed, 10.0),
-                        .throttle = rounded(frame.throttle, 100.0),
-                        .brake = rounded(frame.brake, 100.0)});
+    addSample(frame, t);
+    sampledAt_ = t;
 }
 
-std::optional<LapSummary> LapRecorder::update(const Frame& frame) {
+std::optional<LapRecorder::Lap> LapRecorder::update(const Frame& frame) {
     if (runId_ && *runId_ != frame.runId)
         reset();
     runId_ = frame.runId;
+    // Of the lap being driven, the one that ends now too. Fewer than before: the car was put somewhere
+    if (frame.hardHits && hitsSeen_ && *frame.hardHits > *hitsSeen_ && seen_)
+        wallHit_ = true;
+    hitsSeen_ = frame.hardHits;
     const LapTimes& times = frame.times;
     const std::optional<Before> before =
         std::exchange(before_, Before{.lap = times.lap, .last = times.last, .now = times.now});
@@ -106,7 +154,7 @@ std::optional<LapSummary> LapRecorder::update(const Frame& frame) {
         return std::nullopt;
     }
 
-    std::optional<LapSummary> done;
+    std::optional<Lap> done;
     // A lap too short to be one leaves the last time as it was. One that took as long as the last, to the
     // millisecond, is told apart by the clock just before the line
     if (seen_ && times.last && std::isfinite(*times.last) && *times.last > 0.0 &&
@@ -117,28 +165,27 @@ std::optional<LapSummary> LapRecorder::update(const Frame& frame) {
     return done;
 }
 
-std::optional<LapSummary> LapRecorder::finishLap(const Frame& frame, double time, int lap) {
-    LapSummary out;
+std::optional<LapRecorder::Lap> LapRecorder::finishLap(const Frame& frame, double time, int lap) {
+    Lap lapDone;
+    LapSummary& out = lapDone.summary;
     out.lap = lap;
     out.time = js::round(time);
-    if (out.time < kShortest || out.time > kLongest || samples_.empty())
+    if (out.time < kShortest || out.time > kLongest || data_.empty())
         return std::nullopt;
     for (std::size_t i = 0; i < out.sectors.size(); i++) {
         out.sectors[i] = js::round(frame.times.sectors[i]);
         if (!std::isfinite(out.sectors[i]) || !(out.sectors[i] > 0.0))
             return std::nullopt;
     }
-    if (frame.autopilot)
-        autopilot_ = true;
-    samples_.push_back({.t = 0.0,
-                        .s = rounded(frame.s, 10.0),
-                        .speed = rounded(frame.speed, 10.0),
-                        .throttle = rounded(frame.throttle, 100.0),
-                        .brake = rounded(frame.brake, 100.0)});
+    noteConditions(frame);
+    // The line was crossed `now` before this moment, and the place is the moment's
+    addSample(frame, js::max(out.time / 1000.0 + js::max(0.0, frame.times.now) / 1000.0,
+                             data_[data_.size() - kLapStride + kLapTime]));
 
     // It may have ended while it was still open whether the car left the track
     out.valid = valid_ && frame.times.lastCounts;
     out.autopilot = autopilot_;
+    out.wallHit = wallHit_;
     out.touchedWall = !out.valid && wallLaps_.contains(lap);
     wallLaps_.erase(wallLaps_.begin(), wallLaps_.upper_bound(lap));
     const bool ranks = out.valid && !out.autopilot;
@@ -159,21 +206,23 @@ std::optional<LapSummary> LapRecorder::finishLap(const Frame& frame, double time
 
     double full = 0.0;
     double braking = 0.0;
-    for (const Sample& sample : samples_) {
-        out.topSpeed = js::max(out.topSpeed, sample.speed);
-        full += sample.throttle > 0.98 ? 1.0 : 0.0;
-        braking += sample.brake > 0.05 ? 1.0 : 0.0;
+    const std::size_t samples = data_.size() / kLapStride;
+    const auto at = [this](std::size_t i, LapField field) { return data_[i * kLapStride + field]; };
+    for (std::size_t i = 0; i < samples; i++) {
+        out.topSpeed = js::max(out.topSpeed, at(i, kLapSpeed));
+        full += at(i, kLapThrottle) > 0.98 ? 1.0 : 0.0;
+        braking += at(i, kLapBrake) > 0.05 ? 1.0 : 0.0;
     }
-    const auto n = static_cast<double>(samples_.size());
+    const auto n = static_cast<double>(samples);
     out.fullThrottle = (full / n) * 100.0;
     out.braking = (braking / n) * 100.0;
     out.meanSpeed = (length_ / (out.time / 1000.0)) * 3.6;
 
     for (Corner& corner : corners_) {
         double lowest = std::numeric_limits<double>::infinity();
-        for (const Sample& sample : samples_)
-            if (between(sample.s, corner.turn.s) <= corner.reach)
-                lowest = js::min(lowest, sample.speed);
+        for (std::size_t i = 0; i < samples; i++)
+            if (between(at(i, kLapPlace), corner.turn.s) <= corner.reach)
+                lowest = js::min(lowest, at(i, kLapSpeed));
         if (!std::isfinite(lowest))
             continue;
         out.corners.push_back(
@@ -181,7 +230,35 @@ std::optional<LapSummary> LapRecorder::finishLap(const Frame& frame, double time
         if (ranks && (!corner.best || lowest > *corner.best))
             corner.best = lowest;
     }
-    return out;
+
+    LapRecording& kept = lapDone.recording;
+    kept.trackId = owner_.trackId;
+    kept.vehicle = owner_.vehicle;
+    kept.driverName = owner_.driverName;
+    kept.driverCode = owner_.driverCode;
+    kept.time = out.time;
+    kept.sectors = out.sectors;
+    kept.recordedAt = frame.clock;
+    kept.sampleHz = 1.0 / kSamplePeriod;
+    kept.data = std::move(data_);
+    kept.mod = !owner_.modCar.empty() || owner_.trackId.starts_with("mod:");
+    if (isLapModCar(owner_.modCar))
+        kept.modCar = owner_.modCar;
+    kept.wallHit = wallHit_;
+    if (conditions_) {
+        kept.conditions = conditions_;
+        int most = 0;
+        for (const auto& [device, moments] : devices_)
+            if (moments > most) {
+                most = moments;
+                kept.conditions->input = device;
+            }
+    }
+    if (!owner_.geometry.empty()) {
+        kept.geometry = owner_.geometry;
+        kept.trackLength = length_;
+    }
+    return lapDone;
 }
 
 } // namespace lcd

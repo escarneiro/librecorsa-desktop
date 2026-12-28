@@ -504,6 +504,7 @@ int main(int argc, char** argv) {
             window.scene().useSettings(lcd::SettingsFile(settings));
             // The garage's setups beside them, as the web keeps them apart in the browser
             window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
+            window.scene().useLaps(lcd::LapFiles(settings.parent_path() / "laps"));
         }
         window.scene().forceEffects(forced, flames);
         if (hour)

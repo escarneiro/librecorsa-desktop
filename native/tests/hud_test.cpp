@@ -563,6 +563,10 @@ TEST_CASE("the Blade layout's readings follow its parts") {
     CHECK(r.optimal == "-:--.---");
     CHECK(!r.optimalKnown);
     CHECK(r.predicted == "1:21.544");
+    // To a best kept from another day: the lap foretold follows that one
+    t.deltaLapTimeMs = *t.bestLapTimeMs - 1000.0;
+    CHECK(bladeReadings(t).predicted == "1:20.544");
+    t.deltaLapTimeMs.reset();
     CHECK(r.predictedTone == hud::Tone::Gain);
     CHECK(r.predictedTrend == 1);
 

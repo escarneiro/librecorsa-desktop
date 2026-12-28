@@ -121,6 +121,7 @@ DriveState stateOf(const DrivenCar& car) {
     out.brakes = car.electronics().brakes();
     out.aids = car.aids;
     out.autopilot = car.autopilotDrives;
+    out.hardHits = car.hardWallHits();
     if (car.weather())
         out.weather = weatherNow(*car.weather());
     out.wetness = vehicle.surroundings.wetness;

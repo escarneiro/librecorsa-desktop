@@ -27,6 +27,8 @@ struct BladeInputs {
     std::array<double, 2> revRange{};
     /// To the best lap, none before one (or on the out-lap)
     std::optional<double> deltaS;
+    /// The lap that `deltaS` is to, when it isn't `bestLapTimeMs`: a best kept from another day
+    std::optional<double> deltaLapTimeMs;
     double currentLapTimeMs = 0.0;
     bool outLap = false;
     std::optional<double> lastLapTimeMs;

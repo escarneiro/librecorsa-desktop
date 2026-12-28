@@ -6,6 +6,8 @@
 
 namespace lcd {
 
+struct LapRecording;
+
 /// What the tracker reads of the car each time (the telemetry's fields of those names)
 struct LapSample {
     double lapCount = 0.0;
@@ -33,6 +35,12 @@ public:
     std::optional<double> referenceTimeMs(double distM) const;
     /// Best-lap time between two lap distances (s, over the line too), or none without a reference
     std::optional<double> referenceGapS(double fromM, double toM, double lapLengthM) const;
+    /// Compares with this lap from now on, one kept from another day, say, until the session has a faster
+    /// one; with none, again with the session's next best. The lap being driven goes on. (The web's HUD has
+    /// only the session's.)
+    void setReference(const LapRecording* lap);
+    /// Of the lap given to `setReference` (ms)
+    std::optional<double> referenceLap() const { return given_; }
     /// Forgets the reference and the lap in progress (another car: its laps are not comparable)
     void reset();
     bool hasReference() const { return best_.has_value(); }
@@ -45,6 +53,8 @@ private:
     std::vector<double> current_;
     std::optional<std::vector<double>> best_;
     std::optional<double> lap_;
+    std::optional<double> given_;
+    double length_;
     /// The last bucket written (a double, as the web's: NaN from a NaN distance)
     double lastBucket_ = -1.0;
     std::optional<std::uint64_t> runId_;

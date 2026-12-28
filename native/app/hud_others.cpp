@@ -279,7 +279,9 @@ void HudOthers::updateRunning(const DriveState& car, const hud::BladeInputs& in)
                              : bar.width;
     const bool moved =
         renew(bar_, {{"known", bar.known}, {"gain", bar.gain}, {"from", bar.from}, {"width", width}});
-    const bool foretold = renew(predicted_, lapTime(hud::predictedLapMs(car.times.best, in.deltaS)));
+    const bool foretold = renew(
+        predicted_,
+        lapTime(hud::predictedLapMs(in.deltaLapTimeMs ? in.deltaLapTimeMs : car.times.best, in.deltaS)));
     const std::string delta = layout_ != Layout::Retro ? hud::shortDelta(in.deltaS)
                               : in.deltaS              ? hud::formatDeltaFit(*in.deltaS, 2)
                                                        : std::string(hud::kNoTime);

@@ -465,6 +465,7 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     in.rpm = js::round(car.engineRpm);
     in.revRange = revRange_;
     in.deltaS = deltaS;
+    in.deltaLapTimeMs = tracker_.referenceLap();
     deltaS_ = deltaS;
     in.currentLapTimeMs = times.now;
     in.outLap = times.outLap;
@@ -670,9 +671,23 @@ void HudModel::setUnit(hud::SpeedUnit unit) {
         tellLap();
 }
 
-void HudModel::forgetBest() {
+void HudModel::setDriving(LapConditions conditions, std::string_view device, double clock) {
+    lapConditions_ = std::move(conditions);
+    lapDevice_ = device;
+    lapClock_ = clock;
+}
+
+void HudModel::setBest(const LapRecording* lap) {
+    // Without a kept one the session's stays the delta's, as in the web version
+    if (lap != nullptr || tracker_.referenceLap())
+        tracker_.setReference(lap);
+    recorder_.setBest(lap != nullptr ? std::optional(lap->time) : std::nullopt);
+}
+
+void HudModel::forgetBest(LapRecorder::Owner owner) {
     tracker_.reset();
-    recorder_ = LapRecorder(trackLength_, track_->data().turns);
+    recorder_ = LapRecorder(trackLength_, track_->data().turns, std::move(owner));
+    lapDone_.reset();
     closeLap();
 }
 
@@ -706,16 +721,23 @@ void HudModel::updateLap(const DriveState& car, std::uint64_t runId) {
     if (std::exchange(heard_, car.limits.call) != car.limits.call && car.limits.call &&
         car.limits.call->wall && car.limits.call->kind == LimitsCall::Kind::LapDeleted)
         recorder_.touchedWall(car.times.lap);
-    std::optional<LapSummary> lap = recorder_.update({.runId = runId,
-                                                      .times = car.times,
-                                                      .s = car.place.s,
-                                                      .speed = car.place.forwards * 3.6,
-                                                      .throttle = car.throttle,
-                                                      .brake = car.brake,
-                                                      .autopilot = car.autopilot});
-    if (!lap || !lapsTold_)
-        return;
-    tellOf(*std::move(lap));
+    lapDone_ = recorder_.update({.runId = runId,
+                                 .times = car.times,
+                                 .s = car.place.s,
+                                 .speed = car.place.forwards * 3.6,
+                                 .throttle = car.throttle,
+                                 .brake = car.brake,
+                                 .autopilot = car.autopilot,
+                                 .position = car.pose.position,
+                                 .orientation = car.pose.orientation,
+                                 .steering = car.pose.steering,
+                                 .gear = static_cast<double>(car.gear),
+                                 .conditions = lapConditions_,
+                                 .input = lapDevice_,
+                                 .hardHits = car.hardHits,
+                                 .clock = lapClock_});
+    if (lapDone_ && lapsTold_)
+        tellOf(lapDone_->summary);
 }
 
 void HudModel::tellOf(LapSummary lap) {

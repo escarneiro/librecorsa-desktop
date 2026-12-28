@@ -9,6 +9,7 @@
 #include "input/free_look.hpp"
 #include "sim/setup_sheet.hpp"
 
+#include <QDateTime>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QRandomGenerator>
@@ -532,7 +533,15 @@ void SceneControls::setLive(bool live) {
         startDay();
         live_->ask([](DrivenCar& car) { car.toGrid(); });
         // A new session: the last one's best lap is no reference
-        hud_.forgetBest();
+        const LapOwnerKey lapsOf = lapOwner();
+        hud_.forgetBest({.trackId = lapsOf.trackId,
+                         .vehicle = lapsOf.vehicle,
+                         .modCar = lapsOf.modCar,
+                         // The web's own until a player gives a name: there is nowhere to give one here yet
+                         .driverName = "Driver",
+                         .driverCode = settings_.driverCode,
+                         .geometry = trackGeometryKey(*track_)});
+        lapClass_.clear();
         live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
         controls_.reset();
         extraSwitches_.shut();
@@ -1368,6 +1377,97 @@ void SceneControls::useGarage(GarageFile file) {
     loadSetup();
 }
 
+void SceneControls::useLaps(std::optional<LapFiles> files) {
+    waitForLap();
+    laps_ = std::move(files);
+    lapClass_.clear();
+    keptBest_.reset();
+    hud_.setBest(nullptr);
+}
+
+LapOwnerKey SceneControls::lapOwner() const {
+    if (!data_)
+        return {};
+    // As a lap itself would tell of its car
+    LapRecording lap;
+    lap.trackId = trackId_;
+    lap.mod = data_->garageKey.starts_with("mod:");
+    if (isLapModCar(data_->garageKey))
+        lap.modCar = data_->garageKey;
+    return {trackId_, data_->model, lapModCar(lap)};
+}
+
+LapConditions SceneControls::lapConditions() const {
+    LapConditions out;
+    if (!data_)
+        return out;
+    const AidLevels preset = aidLevels(*data_, settings_.assistPreset);
+    out.assists = settings_.assistPreset;
+    out.realism = settings_.realism;
+    out.revision = lapRevision(data_->model);
+    out.compound = kCompoundSlotNames[static_cast<std::size_t>(compound_)];
+    out.damage = !race_ && others_.count() == 0 && settings_.practiceDamage != "off";
+    if (live_) {
+        const DriveState& car = live_->state();
+        out.assists =
+            lapAssists(settings_.assistPreset, car.autopilot ? preset : car.aids, aidLevels(*data_, "pro"));
+        out.compound = kCompoundSlotNames[static_cast<std::size_t>(car.compound)];
+        out.wet = car.weather && car.weather->lineWater >= kWetLapWater;
+    }
+    return out;
+}
+
+void SceneControls::followLapClass() {
+    if (lapWritten_.valid() && lapWritten_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        waitForLap();
+    // A circuit or car from a file that isn't in the list has no name to keep laps under
+    if (!laps_ || carId_.empty() || trackId_.empty())
+        return;
+    const LapConditions now = lapConditions();
+    if (std::string name = lapClass(now); name != lapClass_) {
+        lapClass_ = std::move(name);
+        waitForLap();
+        const std::optional<LapRecording> best = laps_->best(lapOwner(), now);
+        keptBest_ = best ? std::optional(best->time) : std::nullopt;
+        hud_.setBest(best ? &*best : nullptr);
+    }
+}
+
+void SceneControls::keepLap(LapRecorder::Lap lap) {
+    // Not with other cars about, as in the web version: their tow makes a lap faster
+    if (!laps_ || carId_.empty() || trackId_.empty() || others_.count() > 0)
+        return;
+    LapRecording& kept = lap.recording;
+    kept.setup = sharedSetupJson(garage_->ofLap());
+    const bool counts = lap.summary.valid && !lap.summary.autopilot;
+    if (counts && kept.conditions && lapClass(*kept.conditions) == lapClass_ &&
+        (!keptBest_ || kept.time < *keptBest_)) {
+        keptBest_ = kept.time;
+        hud_.setBest(&kept);
+    }
+    waitForLap();
+    lapWritten_ =
+        std::async(std::launch::async, [files = *laps_, written = std::move(kept), counts]() mutable {
+            try {
+                files.keepLatest(written);
+                if (counts)
+                    files.keepBest(written);
+                return std::string();
+            } catch (const std::exception& e) {
+                return std::string(e.what());
+            }
+        });
+}
+
+void SceneControls::waitForLap() {
+    if (!lapWritten_.valid())
+        return;
+    if (const std::string wrong = lapWritten_.get(); !wrong.empty()) {
+        problem_ = QString::fromStdString(wrong);
+        emit problemChanged();
+    }
+}
+
 void SceneControls::loadSetup() {
     if (!data_) {
         setup_ = {};
@@ -2137,7 +2237,12 @@ SceneState SceneControls::drawn() {
         hud_.setForce(forceReading());
         hud_.gameModel().setDevice(kDeviceNames[static_cast<std::size_t>(controls_.drivenWith())]);
         hud_.setTakeOverKey(controls_.onPedals() ? QString() : autopilotKey_);
+        followLapClass();
+        hud_.setDriving(lapConditions(), kDeviceNames[static_cast<std::size_t>(controls_.drivenWith())],
+                        static_cast<double>(QDateTime::currentMSecsSinceEpoch()));
         hud_.update(live_->state(), runId_, nowMs, drivers);
+        if (auto lap = hud_.takeLap())
+            keepLap(*std::move(lap));
         if (settings_.showFps)
             hud_.countFrame(nowMs);
         else

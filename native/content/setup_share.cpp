@@ -39,6 +39,8 @@ bool isJsSpace(char16_t c) {
     }
 }
 
+} // namespace
+
 std::u16string trimmed(std::u16string_view text) {
     std::size_t from = 0;
     std::size_t to = text.size();
@@ -48,6 +50,8 @@ std::u16string trimmed(std::u16string_view text) {
         to--;
     return std::u16string(text.substr(from, to - from));
 }
+
+namespace {
 
 std::u16string ascii(std::string_view text) {
     return {text.begin(), text.end()};

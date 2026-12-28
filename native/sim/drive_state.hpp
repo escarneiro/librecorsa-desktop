@@ -110,6 +110,8 @@ struct DriveState {
     /// Of the steering wheel's force, while the player feels it
     std::optional<ForceReading> force;
     bool stalled = false;
+    /// Against barriers, since the car was last put somewhere (DrivenCar::hardWallHits)
+    std::uint64_t hardHits = 0;
     ChassisReading chassis;
     /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
     double shaftSpeed = 0.0;

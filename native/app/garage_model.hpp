@@ -104,6 +104,8 @@ public:
     };
 
     explicit GarageModel(Hooks hooks, Folders folders = {}, QObject* parent = nullptr);
+    /// The car's setup as a lap keeps it
+    SharedSetup ofLap() const;
 
     /// Again on another car or another of its setups from outside: the note goes with another car
     void setWorld(World world);

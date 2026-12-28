@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/quaternion.hpp"
+#include "sim/lap_recording.hpp"
 #include "sim/lap_timer.hpp"
 #include "sim/track_data.hpp"
 
@@ -9,10 +11,12 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
-/// What a driven lap was like: how it compares with the best of the session, by sectors and corners (the
-/// web's `LapRecorder`, lap-recorder.ts, without the recording itself, which ghosts and replays will want).
+/// A driven lap: its recording, and what it was like, how it compares with the best lap, by sectors and
+/// corners (the web's `LapRecorder`, lap-recorder.ts).
 namespace lcd {
 
 struct LapSummary {
@@ -26,6 +30,8 @@ struct LapSummary {
     bool touchedWall = false;
     /// The autopilot drove some of it, so it is nobody's best
     bool autopilot = false;
+    /// It hit a barrier hard (`LapRecording::wallHit`)
+    bool wallHit = false;
     /// To the best before it, + slower
     std::optional<double> toBest;
     bool best = false;
@@ -55,8 +61,19 @@ struct LapSummary {
 /// seen from its start.
 class LapRecorder {
 public:
+    /// Whose laps they are, as they are kept
+    struct Owner {
+        std::string trackId;
+        std::string vehicle;
+        /// "mod:PACKAGE/CAR", "" for the game's own
+        std::string modCar;
+        std::string driverName;
+        std::string driverCode;
+        /// `trackGeometryKey`
+        std::string geometry;
+    };
     /// @param turns the circuit's, in any order
-    LapRecorder(double length, std::span<const Turn> turns);
+    LapRecorder(double length, std::span<const Turn> turns, Owner owner = {});
 
     struct Frame {
         /// Another one: whatever the lap counter did, the line wasn't crossed
@@ -69,21 +86,35 @@ public:
         double throttle = 0.0;
         double brake = 0.0;
         bool autopilot = false;
+        // Of the same moment as the rest
+        Vector3 position;
+        Quaternion orientation;
+        /// Share of the lock, + to the right
+        double steering = 0.0;
+        double gear = 0.0;
+        /// What it is driven with now; the lap keeps the most aided and the least realistic of its moments
+        std::optional<LapConditions> conditions;
+        /// The device that drives now ("wheel", "keyboard", "controller"), "" none
+        std::string_view input;
+        /// The car's hard hits against barriers so far. None: not judged
+        std::optional<std::uint64_t> hardHits;
+        /// ms since 1970
+        double clock = 0.0;
     };
-    std::optional<LapSummary> update(const Frame& frame);
+    struct Lap {
+        LapSummary summary;
+        LapRecording recording;
+    };
+    std::optional<Lap> update(const Frame& frame);
+    /// The best that laps are compared with from now on: one kept from another day, say
+    void setBest(std::optional<double> ms) { best_ = ms; }
+    std::optional<double> best() const { return best_; }
     /// The lap being driven was deleted for touching a barrier
     void touchedWall(int lap) { wallLaps_.insert(lap); }
     /// The lap being driven isn't told of
     void reset();
 
 private:
-    struct Sample {
-        double t = 0.0;
-        double s = 0.0;
-        double speed = 0.0;
-        double throttle = 0.0;
-        double brake = 0.0;
-    };
     struct Corner {
         Turn turn;
         /// To each side of the apex (m)
@@ -92,10 +123,13 @@ private:
     };
     void beginLap(bool seen);
     void collect(const Frame& frame);
-    std::optional<LapSummary> finishLap(const Frame& frame, double time, int lap);
+    void addSample(const Frame& frame, double t);
+    void noteConditions(const Frame& frame);
+    std::optional<Lap> finishLap(const Frame& frame, double time, int lap);
     double between(double a, double b) const;
 
     double length_;
+    Owner owner_;
     /// In the lap's order
     std::vector<Corner> corners_;
     std::optional<double> best_;
@@ -113,7 +147,14 @@ private:
     bool seen_ = false;
     bool valid_ = true;
     bool autopilot_ = false;
-    std::vector<Sample> samples_;
+    bool wallHit_ = false;
+    std::optional<std::uint64_t> hitsSeen_;
+    std::optional<LapConditions> conditions_;
+    /// Moments driven with each device, in the order in which they came
+    std::vector<std::pair<std::string, int>> devices_;
+    std::optional<double> sampledAt_;
+    /// As `LapRecording::data`
+    std::vector<double> data_;
     std::set<int> wallLaps_;
 };
 

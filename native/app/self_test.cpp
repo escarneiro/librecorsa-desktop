@@ -2091,6 +2091,8 @@ const char* SelfTest::tryInput() {
             // Left on, for the frames to come: finish() reads it
             press(Qt::Key_F9);
         }
+        if (const char* problem = tryKeptLaps(true))
+            return problem;
         // The racing line: R hides and shows it; the lines along the road's edges come by their setting
         {
             const PlayerSettings before = scene.settings();
@@ -2586,6 +2588,87 @@ const char* SelfTest::tryBlade() {
     });
     scene.changeSettings(before);
     return warmer ? nullptr : "the HUD's tyres aren't shown in Fahrenheit";
+}
+
+const char* SelfTest::tryKeptLaps(bool alone) {
+    SceneControls& scene = window_.scene();
+    const auto* hud = qobject_cast<HudModel*>(scene.hud());
+    const LapOwnerKey owner = scene.lapOwner();
+    const QTemporaryDir folder;
+    if (owner.trackId.empty() || !folder.isValid())
+        return "the laps have no circuit or folder to be kept for";
+    const LapFiles files(folder.path().toStdString());
+    const PlayerSettings before = scene.settings();
+    const auto done = [&](const char* problem) {
+        scene.useLaps(std::nullopt);
+        scene.changeSettings(before);
+        return problem;
+    };
+    // Round the circuit at an even pace
+    const double length = scene.track().length();
+    const auto lapOf = [&](double time) {
+        LapRecorder::Lap lap;
+        LapRecording& r = lap.recording;
+        r.trackId = owner.trackId;
+        r.vehicle = owner.vehicle;
+        r.modCar = owner.modCar;
+        r.mod = !owner.modCar.empty();
+        r.driverName = "Driver";
+        r.driverCode = "DRV";
+        r.time = time;
+        r.sectors = {time / 3.0, time / 3.0, time / 3.0};
+        r.conditions = scene.lapConditions();
+        r.trackLength = length;
+        for (double t = 0.0; t <= time / 1000.0; t += 0.05) {
+            r.data.resize(r.data.size() + kLapStride);
+            double* sample = &r.data[r.data.size() - kLapStride];
+            sample[kLapTime] = t;
+            sample[kLapPlace] = t * 1000.0 / time * length;
+            sample[kLapQw] = 1.0;
+        }
+        lap.summary.valid = true;
+        lap.summary.time = time;
+        return lap;
+    };
+    const auto comparesWith = [&](std::optional<double> time) {
+        return driveUntil(3.0,
+                          [&, time](const DriveState&) { return hud->bestLap().referenceLap() == time; });
+    };
+
+    scene.useLaps(files);
+    if (!comparesWith(std::nullopt))
+        return done("a best lap is known where none was driven");
+    if (!alone) {
+        scene.keepLap(lapOf(90000.0));
+        scene.waitForLap();
+        return done(files.latest(owner) ? "a lap among other cars is kept" : nullptr);
+    }
+    scene.keepLap(lapOf(90000.0));
+    scene.waitForLap();
+    LapRecorder::Lap cut = lapOf(80000.0);
+    cut.summary.valid = false;
+    scene.keepLap(cut);
+    scene.waitForLap();
+    const auto best = files.best(owner, scene.lapConditions());
+    const auto latest = files.latest(owner);
+    if (!best || best->time != 90000.0 || best->setup.empty() || !latest || latest->time != 80000.0)
+        return done("a lap just driven isn't kept");
+    if (!comparesWith(90000.0))
+        return done("the HUD doesn't compare with the lap just driven");
+    // As after a restart of the program, and with another kind of lap and back
+    scene.useLaps(std::nullopt);
+    scene.useLaps(files);
+    if (!comparesWith(90000.0))
+        return done("the best lap isn't there after a restart");
+    PlayerSettings other = before;
+    other.realism = before.realism == "full" ? "standard" : "full";
+    scene.changeSettings(other);
+    if (!comparesWith(std::nullopt))
+        return done("the best lap of another realism is compared with");
+    scene.changeSettings(before);
+    if (!comparesWith(90000.0))
+        return done("the best lap doesn't come back with its realism");
+    return done(nullptr);
 }
 
 const char* SelfTest::tryInputs() {
@@ -3127,6 +3210,8 @@ const char* SelfTest::tryDamage() {
     if (const char* problem = tryBlade())
         return problem;
     if (const char* problem = tryInputs())
+        return problem;
+    if (const char* problem = tryKeptLaps(false))
         return problem;
     if (const char* problem = tryLayouts())
         return problem;

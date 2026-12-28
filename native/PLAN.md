@@ -1085,7 +1085,7 @@ as before.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **9.1** Laps kept: the recording that `sim/lap_recorder` left out (`lap-recorder.ts`, `lap-types.ts`), the best lap for each circuit, car and kind of lap (aids, realism, wet or dry) and the last one, in files of our own beside the settings (`ghost-store.ts`, `ghost-summaries.ts`), and the check of a lap that comes from a file (`lap-plausibility.ts`). The delta then starts from the kept best, not only the session's | L | Recordings equal the web's to the last bit; a best lap is there after a restart; damaged files are refused |
+| [x] | **9.1** Laps kept: the recording that `sim/lap_recorder` left out (`lap-recorder.ts`, `lap-types.ts`), the best lap for each circuit, car and kind of lap (aids, realism, wet or dry) and the last one, in files of our own beside the settings (`ghost-store.ts`, `ghost-summaries.ts`), and the check of a lap that comes from a file (`lap-plausibility.ts`). The delta then starts from the kept best, not only the session's | L | Recordings equal the web's to the last bit; a best lap is there after a restart; damaged files are refused |
 | [ ] | **9.2** The ghost: the best lap's car, see-through, driving along (`visual-fx.ts`, `ghost-align.ts`: moved onto a circuit imported anew, faded near the player's car), its setting, and laps written to and read from the web's own `.json` files | M | The ghost is where the web's is at every moment; a lap goes from the web version to here and back |
 | [ ] | **9.3** The player's times and races: best laps in the circuit browser and on the title screen, the last races and the driver's totals by car and circuit (`race-history.ts`, `driver-stats.ts`, `RacesCard.tsx`), and their part of the result page left out of 8.12 | M | A race and a few laps show up in each of them, after a restart too |
 | [ ] | **9.4** The lap telemetry page (`lap-analysis.ts`, `LapTelemetryView.tsx`): speed, pedals, gear and steering of two laps over the distance, the line on the map, and what it says about each corner | L | The figures and remarks are the web's to the last bit; the page looks like it, with a pad too |
@@ -1101,6 +1101,22 @@ as before.
 | [ ] | **9.14** The career's screens (`CareerScreen.tsx`, `CareerHub.tsx`, `CareerSeasonTab.tsx`, `CareerLadderView.tsx`, `CareerModals.tsx`): starting one, season, ladder, history, the score line by line. Without the online board | L | Side by side with the web's kit pages; with keys and pad |
 | [ ] | **9.15** A round driven (`useCareerDrive.ts`): test day, qualifying and race on the round's own terms, the pause menu's panel, the championship on the podium, the debrief, retries and a round left half way | L | A season from its first round to its promotion |
 | [ ] | **9.16** The show before a round (`pre-race/`, `show-timeline.ts`, `circuit-stage.ts`): title, circuit drawn in 3D, flight, tyres, grid, and its row; silent until the music comes (milestone 10). Then the whole milestone's check: cost, memory, sanitizers | L | The scenes come at the web's times, and a press moves on; a career round from the show to the podium, by a person |
+
+9.1, laps kept (`sim/lap_recording`, `sim/lap_recorder`, `sim/lap_plausibility`, `content/lap_file`):
+
+- `LapRecorder` now gives the lap's recording with its summary: 20 samples a second with the car's place, turn, speed,
+  pedals, steering and gear, and what it was driven with. The aids are the most and the realism the least of the whole
+  lap, water on the line at any moment makes it a wet one, and the device is the one that drove most of it.
+- `laps/` beside `settings.json`: `best/`, a file for each circuit, car and class, `latest/`, one for each circuit and
+  car, and `summaries.json`, a list that is made again when it is missing. Each lap is one of the web's own `.json`
+  files. They are written on a thread of their own, whole or not at all; what can't be read is taken as no lap.
+- Practice only, and alone on the circuit, as in the web version. A cut lap or the autopilot's is only the latest.
+  A car or circuit from a file that isn't in the list keeps none: it has no name to keep them under.
+- The delta, the lap foretold and the lap's card compare with the kept best of the class driven now. That goes for races
+  too. The web's delta knows only the session's.
+- There is no setting for the driver's name yet: laps say "Driver", the web's name until one is given.
+- `lap_plausibility` is ported and tested but nothing calls it yet: it is for laps from others, which 9.2 reads. The
+  player's own aren't put to it, as its limits are the web's cars' and a mod may well be faster.
 
 Left to milestone 11, as they need the online boards: time trials and the weekly challenge (`time-trial.ts`), the lap board and
 its row in the HUD, other drivers' laps as ghosts, the career's board, replays of online races.

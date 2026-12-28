@@ -22,6 +22,7 @@
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
 #include "content/headlamps.hpp"
+#include "content/lap_file.hpp"
 #include "content/player_settings.hpp"
 #include "content/recorded_drive.hpp"
 #include "content/stand_in_driver.hpp"
@@ -65,6 +66,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 
@@ -458,6 +460,16 @@ public:
     void useSettings(SettingsFile file);
     /// The engineer's garage setups kept there go on the car at each start. Without a call: the car's own.
     void useGarage(GarageFile file);
+    /// Best laps are read from this folder and each practice lap is kept there. Without a call, or without a
+    /// folder: none
+    void useLaps(std::optional<LapFiles> files);
+    /// A practice lap just driven: written to the folder, and compared with from now on if it is the best
+    void keepLap(LapRecorder::Lap lap);
+    /// Until the last lap is written
+    void waitForLap();
+    /// What a lap would be kept as now; for its class, and the car that it would be kept for
+    LapConditions lapConditions() const;
+    LapOwnerKey lapOwner() const;
     QObject* garage() { return garage_.get(); }
     QObject* bindingsObject() { return bindings_.get(); }
     ControlBindings& bindings() { return *bindings_; }
@@ -857,6 +869,14 @@ private:
     std::uint64_t runId_ = 0;
     std::optional<SettingsFile> settingsFile_;
     std::optional<GarageFile> garageFile_;
+    std::optional<LapFiles> laps_;
+    /// Of the best lap that the HUD compares with, "" before one was looked for; and its time (ms)
+    std::string lapClass_;
+    std::optional<double> keptBest_;
+    /// The last lap being written, on a thread of its own: what went wrong, or ""
+    std::future<std::string> lapWritten_;
+    /// Reads the best lap of the class now driven, when that has changed
+    void followLapClass();
     std::unique_ptr<GarageModel> garage_;
     std::unique_ptr<ControlBindings> bindings_;
     /// The car's setup as the Garage has it, and the dials the player set (the others the assist preset's)

@@ -673,6 +673,7 @@ function run(drive: Drive, index: number) {
   for (const w of v.wheels) for (const name of ["omega", "fz", "slipRatio", "surfaceTempC", "pressurePsi", "coldPressurePsi"] as const) add(`wheel.${w.name}.${name}`, () => w[name]);
   for (const name of ["sMeters", "lateralOffsetM", "vxMs", "vyMs", "yawRateRadS", "steerAngleNorm", "wheelRotationRad"] as const) add(`sim.${name}`, () => sim[name]);
   for (const axis of ["x", "y", "z"] as const) add(`sim.worldPosition.${axis}`, () => sim.worldPosition[axis]);
+  add("sim.wallHardHits", () => (sim as unknown as { wallHardHits: number }).wallHardHits);
   for (const name of ["lapCount", "currentLapTimeMs", "lapInvalid", "offTrack", "outLap", "topSpeedThisLapKmh", "allTimeTopSpeedKmh"] as const) add(`sim.${name}`, () => t[name] as number | boolean);
   add("sim.lastLapTimeMs", () => orNothing(t.lastLapTimeMs));
   add("sim.bestLapTimeMs", () => orNothing(t.bestLapTimeMs));
@@ -815,7 +816,7 @@ function run(drive: Drive, index: number) {
   hashes.push(hash.text);
   if (keep) writeTrace(path.join(tracesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track, car: d.car, tickS: 0, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, []));
   if (force) console.error(`${d.name}: force ${JSON.stringify(felt)}`);
-  if (walled) console.error(`${d.name}: against a wall ${walled} frames`);
+  if (walled) console.error(`${d.name}: against a wall ${walled} frames, ${(sim as unknown as { wallHardHits: number }).wallHardHits} hard hits at the end`);
   console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
   // The sliders as the assist got them; JSON has no NaN, so a broken one is written as null
   return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(d.learns ? { corners: sim.ownCornerGains() } : {}), ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), stands: stands.text, ...(d.pits !== undefined ? { pitted: pits.text } : {}), names: reader.columns.map((c) => c.name) };

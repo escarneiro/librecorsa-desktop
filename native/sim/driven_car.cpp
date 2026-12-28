@@ -103,6 +103,9 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
     vehicle_.surroundings.airDensity = airDensityAt(track.data().baseAltitude);
     vehicle_.onWallImpact = [this](const WallImpact& hit) {
         wallImpacts_++;
+        constexpr double kHard = 6.0;
+        if (hit.speed >= kHard)
+            hardWallHits_++;
         lastImpact_ = hit;
     };
     for (std::size_t i = 0; i < coldPressures_.size(); i++)
@@ -496,6 +499,7 @@ void DrivenCar::settle(bool inPits) {
     entryHeld_ = entryJudged_ = false;
     entryVerdict_ = 0.0;
     wallContact_ = 0.0;
+    hardWallHits_ = 0;
     lastImpact_.reset();
     pitVisit_ = placedInPits_ = inPits;
     if (pitTracker_)

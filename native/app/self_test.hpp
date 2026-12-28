@@ -61,6 +61,7 @@ private:
     /// The HUD's tyres, fuel and electronics against the car's own
     const char* tryBlade();
     const char* tryInputs();
+    const char* tryKeptLaps(bool alone);
     const char* tryLapCard();
     const char* tryLayouts();
     const char* tryGameLayouts();

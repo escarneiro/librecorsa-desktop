@@ -31,6 +31,8 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string_view>
+#include <utility>
 
 namespace lcd {
 
@@ -272,7 +274,16 @@ public:
     /// No car driven: the HUD goes
     void hide();
     /// Another car: its laps aren't comparable with the last one's
-    void forgetBest();
+    /// @param owner whose laps they are from now on
+    void forgetBest(LapRecorder::Owner owner = {});
+    /// What the car is driven with, for the lap's recording, before each `update`
+    /// @param device "keyboard", "controller", "wheel" or ""
+    /// @param clock ms since 1970
+    void setDriving(LapConditions conditions, std::string_view device, double clock);
+    /// Laps are compared with this one from now on, and with none but the session's next best without
+    void setBest(const LapRecording* lap);
+    /// A lap of a practice just completed, once
+    std::optional<LapRecorder::Lap> takeLap() { return std::exchange(lapDone_, std::nullopt); }
     /// Where the best lap was when, for the time between two places on the circuit
     const LapDeltaTracker& bestLap() const { return tracker_; }
     /// To the best lap in the last update, + slower
@@ -485,6 +496,10 @@ private:
     QVariantList road_;
     QVariantList tyreBlocks_;
     LapRecorder recorder_;
+    std::optional<LapRecorder::Lap> lapDone_;
+    std::optional<LapConditions> lapConditions_;
+    std::string_view lapDevice_;
+    double lapClock_ = 0.0;
     /// What race control said last
     std::shared_ptr<const LimitsCall> heard_;
     bool lapsTold_ = true;

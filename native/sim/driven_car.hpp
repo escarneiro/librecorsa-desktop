@@ -219,8 +219,11 @@ public:
     GuideReading guideReading() const;
     /// Barrier impacts since the car was made: one more with each
     std::uint64_t wallImpacts() const { return wallImpacts_; }
-    /// The newest of them, forgotten when the car is put somewhere: a hit that nobody has read by then counts
-    /// for nothing
+    /// Those at 6 m/s or more into the barrier (the web's `wallHardHits`), since the car was last put
+    /// somewhere
+    std::uint64_t hardWallHits() const { return hardWallHits_; }
+    /// The newest of them all, forgotten when the car is put somewhere: a hit that nobody has read by then
+    /// counts for nothing
     const std::optional<WallImpact>& lastImpact() const { return lastImpact_; }
     /// Seconds that it has touched barriers while moving, since it was put down
     double wallContact() const { return wallContact_; }
@@ -351,6 +354,7 @@ private:
     ContactBox contactBox_;
     WetGuideShare guideShare_;
     std::uint64_t wallImpacts_ = 0;
+    std::uint64_t hardWallHits_ = 0;
     std::optional<WallImpact> lastImpact_;
     double wallContact_ = 0.0;
     double steering_ = 0.0;

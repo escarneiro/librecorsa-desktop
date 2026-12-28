@@ -180,6 +180,7 @@ const std::map<std::string, std::function<double(const lcd::DrivenCar&)>>& carFi
         {"sim.vxMs", [](Car c) { return c.place().forwards; }},
         {"sim.vyMs", [](Car c) { return c.place().sideways; }},
         {"sim.yawRateRadS", [](Car c) { return c.place().turning; }},
+        {"sim.wallHardHits", [](Car c) { return static_cast<double>(c.hardWallHits()); }},
         {"sim.steerAngleNorm", [](Car c) { return c.steering(); }},
         {"sim.wheelRotationRad", [](Car c) { return c.place().rolled; }},
         {"sim.worldPosition.x", [](Car c) { return c.place().position.x; }},

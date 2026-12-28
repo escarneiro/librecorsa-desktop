@@ -222,6 +222,9 @@ web's `TyreBrakeGrid`): each corner's tread heat across its strips, the tread le
 brake disc's heat and the pads' grip, the tyres' conditions, in °C or °F and bar or psi as the settings say. Its words
 are the web's `menu.garage` texts; after a change there, from the repository's root:
 
+The folder `laps` beside them keeps the best practice lap of each circuit, car and class (aids, realism, dry or wet) and
+the last one, as `.json` files that the web version reads too.
+
 ```sh
 npx tsx native/tools/export-garage-texts.ts
 ```

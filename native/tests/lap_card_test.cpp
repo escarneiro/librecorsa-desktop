@@ -168,9 +168,10 @@ TEST_CASE("a lap is summed up as the web version does it") {
             frame.brake = made.chance(0.7) ? 0.0 : made.in.within(0.0, 1.0);
         };
         const auto look = [&] {
-            const std::optional<LapSummary> lap = recorder->update(frame);
-            if (!lap)
+            const std::optional<LapRecorder::Lap> done = recorder->update(frame);
+            if (!done)
                 return;
+            const LapSummary* lap = &done->summary;
             told++;
             walls += lap->touchedWall ? 1 : 0;
             corners += static_cast<int>(lap->corners.size());
