@@ -5,7 +5,7 @@ FROM fedora:45
 RUN dnf -y install --setopt=install_weak_deps=False \
         mingw64-gcc-c++ mingw64-winpthreads-static mingw64-qt6-qtbase mingw64-qt6-qtdeclarative \
         mingw64-qt6-qtshadertools mingw64-qt6-qtsvg mingw64-qt6-qtimageformats mingw64-SDL3 mingw64-vulkan-headers mingw64-vulkan-loader \
-        mingw64-icu mingw64-libwebp mingw64-zstd mingw64-libvorbis mingw64-opusfile \
+        mingw64-icu mingw64-libwebp mingw64-zstd mingw64-zlib mingw64-libvorbis mingw64-opusfile \
         qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel glslang \
         cmake ninja-build git zip findutils woff2-tools \
     && dnf clean all

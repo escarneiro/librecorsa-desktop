@@ -13,9 +13,12 @@ QString builtInFile(const QString& relative);
 /// The folder of the content that comes with the program, as builtInFile finds it
 QString builtInFolder();
 
-/// The usual folders of mod packages, those that exist: the player's own (`mods` in the system's data folder for the
-/// program), and while running from the repository the web version's `public/mods`
-QStringList modFolders();
+/// The player's own folder of mod packages, `mods` in the system's data folder for the program. It needn't
+/// exist.
+QString ownModFolder();
+
+/// While running from the repository the web version's `public/mods`, if there is one; empty otherwise
+QString repositoryModFolder();
 
 /// The recorded lap the panel plays, made by the trace recorder and kept out of packages: empty when this
 /// computer has none.

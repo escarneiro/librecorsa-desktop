@@ -1076,6 +1076,16 @@ imported car can drive otherwise than in the web; the game's own cars, and mods 
 - [x] **A.5 The user's cars imported anew** (Porsche 911 GT3 RS, SLS, Exige S, GT-R Nismo): the models, liveries and sounds
   came out the same, only the physics changed. Each drives itself round Spa as before. Not driven by a person yet.
 
+### The Mods panel
+
+Asked for by the user on 2026-12-29, outside the milestones, and done: the web's `ModsPanel` on the title screen's rail. It
+lists the packages, switches them on and off, imports a .zip or a folder (the web's checks, compared with its own code by
+`tools/mod-store-reference.ts`), removes them, opens their folder and starts the program again. Files are chosen on a list
+of our own (`PackageShelf.qml`), which works with a pad and needs no system dialog in the packages.
+
+Left out: the catalogue (packages offered for download), converting other games' files in the program, "Test", and
+starting with every mod off (`?mods=off`).
+
 ### Milestone 9: laps, replay and career
 
 The reference is still upstream at `0c8c1a1db`. Three parts that hardly need each other: the player's laps (9.1 to 9.5), the

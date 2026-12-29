@@ -111,6 +111,8 @@ private:
     const char* replayStep(int k);
     /// Its controls and keys; it stands at its start, and ends on another car, from its cockpit
     const char* tryReplayBar();
+    /// The Mods panel, open: a package switched, one imported through the shelf, updated and removed
+    const char* tryMods();
     /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k`
     /// frames after the graphics' step
     /// @returns what didn't work, or nullptr

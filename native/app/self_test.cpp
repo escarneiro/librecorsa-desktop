@@ -11,8 +11,10 @@
 #include "sim/setup_sheet.hpp"
 
 #include <QClipboard>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -490,6 +492,134 @@ const char* SelfTest::graphicsStep(int k) {
         window_.resize(windowedSize_);
         graphicsDone_ = true;
     }
+    return nullptr;
+}
+
+const char* SelfTest::tryMods() {
+    SceneControls& scene = window_.scene();
+    ModsModel& mods = scene.mods();
+    QQuickItem* root = window_.overlay()->root();
+    const auto item = [root](const char* name) { return visibleItem(root, name); };
+    const auto press = [&](int key) {
+        QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &down);
+        QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &up);
+        QCoreApplication::sendPostedEvents();
+        window_.overlay()->polish();
+    };
+    // An import runs on a thread of its own
+    const auto finished = [&] {
+        for (int i = 0; i < 1000 && !mods.busy().isEmpty(); i++) {
+            QThread::msleep(5);
+            QCoreApplication::sendPostedEvents();
+        }
+        window_.overlay()->polish();
+        return mods.busy().isEmpty();
+    };
+    const auto has = [&](const QString& id) {
+        return std::ranges::any_of(mods.packages(), [&](const QVariant& p) { return p.toMap()["id"] == id; });
+    };
+    const PlayerSettings before = scene.settings();
+
+    if (mods.packages().size() != 1 || mods.on() != 1 || !has("lcd.self-test"))
+        return "the Mods panel doesn't list the self-test's package";
+    QQuickItem* row = item("package-lcd.self-test");
+    QQuickItem* toggle = row != nullptr ? visibleItem(row, "packageOn") : nullptr;
+    if (toggle == nullptr || visibleItem(row, "packageRemove") != nullptr)
+        return "a package of another folder has no switch, or can be removed";
+    if (item("modsRestart") != nullptr)
+        return "the Mods panel asks for a restart before anything changed";
+    toggle->forceActiveFocus();
+    press(Qt::Key_Return);
+    if (mods.on() != 0 || scene.settings().modsOff != std::vector<std::string>{"lcd.self-test"} ||
+        item("modsRestart") == nullptr)
+        return "a package switched off isn't kept so, or asks for no restart";
+    if (!toggle->hasActiveFocus())
+        return "switching a package lost the cursor";
+    press(Qt::Key_Return);
+    if (mods.on() != 1 || !scene.settings().modsOff.empty())
+        return "a package isn't switched on again";
+
+    // A package to import: the self-test's own manifest without its car, under another name
+    QTemporaryDir from;
+    const QString folder = from.path() + "/new-pack";
+    const auto writePackage = [&](const char* version) {
+        const QJsonObject track{{"id", "pad"},
+                                {"name", "Import Pad"},
+                                {"layout", "Full"},
+                                {"country", "LibreCorsa"},
+                                {"city", "Proving Ground"},
+                                {"lengthM", 1800},
+                                {"turns", 7},
+                                {"direction", "clockwise"},
+                                {"data", "track_data.json"}};
+        const QJsonObject manifest{{"format", 1},
+                                   {"id", "lcd.imported"},
+                                   {"name", "Imported"},
+                                   {"version", version},
+                                   {"credit", QJsonObject{{"author", "Self-test"}, {"license", "CC0 1.0"}}},
+                                   {"tracks", QJsonArray{track}}};
+        QDir().mkpath(folder);
+        QFile file(folder + "/mod.json");
+        QFile data(folder + "/track_data.json");
+        return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(manifest).toJson()) > 0 &&
+               data.open(QIODevice::WriteOnly) && data.write("{}") > 0;
+    };
+    for (const char* version : {"1.0", "1.1"}) {
+        if (!writePackage(version))
+            return "the package to import can't be written";
+        item("modsImportFolder")->forceActiveFocus();
+        press(Qt::Key_Return);
+        if (item("packageShelf") == nullptr)
+            return "Import folder didn't open the shelf";
+        mods.look(from.path(), true);
+        window_.overlay()->polish();
+        QQuickItem* pack = item("shelf-new-pack");
+        if (pack == nullptr)
+            return "the shelf doesn't show a package's folder";
+        pack->forceActiveFocus();
+        press(Qt::Key_Return);
+        if (!finished() || !mods.note().isEmpty() || !has("lcd.imported") || item("packageShelf") != nullptr)
+            return "a package chosen on the shelf wasn't imported";
+        if (mods.packages().last().toMap()["version"] != version)
+            return "an imported package isn't the version chosen";
+    }
+    // Esc goes back from the shelf, not out of the panel
+    item("modsImportZip")->forceActiveFocus();
+    press(Qt::Key_Return);
+    press(Qt::Key_Escape);
+    if (item("packageShelf") != nullptr || !item("modsImportZip")->hasActiveFocus())
+        return "Esc on the shelf didn't go back to the packages";
+    mods.importFrom(from.path());
+    if (!finished() || mods.note().isEmpty() || item("modsNote") == nullptr)
+        return "a folder that is no package was taken, or nothing was said";
+
+    // Not to the trash of whoever runs this
+    mods.setRemover([](const std::filesystem::path& package) {
+        std::error_code error;
+        std::filesystem::remove_all(package, error);
+        return error ? error.message() : std::string();
+    });
+    row = item("package-lcd.imported");
+    QQuickItem* away = row != nullptr ? visibleItem(row, "packageRemove") : nullptr;
+    if (away == nullptr)
+        return "an imported package can't be removed";
+    away->forceActiveFocus();
+    press(Qt::Key_Return);
+    if (!has("lcd.imported"))
+        return "a package is removed without asking";
+    auto* dialog = root->findChild<QObject*>("modsRemoveDialog");
+    if (dialog == nullptr || !dialog->property("visible").toBool())
+        return "Remove doesn't ask first";
+    QMetaObject::invokeMethod(dialog, "finish", Q_ARG(QVariant, QStringLiteral("confirmed")));
+    if (!finished() || has("lcd.imported") || QFileInfo::exists(mods.folder() + "/lcd.imported"))
+        return "a package wasn't removed";
+    mods.forgetNote();
+    scene.changeSettings(before);
+    // Back on its entry, as it was found
+    if (QQuickItem* entry = item("slimMods"))
+        entry->forceActiveFocus();
     return nullptr;
 }
 
@@ -1880,11 +2010,13 @@ const char* SelfTest::tryInput() {
         if (panelArea->isVisible() || !item("railGarage")->hasActiveFocus())
             return "Esc didn't close the panel onto its entry";
         press(Qt::Key_Q);
-        if (!panelArea->isVisible() || !onEntry("slimCredits"))
+        if (!panelArea->isVisible() || !onEntry("slimMods"))
             return "Q didn't open the last panel";
+        if (const char* problem = tryMods())
+            return problem;
         press(Qt::Key_Escape);
         if (panelArea->isVisible())
-            return "Esc didn't close Credits";
+            return "Esc didn't close Mods";
 
         // The menus' sounds, each apart from the last: none while they are off, then what each press did
         UiCues& cues = UiCues::instance();

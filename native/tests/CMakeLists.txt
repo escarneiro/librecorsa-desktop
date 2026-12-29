@@ -175,6 +175,7 @@ add_executable(lcd_content_tests
     main.cpp
     model_test.cpp
     mod_manifest_test.cpp
+    mod_store_test.cpp
     hud_parts_test.cpp
     settings_test.cpp
     setup_test.cpp
@@ -193,6 +194,7 @@ add_executable(lcd_content_tests
     windscreen_water_test.cpp)
 target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
-target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json)
+find_package(ZLIB REQUIRED)
+target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB)
 target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME content COMMAND lcd_content_tests)

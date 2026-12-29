@@ -8,6 +8,7 @@
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
 #include "app/mfd_model.hpp"
+#include "app/mods_model.hpp"
 #include "app/other_cars.hpp"
 #include "app/race_model.hpp"
 #include "app/race_show.hpp"
@@ -201,6 +202,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(QVariantList recentRaces READ recentRaces NOTIFY recordChanged)
     Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
     Q_PROPERTY(QObject* telemetry READ telemetry CONSTANT)
+    Q_PROPERTY(QObject* mods READ modsPanel CONSTANT)
     Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
     /// What the ghost drives (`raceGhost`)
     Q_PROPERTY(QString ghostChoice READ ghostChoice NOTIFY ghostChanged)
@@ -394,6 +396,8 @@ public:
     void pretendForce(const std::optional<ForceReading>& force) { pretendedForce_ = force; }
     /// The program closes (`quitAsked`)
     Q_INVOKABLE void quit() { emit quitAsked(); }
+    /// It closes and starts again, for what the Mods panel changed
+    Q_INVOKABLE void restartProgram() { emit programRestartAsked(); }
     /// The car waits while the player moves the seat in the cockpit or dash view (the web's SeatPanel.tsx):
     /// the camera key or button held opens it
     bool seatPanel() const { return seatPanel_; }
@@ -525,6 +529,9 @@ public:
     QVariantList driverTotals() const;
     /// The lap telemetry page's, which `openTelemetry` fills with this car's laps on this circuit
     QObject* telemetry() { return &telemetry_; }
+    /// The Mods panel's
+    ModsModel& mods() { return mods_; }
+    QObject* modsPanel() { return &mods_; }
     Q_INVOKABLE void openTelemetry();
     /// The driven car's best lap here: {time, older}, empty without one
     QVariantMap personalBest() const;
@@ -681,6 +688,7 @@ signals:
     void titleAsked();
     /// The player asked to close the program
     void quitAsked();
+    void programRestartAsked();
     void contentChanged();
     void loadingChanged();
     /// A car or circuit was chosen: the window loads them, and calls setContent once they are ready
@@ -985,6 +993,7 @@ private:
     /// Of this car on this circuit since they were loaded, the newest first
     std::vector<SessionLap> sessionLaps_;
     TelemetryModel telemetry_;
+    ModsModel mods_;
     /// Takes in what has been written, if it has
     void followLaps();
     std::optional<DriverRecord> record_;

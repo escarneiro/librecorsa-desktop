@@ -1,6 +1,7 @@
 #include "app/content_paths.hpp"
 #include "app/frame_timings.hpp"
 #include "app/loaded_scene.hpp"
+#include "app/program_restart.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
 #ifdef _WIN32
@@ -53,6 +54,8 @@ int fail(const QString& why) {
 } // namespace
 
 int main(int argc, char** argv) {
+    // Before Qt takes its own options out
+    const std::vector<std::string> startedWith(argv, argv + argc);
 #ifdef _WIN32
     lcd::startOnWindows();
 #endif
@@ -323,6 +326,7 @@ int main(int argc, char** argv) {
     lcd::ContentPlaces places;
     // The self-test's own package, to choose: as long as the program runs
     QTemporaryDir selfTestMods;
+    QTemporaryDir selfTestOwn;
     if (options.isSet(selfTest)) {
         try {
             if (!selfTestMods.isValid())
@@ -332,12 +336,17 @@ int main(int argc, char** argv) {
             return fail(QString::fromUtf8(e.what()));
         }
         places.modFolders.emplace_back(selfTestMods.path().toStdString());
+        // Beside it, for what the self-test imports
+        places.own = std::filesystem::path(selfTestOwn.path().toStdString()) / "mods";
     }
     for (const QString& folder : options.values(modFolder))
         places.modFolders.emplace_back(folder.toStdString());
-    if (!options.isSet(selfTest))
-        for (const QString& folder : lcd::modFolders())
-            places.modFolders.emplace_back(folder.toStdString());
+    if (!options.isSet(selfTest)) {
+        places.own = lcd::ownModFolder().toStdString();
+        if (const QString folder = lcd::repositoryModFolder(); !folder.isEmpty())
+            places.laterFolders.emplace_back(folder.toStdString());
+    }
+    places.off.insert(keptChoice.modsOff.begin(), keptChoice.modsOff.end());
     places.builtIn = lcd::builtInFolder().toStdString();
     const auto game = std::make_shared<const lcd::GameContent>(lcd::readGameContent(places));
     for (const lcd::ContentPackage& package : game->packages)
@@ -439,6 +448,7 @@ int main(int argc, char** argv) {
         return fail(QString("No Vulkan here (error %1)").arg(instance.errorCode()));
 
     int exitCode = 0;
+    bool startAgain = false;
     {
         lcd::RenderWindow window(instance, game, std::move(*car), std::move(*track),
                                  {.file = options.value(recording).toStdString(),
@@ -519,6 +529,7 @@ int main(int argc, char** argv) {
             window.scene().useLaps(lcd::LapFiles(settings.parent_path() / "laps"));
             window.scene().useRecord(lcd::DriverRecord(settings.parent_path()));
         }
+        window.scene().mods().setPlaces(places, *game);
         if (options.isSet(ghost) && !window.scene().raceGhost(options.value(ghost)))
             return fail(window.scene().problem());
         window.scene().forceEffects(forced, flames);
@@ -529,6 +540,14 @@ int main(int argc, char** argv) {
         // Quit on the title screen (or Ctrl+Q): as the window's own close button
         QObject::connect(&window.scene(), &lcd::SceneControls::quitAsked, &window, &QWindow::close,
                          Qt::QueuedConnection);
+        // The Mods panel's Restart now: closed as usual, then started again below
+        QObject::connect(
+            &window.scene(), &lcd::SceneControls::programRestartAsked, &window,
+            [&] {
+                startAgain = true;
+                window.close();
+            },
+            Qt::QueuedConnection);
         if (options.isSet(feedback))
             window.scene().turnForceFeedback(true);
         if (options.isSet(odometer))
@@ -575,5 +594,7 @@ int main(int argc, char** argv) {
     // The renderer is gone by now, and validation has seen whether it cleaned up
     if (exitCode == 0 && validationMessages > 0)
         return fail("FAIL: Vulkan's validation complained while closing");
+    if (exitCode == 0 && startAgain && !lcd::startProgramAgain(startedWith))
+        return fail("The program couldn't start again: start it once more yourself");
     return exitCode;
 }

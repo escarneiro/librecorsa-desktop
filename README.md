@@ -50,7 +50,8 @@ which has one car, the 1958 Pontiac Bonneville, and one circuit, the Test Pad.</
 3. Open it. Nothing is installed; to remove it, delete the file.
 
 It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer). Its settings are kept in
-`~/.config/librecorsa-desktop/`; cars and circuits you converted yourself go in `~/.local/share/librecorsa-desktop/mods/`.
+`~/.config/librecorsa-desktop/`; cars and circuits you add are kept in
+`~/.local/share/librecorsa-desktop/mods/` ("Mods" on the title screen puts them there).
 
 **Windows** (64-bit, experimental: tried only in Wine so far, not on a real Windows)
 
@@ -67,8 +68,8 @@ it prints.
 
 ### Adding cars and circuits on Windows
 
-The program has no import button yet: Assetto Corsa mods are converted with this repository's tools, from the command
-line. These steps have not been tried on a real Windows yet: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues)
+Mod packages (a .zip, or a folder with a `mod.json`) are added in the game: "Mods" on the title screen. Assetto Corsa mods
+are no such packages: they are converted into them with this repository's tools first, from the command line. These steps have not been tried on a real Windows yet: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues)
 where they fail.
 
 1. Install [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) (the LTS version) and
@@ -93,14 +94,15 @@ where they fail.
    A car needs `--base` with `vw-scirocco-gtx`, `nissan-r33-jgtc` or `nissan-r32-jtcc`: on any other it is listed but can't
    be driven. A car takes about a minute, a circuit a few minutes for each layout, and a very long one far more (the
    Nordschleife: about half an hour, and over 6 GB of memory).
-4. The packages are now in the clone's `public\mods`. In the folder where you extracted the game, start it with them:
+4. The packages are now in the clone's `public\mods`. In the game open **Mods** on the title screen, choose **Import folder**,
+   go to that folder and pick the package, then **Restart now**. The game copies it to `%APPDATA%\librecorsa-desktop\mods`.
+   (`native-0.1.0` has no Mods panel yet: copy the packages' folders there yourself.)
+
+   Or start the game with all of them, without copying:
 
    ```bat
    librecorsa-desktop.exe --mods "%USERPROFILE%\librecorsa-desktop\public\mods"
    ```
-
-   Or make the folder `%APPDATA%\librecorsa-desktop\mods` and copy the packages' folders into it: the game then finds them
-   however it is started. It reads folders, not zips.
 
 To get later fixes to the tools, run `git pull` and `npm ci --ignore-scripts` in the clone. More about the converters is in
 [docs/importing-mods.md](docs/importing-mods.md). What you convert from a game you own is for your own use: don't share it.
@@ -152,6 +154,7 @@ compared with what the web version gives for the same inputs.
   [converted Assetto Corsa mods](docs/importing-mods.md), with the cars' liveries, instruments and lamps. A car can be
   driven if it was converted on the base of the Scirocco (`vw-scirocco-gtx`) or of the Skylines (`nissan-r33-jgtc`,
   `nissan-r32-jtcc`); others are listed only.
+- **Mods**: a panel on the title screen that imports packages (.zip or folder), switches them on and off and removes them.
 
 ### Not yet
 

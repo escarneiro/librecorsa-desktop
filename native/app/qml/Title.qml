@@ -51,9 +51,9 @@ FocusScope {
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
-    readonly property var panels: ["race", "circuit", "garage", "conditions", "credits"]
-    readonly property var panelTitles: ({ race: "Race", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", car: "Car" })
-    readonly property var panelWidths: ({ race: 1000, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, car: 1480 })
+    readonly property var panels: ["race", "circuit", "garage", "conditions", "credits", "mods"]
+    readonly property var panelTitles: ({ race: "Race", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", mods: "Mods", car: "Car" })
+    readonly property var panelWidths: ({ race: 1000, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, mods: 1000, car: 1480 })
     /// The car browser came back to the garage: the cursor goes to Change car
     property bool backToChangeCar: false
     readonly property real slimWidth: 240
@@ -62,7 +62,8 @@ FocusScope {
         // The car browser is the garage's
         return ({ race: slim ? slimRace : raceRow, circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
                   car: slim ? slimGarage : garageRow,
-                  conditions: slim ? slimConditions : conditionsRow, credits: slim ? slimCredits : creditsRow })[id];
+                  conditions: slim ? slimConditions : conditionsRow, credits: slim ? slimCredits : creditsRow,
+                  mods: slim ? slimMods : modsRow })[id];
     }
     /// The cursor on a panel's entry in the rail shown (in the panel where the rail is hidden)
     function focusEntry(id) {
@@ -381,6 +382,17 @@ FocusScope {
                         onClicked: title.openPanel("credits")
                     }
                     RailRow {
+                        id: modsRow
+
+                        objectName: "railMods"
+                        size: "sm"
+                        icon: "mods"
+                        label: "Mods"
+                        // How many packages are switched on, when there are any
+                        badge: title.scene.mods.on > 0 ? title.scene.mods.on + " on" : ""
+                        onClicked: title.openPanel("mods")
+                    }
+                    RailRow {
                         size: "sm"
                         icon: "leave"
                         label: "Quit"
@@ -674,6 +686,13 @@ FocusScope {
             panelId: "credits"
             icon: "credits"
         }
+        SlimRow {
+            id: slimMods
+
+            objectName: "slimMods"
+            panelId: "mods"
+            icon: "mods"
+        }
     }
 
     // The open panel on its sheet
@@ -707,7 +726,7 @@ FocusScope {
                 id: panelLoader
 
                 width: parent.width
-                sourceComponent: ({ race: racePanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel,
+                sourceComponent: ({ race: racePanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel, mods: modsPanel,
                                     car: carPanel })[title.panel] || null
             }
         }
@@ -790,6 +809,15 @@ FocusScope {
         id: creditsPanel
 
         CreditsPanel {}
+    }
+    Component {
+        id: modsPanel
+
+        ModsPanel {
+            width: parent ? parent.width : 0
+            mods: title.scene.mods
+            onRestart: title.scene.restartProgram()
+        }
     }
 
     // The prompts on the left, the links out on the right

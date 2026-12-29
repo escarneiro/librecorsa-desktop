@@ -98,6 +98,11 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::seatPanelChanged);
     connect(this, &SceneControls::contentChanged, this, &SceneControls::viewsChanged);
     connect(&replayModel_, &ReplayModel::carChanged, this, &SceneControls::viewsChanged);
+    connect(&mods_, &ModsModel::done, this, &SceneControls::done);
+    connect(&mods_, &ModsModel::switchedOff, this, [this](const std::vector<std::string>& ids) {
+        settings_.modsOff = ids;
+        saveSettings();
+    });
     // Seen at once in a replay that stands, where the camera doesn't move over
     connect(this, &SceneControls::seatChanged, this, [this] {
         if (rerun_)

@@ -104,8 +104,8 @@ TEST_CASE("replay: the drive records what the car did, twenty times a second") {
         crew.newRun();
         crew.car().toGrid();
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(40));
-    CHECK(recorded(drive).size() == 0);
+    // As soon as the drive thread gets to it, which on a busy computer takes a while
+    CHECK(until(drive, [&] { return recorded(drive).size() == 0; }));
     drive.setPaused(false);
     REQUIRE(until(drive, [&] { return drive.state().steps >= 13'000; }));
     const Replay again = recorded(drive);

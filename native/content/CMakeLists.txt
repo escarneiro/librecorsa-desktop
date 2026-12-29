@@ -4,6 +4,7 @@ find_package(nlohmann_json REQUIRED CONFIG)
 # The web's text rules (search folding, localeCompare), as V8 does them
 find_package(ICU REQUIRED COMPONENTS uc i18n)
 find_package(PkgConfig REQUIRED)
+find_package(ZLIB REQUIRED)
 pkg_check_modules(LCD_WEBP REQUIRED IMPORTED_TARGET libwebp)
 find_path(LCD_STB_DIR stb_image.h PATH_SUFFIXES stb REQUIRED DOC "Folder of stb_image.h")
 
@@ -96,6 +97,10 @@ add_library(lcd_content STATIC
     locale_text.hpp
     mod_manifest.cpp
     mod_manifest.hpp
+    mod_store.cpp
+    mod_store.hpp
+    zip_file.cpp
+    zip_file.hpp
     model.cpp
     full_garage.cpp
     full_garage.hpp
@@ -140,7 +145,7 @@ set_source_files_properties(ktx2.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
-    PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP)
+    PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP ZLIB::ZLIB)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
 lcd_embed(lcd_content cars/nissan-r33-jgtc.json kSkylineR33)
 lcd_embed(lcd_content cars/nissan-r32-jtcc.json kSkylineR32)

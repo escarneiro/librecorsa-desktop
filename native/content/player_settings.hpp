@@ -173,6 +173,9 @@ struct ContentLibrary {
 inline constexpr std::size_t kLibraryFavoritesMost = 256;
 inline constexpr std::size_t kLibraryRecentMost = 12;
 
+/// More packages than anyone switches off
+inline constexpr std::size_t kModsOffMost = 1024;
+
 enum class LibraryKind { Cars, Circuits };
 
 /// Stars or unstars (the web's `toggleLibraryFavorite`): `ids` are the entry's (a venue gives every layout's, the one
@@ -479,6 +482,9 @@ struct PlayerSettings {
     /// The livery chosen for each car, by their ids (`desktop.carSkins`): the web's `librecorsa.carSkins`, which it
     /// too keeps apart from its settings
     std::map<std::string, std::string> carSkins;
+    /// The mod packages switched off, by id (`desktop.modsOff`): the web's `librecorsa.mods.disabled`, kept
+    /// apart too
+    std::vector<std::string> modsOff;
     /// Favourites and recents (`library`). Read as the web reads them, but for ids with ":" and "/" (a mod's
     /// `mod:author.name/id`), which the web's reader drops, so that its favourite mods are gone on the next start
     ContentLibrary library;

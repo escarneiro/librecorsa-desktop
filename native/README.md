@@ -18,6 +18,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [ICU](https://icu.unicode.org) | Searching and sorting the car and circuit lists as the web version (and V8) does: accents folded, names in alphabetical order | Unicode licence | `libicu-devel` |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Reading the WebP pictures of mod circuits | BSD 3-Clause | `libwebp-devel` |
 | [Zstandard](https://facebook.github.io/zstd/) | Unpacking KTX2 pictures, with Basis Universal's transcoder in [third_party/](third_party/README.md) (openSUSE has no package of it) | BSD 3-Clause | `libzstd-devel` |
+| [zlib](https://zlib.net) | Unpacking the .zip packages of mods | zlib | `zlib-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 | [opusfile](https://opus-codec.org) | Reading the menus' sounds (Ogg Opus). Optional: without it Settings has no "Interface sound", and the tests that need it are skipped | BSD 3-Clause | `opusfile-devel` |
 
@@ -27,7 +28,7 @@ On openSUSE, all of it at once, with the layer that `--validate` and `--self-tes
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
     meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
-    libwebp-devel libzstd-devel
+    libwebp-devel libzstd-devel zlib-devel
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -112,7 +113,15 @@ repository, and of any folder given with `--mods FOLDER`. A car or circuit chose
 the scene goes on, then swapped in between two frames, on the grid; the choice is kept in the settings
 (`desktop.car`, `desktop.track`), and the next start drives it, or the defaults if it is gone. They are chosen in the
 title screen's browsers (below); "Car: … — next" and "Circuit: … — next" in the test panel (`--dev`) go through them
-in turn. The self-test makes a package of copies of the built-in car and circuit (the copy a venue's second layout),
+in turn.
+
+"Mods" on the title screen (`app/mods_model`, the web's Mods panel) lists the packages, switches them off
+(`desktop.modsOff` in the settings) and on, and imports a .zip or a folder into the program's own folder, checked as the
+web version checks it (`content/mod_store`, `content/zip_file`). In that folder every package counts, whether or not an
+`_index.json` lists it. Removing one moves its folder to the system's trash. Changes show after a restart, which the
+panel offers. The web's catalogue of packages to download, its launcher's converter and its "Test" aren't there.
+
+The self-test makes a package of copies of the built-in car and circuit (the copy a venue's second layout),
 picks the layout, stars and unstars it and loads both through the browsers while driving, drives the copy (drawn
 from a model of its own, the car's), and swaps back.
 "Drive it yourself" starts the car's own physics, 500 steps a second on a thread of their own, on the grid:
