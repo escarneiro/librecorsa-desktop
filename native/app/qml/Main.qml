@@ -539,7 +539,7 @@ Item {
         objectName: "hudEditor"
         anchors.fill: parent
         editor: root.scene.hudEditor
-        onClosed: settingsScreen.open("display", "hud")
+        onClosed: settingsScreen.open("hud", "layout")
     }
     // Leaving for the title screen loses the drive: asked first, the safe choice under the cursor
     Ui.ConfirmDialog {

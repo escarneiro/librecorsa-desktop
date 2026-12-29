@@ -358,9 +358,10 @@ public:
     void setAutopilot(bool drives);
     /// The live car's steering, from -1 left to 1
     std::optional<double> playerSteering() const;
-    /// The gamepad and the wheel to drive with now, if any: a wheel leaves the gamepad alone
+    /// The gamepad and the wheel plugged in, if any: a wheel leaves the gamepad alone, unless the player
+    /// chose what drives. A gamepad that doesn't still works the menus.
     void setGamepad(const std::optional<PadReading>& pad) { pad_ = pad; }
-    void setWheel(const std::optional<WheelReading>& wheel) { wheel_ = wheel; }
+    void setWheel(const std::optional<WheelReading>& wheel);
     /// The buttons of wheels and of what is plugged in beside them
     void setDeviceButtons(const DeviceButtons& buttons) { deviceButtons_ = buttons; }
     /// Every key, as it goes down and up, whoever gets it then: what is held as a menu closes drives at once
@@ -1085,6 +1086,8 @@ private:
     DeviceButtons deviceButtons_;
     KeyPresses pressed_;
     std::optional<PadReading> pad_;
+    /// It steers and works the pedals
+    bool padDrives() const;
     std::optional<WheelReading> wheel_;
     QString instruments_;
     /// Of the drive, when `instruments_` was last written

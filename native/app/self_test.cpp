@@ -1916,7 +1916,7 @@ const char* SelfTest::tryInput() {
         for (int i = 0; i < 4 && link == nullptr; i++) {
             screen->ensurePolished();
             QCoreApplication::sendPostedEvents();
-            link = shownItem(screen, "quickLink-display-hud");
+            link = shownItem(screen, "quickLink-hud-layout");
         }
         if (link == nullptr || !QMetaObject::invokeMethod(link, "clicked"))
             return "the quick settings have no way to the HUD's page";
@@ -2186,6 +2186,31 @@ const char* SelfTest::tryInput() {
             return held && !bindings.holdsMenus();
         };
         // SDL's 10 is the right shoulder, 5 in a browser
+        // The device that drives, beside a wheel
+        InputDevice wheel = box;
+        wheel.id = 9004;
+        wheel.name = "G29";
+        wheel.vendor = 0x046d;
+        wheel.product = 0xc24f;
+        const auto drives = [&] {
+            bindings.update({pad, wheel}, 0.0);
+            for (const QVariant& one : bindings.devices())
+                if (one.toMap().value("drives").toBool())
+                    return one.toMap().value("kind").toString();
+            return QString();
+        };
+        open("device");
+        const QString first = drives();
+        QCoreApplication::sendPostedEvents();
+        QQuickItem* choice = shownItem(shownItem(screen, "row-activeDevice"), "tile-controller");
+        if (first != "wheel" || choice == nullptr || choice->property("badge") != "Connected" ||
+            shownItem(screen, "device-wheel") == nullptr)
+            return "the Device page doesn't show what is plugged in";
+        choice->forceActiveFocus();
+        press(Qt::Key_Return);
+        if (scene.settings().activeDevice != "controller" || drives() != "controller")
+            return "choosing the controller left the car to the wheel";
+        scene.changeSettings(before);
         if (!pressedOn("controller", "pad-restart", pad, 10) ||
             buttonOf(scene.settings().padButtons, PadAction::Restart) != 5)
             return "a gamepad's button couldn't be chosen";
@@ -2521,6 +2546,35 @@ const char* SelfTest::tryInput() {
         hold(Qt::Key_W, QEvent::KeyRelease);
         if (!scene.playerSteering() || *scene.playerSteering() >= 0.0)
             return "the player's keys don't steer the car";
+        // A gamepad and a wheel, turned to opposite sides: the one chosen steers, and only it
+        {
+            const PlayerSettings kept = scene.settings();
+            PadReading right;
+            right.leftX = 1.0;
+            WheelReading left;
+            left.steer = -0.5;
+            left.steerHeard = true;
+            const auto steered = [&](const char* choice) {
+                PlayerSettings next = kept;
+                next.activeDevice = choice;
+                scene.changeSettings(next);
+                for (int i = 0; i < 80; i++) {
+                    scene.setGamepad(right);
+                    scene.setWheel(left);
+                    scene.state();
+                    QThread::msleep(10);
+                }
+                return scene.playerSteering().value_or(0.0);
+            };
+            const double byWheel = steered("auto");
+            const double byPad = steered("controller");
+            const double byKeys = steered("keyboard");
+            scene.setGamepad(std::nullopt);
+            scene.setWheel(std::nullopt);
+            scene.changeSettings(kept);
+            if (byWheel >= -0.05 || byPad <= 0.05 || std::abs(byKeys) > 0.02)
+                return "the device chosen in Settings isn't the one that steers";
+        }
         // The Garage's live tyres card: the four corners from the car while it's watched, nothing while it isn't
         {
             QObject* garage = scene.garage();

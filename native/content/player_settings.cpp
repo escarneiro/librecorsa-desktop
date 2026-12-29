@@ -336,6 +336,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});
     visit.choice({"desktop", "windowMode"}, s.windowMode, {"windowed", "fullscreen"});
+    visit.choice({"desktop", "activeDevice"}, s.activeDevice, {"auto", "keyboard", "controller", "wheel"});
     visit.id({"desktop", "car"}, s.car);
     visit.id({"desktop", "track"}, s.track);
     visit.carSkins({"desktop", "carSkins"}, s.carSkins);

@@ -1086,6 +1086,22 @@ of our own (`PackageShelf.qml`), which works with a pad and needs no system dial
 Left out: the catalogue (packages offered for download), converting other games' files in the program, "Test", and
 starting with every mod off (`?mods=off`).
 
+**For later (the user, 2026-12-29):** the panel is to look better. Upstream's newer one (`90c0c418f`, "import choices in the
+Mods panel", and what followed) is a little more polished, but doesn't satisfy the user either: ask what they have in mind
+before copying it.
+
+### Taken from upstream's newer Settings
+
+Asked for by the user on 2026-12-29, outside the milestones, and done, from `99bcadb40`:
+
+- Settings › Controls › Device: what drives, and what is plugged in. Upstream's choice only decides what its pages speak of:
+  its wheel still drives whenever it is plugged in. Here it is what drives (`drivingDevice` in `input/controls`, kept as
+  `desktop.activeDevice`), with Automatic, the way it was, as a fourth choice. Left out: the gamepad's button map and
+  "Run setup", as there is no setup wizard.
+- The HUD's settings as a category of their own: Layout, Instruments and Race messages.
+
+Not taken, as not asked for: Wheel & FFB and Interface as categories of their own, the settings' search, Display's Screens.
+
 ### Milestone 9: laps, replay and career
 
 The reference is still upstream at `0c8c1a1db`. Three parts that hardly need each other: the player's laps (9.1 to 9.5), the

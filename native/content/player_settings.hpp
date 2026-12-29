@@ -475,6 +475,10 @@ struct PlayerSettings {
     /// "windowed" or "fullscreen" (`desktop.windowMode`): the desktop version's own, which the web leaves to the
     /// browser; its rules never read a `desktop` key, so the web version leaves it alone
     std::string windowMode = "windowed";
+    /// What drives (`desktop.activeDevice`): "auto", "keyboard", "controller" or "wheel". The desktop
+    /// version's own again: the web's `device` says only what its pages speak of, and its wheel drives
+    /// whenever it is plugged in
+    std::string activeDevice = "auto";
     /// The car and circuit to drive (`desktop.car`, `desktop.track`): the web keeps them apart from its settings
     /// (`bugesera.vehicle`, `bugesera.track` in the browser's storage); none for the defaults
     std::optional<std::string> car;

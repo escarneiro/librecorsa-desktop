@@ -44,7 +44,10 @@ FocusScope {
         if (!visible)
             opener = Window.activeFocusItem;
         ghostFiles = scene.ghostFiles();
-        device = Navigation.pad ? "controller" : bindings.axesPlugged ? "wheel" : "keyboard";
+        // The one that drives; where that is the keys, the one in the hand
+        const drives = bindings.devices.find(d => d.drives);
+        device = values["desktop.activeDevice"] === "keyboard" ? "keyboard" : drives && drives.kind === "wheel" ? "wheel"
+               : Navigation.pad || (drives && values["desktop.activeDevice"] === "controller") ? "controller" : "keyboard";
         screen.categoryId = categoryId || "driving";
         if (tabId)
             setTab(tabId);
@@ -89,6 +92,12 @@ FocusScope {
         windowMode: { id: "windowMode", kind: "segmented", key: "desktop.windowMode", label: "Window mode",
                       hint: "F11 or Alt+Enter switches it anywhere, while driving too", def: "windowed",
                       options: [{ id: "windowed", label: "Windowed" }, { id: "fullscreen", label: "Fullscreen" }] },
+        // The web's three, which there say only what its pages speak of; here the choice drives
+        activeDevice: { id: "activeDevice", kind: "tiles", key: "desktop.activeDevice", label: "Drive with", def: "auto", columns: 2, options: [
+            { id: "auto", label: "Automatic", icon: "controls", detail: "The wheel when one is plugged in, else the controller" },
+            { id: "keyboard", label: "Keyboard", icon: "keyboard", detail: "Keys only; a controller still works the menus" },
+            { id: "controller", label: "Controller", icon: "controller", detail: "Even with a wheel plugged in, which then gets no force" },
+            { id: "wheel", label: "Wheel", icon: "wheel", detail: "The controller takes over only while no wheel is plugged in" }] },
         // The web's profile card, but for the name, which only the online game shows
         driverCode: { id: "driverCode", kind: "text", key: "profile.code", label: texts.profile.code,
                       hint: "Three letters, in the order, the results and on the circuit map", def: "DRV" },
@@ -149,7 +158,7 @@ FocusScope {
     readonly property var quick: ({
         id: "quick", label: "Quick settings", icon: "settings", tabs: [{ id: "main", label: "Quick settings", cards: [
             { title: texts.screen.tabs.display.camera, link: ["display", "camera"], rows: ["camera", "cockpitFovDeg"] },
-            { title: "View", link: ["display", "hud"], rows: ["virtualMirror", "racingLine", "hudLayout", "autopilot"] },
+            { title: "View", link: ["hud", "layout"], rows: ["virtualMirror", "racingLine", "hudLayout", "autopilot"] },
             quickInput,
             { title: texts.screen.categories.audio, link: ["audio", "main"], rows: ["volume", "muted"] },
             { title: texts.screen.tabs.display.graphics, link: ["display", "graphics"], rows: ["quality", "windowMode"] }
@@ -181,13 +190,19 @@ FocusScope {
             ] }
         ] },
         { id: "controls", label: texts.screen.categories.controls, icon: "controls", tabs: [
+            { id: "device", label: "Device", cards: [
+                { title: "Active device", description: () => "Only this one steers and works the pedals, whatever else is plugged in. The keys always do too.",
+                  rows: ["activeDevice"] },
+                { title: "Connected devices", bindings: "devices", rows: [],
+                  description: () => bindings.devices.length === 0 ? "Nothing yet. Plug in a controller or a wheel, or press a button to wake it." : "" }
+            ] },
             { id: "keyboard", label: texts.screen.tabs.controls.keyboard, cards: [
                 { title: texts.keyBindings.title, description: () => texts.keyBindings.description, bindings: "keys", rows: [] },
                 { title: texts.keyboard.feel, rows: ["throttleRiseS", "brakeRiseS", "steerRiseS", "steerReturnS", "steerSensitivity", "halfThrottle", "halfBrake"] },
                 { title: texts.fixedKeys.title, bindings: "fixed", advanced: true, rows: [] }
             ] },
             { id: "controller", label: texts.screen.tabs.controls.controller, cards: [
-                { title: texts.steeringFeel.title, rows: ["padSensitivity", "steerStick"] },
+                { title: texts.steeringFeel.title, description: () => setAside("controller"), rows: ["padSensitivity", "steerStick"] },
                 { title: texts.inputCheck.title, description: () => bindings.livePad.name === undefined ? texts.inputCheck.noController : "",
                   bindings: "check", rows: [] },
                 { title: texts.padButtons.title, description: padDescription, bindings: "pad", rows: [] },
@@ -205,7 +220,7 @@ FocusScope {
         ] },
         { id: "ffb", label: texts.screen.categories.ffb, icon: "forceFeedback", tabs: [
             { id: "main", label: texts.screen.tabs.ffb.main, cards: [
-                { title: texts.forces.title, rows: ["ffbEnabled", "ffbGain", "carForce", "carForces", "ffbInvert", "testDirection"] },
+                { title: texts.forces.title, description: () => setAside("wheel"), rows: ["ffbEnabled", "ffbGain", "carForce", "carForces", "ffbInvert", "testDirection"] },
                 // Off, the effects have nothing to say: they come back with the switch
                 { title: texts.forces.effects, description: () => texts.forces.effectsDescription, shown: () => screen.ffbOn,
                   rows: ["ffbDamping", "ffbKerb", "ffbAbs", "ffbSlip", "ffbShift"] },
@@ -215,15 +230,6 @@ FocusScope {
         ] },
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
             { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur", "maxVisibleCars"] }] },
-            { id: "hud", label: texts.screen.tabs.display.hud, cards: [{ title: "Layout", bindings: "layouts", rows: ["editLayout"] }, { title: texts.display.hud.title, rows: ["hudScale", "deltaBar", "lapSummary", "radar", "showPlayerNames", "splitGaps", "engineeringTelemetry", "inputTrace", "virtualMirror", "gtLike.startCamera", "fullPodium", "raceEventCards", "noticeSize", "raceMessages", "towerGaps", "mapMode", "mfdAutoCollapse", "showFps"] },
-                { title: texts.display.hud.gtLikeTitle, description: () => texts.display.hud.gtLikeDescription, shown: () => values["hud.preset"] === "touring",
-                  rows: ["gtLike.order", "gtLike.timer", "gtLike.chimes", "gtLike.map", "gtLike.lapList", "gtLike.cluster", "gtLike.revCounter", "gtLike.pedals", "gtLike.tyres", "gtLike.tyrePressure", "gtLike.damage", "gtLike.aids", "gtLike.blindSpot", "gtLike.mfdRadar", "gtLike.overtake", "gtLike.countdown", "gtLike.countdownBeeps", "gtLike.pitPanel", "gtLike.session", "gtLike.brakeCue"] },
-                { title: texts.display.gtSim.title, shown: () => values["hud.preset"] === "gt-sim",
-                  rows: ["gtSim.timing", "gtSim.session", "gtSim.banner", "gtSim.relative", "gtSim.list", "gtSim.radar", "gtSim.radarSize", "gtSim.cluster", "gtSim.tyres", "gtSim.damage", "gtSim.pit"] },
-                { title: texts.display.tinyPedal.title, description: () => texts.display.tinyPedal.description, shown: () => values["hud.preset"] === "tinypedal",
-                  rows: ["tinyPedal.session", "tinyPedal.list", "tinyPedal.timing", "tinyPedal.deltabest", "tinyPedal.flag", "tinyPedal.gear", "tinyPedal.rpmLed", "tinyPedal.trailing", "tinyPedal.pedal", "tinyPedal.steeringWheel", "tinyPedal.onboard", "tinyPedal.fuel", "tinyPedal.tyreTemp", "tinyPedal.tyreWear", "tinyPedal.brakeTemp", "tinyPedal.trackMap", "tinyPedal.weather", "tinyPedal.radar", "tinyPedal.radarSize", "tinyPedal.damage"] },
-                { title: texts.display.tinyPedal.extraTitle, description: () => texts.display.tinyPedal.extraDescription, shown: () => values["hud.preset"] === "tinypedal",
-                  rows: ["tinyPedal.frictionCircle", "tinyPedal.tyrePressure", "tinyPedal.brakePressure", "tinyPedal.steeringMeter", "tinyPedal.wheelTelemetry", "tinyPedal.suspension", "tinyPedal.pitEstimate", "tinyPedal.navigation"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
                 { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
@@ -232,6 +238,29 @@ FocusScope {
             { id: "interface", label: texts.screen.tabs.display.interface, cards: [
                 { title: "Window", rows: ["windowMode"] },
                 { title: texts.display.interface.units, rows: ["speedUnit", "temperatureUnit", "pressureUnit"] }
+            ] }
+        ] },
+        // As upstream has it since 2026-12: a category of its own
+        { id: "hud", label: texts.screen.tabs.display.hud, icon: "hud", tabs: [
+            { id: "layout", label: "Layout", cards: [
+                { title: "Size and position", rows: ["hudScale", "editLayout"] },
+                { title: "Layout", bindings: "layouts", rows: [] }
+            ] },
+            { id: "instruments", label: "Instruments", cards: [
+                { title: texts.display.hud.title, rows: ["virtualMirror", "radar", "showPlayerNames", "mapMode", "mfdAutoCollapse", "showFps"] },
+                { title: "Timing and data", rows: ["deltaBar", "lapSummary", "towerGaps", "splitGaps", "inputTrace", "engineeringTelemetry"] },
+                { title: texts.display.hud.gtLikeTitle, description: () => texts.display.hud.gtLikeDescription, shown: () => values["hud.preset"] === "touring",
+                  rows: ["gtLike.order", "gtLike.timer", "gtLike.chimes", "gtLike.map", "gtLike.lapList", "gtLike.cluster", "gtLike.revCounter", "gtLike.pedals", "gtLike.tyres", "gtLike.tyrePressure", "gtLike.damage", "gtLike.aids", "gtLike.blindSpot", "gtLike.mfdRadar", "gtLike.overtake", "gtLike.countdown", "gtLike.countdownBeeps", "gtLike.pitPanel", "gtLike.session", "gtLike.brakeCue"] },
+                { title: texts.display.gtSim.title, shown: () => values["hud.preset"] === "gt-sim",
+                  rows: ["gtSim.timing", "gtSim.session", "gtSim.banner", "gtSim.relative", "gtSim.list", "gtSim.radar", "gtSim.radarSize", "gtSim.cluster", "gtSim.tyres", "gtSim.damage", "gtSim.pit"] },
+                { title: texts.display.tinyPedal.title, description: () => texts.display.tinyPedal.description, shown: () => values["hud.preset"] === "tinypedal",
+                  rows: ["tinyPedal.session", "tinyPedal.list", "tinyPedal.timing", "tinyPedal.deltabest", "tinyPedal.flag", "tinyPedal.gear", "tinyPedal.rpmLed", "tinyPedal.trailing", "tinyPedal.pedal", "tinyPedal.steeringWheel", "tinyPedal.onboard", "tinyPedal.fuel", "tinyPedal.tyreTemp", "tinyPedal.tyreWear", "tinyPedal.brakeTemp", "tinyPedal.trackMap", "tinyPedal.weather", "tinyPedal.radar", "tinyPedal.radarSize", "tinyPedal.damage"] },
+                { title: texts.display.tinyPedal.extraTitle, description: () => texts.display.tinyPedal.extraDescription, shown: () => values["hud.preset"] === "tinypedal",
+                  rows: ["tinyPedal.frictionCircle", "tinyPedal.tyrePressure", "tinyPedal.brakePressure", "tinyPedal.steeringMeter", "tinyPedal.wheelTelemetry", "tinyPedal.suspension", "tinyPedal.pitEstimate", "tinyPedal.navigation"] }
+            ] },
+            { id: "messages", label: "Race messages", cards: [
+                { title: "Race messages", rows: ["noticeSize", "raceMessages", "raceEventCards"] },
+                { title: "Race presentation", rows: ["gtLike.startCamera", "fullPodium"] }
             ] }
         ] },
         { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [
@@ -315,8 +344,19 @@ FocusScope {
              : bindings.pedalSet === "triggers" ? (right ? t.descriptionTriggersRight : t.descriptionTriggers)
              : right ? t.descriptionCustomRight : t.descriptionCustom;
     }
+    /// A device's page while the player chose another
+    function setAside(kind) {
+        const chosen = values["desktop.activeDevice"];
+        const name = ({ keyboard: "Keyboard", controller: "Controller", wheel: "Wheel" })[chosen];
+        const wheelDrives = bindings.devices.some(d => d.kind === "wheel" && d.drives);
+        return kind === "wheel" ? (chosen === "controller" || chosen === "keyboard" ? `Not in use: ${name} is the active device (Controls, Device).` : "")
+             : chosen === "keyboard" ? "Not in use: Keyboard is the active device (Controls, Device)."
+             : wheelDrives ? "Not in use: the wheel drives. Choose Controller under Controls, Device, to drive with this instead." : "";
+    }
     /// What a wheel still needs, once
     function wheelDescription() {
+        if (setAside("wheel") !== "")
+            return setAside("wheel");
         const axes = bindings.wheelAxes;
         return !bindings.axesPlugged ? texts.wheel.noWheel
              : axes.throttle.axis === undefined || axes.brake.axis === undefined ? texts.wheel.pedalsNotCalibrated : "";
@@ -974,7 +1014,7 @@ FocusScope {
     }
     /// A card's part that isn't made of rows
     readonly property var partKinds: ({ keys: keysKind, pad: padKind, wheel: wheelKind, fixed: fixedKind, rim: rimKind, pedals: pedalsKind,
-                                        check: checkKind, curves: curvesKind, layouts: layoutsKind, totals: totalsKind })
+                                        check: checkKind, devices: devicesKind, curves: curvesKind, layouts: layoutsKind, totals: totalsKind })
     // What the wheel and the gamepad say is followed only for someone to see
     Binding {
         target: screen.bindings
@@ -997,6 +1037,14 @@ FocusScope {
             objectName: "wheelPedals"
             bindings: screen.bindings
             pedals: true
+        }
+    }
+    Component {
+        id: devicesKind
+
+        PluggedDevices {
+            objectName: "pluggedDevices"
+            bindings: screen.bindings
         }
     }
     Component {
@@ -1366,6 +1414,8 @@ FocusScope {
                             }
                             title: modelData.label
                             description: modelData.detail || ""
+                            icon: modelData.icon || ""
+                            badge: tiles.row.id === "activeDevice" && screen.bindings.devices.some(d => d.kind === modelData.id) ? "Connected" : ""
                             disabled: tiles.off !== null
                             onSelected: screen.write(tiles.row, modelData.id)
                         }

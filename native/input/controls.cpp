@@ -212,6 +212,24 @@ bool isWheel(const InputDevice& device, const WheelAxes& own) {
            (own.steer && !isPad(device) && deviceKey(device) == own.steer->device);
 }
 
+bool wheelMayDrive(std::string_view choice) {
+    return choice != "controller" && choice != "keyboard";
+}
+
+bool padMayDrive(std::string_view choice) {
+    return choice != "keyboard";
+}
+
+std::optional<std::uint32_t> drivingDevice(const std::vector<InputDevice>& devices, const WheelAxes& own,
+                                           std::string_view choice) {
+    if (wheelMayDrive(choice))
+        if (const auto wheel = readWheel(devices, own))
+            return wheel->device;
+    // The one that `readPad` takes
+    const auto pad = std::ranges::find_if(devices, isPad);
+    return padMayDrive(choice) && pad != devices.end() ? std::optional(pad->id) : std::nullopt;
+}
+
 std::string deviceKey(const InputDevice& device) {
     return std::format("{:04x}:{:04x}", device.vendor, device.product);
 }

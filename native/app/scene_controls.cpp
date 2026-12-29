@@ -2551,9 +2551,9 @@ void SceneControls::steer() {
     if (!waiting()) {
         if (waited)
             actions.pressed.reset();
-        const DrivingControls::Frame frame =
-            controls_.frame(keys_.held(keyActions_), pressed_, {actions, deviceButtons_.lever}, pad_, wheel_,
-                            live_->state(), std::min(seconds, kLongestFrame));
+        const DrivingControls::Frame frame = controls_.frame(
+            keys_.held(keyActions_), pressed_, {actions, deviceButtons_.lever},
+            padDrives() ? pad_ : std::nullopt, wheel_, live_->state(), std::min(seconds, kLongestFrame));
         live_->set(frame.input, frame.rim);
         live_->setTowHeld(towHeld(actions));
         if (frame.takesOver)
@@ -3486,9 +3486,17 @@ void SceneControls::noteKey(const QKeyEvent& event) {
     changeSettings(next);
 }
 
+void SceneControls::setWheel(const std::optional<WheelReading>& wheel) {
+    wheel_ = wheelMayDrive(settings_.activeDevice) ? wheel : std::nullopt;
+}
+
+bool SceneControls::padDrives() const {
+    return pad_ && !wheel_ && padMayDrive(settings_.activeDevice);
+}
+
 LookAngles SceneControls::looking() const {
     const PadSettings& pad = settings_.pad;
-    if (!pad_ || wheel_ || waiting() || !pad.freeLook || pad.steerStick == "right" ||
+    if (!padDrives() || waiting() || !pad.freeLook || pad.steerStick == "right" ||
         pedalOnRightStick(pad.pedals))
         return {};
     return stickToLook(pad_->rightX, pad_->rightY,
@@ -3563,7 +3571,7 @@ MenuButtons SceneControls::menuButtonsNow() const {
 
 ButtonActions::Frame SceneControls::readActions() {
     const ButtonActions::Frame now =
-        buttons_.update(settings_.padButtons, pad_, wheel_.has_value(), deviceButtons_.held);
+        buttons_.update(settings_.padButtons, pad_, !padDrives() && (pad_ || wheel_), deviceButtons_.held);
     actionsHeld_ = now.held;
     return now;
 }

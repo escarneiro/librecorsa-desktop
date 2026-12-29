@@ -152,7 +152,10 @@ on the right stick (and the left one steering) it turns the driver's head in the
 Settings › Controls › Controller can swap the sticks: the right one steers, and the throttle and brake go to the left.
 The keys work with either, as in the web version: their pedals ramp and ease off past the tyres' grip when the car's ABS
 or traction control is off (not on the Sim level, which has no such help), and keys and stick steer through the web
-version's steering assist, with its stick curve and dead zones. A wheel, when there is one, is the device, and of a gamepad beside it only the buttons that don't drive the car count (pause, view, HUD). Its rim turns the car's steering
+version's steering assist, with its stick curve and dead zones. What drives is chosen under Settings › Controls › Device: Automatic takes the wheel when there is one, else
+the gamepad; Controller drives with the gamepad while a wheel is plugged in too, which then feels no force; Keyboard leaves
+both alone. (In the web version that choice doesn't take the car from a wheel.) Of a gamepad that doesn't drive only the
+buttons that aren't the car's count (pause, view, HUD). Its rim turns the car's steering
 wheel 1:1, up to the car's own lock (900 degrees on the Scirocco and the Bonneville), at the rotation its driver is set
 to: on Linux read from the driver's `range` file, so a change in Oversteer or the like counts, else 900. The brake has
 the web version's curve, and the clutch pedal counts once it is pressed past half way, the car working its own until
@@ -179,26 +182,26 @@ to the best lap with its bar, at the bottom, between the tyres (their set, what 
 puncture), the fuel with the laps it lasts, and the traction control, ABS, brake bias and engine map as they are set; top
 right the lap's time and the last, best, optimal (best sectors) and predicted lap, with the lap's three sectors under
 them; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
-round the car with the road ahead pointing up (Settings › Display › HUD, in Advanced); bottom left the last six seconds of
+round the car with the road ahead pointing up (Settings › HUD › Instruments, in Advanced); bottom left the last six seconds of
 throttle, brake and steering with the pedals' bars, or, with a wheel that pushes back, its force meter, which says when the
 force clips and suggests a better strength for this car (a click takes it; Settings › Controls › Force feedback clears it).
 In a race the gaps to the cars before and behind stand under the map, and names with places over the cars; a radar comes up
 while a car is close beside or behind.
 After each lap in practice a line sums it up, and a click on it shows the sectors, the speeds and each corner; Settings also
-has a panel with how the suspension, the tyres' grip and the air work. Settings › Display › HUD sizes it all from 75 to 150 % and has rows for those, the delta bar, the inputs beside a wheel's meter and
-a frame rate counter. There the layout is chosen too, by its picture: Blade, as told here, Trackside (nearly no
+has a panel with how the suspension, the tyres' grip and the air work. Settings › HUD sizes it all from 75 to 150 % and has rows for those, the delta bar, the inputs beside a wheel's meter and
+a frame rate counter (Instruments), and for the race's messages. Under Layout the layout is chosen too, by its picture: Blade, as told here, Trackside (nearly no
 panels: readouts in the corners, the cars near on the road, a rev dial), Racing line
 (the cars near, a delta bar, one cluster, four pages), Endurance (the whole order, a round rev counter, the car's state), Pit wall
 (tables, nothing else), Minimal (speed, gear, delta, lap), or one after a kind of game: GT-Like (a lap timer at the top, round
 or digital instruments, arcs for a car in the blind spot, the start as a ring), F1-Like (the order, sectors, two dials) and
 ACC-Like (timing, the cars near, race control's line, a radar, tyres by strips; ' changes its list to the order). The first
-and last of these have a switch for each part, shown under the pictures. Under them are layouts after other projects' HUDs, with
+and last of these have a switch for each part, shown under Instruments. Then there are layouts after other projects' HUDs, with
 their authors, licences and sources: TinyPedal (many small tables, each with its switch), irDashies, RaceVision, Head to Head
 (the car before and the one behind), Retro UI (a round dial), Blocks and Grand Prix. In a drive's
 pause, Edit layout there moves, resizes and hides the groups of the one chosen, with the mouse, the keys or a pad, and
 Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
-driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › Display › HUD says so. (A warning of low fuel is there too, but as in the web version
+driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › HUD › Race messages says so. (A warning of low fuel is there too, but as in the web version
 only races burn fuel, so it waits for them.) "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers Resume, Grid start, Settings and Main menu, back to the title screen once you confirm it (↑ ↓ or
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
@@ -265,7 +268,7 @@ opens it. Car has the dials that the car has (brake bias, traction control, ABS,
 presets of them, which can have keys of their own); a dial turned works at once, at any speed. Pit, where the circuit
 has a pit lane, calls the car in and says what the crew is to do: the next tyres, or one of three plans. Info has a list of the
 laps driven and the tyres' temperatures, pressures and wear. The mouse works it too; Shift and a click on a preset's
-name keep the car's dials as that preset. Settings › Display › HUD can have it close by itself (MFD auto-fold). The
+name keep the car's dials as that preset. Settings › HUD › Instruments can have it close by itself (MFD auto-fold). The
 extra switches open what a car's mod has on them, such as its bonnet or boot, only while the car stands, and they shut as
 it drives off.
 

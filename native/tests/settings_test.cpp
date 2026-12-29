@@ -330,6 +330,23 @@ TEST_CASE("the settings file keeps them, and the rest of it") {
     CHECK(file.problem().empty());
 }
 
+TEST_CASE("the device to drive with is kept in a key of the desktop version's own") {
+    const Folder folder;
+    SettingsFile file(folder.path / "settings.json");
+    CHECK(PlayerSettings{}.activeDevice == "auto");
+    for (const char* choice : {"keyboard", "controller", "wheel", "auto"}) {
+        PlayerSettings mine;
+        CHECK(setSettingField(mine, "desktop.activeDevice", std::string(choice)));
+        file.save(mine);
+        CHECK(Json::parse(textOf(file.path()))["desktop"]["activeDevice"] == choice);
+        CHECK(file.load().activeDevice == choice);
+    }
+    PlayerSettings mine;
+    CHECK_FALSE(setSettingField(mine, "desktop.activeDevice", std::string("touch")));
+    // The web's own says something else
+    CHECK(parsePlayerSettings(R"({"device":"keyboard"})").activeDevice == "auto");
+}
+
 TEST_CASE("the window mode is kept in a key of the desktop version's own") {
     const Folder folder;
     SettingsFile file(folder.path / "settings.json");

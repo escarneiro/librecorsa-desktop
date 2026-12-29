@@ -358,6 +358,20 @@ void ControlBindings::update(const std::vector<InputDevice>& devices, double now
         axesPlugged_ = axes;
         emit devicesChanged();
     }
+    const auto driving = drivingDevice(devices, now().wheel.axes, now().activeDevice);
+    QVariantList plugged;
+    for (const InputDevice& device : devices)
+        plugged.append(QVariantMap{{"name", QString::fromStdString(device.name)},
+                                   {"kind", isPad(device)                       ? "controller"
+                                            : isWheel(device, now().wheel.axes) ? "wheel"
+                                                                                : "other"},
+                                   {"axes", static_cast<int>(device.axes.size())},
+                                   {"buttons", static_cast<int>(device.buttons.size())},
+                                   {"drives", driving == device.id}});
+    if (plugged != devices_) {
+        devices_ = std::move(plugged);
+        emit devicesChanged();
+    }
     measure(devices);
     QVariantMap places;
     for (const WheelPart part : kWheelParts) {
