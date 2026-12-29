@@ -35,6 +35,10 @@ add_executable(librecorsa-desktop
     glass_area.cpp
     glass_area.hpp
     input_status.cpp
+    telemetry_item.cpp
+    telemetry_item.hpp
+    telemetry_model.cpp
+    telemetry_model.hpp
     input_trace_item.cpp
     input_trace_item.hpp
     pedal_trail_item.cpp
@@ -159,6 +163,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/Kit.qml
     qml/HudEditor.qml
     qml/SeatPanel.qml
+    qml/TelemetryScreen.qml
     qml/settings/AxisCalibrator.qml
     qml/settings/BindingRow.qml
     qml/settings/BindingSlot.qml

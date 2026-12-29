@@ -20,6 +20,8 @@ Item {
     signal closed
     /// The lap is wanted as a file
     signal savedAsked
+    /// The telemetry page is wanted
+    signal telemetryAsked
 
     readonly property bool shown: lap.title !== undefined
     readonly property int number: lap.number ?? 0
@@ -537,6 +539,14 @@ Item {
                     anchors.right: parent.right
                     spacing: 8
 
+                    Button {
+                        objectName: "lapAnalyser"
+                        size: "sm"
+                        variant: "ghost"
+                        text: "Lap telemetry"
+                        activeFocusOnTab: false
+                        onClicked: summary.telemetryAsked()
+                    }
                     Button {
                         objectName: "lapSaver"
                         size: "sm"

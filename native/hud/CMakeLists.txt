@@ -26,6 +26,8 @@ add_library(lcd_hud STATIC
     layout_parts.cpp
     layout_parts.hpp
     lap_card.hpp
+    lap_telemetry.cpp
+    lap_telemetry.hpp
     suspension_card.cpp
     suspension_card.hpp
     tyre_advice.cpp

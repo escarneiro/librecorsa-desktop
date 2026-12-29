@@ -470,6 +470,25 @@ TEST_CASE("laps: kept in their folder") {
     std::ofstream(folder.path / "summaries.json") << "{\"x\": [";
     CHECK(laps.bests().size() == 4);
 
+    // The car's fastest in any class: one of today's physics first, though an older one was faster
+    CHECK(laps.carBest(car, laps.bests())->time == 59999.0);
+    LapRecording casual = lapOf(58123.456789);
+    casual.conditions->realism = "casual";
+    casual.conditions->assists = "assisted";
+    casual.conditions->wet = true;
+    CHECK(laps.keepBest(casual));
+    LapRecording older = lapOf(20000.0);
+    older.conditions->revision = 8;
+    CHECK(laps.keepBest(older));
+    CHECK(laps.carBest(car, laps.bests()) == casual);
+    CHECK(laps.carBest({"made_up", "vw-scirocco-gtx", mods.modCar}, laps.bests())->time == 50000.0);
+    CHECK_FALSE(laps.carBest({"made_up", "nissan-r33-jgtc", ""}, laps.bests()));
+    const LapRecording& onlyOlder = older;
+    CHECK(laps.carBest(car, std::vector{BestLap{.car = car, .time = 20000.0, .revision = 8.0}}) == onlyOlder);
+    // Its file is gone
+    std::filesystem::remove(laps.bestFile(car, *casual.conditions));
+    CHECK_FALSE(laps.carBest(car, std::vector{BestLap{.car = car, .time = 58123.456789, .revision = 9.0}}));
+
     // The last lap: each one, slower too
     laps.keepLatest(first);
     laps.keepLatest(lapOf(65000.0));

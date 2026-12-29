@@ -36,6 +36,7 @@ Item {
     signal settingAsked(string key, var value)
     /// The last lap is wanted as a file
     signal lapSaveAsked
+    signal telemetryAsked
 
     /// The car's class, in words and as a badge's colour
     property string className
@@ -960,6 +961,7 @@ Item {
         onFolded: hud.model.lapOpen = false
         onClosed: hud.model.closeLap()
         onSavedAsked: hud.lapSaveAsked()
+        onTelemetryAsked: hud.telemetryAsked()
     }
 
     // Bottom left: the driver's inputs (where the layout keeps them there), the steering wheel's force in their place where

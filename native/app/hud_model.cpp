@@ -742,7 +742,7 @@ void HudModel::updateLap(const DriveState& car, std::uint64_t runId) {
 
 void HudModel::tellOf(LapSummary lap) {
     told_ = std::move(lap);
-    toldNumber_ = std::max(1, told_->lap - lapBase_);
+    toldNumber_ = lapNumber(told_->lap);
     tellings_++;
     setLapOpen(false);
     tellLap();

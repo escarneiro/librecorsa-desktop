@@ -455,6 +455,30 @@ std::optional<LapRecording> LapFiles::latest(const LapOwnerKey& car) const {
     return lap && ownerOf(*lap) == car ? std::move(lap) : std::nullopt;
 }
 
+std::optional<LapRecording> LapFiles::carBest(const LapOwnerKey& car, const std::vector<BestLap>& all) const {
+    const BestLap* fastest = nullptr;
+    const auto today = [&](const BestLap& lap) { return lap.revision == lapRevision(car.vehicle); };
+    for (const BestLap& lap : all)
+        if (lap.car == car && (fastest == nullptr || (today(lap) && !today(*fastest)) ||
+                               (today(lap) == today(*fastest) && lap.time < fastest->time)))
+            fastest = &lap;
+    if (fastest == nullptr)
+        return std::nullopt;
+    // The list doesn't say of which class it was
+    LapConditions conditions;
+    conditions.revision = static_cast<int>(fastest->revision);
+    for (const std::string_view assists : kAssistOrder)
+        for (const std::string_view realism : kRealismOrder)
+            for (const bool wet : {false, true}) {
+                conditions.assists = assists;
+                conditions.realism = realism;
+                conditions.wet = wet;
+                if (auto lap = best(car, conditions); lap && lap->time == fastest->time)
+                    return lap;
+            }
+    return std::nullopt;
+}
+
 bool LapFiles::keepBest(const LapRecording& lap) {
     const std::string text = lapText(lap);
     // What couldn't be read again isn't kept

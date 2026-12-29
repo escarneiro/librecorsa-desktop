@@ -283,6 +283,8 @@ public:
     /// Laps are compared with this one from now on, and with none but the session's next best without
     void setBest(const LapRecording* lap);
     /// A lap of a practice just completed, once
+    /// A lap's number as the HUD says it, counted since the run began
+    int lapNumber(int lap) const { return std::max(1, lap - lapBase_); }
     std::optional<LapRecorder::Lap> takeLap() { return std::exchange(lapDone_, std::nullopt); }
     /// Where the best lap was when, for the time between two places on the circuit
     const LapDeltaTracker& bestLap() const { return tracker_; }

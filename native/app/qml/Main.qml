@@ -35,7 +35,7 @@ Item {
         racingLine: "racing line", headlights: "headlights"
     })
     /// A page lies over the drive
-    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || raceSettingsScreen.visible
+    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || telemetryScreen.visible || raceSettingsScreen.visible
     /// No settings were kept yet
     property bool firstRun: false
 
@@ -51,6 +51,11 @@ Item {
         settings: root.scene.settingValues
         onForceTaken: root.scene.takeSuggestedForce()
         onLapSaveAsked: root.scene.saveLap()
+        // The drive waits meanwhile, and goes on from the pause menu
+        onTelemetryAsked: {
+            root.scene.paused = true;
+            telemetryScreen.openLaps();
+        }
         onSettingAsked: (key, value) => root.scene.setSettings({ [key]: value })
         day: root.scene
         className: titleScreen.classNames[titleScreen.car.classId] || "Road"
@@ -188,8 +193,9 @@ Item {
         content: root.content
         firstRun: root.firstRun
         visible: root.scene.title && !root.scene.forPictures
-        opacity: settingsScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || telemetryScreen.visible ? 0 : 1
         onSettingsAsked: settingsScreen.open()
+        onTelemetryAsked: telemetryScreen.openLaps()
     }
 
     Rectangle {
@@ -468,6 +474,14 @@ Item {
         scene: root.scene
     }
 
+    TelemetryScreen {
+        id: telemetryScreen
+
+        objectName: "telemetryScreen"
+        scene: root.scene
+        circuit: (root.content.circuit || {}).name || ""
+    }
+
     Race.RaceSettingsScreen {
         id: raceSettingsScreen
 
@@ -558,6 +572,9 @@ Item {
         }
         function onConditionsAsked() {
             Qt.callLater(() => conditionsScreen.open());
+        }
+        function onTelemetryAsked() {
+            Qt.callLater(() => telemetryScreen.openLaps());
         }
         function onRaceSettingsAsked() {
             Qt.callLater(() => raceSettingsScreen.open());

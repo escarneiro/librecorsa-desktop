@@ -63,6 +63,7 @@ private:
     const char* tryBlade();
     const char* tryInputs();
     const char* tryKeptLaps(bool alone);
+    const char* tryTelemetry(const LapSummary& last);
     /// The ghost of a lap: where and when it is, how much is seen of it, and its files
     const char* tryGhost();
     /// A lap that stays so far ahead of where the car is now, and rises by a metre a second: level with it

@@ -315,6 +315,8 @@ void SceneControls::setContent(Content content) {
     park();
     titleCamera_.reset();
     seatAsKept();
+    if (content.carId != carId_ || content.trackId != trackId_)
+        sessionLaps_.clear();
     carId_ = std::move(content.carId);
     trackId_ = std::move(content.trackId);
     shown_ = std::move(content.shown);
@@ -1040,10 +1042,10 @@ void SceneControls::cameraHeld(bool buttonPressed, bool buttonDown) {
 std::vector<SceneControls::MenuItem> SceneControls::menu() const {
     using enum MenuItem;
     if (racing())
-        return {Resume, GridStart, RaceSettings, Garage, Conditions, Settings, MainMenu};
+        return {Resume, GridStart, RaceSettings, Garage, Conditions, Telemetry, Settings, MainMenu};
     if (qualifying())
-        return {Resume, GridStart, EndQualifying, Garage, Conditions, Settings, MainMenu};
-    return {Resume, GridStart, Garage, Conditions, Settings, MainMenu};
+        return {Resume, GridStart, EndQualifying, Garage, Conditions, Telemetry, Settings, MainMenu};
+    return {Resume, GridStart, Garage, Conditions, Telemetry, Settings, MainMenu};
 }
 
 QStringList SceneControls::menuItems() const {
@@ -1069,6 +1071,9 @@ QStringList SceneControls::menuItems() const {
             break;
         case MenuItem::Conditions:
             out.append(QStringLiteral("Conditions"));
+            break;
+        case MenuItem::Telemetry:
+            out.append(QStringLiteral("Lap telemetry"));
             break;
         case MenuItem::Settings:
             out.append(QStringLiteral("Settings"));
@@ -1149,6 +1154,9 @@ void SceneControls::choose(int item) {
         break;
     case MenuItem::Conditions:
         emit conditionsAsked();
+        break;
+    case MenuItem::Telemetry:
+        emit telemetryAsked();
         break;
     case MenuItem::Settings:
         emit settingsAsked();
@@ -1599,6 +1607,14 @@ void SceneControls::keepLap(LapRecorder::Lap lap) {
     // Written with the stint it is part of
     if (record_ && !carId_.empty() && !trackId_.empty())
         record_->drove(kept.trackLength.value_or(0.0));
+    if (kept.samples() > 0) {
+        constexpr std::size_t kSessionLaps = 20;
+        sessionLaps_.insert(sessionLaps_.begin(), {.lap = kept,
+                                                   .valid = lap.summary.valid && !lap.summary.autopilot,
+                                                   .number = hud_.lapNumber(lap.summary.lap)});
+        if (sessionLaps_.size() > kSessionLaps)
+            sessionLaps_.pop_back();
+    }
     // Not with other cars about, as in the web version: their tow makes a lap faster
     if (!laps_ || carId_.empty() || trackId_.empty() || others_.count() > 0)
         return;
@@ -1621,6 +1637,20 @@ void SceneControls::keepLap(LapRecorder::Lap lap) {
                 return Written{e.what(), files.bests()};
             }
         });
+}
+
+void SceneControls::openTelemetry() {
+    waitForLap();
+    TelemetryModel::Laps laps{.session = sessionLaps_,
+                              .turns = track_->data().turns,
+                              .splits = sectorSplits(*track_),
+                              .unit =
+                                  settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh};
+    if (laps_ && !carId_.empty() && !trackId_.empty()) {
+        laps.best = laps_->carBest(lapOwner(), bests_);
+        laps.latest = laps_->latest(lapOwner());
+    }
+    telemetry_.open(std::move(laps));
 }
 
 void SceneControls::ghostOfBest(const LapRecording* best) {

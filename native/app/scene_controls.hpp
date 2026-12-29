@@ -11,6 +11,7 @@
 #include "app/other_cars.hpp"
 #include "app/race_model.hpp"
 #include "app/race_show.hpp"
+#include "app/telemetry_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
@@ -192,6 +193,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(QVariantList raceGrid READ raceGrid NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList recentRaces READ recentRaces NOTIFY recordChanged)
     Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
+    Q_PROPERTY(QObject* telemetry READ telemetry CONSTANT)
     Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
     /// What the ghost drives (`raceGhost`)
     Q_PROPERTY(QString ghostChoice READ ghostChoice NOTIFY ghostChanged)
@@ -207,7 +209,17 @@ class SceneControls : public QObject {
 public:
     using Seat = DrivingView;
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
-    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu, RaceSettings, EndQualifying };
+    enum class MenuItem {
+        Resume,
+        GridStart,
+        Garage,
+        Conditions,
+        Settings,
+        MainMenu,
+        RaceSettings,
+        EndQualifying,
+        Telemetry
+    };
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
@@ -483,6 +495,9 @@ public:
     QVariantList recentRaces() const;
     /// The totals for Settings: [{label, value, wide}]
     QVariantList driverTotals() const;
+    /// The lap telemetry page's, which `openTelemetry` fills with this car's laps on this circuit
+    QObject* telemetry() { return &telemetry_; }
+    Q_INVOKABLE void openTelemetry();
     /// The driven car's best lap here: {time, older}, empty without one
     QVariantMap personalBest() const;
     /// Laps as files, in the web version's own form: the last one driven, to where downloads go
@@ -615,6 +630,7 @@ signals:
     void speedUnitChanged();
     void menuChoiceChanged();
     void menuItemsChanged();
+    void telemetryAsked();
     /// The pause menu's Restart race, and its Race settings
     void restartAsked();
     void raceSettingsAsked();
@@ -918,6 +934,9 @@ private:
     };
     std::future<Written> lapWritten_;
     std::vector<BestLap> bests_;
+    /// Of this car on this circuit since they were loaded, the newest first
+    std::vector<SessionLap> sessionLaps_;
+    TelemetryModel telemetry_;
     /// Takes in what has been written, if it has
     void followLaps();
     std::optional<DriverRecord> record_;

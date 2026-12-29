@@ -24,6 +24,7 @@ FocusScope {
     required property QtObject scene
 
     /// Settings, from the rail: the whole Settings screen over this one, as the web's title menu opens it
+    signal telemetryAsked
     signal settingsAsked
     /// titleContent (title_content.hpp): circuit and car
     property var content: ({})
@@ -258,21 +259,36 @@ FocusScope {
             sound: "start"
             onClicked: title.scene.drive()
         }
-        RailRow {
-            id: raceRow
-
-            objectName: "railRace"
+        Row {
             width: parent.width
-            size: "md"
-            alignTop: true
-            icon: "race"
-            label: "Race AI"
-            detail: {
-                const s = title.scene.settingValues;
-                const length = s["race.length"] === "time" ? s["race.minutes"] + " min" : s["race.laps"] === 1 ? "1 lap" : s["race.laps"] + " laps";
-                return s["race.opponents"] + " AI · " + length;
+            spacing: 4
+
+            RailRow {
+                id: raceRow
+
+                objectName: "railRace"
+                width: (parent.width - parent.spacing) / 2
+                size: "md"
+                alignTop: true
+                icon: "race"
+                label: "Race AI"
+                detail: {
+                    const s = title.scene.settingValues;
+                    const length = s["race.length"] === "time" ? s["race.minutes"] + " min" : s["race.laps"] === 1 ? "1 lap" : s["race.laps"] + " laps";
+                    return s["race.opponents"] + " AI · " + length;
+                }
+                onClicked: title.openPanel("race")
             }
-            onClicked: title.openPanel("race")
+            RailRow {
+                objectName: "railTelemetry"
+                width: raceRow.width
+                size: "md"
+                alignTop: true
+                icon: "lapTimes"
+                label: "Lap telemetry"
+                detail: title.scene.personalBest.time !== undefined ? "Best " + title.scene.personalBest.time : ""
+                onClicked: title.telemetryAsked()
+            }
         }
 
         Column {

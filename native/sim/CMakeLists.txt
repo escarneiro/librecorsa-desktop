@@ -106,6 +106,8 @@ add_library(lcd_sim STATIC
     lap_recorder.cpp
     lap_recording.cpp
     lap_recording.hpp
+    lap_analysis.cpp
+    lap_analysis.hpp
     lap_plausibility.cpp
     lap_plausibility.hpp
     lap_recorder.hpp

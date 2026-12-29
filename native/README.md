@@ -425,6 +425,8 @@ panels. `--flags yellow` (or `green`, `double`, `blue`) lights the next one, to 
 
 `--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
 
+"Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.
+
 What the player has driven is kept beside `settings.json`: best laps in `laps/`, the last 50 races in `races.json` and the
 totals shown in Settings › Driver in `driver.json` (`content/driver_record`), each in the web version's own form.
 

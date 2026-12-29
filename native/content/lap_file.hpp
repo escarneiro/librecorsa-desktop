@@ -97,6 +97,9 @@ public:
     /// None when there is none, or its file is damaged, or another's
     std::optional<LapRecording> best(const LapOwnerKey& car, const LapConditions& conditions) const;
     std::optional<LapRecording> latest(const LapOwnerKey& car) const;
+    /// The car's fastest there in any class, today's physics before older ones (`selectCarBestLap`)
+    /// @param all `bests()`
+    std::optional<LapRecording> carBest(const LapOwnerKey& car, const std::vector<BestLap>& all) const;
     /// Keeps the lap if it is faster than the one of its circuit, car and class, or there is none that can be
     /// read
     /// @return whether it was kept

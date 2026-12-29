@@ -1005,7 +1005,7 @@ const char* SelfTest::tryRaceMenu() {
     if (!scene.paused() || visibleItem(root, "pauseRace1") == nullptr ||
         !visibleItem(root, "pauseRace1")->property("text").toString().endsWith(" of 4"))
         return "the pause menu doesn't say where the race is";
-    if (scene.menuItems().size() != 7 || scene.menuItems()[1] != "Restart race" ||
+    if (scene.menuItems().size() != 8 || scene.menuItems()[1] != "Restart race" ||
         scene.menuItems()[2] != "Race settings")
         return "the pause menu isn't a race's";
     // Its settings, changed: they ask for a start of their own
@@ -1249,7 +1249,7 @@ const char* SelfTest::tryQualifying() {
     if (line == nullptr || !line->property("text").toString().startsWith("4:"))
         return "qualifying's clock isn't shown";
     pressKey(Qt::Key_Escape);
-    if (!scene.paused() || scene.menuItems().size() != 7 || scene.menuItems()[2] != "End qualifying")
+    if (!scene.paused() || scene.menuItems().size() != 8 || scene.menuItems()[2] != "End qualifying")
         return "the pause menu can't end qualifying";
     pressKey(Qt::Key_Down);
     pressKey(Qt::Key_Down);
@@ -1517,6 +1517,18 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Down);
         press(Qt::Key_Return);
         QCoreApplication::processEvents();
+        // The telemetry page, with no lap yet: it says so
+        {
+            auto* page = window_.overlay()->root()->findChild<QQuickItem*>("telemetryScreen");
+            if (page == nullptr || !page->isVisible() || visibleItem(page, "telemetryEmpty") == nullptr)
+                return "the pause menu's Lap telemetry didn't open, or shows a lap that nobody drove";
+            press(Qt::Key_Escape);
+            if (page->isVisible() || !scene.paused() || scene.menuChoice() != 4)
+                return "Esc didn't close Lap telemetry onto the pause menu";
+        }
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QCoreApplication::processEvents();
         const auto* settingsScreen = window_.overlay()->root()->findChild<QQuickItem*>("settingsScreen");
         if (settingsScreen == nullptr || !settingsScreen->isVisible())
             return "the pause menu's Settings didn't open the Settings screen";
@@ -1557,17 +1569,17 @@ const char* SelfTest::tryInput() {
         // from the categories, closed onto the pause menu
         press(Qt::Key_W);
         press(Qt::Key_Escape);
-        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != 4)
+        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != 5)
             return "Esc didn't close the Settings screen onto the pause menu";
         press(Qt::Key_Down);
-        if (!scene.paused() || scene.menuChoice() != 5)
+        if (!scene.paused() || scene.menuChoice() != 6)
             return "the pause menu has no Main menu";
         press(Qt::Key_Return);
         // It asks first
         if (!asks(true) || scene.title() || !scene.live())
             return "Main menu didn't ask before it ended the drive";
         press(Qt::Key_Return);
-        if (!asks(false) || scene.title() || !scene.paused() || scene.menuChoice() != 5)
+        if (!asks(false) || scene.title() || !scene.paused() || scene.menuChoice() != 6)
             return "Keep driving didn't go back to the pause menu";
         press(Qt::Key_Return);
         if (!asks(true))
@@ -2662,6 +2674,68 @@ const char* SelfTest::tryBlade() {
     return warmer ? nullptr : "the HUD's tyres aren't shown in Fahrenheit";
 }
 
+/// The last of two laps' telemetry, 1:20 that doesn't count against the best, 1:30: opened from the lap's
+/// card, looked at with the arrow keys, and the laps chosen
+const char* SelfTest::tryTelemetry(const LapSummary& last) {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
+    auto* model = qobject_cast<TelemetryModel*>(scene.telemetry());
+    hud->tellOf(last);
+    hud->setLapOpen(true);
+    QQuickItem* opener = visibleItem(root, "lapAnalyser");
+    if (opener == nullptr || !QMetaObject::invokeMethod(opener, "clicked"))
+        return "the lap's card has no way to its telemetry";
+    hud->closeLap();
+    QCoreApplication::sendPostedEvents();
+    const auto* page = root->findChild<QQuickItem*>("telemetryScreen");
+    if (page == nullptr || !page->isVisible() || !scene.paused())
+        return "the lap's card didn't open its telemetry, with the drive waiting";
+    window_.overlay()->polish();
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto label = [&](const QString& id) {
+        for (const QVariant& lap : model->laps())
+            if (lap.toMap()["id"] == id)
+                return lap.toMap()["label"].toString();
+        return QString();
+    };
+    if (model->laps().size() != 2 ||
+        label(model->reference()) != QString::fromUtf8("Personal best · 1:30.000") ||
+        !label(model->compared()).endsWith(QString::fromUtf8("Invalid · 1:20.000")) ||
+        visibleItem(root, "telemetryCompared") == nullptr)
+        return "the telemetry page doesn't have the last lap against the best";
+    if (visibleItem(root, "telemetryChannel") == nullptr || model->page()["channels"].toList().size() != 6)
+        return "the telemetry page has no lines";
+    // Along the lap with the arrows, and back to nothing looked at
+    QQuickItem* charts = visibleItem(root, "telemetryCharts");
+    if (charts == nullptr || !text("telemetryPlace").isEmpty())
+        return "the telemetry page looks at a place before anybody asked";
+    charts->forceActiveFocus();
+    pressKey(Qt::Key_Right);
+    pressKey(Qt::Key_Right);
+    pressKey(Qt::Key_Right);
+    pressKey(Qt::Key_Left);
+    if (model->cursor() != 1 || !text("telemetryPlace").startsWith("At "))
+        return "the arrows don't go along the lap";
+    pressKey(Qt::Key_Left);
+    pressKey(Qt::Key_Left);
+    if (model->cursor() != 0 || !charts->hasActiveFocus())
+        return "the arrows go past the lap's start";
+    model->setCompared(model->reference());
+    if (model->compared() != "best" || model->page()["delta"] != QString::fromUtf8("±0.000 s") ||
+        model->cursor() != -1)
+        return "a lap against itself isn't even";
+    pressKey(Qt::Key_Escape);
+    QCoreApplication::sendPostedEvents();
+    if (page->isVisible() || !scene.paused() || !model->laps().isEmpty())
+        return "Esc didn't close the telemetry onto the pause menu";
+    scene.setPaused(false);
+    return nullptr;
+}
+
 const char* SelfTest::tryKeptLaps(bool alone) {
     SceneControls& scene = window_.scene();
     const auto* hud = qobject_cast<HudModel*>(scene.hud());
@@ -2692,6 +2766,7 @@ const char* SelfTest::tryKeptLaps(bool alone) {
         r.time = time;
         r.sectors = {time / 3.0, time / 3.0, time / 3.0};
         r.conditions = scene.lapConditions();
+        r.recordedAt = 1000.0 + time;
         r.trackLength = length;
         for (double t = 0.0; t <= time / 1000.0; t += 0.05) {
             r.data.resize(r.data.size() + kLapStride);
@@ -2732,11 +2807,21 @@ const char* SelfTest::tryKeptLaps(bool alone) {
         return done("a lap just driven isn't kept");
     if (!comparesWith(90000.0))
         return done("the HUD doesn't compare with the lap just driven");
+    if (const char* problem = tryTelemetry(cut.summary))
+        return done(problem);
     // As after a restart of the program, and with another kind of lap and back
     scene.useLaps(std::nullopt);
     scene.useLaps(files);
     if (!comparesWith(90000.0))
         return done("the best lap isn't there after a restart");
+    // Both laps are in their files too
+    auto* telemetry = qobject_cast<TelemetryModel*>(scene.telemetry());
+    scene.openTelemetry();
+    const QVariantList kept = telemetry->laps();
+    telemetry->close();
+    if (kept.size() != 2 || kept[0].toMap()["label"] != QString::fromUtf8("Personal best · 1:30.000") ||
+        !telemetry->laps().isEmpty())
+        return done("the telemetry page doesn't have the kept laps");
     // The title and the circuits' browser have it, and the totals what was driven until the pause
     scene.waitForLap();
     const QVariantMap own = scene.personalBest();
