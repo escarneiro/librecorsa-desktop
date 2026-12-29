@@ -31,6 +31,7 @@ import type { VehicleModelId } from "../../src/types/f1";
 import type { ModCarClass } from "../../src/lib/mods/mod-manifest";
 import { VEHICLE_MODELS } from "../../src/lib/cars/vehicle-models";
 import type { SdParams } from "../lib/sd-params";
+import { allowedBases } from "./ac-physics-patch";
 
 const G = 9.81;
 const RAD_S_TO_RPM = 30 / Math.PI;
@@ -579,7 +580,9 @@ const basePeakKw = (b: CarSimProfile) => Math.max(...(b.config.engine.powerCurve
  */
 export function chooseBase(car: SdCar, want?: VehicleModelId): { base: VehicleModelId; classId: ModCarClass; year: number; reason: string } {
   const cat = CATEGORY_CLASS[car.category];
-  const candidates = want ? [want] : (cat?.bases ?? PHYSICS_BASES);
+  const allowed = allowedBases();
+  const suited = (cat?.bases ?? PHYSICS_BASES).filter((b) => !allowed || allowed.includes(b));
+  const candidates = want ? [want] : suited.length ? suited : (allowed ?? PHYSICS_BASES);
   const kw = peakPowerKw(car.engine.torque);
   const score = (id: VehicleModelId) => {
     const b = VEHICLE_MODELS[id].simProfile!;
@@ -596,7 +599,7 @@ export function chooseBase(car: SdCar, want?: VehicleModelId): { base: VehicleMo
   const why = want
     ? `chosen with --base`
     : cat
-      ? `its category ${car.category} is ${classId} (${cat.bases.join(" or ")}); nearest in mass, power and weight split`
+      ? `its category ${car.category} is ${classId} (${candidates.join(" or ")}); nearest in mass, power and weight split`
       : `category ${car.category || "(none)"} unknown: nearest of every base in mass, power and weight split`;
   return { base, classId, year: cat?.year ?? 2010, reason: why };
 }

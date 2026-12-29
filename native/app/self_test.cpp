@@ -59,6 +59,7 @@ QQuickItem* visibleItem(QQuickItem* from, const QString& name) {
 }
 
 constexpr int kFramesPerSize = 12;
+constexpr int kConverterStages = 5;
 constexpr int kDeadlineMs = 120'000;
 constexpr std::array<QSize, 6> kSizes{QSize(960, 540), QSize(640, 360), QSize(1100, 700),
                                       QSize(333, 777), QSize(1, 1),     QSize(1280, 720)};
@@ -98,6 +99,11 @@ void SelfTest::frameShown() {
         if (graphicsFrom_ < 0)
             graphicsFrom_ = n;
         if (const char* problem = graphicsStep(n - graphicsFrom_))
+            finish(problem);
+    } else if (converterStage_ < kConverterStages) {
+        if (converterFrom_ < 0)
+            converterFrom_ = n;
+        if (const char* problem = converterStep(n - converterFrom_))
             finish(problem);
     } else if (!contentDone_) {
         if (contentFrom_ < 0)
@@ -521,7 +527,20 @@ const char* SelfTest::tryMods() {
         return std::ranges::any_of(mods.packages(), [&](const QVariant& p) { return p.toMap()["id"] == id; });
     };
     const PlayerSettings before = scene.settings();
+    const auto page = [&](const char* name) {
+        QQuickItem* pages = item("modsPages");
+        if (pages == nullptr)
+            return false;
+        pages->forceActiveFocus();
+        press(name == std::string_view("installed") ? Qt::Key_Right : Qt::Key_Left);
+        return pages->property("value").toString() == name;
+    };
 
+    if (item("modsImportZip") == nullptr || item("modsImportGame") == nullptr ||
+        item("package-lcd.self-test") != nullptr)
+        return "the Mods panel doesn't open on its ways to import";
+    if (!page("installed") || item("modsImportZip") != nullptr)
+        return "the Mods panel's second page doesn't open";
     if (mods.packages().size() != 1 || mods.on() != 1 || !has("lcd.self-test"))
         return "the Mods panel doesn't list the self-test's package";
     QQuickItem* row = item("package-lcd.self-test");
@@ -541,6 +560,8 @@ const char* SelfTest::tryMods() {
     if (mods.on() != 1 || !scene.settings().modsOff.empty())
         return "a package isn't switched on again";
 
+    if (!page("import"))
+        return "the Mods panel's first page doesn't come back";
     // A package to import: the self-test's own manifest without its car, under another name
     QTemporaryDir from;
     const QString folder = from.path() + "/new-pack";
@@ -573,7 +594,7 @@ const char* SelfTest::tryMods() {
         press(Qt::Key_Return);
         if (item("packageShelf") == nullptr)
             return "Import folder didn't open the shelf";
-        mods.look(from.path(), true);
+        mods.look(from.path(), "folder");
         window_.overlay()->polish();
         QQuickItem* pack = item("shelf-new-pack");
         if (pack == nullptr)
@@ -595,12 +616,19 @@ const char* SelfTest::tryMods() {
     if (!finished() || mods.note().isEmpty() || item("modsNote") == nullptr)
         return "a folder that is no package was taken, or nothing was said";
 
+    if (const char* problem = tryModFolder(from.path()))
+        return problem;
+    if (const char* problem = tryConverter())
+        return problem;
+
     // Not to the trash of whoever runs this
     mods.setRemover([](const std::filesystem::path& package) {
         std::error_code error;
         std::filesystem::remove_all(package, error);
         return error ? error.message() : std::string();
     });
+    if (!page("installed"))
+        return "the Mods panel's second page doesn't open again";
     row = item("package-lcd.imported");
     QQuickItem* away = row != nullptr ? visibleItem(row, "packageRemove") : nullptr;
     if (away == nullptr)
@@ -620,6 +648,243 @@ const char* SelfTest::tryMods() {
     // Back on its entry, as it was found
     if (QQuickItem* entry = item("slimMods"))
         entry->forceActiveFocus();
+    return nullptr;
+}
+
+const char* SelfTest::tryModFolder(const QString& from) {
+    SceneControls& scene = window_.scene();
+    ModsModel& mods = scene.mods();
+    QQuickItem* root = window_.overlay()->root();
+    const auto item = [root](const char* name) { return visibleItem(root, name); };
+    const auto finished = [&] {
+        for (int i = 0; i < 1000 && !mods.busy().isEmpty(); i++) {
+            QThread::msleep(5);
+            QCoreApplication::sendPostedEvents();
+        }
+        window_.overlay()->polish();
+        return mods.busy().isEmpty();
+    };
+    const auto lists = [&](const char* id) {
+        return std::ranges::any_of(mods.packages(), [&](const QVariant& p) {
+            return p.toMap()["id"].toString() == QLatin1String(id);
+        });
+    };
+    // Its packages are read on a thread, without a word
+    const auto soonLists = [&](bool so) {
+        for (int i = 0; i < 1000 && lists("lcd.imported") != so; i++) {
+            QThread::msleep(5);
+            QCoreApplication::sendPostedEvents();
+        }
+        window_.overlay()->polish();
+        return lists("lcd.imported") == so;
+    };
+    const QString usual = mods.folder();
+    if (!mods.usualFolder() || item("modsUsualFolder") != nullptr)
+        return "the usual mods folder isn't called so";
+    // A package itself, and a place that isn't there
+    if (mods.useFolder(from + "/new-pack") || mods.useFolder(from + "/none") || mods.folder() != usual ||
+        scene.settings().modFolder || mods.note().isEmpty())
+        return "a folder that can't hold packages was taken as the mods folder";
+    const QString other = from + "/my mods";
+    QDir().mkpath(other);
+    item("modsChangeFolder")->forceActiveFocus();
+    pressKey(Qt::Key_Return);
+    window_.overlay()->polish();
+    if (item("packageShelf") == nullptr)
+        return "Change doesn't ask for a folder";
+    mods.look(other, "place");
+    window_.overlay()->polish();
+    item("shelfWhole")->forceActiveFocus();
+    pressKey(Qt::Key_Return);
+    if (!finished() || mods.usualFolder() || scene.settings().modFolder != other.toStdString() ||
+        !soonLists(false) || item("packageShelf") != nullptr || !QDir(other).isEmpty())
+        return "another mods folder wasn't taken";
+    if (item("modsUsualFolder") == nullptr)
+        return "there is no way back to the usual mods folder";
+    mods.importFrom(from + "/new-pack");
+    if (!finished() || !QFileInfo::exists(other + "/lcd.imported/mod.json"))
+        return "a package didn't go to the folder chosen";
+    item("modsUsualFolder")->forceActiveFocus();
+    pressKey(Qt::Key_Return);
+    if (!finished() || mods.folder() != usual || scene.settings().modFolder || !soonLists(true))
+        return "the usual mods folder didn't come back";
+    return nullptr;
+}
+
+const char* SelfTest::tryConverter() {
+    ModsModel& mods = window_.scene().mods();
+    Converter& converter = mods.converter();
+    QQuickItem* root = window_.overlay()->root();
+    const auto item = [root](const char* name) { return visibleItem(root, name); };
+    const auto until = [&](const std::function<bool()>& so) {
+        for (int i = 0; i < 2000 && !so(); i++) {
+            QThread::msleep(5);
+            QCoreApplication::sendPostedEvents();
+        }
+        window_.overlay()->polish();
+        return so();
+    };
+    // A stand-in for the tools: the one that fetches them writes where a "Node.js" is, which is Python here,
+    // and the importer writes a small package, or fails
+    const std::filesystem::path place(converterFolder_.path().toStdString());
+    const auto write = [](const std::filesystem::path& file, const char* text) {
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream(file) << text;
+    };
+    const std::filesystem::path bundle = place / "bundle";
+    write(bundle / "desktop.json", R"({"id": "a", "packages": "b"})");
+    write(bundle / "public/tracks/readme.txt", "");
+    write(bundle / "prepare.py", R"(import json, os, shutil, sys
+tools = sys.argv[1]
+print("==> Fetching", flush=True)
+print("progress: 50% of it", flush=True)
+shutil.copytree(os.path.dirname(os.path.abspath(__file__)), os.path.join(tools, "converter"))
+with open(os.path.join(tools, "tools.json"), "w") as f:
+    json.dump({"id": "a", "packages": "b", "python": sys.executable, "node": sys.executable}, f)
+)");
+    write(bundle / "scripts/mods/mod-tool.mjs", R"(import json, os, sys
+verb, kind, source, out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[sys.argv.index("--out") + 1]
+assert verb == "import" and os.environ["LIBRECORSA_PYTHON"] and "PYTHONPATH" not in os.environ
+name = os.path.basename(source)
+print("==> Reading " + name, flush=True)
+if name == "broken":
+    print("failed: refused: it is broken")
+    sys.exit(1)
+if name == "endless":
+    import time
+    time.sleep(600)
+print("warning: it has no sound")
+folder = os.path.join(out, "lcd.converted")
+os.makedirs(folder)
+with open(os.path.join(folder, "track_data.json"), "w") as f:
+    f.write("{}")
+with open(os.path.join(folder, "imported-from.txt"), "w") as f:
+    f.write(name + "\n")
+track = {"id": "pad", "name": kind, "layout": " ".join(sys.argv[6:]) or "Full", "country": "LibreCorsa",
+         "city": "Proving Ground", "lengthM": 1800, "turns": 7, "direction": "clockwise", "data": "track_data.json"}
+with open(os.path.join(folder, "mod.json"), "w") as f:
+    json.dump({"format": 1, "id": "lcd.converted", "name": "Converted", "version": "1.0",
+               "credit": {"author": "Self-test", "license": "CC0 1.0"}, "tracks": [track]}, f)
+)");
+    const std::filesystem::path game = place / "game";
+    for (const char* name : {"broken", "good", "endless"}) {
+        write(game / name / "models.ini", "");
+        write(game / name / "ui/ui_track.json",
+              name == std::string_view("good") ? R"({"name": "A Good One"})" : "{}");
+    }
+    write(game / "plain/notes.txt", "");
+
+    converter.setPlaces(std::nullopt, place / "tools");
+    item("modsImportGame")->forceActiveFocus();
+    pressKey(Qt::Key_Return);
+    window_.overlay()->polish();
+    if (item("toolsState") == nullptr || item("toolsAct") != nullptr)
+        return "a program without a converter doesn't say so";
+    converter.setPlaces(bundle, place / "tools");
+    converter.look();
+    if (!until([&] { return converter.tools() != "looking"; }))
+        return "looking for Python didn't end";
+    if (item("toolsAct") == nullptr)
+        return "the converter's tools can't be fetched from the shelf";
+    mods.look(QString::fromStdString(game.string()), "game");
+    if (!until([&] { return !mods.shelf()["loading"].toBool(); }) ||
+        mods.shelf()["entries"].toList().size() != 4)
+        return "another game's circuits weren't found";
+    QQuickItem* good = item("shelf-A Good One");
+    if (good == nullptr || item("shelf-plain") == nullptr || item("shelf-endless") == nullptr)
+        return "the shelf doesn't name another game's circuits";
+    good->forceActiveFocus();
+    pressKey(Qt::Key_Return);
+    if (mods.picked().size() != 1 || item("shelfLines") == nullptr || item("shelfConvert")->isEnabled())
+        return "a circuit isn't picked, or is converted without the tools";
+    if (converter.tools() == "noPython") {
+        std::printf("converter: no Python here, not tried further\n");
+        converterStage_ = kConverterStages;
+    } else {
+        item("toolsAct")->forceActiveFocus();
+        pressKey(Qt::Key_Return);
+        if (converter.running() != "tools")
+            return "Download didn't fetch the converter's tools";
+    }
+    // Its programs end between frames: the rest is `converterStep`'s
+    item("shelfCancel")->forceActiveFocus();
+    pressKey(Qt::Key_Return);
+    window_.overlay()->polish();
+    return item("packageShelf") == nullptr ? nullptr : "Cancel didn't close the shelf";
+}
+
+const char* SelfTest::converterStep(int k) {
+    ModsModel& mods = window_.scene().mods();
+    Converter& converter = mods.converter();
+    if (k > 3000)
+        return "the converter didn't end";
+    const auto pick = [&](const char* name) {
+        for (const QVariant& e : mods.shelf()["entries"].toList())
+            if (const QVariantMap entry = e.toMap(); entry["path"].toString().endsWith(QLatin1String(name)))
+                mods.pick(entry["key"].toString());
+    };
+    const auto lists = [&] {
+        return std::ranges::any_of(mods.packages(), [](const QVariant& p) {
+            return p.toMap()["id"] == QStringLiteral("lcd.converted");
+        });
+    };
+    if (converterStage_ == 0) {
+        if (!converter.running().isEmpty())
+            return nullptr;
+        if (converter.tools() != "ready" || !converter.results().isEmpty())
+            return "the converter's tools weren't set up";
+        // The good one is picked since the shelf
+        pick("/broken");
+        converter.setLines("quick");
+        mods.convertPicked();
+        if (converter.running() != "convert" || converter.count() != 2 || !mods.picked().isEmpty())
+            return "the circuits picked aren't converted";
+        if (mods.useFolder(QDir::tempPath()))
+            return "the mods folder changed while something is converted into it";
+    } else if (converterStage_ == 1) {
+        if (!converter.running().isEmpty() || !mods.busy().isEmpty())
+            return nullptr;
+        const QVariantList results = converter.results();
+        if (results.size() != 2)
+            return "the converter doesn't say what became of both circuits";
+        const QVariantMap broken = results[0].toMap();
+        const QVariantMap good = results[1].toMap();
+        if (broken["state"] != "failed" || broken["reason"] != "it is broken")
+            return "the converter doesn't say why a circuit failed";
+        if (good["state"] != "done" || good["name"] != "A Good One" || good["adds"] != "1 circuit layout" ||
+            good["credit"] != "Self-test, licence: CC0 1.0" ||
+            good["warnings"].toStringList().value(0) != "it has no sound")
+            return "the converter doesn't say what it made";
+        if (!lists())
+            return "a converted circuit isn't installed";
+        QFile made(mods.folder() + "/lcd.converted/mod.json");
+        if (!made.open(QIODevice::ReadOnly) || !made.readAll().contains("--no-line-opt"))
+            return "the converter wasn't told how long to look for racing lines";
+        mods.look(QString::fromStdString(
+                      (std::filesystem::path(converterFolder_.path().toStdString()) / "game").string()),
+                  "game");
+    } else if (converterStage_ == 2) {
+        if (mods.shelf()["loading"].toBool())
+            return nullptr;
+        for (const QVariant& e : mods.shelf()["entries"].toList())
+            if (const QVariantMap entry = e.toMap();
+                entry["name"] == "A Good One" && !entry["imported"].toBool())
+                return "a circuit imported before isn't marked so";
+        pick("/endless");
+        mods.convertPicked();
+    } else if (converterStage_ == 3) {
+        if (!converter.log().contains("Reading endless"))
+            return nullptr;
+        converter.stop();
+    } else {
+        if (!converter.running().isEmpty())
+            return nullptr;
+        if (converter.results().size() != 1 || converter.results()[0].toMap()["state"] != "stopped")
+            return "Stop didn't stop the converter";
+        converter.forget();
+        mods.remove("lcd.converted");
+    }
+    converterStage_++;
     return nullptr;
 }
 
@@ -2200,8 +2465,9 @@ const char* SelfTest::tryInput() {
             return QString();
         };
         open("device");
-        const QString first = drives();
+        // Before, not after: it may let a frame in, which reads the devices really plugged in
         QCoreApplication::sendPostedEvents();
+        const QString first = drives();
         QQuickItem* choice = shownItem(shownItem(screen, "row-activeDevice"), "tile-controller");
         if (first != "wheel" || choice == nullptr || choice->property("badge") != "Connected" ||
             shownItem(screen, "device-wheel") == nullptr)

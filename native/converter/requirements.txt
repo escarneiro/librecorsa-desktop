@@ -1,0 +1,2 @@
+# Node.js as a Python package, for the converter's scripts that run on it: the player installs Python alone
+nodejs-wheel-binaries==24.19.0

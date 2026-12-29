@@ -585,3 +585,25 @@ TEST_CASE("a race's rules go by the player's car, unless the settings pick them"
     CHECK(lcd::raceSetup(settings, "fs").twoCompounds);
     CHECK_FALSE(lcd::raceSetup(settings, "gt3").twoCompounds);
 }
+
+TEST_CASE("settings: the folder chosen for mods") {
+    CHECK_FALSE(lcd::parsePlayerSettings("{}").modFolder);
+    CHECK_FALSE(lcd::parsePlayerSettings(R"({"desktop": {"modFolder": ""}})").modFolder);
+    CHECK_FALSE(lcd::parsePlayerSettings(R"({"desktop": {"modFolder": 3}})").modFolder);
+    const Folder folder;
+    write(folder.path / "settings.json", R"({"other": 1})");
+    lcd::SettingsFile file(folder.path / "settings.json");
+    lcd::PlayerSettings s = file.load();
+    file.save(s);
+    CHECK_FALSE(Json::parse(textOf(folder.path / "settings.json"))
+                    .value("desktop", Json::object())
+                    .contains("modFolder"));
+    s.modFolder = "/games/my mods é";
+    file.save(s);
+    CHECK(file.load().modFolder == "/games/my mods é");
+    // The usual one again
+    s.modFolder.reset();
+    file.save(s);
+    CHECK_FALSE(file.load().modFolder);
+    CHECK(Json::parse(textOf(folder.path / "settings.json"))["other"] == 1);
+}

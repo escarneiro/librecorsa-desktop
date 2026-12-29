@@ -69,10 +69,11 @@ Releases are numbered `0.MINOR.PATCH`, from the `project()` line of `CMakeLists.
 (LibreCorsa's own tags are `v…`, `desktop-v…` and `launcher-v…`): new features raise MINOR, a release of fixes only PATCH.
 
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
-runtime 6.11, which has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+runtime 6.11. Make the converter's bundle first: `node native/converter/bundle.mjs native/build/converter`. The runtime has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
-feedback) and read the home folder (cars and circuits given with `--car`, `--track` and `--mods`); its settings are kept in
+feedback), read the home folder (cars and circuits given with `--car`, `--track` and `--mods`) and use the network (only the
+Mods panel's converter does, when its tools are asked for); its settings are kept in
 `~/.var/app/io.github.escarneiro.LibreCorsaDesktop/config/`. Once only:
 
 ```sh
@@ -115,11 +116,19 @@ the scene goes on, then swapped in between two frames, on the grid; the choice i
 title screen's browsers (below); "Car: … — next" and "Circuit: … — next" in the test panel (`--dev`) go through them
 in turn.
 
-"Mods" on the title screen (`app/mods_model`, the web's Mods panel) lists the packages, switches them off
-(`desktop.modsOff` in the settings) and on, and imports a .zip or a folder into the program's own folder, checked as the
-web version checks it (`content/mod_store`, `content/zip_file`). In that folder every package counts, whether or not an
-`_index.json` lists it. Removing one moves its folder to the system's trash. Changes show after a restart, which the
-panel offers. The web's catalogue of packages to download, its launcher's converter and its "Test" aren't there.
+"Mods" on the title screen (`app/mods_model`) has two pages. **Installed** lists the packages, switches them off
+(`desktop.modsOff` in the settings) and on, and removes them (to the system's trash). **Import** takes a .zip or a folder into
+the player's own folder, checked as the web version checks it (`content/mod_store`, `content/zip_file`); in that folder every
+package counts, whether or not an `_index.json` lists it, and another can be chosen in its place (`desktop.modFolder`).
+Changes show after a restart, which the panel offers.
+
+Import's third way converts another game's cars and circuits (`content/convertible` finds them, `app/converter` runs the
+tools). The tools are upstream's own, `scripts/`, which `converter/bundle.mjs` packs into single files. The build does this
+by itself when it finds Node.js and the repository's npm packages (`npm ci --ignore-scripts`); `-DLCD_CONVERTER=FOLDER` takes
+a bundle made before, and with neither the panel says that this build has no converter. The player needs only Python 3.8
+or later: `converter/prepare.py` fetches the rest, Node.js included, into `converter/` in the program's local data folder
+(`~/.local/share/librecorsa-desktop/converter`, `%LOCALAPPDATA%\librecorsa-desktop\converter`). uv's version and checksums are
+pinned there, the packages in `converter/requirements.txt` and the tools' own lists.
 
 The self-test makes a package of copies of the built-in car and circuit (the copy a venue's second layout),
 picks the layout, stars and unstars it and loads both through the browsers while driving, drives the copy (drawn

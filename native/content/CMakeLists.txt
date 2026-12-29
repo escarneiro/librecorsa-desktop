@@ -59,6 +59,10 @@ add_library(lcd_content STATIC
     car_signals.hpp
     content_browser.cpp
     content_browser.hpp
+    converter_output.cpp
+    converter_output.hpp
+    convertible.cpp
+    convertible.hpp
     crowd.cpp
     crowd.hpp
     flag_posts.cpp

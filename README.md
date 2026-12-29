@@ -58,7 +58,7 @@ It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer)
 1. Download `LibreCorsaDesktop-0.1.0-windows-x86_64.zip` and extract all of it to a folder.
 2. Open `librecorsa-desktop.exe` there. It isn't signed, so Windows may warn about it: "More info", then "Run anyway".
 
-To add cars and circuits of your own, see [below](#adding-cars-and-circuits-on-windows).
+To add cars and circuits of your own, see [below](#adding-cars-and-circuits).
 
 Both need a graphics card and driver with Vulkan 1.3.
 
@@ -66,46 +66,26 @@ It is an early version for testing: [tell us what goes wrong](https://github.com
 with your graphics card, your system and your wheel or gamepad. If it doesn't start, run it from a terminal and send what
 it prints.
 
-### Adding cars and circuits on Windows
+### Adding cars and circuits
 
-Mod packages (a .zip, or a folder with a `mod.json`) are added in the game: "Mods" on the title screen. Assetto Corsa mods
-are no such packages: they are converted into them with this repository's tools first, from the command line. These steps have not been tried on a real Windows yet: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues)
-where they fail.
+"Mods" on the title screen has three ways in:
 
-1. Install [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) (the LTS version) and
-   [uv](https://docs.astral.sh/uv/getting-started/installation/). uv fetches the Python it needs at the first conversion.
-2. Open **Command Prompt** (not PowerShell, which can lose the `--` in the commands below) and get the tools, once:
+- **Import .zip** and **Import folder** take LibreCorsa mod packages (a .zip, or a folder with a `mod.json`).
+- **From another game** converts cars and circuits of Assetto Corsa and Speed Dreams, unpacked or in a .zip. An installed
+  Assetto Corsa is found through Steam. (.7z and .rar files have to be unpacked first.)
 
-   ```bat
-   cd /d "%USERPROFILE%"
-   git clone --depth 1 -b feat/native-port https://github.com/escarneiro/librecorsa-desktop.git
-   cd librecorsa-desktop
-   npm ci --ignore-scripts
-   ```
+The converter needs [Python](https://www.python.org/downloads/), any version from 3.8, and says so if it finds none. At the
+first use it asks to download the rest (the Python version it is written for, Node.js and its packages: about 240 MB,
+700 MB unpacked) into the game's own folder; nothing else on the computer changes. A car takes under a minute, a circuit a
+few minutes for each layout and up to 6 GB of memory, and a very long one far more (the Nordschleife: about half an hour).
 
-3. Convert a car or a circuit. Give its unpacked folder, the one inside `content\cars` or `content\tracks`, with no `\` at
-   the end:
+Packages are kept in `%APPDATA%\librecorsa-desktop\mods` on Windows and `~/.local/share/librecorsa-desktop/mods` on Linux;
+the same page opens that folder or changes it for another. **Installed** lists the packages, to switch off or remove. A
+change counts after **Restart now**.
 
-   ```bat
-   npm run mod -- import ac-car "C:\path\to\content\cars\CAR" --base vw-scirocco-gtx
-   npm run mod -- import ac-track "C:\path\to\content\tracks\CIRCUIT"
-   ```
-
-   A car needs `--base` with `vw-scirocco-gtx`, `nissan-r33-jgtc` or `nissan-r32-jtcc`: on any other it is listed but can't
-   be driven. A car takes about a minute, a circuit a few minutes for each layout, and a very long one far more (the
-   Nordschleife: about half an hour, and over 6 GB of memory).
-4. The packages are now in the clone's `public\mods`. In the game open **Mods** on the title screen, choose **Import folder**,
-   go to that folder and pick the package, then **Restart now**. The game copies it to `%APPDATA%\librecorsa-desktop\mods`.
-   (`native-0.1.0` has no Mods panel yet: copy the packages' folders there yourself.)
-
-   Or start the game with all of them, without copying:
-
-   ```bat
-   librecorsa-desktop.exe --mods "%USERPROFILE%\librecorsa-desktop\public\mods"
-   ```
-
-To get later fixes to the tools, run `git pull` and `npm ci --ignore-scripts` in the clone. More about the converters is in
-[docs/importing-mods.md](docs/importing-mods.md). What you convert from a game you own is for your own use: don't share it.
+What you convert from a game you own is for your own use: don't share it. `native-0.1.0` has none of this yet, and the
+converter hasn't been tried on a real Windows: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues) where it
+fails. The converters can also be run from the command line: [docs/importing-mods.md](docs/importing-mods.md).
 
 ## Where it stands
 

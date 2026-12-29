@@ -17,6 +17,8 @@ finish-args:
   - --filesystem=home:ro
   # The Garage's exported setups go to Downloads, as a browser's would
   - --filesystem=xdg-download
+  # The Mods panel's converter fetches what it runs on, once, when the player asks for it; nothing else goes online
+  - --share=network
 # flatpak-builder copies each module's licence to /app/share/licenses/<app ID>/<module>/; the program installs
 # the rest of its own there too
 cleanup:
@@ -82,9 +84,14 @@ modules:
       - -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - -DBUILD_TESTING=OFF
       - -DLCD_LICENCE_DIR=share/licenses/io.github.escarneiro.LibreCorsaDesktop
+      - -DLCD_CONVERTER=/run/build/librecorsa-desktop/converter-bundle
     sources:
       # The repository this file is in, as committed on this branch: the native code, its content and the web
       # version's fonts and sounds that are built into it
       - type: git
         path: ../../..
         branch: feat/native-port
+      # Made before this is built, as npm can't be reached in here: node native/converter/bundle.mjs native/build/converter
+      - type: dir
+        path: ../../build/converter
+        dest: converter-bundle

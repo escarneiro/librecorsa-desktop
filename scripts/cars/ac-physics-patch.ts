@@ -1965,6 +1965,8 @@ const AC_RECOVERY_START = 0.5;
  * rules' ERS: `mapErs`), from kers.ini on any base (no base runs a KERS of its own)
  */
 function carDrive(mod: ModData, base: CarSimProfile): AcElectricDrive | null {
+  // The desktop program has no electric motors yet
+  if (allowedBases()) return null;
   if (mod.has('ers.ini')) return ownDriveBase(base) ? acElectricDrive(mod) : null;
   return mod.has('kers.ini') ? acKersDrive(mod) : null;
 }
@@ -2196,6 +2198,27 @@ const ptw = (id: VehicleModelId): number => {
 };
 
 /**
+ * The bases an import may use (LIBRECORSA_BASES, comma-separated), or null for all of them. The desktop program drives
+ * only some of the game's vehicle models, and has its converter keep to those (native/app/converter.cpp).
+ */
+export function allowedBases(): VehicleModelId[] | null {
+  const named = (process.env.LIBRECORSA_BASES ?? '').split(',').map((b) => b.trim());
+  const allowed = BASE_MODELS.filter((b) => named.includes(b));
+  return allowed.length ? allowed : null;
+}
+
+/** The base for a car (`suitedBase`), or where that one isn't allowed, the nearest that is */
+export function chooseBaseModel(f: AcCarFacts): { base: VehicleModelId; why: string } {
+  const suited = suitedBase(f);
+  const allowed = allowedBases();
+  if (!allowed || allowed.includes(suited.base)) return suited;
+  // Four driven wheels stay on the base with a centre coupling, and road cars on the road base (`suitedBase`), so what
+  // is left is a racer for the racer's base, or the smaller road base's car
+  const base = (suited.base === 'liana' ? ['vw-scirocco-gtx'] : ['nissan-r33-jgtc', 'vw-scirocco-gtx']).find((b) => allowed.includes(b as VehicleModelId)) ?? allowed[0];
+  return { base: base as VehicleModelId, why: `${suited.why}; this version drives no ${suited.base}, so the nearest base it has` };
+}
+
+/**
  * The base model for a car, and why. The drivetrain first, as no other base can carry it: a four-wheel-drive car on the
  * R32 (the one base with a centre coupling), a front-driven one on the Liana or the Scirocco, by power (the bases that
  * can drive their front wheels). Then a street car (AC's class "street") whose tags name no race class is a road car,
@@ -2207,7 +2230,7 @@ const ptw = (id: VehicleModelId): number => {
  * on the Liana or the Scirocco, by power; any other race car on the GT3, or the 496R when it makes real downforce for
  * its weight
  */
-export function chooseBaseModel(f: AcCarFacts): { base: VehicleModelId; why: string } {
+function suitedBase(f: AcCarFacts): { base: VehicleModelId; why: string } {
   const classTags = [f.className, ...f.tags].join(' ').toLowerCase();
   const words = [f.className, ...f.tags, f.name].join(' ').toLowerCase();
   const nearer = (a: VehicleModelId, b: VehicleModelId) => {
@@ -2481,6 +2504,10 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
   let lim = acLimiter(mod, torque);
   // The car's own hybrid or electric drive (`acElectricDrive`), on any base but an F1 car's
   const ed = carDrive(mod, base);
+  if (allowedBases() && (mod.has('ers.ini') || mod.has('kers.ini'))) {
+    m.skip('ers.ini, kers.ini', 'its electric motors: the desktop version has none yet');
+    m.warn("Its electric motors aren't in this version yet, so it drives on its engine alone.");
+  }
   // An electric car made the game's way (a Tesla's): an engine table of 0, its motor `ers.ini [KINETIC]`. The motor drives
   // it from its battery (`config.electricDrive`, no engine running); its torque stands in the engine's table, for the
   // car's rev range and its plan
@@ -3983,7 +4010,9 @@ const FALLBACK_BASES: Partial<Record<VehicleModelId, VehicleModelId[]>> = {
  */
 export function fallbackBases(base: VehicleModelId, traction: Traction): VehicleModelId[] {
   if (traction === 'AWD' || traction === 'AWD2') return [];
-  if (traction === 'FWD') return (['liana', 'vw-scirocco-gtx'] as VehicleModelId[]).filter((b) => b !== base);
+  if (traction === 'FWD') return (['liana', 'vw-scirocco-gtx'] as VehicleModelId[]).filter((b) => b !== base && (allowedBases()?.includes(b) ?? true));
+  const allowed = allowedBases();
+  if (allowed) return (['nissan-r33-jgtc', 'vw-scirocco-gtx'] as VehicleModelId[]).filter((b) => b !== base && allowed.includes(b));
   return (FALLBACK_BASES[base] ?? ['bmw-m1-procar']).filter((b) => b !== base);
 }
 

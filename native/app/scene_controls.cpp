@@ -103,6 +103,10 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
         settings_.modsOff = ids;
         saveSettings();
     });
+    connect(&mods_, &ModsModel::folderChosen, this, [this](const std::optional<std::string>& folder) {
+        settings_.modFolder = folder;
+        saveSettings();
+    });
     // Seen at once in a replay that stands, where the camera doesn't move over
     connect(this, &SceneControls::seatChanged, this, [this] {
         if (rerun_)

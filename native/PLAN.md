@@ -1078,17 +1078,25 @@ imported car can drive otherwise than in the web; the game's own cars, and mods 
 
 ### The Mods panel
 
-Asked for by the user on 2026-12-29, outside the milestones, and done: the web's `ModsPanel` on the title screen's rail. It
-lists the packages, switches them on and off, imports a .zip or a folder (the web's checks, compared with its own code by
-`tools/mod-store-reference.ts`), removes them, opens their folder and starts the program again. Files are chosen on a list
-of our own (`PackageShelf.qml`), which works with a pad and needs no system dialog in the packages.
+Asked for by the user on 2026-12-29, outside the milestones, and done. First the web's `ModsPanel` on the title screen's
+rail: it lists the packages, switches them on and off, imports a .zip or a folder (the web's checks, compared with its own
+code by `tools/mod-store-reference.ts`), removes them, opens their folder and starts the program again. Files are chosen on
+a list of our own (`PackageShelf.qml`), which works with a pad and needs no system dialog in the packages.
 
-Left out: the catalogue (packages offered for download), converting other games' files in the program, "Test", and
-starting with every mod off (`?mods=off`).
+Then made anew the same day, as the user asked, in two pages:
 
-**For later (the user, 2026-12-29):** the panel is to look better. Upstream's newer one (`90c0c418f`, "import choices in the
-Mods panel", and what followed) is a little more polished, but doesn't satisfy the user either: ask what they have in mind
-before copying it.
+- **Import**: a .zip, a folder, or another game's cars and circuits (Assetto Corsa and Speed Dreams, and circuits from
+  Blender), and the mods folder, which can be opened and changed (`desktop.modFolder`).
+- **Installed**: the packages with their pictures, by kind, to switch off or remove.
+
+The converter is upstream's own import tools, bundled so that no npm is needed (`converter/bundle.mjs`), and run in programs
+apart (`app/converter`). The player needs only a Python: `converter/prepare.py` fetches uv with it, and with that the Python
+the tools are written for, their packages, and Node.js, which comes as a Python package. Two variables tell the tools they
+run here: `LIBRECORSA_PYTHON` (used as it is, in uv's place) and `LIBRECORSA_BASES` (cars are put only on the vehicle models
+this version drives, and a hybrid's electric motors are left out, with a warning).
+
+Left out: the catalogue (packages offered for download), .7z and .rar archives, "Test", and starting with every mod off
+(`?mods=off`). When the game is killed or crashes, a conversion ends only after the step it is at.
 
 ### Taken from upstream's newer Settings
 

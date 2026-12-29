@@ -341,6 +341,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.id({"desktop", "track"}, s.track);
     visit.carSkins({"desktop", "carSkins"}, s.carSkins);
     visit.modsOff({"desktop", "modsOff"}, s.modsOff);
+    visit.path({"desktop", "modFolder"}, s.modFolder);
     visit.idList({"library", "favorites", "cars"}, s.library.favoriteCars, kLibraryFavoritesMost);
     visit.idList({"library", "favorites", "circuits"}, s.library.favoriteCircuits, kLibraryFavoritesMost);
     visit.idList({"library", "recent", "cars"}, s.library.recentCars, kLibraryRecentMost);
@@ -618,6 +619,10 @@ struct Reader {
             value = v->get<std::string>();
     }
     void modsOff(Path path, std::vector<std::string>& ids) const { idList(path, ids, kModsOffMost); }
+    void path(Path path, std::optional<std::string>& value) const {
+        if (const Json* v = at(doc, path); v && v->is_string() && !v->get<std::string>().empty())
+            value = v->get<std::string>();
+    }
     void carSkins(Path path, std::map<std::string, std::string>& skins) const {
         skins.clear();
         const Json* v = at(doc, path);
@@ -858,6 +863,10 @@ struct Writer {
         if (!ids.empty() || at(doc, path) != nullptr)
             placeOf(doc, path) = ids;
     }
+    void path(Path path, const std::optional<std::string>& value) const {
+        if (value || at(doc, path) != nullptr)
+            placeOf(doc, path) = value ? Json(*value) : Json(nullptr);
+    }
     void carSkins(Path path, const std::map<std::string, std::string>& skins) const {
         if (!skins.empty() || at(doc, path) != nullptr)
             placeOf(doc, path) = skins;
@@ -1002,6 +1011,7 @@ struct Lister {
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void id(Path, const std::optional<std::string>&) const {}
     void modsOff(Path, const std::vector<std::string>&) const {}
+    void path(Path, const std::optional<std::string>&) const {}
     void carSkins(Path, const std::map<std::string, std::string>&) const {}
     // The bindings have a model of their own (app/control_bindings.hpp)
     void keys(const KeyBindings&) const {}
@@ -1098,6 +1108,7 @@ struct Setter {
     void idList(Path, std::vector<std::string>&, std::size_t) const {}
     void id(Path, std::optional<std::string>&) const {}
     void modsOff(Path, std::vector<std::string>&) const {}
+    void path(Path, std::optional<std::string>&) const {}
     void carSkins(Path, std::map<std::string, std::string>&) const {}
     void keys(KeyBindings&) const {}
     void keyNames(Path, std::map<std::string, std::string>&) const {}

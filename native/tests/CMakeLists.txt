@@ -175,6 +175,7 @@ add_executable(lcd_content_tests
     main.cpp
     model_test.cpp
     mod_manifest_test.cpp
+    converter_test.cpp
     mod_store_test.cpp
     hud_parts_test.cpp
     settings_test.cpp

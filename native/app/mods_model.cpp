@@ -1,12 +1,16 @@
 #include "app/mods_model.hpp"
 
+#include "content/convertible.hpp"
+
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
+#include <QSettings>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QUrl>
 
 #include <algorithm>
@@ -21,6 +25,10 @@ namespace fs = std::filesystem;
 constexpr std::size_t kShownErrors = 8;
 /// Of a folder's zips or folders
 constexpr int kMostOnShelf = 300;
+/// Assetto Corsa's own folder of cars has hundreds
+constexpr int kMostForGame = 1500;
+/// The mark an import leaves in its package: the folder it came from
+constexpr const char* kImportedFrom = "imported-from.txt";
 
 fs::path pathOf(const QString& path) {
     return {path.toStdU16String()};
@@ -81,6 +89,54 @@ std::string toTrash(const fs::path& folder) {
            "). Delete its folder yourself: " + textOf(folder).toStdString();
 }
 
+/// Steam's own folders, wherever it was installed
+std::vector<fs::path> steamFolders() {
+#ifdef Q_OS_WIN
+    const QSettings steam("HKEY_CURRENT_USER\\Software\\Valve\\Steam", QSettings::NativeFormat);
+    std::vector<fs::path> out{pathOf("C:/Program Files (x86)/Steam")};
+    if (const QString path = steam.value("SteamPath").toString(); !path.isEmpty())
+        out.push_back(pathOf(path));
+    return out;
+#else
+    const fs::path home = pathOf(QDir::homePath());
+    return {home / ".steam/steam", home / ".local/share/Steam",
+            home / ".var/app/com.valvesoftware.Steam/data/Steam",
+            home / "snap/steam/common/.local/share/Steam", home / "Library/Application Support/Steam"};
+#endif
+}
+
+QString kindText(const QString& kind) {
+    return kind == "ac-car"          ? "Assetto Corsa car"
+           : kind == "ac-track"      ? "Assetto Corsa circuit"
+           : kind == "sd-car"        ? "Speed Dreams car"
+           : kind == "sd-track"      ? "Speed Dreams circuit"
+           : kind == "blender-track" ? "Blender circuit"
+                                     : "";
+}
+
+/// A file's text as a player's program wrote it: UTF-8, else Windows' own letters
+QString looseText(const std::string& bytes) {
+    const QString text = QString::fromStdString(bytes);
+    return text.contains(QChar(QChar::ReplacementCharacter)) ? QString::fromLatin1(bytes) : text;
+}
+
+/// The picture a package shows itself with: its first car's
+QString pictureOf(const ContentPackage& p) {
+    if (!p.manifest || !p.manifest->cars)
+        return {};
+    for (const ManifestCar& car : *p.manifest->cars) {
+        const fs::path thumb =
+            (p.folder / fs::path(std::u8string(car.model.begin(), car.model.end()))).parent_path() /
+            "thumb.webp";
+        if (std::error_code none; fs::is_regular_file(thumb, none))
+            return QUrl::fromLocalFile(textOf(thumb)).toString();
+    }
+    return {};
+}
+const char* kindOf(const Manifest& m) {
+    return m.cars && !m.cars->empty() ? "car" : m.tracks && !m.tracks->empty() ? "circuit" : "livery";
+}
+
 /// How the game takes a file that is another game's or another archive
 QString foreignTitle(const std::string& kind, const QString& name) {
     if (kind == "ac-car")
@@ -90,11 +146,21 @@ QString foreignTitle(const std::string& kind, const QString& name) {
     if (kind == "sd")
         return name + " is a Speed Dreams circuit or car, not a LibreCorsa mod package.";
     if (kind == "7z" || kind == "rar")
-        return name + " is a ." + QString::fromStdString(kind) + " archive. Only .zip files can be imported.";
+        return name + " is a ." + QString::fromStdString(kind) +
+               " archive. Unpack it first, then choose its folder.";
     return name + " contains another archive, not a mod package.";
 }
 
 } // namespace
+
+ModsModel::ModsModel(QObject* parent) : QObject(parent), converter_(this) {
+    lookers_.setMaxThreadCount(1);
+    connect(&converter_, &Converter::installed, this, [this] {
+        changed_ = true;
+        emit changed();
+        refresh();
+    });
+}
 
 ModsModel::~ModsModel() {
     // An import is finished first, or its folder would be left half written
@@ -102,22 +168,29 @@ ModsModel::~ModsModel() {
         worker_.join();
 }
 
-void ModsModel::setPlaces(ContentPlaces places, const GameContent& found) {
+void ModsModel::setPlaces(ContentPlaces places, const GameContent& found, fs::path usual) {
     places_ = std::move(places);
+    usual_ = std::move(usual);
+    if (places_.own)
+        converter_.setModFolder(*places_.own);
     // Their sizes come when the panel first opens
-    show({found.packages, std::vector<std::uintmax_t>(found.packages.size(), 0)});
+    show({found.packages, std::vector<std::uintmax_t>(found.packages.size(), 0), {}});
 }
 
 ModsModel::Listed ModsModel::listed(const ContentPlaces& places) {
-    Listed out{readGameContent(places).packages, {}};
-    for (const ContentPackage& p : out.packages)
+    Listed out{readGameContent(places).packages, {}, {}};
+    for (const ContentPackage& p : out.packages) {
         out.bytes.push_back(p.source == ContentPackage::Source::BuiltIn ? 0 : bytesIn(p.folder));
+        if (QFile from(textOf(p.folder / kImportedFrom)); from.open(QIODevice::ReadOnly))
+            out.imported.push_back(QString::fromUtf8(from.read(4096)).trimmed().toLower());
+    }
     return out;
 }
 
 void ModsModel::show(const Listed& listed) {
     packages_.clear();
     removable_.clear();
+    imported_ = listed.imported;
     for (std::size_t i = 0; i < listed.packages.size(); i++) {
         const ContentPackage& p = listed.packages[i];
         // The game's own, as the web's own cars, aren't mods
@@ -140,7 +213,9 @@ void ModsModel::show(const Listed& listed) {
                                      {"usable", p.manifest.has_value()},
                                      {"removable", removable},
                                      {"errors", firstOf(p.errors)},
-                                     {"more", moreThan(p.errors)}});
+                                     {"more", moreThan(p.errors)},
+                                     {"kind", p.manifest ? kindOf(*p.manifest) : ""},
+                                     {"picture", pictureOf(p)}});
     }
     emit changed();
 }
@@ -183,8 +258,11 @@ void ModsModel::next() {
 
 void ModsModel::refresh() {
     // What waits reads them again itself
-    if (!waiting_.empty())
-        return;
+    if (waiting_.empty())
+        readAnew();
+}
+
+void ModsModel::readAnew() {
     run([this, places = places_] { return [this, found = listed(places)] { show(found); }; });
 }
 
@@ -229,9 +307,9 @@ void ModsModel::importFrom(const QString& path) {
     busyWith_ = name;
     note_.clear();
     emit changed();
-    run([this, name, from = pathOf(path), places = places_] {
+    run([this, name, path, from = pathOf(path), places = places_] {
         InstallResult result = installPackageFrom(from, *places.own);
-        return [this, name, result = std::move(result), found = listed(places)] {
+        return [this, name, path, result = std::move(result), found = listed(places)] {
             busy_.clear();
             if (result.manifest) {
                 changed_ = true;
@@ -241,6 +319,7 @@ void ModsModel::importFrom(const QString& path) {
                                           : QString("Installed %1 %2.").arg(title, version));
             } else if (!result.foreign.empty()) {
                 refuse(foreignTitle(result.foreign, name), {}, result.foreign);
+                note_["path"] = path;
             } else {
                 refuse(QString("Couldn't install %1:").arg(name), result.errors);
             }
@@ -290,7 +369,45 @@ void ModsModel::openFolder() {
     emit changed();
 }
 
-QVariantList ModsModel::startingPoints() const {
+bool ModsModel::folderThere() const {
+    // The usual one is made when it is needed; another may be on a disk that isn't connected
+    std::error_code none;
+    return usualFolder() || fs::is_directory(*places_.own, none);
+}
+
+bool ModsModel::useFolder(const QString& path) {
+    if (!busy_.isEmpty() || !converter_.running().isEmpty())
+        return false;
+    const fs::path folder = path.isEmpty() ? usual_ : pathOf(QDir::cleanPath(path));
+    if (!path.isEmpty()) {
+        const auto no = [&](const char* why) {
+            refuse(QString("%1 can't be the mods folder:").arg(QDir::toNativeSeparators(path)), {why});
+            emit changed();
+            return false;
+        };
+        if (QFileInfo(path + "/mod.json").isFile())
+            return no("It is a mod package itself: choose the folder that holds it.");
+        // Being told that it can be written to isn't enough on Windows, or in a Flatpak
+        QTemporaryFile trial(path + "/.librecorsa-XXXXXX");
+        if (!trial.open())
+            return no("Nothing can be written there.");
+    }
+    note_.clear();
+    if (places_.own && *places_.own == folder) {
+        emit changed();
+        return true;
+    }
+    places_.own = folder;
+    converter_.setModFolder(folder);
+    changed_ = true;
+    emit folderChosen(folder == usual_ ? std::nullopt : std::optional(QDir::cleanPath(path).toStdString()));
+    emit changed();
+    // Also when a reading waits: that one is of the folder before
+    readAnew();
+    return true;
+}
+
+QVariantList ModsModel::startingPoints(const QString& what) const {
     QVariantList out;
     QStringList seen;
     const auto add = [&](const QString& name, const QString& path) {
@@ -299,6 +416,13 @@ QVariantList ModsModel::startingPoints() const {
         seen << path;
         out.append(QVariantMap{{"name", name}, {"path", path}});
     };
+    if (what == "game")
+        for (const fs::path& game : assettoCorsaFolders(steamFolders())) {
+            add("Assetto Corsa's cars", textOf(game / "content" / "cars"));
+            add("Assetto Corsa's circuits", textOf(game / "content" / "tracks"));
+        }
+    if (what == "place" && places_.own)
+        add("In use now", textOf(*places_.own));
     add("Downloads", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
     add("Documents", QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
     add("Desktop", QStandardPaths::writableLocation(QStandardPaths::DesktopLocation));
@@ -313,12 +437,40 @@ QVariantList ModsModel::startingPoints() const {
     return out;
 }
 
-void ModsModel::look(const QString& path, bool folders) {
+void ModsModel::look(const QString& path, const QString& what) {
     QString at = path;
     if (at.isEmpty()) {
-        const QVariantList places = startingPoints();
+        const QVariantList places = startingPoints(what);
         at = places.isEmpty() ? QDir::homePath() : places.first().toMap()["path"].toString();
     }
+    looks_++;
+    if (what == "game") {
+        const QString above = QFileInfo(at).absolutePath();
+        shelf_ = {{"path", at},
+                  {"shown", QDir::toNativeSeparators(at)},
+                  {"above", QDir(at).isRoot() ? QString() : above},
+                  {"entries", QVariantList()},
+                  {"more", false},
+                  {"loading", true},
+                  {"hint", QString()}};
+        emit shelfChanged();
+        // Its folders are each looked into: hundreds, perhaps on a slow disk
+        lookers_.start([this, at, look = looks_, imported = imported_] {
+            const QVariantMap found = lookForGame(at, imported);
+            QMetaObject::invokeMethod(
+                this,
+                [this, look, found] {
+                    if (look != looks_)
+                        return;
+                    shelf_["loading"] = false;
+                    shelf_.insert(found);
+                    emit shelfChanged();
+                },
+                Qt::QueuedConnection);
+        });
+        return;
+    }
+    const bool folders = what != "zip";
     QDir dir(at);
     QVariantList entries;
     bool more = false;
@@ -350,8 +502,123 @@ void ModsModel::look(const QString& path, bool folders) {
               {"shown", QDir::toNativeSeparators(dir.absolutePath())},
               {"above", top ? QString() : above.absolutePath()},
               {"entries", entries},
-              {"more", more}};
+              {"more", more},
+              {"loading", false},
+              {"hint", QString()}};
     emit shelfChanged();
+}
+
+QVariantMap ModsModel::lookForGame(const QString& path, const std::vector<QString>& imported) {
+    QVariantList entries;
+    bool more = false;
+    const auto add = [&](const QVariantMap& entry) {
+        if (entries.size() < kMostForGame)
+            entries.append(entry);
+        else
+            more = true;
+    };
+    const auto convertible = [&](FolderTree& tree, const Convertible& item, const QString& from,
+                                 bool archive) {
+        const QString folder = QString::fromStdString(item.name);
+        const QString kind = QString::fromStdString(item.kind);
+        const QString own = looseText(ownNameOf(tree, item)).trimmed();
+        const QString inside = QString::fromStdString(item.path);
+        return QVariantMap{{"name", own.isEmpty() ? folder : own},
+                           {"path", from},
+                           {"kind", kind},
+                           {"detail", own.isEmpty() ? kindText(kind) : kindText(kind) + " · " + folder},
+                           {"inside", inside},
+                           {"file", QString::fromStdString(item.file)},
+                           {"archive", archive},
+                           {"key", from + "\n" + inside},
+                           {"imported", std::ranges::find(imported, folder.toLower()) != imported.end()}};
+    };
+    QString hint;
+    try {
+        const QFileInfo at(path);
+        if (at.isFile()) {
+            const std::unique_ptr<PackageSource> source = zipSource(pathOf(path));
+            const std::unique_ptr<FolderTree> tree = archiveTree(*source);
+            for (const Convertible& item : convertiblesIn(*tree, at.completeBaseName().toStdString()))
+                add(convertible(*tree, item, path, true));
+            if (entries.isEmpty())
+                hint = QString::fromStdString(whatElse(*tree));
+            if (entries.isEmpty() && hint.isEmpty())
+                hint = "No circuit or car was recognised in this archive.";
+            return {{"entries", entries}, {"more", more}, {"hint", hint}};
+        }
+        const QDir dir(path);
+        // The folder may be a car's or circuit's own
+        const std::unique_ptr<FolderTree> own = diskTree(pathOf(path));
+        if (Convertible item = convertibleAt(*own, ""); !item.kind.empty()) {
+            item.name = at.fileName().toStdString();
+            add(convertible(*own, item, at.absoluteFilePath(), false));
+            return {{"entries", entries}, {"more", more}, {"hint", hint}};
+        }
+        for (const QFileInfo& sub : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable,
+                                                      QDir::Name | QDir::IgnoreCase)) {
+            const std::unique_ptr<FolderTree> tree = diskTree(pathOf(sub.absoluteFilePath()));
+            Convertible item = convertibleAt(*tree, "");
+            item.name = sub.fileName().toStdString();
+            if (!item.kind.empty())
+                add(convertible(*tree, item, sub.absoluteFilePath(), false));
+            else
+                add({{"name", sub.fileName()},
+                     {"path", sub.absoluteFilePath()},
+                     {"kind", "folder"},
+                     {"detail", ""}});
+        }
+        for (const QFileInfo& file :
+             dir.entryInfoList({"*.zip", "*.7z", "*.rar"}, QDir::Files | QDir::Readable, QDir::Time)) {
+            const bool zip = file.suffix().toLower() == "zip";
+            add({{"name", file.fileName()},
+                 {"path", file.absoluteFilePath()},
+                 {"kind", zip ? "zip" : "closed"},
+                 {"detail", zip ? sizeText(static_cast<std::uintmax_t>(file.size()))
+                                : QString("Unpack it first, then choose its folder")}});
+        }
+    } catch (const std::exception& why) {
+        hint = QString::fromUtf8(why.what());
+    }
+    if (entries.isEmpty() && hint.isEmpty())
+        hint = "Nothing in this folder.";
+    return {{"entries", entries}, {"more", more}, {"hint", hint}};
+}
+
+void ModsModel::pick(const QString& key) {
+    if (picked_.remove(key) == 0)
+        for (const QVariant& e : shelf_["entries"].toList())
+            if (const QVariantMap entry = e.toMap(); entry["key"] == key && !key.isEmpty())
+                picked_[key] = entry;
+    emit pickedChanged();
+}
+
+void ModsModel::pickAll(bool all) {
+    picked_.clear();
+    if (all)
+        for (const QVariant& e : shelf_["entries"].toList())
+            if (const QVariantMap entry = e.toMap(); entry.contains("key"))
+                picked_[entry["key"].toString()] = entry;
+    emit pickedChanged();
+}
+
+bool ModsModel::pickedCircuits() const {
+    return std::ranges::any_of(
+        picked_, [](const QVariantMap& e) { return isCircuitKind(e["kind"].toString().toStdString()); });
+}
+
+void ModsModel::convertPicked() {
+    std::vector<Converter::Item> items;
+    for (const QVariantMap& e : std::as_const(picked_))
+        items.push_back({pathOf(e["path"].toString()), e["inside"].toString().toStdString(),
+                         e["archive"].toBool(), e["kind"].toString().toStdString(),
+                         e["file"].toString().toStdString(), e["name"].toString()});
+    converter_.convert(std::move(items));
+    // Kept when it didn't start, as without its tools
+    if (!converter_.running().isEmpty()) {
+        picked_.clear();
+        emit pickedChanged();
+    }
 }
 
 } // namespace lcd

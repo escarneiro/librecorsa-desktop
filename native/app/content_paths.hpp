@@ -17,6 +17,13 @@ QString builtInFolder();
 /// exist.
 QString ownModFolder();
 
+/// The tools that convert other games' content, as they come with the program (native/converter); empty for a
+/// program built without them
+QString converterBundle();
+
+/// Where they are set up, with what they run on: on this computer only, as it is hundreds of megabytes
+QString converterFolder();
+
 /// While running from the repository the web version's `public/mods`, if there is one; empty otherwise
 QString repositoryModFolder();
 

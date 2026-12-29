@@ -70,6 +70,9 @@ private:
     /// now
     LapRecorder::Lap ghostLap(double metres, double time);
     QTemporaryDir ghostFolder_;
+    QTemporaryDir converterFolder_;
+    int converterStage_ = 0;
+    int converterFrom_ = -1;
     int ghostFrom_ = -1;
     int ghostStage_ = 0;
     void raceAnothersGhost();
@@ -113,6 +116,12 @@ private:
     const char* tryReplayBar();
     /// The Mods panel, open: a package switched, one imported through the shelf, updated and removed
     const char* tryMods();
+    /// Its folder changed for another in `from`, and back
+    const char* tryModFolder(const QString& from);
+    /// Another game's circuits on the shelf, and the converter's tools fetched: made-up ones
+    const char* tryConverter();
+    /// Then two of them converted, and one stopped; `k` of its frames so far
+    const char* converterStep(int k);
     /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k`
     /// frames after the graphics' step
     /// @returns what didn't work, or nullptr

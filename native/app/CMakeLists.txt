@@ -53,6 +53,8 @@ add_executable(librecorsa-desktop
     other_cars.cpp
     other_cars.hpp
     main.cpp
+    converter.cpp
+    converter.hpp
     mfd_model.cpp
     mfd_model.hpp
     mods_model.cpp
@@ -115,7 +117,9 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/Title.qml
     qml/title/ModsPanel.qml
+    qml/title/ConverterCard.qml
     qml/title/PackageShelf.qml
+    qml/title/SourceTile.qml
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
     qml/hud/AccLikeLayout.qml
     qml/hud/HeadToHeadLayout.qml
@@ -313,3 +317,28 @@ install(TARGETS librecorsa-desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/../test-content/cars/pontiac-bonneville-1958
     DESTINATION ${LCD_DATA_DIR}/cars)
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/../test-content/tracks/test_pad DESTINATION ${LCD_DATA_DIR}/tracks)
+
+# The tools that turn other games' cars and circuits into packages, for the Mods panel (converter/). Making them takes
+# Node.js and the repository's npm packages (npm ci --ignore-scripts); LCD_CONVERTER names a folder made elsewhere with
+# `node native/converter/bundle.mjs FOLDER`. With neither, the panel says that this build has none.
+set(LCD_CONVERTER "" CACHE PATH "The converter's bundle, made beforehand; empty to make it here where Node.js is")
+set(LCD_BUILT_CONVERTER ${LCD_CONVERTER})
+if(NOT LCD_CONVERTER)
+    set(LCD_BUILT_CONVERTER ${PROJECT_BINARY_DIR}/converter)
+    find_program(LCD_NODE node)
+    if(LCD_NODE AND EXISTS ${PROJECT_SOURCE_DIR}/../node_modules/esbuild)
+        file(GLOB_RECURSE LCD_CONVERTER_FROM CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/converter/*
+            ${PROJECT_SOURCE_DIR}/../launcher/converter/* ${PROJECT_SOURCE_DIR}/../scripts/*.py
+            ${PROJECT_SOURCE_DIR}/../scripts/*.ts ${PROJECT_SOURCE_DIR}/../scripts/*.mjs
+            ${PROJECT_SOURCE_DIR}/../scripts/*.txt)
+        add_custom_command(OUTPUT ${LCD_BUILT_CONVERTER}/desktop.json DEPENDS ${LCD_CONVERTER_FROM}
+            COMMAND ${LCD_NODE} ${PROJECT_SOURCE_DIR}/converter/bundle.mjs ${LCD_BUILT_CONVERTER}
+            COMMENT "Bundling the converter of other games' content" VERBATIM)
+        add_custom_target(lcd_converter ALL DEPENDS ${LCD_BUILT_CONVERTER}/desktop.json)
+    else()
+        message(STATUS "No Node.js or npm packages: the program can't convert other games' content")
+    endif()
+endif()
+target_compile_definitions(librecorsa-desktop PRIVATE LCD_BUILT_CONVERTER="${LCD_BUILT_CONVERTER}")
+install(DIRECTORY ${LCD_BUILT_CONVERTER}/ DESTINATION ${LCD_DATA_DIR}/converter OPTIONAL
+    PATTERN __pycache__ EXCLUDE)

@@ -327,6 +327,10 @@ int main(int argc, char** argv) {
     // The self-test's own package, to choose: as long as the program runs
     QTemporaryDir selfTestMods;
     QTemporaryDir selfTestOwn;
+    const auto pathOfText = [](const std::string& utf8) {
+        return std::filesystem::path(QString::fromStdString(utf8).toStdU16String());
+    };
+    std::filesystem::path usualOwn = pathOfText(lcd::ownModFolder().toStdString());
     if (options.isSet(selfTest)) {
         try {
             if (!selfTestMods.isValid())
@@ -338,11 +342,12 @@ int main(int argc, char** argv) {
         places.modFolders.emplace_back(selfTestMods.path().toStdString());
         // Beside it, for what the self-test imports
         places.own = std::filesystem::path(selfTestOwn.path().toStdString()) / "mods";
+        usualOwn = *places.own;
     }
     for (const QString& folder : options.values(modFolder))
         places.modFolders.emplace_back(folder.toStdString());
     if (!options.isSet(selfTest)) {
-        places.own = lcd::ownModFolder().toStdString();
+        places.own = keptChoice.modFolder ? pathOfText(*keptChoice.modFolder) : usualOwn;
         if (const QString folder = lcd::repositoryModFolder(); !folder.isEmpty())
             places.laterFolders.emplace_back(folder.toStdString());
     }
@@ -529,7 +534,13 @@ int main(int argc, char** argv) {
             window.scene().useLaps(lcd::LapFiles(settings.parent_path() / "laps"));
             window.scene().useRecord(lcd::DriverRecord(settings.parent_path()));
         }
-        window.scene().mods().setPlaces(places, *game);
+        window.scene().mods().setPlaces(places, *game, usualOwn);
+        if (!options.isSet(selfTest))
+            window.scene().mods().converter().setPlaces(
+                lcd::converterBundle().isEmpty()
+                    ? std::nullopt
+                    : std::optional(pathOfText(lcd::converterBundle().toStdString())),
+                pathOfText(lcd::converterFolder().toStdString()));
         if (options.isSet(ghost) && !window.scene().raceGhost(options.value(ghost)))
             return fail(window.scene().problem());
         window.scene().forceEffects(forced, flames);
