@@ -41,12 +41,12 @@ which has one car, the 1958 Pontiac Bonneville, and one circuit, the Test Pad.</
 
 ## Download
 
-**[LibreCorsa Desktop 0.1.0](https://github.com/escarneiro/librecorsa-desktop/releases/tag/native-0.1.0)**, the first test release:
+**[LibreCorsa Desktop 0.2.0](https://github.com/escarneiro/librecorsa-desktop/releases/tag/native-0.2.0)**, a test release:
 
 **Linux** (64-bit, an AppImage)
 
-1. Download `LibreCorsaDesktop-0.1.0-x86_64.AppImage`.
-2. Allow it to run: in the file's properties, or with `chmod +x LibreCorsaDesktop-0.1.0-x86_64.AppImage`.
+1. Download `LibreCorsaDesktop-0.2.0-x86_64.AppImage`.
+2. Allow it to run: in the file's properties, or with `chmod +x LibreCorsaDesktop-0.2.0-x86_64.AppImage`.
 3. Open it. Nothing is installed; to remove it, delete the file.
 
 It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer). Its settings are kept in
@@ -55,7 +55,7 @@ It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer)
 
 **Windows** (64-bit, experimental: tried only in Wine so far, not on a real Windows)
 
-1. Download `LibreCorsaDesktop-0.1.0-windows-x86_64.zip` and extract all of it to a folder.
+1. Download `LibreCorsaDesktop-0.2.0-windows-x86_64.zip` and extract all of it to a folder.
 2. Open `librecorsa-desktop.exe` there. It isn't signed, so Windows may warn about it: "More info", then "Run anyway".
 
 To add cars and circuits of your own, see [below](#adding-cars-and-circuits).
@@ -83,8 +83,8 @@ Packages are kept in `%APPDATA%\librecorsa-desktop\mods` on Windows and `~/.loca
 the same page opens that folder or changes it for another. **Installed** lists the packages, to switch off or remove. A
 change counts after **Restart now**.
 
-What you convert from a game you own is for your own use: don't share it. `native-0.1.0` has none of this yet, and the
-converter hasn't been tried on a real Windows: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues) where it
+What you convert from a game you own is for your own use: don't share it. The converter hasn't been tried on a real
+Windows: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues) where it
 fails. The converters can also be run from the command line: [docs/importing-mods.md](docs/importing-mods.md).
 
 ## Where it stands
@@ -103,8 +103,9 @@ compared with what the web version gives for the same inputs.
 | 6: converted circuits and cars | Done |
 | 7: graphics | Done, up to the web version's High quality |
 | 8: racing | Done: qualifying, races with their starts, stops, damage, penalties and flags, and the podium |
-| The rest of the HUD | Under way |
-| 9 to 12: replays, full sound, online, more hardware | Later |
+| The rest of the HUD | Done: all sixteen layouts and an editor |
+| 9: laps, replay and career | Under way: kept laps, the ghost, telemetry and the replay are done |
+| 10 to 12: full sound, online, more hardware | Later |
 
 ### What works now
 
@@ -125,20 +126,23 @@ compared with what the web version gives for the same inputs.
   Head to Head, Retro UI, Blocks and Grand Prix), chosen by picture in Settings: speed, gear, rev lights, lap times, the delta to the best lap, tyres, fuel, the circuit's map, the race's order and a radar.
   Its groups can be moved, resized and hidden. The in-car menu turns the car's dials and plans the
   pit stop.
+- **Laps**: your best laps are kept, to race against as a ghost, to compare in the lap telemetry and to swap as files with
+  the web version. The Driver page has your totals and last races.
 - **Garage**: the car's setup sheet, setups saved by name, and share codes and files that work with the web version's.
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
   web version does in Chrome. The menus have soft sounds too, if you turn them on.
 - **Replay**: the last 20 minutes of every car, watched from any of them, forwards, backwards and in slow motion: T, the
   pause menu or the race's result.
 - **Cars and circuits**: browsers with search, filters and favourites, over the built-in car and circuit and your
-  [converted Assetto Corsa mods](docs/importing-mods.md), with the cars' liveries, instruments and lamps. A car can be
-  driven if it was converted on the base of the Scirocco (`vw-scirocco-gtx`) or of the Skylines (`nissan-r33-jgtc`,
-  `nissan-r32-jtcc`); others are listed only.
-- **Mods**: a panel on the title screen that imports packages (.zip or folder), switches them on and off and removes them.
+  mods, with the cars' liveries, instruments and lamps. Cars converted in the game can be driven. Of those converted on the
+  command line, the ones on the base of the Scirocco (`vw-scirocco-gtx`) or of the Skylines (`nissan-r33-jgtc`,
+  `nissan-r32-jtcc`) can; others are listed only.
+- **Mods**: a panel on the title screen that imports packages (.zip or folder), [converts Assetto Corsa's and Speed Dreams'
+  cars and circuits](#adding-cars-and-circuits), switches mods on and off, removes them, and lets you choose their folder.
 
 ### Not yet
 
-- Free and trackside cameras in the replay, saving it as a video, the other cars' sound, online play, triple screens and VR.
+- The career, telemetry for dashboards and motion rigs, free and trackside cameras in the replay, saving it as a video, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the

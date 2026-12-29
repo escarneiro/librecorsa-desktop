@@ -21,10 +21,11 @@
       <li>Drive with the keyboard, a gamepad (DualShock 4 tested) or a Logitech G29 wheel</li>
       <li>Force feedback on the wheel, 500 forces a second</li>
       <li>The car's own sound bank, played as Chrome plays the web version's</li>
-      <li>The web version's Blade HUD, pause menu and grid start</li>
+      <li>The web version's sixteen HUD layouts, and an editor for them</li>
+      <li>Your best lap as a ghost, lap telemetry, and replays from any car</li>
       <li>Races against up to 11 computer drivers, with pit stops, damage, penalties and flags</li>
       <li>Any hour of the day, rain and night</li>
-      <li>Assetto Corsa cars and circuits you converted yourself can be added</li>
+      <li>Cars and circuits of an Assetto Corsa you own are converted in the game, for your own use</li>
     </ul>
   </description>
   <launchable type="desktop-id">@LCD_APP_ID@.desktop</launchable>
@@ -58,7 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="@PROJECT_VERSION@" date="2026-12-27">
+    <release version="@PROJECT_VERSION@" date="2026-12-29">
+      <description>
+        <p>Assetto Corsa's cars and circuits converted in the game, replays, ghosts, lap telemetry, qualifying, all sixteen HUD layouts, and a choice of the device to drive with.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-27">
       <description>
         <p>The first test release: driving, races against the computer, weather, night, damage and pit stops, with one car on one circuit.</p>
       </description>
