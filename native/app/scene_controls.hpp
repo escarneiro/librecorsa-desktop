@@ -11,6 +11,7 @@
 #include "app/other_cars.hpp"
 #include "app/race_model.hpp"
 #include "app/race_show.hpp"
+#include "app/rerun.hpp"
 #include "app/telemetry_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
@@ -117,6 +118,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(QString speedUnit READ speedUnit WRITE setSpeedUnit NOTIFY speedUnitChanged)
     /// The pause menu's highlighted item (`kMenu`)
     Q_PROPERTY(bool seatPanel READ seatPanel NOTIFY seatPanelChanged)
+    Q_PROPERTY(bool replaying READ replaying NOTIFY replayingChanged)
     /// The row under the cursor, of the panel's six
     Q_PROPERTY(int seatRow READ seatRow WRITE setSeatRow NOTIFY seatPanelChanged)
     /// How the view is moved, by the rows' names (up, forwards, right in metres, tilt and wider in degrees),
@@ -389,6 +391,20 @@ public:
     /// The car waits while the player moves the seat in the cockpit or dash view (the web's SeatPanel.tsx):
     /// the camera key or button held opens it
     bool seatPanel() const { return seatPanel_; }
+    /// What has been driven in this run is shown again, all the cars of it, while the drive waits
+    bool replaying() const { return rerun_ != nullptr; }
+    /// @param fromStart otherwise from a little before now
+    /// @returns whether there is a replay to show: a second of one at least, and nothing else has the screen
+    bool openReplay(bool fromStart = false, bool plays = false);
+    /// Back to the car, which drives on
+    void closeReplay();
+    /// Of the open one; nullptr without. After a jump in it `cutReplay`
+    ReplayPlayer* replay() { return rerun_ ? &rerun_->player : nullptr; }
+    /// The cameras and the sound start over, as after a cut
+    void cutReplay();
+    /// To look at it: it opens after so many seconds of the drive, at its start, or at its end for a speed
+    /// below 0
+    void replayAfter(double seconds, double speed) { replayAfter_ = {seconds, speed}; }
     Q_INVOKABLE void openSeatPanel();
     Q_INVOKABLE void closeSeatPanel();
     int seatRow() const { return seatRow_; }
@@ -623,6 +639,7 @@ signals:
     void forceFeedbackChanged();
     void pausedChanged();
     void seatPanelChanged();
+    void replayingChanged();
     void hudShownChanged();
     void odometerShownChanged();
     void usageShownChanged();
@@ -706,7 +723,10 @@ private:
     void resumeByKey();
     /// The car stands still for the pause menu or the seat's panel
     std::vector<MenuItem> menu() const;
-    bool waiting() const { return livePaused_ || seatPanel_; }
+    bool waiting() const { return livePaused_ || seatPanel_ || rerun_; }
+    /// The live car, or in a replay the one that it shows
+    const DriveState& shownCar();
+    void followReplay(double seconds);
     /// Where the player watches from in a view on the car, with their own seat and field of view
     std::optional<CarEye> eyeOf(Seat seat) const;
     /// The shown view of this car a step on, or back to the car's own
@@ -992,6 +1012,10 @@ private:
     /// Outlives `live_`, which uses it
     std::unique_ptr<ForceFeedback> feel_;
     std::unique_ptr<DriveThread> live_;
+    /// The open replay of its drive
+    std::unique_ptr<Rerun> rerun_;
+    /// Seconds until it opens by itself, and how fast it plays then
+    std::optional<std::pair<double, double>> replayAfter_;
     bool forceFeedback_ = false;
     bool wheelBusy_ = false;
     bool livePaused_ = false;

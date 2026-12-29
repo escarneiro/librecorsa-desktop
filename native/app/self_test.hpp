@@ -107,6 +107,8 @@ private:
     /// Each graphics preset, sizes of the scene and sharpening, `k` frames after the window mode's step
     /// @returns what didn't work, or nullptr
     const char* graphicsStep(int k);
+    /// @param k its frames so far
+    const char* replayStep(int k);
     /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k`
     /// frames after the graphics' step
     /// @returns what didn't work, or nullptr
@@ -128,6 +130,10 @@ private:
     bool windowModeDone_ = false;
     bool graphicsDone_ = false;
     int graphicsFrom_ = -1;
+    /// Of the replay's part of it: where it began, how far it is, and where the car was then
+    int replayFrom_ = -1;
+    int replayStage_ = 0;
+    std::array<double, 3> replayedFrom_{};
     /// The view before the graphics' step
     QString graphicsSeat_;
     bool contentDone_ = false;

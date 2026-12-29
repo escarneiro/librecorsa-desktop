@@ -106,6 +106,7 @@ void DriveThread::startOthers(std::uint32_t seed, DamageLevel damage) {
         session_.reset();
         others_.start(car_, seed, damage);
         othersOut_ = true;
+        forgetReplay();
     });
 }
 
@@ -130,6 +131,7 @@ void DriveThread::beginRace(std::uint32_t seed, const RaceSetup& setup, const st
     others_.startRace(car_, seed, setup, qualified);
     othersOut_ = true;
     race_.reset();
+    forgetReplay();
 }
 
 void DriveThread::startQualifying(double seconds, std::uint32_t seed, const RaceSetup& setup) {
@@ -217,6 +219,11 @@ std::vector<std::optional<DriveThread::Other>> DriveThread::others(Clock::time_p
     return out;
 }
 
+void DriveThread::lookAtReplay(const std::function<void(const Replay&)>& look) const {
+    const std::lock_guard lock(replayLock_);
+    look(replay_);
+}
+
 DriveStats DriveThread::stats() const {
     const std::uint64_t made = made_;
     return {.steps = made,
@@ -270,15 +277,110 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
         judge();
         qualify();
         steps_++;
+        record();
         feel(moment(i));
         clearShifts(input_);
     }
 }
 
+namespace {
+
+ReplayCar replayCarOf(int id, const DrivenCar& car) {
+    const CarPlace& place = car.place();
+    const Vehicle& vehicle = car.vehicle();
+    return {.id = id,
+            .position = place.position,
+            .orientation = vehicle.state().orientation,
+            .speedKmh = js::max(0.0, place.forwards * 3.6),
+            .steering = car.steering(),
+            .throttle = vehicle.lastInput().throttle,
+            .brake = vehicle.lastInput().brake,
+            .gear = vehicle.state().drive.gear,
+            .rpm = vehicle.engineRpm(),
+            .s = place.s,
+            .pit = place.pit.has_value(),
+            .offTrack = place.offTrack};
+}
+
+} // namespace
+
+void DriveThread::record() {
+    // Slower than that nobody feels another car (m/s)
+    constexpr double kFelt = 1.5;
+    // Steps
+    constexpr auto kEvery = static_cast<std::uint64_t>(1.0 / (kVehicleStep * Replay::kRate) + 0.5);
+    // The flag ends it
+    if (coolDown_.active())
+        return;
+    const auto& drivers = others_.drivers();
+    if (othersOut_)
+        for (const Incident& incident : others_.incidents()) {
+            if (incident.kind != Incident::Kind::Contact)
+                continue;
+            for (const std::size_t car : {incident.car, incident.other}) {
+                if (car < drivers.size()) {
+                    moments_.touched(static_cast<int>(car) + 1);
+                } else if (incident.speed > kFelt) {
+                    touchedSoFar_.contacts++;
+                    touchedSoFar_.contactSpeed = incident.speed;
+                }
+            }
+        }
+    if (recorded_++ % kEvery != 0)
+        return;
+    const auto standing = [this](std::size_t car) -> const RaceState::Standing* {
+        if (race_ == nullptr)
+            return nullptr;
+        const auto found = std::ranges::find(race_->order, car, &RaceState::Standing::car);
+        return found != race_->order.end() ? &*found : nullptr;
+    };
+    recordedCars_.clear();
+    bests_.clear();
+    const LapTimes& times = car_.times();
+    ReplayCar me = replayCarOf(ReplayCar::kPlayer, car_);
+    me.lap = times.lap;
+    me.outLap = times.outLap;
+    const RaceState::Standing* mine = standing(drivers.size());
+    if (mine != nullptr)
+        me.distance = mine->distance;
+    recordedCars_.push_back(me);
+    bests_.push_back(mine != nullptr && mine->best ? mine->best : times.best);
+    for (std::size_t i = 0; othersOut_ && i < drivers.size(); i++) {
+        if (drivers[i]->removed())
+            continue;
+        ReplayCar car = replayCarOf(static_cast<int>(i) + 1, drivers[i]->car());
+        const RaceState::Standing* its = standing(i);
+        // Out of a race nobody counts its laps
+        bests_.push_back(its != nullptr ? its->best : std::nullopt);
+        if (its != nullptr) {
+            car.distance = its->distance;
+            car.pit = its->inPits;
+        }
+        recordedCars_.push_back(car);
+    }
+    touchedSoFar_.walls = car_.wallImpacts();
+    touchedSoFar_.wallSpeed = car_.lastImpact() ? car_.lastImpact()->speed : 0.0;
+    const double time = static_cast<double>(recorded_ - 1) * kVehicleStep;
+    const std::lock_guard lock(replayLock_);
+    replay_.record(time, recordedCars_);
+    moments_.record(time, recordedCars_, touchedSoFar_, bests_, replay_);
+    replay_.recordDamage(time, crew_.damaged());
+}
+
+void DriveThread::forgetReplay() {
+    moments_.reset();
+    recorded_ = 0;
+    const std::lock_guard lock(replayLock_);
+    replay_.clear();
+}
+
 void DriveThread::followRun() {
     const Race* const race = others_.race();
     const bool same = limits_.limits().inRace() == (race != nullptr);
-    if (std::exchange(run_, crew_.runs()) == crew_.runs() && same)
+    const bool sameRun = std::exchange(run_, crew_.runs()) == crew_.runs();
+    if (!sameRun)
+        forgetReplay();
+    if (sameRun && same)
         return;
     limits_.newRun(race != nullptr ? std::optional(race->setup().limits) : std::nullopt);
 }

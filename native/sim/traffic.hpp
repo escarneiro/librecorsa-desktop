@@ -52,6 +52,9 @@ public:
     /// What their touch did to the player's car in the last step
     std::span<const CarDamage::Hit> playerHits() const { return field_.playerHits(); }
 
+    /// What happened on the road in it, a contact of the player's car as well
+    std::span<const Incident> incidents() const { return field_.incidents(); }
+
     /// In the order of the cars. Those that the marshals took away stay in it (`ComputerDriver::removed`)
     const std::vector<std::unique_ptr<ComputerDriver>>& drivers() const { return field_.drivers(); }
 

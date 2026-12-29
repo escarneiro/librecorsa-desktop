@@ -14,15 +14,16 @@ constexpr double kDown = 1000.0;
 } // namespace
 
 CarPose standingCar(const CarRig& rig, const CarWheels& wheels, const Vector3& at, const Quaternion& turn,
-                    Ground& ground) {
+                    Ground& ground, double middle) {
     CarPose out;
     out.position = at;
     out.orientation = turn;
     const Quaternion back = inverted(turn);
     const TyreSeating::Wheels seated = rig.seatedWheels(wheels.tyres());
     for (std::size_t i = 0; i < kWheels; i++) {
-        const Vector3 hub = seated[i] ? seated[i]->centre
-                                      : Vector3{i % 2 == 0 ? 0.75 : -0.75, kUsualRadius, i < 2 ? 1.3 : -1.3};
+        Vector3 hub = seated[i] ? seated[i]->centre
+                                : Vector3{i % 2 == 0 ? 0.75 : -0.75, kUsualRadius, i < 2 ? 1.3 : -1.3};
+        hub.z += middle;
         const double radius = wheels.tyres()[i] ? wheels.tyres()[i]->radius : kUsualRadius;
         Vector3 foot = at + rotated({hub.x, 0.0, hub.z}, turn);
         GroundHit hit;

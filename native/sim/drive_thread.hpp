@@ -6,6 +6,7 @@
 #include "sim/drive_state.hpp"
 #include "sim/pit_crew.hpp"
 #include "sim/player_limits.hpp"
+#include "sim/replay.hpp"
 #include "sim/traffic.hpp"
 
 #include <atomic>
@@ -110,6 +111,10 @@ public:
 
     DriveStats stats() const;
 
+    /// What this run has recorded, for its replay: until its race is over, and from the start in a new run.
+    /// The drive waits for `look` if it comes to record meanwhile
+    void lookAtReplay(const std::function<void(const Replay&)>& look) const;
+
 private:
     struct Published {
         DriveState drive;
@@ -143,6 +148,9 @@ private:
     std::optional<PitStops::Asked> stopsAskedBy(const Race* race) const;
     /// They count from the start in a new run
     void followRun();
+    /// After each step, for the replay
+    void record();
+    void forgetReplay();
     /// From the state to a moment (s)
     double later(const Published& than, Clock::time_point moment) const;
 
@@ -172,6 +180,18 @@ private:
     std::uint64_t raceSeen_ = 0;
     PlayerInput input_;
     std::uint64_t steps_ = 0;
+
+    /// Held for a moment by either side
+    mutable std::mutex replayLock_;
+    Replay replay_;
+    // Of the drive's thread alone
+    MomentWatch moments_;
+    MomentWatch::Player touchedSoFar_;
+    /// Of one recording
+    std::vector<ReplayCar> recordedCars_;
+    std::vector<std::optional<double>> bests_;
+    /// Steps since the recording began
+    std::uint64_t recorded_ = 0;
 
     /// Held only for a moment by either side
     std::mutex orders_;

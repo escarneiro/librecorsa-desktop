@@ -43,6 +43,8 @@ Item {
     Hud {
         id: hud
 
+        objectName: "hud"
+
         anchors.fill: parent
         model: root.scene.hud
         mfd: root.scene.mfd
@@ -68,7 +70,7 @@ Item {
         startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
         // The editor opens on all of it
-        visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
+        visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
                                                        && !raceBoard.podiumShown && !raceBoard.resultsShown))
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
@@ -94,7 +96,7 @@ Item {
         onRestartAsked: root.scene.restartRace()
         onMenuAsked: root.scene.toTitle()
         onPauseAsked: root.scene.paused = true
-        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel
+        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
                  && (!root.scene.paused || (hudEditor.visible && root.scene.race.phase === "lights"))
     }
 
@@ -147,7 +149,7 @@ Item {
         objectName: "recoveryAlone"
         anchors.horizontalCenter: parent.horizontalCenter
         y: 20
-        recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+        recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.paused
                     && !raceBoard.podiumShown
                   ? root.scene.hud.recovery : ({})
         bindings: root.scene.bindings

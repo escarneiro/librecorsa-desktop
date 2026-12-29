@@ -3,6 +3,7 @@
 #include "app/loaded_scene.hpp"
 #include "content/car_rig.hpp"
 #include "content/other_car.hpp"
+#include "content/replayed_car.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
 #include "sim/drive_thread.hpp"
@@ -76,6 +77,8 @@ public:
     void show(SceneState& state, double seconds);
 
     std::size_t count() const { return cars_.size(); }
+    /// Of one of them, for a replay
+    ReplayedModel model(std::size_t car) const;
     /// Those on the circuit, as `advance` left them
     struct Seen {
         std::size_t car = 0;

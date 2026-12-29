@@ -367,7 +367,8 @@ struct BankInputs {
     bool tcActive = false;
     /// How hard the suspension works, 0 to 1
     double bodywork = 0.0;
-    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    /// The driven wheels': their mean speed (rad/s; NaN if nobody knows), and the torque of both (Nm,
+    /// negative on the overrun)
     double shaftSpeed = 0.0;
     double shaftTorque = 0.0;
 };

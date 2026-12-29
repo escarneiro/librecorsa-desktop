@@ -344,6 +344,12 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
         throw std::runtime_error("The self-test's package can't be written");
 }
 
+namespace {
+
+constexpr int kReplayStages = 4;
+
+} // namespace
+
 const char* SelfTest::graphicsStep(int k) {
     struct Choice {
         const char* quality;
@@ -446,6 +452,8 @@ const char* SelfTest::graphicsStep(int k) {
         window_.setField({.cars = 3, .ids = {}, .apart = 14.0});
         window_.resize(windowedSize_);
         graphicsDone_ = true;
+    } else if (n >= kChoices.size() && replayFrom_ >= 0 && replayStage_ < kReplayStages) {
+        return replayStep(k - replayFrom_);
     } else if (n >= kChoices.size()) {
         if (window_.renderer()->ghostShown())
             return "a ghost was drawn among other cars";
@@ -458,8 +466,13 @@ const char* SelfTest::graphicsStep(int k) {
         if (window_.scene().live() &&
             window_.renderer()->linePieces() <= window_.scene().state().racingLine.size())
             return "the racing line or the road's edges weren't drawn";
-        if (window_.renderer()->crowdShown() == 0)
+        // They are behind it once the replay is over
+        if (replayFrom_ < 0 && window_.renderer()->crowdShown() == 0)
             return "nobody was drawn in the stands";
+        if (window_.scene().live() && replayFrom_ < 0) {
+            replayFrom_ = k;
+            return nullptr;
+        }
         window_.scene().chooseWeather("clear");
         window_.scene().setSettings({{"hud.virtualMirror", "auto"}, {"racingLineStyle.edges", false}});
         window_.scene().setSeatName(graphicsSeat_);
@@ -477,6 +490,69 @@ const char* SelfTest::graphicsStep(int k) {
         window_.resize(windowedSize_);
         graphicsDone_ = true;
     }
+    return nullptr;
+}
+
+const char* SelfTest::replayStep(int k) {
+    SceneControls& scene = window_.scene();
+    QQuickItem* hud = visibleItem(window_.overlay()->root(), "hud");
+    ReplayPlayer* player = scene.replay();
+    const auto away = [&](const std::array<double, 3>& from) {
+        const std::array<double, 3> now = scene.state().carPlace;
+        return std::hypot(now[0] - from[0], now[2] - from[2]);
+    };
+    if (k > 1500)
+        return "the replay didn't go on";
+    switch (replayStage_) {
+    case 0:
+        // Until there is a second of it
+        if (!scene.openReplay(true, true))
+            return nullptr;
+        if (scene.openReplay(true, true) || !scene.replaying() ||
+            scene.replay()->time() != scene.replay()->start())
+            return "the replay didn't open at its start";
+        replayedFrom_ = scene.state().carPlace;
+        break;
+    case 1: {
+        if (player == nullptr)
+            return "the replay closed by itself";
+        if (player->time() < player->start() + 0.4 && player->playing())
+            return nullptr;
+        if (away(replayedFrom_) < 0.5)
+            return "the car stands still in the replay";
+        if (scene.state().frozen || scene.othersMoving() == 0)
+            return "the replay stands still while it plays";
+        const auto [whole, plainer, far] = window_.renderer()->othersShown();
+        if (whole + plainer + far == 0)
+            return "the other cars weren't drawn in the replay";
+        if (hud != nullptr)
+            return "the HUD of the car that waits showed over the replay";
+        player->setSpeed(-2.0);
+        break;
+    }
+    case 2:
+        if (player == nullptr)
+            return "the replay closed by itself";
+        if (player->playing())
+            return nullptr;
+        if (player->time() != player->start() || !scene.state().frozen || away(replayedFrom_) > 0.01)
+            return "the replay didn't stop at its start";
+        player->seek(player->end());
+        // To the pause menu, where the car is again
+        scene.setPaused(true);
+        if (scene.replaying() || !scene.paused() || away(replayedFrom_) < 0.5)
+            return "pausing didn't leave the replay";
+        scene.setPaused(false);
+        replayedFrom_ = scene.state().carPlace;
+        break;
+    case 3:
+        if (hud == nullptr || scene.state().frozen || away(replayedFrom_) < 0.5)
+            return nullptr;
+        break;
+    default:
+        break;
+    }
+    replayStage_++;
     return nullptr;
 }
 

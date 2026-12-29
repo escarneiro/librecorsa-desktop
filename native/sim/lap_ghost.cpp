@@ -42,20 +42,6 @@ constexpr double kLeastStep = 1e-6;
 /// A lap may begin so long before its first sample (s)
 constexpr double kBeforeFirst = 0.25;
 
-/// Of a lap's numbers: `b` is `f` of the way from `a`
-Quaternion mixed(const Quaternion& a, Quaternion b, double f) {
-    if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0)
-        b = {-b.x, -b.y, -b.z, -b.w};
-    const double x = a.x + (b.x - a.x) * f;
-    const double y = a.y + (b.y - a.y) * f;
-    const double z = a.z + (b.z - a.z) * f;
-    const double w = a.w + (b.w - a.w) * f;
-    const double length = js::hypot(x, y, z, w);
-    if (!(length > 1e-12))
-        return a;
-    return {x / length, y / length, z / length, w / length};
-}
-
 Quaternion turnOf(const std::vector<double>& data, std::size_t row) {
     const double* at = &data[row * kLapStride];
     return {at[kLapQx], at[kLapQy], at[kLapQz], at[kLapQw]};

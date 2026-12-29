@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 #include <utility>
 
@@ -111,6 +112,15 @@ Traffic::Wish OtherCars::wish() const {
     out.cars = cars_.size();
     out.apart = apart_;
     return out;
+}
+
+ReplayedModel OtherCars::model(std::size_t car) const {
+    const std::size_t kind = cars_[car].kind;
+    const std::optional<CarData>& data = kinds_[kind].car->data;
+    return {.rig = *models_[kind].rig,
+            .wheels = *models_[kind].wheels,
+            .middle = shapes_[kind].middle,
+            .lock = data ? data->chassis.steeringLock * (std::numbers::pi / 180.0) : 0.0};
 }
 
 void OtherCars::follow(Car& car, const DriveThread::Other& driven) const {

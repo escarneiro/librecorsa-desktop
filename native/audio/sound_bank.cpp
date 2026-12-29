@@ -1570,7 +1570,7 @@ void SoundBank::update(const BankInputs& in, double dt) {
 
     // The transmission's whine by the road speed, or by the driveshafts for a bank that tells how
     std::optional<DrivelineMix> drive;
-    if (m.driveline)
+    if (m.driveline && !std::isnan(in.shaftSpeed))
         drive = drivelineMix(*m.driveline, in.shaftSpeed, in.shaftTorque);
     const double ds = js::min(drive ? 400.0 : 300.0, js::max(0.0, drive ? drive->axisKmh : in.speedKmh));
     const double minDs = transOn_->firstKey().value_or(20.0);

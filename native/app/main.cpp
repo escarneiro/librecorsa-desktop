@@ -164,6 +164,12 @@ int main(int argc, char** argv) {
         "The ghost drives the lap in FILE, saved here or by the web version, for the "
         "circuit shown.",
         "FILE");
+    const QCommandLineOption replay(
+        "replay",
+        "With --player or --autopilot: after so many seconds the drive so far is played back, at this speed "
+        "or 1, below 0 "
+        "from its end backwards, such as 20 or 20,-2. Esc goes to the pause menu.",
+        "seconds[,speed]");
     const QCommandLineOption fieldApart("field-apart",
                                         "The cars of --field start in a bunch before the player's, so many metres "
                                         "from each other, instead of all round the lap.",
@@ -196,12 +202,12 @@ int main(int argc, char** argv) {
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
-    options.addOptions({effects,    weather, time,         graphics,     validate,   shadows,   selfTest,
-                        timings,    tone,    carFile,      trackFile,    modFolder,  view,      at,
-                        braking,    dirt,    recording,    drive,        autopilot,  player,    feedback,
-                        pits,       crash,   settingsFile, kit,          fullscreen, windowed,  dev,
-                        odometer,   usage,   fullGarage,   crowdFlashes, flags,      cloudSeed, field,
-                        fieldApart, ghost});
+    options.addOptions({effects, weather,    time,      graphics,     validate,     shadows,    selfTest,
+                        timings, tone,       carFile,   trackFile,    modFolder,    view,       at,
+                        braking, dirt,       recording, drive,        autopilot,    player,     feedback,
+                        pits,    crash,      replay,    settingsFile, kit,          fullscreen, windowed,
+                        dev,     odometer,   usage,     fullGarage,   crowdFlashes, flags,      cloudSeed,
+                        field,   fieldApart, ghost});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -541,6 +547,11 @@ int main(int argc, char** argv) {
                 window.scene().setLive(true);
             if (!window.scene().live())
                 return fail("This car has no physics to drive it with");
+            if (options.isSet(replay)) {
+                const QStringList when = options.value(replay).split(',');
+                const double speed = when.size() > 1 ? when[1].toDouble() : 1.0;
+                window.scene().replayAfter(when[0].toDouble(), speed != 0.0 ? speed : 1.0);
+            }
             if (options.isSet(pits))
                 window.scene().startInPits(options.value(pits).toDouble());
             if (options.isSet(crash)) {

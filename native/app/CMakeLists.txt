@@ -62,7 +62,9 @@ add_executable(librecorsa-desktop
     race_model.cpp
     race_model.hpp
     race_show.cpp
+    rerun.cpp
     race_show.hpp
+    rerun.hpp
     render_window.cpp
     render_window.hpp
     scene_controls.cpp

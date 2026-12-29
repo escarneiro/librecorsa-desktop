@@ -123,6 +123,8 @@ add_library(lcd_content STATIC
     track_file.hpp
     track_scenery.cpp
     stand_in_driver.cpp
+    replayed_car.cpp
+    replayed_car.hpp
     standing_car.cpp
     standing_car.hpp
     stand_in_driver.hpp

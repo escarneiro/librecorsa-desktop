@@ -39,7 +39,8 @@ struct CarSoundInputs {
     double tcCut = 0.0;
     /// The traction control is cutting the engine: a bank's own sound for it plays
     bool tcActive = false;
-    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    /// The driven wheels': their mean speed (rad/s; NaN if nobody knows), and the torque of both (Nm,
+    /// negative on the overrun)
     double shaftSpeed = 0.0;
     double shaftTorque = 0.0;
     bool stalled = false;

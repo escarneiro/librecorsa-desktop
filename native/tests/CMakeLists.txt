@@ -169,6 +169,8 @@ add_executable(lcd_content_tests
     ktx2_test.cpp
     driver_record_test.cpp
     lap_ghost_test.cpp
+    replay_test.cpp
+    replayed_drive_test.cpp
     lap_recording_test.cpp
     main.cpp
     model_test.cpp

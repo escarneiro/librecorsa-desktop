@@ -423,6 +423,9 @@ npx tsx native/tools/track-limits-reference.ts > native/tests/track_limits_refer
 marshals' posts show is in `sim/post_flags`; `content/flag_posts` finds the posts and `render/flag_panels_look` draws their
 panels. `--flags yellow` (or `green`, `double`, `blue`) lights the next one, to look at it.
 
+`--replay 20` with `--player` or `--autopilot` plays the drive back after 20 seconds, `--replay 20,-2` backwards at twice the speed. The last 20
+minutes of every car are kept for it (`sim/replay`), some 35 MB with 20 others.
+
 `--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
 
 "Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.

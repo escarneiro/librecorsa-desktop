@@ -113,7 +113,8 @@ struct DriveState {
     /// Against barriers, since the car was last put somewhere (DrivenCar::hardWallHits)
     std::uint64_t hardHits = 0;
     ChassisReading chassis;
-    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    /// The driven wheels': their mean speed (rad/s; NaN if nobody knows), and the torque of both (Nm,
+    /// negative on the overrun)
     double shaftSpeed = 0.0;
     double shaftTorque = 0.0;
     /// What a boost gauge shows: the air's pressure is 1 bar
