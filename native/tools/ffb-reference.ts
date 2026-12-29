@@ -28,6 +28,8 @@ import {
   slipCue,
 } from "../../src/lib/input/ffb-toolbox";
 import { revRangeFor } from "../../src/lib/sim/rev-range";
+import { WheelFfbClient } from "../../src/lib/input/wheel-ffb";
+import type { WheelSettings } from "../../src/lib/input/device-input";
 import type { CarTelemetry } from "../../src/types/f1";
 import { around, printFingerprints, within } from "./fingerprint";
 
@@ -149,6 +151,31 @@ let compensator = new DownforceCompensator();
 let guard = new CollisionGuard();
 let shiftCue = new ShiftCue();
 
+/** The web's meter, given forces instead of a car: nothing is sent anywhere */
+function meterOf() {
+  const client = new WheelFfbClient();
+  const own = client as unknown as { keepConnection: () => void; send: () => boolean; shaper: { shape: () => unknown } };
+  own.keepConnection = () => {};
+  own.send = () => true;
+  let force = 0;
+  let shaped = 0;
+  own.shaper.shape = () => ({ force, shaped, kerb: 0, kerbHz: 40, abs: 0, rough: 0, slide: 0, shift: 0, downforceMult: 1, collisionGuard: 0, gyroFactor: 0, subframes: undefined });
+  return {
+    client,
+    add(f: number, s: number, gain: number, curve: number, now: number) {
+      force = f;
+      shaped = s;
+      const wheel = { ffbEnabled: true, hidFfb: false, ffbGain: gain, ffbCurve: curve, ffbMinForce: 0, ffbPerCar: {}, ffbDownforceComp: 0, ffbFriction: 0, ffbInertia: 0, steerLockPerCar: {}, steer: null } as unknown as WheelSettings;
+      client.update({} as CarTelemetry, wheel, [], now, true);
+    },
+  };
+}
+let meter: ReturnType<typeof meterOf>;
+let meterNow = 0;
+let meterGain = 1;
+let meterCurve = 1;
+let meterHard = 1;
+
 printFingerprints("ffb-reference.ts", COUNT, {
   applyFfbCurve: () => applyFfbCurve(chance(0.8) ? around(-1.5, 1.5) : around(-1e3, 1e3), chance(0.2) ? undefined : around(-0.5, 3)),
   unapplyFfbCurve: () => unapplyFfbCurve(around(-1.5, 1.5), chance(0.2) ? undefined : around(-0.5, 3)),
@@ -237,5 +264,24 @@ printFingerprints("ffb-reference.ts", COUNT, {
       out.collisionGuard,
       out.gyroFactor,
     ];
+  },
+  // The meter over made-up stretches of light and hard driving
+  meter: (i) => {
+    if (i === 0) {
+      meter = meterOf();
+      meterNow = 5000;
+      meterGain = meterCurve = meterHard = 1;
+      meter.add(0, 0, 1, 1, meterNow);
+      meter.client.resetMeter();
+    }
+    if (chance(0.0004)) meterHard = within(0, 1.8);
+    if (chance(0.0002)) meterGain = chance(0.1) ? 0 : within(0.05, 2);
+    if (chance(0.0002)) meterCurve = within(0.5, 2);
+    if (chance(0.0001)) meter.client.resetMeter();
+    meterNow += chance(0.001) ? within(100, 3000) : within(5, 30);
+    const shaped = within(-meterHard, meterHard);
+    meter.add(shaped + within(-0.1, 0.1), shaped, meterGain, meterCurve, meterNow);
+    const m = meter.client.meter;
+    return [m.force, m.clipping ? 1 : 0, m.peak, m.suggestedGain ?? NaN];
   },
 });

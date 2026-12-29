@@ -62,7 +62,10 @@ VkSemaphoreSubmitInfo atColourOutput(VkSemaphore semaphore) {
 
 /// What the player's car is on the card with, if others are of its model
 const CarLevels* sharedLevels(std::span<const ShownFieldCar> field) {
-    const auto shared = std::ranges::find(field, nullptr, &ShownFieldCar::model);
+    // Not by a ghost, which is never drawn plainer
+    const auto shared = std::ranges::find_if(field, [](const ShownFieldCar& shown) {
+        return shown.model == nullptr && !shown.levels.meshes.empty();
+    });
     return shared == field.end() ? nullptr : &shared->levels;
 }
 
@@ -135,7 +138,9 @@ std::unique_ptr<CarField> Renderer::fieldOf(std::span<const ShownFieldCar> field
     std::vector<CarField::Kind> kinds;
     for (const ShownFieldCar& shown : field) {
         CarField::Kind& kind = kinds.emplace_back();
-        kind.model = shown.model != nullptr ? partsOf(*shown.model, &shown.levels) : car.parts();
+        kind.model = shown.model != nullptr
+                         ? partsOf(*shown.model, shown.levels.meshes.empty() ? nullptr : &shown.levels)
+                         : car.parts();
         for (const LiveryPaint* paint : shown.paints)
             kind.paints.push_back(std::make_unique<ModelParts::Paint>(device_, *kind.model, *paint));
     }

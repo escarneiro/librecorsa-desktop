@@ -97,6 +97,8 @@ std::string setupFileName(const SharedSetup& setup, std::string_view fallback);
 
 /// UTF-8 bytes as a browser reads them (`TextDecoder`, `File.text()`): bad bytes become U+FFFD, a leading BOM goes
 std::u16string fromUtf8(std::string_view bytes);
+/// String.trim
+std::u16string trimmed(std::u16string_view text);
 /// UTF-16 as UTF-8, a lone surrogate as U+FFFD (`TextEncoder`)
 std::string toUtf8(std::u16string_view text);
 

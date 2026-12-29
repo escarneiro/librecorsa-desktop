@@ -9,6 +9,7 @@
  *
  *   npx tsx native/tools/settings-reference.ts > native/tests/settings_reference.json
  */
+import { HUD_PART_IDS } from "../../src/lib/settings/hud-parts";
 import { parsePlayerSettings, pushLibraryRecent, toggleLibraryFavorite, type ContentLibrary, type LibraryKind } from "../../src/lib/settings/player-settings";
 import { TIME_OF_DAY_PRESETS, applyConditionsChoice, resolveTimeOfDay, DEFAULT_SESSION_CONDITIONS, SKY_COVER_IDS, WEATHER_PRESETS } from "../../src/lib/sim/weather";
 import { SURFACE_GRIP_PRESETS, SURFACE_TIME_SCALES } from "../../src/lib/sim/track-evolution";
@@ -43,7 +44,7 @@ const VIEWS = [...DRIVING_CAMERA_MODES, "free", "orbit", "around"];
 const OTHER = { device: "wheel", hud: { preset: "blade", scale: 1 }, audio: { master: 0.8 } };
 
 /** The fields compared, at their places: [path, kind, range or words] */
-type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "nodes"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
+type Field = [string[], "number", number, number] | [string[], "boolean"] | [string[], "choice", readonly string[]] | [string[], "oneOf", readonly number[]] | [string[], "whole", number, number] | [string[], "rounded", number, number] | [string[], "within", number, number] | [string[], "seats"] | [string[], "carForces"] | [string[], "nodes"] | [string[], "hudParts"] | [string[], "keys"] | [string[], "padButtons"] | [string[], "pedals"] | [string[], "among", readonly unknown[]];
 const assist = (group: string): Field[] => [
   [[group, "selfSteerStrength"], "number", 0, 1],
   [[group, "dampingStrength"], "number", 0, 1],
@@ -86,6 +87,7 @@ const FIELDS: Field[] = [
   [["autoClutch"], "boolean"],
   [["padSensitivity"], "choice", ["smooth", "default", "sharp"]],
   [["racingLine"], "boolean"],
+  [["ghost"], "boolean"],
   [["pitGuide"], "boolean"],
   [["racingLineStyle", "shows"], "choice", ["full", "zones"]],
   [["racingLineStyle", "followsGrip"], "boolean"],
@@ -140,6 +142,7 @@ const FIELDS: Field[] = [
   [["wheel", "ffbFilterS"], "number", 0, 0.05],
   [["wheel", "ffbDownforceComp"], "number", 0, 1],
   [["wheel", "ffbCollisionGuard"], "boolean"],
+  [["wheel", "ffbPerCar"], "carForces"],
   [["audio", "volume"], "number", 0, 1],
   [["audio", "kerbs"], "number", 0, 1.5],
   [["audio", "muted"], "boolean"],
@@ -148,13 +151,86 @@ const FIELDS: Field[] = [
   [["audio", "uiSoundSet"], "choice", ["felt", "desk", "marimba"]],
   [["audio", "uiSoundVolume"], "number", 0, 1],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
+  [["hud", "scale"], "number", 0.75, 1.5],
+  [["hud", "radar"], "boolean"],
+  [["hud", "showPlayerNames"], "boolean"],
+  [["hud", "splitGaps"], "boolean"],
+  [["hud", "deltaBar"], "boolean"],
+  [["hud", "lapSummary"], "boolean"],
+  [["hud", "engineeringTelemetry"], "boolean"],
+  [["hud", "inputTrace"], "boolean"],
+  [["hud", "showFps"], "boolean"],
+  [["hud", "shiftBeep"], "boolean"],
   [["hud", "mapMode"], "choice", ["full", "local"]],
   [["hud", "virtualMirror"], "choice", ["auto", "always", "off"]],
+  [["hud", "preset"], "choice", ["blade", "trackside", "pit-wall", "endurance", "racing-line", "bare", "touring", "formula", "gt-sim", "tinypedal", "irdashies", "racevision", "h2h", "retro", "blocks", "grand-prix"]],
+  [["hud", "parts"], "hudParts"],
   [["hud", "noticeSize"], "choice", ["full", "compact"]],
   [["hud", "raceMessages"], "choice", ["all", "penalties"]],
   [["hud", "mfdAutoCollapse"], "boolean"],
   [["hud", "towerGaps"], "choice", ["interval", "leader"]],
   [["hud", "raceEventCards"], "boolean"],
+  [["hud", "fullPodium"], "boolean"],
+  [["hud", "gtLike", "startCamera"], "boolean"],
+  [["hud", "gtLike", "order"], "boolean"],
+  [["hud", "gtLike", "timer"], "boolean"],
+  [["hud", "gtLike", "chimes"], "boolean"],
+  [["hud", "gtLike", "map"], "boolean"],
+  [["hud", "gtLike", "lapList"], "boolean"],
+  [["hud", "gtLike", "cluster"], "boolean"],
+  [["hud", "gtLike", "pedals"], "boolean"],
+  [["hud", "gtLike", "tyres"], "boolean"],
+  [["hud", "gtLike", "tyrePressure"], "boolean"],
+  [["hud", "gtLike", "aids"], "boolean"],
+  [["hud", "gtLike", "blindSpot"], "boolean"],
+  [["hud", "gtLike", "mfdRadar"], "boolean"],
+  [["hud", "gtLike", "overtake"], "boolean"],
+  [["hud", "gtLike", "countdown"], "boolean"],
+  [["hud", "gtLike", "countdownBeeps"], "boolean"],
+  [["hud", "gtLike", "pitPanel"], "boolean"],
+  [["hud", "gtLike", "session"], "boolean"],
+  [["hud", "gtLike", "brakeCue"], "boolean"],
+  [["hud", "gtLike", "revCounter"], "choice", ["auto", "digital", "analog"]],
+  [["hud", "gtLike", "damage"], "choice", ["auto", "always", "off"]],
+  [["hud", "gtSim", "show", "timing"], "boolean"],
+  [["hud", "gtSim", "show", "session"], "boolean"],
+  [["hud", "gtSim", "show", "banner"], "boolean"],
+  [["hud", "gtSim", "show", "relative"], "boolean"],
+  [["hud", "gtSim", "show", "radar"], "boolean"],
+  [["hud", "gtSim", "show", "cluster"], "boolean"],
+  [["hud", "gtSim", "show", "tyres"], "boolean"],
+  [["hud", "gtSim", "show", "damage"], "boolean"],
+  [["hud", "gtSim", "show", "pit"], "boolean"],
+  [["hud", "gtSim", "list"], "choice", ["relative", "standings"]],
+  [["hud", "gtSim", "radarSize"], "choice", ["small", "medium", "large"]],
+  [["hud", "tinyPedal", "show", "session"], "boolean"],
+  [["hud", "tinyPedal", "show", "timing"], "boolean"],
+  [["hud", "tinyPedal", "show", "deltabest"], "boolean"],
+  [["hud", "tinyPedal", "show", "flag"], "boolean"],
+  [["hud", "tinyPedal", "show", "gear"], "boolean"],
+  [["hud", "tinyPedal", "show", "rpmLed"], "boolean"],
+  [["hud", "tinyPedal", "show", "trailing"], "boolean"],
+  [["hud", "tinyPedal", "show", "pedal"], "boolean"],
+  [["hud", "tinyPedal", "show", "steeringWheel"], "boolean"],
+  [["hud", "tinyPedal", "show", "onboard"], "boolean"],
+  [["hud", "tinyPedal", "show", "fuel"], "boolean"],
+  [["hud", "tinyPedal", "show", "tyreTemp"], "boolean"],
+  [["hud", "tinyPedal", "show", "tyreWear"], "boolean"],
+  [["hud", "tinyPedal", "show", "brakeTemp"], "boolean"],
+  [["hud", "tinyPedal", "show", "trackMap"], "boolean"],
+  [["hud", "tinyPedal", "show", "weather"], "boolean"],
+  [["hud", "tinyPedal", "show", "radar"], "boolean"],
+  [["hud", "tinyPedal", "show", "damage"], "boolean"],
+  [["hud", "tinyPedal", "show", "frictionCircle"], "boolean"],
+  [["hud", "tinyPedal", "show", "tyrePressure"], "boolean"],
+  [["hud", "tinyPedal", "show", "brakePressure"], "boolean"],
+  [["hud", "tinyPedal", "show", "steeringMeter"], "boolean"],
+  [["hud", "tinyPedal", "show", "wheelTelemetry"], "boolean"],
+  [["hud", "tinyPedal", "show", "suspension"], "boolean"],
+  [["hud", "tinyPedal", "show", "pitEstimate"], "boolean"],
+  [["hud", "tinyPedal", "show", "navigation"], "boolean"],
+  [["hud", "tinyPedal", "list"], "choice", ["relative", "standings", "both", "off"]],
+  [["hud", "tinyPedal", "radarSize"], "choice", ["small", "medium", "large"]],
   // Its fourth, "ultra", the port has not: never in the made-up texts
   [["graphics", "quality"], "choice", ["low", "medium", "high"]],
   [["graphics", "renderScale"], "number", 0.5, 1.5],
@@ -193,6 +269,16 @@ function seatsOf(): unknown {
   const out: Record<string, unknown> = {};
   for (const car of ["lc26", "mod:test.pontiac-1958/bonneville-58", "a car", ""])
     if (chance(0.4)) out[car] = chance(0.1) ? value([[]]) : { ...(chance(0.7) ? { cockpit: seat() } : {}), ...(chance(0.5) ? { dash: seat() } : {}), ...(chance(0.1) ? { nose: seat() } : {}) };
+  return out;
+}
+
+/** Cars' own forces: whole, past their limits, or none at all */
+function carForcesOf(): unknown {
+  if (chance(0.1)) return value([[], null, 1]);
+  const part = (most: number) => (chance(0.1) ? value([TOO_BIG, "0.1", null]) : within(-most * 0.3, most * 1.3));
+  const out: Record<string, unknown> = {};
+  for (const car of ["lc26", "mod:vw-scirocco-gtx/a", "a car", ""])
+    if (chance(0.5)) out[car] = chance(0.1) ? value([[]]) : { ...(chance(0.9) ? { gain: part(2) } : {}), ...(chance(0.9) ? { minForce: part(0.2) } : {}) };
   return out;
 }
 
@@ -237,6 +323,22 @@ function pedalsIn(): unknown {
   return out;
 }
 
+/** Where the HUD's groups were moved: a few of a few layouts, past their limits, not moved, or not such */
+function hudPartsIn(): unknown {
+  if (chance(0.1)) return value([[], null, "blade"]);
+  const part = (most: number) => (chance(0.1) ? value([TOO_BIG, "3", null, 0, -0]) : within(-most, most));
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const layout of ["blade", "trackside", "h2h", "phone", "classic", "Blade"]) {
+    if (!chance(0.4)) continue;
+    out[layout] = {};
+    for (const id of [...HUD_PART_IDS, "middle", "Center"])
+      if (chance(0.3)) out[layout][id] = chance(0.1) ? value([[], null, 3]) : chance(0.1) ? { x: 0, y: 0, scale: 1.004, hidden: false }
+        : { ...(chance(0.9) ? { x: part(130) } : {}), ...(chance(0.9) ? { y: part(130) } : {}), ...(chance(0.8) ? { scale: chance(0.8) ? within(0.4, 2.2) : part(5) } : {}),
+            ...(chance(0.3) ? { hidden: value([true, false]) } : {}) };
+  }
+  return chance(0.05) ? { ...out, blade: value([[], null]) } : out;
+}
+
 /** Moments of a forecast: a few, too many, or not such */
 function nodesIn(): unknown {
   if (chance(0.1)) return value([[], null, "clear"]);
@@ -252,7 +354,9 @@ function nodesIn(): unknown {
 /** A value for a field: often of its kind, in its range, at its ends or past them */
 function fieldValue(f: Field): unknown {
   if (f[1] === "seats") return seatsOf();
+  if (f[1] === "carForces") return carForcesOf();
   if (f[1] === "nodes") return nodesIn();
+  if (f[1] === "hudParts") return hudPartsIn();
   if (f[1] === "keys") return keysIn();
   if (f[1] === "padButtons") return padButtonsIn();
   if (f[1] === "pedals") return pedalsIn();

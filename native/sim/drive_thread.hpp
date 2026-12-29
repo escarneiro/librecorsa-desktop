@@ -6,6 +6,7 @@
 #include "sim/drive_state.hpp"
 #include "sim/pit_crew.hpp"
 #include "sim/player_limits.hpp"
+#include "sim/replay.hpp"
 #include "sim/traffic.hpp"
 
 #include <atomic>
@@ -64,6 +65,8 @@ public:
     void setForce(ForceOutput* output, const FfbSettings& settings = {});
     /// The force's settings from the next step on, the wheel held as it is (none let go)
     void setForceSettings(const FfbSettings& settings);
+    /// The force's meter starts over: the strength is another
+    void resetForceMeter();
     /// Does something to the car between two steps, such as putting it on the grid. In the order asked.
     /// @param change runs on the drive's thread, and must not throw
     void ask(std::function<void(DrivenCar&)> change);
@@ -91,6 +94,8 @@ public:
     const DriveState& state();
     /// The car at this moment: the newest state, carried on to it
     CarPose pose(Clock::time_point moment = Clock::now());
+    /// The time of the lap at the moment that `pose` shows (s)
+    double lapTime(Clock::time_point moment = Clock::now());
     const CarShape& shape() const { return shape_; }
 
     /// One of the computer's cars
@@ -105,6 +110,10 @@ public:
     std::vector<std::optional<Other>> others(Clock::time_point moment = Clock::now());
 
     DriveStats stats() const;
+
+    /// What this run has recorded, for its replay: until its race is over, and from the start in a new run.
+    /// The drive waits for `look` if it comes to record meanwhile
+    void lookAtReplay(const std::function<void(const Replay&)>& look) const;
 
 private:
     struct Published {
@@ -125,6 +134,8 @@ private:
     /// The limiter before a rolling start's green flag, and let go of there
     void rollUp(const Race* race);
     void releaseForce();
+    /// What the player steers with now
+    std::optional<double> steerInput() const;
     void publish(Clock::time_point moment, bool waits);
     void lookAtRace();
     void beginRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified);
@@ -137,6 +148,9 @@ private:
     std::optional<PitStops::Asked> stopsAskedBy(const Race* race) const;
     /// They count from the start in a new run
     void followRun();
+    /// After each step, for the replay
+    void record();
+    void forgetReplay();
     /// From the state to a moment (s)
     double later(const Published& than, Clock::time_point moment) const;
 
@@ -166,6 +180,18 @@ private:
     std::uint64_t raceSeen_ = 0;
     PlayerInput input_;
     std::uint64_t steps_ = 0;
+
+    /// Held for a moment by either side
+    mutable std::mutex replayLock_;
+    Replay replay_;
+    // Of the drive's thread alone
+    MomentWatch moments_;
+    MomentWatch::Player touchedSoFar_;
+    /// Of one recording
+    std::vector<ReplayCar> recordedCars_;
+    std::vector<std::optional<double>> bests_;
+    /// Steps since the recording began
+    std::uint64_t recorded_ = 0;
 
     /// Held only for a moment by either side
     std::mutex orders_;

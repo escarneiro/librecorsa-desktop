@@ -1,11 +1,24 @@
 #pragma once
 
+#include "app/hud_games.hpp"
+#include "app/hud_others.hpp"
+#include "app/hud_tables.hpp"
 #include "hud/blade.hpp"
+#include "hud/cars_about.hpp"
+#include "hud/frame_rate.hpp"
 #include "hud/hud_map.hpp"
 #include "hud/hud_notices.hpp"
+#include "hud/input_trace.hpp"
+#include "hud/lap_card.hpp"
+#include "hud/layout_parts.hpp"
 #include "hud/race_control.hpp"
+#include "hud/suspension_card.hpp"
+#include "hud/tyre_advice.hpp"
 #include "sim/car_damage.hpp"
+#include "sim/force_meter.hpp"
 #include "sim/lap_delta.hpp"
+#include "sim/lap_recorder.hpp"
+#include "sim/setup_data.hpp"
 
 #include <QColor>
 #include <QObject>
@@ -18,6 +31,8 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string_view>
+#include <utility>
 
 namespace lcd {
 
@@ -42,8 +57,13 @@ class HudModel : public QObject {
     Q_PROPERTY(QString delta READ delta NOTIFY changed)
     Q_PROPERTY(QColor deltaColor READ deltaColor NOTIFY changed)
     Q_PROPERTY(double deltaBar READ deltaBar NOTIFY changed)
+    /// To the best lap (s), 0 without one
+    Q_PROPERTY(double deltaSeconds READ deltaSeconds NOTIFY changed)
     Q_PROPERTY(bool deltaGaining READ deltaGaining NOTIFY changed)
     Q_PROPERTY(QString rpm READ rpm NOTIFY changed)
+    Q_PROPERTY(double engineRpm READ engineRpm NOTIFY changed)
+    /// Where the rev lights are all lit
+    Q_PROPERTY(double fullRevs READ fullRevs NOTIFY changed)
     Q_PROPERTY(double rpmBar READ rpmBar NOTIFY changed)
     Q_PROPERTY(QColor rpmColor READ rpmColor NOTIFY changed)
     Q_PROPERTY(QString lapClock READ lapClock NOTIFY changed)
@@ -62,6 +82,78 @@ class HudModel : public QObject {
     Q_PROPERTY(QColor predictedColor READ predictedColor NOTIFY changed)
     /// 1 up (gaining), -1 down, 0 none
     Q_PROPERTY(int predictedTrend READ predictedTrend NOTIFY changed)
+
+    /// The lap's three: {time, lit, tag, done (it has a colour), colour, fill (0 to 1)}
+    Q_PROPERTY(QVariantList sectors READ sectors NOTIFY changed)
+    /// The four, the front left first: {temp, heat (colour), outside, flat}
+    Q_PROPERTY(QVariantList tyres READ tyres NOTIFY cellsChanged)
+    /// {compound (its slot's name), word, life, lifeColour}
+    Q_PROPERTY(QVariantMap tyreSet READ tyreSet NOTIFY cellsChanged)
+    /// {kg, short, laps, known, margin, marginShort}
+    Q_PROPERTY(QVariantMap fuel READ fuel NOTIFY cellsChanged)
+    /// TC, ABS, bias and the engine's map: {name, value, off, working}
+    Q_PROPERTY(QVariantList electronics READ electronics NOTIFY cellsChanged)
+
+    /// The pedals, what the aids let through of them, and the front wheels: {clutch, throttle, throttleOut,
+    /// tc, brake, brakeOut, abs, steer, angle ("12.3°")}. The trace of them is `trace`
+    Q_PROPERTY(QVariantMap pedals READ pedals NOTIFY inputsChanged)
+    /// The steering wheel's force, while one has it: {force, clips, peak, amount, peakText, suggested (0 for
+    /// none), suggestion}; else empty
+    Q_PROPERTY(QVariantMap force READ force NOTIFY forceChanged)
+    /// Frames a second, "--" at first
+    Q_PROPERTY(QString frameRate READ frameRate NOTIFY frameRateChanged)
+    /// The cars before and behind the player's in the race: {code, colour, ahead, gap, change, trend}
+    /// (`hud::SplitLine`)
+    Q_PROPERTY(QVariantList splits READ splits NOTIFY splitsChanged)
+    /// How far a car is beside the player's on each side: {left, right}, 0 for none, 1 in part, 2 fully
+    Q_PROPERTY(QVariantMap beside READ beside NOTIFY radarChanged)
+    /// Of a radar that only looks beside the car (`hud::besideRange`)
+    Q_PROPERTY(double closeRadarOpacity READ closeRadarOpacity NOTIFY radarChanged)
+    /// Of the radar (0 to 1), 0 with nobody close
+    Q_PROPERTY(double radarOpacity READ radarOpacity NOTIFY radarChanged)
+    /// Over the other cars, the nearest first: {label, place ("P3" or empty), podium (1 to 3, else 0),
+    /// fastest, opacity, x, y (its bottom's middle, px)}
+    Q_PROPERTY(QVariantList names READ names NOTIFY namesChanged)
+
+    /// The race's tables, the run's laps, the fuel and the tyres in full
+    Q_PROPERTY(QObject* tables READ tables CONSTANT)
+
+    /// What the GT-Like, F1-Like and ACC-Like layouts show beside them
+    Q_PROPERTY(QObject* games READ games CONSTANT)
+    /// And what those after other projects' HUDs do (HudOthers)
+    Q_PROPERTY(QObject* others READ others CONSTANT)
+
+    // What only some layouts show, worked out while one of them does (`setLayout`)
+    /// Rev lights from the left, transparent while dark
+    Q_PROPERTY(QVariantList revStrip READ revStrip NOTIFY changed)
+    /// "11 480", and its share of a dial that has the shift point at 90 %
+    Q_PROPERTY(QString revs READ revs NOTIFY changed)
+    Q_PROPERTY(double revDial READ revDial NOTIFY changed)
+    /// The session's line (`hud::SessionStrip`): {clock, flag, colour, chequered, lap, lastLap}
+    Q_PROPERTY(QVariantMap sessionLine READ sessionLine NOTIFY partsChanged)
+    /// The cars near on the road: {position, code, colour, player, gap, laps, change, trend}, the farthest
+    /// ahead first
+    Q_PROPERTY(QVariantList road READ road NOTIFY partsChanged)
+    /// The tyres with their brakes: {temp, fill, light, flat, pressure, brake, brakeTemp}, the front left
+    /// first
+    Q_PROPERTY(QVariantList tyreBlocks READ tyreBlocks NOTIFY partsChanged)
+    /// "bar" or "psi"
+    Q_PROPERTY(QString pressureUnit READ pressureUnit NOTIFY partsChanged)
+
+    /// The lap just driven (`hud::LapCard`), until it is put away: {number (another with each lap), title,
+    /// time, line, card (each {words, tone, icon, trend}), sectors ({time, words, colour, slower}), figures
+    /// ({value, words}), theoretical, corners ({number, name, speed, change, colour, bar (its colour),
+    /// height}), picked}; or empty
+    Q_PROPERTY(QVariantMap lap READ lap NOTIFY lapChanged)
+    /// It is opened: all of it, not only the line
+    Q_PROPERTY(bool lapOpen READ lapOpen WRITE setLapOpen NOTIFY lapOpenChanged)
+    /// How the suspension works (`hud::SuspensionCard`), while the player wants to see it: {wheels ({slip,
+    /// gap, gapColour, grip, gripColour, fill}), height, balance, locking, traction, abs, wall}; or empty
+    Q_PROPERTY(QVariantMap suspension READ suspension NOTIFY suspensionChanged)
+    /// Why the car doesn't follow the player's hands: {title, detail, how}, or empty
+    Q_PROPERTY(QVariantMap inputOff READ inputOff NOTIFY noticesChanged)
+    /// The tyres that the road asks for: {compound, words}, or empty
+    Q_PROPERTY(QVariantMap tyreCall READ tyreCall NOTIFY noticesChanged)
 
     /// The warnings at the top centre (`hud/hud_notices`): "wrong way" is up
     Q_PROPERTY(bool wrongWay READ wrongWay NOTIFY noticesChanged)
@@ -98,6 +190,13 @@ class HudModel : public QObject {
 
     /// The circuit as SVG path data, in map units (`HudMap`)
     Q_PROPERTY(QString mapPath READ mapPath NOTIFY mapChanged)
+    /// And its pit lane, or empty
+    Q_PROPERTY(QString mapPits READ mapPits NOTIFY mapChanged)
+    /// Which way the car heads on it (degrees, 0 to the right)
+    Q_PROPERTY(double mapHeading READ mapHeading NOTIFY mapMoved)
+    /// Each sector of it; and how wide and high the whole is (map units)
+    Q_PROPERTY(QVariantList mapSectors READ mapSectors NOTIFY mapChanged)
+    Q_PROPERTY(QPointF mapSize READ mapSize NOTIFY mapChanged)
     /// Zoomed round the car, heading up
     Q_PROPERTY(bool mapLocal READ mapLocal NOTIFY mapChanged)
     /// The warnings as one slim line each, without the detail
@@ -133,13 +232,60 @@ public:
     /// @param drivers of its race, if it is in one
     void update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers);
     /// The speed's unit, from the next frame
-    void setUnit(hud::SpeedUnit unit) { unit_ = unit; }
+    void setUnit(hud::SpeedUnit unit);
+    void setTemperatureUnit(hud::TemperatureUnit unit) { temperature_ = unit; }
+    /// The dials as the car has them, for its electronics
+    void setTuner(const GarageTuner& tuner) { tuner_ = tuner; }
+    /// What the steering wheel's force does, from the next frame; none where no wheel pushes back
+    void setForce(const std::optional<ForceReading>& force) { reading_ = force; }
+    /// A picture was drawn, for the frame rate
+    void countFrame(double nowMs);
+    /// The cars about the player's in this frame, once its camera is known. None with nobody about
+    struct About {
+        struct Car {
+            /// In the field's order
+            std::size_t car = 0;
+            Vector3 place;
+            Quaternion turn;
+            /// It is in the picture
+            bool drawn = false;
+        };
+        std::vector<Car> cars;
+        Vector3 place;
+        Quaternion turn;
+        hud::CarNames::View view;
+        /// What of it the player wants to see
+        bool radar = true;
+        bool names = true;
+    };
+    void setAbout(const About& about, const RaceState* race, const RaceDrivers& drivers);
+    void forgetFrames();
+    const hud::InputTrace& trace() const { return trace_; }
+    const hud::Radar& radar() const { return radar_; }
+    /// Of another car on the radar
+    QColor radarColour(std::size_t car) const;
+    /// Of the trace: the driven time, so nothing passes while the car waits (ms)
+    double traceNow() const { return traceNow_; }
     /// What the pit limiter's key is called, or empty
-    void setLimiterKey(const std::string& name) { limiterKey_ = name; }
+    void setLimiterKey(const std::string& name) {
+        limiterKey_ = name;
+        games_.setLimiterKey(name);
+    }
     /// No car driven: the HUD goes
     void hide();
     /// Another car: its laps aren't comparable with the last one's
-    void forgetBest() { tracker_.reset(); }
+    /// @param owner whose laps they are from now on
+    void forgetBest(LapRecorder::Owner owner = {});
+    /// What the car is driven with, for the lap's recording, before each `update`
+    /// @param device "keyboard", "controller", "wheel" or ""
+    /// @param clock ms since 1970
+    void setDriving(LapConditions conditions, std::string_view device, double clock);
+    /// Laps are compared with this one from now on, and with none but the session's next best without
+    void setBest(const LapRecording* lap);
+    /// A lap of a practice just completed, once
+    /// A lap's number as the HUD says it, counted since the run began
+    int lapNumber(int lap) const { return std::max(1, lap - lapBase_); }
+    std::optional<LapRecorder::Lap> takeLap() { return std::exchange(lapDone_, std::nullopt); }
     /// Where the best lap was when, for the time between two places on the circuit
     const LapDeltaTracker& bestLap() const { return tracker_; }
     /// To the best lap in the last update, + slower
@@ -148,6 +294,17 @@ public:
     void setContent(const Track& track, std::array<double, 2> revRange);
     /// The map zoomed round the car (the `hud.mapMode` setting's "local"), from the next frame
     void setMapLocal(bool local);
+    /// The `hud.preset` setting: what it shows is worked out
+    void setLayout(const std::string& layout);
+    void setPressureUnit(hud::PressureUnit unit) { pressure_ = unit; }
+    /// The `hud.lapSummary` setting
+    void setLapsTold(bool told);
+    /// The `hud.engineeringTelemetry` setting
+    void setSuspensionShown(bool shown) { suspensionShown_ = shown; }
+    /// A car with only one kind of tyre is never called in for others
+    void setOneTyre(bool one) { oneTyre_ = one; }
+    /// What takes the car back from the autopilot: a key's name, or none for a pedal
+    void setTakeOverKey(const QString& key) { takeOverKey_ = key; }
     /// The `hud.raceMessages` setting
     void setMessages(hud::RaceMessages shows) { messages_ = shows; }
     /// The `hud.noticeSize` setting's "compact"
@@ -164,9 +321,12 @@ public:
     QVariantList leds() const;
     QString delta() const { return text(r_.delta); }
     QColor deltaColor() const { return colour(r_.deltaTone); }
+    double deltaSeconds() const { return deltaS_.value_or(0.0); }
     double deltaBar() const { return r_.deltaBar; }
     bool deltaGaining() const { return r_.deltaGaining; }
     QString rpm() const { return text(r_.rpm); }
+    double engineRpm() const { return rpm_; }
+    double fullRevs() const { return revRange_[1]; }
     double rpmBar() const { return r_.rpmBar; }
     QColor rpmColor() const { return colour(r_.rpmTone); }
     QString lapClock() const { return text(r_.lapClock); }
@@ -183,6 +343,43 @@ public:
     QString predicted() const { return text(r_.predicted); }
     QColor predictedColor() const { return colour(r_.predictedTone); }
     int predictedTrend() const { return r_.predictedTrend; }
+    QVariantList sectors() const;
+    QVariantList tyres() const;
+    QVariantMap tyreSet() const;
+    QVariantMap fuel() const;
+    QVariantList electronics() const;
+    QVariantMap pedals() const;
+    QVariantMap force() const { return force_; }
+    QString frameRate() const;
+    QVariantList splits() const { return splits_; }
+    QObject* tables() { return &tables_; }
+    HudTables& tableModel() { return tables_; }
+    QObject* games() { return &games_; }
+    HudGames& gameModel() { return games_; }
+    QObject* others() { return &others_; }
+    HudOthers& otherModel() { return others_; }
+    QVariantMap beside() const;
+    double closeRadarOpacity() const;
+    double radarOpacity() const { return radar_.opacity; }
+    QVariantList names() const { return names_; }
+    QVariantList revStrip() const { return revLights(12); }
+    /// So many rev lights: a binding also has to read `rpm`
+    Q_INVOKABLE QVariantList revLights(int lights) const;
+    QString revs() const;
+    double revDial() const;
+    QVariantMap sessionLine() const { return sessionLine_; }
+    QVariantList road() const { return road_; }
+    QVariantList tyreBlocks() const { return tyreBlocks_; }
+    QString pressureUnit() const;
+    QVariantMap lap() const { return lap_; }
+    bool lapOpen() const { return lapOpen_; }
+    void setLapOpen(bool open);
+    /// Tells of a lap: for the tests, a made-up one
+    void tellOf(LapSummary lap);
+    Q_INVOKABLE void closeLap();
+    QVariantMap suspension() const { return suspension_; }
+    QVariantMap inputOff() const { return inputOff_; }
+    QVariantMap tyreCall() const { return tyreCall_; }
     bool wrongWay() const { return wrongWay_; }
     QString lowFuel() const;
     QString fuelLeft() const;
@@ -191,10 +388,15 @@ public:
     QVariantMap recovery() const { return recovery_; }
     QVariantMap damage() const { return damage_; }
     QVariantMap damageAlert() const { return damageAlert_; }
-    QString session() const { return QStringLiteral("Practice"); }
+    QString session() const {
+        return qualifying_.isEmpty() ? QStringLiteral("Practice") : QStringLiteral("Qualifying");
+    }
     QString lapWord() const { return lapWord_; }
     QString odometer() const { return odometer_; }
     QString mapPath() const { return mapPath_; }
+    QString mapPits() const { return mapPits_; }
+    QVariantList mapSectors() const;
+    QPointF mapSize() const { return {map_.w, map_.h}; }
     bool mapLocal() const { return view_.local; }
     bool noticesCompact() const { return noticesCompact_; }
     QVariantMap limits() const;
@@ -204,6 +406,7 @@ public:
     double mapHeight() const { return view_.height; }
     double mapUnit() const { return view_.unitsPerPx; }
     double mapRotation() const;
+    double mapHeading() const;
     QPointF mapCar() const { return {view_.car[0], view_.car[1]}; }
     double mapRadius() const { return view_.radius; }
     QVariantList mapStart() const;
@@ -213,6 +416,18 @@ public:
 
 signals:
     void changed();
+    /// The tyres, the fuel or the electronics
+    void cellsChanged();
+    void inputsChanged();
+    void forceChanged();
+    void frameRateChanged();
+    void splitsChanged();
+    void radarChanged();
+    void namesChanged();
+    void partsChanged();
+    void lapChanged();
+    void lapOpenChanged();
+    void suspensionChanged();
     void noticesChanged();
     void noticesCompactChanged();
     void limitsChanged();
@@ -232,12 +447,80 @@ private:
     void updatePit(const DriveState& car);
     void updateLimits(const DriveState& car, const RaceDrivers& drivers);
     void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
+    void updateInputs(const DriveState& car, std::uint64_t runId);
+    void updateForce(double nowMs);
+    void updateParts(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers);
+    void updateLap(const DriveState& car, std::uint64_t runId);
+    void tellLap();
+    void updateSuspension(const DriveState& car);
+    QVariantMap inputOffOf(const DriveState& car) const;
+    QVariantMap tyreCallOf(const DriveState& car, double nowMs);
+    void updateSplits(const RaceState* race, const RaceDrivers& drivers);
     /// @returns whether any moved
     bool updateMapCars(const RaceState* race, const RaceDrivers& drivers);
     void updateNotices(const DriveState& car, std::uint64_t runId, double nowMs);
 
     std::array<double, 2> revRange_;
     hud::SpeedUnit unit_ = hud::SpeedUnit::Kmh;
+    hud::TemperatureUnit temperature_ = hud::TemperatureUnit::Celsius;
+    GarageTuner tuner_{};
+    hud::InputTrace trace_;
+    hud::InputSample inputs_;
+    double steeringLock_ = 0.0;
+    double clutch_ = 0.0;
+    HudTables tables_;
+    HudGames games_;
+    HudOthers others_;
+    // The aids work on the pedals
+    bool tractionWorks_ = false;
+    bool absWorks_ = false;
+    double traceNow_ = 0.0;
+    double sampledAt_ = 0.0;
+    std::uint64_t traceRun_ = 0;
+    std::optional<ForceReading> reading_;
+    double forceShownAt_ = 0.0;
+    QVariantMap force_;
+    hud::FrameRate frameRate_;
+    QVariantList splits_;
+    hud::Radar radar_;
+    std::vector<QColor> radarColours_;
+    hud::CarNames carNames_;
+    QVariantList names_;
+    /// A layout that shows more than Blade does
+    bool parts_ = false;
+    hud::PressureUnit pressure_ = hud::PressureUnit::Bar;
+    double rpm_ = 0.0;
+    /// Driven in this run (s), without the pauses
+    double driven_ = 0.0;
+    std::optional<std::uint64_t> drivenRun_;
+    std::optional<double> drivenAt_;
+    QVariantMap sessionLine_;
+    QVariantList road_;
+    QVariantList tyreBlocks_;
+    LapRecorder recorder_;
+    std::optional<LapRecorder::Lap> lapDone_;
+    std::optional<LapConditions> lapConditions_;
+    std::string_view lapDevice_;
+    double lapClock_ = 0.0;
+    /// What race control said last
+    std::shared_ptr<const LimitsCall> heard_;
+    bool lapsTold_ = true;
+    std::optional<LapSummary> told_;
+    /// Of the lap told of, as the HUD counts them
+    int toldNumber_ = 0;
+    /// Of the laps told of since the start
+    int tellings_ = 0;
+    QVariantMap lap_;
+    bool lapOpen_ = false;
+    bool suspensionShown_ = false;
+    std::optional<hud::SuspensionCard> suspensionCard_;
+    QVariantMap suspension_;
+    QString takeOverKey_;
+    QVariantMap inputOff_;
+    bool oneTyre_ = false;
+    hud::TyreAdvice tyreAdvice_;
+    QVariantMap tyreCall_;
+    CompoundSlot compound_ = CompoundSlot::Soft;
     LapDeltaTracker tracker_;
     std::optional<double> deltaS_;
     hud::BladeReadings r_;
@@ -263,8 +546,11 @@ private:
     int lapBase_ = 0;
     bool pointToPoint_ = false;
     double trackLength_ = 0.0;
+    /// To know the sector that the car is in
+    const Track* track_ = nullptr;
     hud::HudMap map_;
     QString mapPath_;
+    QString mapPits_;
     bool mapLocal_ = false;
     bool noticesCompact_ = false;
     hud::RaceMessages messages_ = hud::RaceMessages::All;

@@ -14,6 +14,8 @@ Item {
     property string icon
     /// The line under it in the figures' type
     property bool mono: false
+    /// A small pill beside the title
+    property string badge
     property bool forceCursor: false
 
     signal selected
@@ -79,7 +81,7 @@ Item {
                 id: title
 
                 x: sign.visible ? sign.width + 8 : 0
-                width: parent.width - x - (check.visible ? check.width + 8 : 0)
+                width: Math.min(implicitWidth, parent.width - x - (check.visible ? check.width + 8 : 0) - (pill.visible ? pill.width + 8 : 0))
                 role: "body"
                 size: 15
                 weight: 600
@@ -87,6 +89,17 @@ Item {
                 color: tile.checked ? Theme.chalk : Theme.fog
                 text: tile.title
                 wrapMode: Text.Wrap
+            }
+            Badge {
+                id: pill
+
+                x: title.x + title.width + 8
+                anchors.verticalCenter: title.verticalCenter
+                size: "sm"
+                tone: "good"
+                dot: "still"
+                text: tile.badge
+                visible: tile.badge !== ""
             }
             Icon {
                 id: check

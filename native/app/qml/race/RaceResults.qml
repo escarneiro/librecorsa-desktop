@@ -5,14 +5,16 @@ import LibreCorsa.Native
 import "../ui"
 
 // A race's classification once the player has finished or is out (the web's RaceResults.tsx): their own race at a
-// glance, the table, and the race again or the main menu. The car drives itself round behind it. For later: the
-// player's last races, the replay, and the strikes for the track's limits (8.13).
+// glance, the table, and the race again or the main menu. The car drives itself round behind it. Under the
+// table the player's last races. For later: the replay.
 FocusScope {
     id: page
 
     /// RaceModel
     required property QtObject race
     property string circuit
+    /// SceneControls::recentRaces
+    property var history: []
     readonly property var sheet: race.results
     readonly property var rows: sheet.rows ?? []
     readonly property var mine: sheet.mine ?? ({})
@@ -22,6 +24,9 @@ FocusScope {
     property bool ready: false
 
     signal restartAsked
+    /// There is one to watch
+    property bool replays: false
+    signal replayAsked
     signal menuAsked
     signal pauseAsked
 
@@ -282,7 +287,7 @@ FocusScope {
                 width: parent.width
                 height: foot.y - 16 - y
                 contentWidth: width
-                contentHeight: list.height
+                contentHeight: list.height + (last.visible ? last.height : 0)
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
@@ -443,6 +448,107 @@ FocusScope {
                         }
                     }
                 }
+
+                // This one first
+                Column {
+                    id: last
+
+                    y: list.height
+                    width: parent.width
+                    visible: page.history.length > 0
+                    topPadding: 16
+
+                    UiText {
+                        x: 8
+                        role: "h3"
+                        text: "Your recent races"
+                        bottomPadding: 8
+                    }
+                    Repeater {
+                        model: page.history
+
+                        Item {
+                            id: past
+
+                            required property int index
+                            required property var modelData
+
+                            objectName: "recentRace"
+                            width: last.width
+                            height: 36
+
+                            component Small: UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "data"
+                                size: 13
+                                lineHeightFactor: 1.2
+                            }
+
+                            Rectangle {
+                                visible: past.index < page.history.length - 1
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                height: 1
+                                color: Theme.white(0.05)
+                            }
+                            Small {
+                                x: 8
+                                size: 12
+                                color: Theme.slate
+                                text: past.modelData.date
+                            }
+                            UiText {
+                                x: 88
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: gainedCell.x - 80 - x
+                                elide: Text.ElideRight
+                                size: 13
+                                weight: 600
+                                lineHeightFactor: 1.2
+                                color: Theme.fog
+                                text: past.modelData.circuit
+                            }
+                            Row {
+                                x: gainedCell.x - 72
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                Small {
+                                    color: past.modelData.out ? Theme.loss : Theme.chalk
+                                    text: past.modelData.place
+                                }
+                                Small {
+                                    color: Theme.slate
+                                    text: "/" + past.modelData.field
+                                }
+                            }
+                            Row {
+                                id: gainedCell
+
+                                readonly property int gained: past.modelData.gained
+
+                                x: parent.width - 160
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 4
+
+                                Trend {
+                                    visible: gainedCell.gained !== 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    up: gainedCell.gained > 0
+                                    colour: up ? Theme.gain : Theme.loss
+                                }
+                                Small {
+                                    color: gainedCell.gained > 0 ? Theme.gain : gainedCell.gained < 0 ? Theme.loss : Theme.slate
+                                    text: gainedCell.gained !== 0 ? Math.abs(gainedCell.gained) : past.modelData.moved ? "=" : "-"
+                                }
+                            }
+                            Small {
+                                x: parent.width - 8 - width
+                                color: Theme.fog
+                                text: past.modelData.best
+                            }
+                        }
+                    }
+                }
             }
 
             Item {
@@ -463,7 +569,8 @@ FocusScope {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 10
                     width: parent.width - buttons.width - 12
-                    prompts: [{ action: "select", label: "Select" }, { action: "back", label: "Pause" }]
+                    // Beside three buttons there is room for one
+                    prompts: [...(page.replays ? [] : [{ action: "select", label: "Select" }]), { action: "back", label: "Pause" }]
                 }
                 Row {
                     id: buttons
@@ -478,6 +585,14 @@ FocusScope {
                         icon: "leave"
                         onClicked: if (page.ready)
                             page.menuAsked()
+                    }
+                    Button {
+                        objectName: "resultsReplay"
+                        visible: page.replays
+                        text: "Watch replay"
+                        icon: "replay"
+                        onClicked: if (page.ready)
+                            page.replayAsked()
                     }
                     Button {
                         objectName: "resultsRestart"

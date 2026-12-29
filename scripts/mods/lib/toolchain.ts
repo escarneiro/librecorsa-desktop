@@ -101,6 +101,13 @@ function run(cmd: string, args: string[], what: string): void {
  * (scripts/tracks/requirements.txt), plus `withPackages`
  */
 export function runPython(script: string, args: string[], opts: { withPackages?: string[]; requirements?: string | null } = {}): void {
+  // The desktop program's converter has the pinned packages in a Python environment of its own, and no uv
+  // (native/converter/prepare.py)
+  const own = process.env.LIBRECORSA_PYTHON;
+  if (own) {
+    run(own, ["-P", script, ...args], script);
+    return;
+  }
   const requirements = opts.requirements === undefined ? "scripts/tracks/requirements.txt" : opts.requirements;
   const uvArgs = ["run", "--python", "3.14", "--no-project"];
   if (requirements) uvArgs.push("--with-requirements", requirements);

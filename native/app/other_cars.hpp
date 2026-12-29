@@ -3,12 +3,14 @@
 #include "app/loaded_scene.hpp"
 #include "content/car_rig.hpp"
 #include "content/other_car.hpp"
+#include "content/replayed_car.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
 #include "sim/drive_thread.hpp"
 #include "sim/ground.hpp"
-#include "sim/traffic.hpp"
+#include "sim/podium.hpp"
 #include "sim/track.hpp"
+#include "sim/traffic.hpp"
 #include "sim/visible_cars.hpp"
 
 #include <array>
@@ -65,14 +67,42 @@ public:
         double now = 0.0;
     };
     /// @param driven where the computer has them, if it drives them
+    /// @param podium those of the first three stand there instead, and no others are seen
     /// @param spray takes the water they throw up
     /// @param seconds since the last frame; 0 while everything stands still
     void advance(const Player& player, std::span<const std::optional<DriveThread::Other>> driven,
-                 const Around& around, Ground& ground, TyreSpray& spray, double seconds);
+                 const Podium* podium, const Around& around, Ground& ground, TyreSpray& spray,
+                 double seconds);
     /// Into the picture, with their shadows and lamps, once its camera is known
     void show(SceneState& state, double seconds);
 
     std::size_t count() const { return cars_.size(); }
+    /// Of one of them, for a replay
+    ReplayedModel model(std::size_t car) const;
+    /// What one of them is
+    struct Seated {
+        const LoadedCar& car;
+        const CarRig& rig;
+        CarShape shape;
+    };
+    Seated seated(std::size_t car) const;
+    /// The picture is from one of them; none from none
+    struct From {
+        std::size_t car = 0;
+        /// From its driver's eyes, whose head isn't seen then
+        bool cockpit = false;
+        /// Nor the rest of its driver
+        bool bodyGone = false;
+    };
+    void watchFrom(const std::optional<From>& from) { from_ = from; }
+    /// Those on the circuit, as `advance` left them
+    struct Seen {
+        std::size_t car = 0;
+        const CarPose* pose = nullptr;
+        /// In the picture, not only near
+        bool drawn = false;
+    };
+    std::vector<Seen> seen() const;
     /// Whether others drive on the circuit, so that the driver wants to see behind
     bool about() const { return !cars_.empty(); }
 
@@ -96,6 +126,8 @@ private:
     void place(Car& car, double s, const Player& player, Ground& ground) const;
     /// Where its driver has it
     void follow(Car& car, const DriveThread::Other& driven) const;
+    /// Still, on the podium
+    void stand(Car& car, const PodiumSet::Slot& slot, Ground& ground) const;
 
     std::vector<Kind> kinds_;
     /// As `kinds_`; the cars point into it
@@ -106,6 +138,7 @@ private:
     const Track* track_ = nullptr;
     std::optional<double> apart_;
     std::optional<double> s_;
+    std::optional<From> from_;
 };
 
 } // namespace lcd

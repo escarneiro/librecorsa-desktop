@@ -92,6 +92,11 @@ bool isWholeWithin(double x, double lo, double hi) {
     return x >= lo && x <= hi && x == std::floor(x);
 }
 
+/// The web's HUD layouts, by its names
+constexpr std::initializer_list<const char*> kHudLayouts{
+    "blade",  "trackside", "pit-wall",  "endurance",  "racing-line", "bare",  "touring", "formula",
+    "gt-sim", "tinypedal", "irdashies", "racevision", "h2h",         "retro", "blocks",  "grand-prix"};
+
 /// Every field this program keeps, each with the web's rule: `number` clamps a finite number into its range,
 /// `rounded` to a whole one too, `whole` takes only whole ones in the range, `boolean` takes true or false,
 /// `choice` one of its words, `oneOf` one of its numbers, `autoOr` "auto" or one of its numbers (kept as a
@@ -128,6 +133,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
 
     visit.boolean({"pitGuide"}, s.pitGuide);
     visit.boolean({"racingLine"}, s.racingLine);
+    visit.boolean({"ghost"}, s.ghost);
     RacingLineSettings& line = s.line;
     visit.choice({"racingLineStyle", "shows"}, line.shows, {"full", "zones"});
     visit.boolean({"racingLineStyle", "followsGrip"}, line.followsGrip);
@@ -195,6 +201,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"wheel", "ffbFilterS"}, w.ffbFilterS, 0.0, 0.05);
     visit.number({"wheel", "ffbDownforceComp"}, w.ffbDownforceComp, 0.0, 1.0);
     visit.boolean({"wheel", "ffbCollisionGuard"}, w.ffbCollisionGuard);
+    visit.carForces({"wheel", "ffbPerCar"}, w.carForces);
     visit.wheelButtons({"desktop", "wheelButtons"}, w.buttons);
     visit.wheelRim({"desktop", "wheelSteer"}, w.axes.steer);
     visit.wheelAxis({"desktop", "wheelThrottle"}, w.axes.throttle);
@@ -209,15 +216,91 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"audio", "uiSoundSet"}, s.audio.uiSoundSet, {"felt", "desk", "marimba"});
     visit.number({"audio", "uiSoundVolume"}, s.audio.uiSoundVolume, 0.0, 1.0);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
+    visit.number({"hud", "scale"}, s.hudScale, 0.75, 1.5);
+    visit.boolean({"hud", "radar"}, s.radar);
+    visit.boolean({"hud", "showPlayerNames"}, s.carNames);
+    visit.boolean({"hud", "splitGaps"}, s.splitGaps);
+    visit.boolean({"hud", "deltaBar"}, s.deltaBar);
+    visit.boolean({"hud", "lapSummary"}, s.lapSummary);
+    visit.boolean({"hud", "engineeringTelemetry"}, s.suspensionCard);
+    visit.boolean({"hud", "inputTrace"}, s.inputTrace);
+    visit.boolean({"hud", "replayHud"}, s.replayHud);
+    visit.boolean({"hud", "showFps"}, s.showFps);
+    visit.boolean({"hud", "shiftBeep"}, s.shiftBeep);
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});
     visit.choice({"hud", "virtualMirror"}, s.virtualMirror, {"auto", "always", "off"});
+    visit.choice({"hud", "preset"}, s.hudLayout, kHudLayouts);
+    visit.hudParts({"hud", "parts"}, s.hudParts);
     visit.choice({"hud", "noticeSize"}, s.noticeSize, {"full", "compact"});
     visit.choice({"hud", "towerGaps"}, s.towerGaps, {"interval", "leader"});
     visit.choice({"hud", "raceMessages"}, s.raceMessages, {"all", "penalties"});
     visit.boolean({"hud", "raceEventCards"}, s.raceCards);
+    visit.boolean({"hud", "fullPodium"}, s.fullPodium);
+    visit.boolean({"hud", "gtLike", "startCamera"}, s.startCamera);
+    visit.boolean({"hud", "gtLike", "order"}, s.gtLike.order);
+    visit.boolean({"hud", "gtLike", "timer"}, s.gtLike.timer);
+    visit.boolean({"hud", "gtLike", "chimes"}, s.gtLike.chimes);
+    visit.boolean({"hud", "gtLike", "map"}, s.gtLike.map);
+    visit.boolean({"hud", "gtLike", "lapList"}, s.gtLike.lapList);
+    visit.boolean({"hud", "gtLike", "cluster"}, s.gtLike.cluster);
+    visit.boolean({"hud", "gtLike", "pedals"}, s.gtLike.pedals);
+    visit.boolean({"hud", "gtLike", "tyres"}, s.gtLike.tyres);
+    visit.boolean({"hud", "gtLike", "tyrePressure"}, s.gtLike.tyrePressure);
+    visit.boolean({"hud", "gtLike", "aids"}, s.gtLike.aids);
+    visit.boolean({"hud", "gtLike", "blindSpot"}, s.gtLike.blindSpot);
+    visit.boolean({"hud", "gtLike", "mfdRadar"}, s.gtLike.mfdRadar);
+    visit.boolean({"hud", "gtLike", "overtake"}, s.gtLike.overtake);
+    visit.boolean({"hud", "gtLike", "countdown"}, s.gtLike.countdown);
+    visit.boolean({"hud", "gtLike", "countdownBeeps"}, s.gtLike.countdownBeeps);
+    visit.boolean({"hud", "gtLike", "pitPanel"}, s.gtLike.pitPanel);
+    visit.boolean({"hud", "gtLike", "session"}, s.gtLike.session);
+    visit.boolean({"hud", "gtLike", "brakeCue"}, s.gtLike.brakeCue);
+    visit.choice({"hud", "gtLike", "revCounter"}, s.gtLike.revCounter, {"auto", "digital", "analog"});
+    visit.choice({"hud", "gtLike", "damage"}, s.gtLike.damage, {"auto", "always", "off"});
+    visit.boolean({"hud", "gtSim", "show", "timing"}, s.accLike.timing);
+    visit.boolean({"hud", "gtSim", "show", "session"}, s.accLike.session);
+    visit.boolean({"hud", "gtSim", "show", "banner"}, s.accLike.banner);
+    visit.boolean({"hud", "gtSim", "show", "relative"}, s.accLike.relative);
+    visit.boolean({"hud", "gtSim", "show", "radar"}, s.accLike.radar);
+    visit.boolean({"hud", "gtSim", "show", "cluster"}, s.accLike.cluster);
+    visit.boolean({"hud", "gtSim", "show", "tyres"}, s.accLike.tyres);
+    visit.boolean({"hud", "gtSim", "show", "damage"}, s.accLike.damage);
+    visit.boolean({"hud", "gtSim", "show", "pit"}, s.accLike.pit);
+    visit.choice({"hud", "gtSim", "list"}, s.accLike.list, {"relative", "standings"});
+    visit.choice({"hud", "gtSim", "radarSize"}, s.accLike.radarSize, {"small", "medium", "large"});
+    visit.boolean({"hud", "tinyPedal", "show", "session"}, s.tinyPedal.session);
+    visit.boolean({"hud", "tinyPedal", "show", "timing"}, s.tinyPedal.timing);
+    visit.boolean({"hud", "tinyPedal", "show", "deltabest"}, s.tinyPedal.deltabest);
+    visit.boolean({"hud", "tinyPedal", "show", "flag"}, s.tinyPedal.flag);
+    visit.boolean({"hud", "tinyPedal", "show", "gear"}, s.tinyPedal.gear);
+    visit.boolean({"hud", "tinyPedal", "show", "rpmLed"}, s.tinyPedal.rpmLed);
+    visit.boolean({"hud", "tinyPedal", "show", "trailing"}, s.tinyPedal.trailing);
+    visit.boolean({"hud", "tinyPedal", "show", "pedal"}, s.tinyPedal.pedal);
+    visit.boolean({"hud", "tinyPedal", "show", "steeringWheel"}, s.tinyPedal.steeringWheel);
+    visit.boolean({"hud", "tinyPedal", "show", "onboard"}, s.tinyPedal.onboard);
+    visit.boolean({"hud", "tinyPedal", "show", "fuel"}, s.tinyPedal.fuel);
+    visit.boolean({"hud", "tinyPedal", "show", "tyreTemp"}, s.tinyPedal.tyreTemp);
+    visit.boolean({"hud", "tinyPedal", "show", "tyreWear"}, s.tinyPedal.tyreWear);
+    visit.boolean({"hud", "tinyPedal", "show", "brakeTemp"}, s.tinyPedal.brakeTemp);
+    visit.boolean({"hud", "tinyPedal", "show", "trackMap"}, s.tinyPedal.trackMap);
+    visit.boolean({"hud", "tinyPedal", "show", "weather"}, s.tinyPedal.weather);
+    visit.boolean({"hud", "tinyPedal", "show", "radar"}, s.tinyPedal.radar);
+    visit.boolean({"hud", "tinyPedal", "show", "damage"}, s.tinyPedal.damage);
+    visit.boolean({"hud", "tinyPedal", "show", "frictionCircle"}, s.tinyPedal.frictionCircle);
+    visit.boolean({"hud", "tinyPedal", "show", "tyrePressure"}, s.tinyPedal.tyrePressure);
+    visit.boolean({"hud", "tinyPedal", "show", "brakePressure"}, s.tinyPedal.brakePressure);
+    visit.boolean({"hud", "tinyPedal", "show", "steeringMeter"}, s.tinyPedal.steeringMeter);
+    visit.boolean({"hud", "tinyPedal", "show", "wheelTelemetry"}, s.tinyPedal.wheelTelemetry);
+    visit.boolean({"hud", "tinyPedal", "show", "suspension"}, s.tinyPedal.suspension);
+    visit.boolean({"hud", "tinyPedal", "show", "pitEstimate"}, s.tinyPedal.pitEstimate);
+    visit.boolean({"hud", "tinyPedal", "show", "navigation"}, s.tinyPedal.navigation);
+    visit.choice({"hud", "tinyPedal", "list"}, s.tinyPedal.list, {"relative", "standings", "both", "off"});
+    visit.choice({"hud", "tinyPedal", "radarSize"}, s.tinyPedal.radarSize, {"small", "medium", "large"});
     visit.boolean({"hud", "mfdAutoCollapse"}, s.mfdFolds);
     visit.choice({"desktop", "mfdTab"}, s.mfdTab, {"car", "pit", "info"});
-    visit.choice({"desktop", "mfdSheet"}, s.mfdSheet, {"rel", "stnd", "tyre"});
+    visit.choice({"desktop", "mfdSheet"}, s.mfdSheet, {"rel", "stnd", "tyre", "radar"});
+    visit.choice({"desktop", "racingLinePage"}, s.racingLinePage, {"tyres", "fuel", "car", "order"});
+    visit.choice({"desktop", "endurancePage"}, s.endurancePage, {"tyres", "relative", "laps"});
     visit.pitPlans({"desktop", "pitPlans"}, s.pitPlans);
     visit.presets({"tunerPresets"}, s.tunerPresets);
     visit.choice({"graphics", "quality"}, s.quality, {"low", "medium", "high"});
@@ -253,9 +336,12 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"ui", "units", "pressure"}, s.pressureUnit, {"bar", "psi"});
     visit.choice({"ui", "detail"}, s.detail, {"simple", "advanced"});
     visit.choice({"desktop", "windowMode"}, s.windowMode, {"windowed", "fullscreen"});
+    visit.choice({"desktop", "activeDevice"}, s.activeDevice, {"auto", "keyboard", "controller", "wheel"});
     visit.id({"desktop", "car"}, s.car);
     visit.id({"desktop", "track"}, s.track);
     visit.carSkins({"desktop", "carSkins"}, s.carSkins);
+    visit.modsOff({"desktop", "modsOff"}, s.modsOff);
+    visit.path({"desktop", "modFolder"}, s.modFolder);
     visit.idList({"library", "favorites", "cars"}, s.library.favoriteCars, kLibraryFavoritesMost);
     visit.idList({"library", "favorites", "circuits"}, s.library.favoriteCircuits, kLibraryFavoritesMost);
     visit.idList({"library", "recent", "cars"}, s.library.recentCars, kLibraryRecentMost);
@@ -532,6 +618,11 @@ struct Reader {
         if (const Json* v = at(doc, path); v && v->is_string() && isLibraryId(v->get<std::string>()))
             value = v->get<std::string>();
     }
+    void modsOff(Path path, std::vector<std::string>& ids) const { idList(path, ids, kModsOffMost); }
+    void path(Path path, std::optional<std::string>& value) const {
+        if (const Json* v = at(doc, path); v && v->is_string() && !v->get<std::string>().empty())
+            value = v->get<std::string>();
+    }
     void carSkins(Path path, std::map<std::string, std::string>& skins) const {
         skins.clear();
         const Json* v = at(doc, path);
@@ -610,6 +701,22 @@ struct Reader {
         choice({"padTuning", "steerStick"}, pad.steerStick, {"left", "right"});
         pad.pedals = pedalSourcesIn(at(doc, {"padTuning", "pedalSources"}), pad.steerStick == "right");
     }
+    void carForces(Path path, std::map<std::string, CarForce>& forces) const {
+        forces.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_object())
+            return;
+        const auto numberIn = [](const Json& own, const char* key) {
+            const Json* x = field(own, key);
+            return x && x->is_number() ? x->get<double>() : NAN;
+        };
+        for (const auto& [car, own] : v->items()) {
+            const double gain = numberIn(own, "gain");
+            const double least = numberIn(own, "minForce");
+            if (std::isfinite(gain) && std::isfinite(least))
+                forces[car] = {clamp(gain, 0.0, 2.0), clamp(least, 0.0, 0.2)};
+        }
+    }
     void wheelButtons(Path path, WheelButtons& buttons) const {
         const Json* v = at(doc, path);
         if (v == nullptr || !v->is_object())
@@ -670,6 +777,31 @@ struct Reader {
         if (nodes.size() < 2)
             nodes.clear();
     }
+    void hudParts(Path path, HudParts& parts) const {
+        parts.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_object())
+            return;
+        for (const auto& [layout, saved] : v->items()) {
+            if (!isHudLayoutKey(layout) || !saved.is_object())
+                continue;
+            HudLayoutParts kept;
+            for (const auto& [id, raw] : saved.items()) {
+                if (!isHudPart(id) || !raw.is_object())
+                    continue;
+                const auto number = [&raw](const char* key) {
+                    const Json* n = field(raw, key);
+                    return n && n->is_number() ? n->get<double>() : NAN;
+                };
+                const Json* hidden = field(raw, "hidden");
+                if (const auto part = keptHudPart({number("x"), number("y"), number("scale"),
+                                                   hidden && hidden->is_boolean() && hidden->get<bool>()}))
+                    kept.emplace(id, *part);
+            }
+            if (!kept.empty())
+                parts.emplace(layout, std::move(kept));
+        }
+    }
     void presets(Path path, TunerPresets& presets) const {
         const Json* v = at(doc, path);
         for (std::size_t i = 0; i < kTunerPresets; i++)
@@ -726,6 +858,14 @@ struct Writer {
     void id(Path path, const std::optional<std::string>& value) const {
         if (value)
             placeOf(doc, path) = *value;
+    }
+    void modsOff(Path path, const std::vector<std::string>& ids) const {
+        if (!ids.empty() || at(doc, path) != nullptr)
+            placeOf(doc, path) = ids;
+    }
+    void path(Path path, const std::optional<std::string>& value) const {
+        if (value || at(doc, path) != nullptr)
+            placeOf(doc, path) = value ? Json(*value) : Json(nullptr);
     }
     void carSkins(Path path, const std::map<std::string, std::string>& skins) const {
         if (!skins.empty() || at(doc, path) != nullptr)
@@ -803,10 +943,26 @@ struct Writer {
                            {"windDirectionOctant", node.windFrom}});
         placeOf(doc, path) = out;
     }
+    void hudParts(Path path, const HudParts& parts) const {
+        Json out = Json::object();
+        for (const auto& [layout, moved] : parts)
+            for (const auto& [id, part] : moved) {
+                Json& one = out[layout][id] = {{"x", part.x}, {"y", part.y}, {"scale", part.scale}};
+                if (part.hidden)
+                    one["hidden"] = true;
+            }
+        placeOf(doc, path) = out;
+    }
     void presets(Path path, const TunerPresets& presets) const {
         Json out = Json::array();
         for (const TunerPreset& preset : presets)
             out.push_back(jsonOf(preset));
+        placeOf(doc, path) = out;
+    }
+    void carForces(Path path, const std::map<std::string, CarForce>& forces) const {
+        Json out = Json::object();
+        for (const auto& [car, own] : forces)
+            out[car] = {{"gain", own.gain}, {"minForce", own.minForce}};
         placeOf(doc, path) = out;
     }
     void wheelType(const WheelSettings& wheel) const {
@@ -854,6 +1010,8 @@ struct Lister {
     }
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void id(Path, const std::optional<std::string>&) const {}
+    void modsOff(Path, const std::vector<std::string>&) const {}
+    void path(Path, const std::optional<std::string>&) const {}
     void carSkins(Path, const std::map<std::string, std::string>&) const {}
     // The bindings have a model of their own (app/control_bindings.hpp)
     void keys(const KeyBindings&) const {}
@@ -862,10 +1020,13 @@ struct Lister {
     void steerStick(const PadSettings& pad) const {
         out.emplace_back("padTuning.steerStick", pad.steerStick);
     }
+    void carForces(Path, const std::map<std::string, CarForce>&) const {}
     void wheelButtons(Path, const WheelButtons&) const {}
     void wheelAxis(Path, const std::optional<WheelAxis>&) const {}
     void wheelRim(Path, const std::optional<WheelRim>&) const {}
     void pitPlans(Path, const PitPlans&) const {}
+    // The editor has a model of its own (app/hud_editor_model.hpp)
+    void hudParts(Path, const HudParts&) const {}
     void presets(Path, const TunerPresets&) const {}
     void forecast(Path, const Forecast&) const {}
     void wheelType(const WheelSettings& wheel) const { out.emplace_back("wheel.type", wheel.type); }
@@ -946,6 +1107,8 @@ struct Setter {
     }
     void idList(Path, std::vector<std::string>&, std::size_t) const {}
     void id(Path, std::optional<std::string>&) const {}
+    void modsOff(Path, std::vector<std::string>&) const {}
+    void path(Path, std::optional<std::string>&) const {}
     void carSkins(Path, std::map<std::string, std::string>&) const {}
     void keys(KeyBindings&) const {}
     void keyNames(Path, std::map<std::string, std::string>&) const {}
@@ -957,10 +1120,12 @@ struct Setter {
         if (pad.steerStick != before)
             pad.pedals = pedalsOffSteeringStick(pad.pedals, pad.steerStick == "right");
     }
+    void carForces(Path, std::map<std::string, CarForce>&) const {}
     void wheelButtons(Path, WheelButtons&) const {}
     void wheelAxis(Path, std::optional<WheelAxis>&) const {}
     void wheelRim(Path, std::optional<WheelRim>&) const {}
     void pitPlans(Path, PitPlans&) const {}
+    void hudParts(Path, HudParts&) const {}
     void presets(Path, TunerPresets&) const {}
     void forecast(Path, Forecast&) const {}
     void wheelType(WheelSettings& wheel) const {
@@ -1027,6 +1192,10 @@ Json read(const std::filesystem::path& path, std::string& problem) {
 }
 
 } // namespace
+
+bool isHudLayoutKey(std::string_view id) {
+    return id == "phone" || std::ranges::find(kHudLayouts, id) != kHudLayouts.end();
+}
 
 bool isDrivingCameraMode(const std::string& mode) {
     for (const char* view : kWebsViews)

@@ -50,9 +50,11 @@ WheelTuning wheelTuning(const WheelSettings& w) {
             .brakeGamma = w.brakeGamma};
 }
 
-FfbSettings ffbSettings(const WheelSettings& w) {
-    return {.gain = w.ffbGain,
-            .minForce = w.ffbMinForce,
+FfbSettings ffbSettings(const WheelSettings& w, const std::string& car) {
+    const auto own = w.carForces.find(car);
+    const CarForce force = own != w.carForces.end() ? own->second : CarForce{w.ffbGain, w.ffbMinForce};
+    return {.gain = force.gain,
+            .minForce = force.minForce,
             .curve = w.ffbCurve,
             .filter = w.ffbFilterS,
             .invert = w.ffbInvert,

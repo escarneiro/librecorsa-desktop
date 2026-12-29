@@ -570,6 +570,14 @@ SharedSetup GarageModel::currentShared(const QString& name) const {
                             compoundName().toStdString(), aeroPackageName().toStdString(), state_.tuner);
 }
 
+SharedSetup GarageModel::ofLap() const {
+    // Without the fuel: with another's lap one doesn't want to be left with little
+    ChassisSetup chassis = state_.chassis;
+    chassis[ChassisField::FuelDeltaKg] = 0.0;
+    return buildSharedSetup(model_, u"", chassis, state_.tyres, compoundName().toStdString(),
+                            aeroPackageName().toStdString(), state_.tuner);
+}
+
 void GarageModel::copyCode(const QString& presetId, const QString& name) {
     if (!available())
         return;

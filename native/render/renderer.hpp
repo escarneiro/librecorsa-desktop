@@ -217,6 +217,8 @@ public:
     std::array<std::size_t, ModelParts::kLevels> othersShown() const {
         return field_ ? field_->shown() : std::array<std::size_t, ModelParts::kLevels>{};
     }
+    /// It showed the ghost
+    bool ghostShown() const { return field_ && field_->ghostShown(); }
     /// People in the stands in the last frame
     std::size_t crowdShown() const { return crowd_->shown(); }
     /// The scene's

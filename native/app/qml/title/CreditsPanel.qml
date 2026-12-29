@@ -38,7 +38,7 @@ Column {
                 + "The tone curve from Polyphony Digital's reference code · MIT. "
                 + "Steering assist and force feedback cues after " + link("https://github.com/adam10603", "Adam D.") + "'s AC-Advanced-Gamepad-Assist and FFB Toolbox · MIT." },
         { title: "Libraries",
-          lead: link("https://www.qt.io", "Qt 6") + " · LGPL 3. " + link("https://libsdl.org", "SDL 3") + " · zlib. "
+          lead: link("https://www.qt.io", "Qt 6") + " · LGPL 3. " + link("https://libsdl.org", "SDL 3") + " · zlib. " + link("https://zlib.net", "zlib") + " · zlib. "
                 + "The Vulkan loader · Apache 2.0. " + link("https://github.com/zeux/meshoptimizer", "meshoptimizer") + " · MIT. "
                 + link("https://github.com/nlohmann/json", "JSON for Modern C++") + " · MIT. "
                 + link("https://github.com/nothings/stb", "stb_image") + " · public domain. " + link("https://xiph.org/vorbis/", "libvorbis") + " · BSD 3-Clause." },

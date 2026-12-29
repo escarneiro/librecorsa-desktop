@@ -8,6 +8,7 @@ import "ui"
 import "title"
 import "conditions"
 import "race"
+import "hud/layouts.js" as Layouts
 
 // The title screen over the live scene (the web's TitleMenu): the logo and the input in use at the top; bottom left the
 // rail with what the port has (Drive, the circuit and the car, Settings, Credits and Quit); bottom right what Drive
@@ -23,6 +24,7 @@ FocusScope {
     required property QtObject scene
 
     /// Settings, from the rail: the whole Settings screen over this one, as the web's title menu opens it
+    signal telemetryAsked
     signal settingsAsked
     /// titleContent (title_content.hpp): circuit and car
     property var content: ({})
@@ -49,9 +51,9 @@ FocusScope {
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
-    readonly property var panels: ["race", "circuit", "garage", "conditions", "credits"]
-    readonly property var panelTitles: ({ race: "Race", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", car: "Car" })
-    readonly property var panelWidths: ({ race: 1000, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, car: 1480 })
+    readonly property var panels: ["race", "circuit", "garage", "conditions", "credits", "mods"]
+    readonly property var panelTitles: ({ race: "Race", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", mods: "Mods", car: "Car" })
+    readonly property var panelWidths: ({ race: 1000, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, mods: 1000, car: 1480 })
     /// The car browser came back to the garage: the cursor goes to Change car
     property bool backToChangeCar: false
     readonly property real slimWidth: 240
@@ -60,7 +62,8 @@ FocusScope {
         // The car browser is the garage's
         return ({ race: slim ? slimRace : raceRow, circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
                   car: slim ? slimGarage : garageRow,
-                  conditions: slim ? slimConditions : conditionsRow, credits: slim ? slimCredits : creditsRow })[id];
+                  conditions: slim ? slimConditions : conditionsRow, credits: slim ? slimCredits : creditsRow,
+                  mods: slim ? slimMods : modsRow })[id];
     }
     /// The cursor on a panel's entry in the rail shown (in the panel where the rail is hidden)
     function focusEntry(id) {
@@ -257,21 +260,36 @@ FocusScope {
             sound: "start"
             onClicked: title.scene.drive()
         }
-        RailRow {
-            id: raceRow
-
-            objectName: "railRace"
+        Row {
             width: parent.width
-            size: "md"
-            alignTop: true
-            icon: "race"
-            label: "Race AI"
-            detail: {
-                const s = title.scene.settingValues;
-                const length = s["race.length"] === "time" ? s["race.minutes"] + " min" : s["race.laps"] === 1 ? "1 lap" : s["race.laps"] + " laps";
-                return s["race.opponents"] + " AI · " + length;
+            spacing: 4
+
+            RailRow {
+                id: raceRow
+
+                objectName: "railRace"
+                width: (parent.width - parent.spacing) / 2
+                size: "md"
+                alignTop: true
+                icon: "race"
+                label: "Race AI"
+                detail: {
+                    const s = title.scene.settingValues;
+                    const length = s["race.length"] === "time" ? s["race.minutes"] + " min" : s["race.laps"] === 1 ? "1 lap" : s["race.laps"] + " laps";
+                    return s["race.opponents"] + " AI · " + length;
+                }
+                onClicked: title.openPanel("race")
             }
-            onClicked: title.openPanel("race")
+            RailRow {
+                objectName: "railTelemetry"
+                width: raceRow.width
+                size: "md"
+                alignTop: true
+                icon: "lapTimes"
+                label: "Lap telemetry"
+                detail: title.scene.personalBest.time !== undefined ? "Best " + title.scene.personalBest.time : ""
+                onClicked: title.telemetryAsked()
+            }
         }
 
         Column {
@@ -362,6 +380,17 @@ FocusScope {
                         icon: "credits"
                         label: "Credits"
                         onClicked: title.openPanel("credits")
+                    }
+                    RailRow {
+                        id: modsRow
+
+                        objectName: "railMods"
+                        size: "sm"
+                        icon: "mods"
+                        label: "Mods"
+                        // How many packages are switched on, when there are any
+                        badge: title.scene.mods.on > 0 ? title.scene.mods.on + " on" : ""
+                        onClicked: title.openPanel("mods")
                     }
                     RailRow {
                         size: "sm"
@@ -562,7 +591,7 @@ FocusScope {
                     size: 14
                     lineHeightFactor: 1.5
                     horizontalAlignment: Text.AlignRight
-                    text: "Blade"
+                    text: Layouts.layouts.find(l => l.id === Layouts.shown(title.scene.settingValues["hud.preset"])).label
                 }
 
                 UiText {
@@ -572,8 +601,10 @@ FocusScope {
                 }
                 UiText {
                     Layout.preferredHeight: height
-                    readonly property string best: title.scene && title.scene.hud ? title.scene.hud.best : ""
-                    readonly property bool none: !/[0-9]/.test(best)
+                    readonly property var best: title.scene ? title.scene.personalBest : ({})
+                    readonly property bool none: best.time === undefined
+
+                    objectName: "titleBest"
 
                     Layout.fillWidth: true
                     role: none ? "rowLabel" : "data"
@@ -581,8 +612,8 @@ FocusScope {
                     weight: 600
                     lineHeightFactor: 1.5
                     horizontalAlignment: Text.AlignRight
-                    color: none ? Theme.fog : Theme.chalk
-                    text: none ? "No time yet" : best
+                    color: none || best.older ? Theme.fog : Theme.chalk
+                    text: none ? "No time yet" : (best.older ? "Old physics  " : "") + best.time
                 }
             }
         }
@@ -655,6 +686,13 @@ FocusScope {
             panelId: "credits"
             icon: "credits"
         }
+        SlimRow {
+            id: slimMods
+
+            objectName: "slimMods"
+            panelId: "mods"
+            icon: "mods"
+        }
     }
 
     // The open panel on its sheet
@@ -688,7 +726,7 @@ FocusScope {
                 id: panelLoader
 
                 width: parent.width
-                sourceComponent: ({ race: racePanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel,
+                sourceComponent: ({ race: racePanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel, mods: modsPanel,
                                     car: carPanel })[title.panel] || null
             }
         }
@@ -771,6 +809,15 @@ FocusScope {
         id: creditsPanel
 
         CreditsPanel {}
+    }
+    Component {
+        id: modsPanel
+
+        ModsPanel {
+            width: parent ? parent.width : 0
+            mods: title.scene.mods
+            onRestart: title.scene.restartProgram()
+        }
     }
 
     // The prompts on the left, the links out on the right

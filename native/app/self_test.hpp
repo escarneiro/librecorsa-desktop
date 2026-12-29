@@ -3,6 +3,7 @@
 #include "app/frame_timings.hpp"
 #include "app/render_window.hpp"
 
+#include <QTemporaryDir>
 #include <QTimer>
 
 #include <filesystem>
@@ -58,6 +59,30 @@ private:
     /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them
     const char* tryPits();
     const char* tryDamage();
+    /// The HUD's tyres, fuel and electronics against the car's own
+    const char* tryBlade();
+    const char* tryInputs();
+    const char* tryKeptLaps(bool alone);
+    const char* tryTelemetry(const LapSummary& last);
+    /// The ghost of a lap: where and when it is, how much is seen of it, and its files
+    const char* tryGhost();
+    /// A lap that stays so far ahead of where the car is now, and rises by a metre a second: level with it
+    /// now
+    LapRecorder::Lap ghostLap(double metres, double time);
+    QTemporaryDir ghostFolder_;
+    QTemporaryDir converterFolder_;
+    int converterStage_ = 0;
+    int converterFrom_ = -1;
+    int ghostFrom_ = -1;
+    int ghostStage_ = 0;
+    void raceAnothersGhost();
+    const char* tryLapCard();
+    const char* tryLayouts();
+    const char* tryGameLayouts();
+    const char* tryOtherLayouts();
+    /// From the settings' page of the HUD, with Minimal chosen
+    const char* tryHudEditor(QQuickItem* settings);
+    const char* tryCarsAbout();
     /// A race from the title screen: its panel's start, then its lights, and the same race once more
     const char* askForRace();
     const char* tryRace();
@@ -67,6 +92,7 @@ private:
     const char* tryRaceMenu();
     /// To the title screen
     const char* tryRaceResult();
+    const char* tryPodium();
     void pressKey(int which);
     /// Within 5 s
     bool soon(const std::function<bool()>& so);
@@ -84,6 +110,18 @@ private:
     /// Each graphics preset, sizes of the scene and sharpening, `k` frames after the window mode's step
     /// @returns what didn't work, or nullptr
     const char* graphicsStep(int k);
+    /// @param k its frames so far
+    const char* replayStep(int k);
+    /// Its controls and keys; it stands at its start, and ends on another car, from its cockpit
+    const char* tryReplayBar();
+    /// The Mods panel, open: a package switched, one imported through the shelf, updated and removed
+    const char* tryMods();
+    /// Its folder changed for another in `from`, and back
+    const char* tryModFolder(const QString& from);
+    /// Another game's circuits on the shelf, and the converter's tools fetched: made-up ones
+    const char* tryConverter();
+    /// Then two of them converted, and one stopped; `k` of its frames so far
+    const char* converterStep(int k);
     /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k`
     /// frames after the graphics' step
     /// @returns what didn't work, or nullptr
@@ -105,6 +143,13 @@ private:
     bool windowModeDone_ = false;
     bool graphicsDone_ = false;
     int graphicsFrom_ = -1;
+    /// Of the replay's part of it: where it began, how far it is, and where the car was then
+    int replayFrom_ = -1;
+    int replayStage_ = 0;
+    int replayDrawn_ = 0;
+    /// The view that the drive has
+    QString replaySeat_;
+    std::array<double, 3> replayedFrom_{};
     /// The view before the graphics' step
     QString graphicsSeat_;
     bool contentDone_ = false;

@@ -41,23 +41,24 @@ which has one car, the 1958 Pontiac Bonneville, and one circuit, the Test Pad.</
 
 ## Download
 
-**[LibreCorsa Desktop 0.1.0](https://github.com/escarneiro/librecorsa-desktop/releases/tag/native-0.1.0)**, the first test release:
+**[LibreCorsa Desktop 0.2.0](https://github.com/escarneiro/librecorsa-desktop/releases/tag/native-0.2.0)**, a test release:
 
 **Linux** (64-bit, an AppImage)
 
-1. Download `LibreCorsaDesktop-0.1.0-x86_64.AppImage`.
-2. Allow it to run: in the file's properties, or with `chmod +x LibreCorsaDesktop-0.1.0-x86_64.AppImage`.
+1. Download `LibreCorsaDesktop-0.2.0-x86_64.AppImage`.
+2. Allow it to run: in the file's properties, or with `chmod +x LibreCorsaDesktop-0.2.0-x86_64.AppImage`.
 3. Open it. Nothing is installed; to remove it, delete the file.
 
 It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer). Its settings are kept in
-`~/.config/librecorsa-desktop/`; cars and circuits you converted yourself go in `~/.local/share/librecorsa-desktop/mods/`.
+`~/.config/librecorsa-desktop/`; cars and circuits you add are kept in
+`~/.local/share/librecorsa-desktop/mods/` ("Mods" on the title screen puts them there).
 
 **Windows** (64-bit, experimental: tried only in Wine so far, not on a real Windows)
 
-1. Download `LibreCorsaDesktop-0.1.0-windows-x86_64.zip` and extract all of it to a folder.
+1. Download `LibreCorsaDesktop-0.2.0-windows-x86_64.zip` and extract all of it to a folder.
 2. Open `librecorsa-desktop.exe` there. It isn't signed, so Windows may warn about it: "More info", then "Run anyway".
 
-To add cars and circuits of your own, see [below](#adding-cars-and-circuits-on-windows).
+To add cars and circuits of your own, see [below](#adding-cars-and-circuits).
 
 Both need a graphics card and driver with Vulkan 1.3.
 
@@ -65,45 +66,26 @@ It is an early version for testing: [tell us what goes wrong](https://github.com
 with your graphics card, your system and your wheel or gamepad. If it doesn't start, run it from a terminal and send what
 it prints.
 
-### Adding cars and circuits on Windows
+### Adding cars and circuits
 
-The program has no import button yet: Assetto Corsa mods are converted with this repository's tools, from the command
-line. These steps have not been tried on a real Windows yet: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues)
-where they fail.
+"Mods" on the title screen has three ways in:
 
-1. Install [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) (the LTS version) and
-   [uv](https://docs.astral.sh/uv/getting-started/installation/). uv fetches the Python it needs at the first conversion.
-2. Open **Command Prompt** (not PowerShell, which can lose the `--` in the commands below) and get the tools, once:
+- **Import .zip** and **Import folder** take LibreCorsa mod packages (a .zip, or a folder with a `mod.json`).
+- **From another game** converts cars and circuits of Assetto Corsa and Speed Dreams, unpacked or in a .zip. An installed
+  Assetto Corsa is found through Steam. (.7z and .rar files have to be unpacked first.)
 
-   ```bat
-   cd /d "%USERPROFILE%"
-   git clone --depth 1 -b feat/native-port https://github.com/escarneiro/librecorsa-desktop.git
-   cd librecorsa-desktop
-   npm ci --ignore-scripts
-   ```
+The converter needs [Python](https://www.python.org/downloads/), any version from 3.8, and says so if it finds none. At the
+first use it asks to download the rest (the Python version it is written for, Node.js and its packages: about 240 MB,
+700 MB unpacked) into the game's own folder; nothing else on the computer changes. A car takes under a minute, a circuit a
+few minutes for each layout and up to 6 GB of memory, and a very long one far more (the Nordschleife: about half an hour).
 
-3. Convert a car or a circuit. Give its unpacked folder, the one inside `content\cars` or `content\tracks`, with no `\` at
-   the end:
+Packages are kept in `%APPDATA%\librecorsa-desktop\mods` on Windows and `~/.local/share/librecorsa-desktop/mods` on Linux;
+the same page opens that folder or changes it for another. **Installed** lists the packages, to switch off or remove. A
+change counts after **Restart now**.
 
-   ```bat
-   npm run mod -- import ac-car "C:\path\to\content\cars\CAR" --base vw-scirocco-gtx
-   npm run mod -- import ac-track "C:\path\to\content\tracks\CIRCUIT"
-   ```
-
-   A car needs `--base` with `vw-scirocco-gtx`, `nissan-r33-jgtc` or `nissan-r32-jtcc`: on any other it is listed but can't
-   be driven. A car takes about a minute, a circuit a few minutes for each layout, and a very long one far more (the
-   Nordschleife: about half an hour, and over 6 GB of memory).
-4. The packages are now in the clone's `public\mods`. In the folder where you extracted the game, start it with them:
-
-   ```bat
-   librecorsa-desktop.exe --mods "%USERPROFILE%\librecorsa-desktop\public\mods"
-   ```
-
-   Or make the folder `%APPDATA%\librecorsa-desktop\mods` and copy the packages' folders into it: the game then finds them
-   however it is started. It reads folders, not zips.
-
-To get later fixes to the tools, run `git pull` and `npm ci --ignore-scripts` in the clone. More about the converters is in
-[docs/importing-mods.md](docs/importing-mods.md). What you convert from a game you own is for your own use: don't share it.
+What you convert from a game you own is for your own use: don't share it. The converter hasn't been tried on a real
+Windows: [tell us](https://github.com/escarneiro/librecorsa-desktop/issues) where it
+fails. The converters can also be run from the command line: [docs/importing-mods.md](docs/importing-mods.md).
 
 ## Where it stands
 
@@ -120,9 +102,10 @@ compared with what the web version gives for the same inputs.
 | 5: title screen, settings, browsers, garage | Done, in English only: translations are put off |
 | 6: converted circuits and cars | Done |
 | 7: graphics | Done, up to the web version's High quality |
-| 8: racing | **Under way**: races, starts, pit stops, damage, penalties and flags work |
-| The rest of the HUD | Planned |
-| 9 to 12: replays, full sound, online, more hardware | Later |
+| 8: racing | Done: qualifying, races with their starts, stops, damage, penalties and flags, and the podium |
+| The rest of the HUD | Done: all sixteen layouts and an editor |
+| 9: laps, replay and career | Under way: kept laps, the ghost, telemetry and the replay are done |
+| 10 to 12: full sound, online, more hardware | Later |
 
 ### What works now
 
@@ -130,29 +113,36 @@ compared with what the web version gives for the same inputs.
   thread of its own, with its driving aids and its autopilot. The weather and the road's temperature change the grip.
 - **Racing**: "Race AI" on the title screen sets up a race against up to 11 computer drivers, over laps or a time. It has
   standing and rolling starts (by the clutch, if you like), pit stops, damage, track limits, contacts judged, penalties,
-  yellow and blue flags and the virtual safety car, with the order and messages on the HUD and a result at the end.
+  yellow and blue flags and the virtual safety car, with the order and messages on the HUD, and the podium and
+  the result at the end.
 - **Graphics**: a Vulkan 1.3 renderer of its own, with sun shadows, live reflections, working mirrors, tyre smoke and
   marks, any hour of the day and night with headlights, clouds, rain, spray and wipers. Three qualities, the resolution
   and sharpening are in Settings.
 - **Views**: chase, cockpit, hood, bumper and others, with a seat and field of view you can set for each car.
 - **Controls**: keyboard, gamepads (the DualShock 4 among them) and wheels with force feedback. Every key and button can be
   changed. The Logitech G29 works as it is; other wheels, pedals, clutches and handbrakes are calibrated in Settings.
-- **HUD**: the web version's default layout (Blade), without all its cells yet: speed, gear, rev lights, lap times, the
-  delta to the best lap, the circuit's map and the race's order. The in-car menu turns the car's dials and plans the
+- **HUD**: the web version's sixteen layouts (Blade, Trackside, Racing line, Endurance, Pit wall,
+  Minimal, GT-Like, F1-Like, ACC-Like, and seven under "Third-party": TinyPedal, irDashies, RaceVision,
+  Head to Head, Retro UI, Blocks and Grand Prix), chosen by picture in Settings: speed, gear, rev lights, lap times, the delta to the best lap, tyres, fuel, the circuit's map, the race's order and a radar.
+  Its groups can be moved, resized and hidden. The in-car menu turns the car's dials and plans the
   pit stop.
+- **Laps**: your best laps are kept, to race against as a ghost, to compare in the lap telemetry and to swap as files with
+  the web version. The Driver page has your totals and last races.
 - **Garage**: the car's setup sheet, setups saved by name, and share codes and files that work with the web version's.
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
   web version does in Chrome. The menus have soft sounds too, if you turn them on.
+- **Replay**: the last 20 minutes of every car, watched from any of them, forwards, backwards and in slow motion: T, the
+  pause menu or the race's result.
 - **Cars and circuits**: browsers with search, filters and favourites, over the built-in car and circuit and your
-  [converted Assetto Corsa mods](docs/importing-mods.md), with the cars' liveries, instruments and lamps. A car can be
-  driven if it was converted on the base of the Scirocco (`vw-scirocco-gtx`) or of the Skylines (`nissan-r33-jgtc`,
-  `nissan-r32-jtcc`); others are listed only.
+  mods, with the cars' liveries, instruments and lamps. Cars converted in the game can be driven. Of those converted on the
+  command line, the ones on the base of the Scirocco (`vw-scirocco-gtx`) or of the Skylines (`nissan-r33-jgtc`,
+  `nissan-r32-jtcc`) can; others are listed only.
+- **Mods**: a panel on the title screen that imports packages (.zip or folder), [converts Assetto Corsa's and Speed Dreams'
+  cars and circuits](#adding-cars-and-circuits), switches mods on and off, removes them, and lets you choose their folder.
 
 ### Not yet
 
-- In racing: the show before and after the race.
-- The HUD's other layouts and its editor.
-- Replays and ghosts, the other cars' sound, online play, triple screens and VR.
+- The career, telemetry for dashboards and motion rigs, free and trackside cameras in the replay, saving it as a video, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the
@@ -188,6 +178,7 @@ other options, the presets and the tests, and how to build the AppImage, the Win
 | Browsers: favourite, search | F, / | □ (X), △ (Y) | |
 | Drive (title screen) | Enter on Drive | Options (Menu) | |
 | Pause menu | Esc | Options (Menu) | Options |
+| Replay, and back | T | ○ (B) goes back; pause menu to open | Pause menu |
 | Grid start | Backspace | Share (View) | Share |
 | Autopilot, view, HUD | P, C, H | △ (Y) for the view, L1 (LB) for the HUD | △ for the view |
 | Racing line, headlights (flash), mute | R, U (Y), M | L3 (LS) for the headlights | |

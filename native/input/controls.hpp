@@ -6,7 +6,9 @@
 #include "input/wheel.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace lcd {
 
@@ -53,6 +55,15 @@ std::optional<PadReading> readPad(const std::vector<InputDevice>& devices);
 bool isPad(const InputDevice& device);
 /// The wheel to drive with: one we know, or the one whose rim the player calibrated
 bool isWheel(const InputDevice& device, const WheelAxes& own);
+
+/// What the player chose to drive with (`desktop.activeDevice`): "auto" is the wheel where there is one, else
+/// the gamepad. A device that isn't chosen neither steers nor feels a force. The keys always drive.
+bool wheelMayDrive(std::string_view choice);
+/// @param choice with "wheel" it still does while no wheel is plugged in
+bool padMayDrive(std::string_view choice);
+/// The device that drives with that choice, by its id; nothing where only the keys do
+std::optional<std::uint32_t> drivingDevice(const std::vector<InputDevice>& devices, const WheelAxes& own,
+                                           std::string_view choice);
 
 /// What the settings call a device: its USB vendor and product, "046d:c24f"
 std::string deviceKey(const InputDevice& device);

@@ -4,6 +4,7 @@
 #include "content/locale_text.hpp"
 #include "content/track_file.hpp"
 #include "core/js_text.hpp"
+#include "hud/hud_format.hpp"
 
 #include <QMetaObject>
 #include <QUrl>
@@ -185,12 +186,25 @@ QVariantMap BrowserModel::cardOf(std::size_t item) const {
     card["meta"] = text(venue.country + ", " + lengthText(shown.lengthM));
     const auto outline = outlines_.find(shown.id);
     card["outline"] = outline != outlines_.end() ? QVariant(outline->second) : QVariant();
+    const LapOwnerKey& driven = world_.driven;
+    if (const auto best = bestLapFor(world_.bests, shown.id, driven.vehicle, driven.modCar, true))
+        card["best"] = bestOf(*best);
     card["quality"] = text(shown.quality);
     card["hillclimb"] = circuitType(shown) == "hillclimb";
     card["layouts"] = venue.layouts.size() > 1 ? text(plural(static_cast<double>(venue.layouts.size()), "layout", "layouts"))
                                                : QString();
     card["inUse"] = std::ranges::any_of(venue.layouts, [&](std::size_t l) { return content.tracks[l].id == world_.track; });
     return card;
+}
+
+QVariantMap BrowserModel::bestOf(const CircuitBest& best) const {
+    // A mod's by its own name, or by its id once it is gone
+    const ContentCar* car = world_.content->car(best.modCar);
+    const std::string& id = best.modCar.empty() ? best.vehicle : best.modCar;
+    return {{"time", text(hud::formatLapTime(best.time))},
+            {"own", best.chosenCar},
+            {"older", best.olderPhysics},
+            {"car", text(car != nullptr ? car->title : id)}};
 }
 
 QVariantMap BrowserModel::actionOf(std::size_t item) const {
@@ -243,6 +257,11 @@ QVariantMap BrowserModel::detailOf(std::size_t item) const {
         }
     }
     detail["types"] = types;
+    QVariantList bests;
+    for (const CircuitBest& best :
+         bestLapsShown(world_.bests, shown.id, world_.driven.vehicle, world_.driven.modCar))
+        bests.append(bestOf(best));
+    detail["bests"] = bests;
     QVariantList options;
     for (const std::size_t l : venue.layouts)
         options.append(QVariantMap{{"id", text(content.tracks[l].id)}, {"label", text(content.tracks[l].layout)}});

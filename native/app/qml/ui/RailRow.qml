@@ -17,6 +17,8 @@ Item {
     property string tone: "chalk"
     property bool alignTop: false
     property bool link: false
+    /// Said in a pill after the label
+    property string badge
 
     signal clicked
 
@@ -35,7 +37,7 @@ Item {
     readonly property real labelLine: metrics.labelSize * metrics.labelLine
     readonly property color ink: cursor ? Theme.void_ : chosen || mouse.containsMouse || tone === "chalk" ? Theme.chalk : Theme.slate
 
-    implicitWidth: metrics.padX + iconBox.width + metrics.gap + words.wordsWidth + (link ? metrics.gap + 14 : 0) + metrics.padX
+    implicitWidth: metrics.padX + iconBox.width + metrics.gap + words.wordsWidth + (badge !== "" ? pill.width + metrics.gap : 0) + (link ? metrics.gap + 14 : 0) + metrics.padX
     implicitHeight: Math.max(metrics.minHeight, (top ? metrics.padTop : metrics.padY) + words.height + metrics.padY)
     activeFocusOnTab: true
     scale: mouse.pressed ? 0.985 : 1
@@ -111,6 +113,17 @@ Item {
             color: row.cursor ? Theme.alpha(Theme.void_, 0.75) : Theme.slate
             text: row.detail
         }
+    }
+
+    Badge {
+        id: pill
+
+        x: row.width - row.metrics.padX - width
+        anchors.verticalCenter: parent.verticalCenter
+        visible: row.badge !== ""
+        text: row.badge
+        size: "sm"
+        variant: row.cursor ? "solid" : "soft"
     }
 
     Icon {

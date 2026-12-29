@@ -39,7 +39,8 @@ struct CarSoundInputs {
     double tcCut = 0.0;
     /// The traction control is cutting the engine: a bank's own sound for it plays
     bool tcActive = false;
-    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    /// The driven wheels': their mean speed (rad/s; NaN if nobody knows), and the torque of both (Nm,
+    /// negative on the overrun)
     double shaftSpeed = 0.0;
     double shaftTorque = 0.0;
     bool stalled = false;
@@ -76,8 +77,21 @@ struct CarSoundSource {
     std::optional<double> physicsLimiterRpm;
 };
 
-/// Tones over the engine: as a rolling start comes near, at its green flag, and for a blue one
-enum class RaceCue { Count, Green, Blue };
+/// Tones over the engine: as a rolling start comes near, at its green flag, for a blue one, and to change up;
+/// and the GT-Like HUD's: a sector or a lap that is the player's best or anybody's, each step of the start's
+/// countdown and its end
+enum class RaceCue {
+    Count,
+    Green,
+    Blue,
+    Shift,
+    SectorGain,
+    SectorBest,
+    LapGain,
+    LapBest,
+    StartStep,
+    StartGo
+};
 
 class CarSound {
 public:
@@ -151,7 +165,7 @@ private:
     GainNode* gravelGain_ = nullptr;
     BiquadNode* windFilter_ = nullptr;
     GainNode* windGain_ = nullptr;
-    std::array<std::shared_ptr<const SoundBuffer>, 3> cues_;
+    std::array<std::shared_ptr<const SoundBuffer>, 10> cues_;
     BufferSourceNode* cue_ = nullptr;
     std::vector<SampleLayer> samples_;
     std::unique_ptr<SoundBank> bank_;

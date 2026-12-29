@@ -18,6 +18,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [ICU](https://icu.unicode.org) | Searching and sorting the car and circuit lists as the web version (and V8) does: accents folded, names in alphabetical order | Unicode licence | `libicu-devel` |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Reading the WebP pictures of mod circuits | BSD 3-Clause | `libwebp-devel` |
 | [Zstandard](https://facebook.github.io/zstd/) | Unpacking KTX2 pictures, with Basis Universal's transcoder in [third_party/](third_party/README.md) (openSUSE has no package of it) | BSD 3-Clause | `libzstd-devel` |
+| [zlib](https://zlib.net) | Unpacking the .zip packages of mods | zlib | `zlib-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 | [opusfile](https://opus-codec.org) | Reading the menus' sounds (Ogg Opus). Optional: without it Settings has no "Interface sound", and the tests that need it are skipped | BSD 3-Clause | `opusfile-devel` |
 
@@ -27,7 +28,7 @@ On openSUSE, all of it at once, with the layer that `--validate` and `--self-tes
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
     meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
-    libwebp-devel libzstd-devel
+    libwebp-devel libzstd-devel zlib-devel
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -68,10 +69,11 @@ Releases are numbered `0.MINOR.PATCH`, from the `project()` line of `CMakeLists.
 (LibreCorsa's own tags are `v…`, `desktop-v…` and `launcher-v…`): new features raise MINOR, a release of fixes only PATCH.
 
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
-runtime 6.11, which has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+runtime 6.11. Make the converter's bundle first: `node native/converter/bundle.mjs native/build/converter`. The runtime has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
-feedback) and read the home folder (cars and circuits given with `--car`, `--track` and `--mods`); its settings are kept in
+feedback), read the home folder (cars and circuits given with `--car`, `--track` and `--mods`) and use the network (only the
+Mods panel's converter does, when its tools are asked for); its settings are kept in
 `~/.var/app/io.github.escarneiro.LibreCorsaDesktop/config/`. Once only:
 
 ```sh
@@ -112,7 +114,23 @@ repository, and of any folder given with `--mods FOLDER`. A car or circuit chose
 the scene goes on, then swapped in between two frames, on the grid; the choice is kept in the settings
 (`desktop.car`, `desktop.track`), and the next start drives it, or the defaults if it is gone. They are chosen in the
 title screen's browsers (below); "Car: … — next" and "Circuit: … — next" in the test panel (`--dev`) go through them
-in turn. The self-test makes a package of copies of the built-in car and circuit (the copy a venue's second layout),
+in turn.
+
+"Mods" on the title screen (`app/mods_model`) has two pages. **Installed** lists the packages, switches them off
+(`desktop.modsOff` in the settings) and on, and removes them (to the system's trash). **Import** takes a .zip or a folder into
+the player's own folder, checked as the web version checks it (`content/mod_store`, `content/zip_file`); in that folder every
+package counts, whether or not an `_index.json` lists it, and another can be chosen in its place (`desktop.modFolder`).
+Changes show after a restart, which the panel offers.
+
+Import's third way converts another game's cars and circuits (`content/convertible` finds them, `app/converter` runs the
+tools). The tools are upstream's own, `scripts/`, which `converter/bundle.mjs` packs into single files. The build does this
+by itself when it finds Node.js and the repository's npm packages (`npm ci --ignore-scripts`); `-DLCD_CONVERTER=FOLDER` takes
+a bundle made before, and with neither the panel says that this build has no converter. The player needs only Python 3.8
+or later: `converter/prepare.py` fetches the rest, Node.js included, into `converter/` in the program's local data folder
+(`~/.local/share/librecorsa-desktop/converter`, `%LOCALAPPDATA%\librecorsa-desktop\converter`). uv's version and checksums are
+pinned there, the packages in `converter/requirements.txt` and the tools' own lists.
+
+The self-test makes a package of copies of the built-in car and circuit (the copy a venue's second layout),
 picks the layout, stars and unstars it and loads both through the browsers while driving, drives the copy (drawn
 from a model of its own, the car's), and swaps back.
 "Drive it yourself" starts the car's own physics, 500 steps a second on a thread of their own, on the grid:
@@ -124,6 +142,7 @@ from a model of its own, the car's), and swaps back.
 | Handbrake, on a car that has one | Tab, held | | |
 | Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral | Right, left paddle; both together neutral |
 | Pause menu | Esc | Options (Menu, Start) | Options |
+| Replay, and back | T | ○ (B) goes back; pause menu to open | Pause menu |
 | Grid start | Backspace | Share (View, Back) | Share |
 | In-car menu: next tab, close | Enter or I, O | ○ (B): tapped, held | ○: tapped, held |
 | In it: choose, change | Arrows (or - = and , .) | D-pad | D-pad |
@@ -142,7 +161,10 @@ on the right stick (and the left one steering) it turns the driver's head in the
 Settings › Controls › Controller can swap the sticks: the right one steers, and the throttle and brake go to the left.
 The keys work with either, as in the web version: their pedals ramp and ease off past the tyres' grip when the car's ABS
 or traction control is off (not on the Sim level, which has no such help), and keys and stick steer through the web
-version's steering assist, with its stick curve and dead zones. A wheel, when there is one, is the device, and of a gamepad beside it only the buttons that don't drive the car count (pause, view, HUD). Its rim turns the car's steering
+version's steering assist, with its stick curve and dead zones. What drives is chosen under Settings › Controls › Device: Automatic takes the wheel when there is one, else
+the gamepad; Controller drives with the gamepad while a wheel is plugged in too, which then feels no force; Keyboard leaves
+both alone. (In the web version that choice doesn't take the car from a wheel.) Of a gamepad that doesn't drive only the
+buttons that aren't the car's count (pause, view, HUD). Its rim turns the car's steering
 wheel 1:1, up to the car's own lock (900 degrees on the Scirocco and the Bonneville), at the rotation its driver is set
 to: on Linux read from the driver's `range` file, so a change in Oversteer or the like counts, else 900. The brake has
 the web version's curve, and the clutch pedal counts once it is pressed past half way, the car working its own until
@@ -165,11 +187,30 @@ The web version's fourth set, made in the browser for when its files don't load,
 Graphics can cap the frames drawn at 30, 60, 90 or 120 a second (none by default: as many as the screen shows); the
 keys, pedals and wheel are still read about as often as without. While the car is driven, the web version's own HUD, its default layout (Blade), shows
 the speed, the gear on its tile with the rev lights closing in on it (cyan at the shift point), the revs, and the delta
-to the best lap with its bar, at the bottom; top right the lap's time and the last, best, optimal (best sectors) and
-predicted lap; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
-round the car with the road ahead pointing up (Settings › Display › HUD, in Advanced). They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+to the best lap with its bar, at the bottom, between the tyres (their set, what is left of it, each one's temperature or
+puncture), the fuel with the laps it lasts, and the traction control, ABS, brake bias and engine map as they are set; top
+right the lap's time and the last, best, optimal (best sectors) and predicted lap, with the lap's three sectors under
+them; top left the session and the lap, and the circuit's map with the car on it: the whole lap, or zoomed
+round the car with the road ahead pointing up (Settings › HUD › Instruments, in Advanced); bottom left the last six seconds of
+throttle, brake and steering with the pedals' bars, or, with a wheel that pushes back, its force meter, which says when the
+force clips and suggests a better strength for this car (a click takes it; Settings › Controls › Force feedback clears it).
+In a race the gaps to the cars before and behind stand under the map, and names with places over the cars; a radar comes up
+while a car is close beside or behind.
+After each lap in practice a line sums it up, and a click on it shows the sectors, the speeds and each corner; Settings also
+has a panel with how the suspension, the tyres' grip and the air work. Settings › HUD sizes it all from 75 to 150 % and has rows for those, the delta bar, the inputs beside a wheel's meter and
+a frame rate counter (Instruments), and for the race's messages. Under Layout the layout is chosen too, by its picture: Blade, as told here, Trackside (nearly no
+panels: readouts in the corners, the cars near on the road, a rev dial), Racing line
+(the cars near, a delta bar, one cluster, four pages), Endurance (the whole order, a round rev counter, the car's state), Pit wall
+(tables, nothing else), Minimal (speed, gear, delta, lap), or one after a kind of game: GT-Like (a lap timer at the top, round
+or digital instruments, arcs for a car in the blind spot, the start as a ring), F1-Like (the order, sectors, two dials) and
+ACC-Like (timing, the cars near, race control's line, a radar, tyres by strips; ' changes its list to the order). The first
+and last of these have a switch for each part, shown under Instruments. Then there are layouts after other projects' HUDs, with
+their authors, licences and sources: TinyPedal (many small tables, each with its switch), irDashies, RaceVision, Head to Head
+(the car before and the one behind), Retro UI (a round dial), Blocks and Grand Prix. In a drive's
+pause, Edit layout there moves, resizes and hides the groups of the one chosen, with the mouse, the keys or a pad, and
+Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
-driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › Display › HUD says so. (A warning of low fuel is there too, but as in the web version
+driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › HUD › Race messages says so. (A warning of low fuel is there too, but as in the web version
 only races burn fuel, so it waits for them.) "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it
 back. Esc pauses: the car stands, the wheel goes limp, and the pause menu offers Resume, Grid start, Settings and Main menu, back to the title screen once you confirm it (↑ ↓ or
 the D-pad to move, Enter or ✕ to choose, Esc or ○ to go on). Grid start, or Backspace while driving, puts the car back
@@ -203,6 +244,9 @@ web's `TyreBrakeGrid`): each corner's tread heat across its strips, the tread le
 brake disc's heat and the pads' grip, the tyres' conditions, in °C or °F and bar or psi as the settings say. Its words
 are the web's `menu.garage` texts; after a change there, from the repository's root:
 
+The folder `laps` beside them keeps the best practice lap of each circuit, car and class (aids, realism, dry or wet) and
+the last one, as `.json` files that the web version reads too.
+
 ```sh
 npx tsx native/tools/export-garage-texts.ts
 ```
@@ -233,7 +277,7 @@ opens it. Car has the dials that the car has (brake bias, traction control, ABS,
 presets of them, which can have keys of their own); a dial turned works at once, at any speed. Pit, where the circuit
 has a pit lane, calls the car in and says what the crew is to do: the next tyres, or one of three plans. Info has a list of the
 laps driven and the tyres' temperatures, pressures and wear. The mouse works it too; Shift and a click on a preset's
-name keep the car's dials as that preset. Settings › Display › HUD can have it close by itself (MFD auto-fold). The
+name keep the car's dials as that preset. Settings › HUD › Instruments can have it close by itself (MFD auto-fold). The
 extra switches open what a car's mod has on them, such as its bonnet or boot, only while the car stands, and they shut as
 it drives off.
 
@@ -400,6 +444,22 @@ npx tsx native/tools/track-limits-reference.ts > native/tests/track_limits_refer
 `sim/flags` has the yellow and blue flags, the virtual safety car, and what the player may not do under them. What the
 marshals' posts show is in `sim/post_flags`; `content/flag_posts` finds the posts and `render/flag_panels_look` draws their
 panels. `--flags yellow` (or `green`, `double`, `blue`) lights the next one, to look at it.
+
+`--replay 20` with `--player` or `--autopilot` plays the drive back after 20 seconds, `--replay 20,-2` backwards at twice the speed. The last 20
+minutes of every car are kept for it (`sim/replay`), some 35 MB with 20 others.
+
+In the replay Space plays and stops, ← and → go 5 seconds back or on, comma and period one frame, Tab and Shift+Tab to the
+next car or the one before, C to the next view. Esc pauses over it and Resume comes back to it; T or Exit goes back to the
+drive, in the view it had. On a pad the D-pad moves along the bar and ✕ (A) presses. `app/replay_model` is what the bar
+(`qml/ReplayBar.qml`) and the followed car's panel (`qml/ReplayHud.qml`) show, `sim/replay_view` what is said of that car. The
+others are heard with the sound of the player's car, as only that one is loaded.
+
+`--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
+
+"Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.
+
+What the player has driven is kept beside `settings.json`: best laps in `laps/`, the last 50 races in `races.json` and the
+totals shown in Settings › Driver in `driver.json` (`content/driver_record`), each in the web version's own form.
 
 `--field-apart 12` starts them in a bunch before the player's car instead of all round the lap.
 Whole races of theirs are compared with the web's (about a minute):

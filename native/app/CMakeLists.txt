@@ -17,8 +17,16 @@ add_executable(librecorsa-desktop
     force_test.cpp
     force_test.hpp
     frame_limiter.hpp
+    hud_editor_model.cpp
+    hud_editor_model.hpp
+    hud_games.cpp
+    hud_games.hpp
+    hud_others.cpp
+    hud_others.hpp
     hud_model.cpp
     hud_model.hpp
+    hud_tables.cpp
+    hud_tables.hpp
     key_codes.cpp
     key_codes.hpp
     line_guide.cpp
@@ -27,20 +35,46 @@ add_executable(librecorsa-desktop
     glass_area.cpp
     glass_area.hpp
     input_status.cpp
+    telemetry_item.cpp
+    telemetry_item.hpp
+    telemetry_model.cpp
+    telemetry_model.hpp
+    input_trace_item.cpp
+    input_trace_item.hpp
+    pedal_trail_item.cpp
+    pedal_trail_item.hpp
+    radar_item.cpp
+    radar_item.hpp
     input_status.hpp
     loaded_scene.cpp
     loaded_scene.hpp
+    ghost_car.cpp
+    ghost_car.hpp
     other_cars.cpp
     other_cars.hpp
     main.cpp
+    converter.cpp
+    converter.hpp
     mfd_model.cpp
     mfd_model.hpp
+    mods_model.cpp
+    mods_model.hpp
+    program_restart.cpp
+    program_restart.hpp
     qml_overlay.cpp
     qml_overlay.hpp
     race_drivers.cpp
     race_drivers.hpp
     race_model.cpp
     race_model.hpp
+    race_show.cpp
+    rerun.cpp
+    race_show.hpp
+    rerun.hpp
+    replay_model.cpp
+    replay_model.hpp
+    replay_trace_item.cpp
+    replay_trace_item.hpp
     render_window.cpp
     render_window.hpp
     scene_controls.cpp
@@ -81,9 +115,54 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
     LCD_SOURCE_MODS="${PROJECT_SOURCE_DIR}/../public/mods"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
-qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/PauseMenu.qml qml/Title.qml
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/Title.qml
+    qml/title/ModsPanel.qml
+    qml/title/ConverterCard.qml
+    qml/title/PackageShelf.qml
+    qml/title/SourceTile.qml
     qml/RaceBoard.qml qml/StartLights.qml qml/LaunchCue.qml
+    qml/hud/AccLikeLayout.qml
+    qml/hud/HeadToHeadLayout.qml
+    qml/hud/IrDashiesLayout.qml
+    qml/hud/RaceVisionLayout.qml
+    qml/hud/TinyPedalLayout.qml
+    qml/hud/RetroLayout.qml
+    qml/hud/BlocksLayout.qml
+    qml/hud/GrandPrixLayout.qml
+    qml/hud/Arc.qml
+    qml/hud/BladeLayout.qml
+    qml/hud/CircuitMap.qml
+    qml/hud/Corner.qml
+    qml/hud/CutPlate.qml
+    qml/hud/EnduranceLayout.qml
+    qml/hud/F1LikeLayout.qml
+    qml/hud/GapMove.qml
+    qml/hud/Glass.qml
+    qml/hud/GtLikeLayout.qml
+    qml/hud/Heading.qml
+    qml/hud/HudLayout.qml
+    qml/hud/Label.qml
+    qml/hud/MinimalLayout.qml
+    qml/hud/Mono.qml
+    qml/hud/PartMove.qml
+    qml/hud/PitPanel.qml
+    qml/hud/PitWallLayout.qml
+    qml/hud/Plaque.qml
+    qml/hud/RacingLineLayout.qml
+    qml/hud/Rule.qml
+    qml/hud/Slanted.qml
+    qml/hud/StartRing.qml
+    qml/hud/Tight.qml
+    qml/hud/TightLabel.qml
+    qml/hud/Tile.qml
+    qml/hud/TopDownCar.qml
+    qml/hud/TrackMap.qml
+    qml/hud/TracksideLayout.qml
+    qml/hud/WeatherPlate.qml
+    qml/hud/layouts.js
     qml/race/QualifyingClock.qml
+    qml/race/PodiumBoard.qml
+    qml/race/PodiumNames.qml
     qml/race/QualifyingGrid.qml
     qml/race/RacePanel.qml
     qml/race/Broadcast.qml
@@ -98,16 +177,23 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/race/RaceSettingsScreen.qml
     qml/race/Trend.qml
     qml/Kit.qml
+    qml/HudEditor.qml
     qml/SeatPanel.qml
+    qml/ReplayBar.qml
+    qml/ReplayHud.qml
+    qml/TelemetryScreen.qml
     qml/settings/AxisCalibrator.qml
     qml/settings/BindingRow.qml
     qml/settings/BindingSlot.qml
     qml/settings/BindingStatus.qml
     qml/settings/BindingTable.qml
     qml/settings/FixedKeys.qml
+    qml/settings/HudLayoutPicker.qml
     qml/settings/KeyBindings.qml
     qml/settings/PadBindings.qml
+    qml/settings/DriverTotals.qml
     qml/settings/PadCheck.qml
+    qml/settings/PluggedDevices.qml
     qml/settings/PadCurves.qml
     qml/settings/SettingsScreen.qml
     qml/settings/WheelAxes.qml
@@ -214,6 +300,8 @@ foreach(font geist-variable:geist geist-mono-variable:geist-mono chakra-petch-60
 endforeach()
 set_source_files_properties(${LCD_FONTS}/OFL-Geist.txt PROPERTIES QT_RESOURCE_ALIAS OFL-Geist.txt)
 set_source_files_properties(${LCD_FONTS}/OFL-ChakraPetch.txt PROPERTIES QT_RESOURCE_ALIAS OFL-ChakraPetch.txt)
+file(GLOB LCD_HUD_PICTURES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/hud/*.png)
+qt_add_resources(librecorsa-desktop hud-pictures PREFIX / FILES ${LCD_HUD_PICTURES})
 qt_add_resources(librecorsa-desktop fonts PREFIX /fonts
     FILES ${LCD_FONT_FILES} ${LCD_FONTS}/OFL-Geist.txt ${LCD_FONTS}/OFL-ChakraPetch.txt)
 
@@ -229,3 +317,28 @@ install(TARGETS librecorsa-desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/../test-content/cars/pontiac-bonneville-1958
     DESTINATION ${LCD_DATA_DIR}/cars)
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/../test-content/tracks/test_pad DESTINATION ${LCD_DATA_DIR}/tracks)
+
+# The tools that turn other games' cars and circuits into packages, for the Mods panel (converter/). Making them takes
+# Node.js and the repository's npm packages (npm ci --ignore-scripts); LCD_CONVERTER names a folder made elsewhere with
+# `node native/converter/bundle.mjs FOLDER`. With neither, the panel says that this build has none.
+set(LCD_CONVERTER "" CACHE PATH "The converter's bundle, made beforehand; empty to make it here where Node.js is")
+set(LCD_BUILT_CONVERTER ${LCD_CONVERTER})
+if(NOT LCD_CONVERTER)
+    set(LCD_BUILT_CONVERTER ${PROJECT_BINARY_DIR}/converter)
+    find_program(LCD_NODE node)
+    if(LCD_NODE AND EXISTS ${PROJECT_SOURCE_DIR}/../node_modules/esbuild)
+        file(GLOB_RECURSE LCD_CONVERTER_FROM CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/converter/*
+            ${PROJECT_SOURCE_DIR}/../launcher/converter/* ${PROJECT_SOURCE_DIR}/../scripts/*.py
+            ${PROJECT_SOURCE_DIR}/../scripts/*.ts ${PROJECT_SOURCE_DIR}/../scripts/*.mjs
+            ${PROJECT_SOURCE_DIR}/../scripts/*.txt)
+        add_custom_command(OUTPUT ${LCD_BUILT_CONVERTER}/desktop.json DEPENDS ${LCD_CONVERTER_FROM}
+            COMMAND ${LCD_NODE} ${PROJECT_SOURCE_DIR}/converter/bundle.mjs ${LCD_BUILT_CONVERTER}
+            COMMENT "Bundling the converter of other games' content" VERBATIM)
+        add_custom_target(lcd_converter ALL DEPENDS ${LCD_BUILT_CONVERTER}/desktop.json)
+    else()
+        message(STATUS "No Node.js or npm packages: the program can't convert other games' content")
+    endif()
+endif()
+target_compile_definitions(librecorsa-desktop PRIVATE LCD_BUILT_CONVERTER="${LCD_BUILT_CONVERTER}")
+install(DIRECTORY ${LCD_BUILT_CONVERTER}/ DESTINATION ${LCD_DATA_DIR}/converter OPTIONAL
+    PATTERN __pycache__ EXCLUDE)

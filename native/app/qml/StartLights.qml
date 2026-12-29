@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "hud"
 import "ui"
 
 // A race's start and its end at the top centre (the web's StartLights.tsx): five columns of red lights, or a rolling
@@ -11,6 +12,12 @@ Item {
 
     /// RaceModel
     required property QtObject race
+
+    /// HudGames, where the HUD's layout has a ring for the start: the lights and the words of the start aren't shown then
+    property QtObject ring: null
+    readonly property var turn: ring?.countdown ?? ({})
+    /// So many of the wait's last seconds are the ring's
+    readonly property int waitTicks: 10
 
     readonly property string phase: race.phase
     readonly property bool rolls: race.rolling.limit !== undefined
@@ -161,7 +168,7 @@ Item {
         Row {
             objectName: "raceStartsIn"
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: gantry.phase === "lights" && gantry.race.startsIn > 0
+            visible: gantry.phase === "lights" && gantry.race.startsIn > (gantry.ring ? gantry.waitTicks : 0)
             bottomPadding: 4
             spacing: 8
 
@@ -181,7 +188,7 @@ Item {
         Rectangle {
             objectName: "startLights"
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: gantry.phase === "lights"
+            visible: gantry.phase === "lights" && !gantry.ring
             width: columns.width + 32
             height: columns.height + 28
             radius: Theme.tileRadius
@@ -426,6 +433,12 @@ Item {
             }
         }
 
+        StartRing {
+            objectName: "startRing"
+            anchors.horizontalCenter: parent.horizontalCenter
+            turn: gantry.turn
+        }
+
         // What has just happened, for a moment
         Item {
             id: shown
@@ -449,7 +462,7 @@ Item {
             }
 
             Plate {
-                visible: gantry.banner === "go"
+                visible: gantry.banner === "go" && !gantry.ring
 
                 Column {
                     spacing: 14
@@ -477,7 +490,7 @@ Item {
                 }
             }
             Plate {
-                visible: gantry.banner === "green"
+                visible: gantry.banner === "green" && !gantry.ring
                 edge: Theme.alpha(Theme.gain, 0.65)
 
                 UiText {

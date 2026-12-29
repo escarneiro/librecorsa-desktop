@@ -63,7 +63,8 @@ public:
         ActionSet pressed;
     };
     /// @param pad nothing without one
-    /// @param wheel a wheel drives: of the gamepad beside it only the buttons that don't drive the car count
+    /// @param wheel a wheel drives, or the keys alone: of the gamepad beside them only the buttons that don't
+    /// drive the car count
     /// @param bound held on the wheel and on other devices
     Frame update(const PadButtons& buttons, const std::optional<PadReading>& pad, bool wheel,
                  const ActionSet& bound);

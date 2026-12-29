@@ -35,7 +35,7 @@ Item {
         racingLine: "racing line", headlights: "headlights"
     })
     /// A page lies over the drive
-    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || raceSettingsScreen.visible
+    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || telemetryScreen.visible || raceSettingsScreen.visible
     /// No settings were kept yet
     property bool firstRun: false
 
@@ -43,11 +43,25 @@ Item {
     Hud {
         id: hud
 
+        objectName: "hud"
+
         anchors.fill: parent
         model: root.scene.hud
         mfd: root.scene.mfd
         bindings: root.scene.bindings
+        editor: root.scene.hudEditor
+        settings: root.scene.settingValues
+        onForceTaken: root.scene.takeSuggestedForce()
+        onLapSaveAsked: root.scene.saveLap()
+        // The drive waits meanwhile, and goes on from the pause menu
+        onTelemetryAsked: {
+            root.scene.paused = true;
+            telemetryScreen.openLaps();
+        }
+        onSettingAsked: (key, value) => root.scene.setSettings({ [key]: value })
         day: root.scene
+        className: titleScreen.classNames[titleScreen.car.classId] || "Road"
+        classColour: titleScreen.classColours[titleScreen.car.classId] || "amber"
         race: root.scene.race
         racing: root.scene.racing
         paused: root.scene.paused
@@ -55,7 +69,9 @@ Item {
         mirror: root.scene.mirrorPlace
         startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
-        visible: model.shown && root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel
+        // The editor opens on all of it
+        visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
+                                                       && !raceBoard.podiumShown && !raceBoard.resultsShown))
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
         opacity: root.pageOpen ? 0 : 1
@@ -66,16 +82,69 @@ Item {
 
         objectName: "raceBoard"
         anchors.fill: parent
+        history: root.scene.recentRaces
         race: root.scene.race
-        topTaken: Math.max(hud.topTaken, hud.mirrorEnd)
+        show: root.scene.raceShow
+        topTaken: Math.max(hud.topTaken, hud.mirrorEnd, hud.layoutEnd)
+        bottomTaken: hud.centreTaken
         fit: hud.fit
+        editor: root.scene.hudEditor
         bindings: root.scene.bindings
         autopilot: root.scene.autopilot
         circuit: (root.content.circuit || {}).name || ""
+        ring: root.scene.settingValues["hud.preset"] === "touring" && root.scene.settingValues["hud.gtLike.countdown"] ? root.scene.hud.games : null
         onRestartAsked: root.scene.restartRace()
+        onReplayAsked: root.scene.openReplay(true, true)
+        // Looked at as the result opens
+        replays: resultsShown && root.scene.hasReplay()
         onMenuAsked: root.scene.toTitle()
         onPauseAsked: root.scene.paused = true
-        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
+                 && (!root.scene.paused || (hudEditor.visible && root.scene.race.phase === "lights"))
+    }
+
+    // The HUD just hidden, and how to have it back
+    Rectangle {
+        id: hiddenNote
+
+        property bool told: false
+
+        objectName: "hudHiddenNote"
+        visible: told && root.scene.live && !root.scene.forPictures && !root.pageOpen && !root.scene.paused
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        width: hiddenText.width + 32
+        height: 36
+        radius: Ui.Theme.rowRadius
+        color: Ui.Theme.alpha(Ui.Theme.void_, 0.84)
+        border.width: 1
+        border.color: Ui.Theme.white(0.1)
+
+        Connections {
+            target: root.scene
+
+            function onHudShownChanged() {
+                hiddenNote.told = !root.scene.hudShown;
+                hiddenTold.restart();
+            }
+        }
+        Timer {
+            id: hiddenTold
+
+            interval: 2500
+            onTriggered: hiddenNote.told = false
+        }
+        Ui.UiText {
+            id: hiddenText
+
+            readonly property string key: (root.scene.bindings.keys["hud"] ?? [])[0] ?? ""
+
+            anchors.centerIn: parent
+            role: "title"
+            size: 13
+            text: key !== "" ? "HUD off · " + key + " to show" : "HUD off"
+        }
     }
 
     // Without the HUD the car that can't go on still says so
@@ -83,7 +152,8 @@ Item {
         objectName: "recoveryAlone"
         anchors.horizontalCenter: parent.horizontalCenter
         y: 20
-        recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.paused
+        recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.paused
+                    && !raceBoard.podiumShown
                   ? root.scene.hud.recovery : ({})
         bindings: root.scene.bindings
         onTowAsked: root.scene.askTow()
@@ -128,8 +198,9 @@ Item {
         content: root.content
         firstRun: root.firstRun
         visible: root.scene.title && !root.scene.forPictures
-        opacity: settingsScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || telemetryScreen.visible ? 0 : 1
         onSettingsAsked: settingsScreen.open()
+        onTelemetryAsked: telemetryScreen.openLaps()
     }
 
     Rectangle {
@@ -374,8 +445,26 @@ Item {
     PauseMenu {
         anchors.fill: parent
         scene: root.scene
-        visible: root.scene.paused && !root.scene.forPictures
+        visible: root.scene.paused && !root.scene.forPictures && !hudEditor.visible
         opacity: root.pageOpen ? 0 : 1
+    }
+
+    ReplayBar {
+        id: replayBar
+
+        objectName: "replayBar"
+        anchors.fill: parent
+        scene: root.scene
+        model: root.scene.replay
+        settings: root.scene.settingValues
+        exitKey: (root.scene.bindings.keys["replay"] ?? [])[0] ?? ""
+        visible: root.scene.replaying && !root.scene.paused && !root.scene.forPictures
+        opacity: root.pageOpen ? 0 : 1
+    }
+    Binding {
+        target: root.scene
+        property: "replayPicks"
+        value: replayBar.visible && replayBar.picking
     }
 
     // Beside the view that it moves, while the car waits
@@ -408,6 +497,14 @@ Item {
         scene: root.scene
     }
 
+    TelemetryScreen {
+        id: telemetryScreen
+
+        objectName: "telemetryScreen"
+        scene: root.scene
+        circuit: (root.content.circuit || {}).name || ""
+    }
+
     Race.RaceSettingsScreen {
         id: raceSettingsScreen
 
@@ -430,6 +527,19 @@ Item {
                 garageScreen.close();
             root.scene.openSeatPanel();
         }
+        onLayoutEditorAsked: {
+            close();
+            hudEditor.open();
+        }
+    }
+    // In the screen's place, which comes back after it
+    HudEditor {
+        id: hudEditor
+
+        objectName: "hudEditor"
+        anchors.fill: parent
+        editor: root.scene.hudEditor
+        onClosed: settingsScreen.open("hud", "layout")
     }
     // Leaving for the title screen loses the drive: asked first, the safe choice under the cursor
     Ui.ConfirmDialog {
@@ -470,7 +580,7 @@ Item {
     Binding {
         target: root.scene
         property: "settingsOpen"
-        value: root.pageOpen || quitCard.visible || restartCard.visible
+        value: root.pageOpen || hudEditor.visible || quitCard.visible || restartCard.visible
     }
     Connections {
         target: root.scene
@@ -478,13 +588,16 @@ Item {
         // From the pause menu, chosen by the game's pad reading: opened after this frame, or the menus' pad reading
         // would hand the screen the same press of A
         function onSettingsAsked() {
-            Qt.callLater(() => settingsScreen.open());
+            Qt.callLater(() => settingsScreen.open(root.scene.live ? "quick" : "driving"));
         }
         function onGarageAsked() {
             Qt.callLater(() => garageScreen.open());
         }
         function onConditionsAsked() {
             Qt.callLater(() => conditionsScreen.open());
+        }
+        function onTelemetryAsked() {
+            Qt.callLater(() => telemetryScreen.openLaps());
         }
         function onRaceSettingsAsked() {
             Qt.callLater(() => raceSettingsScreen.open());
@@ -508,6 +621,9 @@ Item {
 
         function onCarChangedTo(title) {
             toasts.show("Car changed to " + title, "good");
+        }
+        function onDone(what) {
+            toasts.show(what, "good");
         }
     }
     // What went wrong shows in the test panel; without it, as a toast

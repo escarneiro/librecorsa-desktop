@@ -32,6 +32,10 @@ class MfdModel : public QObject {
     Q_PROPERTY(QString tab READ tab NOTIFY navChanged)
     /// "rel", "stnd" or "tyre"
     Q_PROPERTY(QString sheet READ sheet NOTIFY navChanged)
+    /// Those that there are: "rel", "stnd", "tyre", and "radar" with some HUD layouts
+    Q_PROPERTY(QStringList sheets READ sheets NOTIFY sheetsChanged)
+    /// The cars about are on the screen in it
+    Q_PROPERTY(bool radarOpen READ radarOpen NOTIFY navChanged)
     /// There is a pit lane, so a Pit tab
     Q_PROPERTY(bool hasPit READ hasPit NOTIFY navChanged)
     /// The Pit tab's cursor
@@ -88,6 +92,9 @@ public:
     /// No drive any more
     void hide();
 
+    /// With a sheet of the cars about
+    void setRadarSheet(bool shown);
+
     void press(MfdPress press);
     /// Puts one of the four on
     void choosePreset(std::size_t slot);
@@ -108,6 +115,10 @@ public:
     bool folded() const { return nav_.folded; }
     QString tab() const;
     QString sheet() const;
+    QStringList sheets() const;
+    bool radarOpen() const {
+        return !nav_.folded && shownTab() == MfdTab::Info && nav_.sheet == MfdSheet::Radar;
+    }
     bool hasPit() const { return pit_.has_value(); }
     int pitRow() const { return nav_.pitRow; }
     QVariantMap pit() const { return pitShown_; }
@@ -125,6 +136,7 @@ public:
 
 signals:
     void navChanged();
+    void sheetsChanged();
     void dialsChanged();
     void valuesChanged();
     void summaryChanged();
@@ -154,6 +166,7 @@ private:
 
     Hooks hooks_;
     MfdNav nav_{.folded = true};
+    bool radarSheet_ = false;
     GarageTuner tuner_{};
     std::vector<CarDial> dials_;
     /// Working now

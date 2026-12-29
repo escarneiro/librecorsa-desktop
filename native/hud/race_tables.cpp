@@ -186,13 +186,22 @@ OrderWindow orderWindow(const RaceState& race, GapsTo gaps) {
 
 std::vector<MapCar> mapCars(const RaceState& race, double lapLength) {
     std::vector<MapCar> out;
+    const std::optional<std::size_t> me = playersPlace(race);
+    std::size_t first = 0;
+    while (first < race.order.size() && race.order[first].out)
+        first++;
     for (std::size_t i = race.order.size(); i-- > 0;) {
         const Standing& it = race.order[i];
         if (!it.player)
             out.push_back({.car = it.car,
                            .position = static_cast<int>(i) + 1,
                            .progress = it.s / lapLength,
-                           .out = it.out});
+                           .out = it.out,
+                           .inPits = it.inPits,
+                           .leads = i == first,
+                           .laps = me ? static_cast<int>(
+                                            js::round((it.distance - race.order[*me].distance) / lapLength))
+                                      : 0});
     }
     return out;
 }

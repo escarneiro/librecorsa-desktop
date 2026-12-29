@@ -28,15 +28,26 @@ QString builtInFolder() {
     return QFileInfo::exists(installed) ? installed : QStringLiteral(LCD_SOURCE_CONTENT);
 }
 
-QStringList modFolders() {
-    QStringList out;
-    const QString own = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mods";
-    if (QFileInfo(own).isDir())
-        out.append(own);
+QString ownModFolder() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mods";
+}
+
+QString converterBundle() {
+    for (const QString& folder : {installedData() + "/converter", QStringLiteral(LCD_BUILT_CONVERTER)})
+        if (QFileInfo(folder + "/desktop.json").isFile())
+            return folder;
+    return {};
+}
+
+QString converterFolder() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/converter";
+}
+
+QString repositoryModFolder() {
     // An installed program never reads the build machine's folders
     if (!QFileInfo::exists(installedData()) && QFileInfo(QStringLiteral(LCD_SOURCE_MODS)).isDir())
-        out.append(QStringLiteral(LCD_SOURCE_MODS));
-    return out;
+        return QStringLiteral(LCD_SOURCE_MODS);
+    return {};
 }
 
 QString builtInRecording() {

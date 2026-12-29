@@ -20,15 +20,16 @@ namespace {
 /// The actions that something here answers to. The others keep their keys and buttons for the version that
 /// has them.
 constexpr std::array kKeys{
-    KeyAction::Throttle,     KeyAction::Brake,      KeyAction::SteerLeft,      KeyAction::SteerRight,
-    KeyAction::ShiftUp,      KeyAction::ShiftDown,  KeyAction::Neutral,        KeyAction::Camera,
-    KeyAction::RacingLine,   KeyAction::Mute,       KeyAction::Autopilot,      KeyAction::Restart,
-    KeyAction::ThrottleHalf, KeyAction::BrakeHalf,  KeyAction::Clutch,         KeyAction::Handbrake,
-    KeyAction::Hud,          KeyAction::Headlights, KeyAction::HeadlightFlash, KeyAction::MfdPage,
-    KeyAction::Mfd,          KeyAction::MfdUp,      KeyAction::MfdDown,        KeyAction::MfdPrev,
-    KeyAction::MfdNext,      KeyAction::ExtraA,     KeyAction::ExtraB,         KeyAction::MpsPresetCycle,
-    KeyAction::MpsPreset1,   KeyAction::MpsPreset2, KeyAction::MpsPreset3,     KeyAction::MpsPreset4,
-    KeyAction::PitLimiter,   KeyAction::TowToPit,   KeyAction::Usage,          KeyAction::Odometer};
+    KeyAction::Throttle,       KeyAction::Brake,      KeyAction::SteerLeft,  KeyAction::SteerRight,
+    KeyAction::ShiftUp,        KeyAction::ShiftDown,  KeyAction::Neutral,    KeyAction::Camera,
+    KeyAction::RacingLine,     KeyAction::Mute,       KeyAction::Autopilot,  KeyAction::Restart,
+    KeyAction::ThrottleHalf,   KeyAction::BrakeHalf,  KeyAction::Clutch,     KeyAction::Handbrake,
+    KeyAction::Replay,         KeyAction::Hud,        KeyAction::Headlights, KeyAction::HeadlightFlash,
+    KeyAction::MfdPage,        KeyAction::Mfd,        KeyAction::MfdUp,      KeyAction::MfdDown,
+    KeyAction::MfdPrev,        KeyAction::MfdNext,    KeyAction::ExtraA,     KeyAction::ExtraB,
+    KeyAction::MpsPresetCycle, KeyAction::MpsPreset1, KeyAction::MpsPreset2, KeyAction::MpsPreset3,
+    KeyAction::MpsPreset4,     KeyAction::PitLimiter, KeyAction::TowToPit,   KeyAction::GtSimList,
+    KeyAction::Usage,          KeyAction::Odometer};
 constexpr std::array kButtons{
     PadAction::ShiftUp,    PadAction::ShiftDown,  PadAction::Neutral,        PadAction::Handbrake,
     PadAction::Camera,     PadAction::RacingLine, PadAction::Restart,        PadAction::Pause,
@@ -355,6 +356,20 @@ void ControlBindings::update(const std::vector<InputDevice>& devices, double now
         devices, [](const InputDevice& device) { return !isPad(device) && !device.axes.empty(); });
     if (axes != axesPlugged_) {
         axesPlugged_ = axes;
+        emit devicesChanged();
+    }
+    const auto driving = drivingDevice(devices, now().wheel.axes, now().activeDevice);
+    QVariantList plugged;
+    for (const InputDevice& device : devices)
+        plugged.append(QVariantMap{{"name", QString::fromStdString(device.name)},
+                                   {"kind", isPad(device)                       ? "controller"
+                                            : isWheel(device, now().wheel.axes) ? "wheel"
+                                                                                : "other"},
+                                   {"axes", static_cast<int>(device.axes.size())},
+                                   {"buttons", static_cast<int>(device.buttons.size())},
+                                   {"drives", driving == device.id}});
+    if (plugged != devices_) {
+        devices_ = std::move(plugged);
         emit devicesChanged();
     }
     measure(devices);

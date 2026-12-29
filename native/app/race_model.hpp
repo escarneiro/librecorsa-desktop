@@ -79,6 +79,9 @@ class RaceModel : public QObject {
     /// The pause menu's line: "Lap 3 of 10", or with the time left, and "P2 of 12"
     Q_PROPERTY(QString lapLine READ lapLine NOTIFY changed)
     Q_PROPERTY(QString placeLine READ placeLine NOTIFY changed)
+    /// The player's place, and of how many
+    Q_PROPERTY(int position READ position NOTIFY changed)
+    Q_PROPERTY(int field READ field NOTIFY changed)
 
 public:
     using QObject::QObject;
@@ -116,6 +119,8 @@ public:
     bool finalLap() const { return finalLap_; }
     QString lapLine() const;
     QString placeLine() const;
+    int position() const { return state_ ? static_cast<int>(state_->position) : 0; }
+    int field() const { return state_ ? static_cast<int>(state_->order.size()) : 0; }
 
     /// The grid as it will line up, the front first: {code, colour, player}. Luck in the others' order isn't
     /// foreseen, and a player with a place by chance is left out.

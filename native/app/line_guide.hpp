@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/player_settings.hpp"
+#include "hud/gt_like.hpp"
 #include "render/pit_marks_look.hpp"
 #include "render/racing_line_look.hpp"
 #include "sim/drive_state.hpp"
@@ -25,10 +26,14 @@ public:
 
     /// The car's next picture
     /// @param seconds since the last one, 0 in a pause
-    void advance(double seconds, const DriveState& state, const PlayerSettings& settings);
+    /// @param corner `corner` is wanted, the line shown or not
+    void advance(double seconds, const DriveState& state, const PlayerSettings& settings,
+                 bool corner = false);
     /// Nothing is driven
     void hide();
 
+    /// What the lap asks of the car where it is
+    const hud::CornerCall& corner() const { return corner_; }
     std::span<const LinePiece> line() const { return line_; }
     std::span<const LinePiece> pits() const { return pits_; }
     std::span<const LinePiece> edges() const { return edges_; }
@@ -49,6 +54,7 @@ private:
     /// Laid when it is first wanted
     std::vector<LinePiece> way_;
     double seconds_ = 0.0;
+    hud::CornerCall corner_;
     std::vector<LinePiece> line_;
     std::vector<LinePiece> pits_;
     std::vector<LinePiece> edges_;

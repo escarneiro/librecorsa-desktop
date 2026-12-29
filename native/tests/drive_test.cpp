@@ -203,6 +203,26 @@ TEST_CASE("a body is lowered on its wheels, with the driver") {
     CHECK(rig.eye(lcd::DrivingView::Cockpit)->position.y == about(1.055));
 }
 
+TEST_CASE("a car of which only the place is known has its wheels as the model does") {
+    const lcd::Model model = lcd::loadModel(kCar);
+    const lcd::CarRig rig(model);
+    const lcd::CarShape shape{3.0988, 0.5, -0.15};
+    lcd::CarPose car = rig.atRest({100.0, 5.0, 50.0}, 0.0);
+    // Up a slope of 10 %
+    car.orientation = {-std::sin(0.05), 0.0, 0.0, std::cos(0.05)};
+    rig.standOn(car, shape);
+    const auto posed = rig.pose(car, shape);
+    const auto still = model.worldMatrices();
+    const lcd::Matrix body = rig.body(car, shape);
+    for (const char* name : {"WHEEL_LF", "WHEEL_RF", "WHEEL_LR", "WHEEL_RR"}) {
+        CAPTURE(name);
+        const std::size_t n = nodeOf(model, name);
+        const lcd::Matrix wanted = lcd::multiply(body, still[n]);
+        for (std::size_t i = 12; i < 15; i++)
+            CHECK(std::abs(posed[n][i] - wanted[i]) < 2e-3);
+    }
+}
+
 TEST_CASE("a car's wheels and steering wheel move the right way") {
     const lcd::Model model = lcd::loadModel(kCar);
     const lcd::CarRig rig(model);

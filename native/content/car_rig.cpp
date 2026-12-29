@@ -157,6 +157,14 @@ CarPose CarRig::atRest(const Vector3& position, double yaw) const {
     return out;
 }
 
+void CarRig::standOn(CarPose& car, const CarShape& shape) const {
+    for (std::size_t i = 0; i < kWheels; i++) {
+        const Vector3& hub = corners_[i].centre;
+        car.wheels[i].hubHeight =
+            car.position.y + rotated({hub.x, hub.y, hub.z + shape.middle}, car.orientation).y;
+    }
+}
+
 double CarRig::rimDegrees(const CarPose& car) const {
     return car.steering * steeringLock_ / kPerDegree;
 }

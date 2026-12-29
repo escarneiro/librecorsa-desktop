@@ -3,11 +3,18 @@
 #include "app/browser_model.hpp"
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
+#include "app/ghost_car.hpp"
+#include "app/hud_editor_model.hpp"
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
 #include "app/mfd_model.hpp"
+#include "app/mods_model.hpp"
 #include "app/other_cars.hpp"
 #include "app/race_model.hpp"
+#include "app/race_show.hpp"
+#include "app/replay_model.hpp"
+#include "app/rerun.hpp"
+#include "app/telemetry_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
@@ -17,9 +24,11 @@
 #include "content/car_rig.hpp"
 #include "content/car_wheels.hpp"
 #include "content/car_wipers.hpp"
+#include "content/driver_record.hpp"
 #include "content/game_content.hpp"
 #include "content/garage_file.hpp"
 #include "content/headlamps.hpp"
+#include "content/lap_file.hpp"
 #include "content/player_settings.hpp"
 #include "content/recorded_drive.hpp"
 #include "content/stand_in_driver.hpp"
@@ -27,6 +36,7 @@
 #include "content/windscreen.hpp"
 #include "core/chance.hpp"
 #include "hud/hud_mirror.hpp"
+#include "hud/shift_beep.hpp"
 #include "input/controls.hpp"
 #include "input/driving.hpp"
 #include "input/extra_switches.hpp"
@@ -34,11 +44,10 @@
 #include "input/headlight_switch.hpp"
 #include "input/keys_down.hpp"
 #include "input/mfd.hpp"
+#include "render/flag_panels_look.hpp"
 #include "render/graphics_plan.hpp"
 #include "render/renderer.hpp"
-#include "render/flag_panels_look.hpp"
 #include "render/start_lamps_look.hpp"
-#include "sim/post_flags.hpp"
 #include "sim/car_grime.hpp"
 #include "sim/car_particles.hpp"
 #include "sim/day_clock.hpp"
@@ -46,6 +55,7 @@
 #include "sim/driver_seat.hpp"
 #include "sim/driving_camera.hpp"
 #include "sim/driving_view.hpp"
+#include "sim/post_flags.hpp"
 #include "sim/title_camera.hpp"
 #include "sim/track.hpp"
 #include "sim/track_ground.hpp"
@@ -62,6 +72,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 
@@ -85,7 +96,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(QString instruments READ instruments NOTIFY instrumentsChanged)
     Q_PROPERTY(QString seat READ seatName WRITE setSeatName NOTIFY seatChanged)
     /// The driving views this car has, as `seat` names them
-    Q_PROPERTY(QStringList views READ views NOTIFY contentChanged)
+    Q_PROPERTY(QStringList views READ views NOTIFY viewsChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(bool forPictures READ forPictures NOTIFY forPicturesChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -95,6 +106,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(QObject* hud READ hud CONSTANT)
     /// The in-car menu (MfdModel)
     Q_PROPERTY(QObject* mfd READ mfd CONSTANT)
+    /// Where the HUD's groups are, and their editor (HudEditorModel)
+    Q_PROPERTY(QObject* hudEditor READ hudEditor CONSTANT)
     Q_PROPERTY(bool hudShown READ hudShown NOTIFY hudShownChanged)
     /// The HUD's odometer, for testing: O shows and hides it
     Q_PROPERTY(bool odometerShown READ odometerShown WRITE setOdometerShown NOTIFY odometerShownChanged)
@@ -107,6 +120,11 @@ class SceneControls : public QObject {
     Q_PROPERTY(QString speedUnit READ speedUnit WRITE setSpeedUnit NOTIFY speedUnitChanged)
     /// The pause menu's highlighted item (`kMenu`)
     Q_PROPERTY(bool seatPanel READ seatPanel NOTIFY seatPanelChanged)
+    Q_PROPERTY(bool replaying READ replaying NOTIFY replayingChanged)
+    /// Its bar (ReplayModel)
+    Q_PROPERTY(QObject* replay READ replayModel CONSTANT)
+    /// A list over the replay's bar has the keys
+    Q_PROPERTY(bool replayPicks MEMBER replayPicks_ NOTIFY replayingChanged)
     /// The row under the cursor, of the panel's six
     Q_PROPERTY(int seatRow READ seatRow WRITE setSeatRow NOTIFY seatPanelChanged)
     /// How the view is moved, by the rows' names (up, forwards, right in metres, tilt and wider in degrees),
@@ -114,6 +132,10 @@ class SceneControls : public QObject {
     Q_PROPERTY(QVariantMap seatShift READ seatShift NOTIFY seatPanelChanged)
     /// Some car's seat isn't as the car has it
     Q_PROPERTY(bool seatsMoved READ seatsMoved NOTIFY settingsChanged)
+    /// The strength and minimum force of the chosen car's own, {gain, minForce}, empty where it drives with
+    /// the wheel's; and how many cars have theirs
+    Q_PROPERTY(QVariantMap carForce READ carForce NOTIFY carForceChanged)
+    Q_PROPERTY(int carForces READ carForces NOTIFY carForceChanged)
     /// The car's own, from the cockpit (degrees)
     Q_PROPERTY(double carFieldOfView READ carFieldOfView NOTIFY contentChanged)
     /// A race's result is shown: its buttons take keys and pad first, the rest stay the drive's
@@ -150,6 +172,10 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool raining READ raining NOTIFY conditionsChanged)
     Q_PROPERTY(bool rainingHard READ rainingHard NOTIFY conditionsChanged)
     Q_PROPERTY(bool timePasses READ timePasses NOTIFY conditionsChanged)
+    /// On, or flashed
+    Q_PROPERTY(bool headlights READ headlights NOTIFY headlightsChanged)
+    /// By the flash's key or button
+    Q_PROPERTY(bool headlightsFlash READ headlightsFlash NOTIFY headlightsChanged)
     /// How temperatures are shown
     Q_PROPERTY(bool fahrenheit READ fahrenheit NOTIFY settingsChanged)
     /// What the title screen says of the circuit and the car (title_content.hpp)
@@ -170,7 +196,16 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool racing READ racing NOTIFY liveChanged)
     /// The race as its screens show it (RaceModel), and its grid as the settings have it (`RaceModel::grid`)
     Q_PROPERTY(QObject* race READ race CONSTANT)
+    /// RaceShow
+    Q_PROPERTY(QObject* raceShow READ raceShow CONSTANT)
     Q_PROPERTY(QVariantList raceGrid READ raceGrid NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList recentRaces READ recentRaces NOTIFY recordChanged)
+    Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
+    Q_PROPERTY(QObject* telemetry READ telemetry CONSTANT)
+    Q_PROPERTY(QObject* mods READ modsPanel CONSTANT)
+    Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
+    /// What the ghost drives (`raceGhost`)
+    Q_PROPERTY(QString ghostChoice READ ghostChoice NOTIFY ghostChanged)
     /// Why the last car or circuit chosen couldn't be loaded, or empty
     Q_PROPERTY(QString loadProblem READ loadProblem NOTIFY loadingChanged)
     /// The Garage (GarageModel): the car's setup
@@ -183,13 +218,25 @@ class SceneControls : public QObject {
 public:
     using Seat = DrivingView;
     /// The pause menu's items, in order (the web's for a drive alone, as far as they are ported)
-    enum class MenuItem { Resume, GridStart, Garage, Conditions, Settings, MainMenu, RaceSettings, EndQualifying };
+    enum class MenuItem {
+        Resume,
+        GridStart,
+        Garage,
+        Conditions,
+        Settings,
+        MainMenu,
+        RaceSettings,
+        EndQualifying,
+        Telemetry,
+        Replay,
+    };
 
     /// @param track, car have to last as long as this
     /// @param recording a drive to play (RecordedDrive), read when it is first asked for
     /// @param data the car's physics. Without them it can't be driven.
     SceneControls(const Track& track, const CarRig& car, std::filesystem::path recording,
                   std::optional<CarData> data);
+    ~SceneControls() override;
 
     /// What is driven now
     struct Content {
@@ -227,6 +274,7 @@ public:
         std::size_t otherCars = 0;
         /// Traffic::Wish::apart
         std::optional<double> othersApart{};
+        std::optional<GhostCar::Body> ghost{};
     };
     /// The cars about the player's from now on. They have to last until the next call of this or `setContent`
     void setOthers(std::vector<OtherCars::Kind> kinds, std::size_t cars, std::optional<double> apart = {});
@@ -261,6 +309,7 @@ public:
     bool racing() const { return live_ != nullptr && race_.has_value() && !qualifying_; }
     bool qualifying() const { return live_ != nullptr && qualifying_; }
     QObject* race() { return &raceModel_; }
+    QObject* raceShow() { return &show_; }
     QVariantList raceGrid() const { return RaceModel::grid(settings_); }
     QString loadProblem() const { return loadProblem_; }
     /// The window's loading: under way, or over, with why it failed if it did
@@ -280,6 +329,7 @@ public:
     const Track& track() const { return *track_; }
     QObject* hud() { return &hud_; }
     QObject* mfd() { return mfd_.get(); }
+    QObject* hudEditor() { return &hudEditor_; }
 
     bool spinning() const { return spinning_; }
     void setSpinning(bool spinning);
@@ -308,9 +358,10 @@ public:
     void setAutopilot(bool drives);
     /// The live car's steering, from -1 left to 1
     std::optional<double> playerSteering() const;
-    /// The gamepad and the wheel to drive with now, if any: a wheel leaves the gamepad alone
+    /// The gamepad and the wheel plugged in, if any: a wheel leaves the gamepad alone, unless the player
+    /// chose what drives. A gamepad that doesn't still works the menus.
     void setGamepad(const std::optional<PadReading>& pad) { pad_ = pad; }
-    void setWheel(const std::optional<WheelReading>& wheel) { wheel_ = wheel; }
+    void setWheel(const std::optional<WheelReading>& wheel);
     /// The buttons of wheels and of what is plugged in beside them
     void setDeviceButtons(const DeviceButtons& buttons) { deviceButtons_ = buttons; }
     /// Every key, as it goes down and up, whoever gets it then: what is held as a menu closes drives at once
@@ -339,11 +390,38 @@ public:
     /// @param side "front", "rear", "left" or "right"
     /// @param speed straight into it (m/s)
     void hitCar(std::string_view side, double speed);
+    /// The podium takes this for the drive's own race, to look at the end of one without driving it; none for
+    /// its own
+    void pretendRace(std::shared_ptr<const RaceState> race) { pretended_ = std::move(race); }
+    /// The same for the force of a steering wheel
+    void pretendForce(const std::optional<ForceReading>& force) { pretendedForce_ = force; }
     /// The program closes (`quitAsked`)
     Q_INVOKABLE void quit() { emit quitAsked(); }
+    /// It closes and starts again, for what the Mods panel changed
+    Q_INVOKABLE void restartProgram() { emit programRestartAsked(); }
     /// The car waits while the player moves the seat in the cockpit or dash view (the web's SeatPanel.tsx):
     /// the camera key or button held opens it
     bool seatPanel() const { return seatPanel_; }
+    /// What has been driven in this run is shown again, all the cars of it, while the drive waits
+    bool replaying() const { return rerun_ != nullptr; }
+    /// @param fromStart otherwise from a little before now
+    /// @returns whether there is a replay to show: a second of one at least, and nothing else has the screen
+    Q_INVOKABLE bool openReplay(bool fromStart = false, bool plays = false);
+    bool canReplay() const;
+    /// Whether enough is recorded for one
+    Q_INVOKABLE bool hasReplay() const { return live_ && Rerun::canOpen(*live_); }
+    /// Back to the car, which drives on, or to the pause menu over it. The view is the driver's again
+    Q_INVOKABLE void closeReplay();
+    QObject* replayModel() { return &replayModel_; }
+    /// Whether it was one of the replay's keys
+    bool replayKey(const QKeyEvent& press);
+    /// Of the open one; nullptr without. After a jump in it `cutReplay`
+    ReplayPlayer* replay() { return rerun_ ? &rerun_->player : nullptr; }
+    /// The cameras and the sound start over, as after a cut
+    void cutReplay();
+    /// To look at it: it opens after so many seconds of the drive, at its start, or at its end for a speed
+    /// below 0
+    void replayAfter(double seconds, double speed) { replayAfter_ = {seconds, speed}; }
     Q_INVOKABLE void openSeatPanel();
     Q_INVOKABLE void closeSeatPanel();
     int seatRow() const { return seatRow_; }
@@ -356,6 +434,15 @@ public:
     Q_INVOKABLE void resetSeat() { moveSeat(std::nullopt); }
     /// Every car's
     Q_INVOKABLE void resetSeats();
+    /// The strength that the force's meter suggests becomes the car's own
+    Q_INVOKABLE void takeSuggestedForce();
+    /// @param key "gain" or "minForce"; nothing for a car without its own
+    Q_INVOKABLE void setCarForce(const QString& key, double value);
+    /// Back to the wheel's: this car, or all of them
+    Q_INVOKABLE void clearCarForce();
+    Q_INVOKABLE void clearCarForces();
+    QVariantMap carForce() const;
+    int carForces() const { return static_cast<int>(settings_.wheel.carForces.size()); }
     bool seatsMoved() const { return !settings_.seats.empty(); }
     double carFieldOfView() const;
     QStringList menuItems() const;
@@ -427,6 +514,43 @@ public:
     void useSettings(SettingsFile file);
     /// The engineer's garage setups kept there go on the car at each start. Without a call: the car's own.
     void useGarage(GarageFile file);
+    /// Best laps are read from this folder and each practice lap is kept there. Without a call, or without a
+    /// folder: none
+    void useLaps(std::optional<LapFiles> files);
+    /// A practice lap just driven: written to the folder, and compared with from now on if it is the best
+    void keepLap(LapRecorder::Lap lap);
+    /// Until the last lap is written
+    void waitForLap();
+    /// The player's races and totals are kept in this folder. Without a call, or without a folder: nowhere
+    void useRecord(std::optional<DriverRecord> record);
+    const std::optional<DriverRecord>& record() const { return record_; }
+    /// Those shown by the result: [{date, circuit, place, out, field, gained, moved, best}], the newest first
+    QVariantList recentRaces() const;
+    /// The totals for Settings: [{label, value, wide}]
+    QVariantList driverTotals() const;
+    /// The lap telemetry page's, which `openTelemetry` fills with this car's laps on this circuit
+    QObject* telemetry() { return &telemetry_; }
+    /// The Mods panel's
+    ModsModel& mods() { return mods_; }
+    QObject* modsPanel() { return &mods_; }
+    Q_INVOKABLE void openTelemetry();
+    /// The driven car's best lap here: {time, older}, empty without one
+    QVariantMap personalBest() const;
+    /// Laps as files, in the web version's own form: the last one driven, to where downloads go
+    Q_INVOKABLE void saveLap();
+    /// Those for this circuit in the usual folders, for a list: { id (its path), label }
+    Q_INVOKABLE QVariantList ghostFiles() const;
+    /// The ghost drives this file's lap from now on, and is shown (the web's `handleImportGhost`); "" for the
+    /// best lap again. What is wrong with the file goes to `problem`
+    Q_INVOKABLE bool raceGhost(const QString& file);
+    /// As `raceGhost` was asked; "" for the best
+    QString ghostChoice() const { return ghostChoice_; }
+    void setGhostFolders(GarageModel::Folders folders) { ghostFolders_ = std::move(folders); }
+    void setGhostBody(const GhostCar::Body& body) { ghost_.setBody(body); }
+    const GhostCar& ghostCar() const { return ghost_; }
+    /// What a lap would be kept as now; for its class, and the car that it would be kept for
+    LapConditions lapConditions() const;
+    LapOwnerKey lapOwner() const;
     QObject* garage() { return garage_.get(); }
     QObject* bindingsObject() { return bindings_.get(); }
     ControlBindings& bindings() { return *bindings_; }
@@ -459,6 +583,8 @@ public:
     QString roadSurface() const { return QString::fromLatin1(shownDay_.surface); }
     bool raining() const { return shownDay_.raining; }
     bool rainingHard() const { return shownDay_.rainingHard; }
+    bool headlights() const { return headlightsShown_; }
+    bool headlightsFlash() const { return flashShown_; }
     bool timePasses() const { return settings_.timeScale > 0.0; }
     bool fahrenheit() const { return settings_.temperatureUnit == "f"; }
     QString weather() const;
@@ -533,6 +659,8 @@ signals:
     void forceFeedbackChanged();
     void pausedChanged();
     void seatPanelChanged();
+    void replayingChanged();
+    void viewsChanged();
     void hudShownChanged();
     void odometerShownChanged();
     void usageShownChanged();
@@ -540,11 +668,13 @@ signals:
     void speedUnitChanged();
     void menuChoiceChanged();
     void menuItemsChanged();
+    void telemetryAsked();
     /// The pause menu's Restart race, and its Race settings
     void restartAsked();
     void raceSettingsAsked();
     void titleChanged();
     void settingsChanged();
+    void carForceChanged();
     void settingsOpenChanged();
     void resultsOpenChanged();
     /// The pause menu's Settings: the interface opens its screen
@@ -554,10 +684,12 @@ signals:
     /// The pause menu's Conditions
     void conditionsAsked();
     void conditionsChanged();
+    void headlightsChanged();
     /// The pause menu's Main menu: the interface asks first, as this ends the drive (`toTitle`)
     void titleAsked();
     /// The player asked to close the program
     void quitAsked();
+    void programRestartAsked();
     void contentChanged();
     void loadingChanged();
     /// A car or circuit was chosen: the window loads them, and calls setContent once they are ready
@@ -565,6 +697,13 @@ signals:
     void loadAsked(const QString& carId, const QString& trackId);
     /// A race is to start among so many: the window loads them, calls `setOthers`, and then `raceReady`
     void fieldAsked(int cars);
+    /// The ghost's lap was driven in this listed car: it is to look like it. "" for the player's
+    void ghostCarAsked(const QString& carId);
+    void ghostChanged();
+    void recordChanged();
+    void bestLapsChanged();
+    /// Something went well: to be said in a few words
+    void done(const QString& what);
     /// The car browser was left with a car picked and "Choose car" not pressed: it is taken, and the player
     /// told
     void carChangedTo(const QString& title);
@@ -595,7 +734,9 @@ private:
     /// @returns whether the pause menu took it
     bool menuKey(const QKeyEvent& press);
     /// The in-car menu takes presses: a car is driven, with the HUD on
-    bool mfdListens() const { return live_ && !waiting() && !settingsOpen_ && !resultsOpen_ && hudShown_; }
+    bool mfdListens() const {
+        return live_ && !waiting() && !settingsOpen_ && !resultsOpen_ && !show_.takesScreen() && hudShown_;
+    }
     /// Its dials' keys, which go on while they are held
     bool mfdKey(const QKeyEvent& press);
     /// The gamepad's buttons for the game, not the car: pause, restart, and the menu's
@@ -604,7 +745,20 @@ private:
     void resumeByKey();
     /// The car stands still for the pause menu or the seat's panel
     std::vector<MenuItem> menu() const;
-    bool waiting() const { return livePaused_ || seatPanel_; }
+    bool waiting() const { return livePaused_ || seatPanel_ || rerun_; }
+    /// The live car, or in a replay the player's own then
+    const DriveState& shownCar();
+    /// The one that the picture and the sound follow: in a replay perhaps another
+    const DriveState& watchedCar() { return rerun_ ? rerun_->followedCar() : live_->state(); }
+    std::optional<std::size_t> followedOther() const {
+        return rerun_ ? rerun_->followedOther() : std::nullopt;
+    }
+    const CarRig& watchedRig() const;
+    /// Whether one of the others is the same model as the player's car
+    bool sameModel(std::size_t other) const;
+    void followReplay(double seconds);
+    /// Closes it, and leaves the rest to who calls
+    void dropReplay();
     /// Where the player watches from in a view on the car, with their own seat and field of view
     std::optional<CarEye> eyeOf(Seat seat) const;
     /// The shown view of this car a step on, or back to the car's own
@@ -646,12 +800,23 @@ private:
     /// Writes to the garage file; what goes wrong is told as the problem
     bool keepSetup(const std::function<void(GarageFile&)>& keep);
     /// The wheel's settings for the base plugged in
+    /// What the wheel's force does; none where the player has no wheel that pushes back
+    std::optional<ForceReading> forceReading();
+    /// The force as the chosen car has it
+    FfbSettings forceSettings() const;
     WheelSettings playerWheel() const;
     /// The recording's car as it is now
     CarPose drivenPose() const;
     /// The view the player keeps, or behind the car where this one hasn't it
     Seat keptSeat(const std::string& view) const;
-    bool hasView(Seat seat) const { return !traitsOf(seat).onCar || rig_->eye(seat) != nullptr; }
+    /// The view that the picture is from: from outside while the show films
+    Seat shownSeat() const {
+        return show_.films() || (followedOther() && !hasView(seat_)) ? Seat::Chase : seat_;
+    }
+    /// The same for the player's own car: from outside while another is followed
+    Seat ownSeat() const { return followedOther() ? Seat::Around : shownSeat(); }
+    /// Whether the car that is watched has it
+    bool hasView(Seat seat) const { return !traitsOf(seat).onCar || watchedRig().eye(seat) != nullptr; }
     /// The hour a drive starts at
     double startHour() const;
     Weather startWeather() const;
@@ -670,6 +835,8 @@ private:
     /// The rain on the glass before the driver
     void wetGlass(double seconds, const CarPose& car, const CarShape& shape, SceneState& state);
     /// Which mirrors show the road behind, once the camera is there
+    /// The HUD's radar and the names over the others, seen by the scene's camera
+    void nameOthers(const CarPose& car, const SceneState& state);
     void placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state);
     /// Whether the title screen's own camera looks at the standing car
     bool titled() const { return title_ && !driving_ && !live_ && !forPictures_; }
@@ -691,6 +858,8 @@ private:
 
     /// The car standing on the grid
     void park();
+    /// Under what is drawn
+    Ground& groundShown() { return ground_ != nullptr ? *ground_ : static_cast<Ground&>(*drawnGround_); }
     /// Its wheels as they are drawn: how far round, how blurred, and on the road
     SceneState drawn();
     void drawWheels(CarPose& car, const CarShape& shape, double seconds, SceneState& state);
@@ -731,6 +900,9 @@ private:
     const Headlamps* headlamps_ = nullptr;
     HeadlightSwitch lights_;
     HeadlightButton lightsButton_;
+    /// As the HUD tells it
+    bool headlightsShown_ = false;
+    bool flashShown_ = false;
     FlashTimer flash_;
     /// The flash's key
     bool flashing_ = false;
@@ -767,6 +939,13 @@ private:
     /// To start anew with other settings: without another qualifying, on the last one's grid
     std::optional<RunningRace> again_;
     RaceModel raceModel_;
+    RaceShow show_;
+    std::shared_ptr<const RaceState> pretended_;
+    std::optional<ForceReading> pretendedForce_;
+    /// The race's result is on the screen, under a menu too
+    bool resultShown_ = false;
+    /// The last frame's picture was the show's
+    bool filmed_ = false;
     bool loading_ = false;
     QString loadProblem_;
     /// The circuit last asked for while loading
@@ -781,10 +960,14 @@ private:
     bool driving_ = false;
     std::optional<CarData> data_;
     HudModel hud_;
+    HudEditorModel hudEditor_;
+    hud::ShiftBeep shiftBeep_;
     std::unique_ptr<MfdModel> mfd_;
     MfdRepeat mfdWays_;
     MfdButton mfdButton_;
     bool hudShown_ = true;
+    /// The key that gives and takes the autopilot, or empty
+    QString autopilotKey_;
     bool odometerShown_ = false;
     bool crowdFlashes_ = false;
     std::optional<std::uint32_t> cloudSeed_;
@@ -796,6 +979,42 @@ private:
     std::uint64_t runId_ = 0;
     std::optional<SettingsFile> settingsFile_;
     std::optional<GarageFile> garageFile_;
+    std::optional<LapFiles> laps_;
+    /// Of the best lap that the HUD compares with, "" before one was looked for; and its time (ms)
+    std::string lapClass_;
+    std::optional<double> keptBest_;
+    /// The last lap being written, on a thread of its own: what went wrong, or ""
+    struct Written {
+        std::string wrong;
+        /// All the best laps, if they could be read
+        std::vector<BestLap> bests;
+    };
+    std::future<Written> lapWritten_;
+    std::vector<BestLap> bests_;
+    /// Of this car on this circuit since they were loaded, the newest first
+    std::vector<SessionLap> sessionLaps_;
+    TelemetryModel telemetry_;
+    ModsModel mods_;
+    /// Takes in what has been written, if it has
+    void followLaps();
+    std::optional<DriverRecord> record_;
+    /// Driving, and not paused, since then, and in what
+    struct Stint {
+        Clock::time_point since;
+        std::string carId;
+        std::string trackId;
+    };
+    std::optional<Stint> stint_;
+    void followStint();
+    /// The race under way as it was last kept, once the player has a result
+    std::optional<RaceRecord> raceKept_;
+    bool raceFastest_ = false;
+    void keepRace(const RaceState* race);
+    void saveRecord();
+    /// As the list has it, or the id of one that is gone
+    QString circuitName(const std::string& id) const;
+    /// Reads the best lap of the class now driven, when that has changed
+    void followLapClass();
     std::unique_ptr<GarageModel> garage_;
     std::unique_ptr<ControlBindings> bindings_;
     /// The car's setup as the Garage has it, and the dials the player set (the others the assist preset's)
@@ -831,6 +1050,20 @@ private:
     /// Outlives `live_`, which uses it
     std::unique_ptr<ForceFeedback> feel_;
     std::unique_ptr<DriveThread> live_;
+    /// The open replay of its drive
+    std::unique_ptr<Rerun> rerun_;
+    ReplayModel replayModel_;
+    /// The pause menu has it
+    bool menuReplays_ = false;
+    bool replayPicks_ = false;
+    /// The driver's view before it, and as the settings had it
+    struct SeatBefore {
+        Seat seat;
+        std::optional<std::string> kept;
+    };
+    std::optional<SeatBefore> seatBefore_;
+    /// Seconds until it opens by itself, and how fast it plays then
+    std::optional<std::pair<double, double>> replayAfter_;
     bool forceFeedback_ = false;
     bool wheelBusy_ = false;
     bool livePaused_ = false;
@@ -853,6 +1086,8 @@ private:
     DeviceButtons deviceButtons_;
     KeyPresses pressed_;
     std::optional<PadReading> pad_;
+    /// It steers and works the pedals
+    bool padDrives() const;
     std::optional<WheelReading> wheel_;
     QString instruments_;
     /// Of the drive, when `instruments_` was last written
@@ -867,6 +1102,19 @@ private:
     CarParticles particles_{chance()};
     TyreSpray spray_{chance()};
     OtherCars others_;
+    GhostCar ghost_;
+    /// The lap it drives was chosen, and stays when a better one is driven; else it is the best (the web's
+    /// `ghostSourceRef`)
+    bool ghostChosen_ = false;
+    QString ghostChoice_;
+    GarageModel::Folders ghostFolders_ = garageFolders();
+    /// The lap that the HUD's card tells of
+    std::optional<LapRecording> lastLap_;
+    /// The best lap of now, as the ghost, unless another was chosen
+    void ghostOfBest(const LapRecording* best);
+    /// Moved onto this circuit if it is of another version of it
+    void setGhostLap(const LapRecording& lap);
+    void showGhost(double seconds, Clock::time_point now, const CarPose& car, SceneState& state);
     /// Where the camera was in the last frame
     Vector3 lastEye_;
     LineGuide lineGuide_;

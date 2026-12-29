@@ -86,6 +86,11 @@ struct MapCar {
     /// Of a lap
     double progress = 0.0;
     bool out = false;
+    bool inPits = false;
+    /// The first that is still running
+    bool leads = false;
+    /// Whole laps ahead of the player's, to the nearest
+    int laps = 0;
 };
 std::vector<MapCar> mapCars(const RaceState& race, double lapLength);
 /// A number on this colour is dark

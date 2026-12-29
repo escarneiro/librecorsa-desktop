@@ -28,6 +28,8 @@ add_library(lcd_sim STATIC
     car_wake.hpp
     cars_together.cpp
     cars_together.hpp
+    aerial_tour.cpp
+    aerial_tour.hpp
     camera_feel.cpp
     camera_feel.hpp
     camera_shake.cpp
@@ -73,6 +75,8 @@ add_library(lcd_sim STATIC
     ffb_shaper.hpp
     ffb_toolbox.cpp
     ffb_toolbox.hpp
+    force_meter.cpp
+    force_meter.hpp
     driver_head.cpp
     driver_head.hpp
     driver_seat.cpp
@@ -98,7 +102,23 @@ add_library(lcd_sim STATIC
     live_guide.cpp
     live_guide.hpp
     lap_delta.cpp
+    lap_ghost.cpp
+    replay.cpp
+    replay_player.cpp
+    replay_view.cpp
+    lap_recorder.cpp
+    lap_recording.cpp
+    lap_recording.hpp
+    lap_analysis.cpp
+    lap_analysis.hpp
+    lap_plausibility.cpp
+    lap_plausibility.hpp
+    lap_recorder.hpp
     lap_delta.hpp
+    lap_ghost.hpp
+    replay.hpp
+    replay_player.hpp
+    replay_view.hpp
     flags.cpp
     flags.hpp
     post_flags.cpp
@@ -111,6 +131,10 @@ add_library(lcd_sim STATIC
     section_learning.hpp
     corner_learning.cpp
     corner_learning.hpp
+    podium.cpp
+    podium.hpp
+    show_cameras.cpp
+    show_cameras.hpp
     own_line.cpp
     own_line.hpp
     own_pace.cpp

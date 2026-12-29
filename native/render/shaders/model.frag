@@ -101,7 +101,9 @@ float smoothed(float roughness, float turn, vec3 bumpsX, vec3 bumpsY) {
 
 void main() {
     Material m = materials[material];
-    vec4 colour = texture(baseColour, uv) * m.baseColour;
+    vec4 colour = texture(baseColour, uv);
+    float painted = colour.a;
+    colour *= m.baseColour;
     colour.a *= there;
     vec3 metalRough = texture(metallicRoughness, FINISHES ? laid(m.metalRoughAt, m.plus.xy) : uv).rgb;
     if (FINISHES)
@@ -414,5 +416,8 @@ void main() {
     if (glows == 4)
         light = glowOfPart() * colour.rgb;
     float alpha = mix(veil, colour.a, m.blend) * shareOfPart();
+    // Its panes are as see-through as its body
+    if (ghostOfCar() > 0.0)
+        alpha = mix(1.0, painted, m.blend) * shareOfPart() * ghostOfCar();
     outColour = vec4(light * alpha, alpha * covered);
 }

@@ -68,6 +68,10 @@ class ControlBindings : public QObject {
     Q_PROPERTY(QVariantMap wheelAxes READ wheelAxes NOTIFY changed)
     /// Something is plugged in that could be a wheel, pedals or a lever
     Q_PROPERTY(bool axesPlugged READ axesPlugged NOTIFY devicesChanged)
+    /// What is plugged in, each {name, kind, axes, buttons, drives}: `kind` is "wheel", "controller" or
+    /// "other", `axes` and `buttons` how many it has, and `drives` says that it is the one that drives the
+    /// car
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     /// The part being calibrated, {part, stage, all}: `stage` "rest", "act" or "locked", `all` when others
     /// follow; or empty
     Q_PROPERTY(QVariantMap calibration READ calibration NOTIFY calibrationChanged)
@@ -131,6 +135,7 @@ public:
     bool wheelChanged() const;
     QVariantMap wheelAxes() const;
     bool axesPlugged() const { return axesPlugged_; }
+    QVariantList devices() const { return devices_; }
     QVariantMap calibration() const;
     double calibrationMeter() const { return calibration_ ? calibration_->meter() : 0.0; }
     QVariantMap liveWheel() const { return liveWheel_; }
@@ -215,6 +220,7 @@ private:
     /// The menus' Back, held in the frame before
     bool backHeld_ = true;
     bool axesPlugged_ = false;
+    QVariantList devices_;
     QVariantMap wheelAxes_;
     bool watched_ = false;
     QVariantMap liveWheel_;

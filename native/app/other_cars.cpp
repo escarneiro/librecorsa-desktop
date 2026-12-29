@@ -1,11 +1,13 @@
 #include "app/other_cars.hpp"
 
 #include "content/shadow_casters.hpp"
+#include "content/standing_car.hpp"
 #include "core/matrix.hpp"
 #include "render/wet_road.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 #include <utility>
 
@@ -112,6 +114,20 @@ Traffic::Wish OtherCars::wish() const {
     return out;
 }
 
+ReplayedModel OtherCars::model(std::size_t car) const {
+    const std::size_t kind = cars_[car].kind;
+    const std::optional<CarData>& data = kinds_[kind].car->data;
+    return {.rig = *models_[kind].rig,
+            .wheels = *models_[kind].wheels,
+            .middle = shapes_[kind].middle,
+            .lock = data ? data->chassis.steeringLock * (std::numbers::pi / 180.0) : 0.0};
+}
+
+OtherCars::Seated OtherCars::seated(std::size_t car) const {
+    const std::size_t kind = cars_[car].kind;
+    return {.car = *kinds_[kind].car, .rig = *models_[kind].rig, .shape = shapes_[kind]};
+}
+
 void OtherCars::follow(Car& car, const DriveThread::Other& driven) const {
     const DriveState& state = *driven.state;
     OtherCarNow& now = car.now;
@@ -127,6 +143,16 @@ void OtherCars::follow(Car& car, const DriveThread::Other& driven) const {
         std::accumulate(state.wheelSpeeds.begin(), state.wheelSpeeds.end(), 0.0) / double{kWheels};
     for (std::size_t i = 0; i < kWheels; i++)
         now.tyreDirt[i] = state.tyres[i].dirt;
+}
+
+void OtherCars::stand(Car& car, const PodiumSet::Slot& slot, Ground& ground) const {
+    const OtherCarModel& model = models_[car.kind];
+    // As dirty, in the same gear: the driver's hand stays on the lever
+    OtherCarNow& now = car.now;
+    now.pose = standingCar(*model.rig, *model.wheels, slot.position, slot.turn, ground);
+    now.shape.middle = 0.0;
+    now.speed = now.throttle = now.brake = now.steer = 0.0;
+    now.wheelSpeed = 0.0;
 }
 
 void OtherCars::place(Car& car, double s, const Player& player, Ground& ground) const {
@@ -190,7 +216,8 @@ void OtherCars::place(Car& car, double s, const Player& player, Ground& ground) 
 }
 
 void OtherCars::advance(const Player& player, std::span<const std::optional<DriveThread::Other>> driven,
-                        const Around& around, Ground& ground, TyreSpray& spray, double seconds) {
+                        const Podium* podium, const Around& around, Ground& ground, TyreSpray& spray,
+                        double seconds) {
     if (cars_.empty())
         return;
     s_ = track_->project(player.position.x, player.position.z, s_).s;
@@ -198,13 +225,16 @@ void OtherCars::advance(const Player& player, std::span<const std::optional<Driv
     for (std::size_t i = 0; i < cars_.size(); i++) {
         Car& car = cars_[i];
         const DriveThread::Other* own = i < driven.size() && driven[i] ? &*driven[i] : nullptr;
-        car.there = driven.empty() || own != nullptr;
+        const PodiumSet::Slot* slot = podium != nullptr ? podium->slotOf(i) : nullptr;
+        car.there = podium != nullptr ? slot != nullptr : driven.empty() || own != nullptr;
         if (!car.there) {
             // It takes no other's place in the picture
             seen_[i].toCamera = seen_[i].toPlayer = kNowhere;
             continue;
         }
-        if (own != nullptr)
+        if (slot != nullptr)
+            stand(car, *slot, ground);
+        else if (own != nullptr)
             follow(car, *own);
         else
             place(car, *s_ + car.ahead, player, ground);
@@ -233,6 +263,14 @@ void OtherCars::advance(const Player& player, std::span<const std::optional<Driv
     }
 }
 
+std::vector<OtherCars::Seen> OtherCars::seen() const {
+    std::vector<Seen> out;
+    for (std::size_t i = 0; i < cars_.size(); i++)
+        if (cars_[i].there)
+            out.push_back({.car = i, .pose = &cars_[i].now.pose, .drawn = cars_[i].drawn.has_value()});
+    return out;
+}
+
 void OtherCars::show(SceneState& state, double seconds) {
     const Vec3& at = state.camera.position;
     const Vector3 eye{at[0], at[1], at[2]};
@@ -252,6 +290,21 @@ void OtherCars::show(SceneState& state, double seconds) {
         std::ranges::transform(drawn.nodes, std::back_inserter(out.nodes),
                                [](const Matrix& m) { return single(m); });
         out.hidden = kinds_[car.kind].hidden[car.paint];
+        if (from_ && &car == &cars_[from_->car]) {
+            const auto leaveOut = [&out](const std::vector<std::size_t>& nodes) {
+                out.hidden.insert(out.hidden.end(), nodes.begin(), nodes.end());
+            };
+            const auto leaves = [&](const auto& driver) {
+                if (from_->cockpit)
+                    leaveOut(driver.head());
+                if (from_->bodyGone)
+                    leaveOut(driver.body());
+            };
+            if (model.rig->driver())
+                leaves(*model.rig->driver());
+            else if (model.standIn != nullptr)
+                leaves(*model.standIn);
+        }
         out.glow = std::move(drawn.glow);
         out.shares = std::move(drawn.shares);
         out.tyres = std::move(drawn.tyres);

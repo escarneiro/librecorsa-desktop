@@ -16,4 +16,5 @@ constexpr Reference kReferences[] = {
     {"revLeds", 0xad2458e5u, 0xd26b004au},
     {"lapDeltaTracker", 0x2b7b94f8u, 0x756fbf84u},
     {"blade", 0x5873e28du, 0x74f8cc91u},
+    {"bladeCells", 0x5a76d202u, 0x4842f9a6u},
 };

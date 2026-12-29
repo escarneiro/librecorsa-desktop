@@ -4,6 +4,7 @@
 #include "sim/car_pose.hpp"
 #include "sim/car_recovery.hpp"
 #include "sim/driven_car.hpp"
+#include "sim/force_meter.hpp"
 #include "sim/pit_stop.hpp"
 #include "sim/qualifying.hpp"
 #include "sim/surface.hpp"
@@ -27,6 +28,8 @@ struct TyreReading {
     std::array<double, 3> bands{};
     /// Of the most worn strip, whole
     double wearPct = 0.0;
+    /// And of each, as `bands`
+    std::array<double, 3> wears{};
     // From 0 to 1, to 3 places
     double flatSpot = 0.0;
     double graining = 0.0;
@@ -44,6 +47,27 @@ struct TyreReading {
 };
 
 struct RaceState;
+
+/// For whoever sets the car up: the HUD's "Suspension & aero"
+struct ChassisReading {
+    /// Of each wheel, how far it still may go up to its bump stop: below 0 it presses on it (m)
+    std::array<double, kWheels> stopGaps{};
+    /// Of the most force that each tyre has, the share in use
+    std::array<double, kWheels> gripUsed{};
+    /// Of the floor over the road, between the axles (m)
+    double height = 0.0;
+    // And over each axle (m)
+    double frontHeight = 0.0;
+    double rearHeight = 0.0;
+    /// The front's share of the downforce (percent), 0 without any
+    double balance = 0.0;
+    /// N
+    double downforce = 0.0;
+    /// What the differential holds the driven wheels together with (Nm)
+    double locking = 0.0;
+    /// It touches a barrier
+    bool wall = false;
+};
 
 struct DriveState {
     CarPose pose;
@@ -64,6 +88,8 @@ struct DriveState {
     // Shares that the aids leave: below 1 they are working
     double traction = 1.0;
     double brakes = 1.0;
+    /// And what the ABS leaves to each wheel
+    std::array<double, kWheels> wheelBrakes{1.0, 1.0, 1.0, 1.0};
     /// The player's levels of the aids
     AidLevels aids;
     bool autopilot = false;
@@ -74,8 +100,21 @@ struct DriveState {
     double brake = 0.0;
     /// The player's pedal, whatever the car makes of it: 1 when it is down
     double clutch = 0.0;
+    /// How far the car's own is closed, 1 for all of it
+    double clutchGrip = 1.0;
+    /// What the player steers with, before the steering assist: a key, the stick or the rim, -1 to 1. None
+    /// while somebody else drives
+    std::optional<double> steerInput;
+    /// The front wheels' angle at full lock (degrees)
+    double steeringLock = 0.0;
+    /// Of the steering wheel's force, while the player feels it
+    std::optional<ForceReading> force;
     bool stalled = false;
-    /// The driven wheels': their mean speed (rad/s), and the torque of both (Nm, negative on the overrun)
+    /// Against barriers, since the car was last put somewhere (DrivenCar::hardWallHits)
+    std::uint64_t hardHits = 0;
+    ChassisReading chassis;
+    /// The driven wheels': their mean speed (rad/s; NaN if nobody knows), and the torque of both (Nm,
+    /// negative on the overrun)
     double shaftSpeed = 0.0;
     double shaftTorque = 0.0;
     /// What a boost gauge shows: the air's pressure is 1 bar

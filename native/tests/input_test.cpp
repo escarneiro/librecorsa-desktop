@@ -195,6 +195,35 @@ TEST_CASE("a G29 is read for driving with its pedals at rest until heard, and it
     CHECK_FALSE(lcd::readPad({wheel}));
 }
 
+TEST_CASE("the device that the player chose drives, whatever else is plugged in") {
+    lcd::InputDevice wheel = g29(0.0, 0.0, 0.0, 0.0);
+    wheel.id = 4;
+    lcd::InputDevice pad;
+    pad.id = 7;
+    pad.gamepad = true;
+    pad.axes.resize(6);
+    lcd::InputDevice second = pad;
+    second.id = 8;
+    lcd::InputDevice box;
+    box.id = 9;
+    box.axes.resize(2);
+    using Id = std::optional<std::uint32_t>;
+    const auto drives = [&](std::string_view choice, const std::vector<lcd::InputDevice>& devices) {
+        return lcd::drivingDevice(devices, {}, choice);
+    };
+    const std::vector<lcd::InputDevice> all{box, pad, second, wheel};
+    CHECK(drives("auto", all) == Id(4));
+    CHECK(drives("wheel", all) == Id(4));
+    CHECK(drives("controller", all) == Id(7));
+    CHECK_FALSE(drives("keyboard", all));
+    // Without the wheel the gamepad takes over; without the gamepad the wheel doesn't, as it would move by
+    // itself
+    CHECK(drives("auto", {box, pad}) == Id(7));
+    CHECK(drives("wheel", {box, pad}) == Id(7));
+    CHECK_FALSE(drives("controller", {box, wheel}));
+    CHECK_FALSE(drives("auto", {box}));
+}
+
 TEST_CASE("what the player calibrated goes before a known wheel's axes, on whichever devices") {
     lcd::InputDevice wheel = g29(-0.5, 0.25, -1.0, 0.0);
     wheel.id = 4;

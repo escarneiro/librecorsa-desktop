@@ -1,9 +1,16 @@
 # hud: what the HUD shows, worked out as the web version's does. No Qt, SDL or Vulkan here: the app draws it.
 add_library(lcd_hud STATIC
+    acc_like.cpp
+    acc_like.hpp
     blade.cpp
     blade.hpp
     damage_words.cpp
     damage_words.hpp
+    field_rows.cpp
+    field_rows.hpp
+    frame_rate.hpp
+    gt_like.cpp
+    gt_like.hpp
     hud_map.cpp
     hud_map.hpp
     hud_format.cpp
@@ -12,10 +19,26 @@ add_library(lcd_hud STATIC
     hud_mirror.hpp
     hud_notices.cpp
     hud_notices.hpp
+    cars_about.cpp
+    cars_about.hpp
+    input_trace.cpp
+    lap_card.cpp
+    layout_parts.cpp
+    layout_parts.hpp
+    lap_card.hpp
+    lap_telemetry.cpp
+    lap_telemetry.hpp
+    suspension_card.cpp
+    suspension_card.hpp
+    tyre_advice.cpp
+    tyre_advice.hpp
+    input_trace.hpp
     mfd_sheets.cpp
     mfd_sheets.hpp
     pit_sheets.cpp
     pit_sheets.hpp
+    podium_board.cpp
+    podium_board.hpp
     race_control.cpp
     race_control.hpp
     race_feed.cpp
@@ -24,8 +47,17 @@ add_library(lcd_hud STATIC
     qualifying_words.hpp
     race_tables.cpp
     race_tables.hpp
+    run_book.cpp
+    run_book.hpp
+    shift_beep.hpp
     start_board.cpp
     start_board.hpp
+    race_screens.cpp
+    race_screens.hpp
+    third_party.cpp
+    third_party.hpp
+    tiny_pedal.cpp
+    tiny_pedal.hpp
     tyre_card.cpp
     tyre_card.hpp)
 target_include_directories(lcd_hud PUBLIC ${PROJECT_SOURCE_DIR})

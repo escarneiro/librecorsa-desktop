@@ -18,4 +18,5 @@ constexpr Reference kReferences[] = {
     {"collisionGuard", 0x3cc99b9cu, 0x4862c2a9u},
     {"shiftCue", 0xce80e875u, 0x44d2f862u},
     {"shaper", 0xb6aad1a2u, 0x3b3e7128u},
+    {"meter", 0x16ae8d7cu, 0xe3a1bdc8u},
 };

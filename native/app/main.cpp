@@ -1,6 +1,7 @@
 #include "app/content_paths.hpp"
 #include "app/frame_timings.hpp"
 #include "app/loaded_scene.hpp"
+#include "app/program_restart.hpp"
 #include "app/render_window.hpp"
 #include "app/self_test.hpp"
 #ifdef _WIN32
@@ -53,6 +54,8 @@ int fail(const QString& why) {
 } // namespace
 
 int main(int argc, char** argv) {
+    // Before Qt takes its own options out
+    const std::vector<std::string> startedWith(argv, argv + argc);
 #ifdef _WIN32
     lcd::startOnWindows();
 #endif
@@ -159,6 +162,17 @@ int main(int argc, char** argv) {
                 "liveries, or of the listed models whose ids follow, as in 20,ID,ID.")
             .arg(lcd::CarField::kMostCars),
         "count");
+    const QCommandLineOption ghost(
+        "ghost",
+        "The ghost drives the lap in FILE, saved here or by the web version, for the "
+        "circuit shown.",
+        "FILE");
+    const QCommandLineOption replay(
+        "replay",
+        "With --player or --autopilot: after so many seconds the drive so far is played back, at this speed "
+        "or 1, below 0 "
+        "from its end backwards, such as 20 or 20,-2. Esc goes to the pause menu.",
+        "seconds[,speed]");
     const QCommandLineOption fieldApart("field-apart",
                                         "The cars of --field start in a bunch before the player's, so many metres "
                                         "from each other, instead of all round the lap.",
@@ -191,11 +205,12 @@ int main(int argc, char** argv) {
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
-    options.addOptions({effects,      weather,      time,       graphics,  validate,  shadows,  selfTest,
-                        timings,      tone,         carFile,    trackFile, modFolder, view,     at,
-                        braking,      dirt,         recording,  drive,     autopilot, player,   feedback, pits, crash,
-                        settingsFile, kit,          fullscreen, windowed,  dev,       odometer, usage,
-                        fullGarage,   crowdFlashes, flags,      cloudSeed, field, fieldApart});
+    options.addOptions({effects, weather,    time,      graphics,     validate,     shadows,    selfTest,
+                        timings, tone,       carFile,   trackFile,    modFolder,    view,       at,
+                        braking, dirt,       recording, drive,        autopilot,    player,     feedback,
+                        pits,    crash,      replay,    settingsFile, kit,          fullscreen, windowed,
+                        dev,     odometer,   usage,     fullGarage,   crowdFlashes, flags,      cloudSeed,
+                        field,   fieldApart, ghost});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -311,6 +326,11 @@ int main(int argc, char** argv) {
     lcd::ContentPlaces places;
     // The self-test's own package, to choose: as long as the program runs
     QTemporaryDir selfTestMods;
+    QTemporaryDir selfTestOwn;
+    const auto pathOfText = [](const std::string& utf8) {
+        return std::filesystem::path(QString::fromStdString(utf8).toStdU16String());
+    };
+    std::filesystem::path usualOwn = pathOfText(lcd::ownModFolder().toStdString());
     if (options.isSet(selfTest)) {
         try {
             if (!selfTestMods.isValid())
@@ -320,12 +340,18 @@ int main(int argc, char** argv) {
             return fail(QString::fromUtf8(e.what()));
         }
         places.modFolders.emplace_back(selfTestMods.path().toStdString());
+        // Beside it, for what the self-test imports
+        places.own = std::filesystem::path(selfTestOwn.path().toStdString()) / "mods";
+        usualOwn = *places.own;
     }
     for (const QString& folder : options.values(modFolder))
         places.modFolders.emplace_back(folder.toStdString());
-    if (!options.isSet(selfTest))
-        for (const QString& folder : lcd::modFolders())
-            places.modFolders.emplace_back(folder.toStdString());
+    if (!options.isSet(selfTest)) {
+        places.own = keptChoice.modFolder ? pathOfText(*keptChoice.modFolder) : usualOwn;
+        if (const QString folder = lcd::repositoryModFolder(); !folder.isEmpty())
+            places.laterFolders.emplace_back(folder.toStdString());
+    }
+    places.off.insert(keptChoice.modsOff.begin(), keptChoice.modsOff.end());
     places.builtIn = lcd::builtInFolder().toStdString();
     const auto game = std::make_shared<const lcd::GameContent>(lcd::readGameContent(places));
     for (const lcd::ContentPackage& package : game->packages)
@@ -427,6 +453,7 @@ int main(int argc, char** argv) {
         return fail(QString("No Vulkan here (error %1)").arg(instance.errorCode()));
 
     int exitCode = 0;
+    bool startAgain = false;
     {
         lcd::RenderWindow window(instance, game, std::move(*car), std::move(*track),
                                  {.file = options.value(recording).toStdString(),
@@ -504,7 +531,18 @@ int main(int argc, char** argv) {
             window.scene().useSettings(lcd::SettingsFile(settings));
             // The garage's setups beside them, as the web keeps them apart in the browser
             window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
+            window.scene().useLaps(lcd::LapFiles(settings.parent_path() / "laps"));
+            window.scene().useRecord(lcd::DriverRecord(settings.parent_path()));
         }
+        window.scene().mods().setPlaces(places, *game, usualOwn);
+        if (!options.isSet(selfTest))
+            window.scene().mods().converter().setPlaces(
+                lcd::converterBundle().isEmpty()
+                    ? std::nullopt
+                    : std::optional(pathOfText(lcd::converterBundle().toStdString())),
+                pathOfText(lcd::converterFolder().toStdString()));
+        if (options.isSet(ghost) && !window.scene().raceGhost(options.value(ghost)))
+            return fail(window.scene().problem());
         window.scene().forceEffects(forced, flames);
         if (hour)
             window.scene().startAt(*hour);
@@ -513,6 +551,14 @@ int main(int argc, char** argv) {
         // Quit on the title screen (or Ctrl+Q): as the window's own close button
         QObject::connect(&window.scene(), &lcd::SceneControls::quitAsked, &window, &QWindow::close,
                          Qt::QueuedConnection);
+        // The Mods panel's Restart now: closed as usual, then started again below
+        QObject::connect(
+            &window.scene(), &lcd::SceneControls::programRestartAsked, &window,
+            [&] {
+                startAgain = true;
+                window.close();
+            },
+            Qt::QueuedConnection);
         if (options.isSet(feedback))
             window.scene().turnForceFeedback(true);
         if (options.isSet(odometer))
@@ -531,6 +577,11 @@ int main(int argc, char** argv) {
                 window.scene().setLive(true);
             if (!window.scene().live())
                 return fail("This car has no physics to drive it with");
+            if (options.isSet(replay)) {
+                const QStringList when = options.value(replay).split(',');
+                const double speed = when.size() > 1 ? when[1].toDouble() : 1.0;
+                window.scene().replayAfter(when[0].toDouble(), speed != 0.0 ? speed : 1.0);
+            }
             if (options.isSet(pits))
                 window.scene().startInPits(options.value(pits).toDouble());
             if (options.isSet(crash)) {
@@ -554,5 +605,7 @@ int main(int argc, char** argv) {
     // The renderer is gone by now, and validation has seen whether it cleaned up
     if (exitCode == 0 && validationMessages > 0)
         return fail("FAIL: Vulkan's validation complained while closing");
+    if (exitCode == 0 && startAgain && !lcd::startProgramAgain(startedWith))
+        return fail("The program couldn't start again: start it once more yourself");
     return exitCode;
 }

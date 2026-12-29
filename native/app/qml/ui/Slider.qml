@@ -11,6 +11,11 @@ Item {
     property real from: 0
     property real to: 100
     property real step: 1
+    /// The arrows'
+    property real keyStep: step
+    /// Without a tick for each step
+    property bool quiet: false
+    property real thickness: 6
     /// A tenth of the range by default
     property real bigStep: Math.max(step, Math.round((to - from) / 10 / step) * step)
     /// Written after the value, as "%"
@@ -42,7 +47,8 @@ Item {
         const snapped = Math.min(to, Math.max(from, from + Math.round((next - from) / step) * step));
         const clean = Number(snapped.toFixed(decimals));
         if (clean !== value) {
-            UiSounds.cue("tick", slider, (clean - from) / span);
+            if (!quiet)
+                UiSounds.cue("tick", slider, (clean - from) / span);
             moved(clean);
         }
     }
@@ -62,7 +68,7 @@ Item {
             return;
         event.accepted = true;
         repeats = event.isAutoRepeat ? repeats + 1 : 0;
-        const size = (event.modifiers & Qt.ShiftModifier) || repeats >= 6 ? bigStep : step;
+        const size = (event.modifiers & Qt.ShiftModifier) || repeats >= 6 ? bigStep : keyStep;
         commit(value + (event.key === Qt.Key_Right ? size : -size));
     }
     Keys.onReleased: event => {
@@ -90,8 +96,8 @@ Item {
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width
-            height: 6
-            radius: 3
+            height: slider.thickness
+            radius: height / 2
             color: Theme.titanium
             clip: true
 

@@ -104,6 +104,9 @@ TEST_CASE("the presets, the pit plans and the menu's tab are kept in the setting
     // Anything else is no tab
     CHECK(parsePlayerSettings(R"({"desktop": {"mfdTab": "race", "mfdSheet": "energy"}})") == PlayerSettings{});
     CHECK(parsePlayerSettings(R"({"desktop": {"mfdTab": "pit"}})").mfdTab == "pit");
+    CHECK(parsePlayerSettings(R"({"desktop": {"racingLinePage": "order"}})").racingLinePage == "order");
+    CHECK(parsePlayerSettings(R"({"desktop": {"racingLinePage": "laps"}})").racingLinePage == "tyres");
+    CHECK(parsePlayerSettings(R"({"desktop": {"endurancePage": "laps"}})").endurancePage == "laps");
     // And no plan: the usual ones stand in for what can't be read, each for itself
     const auto plans = [](const char* json) { return parsePlayerSettings(json).pitPlans; };
     CHECK(plans(R"({"desktop": {"pitPlans": 3}})") == lcd::kUsualPitPlans);

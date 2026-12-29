@@ -1,8 +1,11 @@
 #include "sim/lap_delta.hpp"
 
+#include "sim/lap_recording.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace lcd {
 
@@ -20,7 +23,47 @@ std::size_t traceLength(double trackLengthM) {
 
 } // namespace
 
-LapDeltaTracker::LapDeltaTracker(double trackLengthM) : current_(traceLength(trackLengthM), kNaN) {}
+LapDeltaTracker::LapDeltaTracker(double trackLengthM)
+    : current_(traceLength(trackLengthM), kNaN), length_(trackLengthM) {}
+
+void LapDeltaTracker::setReference(const LapRecording* lap) {
+    best_.reset();
+    given_.reset();
+    if (lap == nullptr || lap->samples() < 2)
+        return;
+    // By the share of the lap, should the circuit have been measured anew since
+    const double scale = lap->trackLength ? length_ / *lap->trackLength : 1.0;
+    std::vector<double> trace(current_.size(), kNaN);
+    // The first sample is a moment after the line
+    double beforeS = 0.0;
+    double beforeT = 0.0;
+    double laps = 0.0;
+    for (std::size_t i = 0; i < lap->samples(); i++) {
+        const double t = lap->at(i, kLapTime) * 1000.0;
+        double s = lap->at(i, kLapPlace) * scale + laps;
+        // Over the line, a little before the lap's clock says so or at its end
+        if (s < beforeS - length_ / 2.0) {
+            laps += length_;
+            s += length_;
+        } else if (i == 0 && s > length_ / 2.0) {
+            continue;
+        }
+        if (s <= beforeS)
+            continue;
+        for (double b = std::ceil(beforeS / kBucketM); b * kBucketM <= s; b++)
+            if (b < static_cast<double>(trace.size()) && std::isnan(trace[static_cast<std::size_t>(b)]))
+                trace[static_cast<std::size_t>(b)] =
+                    beforeT + (t - beforeT) * ((b * kBucketM - beforeS) / (s - beforeS));
+        beforeS = s;
+        beforeT = t;
+    }
+    const auto filled =
+        static_cast<double>(std::ranges::count_if(trace, [](double v) { return !std::isnan(v); }));
+    if (!(filled > static_cast<double>(trace.size()) * 0.9))
+        return;
+    best_ = std::move(trace);
+    given_ = lap->time;
+}
 
 void LapDeltaTracker::update(const LapSample& t) {
     std::vector<double>& cur = current_;
@@ -36,8 +79,11 @@ void LapDeltaTracker::update(const LapSample& t) {
         // Lap completed: keep its trace when it is the new best and was recorded all the way round
         const std::optional<double> lap = t.lastLapTimeMs;
         const auto filled = static_cast<double>(std::count_if(cur.begin(), cur.end(), [](double v) { return !std::isnan(v); }));
-        if (lap && t.bestLapTimeMs && *lap == *t.bestLapTimeMs && filled > static_cast<double>(cur.size()) * 0.9)
+        if (lap && t.bestLapTimeMs && *lap == *t.bestLapTimeMs && (!given_ || *lap < *given_) &&
+            filled > static_cast<double>(cur.size()) * 0.9) {
             best_ = cur;
+            given_.reset();
+        }
         std::fill(cur.begin(), cur.end(), kNaN);
         lap_ = t.lapCount;
         lastBucket_ = -1.0;
@@ -94,6 +140,7 @@ std::optional<double> LapDeltaTracker::referenceGapS(double fromM, double toM, d
 
 void LapDeltaTracker::reset() {
     best_.reset();
+    given_.reset();
     restartLap();
 }
 

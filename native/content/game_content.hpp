@@ -5,6 +5,7 @@
 #include <array>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -108,6 +109,16 @@ struct ContentPackage {
     std::optional<Manifest> manifest;
     /// Why it adds nothing, or what of it was left out
     std::vector<std::string> errors;
+    enum class Source {
+        /// The player's own folder, where imports go
+        Own,
+        /// Another folder of packages
+        Folder,
+        BuiltIn
+    };
+    Source source = Source::Folder;
+    /// Switched off it is listed, and adds nothing
+    bool enabled = true;
 };
 
 struct GameContent {
@@ -129,10 +140,17 @@ struct GameContent {
 struct ContentPlaces {
     /// Folders of mod packages, the first first: a package in two is the first's. Each folder's `_index.json` lists
     /// its packages (`npm run mod -- index` writes one); without it, each folder in it with a `mod.json` is one.
-    std::vector<std::filesystem::path> modFolders;
+    std::vector<std::filesystem::path> modFolders{};
+    /// The player's own folder, after those: every package in it is one, whatever a list there says, as
+    /// imports go there. It needn't exist.
+    std::optional<std::filesystem::path> own{};
+    /// More folders as `modFolders`, after the player's own
+    std::vector<std::filesystem::path> laterFolders{};
     /// The built-in content (`test-content` in the repository): mod packages up to three folders down, after the
     /// mod folders', and the Test Pad
-    std::optional<std::filesystem::path> builtIn;
+    std::optional<std::filesystem::path> builtIn{};
+    /// The ids of packages switched off
+    std::set<std::string> off{};
 };
 
 /// Finds, reads and checks the packages, and lists what they add. Never throws: what can't be read is a package's

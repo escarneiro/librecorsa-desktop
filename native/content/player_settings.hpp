@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/bindings.hpp"
+#include "content/hud_parts.hpp"
 #include "content/tuner_presets.hpp"
 #include "sim/camera_feel.hpp"
 #include "sim/driver_seat.hpp"
@@ -76,8 +77,16 @@ struct PadSettings {
     bool operator==(const PadSettings&) const = default;
 };
 
-/// `wheel`: the base, its pedals and its force (per-car strengths and telemetry are left alone, and the
-/// bindings, which go by the browser's numbers)
+/// A car's own force, in the place of the wheel's
+struct CarForce {
+    double gain = 1.0;
+    double minForce = 0.0;
+
+    bool operator==(const CarForce&) const = default;
+};
+
+/// `wheel`: the base, its pedals and its force (telemetry is left alone, and the bindings, which go by the
+/// browser's numbers)
 struct WheelSettings {
     /// "direct_drive" or "belt_gear"
     std::string type = "direct_drive";
@@ -90,6 +99,8 @@ struct WheelSettings {
     bool ffbEnabled = false;
     double ffbGain = 1.0;
     double ffbMinForce = 0.0;
+    /// By car, as its garage goes (`CarData::garageKey`): `ffbPerCar`
+    std::map<std::string, CarForce> carForces;
     double ffbCurve = 1.0;
     double ffbKerb = 0.35;
     double ffbAbs = 0.2;
@@ -162,6 +173,9 @@ struct ContentLibrary {
 inline constexpr std::size_t kLibraryFavoritesMost = 256;
 inline constexpr std::size_t kLibraryRecentMost = 12;
 
+/// More packages than anyone switches off
+inline constexpr std::size_t kModsOffMost = 1024;
+
 enum class LibraryKind { Cars, Circuits };
 
 /// Stars or unstars (the web's `toggleLibraryFavorite`): `ids` are the entry's (a venue gives every layout's, the one
@@ -204,6 +218,96 @@ struct RacePlan {
     bool operator==(const RacePlan&) const = default;
 };
 
+/// The parts of the HUD's GT-Like layout and what only it has (`hud.gtLike`)
+struct GtLikeSettings {
+    bool order = true;
+    bool timer = true;
+    /// A sound for a sector or a lap that is a best one
+    bool chimes = true;
+    bool map = true;
+    bool lapList = true;
+    bool cluster = true;
+    /// "auto" (round in road cars), "digital" or "analog"
+    std::string revCounter = "auto";
+    bool pedals = true;
+    bool tyres = true;
+    bool tyrePressure = false;
+    /// "auto" (while there is some), "always" or "off"
+    std::string damage = "auto";
+    /// The lamps of the aids and the warnings
+    bool aids = true;
+    bool blindSpot = true;
+    /// A sheet of its own in the in-car menu
+    bool mfdRadar = true;
+    bool overtake = true;
+    bool countdown = true;
+    bool countdownBeeps = true;
+    bool pitPanel = true;
+    bool session = true;
+    bool brakeCue = false;
+
+    bool operator==(const GtLikeSettings&) const = default;
+};
+
+/// The parts of the ACC-Like one (`hud.gtSim`)
+struct AccLikeSettings {
+    bool timing = true;
+    bool session = true;
+    /// Race control's calls and the pit stop are then its own; else the usual notices have them
+    bool banner = true;
+    bool relative = true;
+    bool radar = true;
+    bool cluster = true;
+    bool tyres = true;
+    bool damage = true;
+    bool pit = true;
+    /// "relative" (near on the road) or "standings"
+    std::string list = "relative";
+    /// "small", "medium" or "large"
+    std::string radarSize = "medium";
+
+    /// Of its usual size
+    double radarScale() const { return radarSize == "small" ? 0.8 : radarSize == "large" ? 1.25 : 1.0; }
+    bool operator==(const AccLikeSettings&) const = default;
+};
+
+/// The parts of the TinyPedal one (`hud.tinyPedal`)
+struct TinyPedalSettings {
+    bool session = true;
+    bool timing = true;
+    bool deltabest = true;
+    bool flag = true;
+    bool gear = true;
+    bool rpmLed = true;
+    bool trailing = true;
+    bool pedal = true;
+    bool steeringWheel = true;
+    bool onboard = true;
+    bool fuel = true;
+    bool tyreTemp = true;
+    bool tyreWear = true;
+    bool brakeTemp = true;
+    bool trackMap = true;
+    bool weather = true;
+    bool radar = true;
+    bool damage = true;
+    // Off until asked for
+    bool frictionCircle = false;
+    bool tyrePressure = false;
+    bool brakePressure = false;
+    bool steeringMeter = false;
+    bool wheelTelemetry = false;
+    bool suspension = false;
+    bool pitEstimate = false;
+    bool navigation = false;
+    /// "relative" (near on the road), "standings", "both" or "off"
+    std::string list = "relative";
+    /// "small", "medium" or "large"
+    std::string radarSize = "medium";
+
+    bool operator==(const TinyPedalSettings&) const = default;
+};
+
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
     /// reads as none), or none for the car's own
@@ -235,6 +339,8 @@ struct PlayerSettings {
     /// The racing line on the road (`racingLine`)
     bool racingLine = true;
     RacingLineSettings line;
+    /// A best lap's ghost drives along in practice (`ghost`)
+    bool ghost = true;
     /// The way into the pit box on the road, once called in (`pitGuide`)
     bool pitGuide = true;
     /// What each key does (`keys`; the port's own actions in `desktop.keys`), and each of a gamepad's buttons
@@ -252,8 +358,34 @@ struct PlayerSettings {
     std::string speedUnit = "kmh";
     /// The HUD's circuit map: the whole lap, "full", or zoomed round the car, "local" (`hud.mapMode`)
     std::string mapMode = "full";
+    /// Times the HUD's usual size (`hud.scale`)
+    double hudScale = 1.0;
+    /// The cars close by, round the player's in the middle of the screen (`hud.radar`)
+    bool radar = true;
+    /// Names over the other cars (`hud.showPlayerNames`)
+    bool carNames = true;
+    /// The gaps to those next in a race's order (`hud.splitGaps`)
+    bool splitGaps = true;
+    /// The bar beside the delta to the best lap (`hud.deltaBar`)
+    bool deltaBar = true;
+    /// What the last lap was like, once it is over, in practice (`hud.lapSummary`)
+    bool lapSummary = true;
+    /// How the tyres, the suspension and the air work (`hud.engineeringTelemetry`)
+    bool suspensionCard = false;
+    /// The trace of the pedals and the steering beside a wheel's force meter too (`hud.inputTrace`)
+    bool inputTrace = false;
+    /// The followed car's speed, gear, place and inputs in a replay (`hud.replayHud`)
+    bool replayHud = true;
+    /// Frames a second in the corner (`hud.showFps`)
+    bool showFps = false;
+    /// A tone just under the limiter, to change up at (`hud.shiftBeep`)
+    bool shiftBeep = false;
     /// The mirror at the top of the screen: "auto", "always" or "off" (`hud.virtualMirror`)
     std::string virtualMirror = "auto";
+    /// Which HUD it is (`hud.preset`, by the web's names); one that isn't here yet shows as Blade
+    std::string hudLayout = "blade";
+    /// Where its groups were moved to, for each layout (`hud.parts`)
+    HudParts hudParts;
     /// The HUD's warnings: "full", or "compact", one slim line each (`hud.noticeSize`)
     std::string noticeSize = "full";
     /// The gaps of the HUD's order: to the car ahead ("interval": the Blade's are then to the player) or
@@ -265,13 +397,25 @@ struct PlayerSettings {
     std::string raceMessages = "all";
     /// A card for each of a race's events: a stop, a new leader, the fastest lap (`hud.raceEventCards`)
     bool raceCards = true;
+    /// The podium over the whole screen after a race (`hud.fullPodium`)
+    bool fullPodium = true;
+    /// A camera round the car while the grid waits for the lights (`hud.gtLike.startCamera`: the web has it
+    /// with its GT-Like HUD only)
+    bool startCamera = true;
+    GtLikeSettings gtLike;
+    AccLikeSettings accLike;
+    TinyPedalSettings tinyPedal;
     /// The in-car menu closes by itself 3.5 s after the last press, where a press opened it
     /// (`hud.mfdAutoCollapse`)
     bool mfdFolds = false;
-    /// The tab and sheet it last had open, "car", "pit" or "info", and "rel", "stnd" or "tyre" (`desktop.mfdTab`,
-    /// `desktop.mfdSheet`: the web keeps them in the browser's storage)
+    /// The tab and sheet it last had open, "car", "pit" or "info", and "rel", "stnd", "tyre" or "radar"
+    /// (`desktop.mfdTab`, `desktop.mfdSheet`: the web keeps them in the browser's storage)
     std::string mfdTab = "info";
     std::string mfdSheet = "rel";
+    /// The page that the Racing line and Endurance layouts of the HUD last had open (kept there by the web
+    /// too)
+    std::string racingLinePage = "tyres";
+    std::string endurancePage = "tyres";
     /// The plans for a stop (`desktop.pitPlans`: in the browser's storage too)
     PitPlans pitPlans = kUsualPitPlans;
     /// `tunerPresets`
@@ -331,6 +475,10 @@ struct PlayerSettings {
     /// "windowed" or "fullscreen" (`desktop.windowMode`): the desktop version's own, which the web leaves to the
     /// browser; its rules never read a `desktop` key, so the web version leaves it alone
     std::string windowMode = "windowed";
+    /// What drives (`desktop.activeDevice`): "auto", "keyboard", "controller" or "wheel". The desktop
+    /// version's own again: the web's `device` says only what its pages speak of, and its wheel drives
+    /// whenever it is plugged in
+    std::string activeDevice = "auto";
     /// The car and circuit to drive (`desktop.car`, `desktop.track`): the web keeps them apart from its settings
     /// (`bugesera.vehicle`, `bugesera.track` in the browser's storage); none for the defaults
     std::optional<std::string> car;
@@ -338,6 +486,11 @@ struct PlayerSettings {
     /// The livery chosen for each car, by their ids (`desktop.carSkins`): the web's `librecorsa.carSkins`, which it
     /// too keeps apart from its settings
     std::map<std::string, std::string> carSkins;
+    /// The mod packages switched off, by id (`desktop.modsOff`): the web's `librecorsa.mods.disabled`, kept
+    /// apart too
+    std::vector<std::string> modsOff;
+    /// The player's own folder of mod packages (`desktop.modFolder`); none for the usual one
+    std::optional<std::string> modFolder;
     /// Favourites and recents (`library`). Read as the web reads them, but for ids with ":" and "/" (a mod's
     /// `mod:author.name/id`), which the web's reader drops, so that its favourite mods are gone on the next start
     ContentLibrary library;

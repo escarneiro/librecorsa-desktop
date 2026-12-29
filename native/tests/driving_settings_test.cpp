@@ -162,6 +162,14 @@ TEST_CASE("each setting reaches its place") {
                                .abs = 0.9,
                                .slip = 0.3,
                                .shift = 0.45});
+
+    // A car's own strength and minimum force come before the wheel's, and nothing else of it changes
+    w.carForces["mine"] = {0.8, 0.03};
+    checkSame(ffbSettings(w, "another"), ffbSettings(w));
+    FfbSettings own = ffbSettings(w);
+    own.gain = 0.8;
+    own.minForce = 0.03;
+    checkSame(ffbSettings(w, "mine"), own);
 }
 
 TEST_CASE("a base's own settings fill only what the player left alone") {

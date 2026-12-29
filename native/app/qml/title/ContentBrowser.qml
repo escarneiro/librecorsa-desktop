@@ -538,6 +538,72 @@ FocusScope {
                     }
                 }
 
+                // The best laps there: four cars', the driven one's among them
+                Column {
+                    width: parent.width
+                    spacing: 6
+                    visible: !browser.cars && (browser.detail.bests || []).length > 0
+
+                    UiText {
+                        role: "fieldLabel"
+                        text: "Personal best"
+                    }
+                    Repeater {
+                        model: browser.cars ? [] : (browser.detail.bests || [])
+
+                        delegate: Item {
+                            id: bestRow
+
+                            required property var modelData
+                            readonly property bool current: modelData.own && !modelData.older
+
+                            objectName: "detailBest"
+                            width: paneColumn.width
+                            height: bestFigure.height
+
+                            UiText {
+                                id: bestCar
+
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, parent.width - bestFigure.width - 24 - (oldTag.visible ? oldTag.width + 6 : 0))
+                                elide: Text.ElideRight
+                                size: 13
+                                weight: bestRow.modelData.own ? 600 : 400
+                                color: bestRow.modelData.own ? Theme.chalk : Theme.fog
+                                text: bestRow.modelData.car
+                            }
+                            UiText {
+                                id: oldTag
+
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: bestCar.width + 6
+                                visible: bestRow.modelData.older
+                                size: 11
+                                color: Theme.slate
+                                text: "Old physics"
+                            }
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: bestFigure.x - 18
+                                visible: bestRow.current
+                                name: "lapTimes"
+                                size: 12
+                                colour: Theme.best
+                            }
+                            UiText {
+                                id: bestFigure
+
+                                x: parent.width - width
+                                role: "mono"
+                                size: 13
+                                weight: 600
+                                color: bestRow.modelData.older ? Theme.fog : bestRow.modelData.own ? Theme.best : Theme.chalk
+                                text: bestRow.modelData.time
+                            }
+                        }
+                    }
+                }
+
                 // A venue's layouts
                 Column {
                     width: parent.width
@@ -869,6 +935,41 @@ FocusScope {
                 colour: Theme.slate
             }
         ]
+        // The best lap there: the driven car's own, else another's by its name
+        note: Row {
+            readonly property var best: tile.card.best || ({})
+
+            objectName: "cardBest"
+            width: parent.width
+            height: best.time !== undefined ? implicitHeight : 0
+            visible: best.time !== undefined
+            spacing: 6
+
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "lapTimes"
+                size: 12
+                colour: parent.best.own && !parent.best.older ? Theme.best : Theme.slate
+            }
+            UiText {
+                id: bestTime
+
+                anchors.verticalCenter: parent.verticalCenter
+                role: "mono"
+                size: 12
+                weight: 600
+                color: parent.best.own && !parent.best.older ? Theme.chalk : Theme.fog
+                text: parent.best.time || ""
+            }
+            UiText {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x
+                elide: Text.ElideRight
+                size: 11
+                color: Theme.slate
+                text: parent.best.own ? (parent.best.older ? "Old physics" : "") : (parent.best.car || "") + (parent.best.older ? " · Old" : "")
+            }
+        }
         overlay: Badge {
             visible: tile.card.inUse === true
             text: "In use"

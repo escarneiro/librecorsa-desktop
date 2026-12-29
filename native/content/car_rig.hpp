@@ -53,6 +53,8 @@ public:
     TyreSeating::Wheels seatedWheels(const std::array<std::optional<TyreSection>, kWheels>& tyres) const;
     /// On level ground at this place, with its wheels straight
     CarPose atRest(const Vector3& position, double yaw) const;
+    /// Puts the wheels of a car of which only the place is known where they are at rest
+    void standOn(CarPose& car, const CarShape& shape) const;
 
     /// The place on the car that a view is from, with the body as low as it sits, before the player's own
     /// seat and field of view (seatedEye); none for a view from outside, or one this car's model doesn't have

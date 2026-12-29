@@ -60,7 +60,7 @@ var rows = {
   "id": "racingLineFollowsGrip",
   "kind": "toggle",
   "label": "Braking points follow grip",
-  "hint": "Adjusts the line to current grip: earlier braking in the wet, with more fuel, or on cold or worn tyres. Does not affect the car or AI.",
+  "hint": "Adjusts the line and the HUD's gear hint and braking cue to current grip: earlier in the wet, with more fuel, or on cold or worn tyres. Does not affect the car or AI.",
   "advanced": false,
   "key": "racingLineStyle.followsGrip",
   "def": true
@@ -232,6 +232,15 @@ var rows = {
     "label": "Braking colour"
    }
   ]
+ },
+ "ghost": {
+  "id": "ghost",
+  "kind": "toggle",
+  "label": "Best-lap ghost",
+  "hint": null,
+  "advanced": false,
+  "key": "ghost",
+  "def": true
  },
  "pitGuide": {
   "id": "pitGuide",
@@ -4502,6 +4511,136 @@ var rows = {
    }
   ]
  },
+ "hudScale": {
+  "id": "hudScale",
+  "kind": "slider",
+  "label": "Size",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.scale",
+  "def": 1,
+  "min": 0.75,
+  "max": 1.5,
+  "step": 0.05,
+  "values": [
+   0.75,
+   0.8,
+   0.85,
+   0.9,
+   0.95,
+   1,
+   1.05,
+   1.1,
+   1.15,
+   1.2,
+   1.25,
+   1.3,
+   1.35,
+   1.4,
+   1.45,
+   1.5
+  ],
+  "labels": [
+   "75%",
+   "80%",
+   "85%",
+   "90%",
+   "95%",
+   "100%",
+   "105%",
+   "110%",
+   "115%",
+   "120%",
+   "125%",
+   "130%",
+   "135%",
+   "140%",
+   "145%",
+   "150%"
+  ],
+  "mark": 1
+ },
+ "radar": {
+  "id": "radar",
+  "kind": "toggle",
+  "label": "Proximity radar",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.radar",
+  "def": true
+ },
+ "showPlayerNames": {
+  "id": "showPlayerNames",
+  "kind": "toggle",
+  "label": "Player nameplates",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.showPlayerNames",
+  "def": true
+ },
+ "splitGaps": {
+  "id": "splitGaps",
+  "kind": "toggle",
+  "label": "Split gaps",
+  "hint": null,
+  "advanced": true,
+  "key": "hud.splitGaps",
+  "def": true
+ },
+ "deltaBar": {
+  "id": "deltaBar",
+  "kind": "toggle",
+  "label": "Delta bar",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.deltaBar",
+  "def": true
+ },
+ "lapSummary": {
+  "id": "lapSummary",
+  "kind": "toggle",
+  "label": "Lap summary",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.lapSummary",
+  "def": true
+ },
+ "engineeringTelemetry": {
+  "id": "engineeringTelemetry",
+  "kind": "toggle",
+  "label": "Suspension & aero telemetry",
+  "hint": "Live wheel grip, bumpstop travel, ride height, aero balance and diff lock",
+  "advanced": false,
+  "key": "hud.engineeringTelemetry",
+  "def": false
+ },
+ "inputTrace": {
+  "id": "inputTrace",
+  "kind": "toggle",
+  "label": "Input trace",
+  "hint": null,
+  "advanced": true,
+  "key": "hud.inputTrace",
+  "def": false
+ },
+ "showFps": {
+  "id": "showFps",
+  "kind": "toggle",
+  "label": "Frame rate counter",
+  "hint": "Shows frames per second in the top-right corner while driving",
+  "advanced": false,
+  "key": "hud.showFps",
+  "def": false
+ },
+ "shiftBeep": {
+  "id": "shiftBeep",
+  "kind": "toggle",
+  "label": "Shift beep",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.shiftBeep",
+  "def": false
+ },
  "mapMode": {
   "id": "mapMode",
   "kind": "segmented",
@@ -4558,6 +4697,639 @@ var rows = {
     "label": "Penalties only"
    }
   ]
+ },
+ "fullPodium": {
+  "id": "fullPodium",
+  "kind": "toggle",
+  "label": "Full-screen podium",
+  "hint": "Shows the top three on the podium, top ten and fastest lap after an AI race. Press any key to close.",
+  "advanced": false,
+  "key": "hud.fullPodium",
+  "def": true
+ },
+ "gtLike.order": {
+  "id": "gtLike.order",
+  "kind": "toggle",
+  "label": "Running order",
+  "hint": "Shows your position and nearby cars with gaps, gap bars and trend arrows.",
+  "advanced": false,
+  "key": "hud.gtLike.order",
+  "def": true
+ },
+ "gtLike.timer": {
+  "id": "gtLike.timer",
+  "kind": "toggle",
+  "label": "Lap timer",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.timer",
+  "def": true
+ },
+ "gtLike.chimes": {
+  "id": "gtLike.chimes",
+  "kind": "toggle",
+  "label": "Fastest-sector chimes",
+  "hint": "Plays a chime on personal-best sectors or laps, and a brighter tone for session bests.",
+  "advanced": false,
+  "key": "hud.gtLike.chimes",
+  "def": true
+ },
+ "gtLike.map": {
+  "id": "gtLike.map",
+  "kind": "toggle",
+  "label": "Circuit map",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.map",
+  "def": true
+ },
+ "gtLike.lapList": {
+  "id": "gtLike.lapList",
+  "kind": "toggle",
+  "label": "Lap list",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.lapList",
+  "def": true
+ },
+ "gtLike.cluster": {
+  "id": "gtLike.cluster",
+  "kind": "toggle",
+  "label": "Speed and revs",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.cluster",
+  "def": true
+ },
+ "gtLike.revCounter": {
+  "id": "gtLike.revCounter",
+  "kind": "segmented",
+  "label": "Rev counter",
+  "hint": "Auto uses an analogue dial for road and classic cars, and a digital bar for race cars.",
+  "advanced": false,
+  "key": "hud.gtLike.revCounter",
+  "def": "auto",
+  "options": [
+   {
+    "id": "auto",
+    "label": "Auto"
+   },
+   {
+    "id": "digital",
+    "label": "Digital"
+   },
+   {
+    "id": "analog",
+    "label": "Analogue"
+   }
+  ]
+ },
+ "gtLike.pedals": {
+  "id": "gtLike.pedals",
+  "kind": "toggle",
+  "label": "Pedal bars",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.pedals",
+  "def": true
+ },
+ "gtLike.tyres": {
+  "id": "gtLike.tyres",
+  "kind": "toggle",
+  "label": "Tyres",
+  "hint": "Inner, middle and outer temperature and wear for each tyre.",
+  "advanced": false,
+  "key": "hud.gtLike.tyres",
+  "def": true
+ },
+ "gtLike.tyrePressure": {
+  "id": "gtLike.tyrePressure",
+  "kind": "toggle",
+  "label": "Tyre pressures",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.tyrePressure",
+  "def": false
+ },
+ "gtLike.damage": {
+  "id": "gtLike.damage",
+  "kind": "segmented",
+  "label": "Damage",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.damage",
+  "def": "auto",
+  "options": [
+   {
+    "id": "auto",
+    "label": "When damaged"
+   },
+   {
+    "id": "always",
+    "label": "Always"
+   },
+   {
+    "id": "off",
+    "label": "Off"
+   }
+  ]
+ },
+ "gtLike.aids": {
+  "id": "gtLike.aids",
+  "kind": "toggle",
+  "label": "Aid lamps",
+  "hint": "ABS, TC, steering assist, pit limiter, lights and warnings: dim when off, lit when enabled, bright when active.",
+  "advanced": false,
+  "key": "hud.gtLike.aids",
+  "def": true
+ },
+ "gtLike.blindSpot": {
+  "id": "gtLike.blindSpot",
+  "kind": "toggle",
+  "label": "Blind-spot arcs",
+  "hint": "Side-edge arc that fills as an adjacent car overlaps yours. When off, shows the proximity radar instead.",
+  "advanced": false,
+  "key": "hud.gtLike.blindSpot",
+  "def": true
+ },
+ "gtLike.mfdRadar": {
+  "id": "gtLike.mfdRadar",
+  "kind": "toggle",
+  "label": "Radar page in the MFD",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.mfdRadar",
+  "def": true
+ },
+ "gtLike.overtake": {
+  "id": "gtLike.overtake",
+  "kind": "toggle",
+  "label": "Overtake card",
+  "hint": "Briefly shows the car, model and driver after an overtake in a race.",
+  "advanced": false,
+  "key": "hud.gtLike.overtake",
+  "def": true
+ },
+ "gtLike.startCamera": {
+  "id": "gtLike.startCamera",
+  "kind": "toggle",
+  "label": "Start camera",
+  "hint": "Orbits your car on the grid while it waits after qualifying, returning to your driving view before the lights.",
+  "advanced": false,
+  "key": "hud.gtLike.startCamera",
+  "def": true
+ },
+ "gtLike.countdown": {
+  "id": "gtLike.countdown",
+  "kind": "toggle",
+  "label": "Start countdown",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.countdown",
+  "def": true
+ },
+ "gtLike.countdownBeeps": {
+  "id": "gtLike.countdownBeeps",
+  "kind": "toggle",
+  "label": "Countdown beeps",
+  "hint": null,
+  "advanced": false,
+  "key": "hud.gtLike.countdownBeeps",
+  "def": true
+ },
+ "gtLike.pitPanel": {
+  "id": "gtLike.pitPanel",
+  "kind": "toggle",
+  "label": "Pit-lane panel",
+  "hint": "Shows pit limiter status, speed vs limit, distance to your box and planned stop in the pit lane.",
+  "advanced": false,
+  "key": "hud.gtLike.pitPanel",
+  "def": true
+ },
+ "gtLike.session": {
+  "id": "gtLike.session",
+  "kind": "toggle",
+  "label": "Session info",
+  "hint": "Session clock, time of day and weather.",
+  "advanced": false,
+  "key": "hud.gtLike.session",
+  "def": true
+ },
+ "gtLike.brakeCue": {
+  "id": "gtLike.brakeCue",
+  "kind": "toggle",
+  "label": "Braking cue",
+  "hint": "Flashes \"Brake\" ahead of each braking point.",
+  "advanced": false,
+  "key": "hud.gtLike.brakeCue",
+  "def": false
+ },
+ "gtSim.timing": {
+  "id": "gtSim.timing",
+  "kind": "toggle",
+  "label": "Timing plate",
+  "hint": "Position, current lap and delta, plus best, last and predicted lap times.",
+  "advanced": false,
+  "key": "hud.gtSim.show.timing",
+  "def": true
+ },
+ "gtSim.session": {
+  "id": "gtSim.session",
+  "kind": "toggle",
+  "label": "Session bar",
+  "hint": "Laps or time remaining, session type and time of day.",
+  "advanced": false,
+  "key": "hud.gtSim.show.session",
+  "def": true
+ },
+ "gtSim.banner": {
+  "id": "gtSim.banner",
+  "kind": "toggle",
+  "label": "Race messages",
+  "hint": "Displays flags, penalties, track limits and pit calls below the session bar. When off, uses the standard notifications and pit display.",
+  "advanced": false,
+  "key": "hud.gtSim.show.banner",
+  "def": true
+ },
+ "gtSim.relative": {
+  "id": "gtSim.relative",
+  "kind": "toggle",
+  "label": "Relative list",
+  "hint": "Races only.",
+  "advanced": false,
+  "key": "hud.gtSim.show.relative",
+  "def": true
+ },
+ "gtSim.list": {
+  "id": "gtSim.list",
+  "kind": "segmented",
+  "label": "List shows",
+  "hint": "Relative shows nearby cars on track; Standings shows the leader and positions around you. Press ' to switch while driving.",
+  "advanced": false,
+  "key": "hud.gtSim.list",
+  "def": "relative",
+  "options": [
+   {
+    "id": "relative",
+    "label": "Relative"
+   },
+   {
+    "id": "standings",
+    "label": "Standings"
+   }
+  ]
+ },
+ "gtSim.radar": {
+  "id": "gtSim.radar",
+  "kind": "toggle",
+  "label": "Radar",
+  "hint": "Also requires Proximity radar to be enabled.",
+  "advanced": false,
+  "key": "hud.gtSim.show.radar",
+  "def": true
+ },
+ "gtSim.radarSize": {
+  "id": "gtSim.radarSize",
+  "kind": "segmented",
+  "label": "Radar size",
+  "hint": "Also scales with HUD size; capped on small screens to avoid overlapping other panels.",
+  "advanced": false,
+  "key": "hud.gtSim.radarSize",
+  "def": "medium",
+  "options": [
+   {
+    "id": "small",
+    "label": "Small"
+   },
+   {
+    "id": "medium",
+    "label": "Medium"
+   },
+   {
+    "id": "large",
+    "label": "Large"
+   }
+  ]
+ },
+ "gtSim.cluster": {
+  "id": "gtSim.cluster",
+  "kind": "toggle",
+  "label": "Instrument cluster",
+  "hint": "Gear, revs, speed, fuel, pedals and driver aids.",
+  "advanced": false,
+  "key": "hud.gtSim.show.cluster",
+  "def": true
+ },
+ "gtSim.tyres": {
+  "id": "gtSim.tyres",
+  "kind": "toggle",
+  "label": "Tyres",
+  "hint": "Tread temperatures, brakes, pressures and wear.",
+  "advanced": false,
+  "key": "hud.gtSim.show.tyres",
+  "def": true
+ },
+ "gtSim.damage": {
+  "id": "gtSim.damage",
+  "kind": "toggle",
+  "label": "Damage",
+  "hint": "Shown only when damaged.",
+  "advanced": false,
+  "key": "hud.gtSim.show.damage",
+  "def": true
+ },
+ "gtSim.pit": {
+  "id": "gtSim.pit",
+  "kind": "toggle",
+  "label": "Pit lane panel",
+  "hint": "Shown in the pit lane only.",
+  "advanced": false,
+  "key": "hud.gtSim.show.pit",
+  "def": true
+ },
+ "tinyPedal.session": {
+  "id": "tinyPedal.session",
+  "kind": "toggle",
+  "label": "Session bar",
+  "hint": "Session mode, clock, lap count, position and track-limit strikes.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.session",
+  "def": true
+ },
+ "tinyPedal.list": {
+  "id": "tinyPedal.list",
+  "kind": "segmented",
+  "label": "Race list",
+  "hint": "Show cars around you on track (Relative), the race order (Standings), both stacked, or neither.",
+  "advanced": false,
+  "key": "hud.tinyPedal.list",
+  "def": "relative",
+  "options": [
+   {
+    "id": "relative",
+    "label": "Relative"
+   },
+   {
+    "id": "standings",
+    "label": "Standings"
+   },
+   {
+    "id": "both",
+    "label": "Both"
+   },
+   {
+    "id": "off",
+    "label": "Off"
+   }
+  ]
+ },
+ "tinyPedal.timing": {
+  "id": "tinyPedal.timing",
+  "kind": "toggle",
+  "label": "Practice timing & sectors",
+  "hint": "Session, best, last and current lap times, sector splits and lap history.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.timing",
+  "def": true
+ },
+ "tinyPedal.deltabest": {
+  "id": "tinyPedal.deltabest",
+  "kind": "toggle",
+  "label": "Deltabest bar",
+  "hint": "Live delta bar and estimated lap time.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.deltabest",
+  "def": true
+ },
+ "tinyPedal.flag": {
+  "id": "tinyPedal.flag",
+  "kind": "toggle",
+  "label": "Flag bar",
+  "hint": "Pit limiter, flags, VSC, low fuel and finish alerts.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.flag",
+  "def": true
+ },
+ "tinyPedal.gear": {
+  "id": "tinyPedal.gear",
+  "kind": "toggle",
+  "label": "Gear, speed & RPM bar",
+  "hint": "Gear, speed, shift warning and RPM bar.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.gear",
+  "def": true
+ },
+ "tinyPedal.rpmLed": {
+  "id": "tinyPedal.rpmLed",
+  "kind": "toggle",
+  "label": "RPM shift LEDs",
+  "hint": "Shift light strip above the gear and pedals.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.rpmLed",
+  "def": true
+ },
+ "tinyPedal.trailing": {
+  "id": "tinyPedal.trailing",
+  "kind": "toggle",
+  "label": "Trailing telemetry graph",
+  "hint": "Live 5-second trace of pedals, FFB, wheel lock and slip.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.trailing",
+  "def": true
+ },
+ "tinyPedal.pedal": {
+  "id": "tinyPedal.pedal",
+  "kind": "toggle",
+  "label": "Pedal & FFB bars",
+  "hint": "FFB, clutch, brake and throttle bars with raw and filtered levels.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.pedal",
+  "def": true
+ },
+ "tinyPedal.steeringWheel": {
+  "id": "tinyPedal.steeringWheel",
+  "kind": "toggle",
+  "label": "Steering wheel",
+  "hint": "Rotating steering wheel beside the pedals.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.steeringWheel",
+  "def": true
+ },
+ "tinyPedal.onboard": {
+  "id": "tinyPedal.onboard",
+  "kind": "toggle",
+  "label": "Onboard electronics",
+  "hint": "TC, ABS, brake bias, migration and engine map.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.onboard",
+  "def": true
+ },
+ "tinyPedal.fuel": {
+  "id": "tinyPedal.fuel",
+  "kind": "toggle",
+  "label": "Fuel calculator",
+  "hint": "Fuel remaining, use per lap, estimated laps and pit margin.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.fuel",
+  "def": true
+ },
+ "tinyPedal.tyreTemp": {
+  "id": "tinyPedal.tyreTemp",
+  "kind": "toggle",
+  "label": "Tyre temperatures (I/M/O)",
+  "hint": "Inner, middle and outer tyre temperatures with compound.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.tyreTemp",
+  "def": true
+ },
+ "tinyPedal.tyreWear": {
+  "id": "tinyPedal.tyreWear",
+  "kind": "toggle",
+  "label": "Tyre wear",
+  "hint": "Remaining tyre tread for each corner.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.tyreWear",
+  "def": true
+ },
+ "tinyPedal.brakeTemp": {
+  "id": "tinyPedal.brakeTemp",
+  "kind": "toggle",
+  "label": "Brake temperatures",
+  "hint": "Brake disc temperatures for each corner.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.brakeTemp",
+  "def": true
+ },
+ "tinyPedal.trackMap": {
+  "id": "tinyPedal.trackMap",
+  "kind": "toggle",
+  "label": "Track map",
+  "hint": "Circuit map with start line, your car, the leader and lapped cars.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.trackMap",
+  "def": true
+ },
+ "tinyPedal.weather": {
+  "id": "tinyPedal.weather",
+  "kind": "toggle",
+  "label": "Weather strip",
+  "hint": "Air and track temperatures, rain, wetness, clock and headlights.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.weather",
+  "def": true
+ },
+ "tinyPedal.radar": {
+  "id": "tinyPedal.radar",
+  "kind": "toggle",
+  "label": "Proximity radar",
+  "hint": "Nearby cars and side-by-side overlap warnings.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.radar",
+  "def": true
+ },
+ "tinyPedal.radarSize": {
+  "id": "tinyPedal.radarSize",
+  "kind": "segmented",
+  "label": "Radar size",
+  "hint": "Diameter of TinyPedal's concentric proximity radar in the centre of the screen.",
+  "advanced": false,
+  "key": "hud.tinyPedal.radarSize",
+  "def": "medium",
+  "options": [
+   {
+    "id": "small",
+    "label": "Small"
+   },
+   {
+    "id": "medium",
+    "label": "Medium"
+   },
+   {
+    "id": "large",
+    "label": "Large"
+   }
+  ]
+ },
+ "tinyPedal.damage": {
+  "id": "tinyPedal.damage",
+  "kind": "toggle",
+  "label": "Car damage diagram",
+  "hint": "Bodywork, suspension and puncture state (shown when damaged).",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.damage",
+  "def": true
+ },
+ "tinyPedal.frictionCircle": {
+  "id": "tinyPedal.frictionCircle",
+  "kind": "toggle",
+  "label": "Friction circle & G-force",
+  "hint": "G-force plot with peak grip and live lateral and longitudinal G.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.frictionCircle",
+  "def": false
+ },
+ "tinyPedal.tyrePressure": {
+  "id": "tinyPedal.tyrePressure",
+  "kind": "toggle",
+  "label": "Tyre pressures",
+  "hint": "Live tyre pressures and deviation from target.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.tyrePressure",
+  "def": false
+ },
+ "tinyPedal.brakePressure": {
+  "id": "tinyPedal.brakePressure",
+  "kind": "toggle",
+  "label": "Brake pressure",
+  "hint": "Per-wheel brake pressure with ABS release.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.brakePressure",
+  "def": false
+ },
+ "tinyPedal.steeringMeter": {
+  "id": "tinyPedal.steeringMeter",
+  "kind": "toggle",
+  "label": "Steering angle meter",
+  "hint": "Steering bar with front-wheel angle in degrees.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.steeringMeter",
+  "def": false
+ },
+ "tinyPedal.wheelTelemetry": {
+  "id": "tinyPedal.wheelTelemetry",
+  "kind": "toggle",
+  "label": "Wheel load & slip",
+  "hint": "Vertical load share and slip angle for each wheel.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.wheelTelemetry",
+  "def": false
+ },
+ "tinyPedal.suspension": {
+  "id": "tinyPedal.suspension",
+  "kind": "toggle",
+  "label": "Ride height & rake",
+  "hint": "Ride height in millimetres and aerodynamic rake.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.suspension",
+  "def": false
+ },
+ "tinyPedal.pitEstimate": {
+  "id": "tinyPedal.pitEstimate",
+  "kind": "toggle",
+  "label": "Pit stop estimate",
+  "hint": "Box call, estimated pit stop time and next tyre compound.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.pitEstimate",
+  "def": false
+ },
+ "tinyPedal.navigation": {
+  "id": "tinyPedal.navigation",
+  "kind": "toggle",
+  "label": "Corner navigation",
+  "hint": "Current sector, corner number and name, and road gradient.",
+  "advanced": false,
+  "key": "hud.tinyPedal.show.navigation",
+  "def": false
  },
  "raceEventCards": {
   "id": "raceEventCards",
@@ -5649,7 +6421,18 @@ var texts = {
    "sizeColour": "Size and colour"
   },
   "hud": {
-   "title": "What the HUD shows"
+   "title": "What the HUD shows",
+   "gtLikeTitle": "GT-Like layout",
+   "gtLikeDescription": "Choose which parts of the GT-Like layout appear on track."
+  },
+  "gtSim": {
+   "title": "ACC-Like elements"
+  },
+  "tinyPedal": {
+   "title": "TinyPedal widgets",
+   "description": "Toggle each core TinyPedal bar independently, or pick how the race list and radar display.",
+   "extraTitle": "TinyPedal · Telemetry & chassis",
+   "extraDescription": "Optional engineering widgets for G-force, tyre pressures, wheel load, suspension and pit stops."
   },
   "graphics": {
    "title": "Graphics"
@@ -5726,6 +6509,21 @@ var texts = {
   "effects": "Effects",
   "effectsDescription": "Turn off centring spring in your wheel driver.",
   "fineTuning": "Fine tuning"
+ },
+ "carForce": {
+  "label": "Per-car strength",
+  "noneHint": "No car overrides set. Adjust per-car strength from the in-car force meter",
+  "none": "None",
+  "carLabel": "Per-car strength: {car}",
+  "hint": "{strength} strength, {minForce} minimum force. Overrides Strength and Minimum force",
+  "hintThisCar": "{strength} strength, {minForce} minimum force. Overrides Strength and Minimum force for this car",
+  "clear": "Clear",
+  "hintEditing": "{strength} strength, {minForce} minimum force. Active car: Strength and Minimum force above adjust these values",
+  "useGlobal": "Use global",
+  "clearAllLabel": "Clear all per-car strength overrides",
+  "clearAll": "Clear all",
+  "gainHint": "Editing per-car strength for {car} (set from the force meter). Global strength is {global}.",
+  "minForceHint": "Editing per-car minimum force for {car}. Global minimum force is {global}."
  },
  "freeLook": {
   "title": "Look around",

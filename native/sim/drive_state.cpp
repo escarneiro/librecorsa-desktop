@@ -66,6 +66,8 @@ DriveState stateOf(const DrivenCar& car) {
                          .slip = wheel.slip,
                          .speed = js::hypot(wheel.sliding, wheel.speedSideways),
                          .locked = lockedShare(wheel.sliding, wheel.speedAlong)};
+        out.chassis.stopGaps[i] = wheel.stopGap;
+        out.chassis.gripUsed[i] = wheel.gripUsed;
         // As the web's F12026CarSim telemetry
         TyreReading& tyre = out.tyres[i];
         const auto thousandths = [](double x) { return js::round(x * 1000.0) / 1000.0; };
@@ -75,6 +77,8 @@ DriveState stateOf(const DrivenCar& car) {
                                 : std::array{js::round(bands[0]), js::round(bands[1]), js::round(bands[2])};
         const Strips& worn = wheel.wear.strips;
         tyre.wearPct = js::round(js::max(js::max(worn[0], worn[1]), worn[2]) * 100.0);
+        for (std::size_t strip = 0; strip < worn.size(); strip++)
+            tyre.wears[strip] = js::round(worn[wheel.left ? worn.size() - 1 - strip : strip] * 100.0);
         tyre.flatSpot = thousandths(wheel.wear.flatSpot);
         tyre.graining = thousandths(wheel.wear.graining);
         tyre.blistering = thousandths(wheel.wear.blistering);
@@ -88,24 +92,36 @@ DriveState stateOf(const DrivenCar& car) {
     out.tyreWindow = vehicle.tyre(true).data.heat.best;
     out.throttle = vehicle.lastInput().throttle;
     out.brake = vehicle.lastInput().brake;
+    out.wheelBrakes = vehicle.lastInput().brakes;
     out.stalled = from.drive.stall.stalled;
+    const AirForces& air = from.air;
+    out.chassis.height = 0.5 * (air.frontHeight + air.rearHeight);
+    out.chassis.frontHeight = air.frontHeight;
+    out.chassis.rearHeight = air.rearHeight;
+    out.chassis.balance = air.downforce > 1.0 ? 100.0 * air.frontDownforce / air.downforce : 0.0;
+    out.chassis.downforce = air.downforce;
+    out.chassis.locking = from.drive.locking;
+    out.chassis.wall = from.walls.now;
     const auto [left, right] = vehicle.driven();
     out.shaftSpeed = 0.5 * (from.wheels[left].spin + from.wheels[right].spin);
     out.shaftTorque = from.wheels[left].driveTorque + from.wheels[right].driveTorque;
     out.boostBar = vehicle.boostBar();
     out.pose.steering = car.steering();
+    out.steeringLock = car.vehicle().lock() * kDegrees;
     out.pose.longitudinalG = from.longitudinalG;
     // The vehicle's is + to the left
     out.pose.lateralG = -from.lateralG;
     out.pose.verticalG = 1.0 + from.air.downforce / (vehicle.mass() * kGravity);
     out.chassisG = car.chassisG();
     out.gear = from.drive.gear;
+    out.clutchGrip = from.drive.clutch;
     out.engineRpm = vehicle.engineRpm();
     out.fuel = car.fuel();
     out.traction = car.electronics().traction();
     out.brakes = car.electronics().brakes();
     out.aids = car.aids;
     out.autopilot = car.autopilotDrives;
+    out.hardHits = car.hardWallHits();
     if (car.weather())
         out.weather = weatherNow(*car.weather());
     out.wetness = vehicle.surroundings.wetness;

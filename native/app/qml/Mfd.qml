@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Window
 import LibreCorsa.Native
 import "garage"
 import "race"
@@ -17,12 +18,14 @@ Item {
     required property QtObject model
     /// ControlBindings, for the prompts
     required property QtObject bindings
+    /// HudModel, for the Radar sheet
+    property QtObject hud: null
 
     readonly property bool folded: model.folded
     readonly property bool onCar: model.tab === "car"
     readonly property bool inPit: model.tab === "pit"
     readonly property bool byPad: Navigation.prompts !== "keyboard"
-    readonly property var sheetNames: ({ rel: "Relative", stnd: "Standings", tyre: "Tyres" })
+    readonly property var sheetNames: ({ rel: "Relative", stnd: "Standings", tyre: "Tyres", radar: "Radar" })
     readonly property color plate: Theme.alpha(Theme.void_, 0.9)
     readonly property color foot: Theme.alpha(Theme.void_, 0.96)
 
@@ -915,7 +918,7 @@ Item {
                     height: parent.height
 
                     Repeater {
-                        model: ["rel", "stnd", "tyre"]
+                        model: mfd.model.sheets
 
                         Item {
                             id: page
@@ -963,7 +966,7 @@ Item {
                 y: 32
                 width: parent.width
                 height: parent.height - y
-                sourceComponent: mfd.model.sheet === "stnd" ? (mfd.model.racing ? standingsSheet : lapsSheet) : mfd.model.sheet === "tyre" ? tyresSheet : relativeSheet
+                sourceComponent: mfd.model.sheet === "stnd" ? (mfd.model.racing ? standingsSheet : lapsSheet) : mfd.model.sheet === "tyre" ? tyresSheet : mfd.model.sheet === "radar" ? radarSheet : relativeSheet
             }
         }
     }
@@ -983,6 +986,22 @@ Item {
 
         width: parent ? parent.width : 0
         color: mine ? Theme.volt : Theme.white(0.03)
+    }
+    // The cars about, from above
+    Component {
+        id: radarSheet
+
+        Item {
+            RadarItem {
+                objectName: "mfdRadar"
+                anchors.centerIn: parent
+                width: 248
+                height: 248
+                detail: mfd.scale * Screen.devicePixelRatio
+                range: 10
+                model: mfd.hud
+            }
+        }
     }
     // The cars near on the road, those ahead over the player
     Component {

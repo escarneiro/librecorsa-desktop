@@ -484,7 +484,7 @@ What the steps above found and didn't do. None of it is a step yet; the last col
 | Flag panels at the marshal posts, flags on the cars' panels | 7.9 to 7.16 | Done in 8.14 |
 | Own forecasts, rubber laid on the road, how strict tyres and rain are | 7.9 to 7.16 | Done in 8.15 |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
-| The racing line's target speed and braking cue | 7.14 | With the HUD layouts that show them (H.7 to H.10) |
+| The racing line's target speed and braking cue | 7.14 | Done in H.8 (GT-Like: the gear for the corner, "Brake") |
 | The views beside the track | 7.8 | Milestone 9 |
 | Automatic quality | 7.3 | If a weaker card asks for it |
 | The gear shift paddles don't move | | Any time |
@@ -518,7 +518,7 @@ field is made of its hosted cars; here it races with the test car and the player
 | [x] | **8.15** What changes during a race: fuel for it (`race-fuel.ts`), rubber and marbles on the road (`track-evolution.ts`), own forecasts, how strict tyres and rain are | M | A long race's road and fuel are the web's to the last bit |
 | [x] | **8.16** The computer drivers' stops (`ai-pit.ts`): required ones, for worn tyres, damage and weather | M | A race with rain in it: the field stops as the web's does |
 | [x] | **8.17** Qualifying (`qualifying.ts`), its HUD and the grid from it | S | A session gives the web's grid |
-| [ ] | **8.18** The show around it: the grid before the start, the cameras at start and finish (`pre-race-show.ts`, `start-orbit.ts`, `results-orbit.ts`), the full-screen podium and its row (`PodiumOverlay.tsx`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
+| [x] | **8.18** The show around it: the cameras at start and finish (`start-orbit.ts`, `results-orbit.ts`), the full-screen podium and its row (`PodiumOverlay.tsx`); then the whole milestone's check: cost with a full grid, sanitizers | M | A race weekend from start to end, by a person |
 | [x] | **8.19** Calibrating a wheel, its pedals, a clutch and a handbrake of any make (`WheelStep.tsx`, `device-input.ts`), and a check of the gamepad; asked for by the user on 2026-12-27, done before 8.14 | M | The axes found are the web's in made-up runs; an unknown wheel drives the car |
 
 8.1, the driver's view (`sim/driver_seat`, `sim/driver_head`, `app/qml/SeatPanel.qml`):
@@ -733,7 +733,7 @@ field is made of its hosted cars; here it races with the test car and the player
 - "Final lap" as the leader starts it, and cards for a new leader, a fastest lap, a stop, a retirement and the winner; the
   battle for a place with what becomes of it. While the player drives only their own battles (Race event cards turns it off)
 - The in-car menu's Relative (who is near, and by how much a lap that changes) and Standings, which up and down scroll
-- The result two seconds after the flag, for the web's podium scene there: the table, the player's own race, and Restart
+- The result two seconds after the flag, or after the podium (8.18): the table, the player's own race, and Restart
   race or Main menu, with keys, pad or mouse. Main menu isn't in the web's. A press in its first 0.7 s does nothing, and
   Esc still pauses
 - Paused: the lap and the place, and Race settings, which count from the next start: Restart race then is "Apply & restart
@@ -840,6 +840,26 @@ field is made of its hosted cars; here it races with the test car and the player
   setup; here the car waits those milliseconds until it is
 - Left out: laps checked beforehand for the web's own circuits, the career's show of the grid, energy allowances, online
 
+8.18, the show (`sim/show_cameras`, `sim/aerial_tour`, `sim/podium`, `hud/podium_board`, `content/standing_car`,
+`app/race_show`, `qml/race/PodiumNames.qml`, `PodiumBoard.qml`):
+
+- After the flag, once the first three are in: their cars side by side by the start for 6 s, then the podium over the
+  circuit from the air for up to 30 s, with the first ten and the fastest lap, then the result. Any key, button or click
+  goes on, and does nothing else. Who retired sees the result at once; if the first three take over 30 s, it comes too
+- Settings › Display › HUD has "Full-screen podium" (off: only the cars) and "Start camera"
+- The start's camera goes round the car while the grid that qualifying made stands, and gives the driver's view back before
+  the lights. In the web only its GT-Like layout has it; here it is for the one layout there is, on by default. Without
+  qualifying the lights come at once, and there is nothing to film
+- Behind the result the car is seen from outside, driving itself round, and its sound is quieter
+- The cars on the podium are only a picture: they drive on out of sight, so the race's end isn't changed
+- Compared with the web's to the last bit: the cameras (with haze and narrow pictures), when each part comes and goes over
+  made-up races, where the cars stand on level, banked and rippled ground, and the board's rows and words
+- Left out: the career's show of the grid and its championship on the podium (milestone 9), the halftone on the cards
+- The end of milestone 8, measured at Spa (1080p, High, the card held at 2500 MHz): alone 4.57 ms a frame, with the 11
+  other cars of a full race 6.02, with 20 cars 6.47, 60 frames/s in each; the simulation took 40, 284 and 438 µs
+  of every 2 ms step, and missed none. asan and tsan over all suites, races and drives found nothing; asan's self-test
+  passes, and what it calls leaked starts in system libraries (Qt's hashing, the Vulkan driver, once Wayland's client)
+
 8.19, calibration (`input/axis_calibration`, `app/control_bindings`, `qml/settings/WheelAxes.qml`, `AxisCalibrator.qml`,
 `PadCheck.qml`, `PadCurves.qml`):
 
@@ -868,26 +888,167 @@ Other cars' sound comes with milestone 10, except for the engine of those near b
 
 Asked for by the user on 2026-12-27, after comparing with the web at `0c8c1a1db`. The web has 16 layouts to choose from (and one for
 phones) and 19 rows under Settings › Display › HUD, beside the layout's picker, its editor and three layouts' own options.
-The port has one layout, Blade, without all its cells, and 7 of the rows: virtual mirror, race event cards, notice size, race
+The port had one layout, Blade, without all its cells, and 7 of the rows: virtual mirror, race event cards, notice size, race
 messages, tower gaps, map, MFD auto-fold. What helps with any layout comes first, then the picker, then the layouts.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **H.1** Blade whole (`BladeHud.tsx`): the tyres' cell (compound, wear, puncture, the four temperatures), fuel, the electronics (TC, ABS, brake bias, engine map, lit while they cut), and the three sectors under the lap times | M | Texts, tones and marks are the web's over made-up cars and laps; side by side with its picture |
-| [ ] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
-| [ ] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
-| [ ] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
-| [ ] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
-| [ ] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
-| [ ] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
-| [ ] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`) | L | The same |
-| [ ] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
-| [ ] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
+| [x] | **H.1** Blade whole (`BladeHud.tsx`): the tyres' cell (compound, wear, puncture, the four temperatures), fuel, the electronics (TC, ABS, brake bias, engine map, lit while they cut), and the three sectors under the lap times | M | Texts, tones and marks are the web's over made-up cars and laps; side by side with its picture |
+| [x] | **H.2** The driver's inputs, bottom left: the trace of throttle, brake and steering with the pedal bars, or a wheel's force meter with its clipping. Rows: Size (75 to 150 %), Delta bar, Input trace, Frame rate counter; Shift beep in Sound | M | Each row does what it does in the web, at every size; the force meter tried with made-up forces, on the real wheel only with the user |
+| [x] | **H.3** The cars about: the gaps to those ahead and behind (`SplitGaps`), the proximity radar, names over the cars (`OverheadNameplates`), a row for each | M | Seen in a race; the same field gives the web's gaps, blips and names |
+| [x] | **H.4** The lap's summary after each lap (`LapSummary.tsx`: sectors, corner speeds, theoretical best) and the suspension and aero telemetry (`F12026ChannelsPanel.tsx`), with their rows; the small notices still missing: the view's name, "HUD off", the car driven by the autopilot, the call for other tyres (`player-tyre-call.ts`) | L | A recorded drive's laps give the web's cards |
+| [x] | **H.5** Choosing the layout (`HudLayoutPicker.tsx`): a picture of each, in Settings and in the pause menu, which gets its Quick settings tab (`QuickSettings.tsx`); a layout as a part of its own with its clearances for notices and the in-car menu; the first two others, Minimal and Trackside | L | Changing it while driving keeps the laps and the notices clear of it; with a pad too |
+| [x] | **H.6** The layout's editor (`HudEditor.tsx`, `hud-parts.ts`): the nine groups of a layout moved, resized (50 to 200 %) and hidden, kept for each layout, and put back | M | With mouse, keys and pad; a layout saved by the web reads the same |
+| [x] | **H.7** The game's other own layouts: Racing line, Endurance, Pit wall | L | Side by side with the web's pictures, in practice and in a race |
+| [x] | **H.8** GT-Like, F1-Like and ACC-Like, the first and last with their own options (`gt-like-hud.ts`, `gt-sim-hud.ts`; the first's Start camera came with 8.18, for any layout) | L | The same |
+| [x] | **H.9** After other projects, part 1: TinyPedal with its options, irDashies, RaceVision, H2H; their credits in the picker and their licences in the notices that ship with the program | L | The same, and the package holds the notices |
+| [x] | **H.10** Part 2: Retro, Blocks, Grand Prix, with theirs | L | The same |
 
-The rest of the web's HUD belongs to other milestones: the full-screen podium and its row (8.18), the
+The rest of the web's HUD belongs to other milestones: the full-screen podium and its row came with 8.18, the
 career's pre-race show and its row, the replay's bar and HUD, and the lap telemetry's page (9), the lap board and its row, which
 is the online leaderboard, and the players' list (11). Not planned: the phones' HUD and touch controls; the energy cell, DRS beeps and
 the F1 wheel's screen, until a car here has them.
+
+H.1, Blade whole (`hud/blade`, `app/hud_model`, `qml/Hud.qml`):
+
+- The tyres' set, what is left of it, each one's temperature in the colour of its window, or the puncture's mark; the
+  fuel, the laps that it lasts, and in a race how many of them are past the flag; TC, ABS, brake bias and engine map, an
+  aid's name lit while it works; three sectors under the lap times, filling as the car runs through them
+- In a race the best lap and sectors count against everybody's, as in the web
+- 10,000 made-up cars and laps through the web's own Blade give the same texts, tones and colours (`hud-reference.ts`);
+  its picture beside ours differs by the rev bar alone: a mod car's here goes by its own rev lights, in the web by those of
+  the car that it was made on
+
+#### H.2, what it built
+
+- Bottom left (`hud/input_trace`, `InputsPlate` in `Hud.qml`): six seconds of throttle, brake and steering, the pedals'
+  position dashed where an aid holds them back, the stretches under traction control and ABS marked, the two pedal bars, and
+  the angle of the front wheels. With a wheel that pushes back, its meter in that place (`sim/force_meter`): the force, the
+  peak, "Clipping", and after ten seconds of driving a better strength for this car, taken with a click; both with Input trace on
+- A car can have its own strength and minimum force (`wheel.ffbPerCar`), in the web's file format. Settings has two rows
+  for it, one for the chosen car and one that clears them all; the web lists each car instead
+- Rows: Size, Delta bar, Input trace, Frame rate counter (Display, HUD), Shift beep (Audio)
+- Checked: the web's component on a pretend canvas draws the same lines, and its force feedback given made-up forces reads
+  the same on the meter, to the last bit (`input-trace-reference.ts`, `ffb-reference.ts`); pictures beside the web's; a
+  pretend wheel (`uinput`) driven in the program
+- Other than in the web: the trace stands still while the car waits; the meter hears the strongest of 16 ms of force, not
+  one in 16; the HUD doesn't also grow by itself on screens past 2200 x 1300, as Size does that
+
+#### H.3, what it built
+
+- `hud/cars_about`, drawn by `Hud.qml` and `app/radar_item`: under the map, the cars before and behind in a race's order
+  with the gap and how it moved in four seconds; under the horizon, the radar, which fades in when a car is close outside
+  the driver's own view and warns on the side where one is beside, yellow, then red; over the other cars, their names with
+  the place in the race (the first three as medals) and "FL" for the fastest lap, twelve at most, none over another
+- Rows, on by default as in the web: Proximity radar, Player nameplates, Split gaps
+- 20,000 made-up fields through the web's own `evaluateRadar`, `OverheadNameplateProjector` and `SplitGaps` give the same
+  cars, arcs, places and words (`cars-about-reference.ts`); seen in a race of ten
+- Other than in the web: H hides the names too. Names of players online and their badges come with milestone 11
+
+#### H.4, what it built
+
+- `sim/lap_recorder` sums up each lap in practice (sectors, speeds, share of full throttle and braking, the lowest speed
+  through each corner against the best before) and `hud/lap_card` words it; `LapSummary.qml` shows a line at the bottom
+  right for six seconds, and all of it on a click. Esc folds the card before it pauses. Row: Lap summary, on by default
+- `hud/suspension_card` and `SuspensionPlate.qml`: slip, travel left and grip of each wheel, ride height, aero balance,
+  diff lock and the aids at work, under the in-car menu. Row: Suspension & aero telemetry, off by default
+- Notices: the view changed to, "HUD off" with the key that brings it back, the autopilot and how to take over, and the
+  tyres that the road asks for (`hud/tyre_advice`; never for a car with one tyre only)
+- 6,000 made-up laps, readings and changes of the weather through the web's own components give the same numbers and
+  words (`lap-card-reference.ts`)
+- Other than in the web: the lap's number is the one that the HUD shows, and the best is this session's (no lap is kept
+  yet). Left out: posting a lap online and its ghost (milestones 9, 11), the moving wing's row, and the web's fitting of
+  the right tyres by itself when the conditions are chosen
+
+#### H.5, what it built
+
+- A layout is a part of its own: `qml/hud/HudLayout.qml` is what each is given (the readings, the race, the settings) and
+  what it says of itself (how much of the bottom and top it has, where the gaps and the in-car menu go), so `Hud.qml`
+  keeps only what is the same over all of them. Blade is `BladeLayout.qml`, unchanged to look at
+- **Trackside** and **Minimal** (`bare`), and `hud/layout_parts` for what they show: the session's strip with its flag,
+  the cars near on the road, tyres with pressures and brakes, rev lights, the dial. 12,000 made-up cars and races give the
+  web's own words and colours (`layouts-reference.ts`)
+- Choosing: pictures on Settings › Display › HUD (`HudLayoutPicker.qml`; the web's drawings, by
+  `tools/export-hud-previews.ts`), and a list in the pause. `hud.preset` keeps the web's names; a layout that isn't here
+  yet stays saved and shows as Blade
+- **Quick settings**: from the pause menu, Settings opens on a first page with what a driver changes in a drive (view,
+  mirror, racing line, layout, autopilot, the device's strength or feel, volume, graphics, full screen), each card with a
+  way to its whole page. In the web it is a tab of the pause menu
+- Other than in the web: the circuit's map keeps the numbers on its dots in Trackside; text has a dark outline instead of
+  a soft halo. Left out: the battery and moving wing of the dial (no car here has them), and of Quick settings what isn't
+  here: free and TV cameras, music, spotter, vibration, mouse and touch
+
+#### H.6, what it built
+
+- **Edit layout** (Settings › Display › HUD, in a drive): the drive's own HUD with a frame round each group. Dragged a
+  group moves, and stays on the screen; its handle or the mouse wheel resizes it from 50 to 200 %; it can be hidden, and
+  put back alone or with the whole layout. The bar with its name and buttons keeps off the frames. Done and Esc keep,
+  Cancel drops
+- With the keys or a pad, which the web doesn't have: Enter or A takes a frame up, the arrows move it, Q / E or LB / RB
+  resize it, Y hides it, Delete or X puts it back
+- `content/hud_parts` has the rules and the saved form (`hud.parts`, the web's, kept for each layout; a layout saved by
+  the web reads the same), `app/hud_editor_model` the copy that is edited, and `qml/hud/PartMove.qml` moves a panel: the
+  last of its `transform`, in every layout. 3,000 made-up drags, handles and places of the bar give the web's own numbers
+  (`hud-parts-reference.ts`), and the settings' comparison has the saved parts
+- Other than in the web: it opens in a drive only, from the pause (there also from the title screen); the radar shows
+  while it is placed, with no car near. Left out: the touch controls' part of it
+
+#### H.7, what it built
+
+- **Racing line**: the cars near on the road with their gaps and how these change, a delta bar with the lap it leads to,
+  the lap's time, the circuit, one cluster at the bottom, a round radar for cars alongside, and a plate of four pages
+  (Tyres, Fuel, Car, and in a race Order). **Endurance**: the whole order with last laps, the times, the conditions, a
+  round rev counter, the car from above, the fuel to the flag, and three pages (Tyres, Relative, Laps). **Pit wall**:
+  tables only: sectors, cars before and behind, the cars near, the delta bar, a call for a car beside, and five pages
+  (Order or Laps, Fuel, Tyres, Car, Damage). The pages change with the mouse; the first two layouts remember theirs
+- What they read is worked out once for all (`hud/field_rows`, `hud/run_book`, `app/hud_tables`: the model's `tables`), so
+  the layouts to come take it from there. 1,500 made-up races, tanks, tyres, sectors and laps print the same words as the
+  web's own components do (`tools/tables-reference.ts` draws them and reads the page). The map has its three sectors' paths
+- Other than in the web: a car's three letters stand where the web has the driver's name (the computer's drivers have no
+  other name here); Pit wall's weather is a plate of its own at the top right; Endurance's conditions have no wind. Left
+  out, as no car here has them: the battery, boost, the moving wing, the differential set from the seat
+
+#### H.8, what it built
+
+- **GT-Like**: the order with bars and arrows that say which way each gap goes, a lap timer at the top centre, the session,
+  the circuit with its pit lane and the last laps at the right, tyres and damage at the left, and instruments with the
+  aids' lamps over them (rev lights, or a round rev counter where the car's own is round). It says who was passed, how the
+  pit stop goes, which gear the next corner wants and, if asked, when to brake; arcs at the sides show a car in the blind
+  spot; the start's lights are a ring; sectors, laps and the start have tones. A radar sheet for the in-car menu.
+  **F1-Like**: five cars of the order, the sectors' card, two round dials with the gear between, the car from above.
+  **ACC-Like**: the lap's timing, the cars near on the road or the order (`'` changes it), one line that queues all race
+  control says, a radar with zones, tyres by strips, a cluster. GT-Like and ACC-Like have a switch for each part (Settings ›
+  Display › HUD, 30 rows), and ACC-Like shrinks as the web's does where its parts would meet
+- What they work out is in `hud/gt_like` and `hud/acc_like`, put together for the layouts by `app/hud_games` (the model's
+  `games`), and compared with the web's own code to the last bit (`tools/game-layouts-reference.ts`)
+- Other than in the web: a silhouette stands where GT-Like's card has the passed car's picture; GT-Like and ACC-Like share
+  one pit panel; ACC-Like's lists have no driver names. Left out: what only online races have (the connection's meter,
+  "Lapped car ahead": milestone 11), and what no car here has (battery, overtake, moving wing)
+
+#### H.9, what it built
+
+- **TinyPedal** (28 rows in Settings: a switch for each part, which race list, how large the radar), **irDashies**,
+  **RaceVision** and **Head to Head**, each a part of its own in `app/qml/hud`, with its project, author and licence at the
+  file's head. The picker has them apart under "Third-party", with the author, the licence and a link to the source under
+  each picture; `THIRD_PARTY_NOTICES.md`, which every package already carries, names the port's files too
+- What they work out is in `hud/tiny_pedal` and `hud/third_party`, put together by `app/hud_others` (the model's `others`),
+  and compared with the web's own code to the last bit (`tools/third-party-reference.ts`: colours, revs, fuel, flags, lists,
+  neighbours, texts, the bars for a car alongside). The physics now also tell the ride heights and each wheel's brake
+- Other than in the web: codes stand where it has drivers' names. TinyPedal's pit estimate shows the longer of tyres and repair. Head to
+  Head's face (Courier New) is the system's, or what it puts in its place. Left out: battery, electric motor and moving wing
+  (no car here has them) and "lights off by hand"
+
+#### H.10, what it built
+
+- **Retro** (a round dial, the cars near, a delta strip), **Blocks** (the whole order, sectors with a flag under them, inputs,
+  tyres by strips) and **Grand Prix** (six lines of the order, two round dials, tyre wear), in the picker with their
+  credits and in `THIRD_PARTY_NOTICES.md`. With them all sixteen of the web's layouts are here
+- What they work out is in `hud/race_screens`, compared with the web's own code to the last bit (the same tool as H.9's)
+- Other than in the web: Grand Prix has only its face for a closed car (its cluster round an open car's halo waits for such
+  a car) and so a picture of its own in the picker, not its card of driving aids, as the in-car menu always stands there, and says
+  OUT for a car that is out; codes stand for drivers' names; no battery or moving wing
+- "Hold throttle for lights out" now keeps above the layout's instruments in a small window
+- Found on the way, there since 8.12: the program could end as a race began (`96993610b`)
 
 ### Assetto Corsa's cars as Assetto Corsa drives them
 
@@ -915,15 +1076,106 @@ imported car can drive otherwise than in the web; the game's own cars, and mods 
 - [x] **A.5 The user's cars imported anew** (Porsche 911 GT3 RS, SLS, Exige S, GT-R Nismo): the models, liveries and sounds
   came out the same, only the physics changed. Each drives itself round Spa as before. Not driven by a person yet.
 
+### The Mods panel
+
+Asked for by the user on 2026-12-29, outside the milestones, and done. First the web's `ModsPanel` on the title screen's
+rail: it lists the packages, switches them on and off, imports a .zip or a folder (the web's checks, compared with its own
+code by `tools/mod-store-reference.ts`), removes them, opens their folder and starts the program again. Files are chosen on
+a list of our own (`PackageShelf.qml`), which works with a pad and needs no system dialog in the packages.
+
+Then made anew the same day, as the user asked, in two pages:
+
+- **Import**: a .zip, a folder, or another game's cars and circuits (Assetto Corsa and Speed Dreams, and circuits from
+  Blender), and the mods folder, which can be opened and changed (`desktop.modFolder`).
+- **Installed**: the packages with their pictures, by kind, to switch off or remove.
+
+The converter is upstream's own import tools, bundled so that no npm is needed (`converter/bundle.mjs`), and run in programs
+apart (`app/converter`). The player needs only a Python: `converter/prepare.py` fetches uv with it, and with that the Python
+the tools are written for, their packages, and Node.js, which comes as a Python package. Two variables tell the tools they
+run here: `LIBRECORSA_PYTHON` (used as it is, in uv's place) and `LIBRECORSA_BASES` (cars are put only on the vehicle models
+this version drives, and a hybrid's electric motors are left out, with a warning).
+
+Left out: the catalogue (packages offered for download), .7z and .rar archives, "Test", and starting with every mod off
+(`?mods=off`). When the game is killed or crashes, a conversion ends only after the step it is at.
+
+### Taken from upstream's newer Settings
+
+Asked for by the user on 2026-12-29, outside the milestones, and done, from `99bcadb40`:
+
+- Settings › Controls › Device: what drives, and what is plugged in. Upstream's choice only decides what its pages speak of:
+  its wheel still drives whenever it is plugged in. Here it is what drives (`drivingDevice` in `input/controls`, kept as
+  `desktop.activeDevice`), with Automatic, the way it was, as a fourth choice. Left out: the gamepad's button map and
+  "Run setup", as there is no setup wizard.
+- The HUD's settings as a category of their own: Layout, Instruments and Race messages.
+
+Not taken, as not asked for: Wheel & FFB and Interface as categories of their own, the settings' search, Display's Screens.
+
+### Milestone 9: laps, replay and career
+
+The reference is still upstream at `0c8c1a1db`. Three parts that hardly need each other: the player's laps (9.1 to 9.5), the
+replay (9.6 to 9.11) and the career (9.12 to 9.16). Within a part the order counts; the parts can change places. What is
+only arithmetic (recordings, analysis, highlights, the career's rules) is compared with the web's own code to the last bit,
+as before.
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [x] | **9.1** Laps kept: the recording that `sim/lap_recorder` left out (`lap-recorder.ts`, `lap-types.ts`), the best lap for each circuit, car and kind of lap (aids, realism, wet or dry) and the last one, in files of our own beside the settings (`ghost-store.ts`, `ghost-summaries.ts`), and the check of a lap that comes from a file (`lap-plausibility.ts`). The delta then starts from the kept best, not only the session's | L | Recordings equal the web's to the last bit; a best lap is there after a restart; damaged files are refused |
+| [x] | **9.2** The ghost: the best lap's car, see-through, driving along (`visual-fx.ts`, `ghost-align.ts`: moved onto a circuit imported anew, faded near the player's car), its setting, and laps written to and read from the web's own `.json` files | M | The ghost is where the web's is at every moment; a lap goes from the web version to here and back |
+| [x] | **9.3** The player's times and races: best laps in the circuit browser and on the title screen, the last races and the driver's totals by car and circuit (`race-history.ts`, `driver-stats.ts`), and their part of the result page left out of 8.12. `RacesCard.tsx` turned out to be the list of races online: milestone 11. Unlike the web, another mod car's best lap is shown too, by the car's name: here nearly every car is a mod | M | A race and a few laps show up in each of them, after a restart too |
+| [x] | **9.4** The lap telemetry page (`lap-analysis.ts`, `LapTelemetryView.tsx`): speed, pedals, gear and steering of two laps over the distance, the line on the map, and what it says about each corner. Opened from the lap's card, the pause menu and the title screen; besides the best and the last lap, the last 20 driven here since the circuit was loaded, a race's too. Unlike the web, left and right on the keys or a pad go along the lap, and the lines take the whole width | L | The figures and remarks are the web's to the last bit; the page looks like it, with a pad too |
+| [ ] | **9.5** Telemetry over UDP for dashboards, SimHub and motion rigs (`telemetry-out.ts`), 60 a second in the web's format, sent by the program itself without a bridge; off until switched on, to this computer or one in the home network | S | The packets equal the web's for the same drive; a small listener gets them |
+| [ ] | **9.6** The cameras beside the track (`TracksideBroadcastDirector` in `camera-rig.ts`) and the free camera (`free-camera.ts`, F7), left out of 7.8, with their keys and buttons | M | The same car is filmed by the same camera from the same place as in the web |
+| [x] | **9.7** The replay itself: the last 20 minutes of every car recorded (`replay-buffer.ts`, `replay-record.ts`) and played back at any speed, forwards and backwards, in practice and in a race up to the player's flag, with wheels, lamps, exhaust and sound, while the drive waits. As in the web the replayed car lays no marks and its tyres don't smoke. `--replay SECONDS[,SPEED]` opens it by itself | L | The played positions are the web's to the last bit; recording 20 cars costs no late frames, at a known use of memory (35 MB for 20 others and 20 minutes, some 1 µs twenty times a second) |
+| [x] | **9.8** The replay on the screen: its bar with laps, speed and seeking, the choice of car and view, and the followed car's HUD and its row (`ReplayBar.tsx`, `ReplayHud.tsx`, `replay-view.ts`); opened with T, from the pause and from a race's result. Followed cars are heard with the player's own sound, and another model's windscreen shows no drops. The bar's highlights, flashback and video buttons come with 9.10, 9.9 and 9.11; the web's layout for phones isn't ported | L | A race is watched from start to end with keys, mouse and pad |
+| [ ] | **9.9** Flashback: driving on from a moment of the replay, in practice and in races against the computer (`flashbackReplay` in `drive-session.ts`), and what it costs a lap and the track limits | L | The car, the others and the race go on from there as in the web; no lap driven so counts as a best |
+| [ ] | **9.10** Highlights (`replay-highlights.ts`): contacts, overtakes, trips off the road, slides and the fastest lap, marked on the bar and played one after another | S | The same race gives the web's list |
+| [ ] | **9.11** A clip of the replay as a video file with sound (`replay-clip/`). The web uses the browser's encoders; here it needs a library (FFmpeg, from system packages), also in the AppImage, the Windows zip and the Flatpak. *To decide: whether we want it* | L | A minute of replay plays in an ordinary player, picture and sound together |
+| [ ] | **9.12** The career's rules (`ladder.ts`, `career-state.ts`, `rivals.ts`, `score-v2.ts`, `round-tally.ts`, `adaptive-ai.ts`, `live-round.ts`): seasons, rivals, points, promotion, objectives, score, opponents who follow the player's pace, and the save | L | Made-up careers played to their end are the web's to the last bit; a save of the web's reads the same |
+| [ ] | **9.13** Which cars and circuits it is driven with. The web's ladders are made of its hosted cars and circuits; of those series only Coupé Cup (Scirocco), Touring Cup (R32) and Classic GT (R33) have a car on a base we can drive, and all the calendars are hosted circuits. *To decide.* Proposed: a ladder of our own, made from what the player has installed: series by class and power, calendars from circuits with a pit lane, the web's rules unchanged. With only the built-in car and the Test Pad, a short one | M | A career begins with the user's own library, and goes on when a car or circuit is taken away |
+| [ ] | **9.14** The career's screens (`CareerScreen.tsx`, `CareerHub.tsx`, `CareerSeasonTab.tsx`, `CareerLadderView.tsx`, `CareerModals.tsx`): starting one, season, ladder, history, the score line by line. Without the online board | L | Side by side with the web's kit pages; with keys and pad |
+| [ ] | **9.15** A round driven (`useCareerDrive.ts`): test day, qualifying and race on the round's own terms, the pause menu's panel, the championship on the podium, the debrief, retries and a round left half way | L | A season from its first round to its promotion |
+| [ ] | **9.16** The show before a round (`pre-race/`, `show-timeline.ts`, `circuit-stage.ts`): title, circuit drawn in 3D, flight, tyres, grid, and its row; silent until the music comes (milestone 10). Then the whole milestone's check: cost, memory, sanitizers | L | The scenes come at the web's times, and a press moves on; a career round from the show to the podium, by a person |
+
+9.1, laps kept (`sim/lap_recording`, `sim/lap_recorder`, `sim/lap_plausibility`, `content/lap_file`):
+
+- `LapRecorder` now gives the lap's recording with its summary: 20 samples a second with the car's place, turn, speed,
+  pedals, steering and gear, and what it was driven with. The aids are the most and the realism the least of the whole
+  lap, water on the line at any moment makes it a wet one, and the device is the one that drove most of it.
+- `laps/` beside `settings.json`: `best/`, a file for each circuit, car and class, `latest/`, one for each circuit and
+  car, and `summaries.json`, a list that is made again when it is missing. Each lap is one of the web's own `.json`
+  files. They are written on a thread of their own, whole or not at all; what can't be read is taken as no lap.
+- Practice only, and alone on the circuit, as in the web version. A cut lap or the autopilot's is only the latest.
+  A car or circuit from a file that isn't in the list keeps none: it has no name to keep them under.
+- The delta, the lap foretold and the lap's card compare with the kept best of the class driven now. That goes for races
+  too. The web's delta knows only the session's.
+- There is no setting for the driver's name yet: laps say "Driver", the web's name until one is given.
+- `lap_plausibility` is ported and tested but nothing calls it: the web puts only laps for its online boards to it, not
+  a file that a player opens (9.2). Its limits are the web's cars', and a mod may well be faster.
+
+9.2, the ghost (`sim/lap_ghost`, `app/ghost_car`, `render/car_field`):
+
+- The best lap's car of the class driven now, in practice alone. It is where the web's is to the last bit, over made-up
+  laps of two circuits, also when the lap is of another version of the circuit and is moved onto this one.
+- It is one more car of the field, drawn last and see-through: 30 % of it, less within 12 m of the player's car and
+  nothing within 4 m. It has no shadow, dirt or headlights. The mirrors show it, the car's reflections don't.
+- "Save ghost file" on the lap's card writes the last lap to Downloads, under the web's name for it. Settings › Driving ›
+  Driving aids has "Best-lap ghost" and "Ghost's lap": the best, or a file for this circuit found in Downloads, Documents
+  or on the desktop. A chosen one stays until the car or circuit changes. `--ghost FILE` does it from the command line.
+- The ghost of another listed car's lap looks like that car, in the model's own paint. A car that isn't there is shown as
+  the player's, without a word.
+- Not ported: the outline round the ghost of the web's Ultra preset, which the port hasn't.
+
+Left to milestone 11, as they need the online boards: time trials and the weekly challenge (`time-trial.ts`), the lap board and
+its row in the HUD, other drivers' laps as ghosts, the career's board, replays of online races.
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **9. Laps and replay** | Ghosts, telemetry analysis, replay and its HUD, TV cameras, career and its pre-race show, UDP telemetry | 8 |
 | **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
-| **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards (and the HUD's lap board), accounts | 8, constraint 4 |
+| **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards (the HUD's lap board and the career's too), time trials and the weekly challenge, accounts | 8, constraint 4 |
 | **12. Hardware** | Triple screens, HDR output, DualShock 4 and DualSense extras (rumble, light bar, gyro steering, touchpad, DualSense triggers), other wheel brands, OpenXR | 7 |
 | **Packaging** | Linux Flatpak done (P.1, above); releases, Windows and macOS builds in CI so portability doesn't rot | 4, constraint 2 |
 

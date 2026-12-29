@@ -2,6 +2,7 @@
 
 #include "content/car_file.hpp"
 #include "content/json_numbers.hpp"
+#include "content/mod_store.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -41,48 +42,12 @@ std::optional<std::string> textOf(const fs::path& path, std::string& problem) {
 struct Found {
     std::string id;
     fs::path folder;
+    ContentPackage::Source source = ContentPackage::Source::Folder;
 };
 
-std::vector<fs::path> subfolders(const fs::path& dir) {
-    std::vector<fs::path> out;
-    std::error_code error;
-    for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error))
-        if (it->is_directory(error) && !it->path().filename().string().starts_with('.'))
-            out.push_back(it->path());
-    std::ranges::sort(out);
-    return out;
-}
-
-/// The dev server's `discoverPackages`: folders with a `mod.json` that names a package id, up to `most` folders down
-/// (a package's own folders aren't searched), each id once; by id
-std::vector<Found> discoverPackages(const fs::path& root, int most) {
-    std::map<std::string, fs::path> found;
-    const auto walk = [&](const auto& self, const fs::path& dir, int depth) -> void {
-        std::error_code error;
-        if (const fs::path manifest = dir / "mod.json"; fs::is_regular_file(manifest, error)) {
-            std::string problem;
-            if (const std::optional<std::string> text = textOf(manifest, problem)) {
-                try {
-                    const Json parsed = Json::parse(jsonWithoutInfinities(*text));
-                    if (const auto id = parsed.is_object() ? parsed.find("id") : parsed.end();
-                        id != parsed.end() && id->is_string() && isModPackageId(id->get<std::string>()))
-                        found.try_emplace(id->get<std::string>(), fs::weakly_canonical(dir, error));
-                } catch (const Json::exception&) {
-                    // A broken manifest is passed by while searching
-                }
-            }
-            return;
-        }
-        if (depth >= most)
-            return;
-        for (const fs::path& sub : subfolders(dir))
-            self(self, sub, depth + 1);
-    };
-    std::error_code error;
-    if (fs::is_directory(root, error))
-        walk(walk, root, 0);
+std::vector<Found> discoverPackages(const fs::path& root) {
     std::vector<Found> out;
-    for (auto& [id, folder] : found)
+    for (auto& [id, folder] : packageFolders(root))
         out.push_back({id, folder});
     return out;
 }
@@ -108,7 +73,7 @@ std::vector<Found> packagesIn(const fs::path& folder) {
         }
         return out;
     }
-    return discoverPackages(folder, 3);
+    return discoverPackages(folder);
 }
 
 ContentCredit trackCredit(const ManifestCredit& c, std::string title) {
@@ -334,19 +299,26 @@ std::vector<ContentVenue> groupVenues(const std::vector<ContentTrack>& tracks) {
 GameContent readGameContent(const ContentPlaces& places) {
     GameContent content;
     std::vector<Found> entries;
+    const auto add = [&entries](std::vector<Found> found, ContentPackage::Source source) {
+        for (Found& f : found)
+            entries.push_back({std::move(f.id), std::move(f.folder), source});
+    };
     for (const fs::path& folder : places.modFolders)
-        for (Found& f : packagesIn(folder))
-            entries.push_back(std::move(f));
+        add(packagesIn(folder), ContentPackage::Source::Folder);
+    if (places.own)
+        add(discoverPackages(*places.own), ContentPackage::Source::Own);
+    for (const fs::path& folder : places.laterFolders)
+        add(packagesIn(folder), ContentPackage::Source::Folder);
     if (places.builtIn)
-        for (Found& f : discoverPackages(*places.builtIn, 3))
-            entries.push_back(std::move(f));
+        add(discoverPackages(*places.builtIn), ContentPackage::Source::BuiltIn);
 
     std::set<std::string> seen;
     std::vector<std::pair<std::size_t, std::set<std::string>>> read;
     for (const Found& e : entries) {
         if (!seen.insert(e.id).second)
             continue;
-        ContentPackage pkg{e.id, e.id, "", e.folder, std::nullopt, {}};
+        ContentPackage pkg{e.id, e.id, "", e.folder, std::nullopt, {}, e.source};
+        pkg.enabled = e.source == ContentPackage::Source::BuiltIn || !places.off.contains(e.id);
         std::string problem;
         if (const std::optional<std::string> text = textOf(e.folder / "mod.json", problem); !text) {
             pkg.errors.push_back("mod.json: " + problem);
@@ -373,7 +345,7 @@ GameContent readGameContent(const ContentPlaces& places) {
     }
     for (const auto& [index, profiles] : read) {
         const ContentPackage& p = content.packages[index];
-        if (!p.manifest)
+        if (!p.manifest || !p.enabled)
             continue;
         const Manifest& m = *p.manifest;
         const PackageOrigin origin{p.id, p.name, p.version};

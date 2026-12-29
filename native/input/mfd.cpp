@@ -169,7 +169,7 @@ std::vector<std::string> dialsSummary(const GarageTuner& tuner) {
     return out;
 }
 
-MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int, 2> scrolls) {
+MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int, 2> scrolls, int sheets) {
     const auto within = [&scrolls](int scroll) { return std::clamp(scroll, scrolls[0], scrolls[1]); };
     nav.scroll = within(nav.scroll);
     if (nav.tab == MfdTab::Pit && !pit)
@@ -192,9 +192,8 @@ MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int,
     const bool upright = press == MfdPress::Up || press == MfdPress::Down;
     const int way = press == MfdPress::Down || press == MfdPress::Right ? 1 : -1;
     if (nav.tab == MfdTab::Info) {
-        constexpr int kSheets = 3;
         if (!upright) {
-            nav.sheet = static_cast<MfdSheet>((static_cast<int>(nav.sheet) + way + kSheets) % kSheets);
+            nav.sheet = static_cast<MfdSheet>((static_cast<int>(nav.sheet) + way + sheets) % sheets);
             nav.scroll = 0;
         } else if (nav.sheet == MfdSheet::Standings) {
             nav.scroll = within(nav.scroll + way);
