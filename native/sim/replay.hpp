@@ -98,6 +98,16 @@ public:
     /// m/s, of what was recorded around a moment
     Vector3 velocityAt(double time, int car) const;
     std::optional<DamageReading> damageAt(double time) const;
+    struct Inputs {
+        /// Before the moment that was asked for (s)
+        double age = 0.0;
+        double throttle = 0.0;
+        double brake = 0.0;
+        double steering = 0.0;
+    };
+    /// What a car's driver did in the seconds up to a moment, as recorded, the oldest first
+    /// @param most the newest are kept
+    std::vector<Inputs> inputs(int car, double time, double seconds, std::size_t most) const;
     std::span<const ReplayMoment> moments() const;
     struct Lap {
         int lap = 0;

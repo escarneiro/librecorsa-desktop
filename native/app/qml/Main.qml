@@ -94,6 +94,9 @@ Item {
         circuit: (root.content.circuit || {}).name || ""
         ring: root.scene.settingValues["hud.preset"] === "touring" && root.scene.settingValues["hud.gtLike.countdown"] ? root.scene.hud.games : null
         onRestartAsked: root.scene.restartRace()
+        onReplayAsked: root.scene.openReplay(true, true)
+        // Looked at as the result opens
+        replays: resultsShown && root.scene.hasReplay()
         onMenuAsked: root.scene.toTitle()
         onPauseAsked: root.scene.paused = true
         visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
@@ -444,6 +447,24 @@ Item {
         scene: root.scene
         visible: root.scene.paused && !root.scene.forPictures && !hudEditor.visible
         opacity: root.pageOpen ? 0 : 1
+    }
+
+    ReplayBar {
+        id: replayBar
+
+        objectName: "replayBar"
+        anchors.fill: parent
+        scene: root.scene
+        model: root.scene.replay
+        settings: root.scene.settingValues
+        exitKey: (root.scene.bindings.keys["replay"] ?? [])[0] ?? ""
+        visible: root.scene.replaying && !root.scene.paused && !root.scene.forPictures
+        opacity: root.pageOpen ? 0 : 1
+    }
+    Binding {
+        target: root.scene
+        property: "replayPicks"
+        value: replayBar.visible && replayBar.picking
     }
 
     // Beside the view that it moves, while the car waits

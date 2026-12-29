@@ -318,6 +318,24 @@ std::vector<ReplayCar> Replay::at(double time) const {
     return out;
 }
 
+std::vector<Replay::Inputs> Replay::inputs(int car, double time, double seconds, std::size_t most) const {
+    const auto column = columnOf(car);
+    if (!column || size() == 0 || std::isnan(time))
+        return {};
+    const std::size_t last = time >= end() ? size() - 1 : time <= start() ? 0 : around(time).before;
+    std::size_t first = last;
+    while (first > 0 && last - first + 1 < most && timeAt(first - 1) > time - seconds)
+        first--;
+    std::vector<Inputs> out;
+    for (std::size_t i = first; i <= last; i++)
+        if (const float* at = find(begin_ + i, *column))
+            out.push_back({.age = js::max(0.0, time - timeAt(i)),
+                           .throttle = at[kThrottle],
+                           .brake = at[kBrake],
+                           .steering = at[kSteering]});
+    return out;
+}
+
 Vector3 Replay::velocityAt(double time, int car) const {
     const auto column = columnOf(car);
     if (!column || size() < 2 || std::isnan(time))

@@ -79,6 +79,22 @@ public:
     std::size_t count() const { return cars_.size(); }
     /// Of one of them, for a replay
     ReplayedModel model(std::size_t car) const;
+    /// What one of them is
+    struct Seated {
+        const LoadedCar& car;
+        const CarRig& rig;
+        CarShape shape;
+    };
+    Seated seated(std::size_t car) const;
+    /// The picture is from one of them; none from none
+    struct From {
+        std::size_t car = 0;
+        /// From its driver's eyes, whose head isn't seen then
+        bool cockpit = false;
+        /// Nor the rest of its driver
+        bool bodyGone = false;
+    };
+    void watchFrom(const std::optional<From>& from) { from_ = from; }
     /// Those on the circuit, as `advance` left them
     struct Seen {
         std::size_t car = 0;
@@ -122,6 +138,7 @@ private:
     const Track* track_ = nullptr;
     std::optional<double> apart_;
     std::optional<double> s_;
+    std::optional<From> from_;
 };
 
 } // namespace lcd

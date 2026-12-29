@@ -11,6 +11,7 @@
 #include "app/other_cars.hpp"
 #include "app/race_model.hpp"
 #include "app/race_show.hpp"
+#include "app/replay_model.hpp"
 #include "app/rerun.hpp"
 #include "app/telemetry_model.hpp"
 #include "audio/car_sound_player.hpp"
@@ -94,7 +95,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(QString instruments READ instruments NOTIFY instrumentsChanged)
     Q_PROPERTY(QString seat READ seatName WRITE setSeatName NOTIFY seatChanged)
     /// The driving views this car has, as `seat` names them
-    Q_PROPERTY(QStringList views READ views NOTIFY contentChanged)
+    Q_PROPERTY(QStringList views READ views NOTIFY viewsChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(bool forPictures READ forPictures NOTIFY forPicturesChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -119,6 +120,10 @@ class SceneControls : public QObject {
     /// The pause menu's highlighted item (`kMenu`)
     Q_PROPERTY(bool seatPanel READ seatPanel NOTIFY seatPanelChanged)
     Q_PROPERTY(bool replaying READ replaying NOTIFY replayingChanged)
+    /// Its bar (ReplayModel)
+    Q_PROPERTY(QObject* replay READ replayModel CONSTANT)
+    /// A list over the replay's bar has the keys
+    Q_PROPERTY(bool replayPicks MEMBER replayPicks_ NOTIFY replayingChanged)
     /// The row under the cursor, of the panel's six
     Q_PROPERTY(int seatRow READ seatRow WRITE setSeatRow NOTIFY seatPanelChanged)
     /// How the view is moved, by the rows' names (up, forwards, right in metres, tilt and wider in degrees),
@@ -220,7 +225,8 @@ public:
         MainMenu,
         RaceSettings,
         EndQualifying,
-        Telemetry
+        Telemetry,
+        Replay,
     };
 
     /// @param track, car have to last as long as this
@@ -395,9 +401,15 @@ public:
     bool replaying() const { return rerun_ != nullptr; }
     /// @param fromStart otherwise from a little before now
     /// @returns whether there is a replay to show: a second of one at least, and nothing else has the screen
-    bool openReplay(bool fromStart = false, bool plays = false);
-    /// Back to the car, which drives on
-    void closeReplay();
+    Q_INVOKABLE bool openReplay(bool fromStart = false, bool plays = false);
+    bool canReplay() const;
+    /// Whether enough is recorded for one
+    Q_INVOKABLE bool hasReplay() const { return live_ && Rerun::canOpen(*live_); }
+    /// Back to the car, which drives on, or to the pause menu over it. The view is the driver's again
+    Q_INVOKABLE void closeReplay();
+    QObject* replayModel() { return &replayModel_; }
+    /// Whether it was one of the replay's keys
+    bool replayKey(const QKeyEvent& press);
     /// Of the open one; nullptr without. After a jump in it `cutReplay`
     ReplayPlayer* replay() { return rerun_ ? &rerun_->player : nullptr; }
     /// The cameras and the sound start over, as after a cut
@@ -640,6 +652,7 @@ signals:
     void pausedChanged();
     void seatPanelChanged();
     void replayingChanged();
+    void viewsChanged();
     void hudShownChanged();
     void odometerShownChanged();
     void usageShownChanged();
@@ -724,9 +737,19 @@ private:
     /// The car stands still for the pause menu or the seat's panel
     std::vector<MenuItem> menu() const;
     bool waiting() const { return livePaused_ || seatPanel_ || rerun_; }
-    /// The live car, or in a replay the one that it shows
+    /// The live car, or in a replay the player's own then
     const DriveState& shownCar();
+    /// The one that the picture and the sound follow: in a replay perhaps another
+    const DriveState& watchedCar() { return rerun_ ? rerun_->followedCar() : live_->state(); }
+    std::optional<std::size_t> followedOther() const {
+        return rerun_ ? rerun_->followedOther() : std::nullopt;
+    }
+    const CarRig& watchedRig() const;
+    /// Whether one of the others is the same model as the player's car
+    bool sameModel(std::size_t other) const;
     void followReplay(double seconds);
+    /// Closes it, and leaves the rest to who calls
+    void dropReplay();
     /// Where the player watches from in a view on the car, with their own seat and field of view
     std::optional<CarEye> eyeOf(Seat seat) const;
     /// The shown view of this car a step on, or back to the car's own
@@ -778,8 +801,13 @@ private:
     /// The view the player keeps, or behind the car where this one hasn't it
     Seat keptSeat(const std::string& view) const;
     /// The view that the picture is from: from outside while the show films
-    Seat shownSeat() const { return show_.films() ? Seat::Chase : seat_; }
-    bool hasView(Seat seat) const { return !traitsOf(seat).onCar || rig_->eye(seat) != nullptr; }
+    Seat shownSeat() const {
+        return show_.films() || (followedOther() && !hasView(seat_)) ? Seat::Chase : seat_;
+    }
+    /// The same for the player's own car: from outside while another is followed
+    Seat ownSeat() const { return followedOther() ? Seat::Around : shownSeat(); }
+    /// Whether the car that is watched has it
+    bool hasView(Seat seat) const { return !traitsOf(seat).onCar || watchedRig().eye(seat) != nullptr; }
     /// The hour a drive starts at
     double startHour() const;
     Weather startWeather() const;
@@ -1014,6 +1042,16 @@ private:
     std::unique_ptr<DriveThread> live_;
     /// The open replay of its drive
     std::unique_ptr<Rerun> rerun_;
+    ReplayModel replayModel_;
+    /// The pause menu has it
+    bool menuReplays_ = false;
+    bool replayPicks_ = false;
+    /// The driver's view before it, and as the settings had it
+    struct SeatBefore {
+        Seat seat;
+        std::optional<std::string> kept;
+    };
+    std::optional<SeatBefore> seatBefore_;
     /// Seconds until it opens by itself, and how fast it plays then
     std::optional<std::pair<double, double>> replayAfter_;
     bool forceFeedback_ = false;

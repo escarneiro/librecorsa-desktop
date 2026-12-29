@@ -112,7 +112,8 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const Game
         followLivery();
         UiCues::instance().follow(scene_.settings().audio);
     });
-    UiCues::instance().listenWhile([this] { return !scene_.live() || scene_.paused(); });
+    UiCues::instance().listenWhile(
+        [this] { return !scene_.live() || scene_.paused() || scene_.replaying(); });
     QObject::connect(this, &QWindow::windowStateChanged, this, [this] { windowStateChanged(); });
 }
 
@@ -536,6 +537,9 @@ bool RenderWindow::event(QEvent* event) {
     }
     if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
         scene_.noteKey(*static_cast<QKeyEvent*>(event));
+        // A replay's own keys, before a button of its bar that has the focus
+        if (event->type() == QEvent::KeyPress && scene_.replayKey(*static_cast<QKeyEvent*>(event)))
+            return true;
         // While the player drives every key is the car's: the interface would move its focus with Tab and the
         // arrows
         if (event->type() == QEvent::KeyPress && scene_.takesKeys()) {

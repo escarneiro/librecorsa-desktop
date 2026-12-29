@@ -123,6 +123,11 @@ ReplayedModel OtherCars::model(std::size_t car) const {
             .lock = data ? data->chassis.steeringLock * (std::numbers::pi / 180.0) : 0.0};
 }
 
+OtherCars::Seated OtherCars::seated(std::size_t car) const {
+    const std::size_t kind = cars_[car].kind;
+    return {.car = *kinds_[kind].car, .rig = *models_[kind].rig, .shape = shapes_[kind]};
+}
+
 void OtherCars::follow(Car& car, const DriveThread::Other& driven) const {
     const DriveState& state = *driven.state;
     OtherCarNow& now = car.now;
@@ -285,6 +290,21 @@ void OtherCars::show(SceneState& state, double seconds) {
         std::ranges::transform(drawn.nodes, std::back_inserter(out.nodes),
                                [](const Matrix& m) { return single(m); });
         out.hidden = kinds_[car.kind].hidden[car.paint];
+        if (from_ && &car == &cars_[from_->car]) {
+            const auto leaveOut = [&out](const std::vector<std::size_t>& nodes) {
+                out.hidden.insert(out.hidden.end(), nodes.begin(), nodes.end());
+            };
+            const auto leaves = [&](const auto& driver) {
+                if (from_->cockpit)
+                    leaveOut(driver.head());
+                if (from_->bodyGone)
+                    leaveOut(driver.body());
+            };
+            if (model.rig->driver())
+                leaves(*model.rig->driver());
+            else if (model.standIn != nullptr)
+                leaves(*model.standIn);
+        }
         out.glow = std::move(drawn.glow);
         out.shares = std::move(drawn.shares);
         out.tyres = std::move(drawn.tyres);

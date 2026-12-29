@@ -24,6 +24,9 @@ FocusScope {
     property bool ready: false
 
     signal restartAsked
+    /// There is one to watch
+    property bool replays: false
+    signal replayAsked
     signal menuAsked
     signal pauseAsked
 
@@ -566,7 +569,8 @@ FocusScope {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 10
                     width: parent.width - buttons.width - 12
-                    prompts: [{ action: "select", label: "Select" }, { action: "back", label: "Pause" }]
+                    // Beside three buttons there is room for one
+                    prompts: [...(page.replays ? [] : [{ action: "select", label: "Select" }]), { action: "back", label: "Pause" }]
                 }
                 Row {
                     id: buttons
@@ -581,6 +585,14 @@ FocusScope {
                         icon: "leave"
                         onClicked: if (page.ready)
                             page.menuAsked()
+                    }
+                    Button {
+                        objectName: "resultsReplay"
+                        visible: page.replays
+                        text: "Watch replay"
+                        icon: "replay"
+                        onClicked: if (page.ready)
+                            page.replayAsked()
                     }
                     Button {
                         objectName: "resultsRestart"

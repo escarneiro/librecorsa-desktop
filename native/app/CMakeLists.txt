@@ -65,6 +65,10 @@ add_executable(librecorsa-desktop
     rerun.cpp
     race_show.hpp
     rerun.hpp
+    replay_model.cpp
+    replay_model.hpp
+    replay_trace_item.cpp
+    replay_trace_item.hpp
     render_window.cpp
     render_window.hpp
     scene_controls.cpp
@@ -165,6 +169,8 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/Kit.qml
     qml/HudEditor.qml
     qml/SeatPanel.qml
+    qml/ReplayBar.qml
+    qml/ReplayHud.qml
     qml/TelemetryScreen.qml
     qml/settings/AxisCalibrator.qml
     qml/settings/BindingRow.qml

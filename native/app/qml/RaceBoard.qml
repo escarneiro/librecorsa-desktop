@@ -38,6 +38,9 @@ Item {
     readonly property bool podiumShown: visible && (show.podium === "cars" || show.podium === "board")
 
     signal restartAsked
+    /// The race can be watched again
+    property bool replays: false
+    signal replayAsked
     signal menuAsked
     signal pauseAsked
 
@@ -136,6 +139,8 @@ Item {
         history: board.history
         visible: board.resultsShown
         onRestartAsked: board.restartAsked()
+        onReplayAsked: board.replayAsked()
+        replays: board.replays
         onMenuAsked: board.menuAsked()
         onPauseAsked: board.pauseAsked()
     }

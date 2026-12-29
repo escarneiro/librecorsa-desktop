@@ -109,6 +109,8 @@ private:
     const char* graphicsStep(int k);
     /// @param k its frames so far
     const char* replayStep(int k);
+    /// Its controls and keys; it stands at its start, and ends on another car, from its cockpit
+    const char* tryReplayBar();
     /// Another car and circuit chosen, loaded while the scene is drawn, driven, and the first ones back; `k`
     /// frames after the graphics' step
     /// @returns what didn't work, or nullptr
@@ -133,6 +135,9 @@ private:
     /// Of the replay's part of it: where it began, how far it is, and where the car was then
     int replayFrom_ = -1;
     int replayStage_ = 0;
+    int replayDrawn_ = 0;
+    /// The view that the drive has
+    QString replaySeat_;
     std::array<double, 3> replayedFrom_{};
     /// The view before the graphics' step
     QString graphicsSeat_;

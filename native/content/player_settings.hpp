@@ -371,6 +371,8 @@ struct PlayerSettings {
     bool suspensionCard = false;
     /// The trace of the pedals and the steering beside a wheel's force meter too (`hud.inputTrace`)
     bool inputTrace = false;
+    /// The followed car's speed, gear, place and inputs in a replay (`hud.replayHud`)
+    bool replayHud = true;
     /// Frames a second in the corner (`hud.showFps`)
     bool showFps = false;
     /// A tone just under the limiter, to change up at (`hud.shiftBeep`)

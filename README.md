@@ -146,6 +146,8 @@ compared with what the web version gives for the same inputs.
 - **Garage**: the car's setup sheet, setups saved by name, and share codes and files that work with the web version's.
 - **Sound**: the car's engine and sound bank, played through a C++ port of Chromium's Web Audio, so it sounds as the
   web version does in Chrome. The menus have soft sounds too, if you turn them on.
+- **Replay**: the last 20 minutes of every car, watched from any of them, forwards, backwards and in slow motion: T, the
+  pause menu or the race's result.
 - **Cars and circuits**: browsers with search, filters and favourites, over the built-in car and circuit and your
   [converted Assetto Corsa mods](docs/importing-mods.md), with the cars' liveries, instruments and lamps. A car can be
   driven if it was converted on the base of the Scirocco (`vw-scirocco-gtx`) or of the Skylines (`nissan-r33-jgtc`,
@@ -153,7 +155,7 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- Replays, the other cars' sound, online play, triple screens and VR.
+- Free and trackside cameras in the replay, saving it as a video, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the
@@ -189,6 +191,7 @@ other options, the presets and the tests, and how to build the AppImage, the Win
 | Browsers: favourite, search | F, / | □ (X), △ (Y) | |
 | Drive (title screen) | Enter on Drive | Options (Menu) | |
 | Pause menu | Esc | Options (Menu) | Options |
+| Replay, and back | T | ○ (B) goes back; pause menu to open | Pause menu |
 | Grid start | Backspace | Share (View) | Share |
 | Autopilot, view, HUD | P, C, H | △ (Y) for the view, L1 (LB) for the HUD | △ for the view |
 | Racing line, headlights (flash), mute | R, U (Y), M | L3 (LS) for the headlights | |

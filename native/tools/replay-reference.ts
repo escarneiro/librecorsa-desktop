@@ -1,12 +1,14 @@
 /**
  * What the web version's replay keeps and plays: made-up runs of cars that come and go, recorded, looked at, cut off
- * and recorded on (`ReplayBuffer`), and the moments noticed in them (`ReplayMomentWatch`), as fingerprints for
+ * and recorded on (`ReplayBuffer`), the moments noticed in them (`ReplayMomentWatch`)
+ * and what is said of the car that is followed (`replayCarView`, `inputTrace`), as fingerprints for
  * `tests/replay_test.cpp`. From the repository's root:
  *
  *   npx tsx native/tools/replay-reference.ts > native/tests/replay_reference.inc
  */
 import { ReplayBuffer, type ReplayEvent } from "../../src/lib/sim/replay-buffer";
 import { ReplayMomentWatch, nearestCarId } from "../../src/lib/sim/replay-record";
+import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView } from "../../src/lib/sim/replay-view";
 import type { ReplayCarState } from "../../src/lib/sim/lap-types";
 import type { PlayerDamageStatus } from "../../src/types/f1";
 import { printFingerprints, within } from "./fingerprint";
@@ -137,4 +139,39 @@ function moments(): number[] {
   return eventNumbers(b.events());
 }
 
-printFingerprints("replay-reference.ts", 300, { recording, moments });
+/** One of the cars followed, at chosen times of a run in which it comes and goes */
+function followed(): number[] {
+  const b = new ReplayBuffer({ maxSeconds: chance(0.5) ? 6 : 1000, hz: 20 });
+  const out: number[] = [];
+  let cars = [made(0), made(1), made(2), made(3)];
+  let t = within(0, 3);
+  const n = 1 + pick(200);
+  for (let k = 0; k < n; k++) {
+    cars = cars.map(moved);
+    for (const c of cars) c.throttle = within(-0.2, 1.2);
+    b.push(t, cars.filter(() => chance(0.95)));
+    t += chance(0.05) ? within(0, 1) : 0.05;
+  }
+  for (let k = 0; k < 8; k++) {
+    const at = k === 0 ? NaN : k === 1 ? b.startS : k === 2 ? b.endS : within(-1, t + 1);
+    const id = idOf(pick(5));
+    const most = chance(0.3) ? 1 + pick(20) : REPLAY_TRACE_MAX;
+    const trace = new Float32Array(most * 4);
+    const count = b.inputTrace(id, at, chance(0.3) ? within(0, 3) : REPLAY_TRACE_S, trace);
+    out.push(count, ...trace.subarray(0, count * 4));
+    const frame = { t: at, cars: (b.frameAt(at)?.cars ?? []).map((c) => ({ ...c })) };
+    for (const c of frame.cars) {
+      if (chance(0.1)) c.speedKmh = chance(0.5) ? NaN : -3;
+      if (chance(0.1)) c.rpm = chance(0.5) ? Infinity : -3;
+      if (chance(0.1)) c.throttle = NaN;
+      if (chance(0.1)) c.brake = within(-1, 2);
+      if (chance(0.1)) c.steer = chance(0.3) ? NaN : within(-2, 2);
+    }
+    const v = replayCarView(frame, id, trace, count);
+    out.push(v ? 1 : 0);
+    if (v) out.push(v.speedKmh, v.gear ?? 0, v.rpm ?? 0, v.throttle, v.brake, v.steer, v.position ?? -1, v.of, v.pit ? 1 : 0, v.offTrack ? 1 : 0);
+  }
+  return out;
+}
+
+printFingerprints("replay-reference.ts", 300, { recording, moments, followed });

@@ -224,6 +224,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"hud", "lapSummary"}, s.lapSummary);
     visit.boolean({"hud", "engineeringTelemetry"}, s.suspensionCard);
     visit.boolean({"hud", "inputTrace"}, s.inputTrace);
+    visit.boolean({"hud", "replayHud"}, s.replayHud);
     visit.boolean({"hud", "showFps"}, s.showFps);
     visit.boolean({"hud", "shiftBeep"}, s.shiftBeep);
     visit.choice({"hud", "mapMode"}, s.mapMode, {"full", "local"});

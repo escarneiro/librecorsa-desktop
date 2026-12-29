@@ -41,11 +41,11 @@ void Rerun::advance(double seconds, const ReplayedModel& mine,
         Vector3 velocity;
     };
     std::vector<Found> found;
+    std::vector<ReplayCar> cars;
     drive_.lookAtReplay([&](const Replay& replay) {
-        for (ReplayCar& car : replay.at(player.time())) {
-            const Vector3 velocity = replay.velocityAt(player.time(), car.id);
-            found.push_back({std::move(car), velocity});
-        }
+        cars = replay.at(player.time());
+        for (const ReplayCar& car : cars)
+            found.push_back({car, replay.velocityAt(player.time(), car.id)});
     });
     others_.assign(themselves_.size(), std::nullopt);
     for (const auto& [car, velocity] : found) {
@@ -56,6 +56,60 @@ void Rerun::advance(double seconds, const ReplayedModel& mine,
             others_[i] = replayed(car, velocity, themselves_[i], others(i), 0.0, player.wheels(), ground);
         }
     }
+    hold();
+    view_ = replayView(cars, followed_);
+}
+
+void Rerun::follow(int car) {
+    followed_ = car;
+    held_.reset();
+    hold();
+}
+
+void Rerun::hold() {
+    if (followed_ == ReplayCar::kPlayer)
+        return;
+    const auto i = static_cast<std::size_t>(followed_ - 1);
+    if (i < others_.size() && others_[i]) {
+        held_ = others_[i];
+    } else if (held_) {
+        held_->place.forwards = 0.0;
+        held_->pose.velocity = {};
+    } else {
+        followed_ = ReplayCar::kPlayer;
+    }
+}
+
+std::optional<std::size_t> Rerun::followedOther() const {
+    return followed_ == ReplayCar::kPlayer ? std::nullopt
+                                           : std::optional(static_cast<std::size_t>(followed_ - 1));
+}
+
+std::vector<Replay::Inputs> Rerun::inputs(double seconds) const {
+    std::vector<Replay::Inputs> out;
+    drive_.lookAtReplay([&](const Replay& replay) {
+        out = replay.inputs(followed_, player.time(), seconds,
+                            static_cast<std::size_t>(seconds * Replay::kRate));
+    });
+    return out;
+}
+
+std::vector<int> Rerun::cars() const {
+    std::vector<int> out;
+    drive_.lookAtReplay([&](const Replay& replay) { out = replay.cars(); });
+    return out;
+}
+
+std::vector<Replay::Lap> Rerun::laps() const {
+    std::vector<Replay::Lap> out;
+    drive_.lookAtReplay([&](const Replay& replay) { out = replay.laps(); });
+    return out;
+}
+
+bool Rerun::full() const {
+    bool out = false;
+    drive_.lookAtReplay([&](const Replay& replay) { out = replay.full(); });
+    return out;
 }
 
 std::vector<std::optional<DriveThread::Other>> Rerun::others() const {

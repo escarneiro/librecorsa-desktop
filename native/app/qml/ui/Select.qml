@@ -121,8 +121,9 @@ Item {
     Controls.Popup {
         id: list
 
-        readonly property real below: (Controls.Overlay.overlay ? Controls.Overlay.overlay.height : 0) - select.mapToItem(null, 0, select.height).y - 12
-        readonly property real above: select.mapToItem(null, 0, 0).y - 12
+        // Where the pill is as the list opens: it may have moved since it was made
+        property real below: 0
+        property real above: 0
         readonly property bool up: below < 240 && above > below
 
         property int at: 0
@@ -146,6 +147,8 @@ Item {
 
         onAboutToShow: {
             taken = false;
+            below = (Controls.Overlay.overlay ? Controls.Overlay.overlay.height : 0) - select.mapToItem(null, 0, select.height).y - 12;
+            above = select.mapToItem(null, 0, 0).y - 12;
             at = Math.max(0, select.options.findIndex(o => o.id === select.value));
             entries.positionViewAtIndex(at, ListView.Contain);
         }

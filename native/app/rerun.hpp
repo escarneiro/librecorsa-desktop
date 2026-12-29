@@ -3,6 +3,7 @@
 #include "content/replayed_car.hpp"
 #include "sim/drive_thread.hpp"
 #include "sim/replay_player.hpp"
+#include "sim/replay_view.hpp"
 
 #include <functional>
 #include <optional>
@@ -30,13 +31,35 @@ public:
     /// As DriveThread::others; they point into this until it advances
     std::vector<std::optional<DriveThread::Other>> others() const;
 
+    /// The car that is watched and heard, as ReplayCar::id
+    int followed() const { return followed_; }
+    void follow(int car);
+    /// Which of the others it is; none for the player's
+    std::optional<std::size_t> followedOther() const;
+    /// Where it was last, standing, once it is gone; before it came the player's car is followed again
+    const DriveState& followedCar() const { return held_ ? *held_ : car_; }
+    /// None at a moment without it
+    const std::optional<ReplayView>& view() const { return view_; }
+    /// As Replay::inputs, up to now
+    std::vector<Replay::Inputs> inputs(double seconds) const;
+    // Of all that is recorded
+    std::vector<int> cars() const;
+    std::vector<Replay::Lap> laps() const;
+    bool full() const;
+
 private:
+    void hold();
+
     const DriveThread& drive_;
     // As they were when it was opened
     DriveState myself_;
     std::vector<DriveState> themselves_;
     DriveState car_;
     std::vector<std::optional<DriveState>> others_;
+    int followed_ = ReplayCar::kPlayer;
+    /// The followed one of the others, once it was seen
+    std::optional<DriveState> held_;
+    std::optional<ReplayView> view_;
     /// Of the player's wheels since then (m)
     double rolled_ = 0.0;
 };

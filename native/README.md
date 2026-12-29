@@ -124,6 +124,7 @@ from a model of its own, the car's), and swaps back.
 | Handbrake, on a car that has one | Tab, held | | |
 | Gear up, down | E, Q (N neutral) | ✕ (Xbox A), □ (X); both together neutral | Right, left paddle; both together neutral |
 | Pause menu | Esc | Options (Menu, Start) | Options |
+| Replay, and back | T | ○ (B) goes back; pause menu to open | Pause menu |
 | Grid start | Backspace | Share (View, Back) | Share |
 | In-car menu: next tab, close | Enter or I, O | ○ (B): tapped, held | ○: tapped, held |
 | In it: choose, change | Arrows (or - = and , .) | D-pad | D-pad |
@@ -425,6 +426,12 @@ panels. `--flags yellow` (or `green`, `double`, `blue`) lights the next one, to 
 
 `--replay 20` with `--player` or `--autopilot` plays the drive back after 20 seconds, `--replay 20,-2` backwards at twice the speed. The last 20
 minutes of every car are kept for it (`sim/replay`), some 35 MB with 20 others.
+
+In the replay Space plays and stops, ← and → go 5 seconds back or on, comma and period one frame, Tab and Shift+Tab to the
+next car or the one before, C to the next view. Esc pauses over it and Resume comes back to it; T or Exit goes back to the
+drive, in the view it had. On a pad the D-pad moves along the bar and ✕ (A) presses. `app/replay_model` is what the bar
+(`qml/ReplayBar.qml`) and the followed car's panel (`qml/ReplayHud.qml`) show, `sim/replay_view` what is said of that car. The
+others are heard with the sound of the player's car, as only that one is loaded.
 
 `--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
 

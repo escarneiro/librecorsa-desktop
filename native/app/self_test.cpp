@@ -346,7 +346,7 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
 
 namespace {
 
-constexpr int kReplayStages = 4;
+constexpr int kReplayStages = 5;
 
 } // namespace
 
@@ -493,6 +493,144 @@ const char* SelfTest::graphicsStep(int k) {
     return nullptr;
 }
 
+const char* SelfTest::tryReplayBar() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    ReplayPlayer& player = *scene.replay();
+    const auto says = [root](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    replaySeat_ = scene.seatName();
+    const auto draw = [&] {
+        const std::array<double, 3> place = scene.state().carPlace;
+        QCoreApplication::sendPostedEvents();
+        return place;
+    };
+    draw();
+    if (visibleItem(root, "replayControls") == nullptr || visibleItem(root, "replayHud") == nullptr)
+        return "the replay has no controls, or doesn't show what the car does";
+    if (!visibleItem(root, "replayPlay")->hasActiveFocus())
+        return "the replay's controls don't start on play";
+    if (says("replayClock") != "0.0 s" || says("replayHudCode").isEmpty())
+        return "the replay's controls don't say where it is";
+    pressKey(Qt::Key_Space);
+    if (!player.playing())
+        return "Space didn't play the replay";
+    pressKey(Qt::Key_Space);
+    player.seek(player.start());
+    if (player.playing())
+        return "Space didn't stop the replay";
+    pressKey(Qt::Key_Period);
+    const double stepped = player.time() - player.start();
+    if (stepped <= 0.0 || stepped > 0.2)
+        return "the replay didn't step by a frame";
+    pressKey(Qt::Key_Comma);
+    if (player.time() != player.start())
+        return "the replay didn't step back";
+    pressKey(Qt::Key_Right);
+    if (player.time() != std::min(player.end(), player.start() + 5.0))
+        return "Right didn't go on in the replay";
+    pressKey(Qt::Key_Left);
+    if (player.time() != player.start())
+        return "Left didn't go back in the replay";
+    // Down to the speeds, and one of them
+    player.setSpeed(1.0);
+    pressKey(Qt::Key_Down);
+    pressKey(Qt::Key_Return);
+    if (player.speed() >= 0.0 || visibleItem(root, "replayPlay")->hasActiveFocus())
+        return "the replay's speed can't be chosen with the keys";
+    // Another car, its place and its driver's view, and what is said of it
+    const std::array<double, 3> mine = draw();
+    const QString code = says("replayHudCode");
+    const auto* model = static_cast<ReplayModel*>(scene.replayModel());
+    const QVariantMap does = model->view();
+    pressKey(Qt::Key_Tab);
+    const std::array<double, 3> theirs = draw();
+    if (says("replayHudCode") == code || says("replayCar") != says("replayHudCode") ||
+        std::hypot(theirs[0] - mine[0], theirs[2] - mine[2]) < 1.0)
+        return "Tab didn't follow another car";
+    if (model->view() == does)
+        return "the followed car's HUD shows the player's car";
+    const Vector3 waiting = scene.liveState()->pose.position;
+    if (std::hypot(theirs[0] - waiting.x, theirs[2] - waiting.z) < 0.01)
+        return "the picture is at the car that waits, not at the followed one";
+    // After a jump the camera is behind the car as if it had just come to it
+    const auto behind = [&] {
+        const std::array<double, 3> car = draw();
+        const Vec3 eye = scene.state().camera.position;
+        return std::array{eye[0] - car[0], eye[1] - car[1], eye[2] - car[2]};
+    };
+    scene.setSeatName("chase");
+    const double near = behind()[1];
+    scene.setSeatName("chase_far");
+    if (behind()[1] < near + 0.05)
+        return "another view isn't seen while the replay stands";
+    scene.setSeatName("chase");
+    behind();
+    pressKey(Qt::Key_Right);
+    const std::array<double, 3> jumped = behind();
+    pressKey(Qt::Key_Backtab);
+    pressKey(Qt::Key_Tab);
+    const std::array<double, 3> fresh = behind();
+    if (std::hypot(jumped[0] - fresh[0], jumped[1] - fresh[1], jumped[2] - fresh[2]) > 0.02)
+        return "the camera trailed behind a jump in the replay";
+    pressKey(Qt::Key_Left);
+    scene.setSeatName(replaySeat_);
+    pressKey(Qt::Key_Backtab);
+    if (draw() != mine || says("replayHudCode") != code)
+        return "Shift and Tab didn't go back to the player's car";
+    pressKey(Qt::Key_Tab);
+    const std::optional<std::string> kept = scene.settings().camera;
+    pressKey(Qt::Key_C);
+    if (scene.seatName() == replaySeat_ || scene.settings().camera != kept)
+        return "the view didn't change in the replay, or was kept";
+    scene.setSeatName("cockpit");
+    if (scene.settings().camera != kept)
+        return "a view chosen in the replay was kept";
+    const Vec3 eye = scene.state().camera.position;
+    if (std::hypot(eye[0] - theirs[0], eye[2] - theirs[2]) > 5.0)
+        return "the replay's cockpit isn't the followed car's";
+    // Its HUD away and back, and the pill in the bar's place
+    scene.setSettings({{"hud.replayHud", false}});
+    if (visibleItem(root, "replayHud") != nullptr)
+        return "the followed car's HUD can't be hidden";
+    scene.setSettings({{"hud.replayHud", true}});
+    QMetaObject::invokeMethod(visibleItem(root, "replayHide"), "press");
+    if (visibleItem(root, "replayControls") != nullptr || visibleItem(root, "replaySmall") == nullptr)
+        return "the replay's controls can't be hidden";
+    QMetaObject::invokeMethod(visibleItem(root, "replayShow"), "press");
+    // Paused as it plays it stands, and goes on from there, while the car still waits
+    const auto drivenFor = [&] { return scene.liveState()->times.now; };
+    const double waits = drivenFor();
+    player.seek(player.start());
+    player.setSpeed(0.25);
+    if (!player.playing())
+        pressKey(Qt::Key_Space);
+    pressKey(Qt::Key_Escape);
+    const double at = player.time();
+    pressKey(Qt::Key_Right);
+    for (int i = 0; i < 10; i++) {
+        QThread::msleep(20);
+        draw();
+    }
+    if (!scene.replaying() || !scene.paused() || player.time() != at ||
+        visibleItem(root, "replayControls") != nullptr || !scene.menuItems().contains("Watch replay"))
+        return "pausing left the replay, or it went on, or its controls stayed";
+    pressKey(Qt::Key_Escape);
+    for (int i = 0; i < 10; i++) {
+        QThread::msleep(20);
+        draw();
+    }
+    if (!scene.replaying() || scene.paused() || player.time() <= at || player.time() > at + 0.5 ||
+        visibleItem(root, "replayControls") == nullptr)
+        return "the replay didn't go on after the pause";
+    if (drivenFor() != waits)
+        return "the car drove on behind the replay";
+    pressKey(Qt::Key_Space);
+    return nullptr;
+}
+
 const char* SelfTest::replayStep(int k) {
     SceneControls& scene = window_.scene();
     QQuickItem* hud = visibleItem(window_.overlay()->root(), "hud");
@@ -506,12 +644,14 @@ const char* SelfTest::replayStep(int k) {
     switch (replayStage_) {
     case 0:
         // Until there is a second of it
-        if (!scene.openReplay(true, true))
+        if (!scene.openReplay(true))
             return nullptr;
         if (scene.openReplay(true, true) || !scene.replaying() ||
             scene.replay()->time() != scene.replay()->start())
             return "the replay didn't open at its start";
+        // Before any of it was played
         replayedFrom_ = scene.state().carPlace;
+        scene.replay()->toggle();
         break;
     case 1: {
         if (player == nullptr)
@@ -537,15 +677,22 @@ const char* SelfTest::replayStep(int k) {
             return nullptr;
         if (player->time() != player->start() || !scene.state().frozen || away(replayedFrom_) > 0.01)
             return "the replay didn't stop at its start";
-        player->seek(player->end());
-        // To the pause menu, where the car is again
-        scene.setPaused(true);
-        if (scene.replaying() || !scene.paused() || away(replayedFrom_) < 0.5)
-            return "pausing didn't leave the replay";
-        scene.setPaused(false);
-        replayedFrom_ = scene.state().carPlace;
+        if (const char* problem = tryReplayBar())
+            return problem;
         break;
     case 3:
+        // Another car from its driver's eyes, for some frames
+        if (player == nullptr)
+            return "the replay closed by itself";
+        if (++replayDrawn_ < 10)
+            return nullptr;
+        scene.setSeatName(replaySeat_ == "chase" ? "hood" : "chase");
+        pressKey(Qt::Key_T);
+        if (scene.replaying() || scene.seatName() != replaySeat_)
+            return "the replay's key didn't go back to the driver's own view";
+        replayedFrom_ = scene.state().carPlace;
+        break;
+    case 4:
         if (hud == nullptr || scene.state().frozen || away(replayedFrom_) < 0.5)
             return nullptr;
         break;
@@ -1081,7 +1228,8 @@ const char* SelfTest::tryRaceMenu() {
     if (!scene.paused() || visibleItem(root, "pauseRace1") == nullptr ||
         !visibleItem(root, "pauseRace1")->property("text").toString().endsWith(" of 4"))
         return "the pause menu doesn't say where the race is";
-    if (scene.menuItems().size() != 8 || scene.menuItems()[1] != "Restart race" ||
+    if (scene.menuItems().filter("Watch replay", Qt::CaseSensitive).size() != 1 ||
+        scene.menuItems().size() != 9 || scene.menuItems()[1] != "Restart race" ||
         scene.menuItems()[2] != "Race settings")
         return "the pause menu isn't a race's";
     // Its settings, changed: they ask for a start of their own
@@ -1267,6 +1415,21 @@ const char* SelfTest::tryRaceResult() {
     pressKey(Qt::Key_Escape);
     if (scene.paused() || !soon([&] { return scene.resultsOpen() && again->hasActiveFocus(); }))
         return "the race's result didn't come back";
+    // The race again, from its start, and back to the result
+    if (!soon([&] { return visibleItem(root, "raceResults")->property("ready").toBool(); }))
+        return "the race's result took no press at all";
+    pressKey(Qt::Key_Left);
+    const QQuickItem* watch = visibleItem(root, "resultsReplay");
+    if (watch == nullptr || !watch->hasActiveFocus())
+        return "Left didn't go to the result's Watch replay";
+    pressKey(Qt::Key_Return);
+    if (!scene.replaying() || !scene.replay()->playing() || !soon([&] { return !scene.resultsOpen(); }) ||
+        visibleItem(root, "replayControls") == nullptr ||
+        scene.replay()->time() > scene.replay()->start() + 5.0)
+        return "the race's result didn't show the race again";
+    pressKey(Qt::Key_T);
+    if (scene.replaying() || !soon([&] { return scene.resultsOpen() && watch->hasActiveFocus(); }))
+        return "the race's result didn't come back after the replay";
     // A press meant for the car does nothing yet
     pressKey(Qt::Key_Left);
     if (!visibleItem(root, "resultsMenu")->hasActiveFocus())
@@ -1325,7 +1488,7 @@ const char* SelfTest::tryQualifying() {
     if (line == nullptr || !line->property("text").toString().startsWith("4:"))
         return "qualifying's clock isn't shown";
     pressKey(Qt::Key_Escape);
-    if (!scene.paused() || scene.menuItems().size() != 8 || scene.menuItems()[2] != "End qualifying")
+    if (!scene.paused() || scene.menuItems()[2] != "End qualifying")
         return "the pause menu can't end qualifying";
     pressKey(Qt::Key_Down);
     pressKey(Qt::Key_Down);
@@ -1446,6 +1609,9 @@ const char* SelfTest::tryInput() {
     QThread::msleep(20);
     if (scene.state().camera.position == titleView)
         return "the car doesn't turn behind the title screen";
+    const auto menuPlace = [&scene](const char* item) {
+        return static_cast<int>(scene.menuItems().indexOf(item));
+    };
     if (scene.canDrive()) {
         press(Qt::Key_Return);
         if (scene.title() || !scene.live() || scene.autopilot())
@@ -1504,7 +1670,7 @@ const char* SelfTest::tryInput() {
             if (!garageScreen->isVisible() || !item("garagePages")->hasActiveFocus())
                 return "Esc in the Garage didn't step back to its pages";
             press(Qt::Key_Escape);
-            if (garageScreen->isVisible() || !scene.paused() || scene.menuChoice() != 2)
+            if (garageScreen->isVisible() || !scene.paused() || scene.menuChoice() != menuPlace("Garage"))
                 return "Esc didn't close the Garage onto the pause menu";
         }
         press(Qt::Key_Down);
@@ -1587,7 +1753,7 @@ const char* SelfTest::tryInput() {
                 return "noon chosen in Conditions didn't come";
             scene.chooseTimeOfDay("midday");
             press(Qt::Key_Escape);
-            if (conditions->isVisible() || !scene.paused() || scene.menuChoice() != 3)
+            if (conditions->isVisible() || !scene.paused() || scene.menuChoice() != menuPlace("Conditions"))
                 return "Esc didn't close Conditions onto the pause menu";
         }
         press(Qt::Key_Down);
@@ -1599,10 +1765,13 @@ const char* SelfTest::tryInput() {
             if (page == nullptr || !page->isVisible() || visibleItem(page, "telemetryEmpty") == nullptr)
                 return "the pause menu's Lap telemetry didn't open, or shows a lap that nobody drove";
             press(Qt::Key_Escape);
-            if (page->isVisible() || !scene.paused() || scene.menuChoice() != 4)
+            if (page->isVisible() || !scene.paused() || scene.menuChoice() != menuPlace("Lap telemetry"))
                 return "Esc didn't close Lap telemetry onto the pause menu";
         }
         press(Qt::Key_Down);
+        // There if the car has been there for a second
+        if (scene.menuChoice() == menuPlace("Watch replay"))
+            press(Qt::Key_Down);
         press(Qt::Key_Return);
         QCoreApplication::processEvents();
         const auto* settingsScreen = window_.overlay()->root()->findChild<QQuickItem*>("settingsScreen");
@@ -1645,17 +1814,17 @@ const char* SelfTest::tryInput() {
         // from the categories, closed onto the pause menu
         press(Qt::Key_W);
         press(Qt::Key_Escape);
-        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != 5)
+        if (settingsScreen->isVisible() || !scene.paused() || scene.menuChoice() != menuPlace("Settings"))
             return "Esc didn't close the Settings screen onto the pause menu";
         press(Qt::Key_Down);
-        if (!scene.paused() || scene.menuChoice() != 6)
+        if (!scene.paused() || scene.menuChoice() != menuPlace("Main menu"))
             return "the pause menu has no Main menu";
         press(Qt::Key_Return);
         // It asks first
         if (!asks(true) || scene.title() || !scene.live())
             return "Main menu didn't ask before it ended the drive";
         press(Qt::Key_Return);
-        if (!asks(false) || scene.title() || !scene.paused() || scene.menuChoice() != 6)
+        if (!asks(false) || scene.title() || !scene.paused() || scene.menuChoice() != menuPlace("Main menu"))
             return "Keep driving didn't go back to the pause menu";
         press(Qt::Key_Return);
         if (!asks(true))

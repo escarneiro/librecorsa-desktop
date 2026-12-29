@@ -3,6 +3,7 @@
 
 #include "fingerprint.hpp"
 #include "sim/replay_player.hpp"
+#include "sim/replay_view.hpp"
 
 #include <doctest/doctest.h>
 
@@ -245,6 +246,68 @@ TEST_CASE("replay: contacts, walls and best laps are noticed as in the web versi
         add(print, replay.moments());
     }
     CHECK(print.matches(kReferences[1]));
+}
+
+TEST_CASE("replay: the followed car's place, inputs and trace are the web version's") {
+    Made made;
+    Fingerprint print;
+    for (int i = 0; i < kReferenceCount; i++) {
+        Replay replay(made.chance(0.5) ? 6.0 : 1000.0);
+        std::vector<ReplayCar> cars;
+        for (int c = 0; c < 4; c++)
+            cars.push_back(made.car(c));
+        double t = made.within(0.0, 3.0);
+        const int n = 1 + made.pick(200.0);
+        for (int k = 0; k < n; k++) {
+            for (ReplayCar& car : cars)
+                made.move(car);
+            for (ReplayCar& car : cars)
+                car.throttle = made.within(-0.2, 1.2);
+            std::vector<ReplayCar> there;
+            for (const ReplayCar& car : cars)
+                if (made.chance(0.95))
+                    there.push_back(car);
+            replay.record(t, there);
+            t += made.chance(0.05) ? made.within(0.0, 1.0) : 0.05;
+        }
+        for (int k = 0; k < 8; k++) {
+            const double at = k == 0   ? kNone
+                              : k == 1 ? replay.start()
+                              : k == 2 ? replay.end()
+                                       : made.within(-1.0, t + 1.0);
+            const int id = made.pick(5.0);
+            const int most = made.chance(0.3) ? 1 + made.pick(20.0) : 100;
+            const double seconds = made.chance(0.3) ? made.within(0.0, 3.0) : 5.0;
+            const auto trace = replay.inputs(id, at, seconds, static_cast<std::size_t>(most));
+            print.add(static_cast<double>(trace.size()));
+            for (const Replay::Inputs& now : trace)
+                for (const double v : {now.age, now.throttle, now.brake, now.steering})
+                    // The web keeps them in single precision
+                    print.add(static_cast<float>(v));
+            std::vector<ReplayCar> frame = replay.at(at);
+            for (ReplayCar& car : frame) {
+                if (made.chance(0.1))
+                    car.speedKmh = made.chance(0.5) ? kNone : -3.0;
+                if (made.chance(0.1))
+                    car.rpm = made.chance(0.5) ? std::numeric_limits<double>::infinity() : -3.0;
+                if (made.chance(0.1))
+                    car.throttle = kNone;
+                if (made.chance(0.1))
+                    car.brake = made.within(-1.0, 2.0);
+                if (made.chance(0.1))
+                    car.steering = made.chance(0.3) ? kNone : made.within(-2.0, 2.0);
+            }
+            const std::optional<ReplayView> view = replayView(frame, id);
+            print.add(view ? 1.0 : 0.0);
+            if (view)
+                for (const double v :
+                     {view->speedKmh, static_cast<double>(view->gear), view->rpm, view->throttle, view->brake,
+                      view->steering, static_cast<double>(view->position.value_or(-1)),
+                      static_cast<double>(view->of), view->pit ? 1.0 : 0.0, view->offTrack ? 1.0 : 0.0})
+                    print.add(v);
+        }
+    }
+    CHECK(print.matches(kReferences[2]));
 }
 
 TEST_CASE("replay: what one of two moments doesn't know is the other's") {
