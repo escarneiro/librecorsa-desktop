@@ -1768,6 +1768,14 @@ def test_layered_ground_colour():
     assert near(grass, [78, 87, 50], 3) and near(earth, [87, 78, 54], 3) and near(asphalt, [133, 133, 132], 3), (grass, earth, asphalt)
     grey = baked({**mat, 'maps': {**mat['maps'], 'txDiffuse': 'grey'}})[256, 150]
     assert near(grey, [65, 73, 42], 3), grey
+    # An aerial photo, dark woods but for the pale grass round the circuit, isn't doubled for its dark mean
+    photo = np.full((512, 512, 4), (60, 60, 60, 255), np.uint8)
+    photo[:, 100:200, :3] = 210
+    buf = io.BytesIO()
+    Image.fromarray(photo, 'RGBA').save(buf, 'PNG')
+    tex['photo'] = buf.getvalue()
+    aerial = baked({**mat, 'maps': {**mat['maps'], 'txDiffuse': 'photo'}})[256, 150]
+    assert near(aerial, [68, 76, 44], 3), aerial
     # Asphalt alone is grain, not colour; earth and sand get no grass over them
     paved = {**mat, 'maps': {**mat['maps'], 'txDetailR': 'asphalt', 'txDetailG': 'asphalt'}}
     assert not pat.coloured_by_layers(pat.layer_colours(paved, tex))
@@ -1812,6 +1820,50 @@ def test_layered_ground_in_a_mods_model():
     # Two models' materials of one name keep each its own colours
     m, g = model({'_auto': {}}, names=('Grass', 'Grass'))
     assert len(g['images']) == 3, [i.get('name') for i in g['images']]
+
+
+def test_ground_coloured_by_its_detail():
+    """A mod's pale grass and gravel take the colour of the detail texture that Assetto Corsa multiplies them by, where
+    the diffuse's alpha lets it; grey grain, cut-outs, the lap's road and the game's own circuits stay as they are"""
+    import port_ac_track as pat
+    from PIL import Image
+
+    def png(px):
+        buf = io.BytesIO()
+        Image.fromarray(np.asarray(px, np.uint8), 'RGBA').save(buf, 'PNG')
+        return buf.getvalue()
+    pale = np.full((64, 64, 4), (220, 220, 200, 0), np.uint8)
+    pale[:, 32:, 3] = 255
+    tex = {'pale': png(pale), 'own': png(np.full((8, 8, 4), (98, 92, 67, 255))), 'grass': png(np.full((8, 8, 4), (92, 107, 74, 6))),
+           'sand': png(np.full((8, 8, 4), (135, 114, 87, 140))), 'grain': png(np.full((8, 8, 4), (208, 208, 208, 90)))}
+    base = {'name': 'g', 'shader': 'ksPerPixelMultiMap_NMDetail', 'blend': 0, 'alpha_tested': False,
+            'props': {'useDetail': 1.0, 'detailUVMultiplier': 3.0}, 'maps': {'txDiffuse': 'pale', 'txDetail': 'grass'}}
+    # A square 18 m wide with its picture on it once: the detail repeats every 6 m
+    square = np.array([[0, 0, 0], [0, 0, 18], [18, 0, 0], [18, 0, 18]], np.float32)
+
+    def model(cfg=None, skip=(), detail='grass', diffuse='pale', **change):
+        mat = {**base, **change, 'maps': {'txDiffuse': diffuse, 'txDetail': detail}}
+        pool = dict(tex)
+        item = {'name': 'g', 'pos': square, 'nrm': np.tile(np.float32([0, 1, 0]), (4, 1)), 'uv': square[:, [0, 2]] / 18,
+                'idx': np.array([0, 1, 2, 2, 1, 3], np.uint32), 'mat': 0}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, 'm.glb')
+            with contextlib.redirect_stdout(io.StringIO()):
+                pat.write_ac_glb([item], pool, [mat], {}, 1.0, np.zeros(3), [], out, skip_bake=skip, cfg={'_auto': {}} if cfg is None else cfg)
+            b = open(out, 'rb').read()
+        g = json.loads(b[20:20 + struct.unpack('<I', b[12:16])[0]])
+        baked = pool.get('g__baked.png')
+        return g['materials'][0], baked and np.asarray(Image.open(io.BytesIO(baked)).convert('RGB'), float)
+
+    m, px = model()
+    assert np.abs(px[5, 5] - [79, 92, 58]).max() <= 1 and np.abs(px[5, 60] - [220, 220, 200]).max() <= 1, (px[5, 5], px[5, 60])
+    assert abs(m['extras']['groundDetail']['tileM'] - 6.0) < 0.05, m
+    m, px = model(detail='sand')
+    assert np.abs(px[5, 5] - [116, 98, 68]).max() <= 1 and 'groundDetail' not in m.get('extras', {}), (px[5, 5], m)
+    for case in ({'detail': 'grain'}, {'diffuse': 'own'}, {'skip': ('g',)}, {'cfg': {}}, {'cfg': {'_auto': {}, 'bakeMultilayerMasks': False}},
+                 {'blend': 1}, {'alpha_tested': True}, {'props': {'useDetail': 0.0}}, {'shader': 'ksPerPixel'}, {'detail': 'missing'}):
+        m, px = model(**case)
+        assert px is None and 'groundDetail' not in m.get('extras', {}), (case, m)
 
 
 def test_banked_turn_eases():
@@ -1897,7 +1949,8 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_kn5_draw_distances, test_walls_off_paving_up_a_slope, test_off_track_meshes, test_road_beside_the_lap, test_road_beside_the_lap_up_a_banking,
          test_only_the_road_beside_the_lap,
          test_crest_keeps_its_shape, test_banked_turn_eases,
-         test_layered_ground_colour, test_layered_ground_in_a_mods_model, test_cutout_alpha, test_wide_meshes_keep_their_shape]
+         test_layered_ground_colour, test_layered_ground_in_a_mods_model, test_ground_coloured_by_its_detail,
+         test_cutout_alpha, test_wide_meshes_keep_their_shape]
 
 if __name__ == '__main__':
     failed = 0

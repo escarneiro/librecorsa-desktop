@@ -3113,7 +3113,8 @@ def multilayer_tint(mat, tex_pool, img_cache, linear=False):
     return [round(float(col[0]), 4), round(float(col[1]), 4), round(float(col[2]), 4), 1.0]
 
 
-# A carrier under this mean is a grey one, over it a white one (`bake_multilayer`)
+# A carrier whose palest tenth is under this is a grey one, over it a white one (`bake_multilayer`): by its palest, as an
+# aerial photo is dark in the mean for its woods and towns, and pale where the circuit's own grass is
 WHITE_CARRIER = 0.6
 
 
@@ -3121,7 +3122,7 @@ def bake_multilayer(mat, tex_pool, img_cache, gain=2.0):
     """For a ksMultilayer* material whose look comes from a large txMask (LilSki's terrain: a blank `null.dds` carrier,
     a 4096 px mask blending sand, sand and grass details), the colour AC draws, baked into one texture: the carrier
     times the mask-weighted mean colour of each detail texture. The details' fine grain is lost, the mask's patches of
-    sand, dirt and grass are kept. `gain` None goes by the carrier: 2 for a grey one, 1 for a white one, as AC draws it.
+    sand, dirt and grass are kept. `gain` None goes by the carrier: 2 for a grey one, 1 for a white one or a photo, as AC draws it.
     Returns PNG bytes, or None when the material has no such mask"""
     if 'multilayer' not in mat['shader'].lower():
         return None
@@ -3168,13 +3169,77 @@ def bake_multilayer(mat, tex_pool, img_cache, gain=2.0):
     if (mean.max() - mean.min()) / max(mean.max(), 1e-3) > 0.15:
         return None
     if gain is None:
-        gain = 1.0 if mean.mean() >= WHITE_CARRIER else 2.0
+        gain = 1.0 if np.percentile(base.mean(-1), 90) >= WHITE_CARRIER else 2.0
     # A 2x detail blend by default (LilSki's 0.39 grey carrier times details times two); white-carrier terrains pass
     # `multilayerGain` (~0.95) so grass and aerial photos keep natural exposure without clipping
     out = np.clip(float(gain) * base * combined * float(mat['props'].get('magicMult', 1.0)), 0.0, 1.0)
     buf = io.BytesIO()
     Image.fromarray((out * 255.0 + 0.5).astype(np.uint8), 'RGB').save(buf, 'PNG')
     return buf.getvalue()
+
+
+def coloured_detail(mat, tex_pool, cfg=None):
+    """The detail texture that gives a plain material its colour, as (texture, mean colour), or None. Kunos's
+    ksPerPixelMultiMap shaders multiply `txDiffuse` by `txDetail` where the diffuse's alpha is 0 and not where it is 1:
+    Brands Hatch's grass and gravel are nearly white pictures of mowing stripes and raking, green and brown by their
+    details alone. A grey detail is only grain; a cut-out's or a blended picture's alpha is its shape"""
+    sh = mat['shader'].lower()
+    t = mat['maps'].get('txDetail')
+    if ('multimap' not in sh or not mat['props'].get('useDetail') or t not in tex_pool or mat['maps'].get('txDiffuse') not in tex_pool
+            or mat['blend'] in (1, 2) or ac_alpha_masked(mat, sh, cfg)):
+        return None
+    try:
+        colour = small_rgb(tex_pool[t]).mean((0, 1))
+    except MemoryError:
+        raise
+    except Exception:
+        return None
+    return (t, colour) if is_coloured(colour) else None
+
+
+def bake_detail(mat, tex_pool, colour):
+    """A material's diffuse with its detail's mean colour laid on it as Assetto Corsa lays the detail (`coloured_detail`):
+    PNG bytes, or None when the diffuse's own colour is all that shows, or can't be read"""
+    try:
+        im = decode_rgba(tex_pool[mat['maps']['txDiffuse']])
+    except MemoryError:
+        raise
+    except Exception:
+        return None
+    if max(im.size) > MAX_TEX:
+        k = MAX_TEX / max(im.size)
+        size = (max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k)))
+        # Apart, as in `bake_multilayer`: the alpha isn't a coverage here either
+        rgb, own = im.convert('RGB').resize(size, Image.BILINEAR), im.getchannel('A').resize(size, Image.BILINEAR)
+    else:
+        rgb, own = im.convert('RGB'), im.getchannel('A')
+    own = np.asarray(own, np.float32)[..., None] / 255.0
+    if own.min() > 0.99:
+        return None
+    out = np.asarray(rgb, np.float32) * (own + (1.0 - own) * np.asarray(colour, np.float32))
+    buf = io.BytesIO()
+    Image.fromarray((np.clip(out, 0.0, 255.0) + 0.5).astype(np.uint8), 'RGB').save(buf, 'PNG')
+    return buf.getvalue()
+
+
+def metres_per_uv(items):
+    """How many metres one repeat of a material's texture covers on its meshes (the area's median, by area), or None"""
+    size, area = [], []
+    for it in items:
+        tri = np.asarray(it['idx']).reshape(-1, 3)
+        p, uv = np.asarray(it['pos'], float)[tri], np.asarray(it['uv'], float)[tri]
+        a = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1)
+        d, e = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
+        b = np.abs(d[:, 0] * e[:, 1] - d[:, 1] * e[:, 0])
+        ok = np.isfinite(a) & np.isfinite(b) & (a > 1e-6) & (b > 1e-12)
+        size.append(np.sqrt(a[ok] / b[ok]))
+        area.append(a[ok])
+    size, area = np.concatenate(size or [[]]), np.concatenate(area or [[]])
+    if not len(size):
+        return None
+    order = np.argsort(size)
+    share = np.cumsum(area[order])
+    return float(size[order][np.searchsorted(share, share[-1] / 2)])
 
 
 def ac_alpha_masked(mat, sh, cfg):
@@ -3391,6 +3456,8 @@ def _pack_small_material_atlases(merged_nodes, special_nodes, materials, tex_poo
         mname = m['name']
         sh = m['shader'].lower()
         if mname in (skip_bake or ()) or 'multilayer' in sh:
+            continue
+        if cfg is not None and '_auto' in cfg and cfg.get('bakeMultilayerMasks') is None and coloured_detail(m, tex_pool, cfg):
             continue
         is_mask = ac_alpha_masked(m, sh, cfg) and (old_mi not in auto_opaque_mats)
         is_blend = (m['blend'] in (1, 2) or 'perpixelalpha' in sh) and not is_mask and (old_mi not in auto_opaque_mats)
@@ -3792,6 +3859,24 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
                 if coloured_by_layers(layers):
                     layered[old_mi] = layers
         multilayer_gain = float(cfg['multilayerGain']) if 'multilayerGain' in cfg else None
+    # So is a plain material's that its detail colours
+    detailed = {}
+    if auto and cfg.get('bakeMultilayerMasks') is None:
+        for old_mi in used_mats:
+            m = materials[old_mi]
+            found = None if m['name'] in (skip_bake or ()) else coloured_detail(m, tex_pool, cfg)
+            png = found and bake_detail(m, tex_pool, found[1])
+            if not png:
+                continue
+            key, n = f"{m['name']}__baked.png", 2
+            while tex_pool.get(key, png) != png:
+                key, n = f"{m['name']}__baked{n}.png", n + 1
+            tex_pool[key] = png
+            m['maps'] = {**m['maps'], 'txDiffuse': key}
+            m['baked'] = True
+            detailed[old_mi] = found
+        if detailed:
+            log(f"  coloured by their details: {', '.join(sorted({materials[mi]['name'] for mi in detailed}))}")
     baked_layers = {}
     if bake_masks or layered:
         bake_cache = {}
@@ -3823,6 +3908,16 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
         if grain and old_mi not in mat_emissive and not ground_detail_rules:
             mean_lin = srgb_to_linear(small_rgb(tex_pool[grain[0]])).mean((0, 1))
             mat_ground_detail[old_mi] = {'tex': grain[0], 'tileM': grain[1], 'mean': [round(float(c), 4) for c in mean_lin]}
+    for old_mi, (tname, colour) in detailed.items():
+        # Green ones are grass: their detail is drawn close up too, at the size the mod's shader repeats it
+        if not is_green(colour) or old_mi in mat_emissive or ground_detail_rules:
+            continue
+        uv_m = metres_per_uv([entry[1] for entry in all_visual if entry[2] == old_mi])
+        repeat = float(materials[old_mi]['props'].get('detailUVMultiplier', 0.0))
+        if uv_m and repeat > 0:
+            mean_lin = srgb_to_linear(small_rgb(tex_pool[tname])).mean((0, 1))
+            mat_ground_detail[old_mi] = {'tex': tname, 'tileM': round(min(max(uv_m / repeat, 1.0), 20.0), 2),
+                                         'mean': [round(float(c), 4) for c in mean_lin]}
     if ground_detail_rules:
         for old_mi in used_mats:
             if old_mi in mat_emissive:
