@@ -390,6 +390,22 @@ car can drive otherwise than in the web; the game's own cars, and mods without a
 - [x] **A.4** Spins at full throttle: nothing in the physics to mend; the trial's driver didn't catch the slides
 - [x] **A.5** The user's Porsche, SLS, Exige and GT-R imported anew
 
+For later (the user, 2026-12-30; not to be started unasked). A car's tyres heat and cool as its base's do: the importer
+drops Assetto Corsa's eight heating values an axle (`SURFACE_TRANSFER`, `PATCH_TRANSFER`, `CORE_TRANSFER`,
+`INTERNAL_CORE_TRANSFER`, `FRICTION_K`, `ROLLING_K`, `SURFACE_ROLLING_K`, `COOL_FACTOR`). On the Scirocco's, the Porsche is
+still at 52 to 63 °C after ten minutes at Brands Hatch, best at 75 to 100: 5 % of its grip gone at first, 2 to 3 % then.
+
+- [ ] **A.6** The tyres' heating from the car's own data. The two heat models differ, so match how fast a tyre warms up and
+  where it settles, not the numbers: first a reference of Assetto Corsa's own warm-up. Check: Porsche, SLS and Exige get to
+  their best temperature as there, and can overheat; the GT-R and the Audi, warm enough on their bases, as there too
+- [ ] **A.7** The tyre's own name ("Hypercar road") in the Garage, and in every HUD layout, race and pit list in place of
+  "Soft", which is only the first slot's name on a car with one tyre
+- [ ] **A.8** Every tyre the data has: Street beside Semislicks on the SLS and the Exige (only the default is taken)
+- [ ] **A.9** Upstream's V4 physics, tried on the local branch `trial/v4-physics`: with the aids off or low, the user found
+  the GT-R and the Audi better on it, the Porsche and others in need of work. V4 lacks A.2's systems (the Porsche's and the
+  Exige's) and drops the wings' settings on a car with an `rhMap` (the R33). To decide first: whether it comes at all, and
+  in C++, as no Rust stays in the port; it still changes upstream (revision 10)
+
 ### The Mods panel
 
 Asked for by the user on 2026-12-29, outside the milestones, and done. Two pages: **Import** (a .zip, a folder, or cars and
