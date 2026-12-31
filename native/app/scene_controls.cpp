@@ -616,11 +616,8 @@ void SceneControls::startSound(std::size_t as) {
 namespace {
 
 /// What the car's sound hears of the live car, as the web's telemetry gives it
-CarSoundInputs soundOf(const DriveState& car, const Track* track, bool inside, bool paused,
-                       const AudioSettings& audio) {
+CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused, const AudioSettings& audio) {
     CarSoundInputs in;
-    if (track != nullptr)
-        in.kerbRidgeM = track->data().surfaces[Surface::Kerb].bumpLength;
     in.kerbVolume = audio.kerbs;
     in.muted = audio.muted;
     in.volume = audio.volume;
@@ -3139,7 +3136,7 @@ void SceneControls::steer() {
     AudioSettings heard = settings_.audio;
     // The hush of the race's result isn't the replay's
     heard.volume *= rerun_ ? 1.0 : show_.volume();
-    sound_->set(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, hushed(), heard));
+    sound_->set(soundOf(watchedCar(), traitsOf(shownSeat()).onCar, hushed(), heard));
 }
 
 void SceneControls::followSpotter(double now) {
@@ -3221,7 +3218,7 @@ const HeardCars& SceneControls::hearField(const Camera& camera) {
 
 void SceneControls::keepClipSound() {
     if (clip_.running())
-        clip_.wasDrawn(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, false, settings_.audio),
+        clip_.wasDrawn(soundOf(watchedCar(), traitsOf(shownSeat()).onCar, false, settings_.audio),
                        hearField(listener_));
 }
 

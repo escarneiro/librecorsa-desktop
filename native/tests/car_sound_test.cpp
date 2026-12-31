@@ -176,8 +176,6 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
         std::vector<lcd::CarSoundInputs> frames;
         for (const Json& f : drive.at("frames"))
             frames.push_back(inputsOf(f));
-        for (lcd::CarSoundInputs& f : frames)
-            f.kerbRidgeM = drive.value("kerbRidgeM", 0.65);
 
         lcd::SoundGraph graph(sampleRate);
         lcd::CarSound sound(graph, graph.destination(), files, source, seed);
@@ -484,6 +482,178 @@ TEST_CASE("tables are read as the web's lerpTable reads them") {
     CHECK(lcd::lerpTable(table, 1.0) == 3.0);
     CHECK(lcd::lerpTable(table, 1.5) == 4.5);
     CHECK(lcd::lerpTable(table, 9.0) == 4.0);
+}
+
+TEST_CASE("kerb sound probe" * doctest::skip()) {
+    // LCD_KERB_SOUND=FOLDER: what the kerbs alone add at each speed (32-bit float stereo, 48 kHz), to hear
+    // and measure
+    const char* folder = std::getenv("LCD_KERB_SOUND");
+    REQUIRE(folder != nullptr);
+    constexpr double kRate = 48000.0;
+    constexpr int kStep = 1024;
+    const auto heard = [](double kmh, double kerbs) {
+        lcd::CarSoundInputs in;
+        in.speedKmh = kmh;
+        in.stalled = true;
+        in.inside = true;
+        in.loadsN.fill(3500.0);
+        in.kerbVolume = kerbs;
+        in.surface = lcd::CarSoundInputs::Surface::Kerb;
+        in.wheelSurfaces.fill(lcd::CarSoundInputs::Surface::Kerb);
+        lcd::SoundGraph graph(kRate);
+        lcd::CarSound sound(graph, graph.destination(), {}, {}, 7);
+        Driver driver(sound, std::vector<lcd::CarSoundInputs>(150, in), kStep, kRate);
+        graph.start(&driver);
+        std::vector<float> all(150UL * kStep * 2);
+        graph.render(all);
+        return all;
+    };
+    // LCD_KERB_BANK: a car's bank folder, whose engine at full throttle is the level to hold them against
+    if (const char* bank = std::getenv("LCD_KERB_BANK")) {
+        for (const bool inside : {true, false}) {
+            for (const double rpm : {3000.0, 5000.0, 7000.0}) {
+                lcd::CarSoundInputs in;
+                in.rpm = rpm;
+                in.throttle = 1.0;
+                in.gear = 4;
+                in.inside = inside;
+                lcd::SoundGraph graph(kRate);
+                lcd::CarSound sound(graph, graph.destination(), lcd::bankFiles(bank), {}, 7);
+                Driver driver(sound, std::vector<lcd::CarSoundInputs>(150, in), kStep, kRate);
+                graph.start(&driver);
+                std::vector<float> all(150UL * kStep * 2);
+                graph.render(all);
+                double power = 0.0;
+                for (std::size_t i = all.size() / 2; i < all.size(); i++)
+                    power += static_cast<double>(all[i]) * static_cast<double>(all[i]);
+                MESSAGE((inside ? "inside " : "outside ")
+                        << rpm << " rpm: " << 10.0 * std::log10(2.0 * power / static_cast<double>(all.size()))
+                        << " dB");
+            }
+        }
+    }
+    for (const int kmh : {40, 80, 120, 200}) {
+        std::vector<float> with = heard(kmh, 1.0);
+        const std::vector<float> without = heard(kmh, 0.0);
+        for (std::size_t i = 0; i < with.size(); i++)
+            with[i] -= without[i];
+        std::ofstream out(std::filesystem::path(folder) / ("kerb_" + std::to_string(kmh) + ".raw"),
+                          std::ios::binary);
+        out.write(reinterpret_cast<const char*>(with.data()),
+                  static_cast<std::streamsize>(with.size() * sizeof(float)));
+    }
+}
+
+TEST_CASE("the kerbs rumble unevenly, low, on their side, and louder and higher with speed") {
+    constexpr double kRate = 48000.0;
+    constexpr int kStep = 1024;
+    using Surface = lcd::CarSoundInputs::Surface;
+    struct Heard {
+        std::vector<double> left;
+        std::vector<double> right;
+    };
+    // What they add to a stalled car, at a speed, the wheels of either side on them. The first half second is
+    // left out
+    const auto heard = [](double kmh, bool onLeft, bool onRight, double volume = 1.0, double load = 3500.0) {
+        const auto play = [&](double kerbs) {
+            lcd::CarSoundInputs in;
+            in.speedKmh = kmh;
+            in.stalled = true;
+            in.inside = true;
+            in.loadsN.fill(load);
+            in.kerbVolume = kerbs;
+            in.wheelSurfaces = {
+                onLeft ? Surface::Kerb : Surface::Asphalt, onRight ? Surface::Kerb : Surface::Asphalt,
+                onLeft ? Surface::Kerb : Surface::Asphalt, onRight ? Surface::Kerb : Surface::Asphalt};
+            lcd::SoundGraph graph(kRate);
+            lcd::CarSound sound(graph, graph.destination(), {}, {}, 7);
+            Driver driver(sound, std::vector<lcd::CarSoundInputs>(215, in), kStep, kRate);
+            graph.start(&driver);
+            std::vector<float> all(215UL * kStep * 2);
+            graph.render(all);
+            return all;
+        };
+        const std::vector<float> with = play(volume);
+        const std::vector<float> without = play(0.0);
+        Heard out;
+        for (std::size_t i = 24000; i < with.size() / 2; i++) {
+            out.left.push_back(static_cast<double>(with[2 * i]) - static_cast<double>(without[2 * i]));
+            out.right.push_back(static_cast<double>(with[2 * i + 1]) -
+                                static_cast<double>(without[2 * i + 1]));
+        }
+        return out;
+    };
+    const auto rms = [](const std::vector<double>& x) {
+        double power = 0.0;
+        for (const double v : x)
+            power += v * v;
+        return std::sqrt(power / static_cast<double>(x.size()));
+    };
+    // The share of the power under a frequency (two one-pole filters)
+    const auto under = [&](const std::vector<double>& x, double hz) {
+        const double k = 1.0 - std::exp(-2.0 * std::numbers::pi * hz / kRate);
+        double a = 0.0;
+        double b = 0.0;
+        std::vector<double> low;
+        for (const double v : x) {
+            a += k * (v - a);
+            b += k * (a - b);
+            low.push_back(b);
+        }
+        return std::pow(rms(low) / rms(x), 2.0);
+    };
+    // How much of the loudness's swing goes at one steady rate from 15 to 150 a second: a buzz's
+    const auto steadiest = [&](const std::vector<double>& x) {
+        std::vector<double> loud;
+        for (std::size_t i = 0; i + 96 <= x.size(); i += 96) {
+            double sum = 0.0;
+            for (std::size_t j = i; j < i + 96; j++)
+                sum += std::abs(x[j]);
+            loud.push_back(sum);
+        }
+        double mean = 0.0;
+        for (const double v : loud)
+            mean += v / static_cast<double>(loud.size());
+        double most = 0.0;
+        for (double hz = 15.0; hz < 150.0; hz += 0.1) {
+            double re = 0.0;
+            double im = 0.0;
+            for (std::size_t i = 0; i < loud.size(); i++) {
+                const double at = 2.0 * std::numbers::pi * hz * static_cast<double>(i) * 96.0 / kRate;
+                re += (loud[i] - mean) * std::cos(at);
+                im += (loud[i] - mean) * std::sin(at);
+            }
+            most = std::max(most, 2.0 * std::hypot(re, im) / static_cast<double>(loud.size()) / mean);
+        }
+        return most;
+    };
+
+    const Heard usual = heard(120.0, true, false);
+    const double level = 20.0 * std::log10(std::hypot(rms(usual.left), rms(usual.right)) / std::sqrt(2.0));
+    MESSAGE("one side at 120 km/h: " << level << " dB, steadiest beat " << steadiest(usual.left)
+                                     << ", under 60 Hz " << under(usual.left, 60.0) << ", under 700 Hz "
+                                     << under(usual.left, 700.0));
+    // An engine at full throttle is at about -21 dB
+    CHECK(level > -33.0);
+    CHECK(level < -29.0);
+    CHECK(steadiest(usual.left) < 0.12);
+    CHECK(under(usual.left, 60.0) < 0.05);
+    CHECK(under(usual.left, 700.0) > 0.5);
+    // On its own side, and as much on the other
+    CHECK(rms(usual.left) > 2.0 * rms(usual.right));
+    const Heard other = heard(120.0, false, true);
+    CHECK(rms(other.right) > 2.0 * rms(other.left));
+    CHECK(rms(other.right) == doctest::Approx(rms(usual.left)).epsilon(0.1));
+    CHECK(rms(heard(120.0, true, false, 0.5).left) == doctest::Approx(0.5 * rms(usual.left)).epsilon(0.03));
+    // Higher and louder with speed; nothing from a car that stands, or from wheels in the air
+    const Heard slow = heard(30.0, true, false);
+    const Heard fast = heard(250.0, true, false);
+    CHECK(rms(slow.left) < 0.7 * rms(usual.left));
+    CHECK(rms(slow.left) > 0.3 * rms(usual.left));
+    CHECK(under(slow.left, 200.0) > 1.5 * under(usual.left, 200.0));
+    CHECK(under(usual.left, 200.0) > 1.5 * under(fast.left, 200.0));
+    CHECK(rms(heard(0.0, true, true).left) < 1e-6);
+    CHECK(rms(heard(120.0, true, true, 1.0, 100.0).left) < 1e-6);
 }
 
 TEST_CASE("the player's volume scales the car's sound, and changes only when it is changed") {

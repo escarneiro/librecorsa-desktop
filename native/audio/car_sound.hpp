@@ -58,8 +58,6 @@ struct CarSoundInputs {
     Surface surface = Surface::Asphalt;
     /// What each wheel is on
     std::array<Surface, 4> wheelSurfaces{};
-    /// How far apart the circuit's kerbs have their ridges (m)
-    double kerbRidgeM = 0.65;
     /// The discs' (°C), and the front's share of the braking (percent)
     std::array<double, 4> brakeTempsC{};
     double brakeBiasPct = 56.0;
@@ -158,9 +156,8 @@ private:
     /// How far each side is on the kerbs, 0 to 1
     static std::array<double, 2> kerbSides(const CarSoundInputs& in);
     /// One frame of their roar; gives the ridges crossed a second
-    double updateKerbRoar(const CarSoundInputs& in, const std::array<double, 2>& sides, double speedMs,
-                          double dt);
-    void resetKerbRoar();
+    void updateKerbs(const CarSoundInputs& in);
+    void silenceKerbs();
     Squeal tyreSqueal(const CarSoundInputs& in) const;
     double bodyworkLevel(const CarSoundInputs& in, double dt);
 
@@ -185,19 +182,10 @@ private:
     GainNode* squealGain_ = nullptr;
     BiquadNode* scrubFilter_ = nullptr;
     GainNode* scrubGain_ = nullptr;
-    OscillatorNode* kerbOsc_ = nullptr;
-    BiquadNode* kerbFilter_ = nullptr;
-    GainNode* kerbGain_ = nullptr;
-    BiquadNode* kerbRoarLow_ = nullptr;
-    BiquadNode* kerbRoarRattle_ = nullptr;
-    /// The roar on each side, left and right: how long it has been on the kerbs, and off them (s)
+    /// The kerbs' rumble on each side, left and right
     struct KerbSide {
-        OscillatorNode* ridges = nullptr;
-        GainNode* swell = nullptr;
-        GainNode* depth = nullptr;
+        BufferSourceNode* rumble = nullptr;
         GainNode* level = nullptr;
-        double on = 0.0;
-        double off = std::numeric_limits<double>::infinity();
     };
     std::array<KerbSide, 2> kerbSides_;
     BiquadNode* gravelFilter_ = nullptr;

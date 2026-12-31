@@ -94,8 +94,6 @@ interface Drive {
   open?: boolean;
   /** It sounds different left and right */
   stereo?: boolean;
-  /** Between the ridges of the circuit's kerbs (m), 0.65 if not given */
-  kerbRidgeM?: number;
   frames: Frame[];
   /**
    * A bank's drive: Chromium plays it a little differently from run to run (see car_sound_test.cpp). Per step (of
@@ -840,7 +838,8 @@ function drives(): Drive[] {
     );
 
   // The kerbs, left, right and both, a wheel or two of a side; quick returns and slow ones, in the air, from outside
-  // and inside, a pause, and faster and faster over them
+  // and inside, a pause, and faster and faster over them. Their own sound is off (`kerbVolume` 0): the port makes
+  // another; what else the car does there is compared
   const K: Surface = "kerb";
   const A: Surface = "asphalt";
   const kerbs = drive("the kerbs on either side", "synth", 6800, 9, (t) => {
@@ -869,21 +868,18 @@ function drives(): Drive[] {
       loadsN: t > 2.2 && t < 2.35 ? [3000, 100, 3000, 100] : [3000, 3000, 3000, 3000],
       interior: t > 3.6 && t < 6.5,
       paused: t > 4.0 && t < 4.2,
-      kerbVolume: t < 7 ? 1 : 1.45,
+      kerbVolume: 0,
     };
   });
-  kerbs.stereo = true;
   list.push(kerbs);
-  const wide = drive("kerbs of wider ridges, quieter", "scirocco", 6800, 3, (t) => ({
+  const wide = drive("the kerbs, faster", "scirocco", 6800, 3, (t) => ({
     speedKmh: 100 + 45 * t,
     rpm: revs(100 + 45 * t, 4, scirocco, 900),
     throttle: 1,
     gear: 4,
     wheelSurfaces: t % 0.7 < 0.4 ? [K, A, K, A] : [A, A, A, K],
-    kerbVolume: 0.35,
+    kerbVolume: 0,
   }));
-  wide.stereo = true;
-  wide.kerbRidgeM = 1.3;
   list.push(wide);
 
   // What the contact rig plays: bumps and hard knocks, dirty tyres, light and hard braking on cool, warm and burning
@@ -950,7 +946,7 @@ function drives(): Drive[] {
 async function bundle(): Promise<string> {
   const root = process.cwd();
   const stubs: Record<string, string> = {
-    "track-data": "export const getActiveSurfaceTable = () => ({ kerb: { bumpLengthM: (window as any).__ridge ?? 0.65 } });",
+    "track-data": "export const getActiveSurfaceTable = () => ({ kerb: { bumpLengthM: 0.65 } });",
   };
   const result = await build({
     stdin: {
@@ -991,7 +987,6 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  (window as any).__ridge = d.kerbRidgeM;
   const length = d.frames.length * step;
   const ctx = new OfflineAudioContext(2, length, sampleRate);
   // The engine checks it plays only while its context runs: an offline one stopped for the next frame counts
