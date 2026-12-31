@@ -9,6 +9,8 @@ add_library(lcd_career STATIC
     career_pace.hpp
     career_score.cpp
     career_score.hpp
+    catalogue.cpp
+    catalogue.hpp
     ladder.cpp
     ladder.hpp
     live_round.cpp
@@ -21,5 +23,6 @@ add_library(lcd_career STATIC
     round_record.hpp
     round_tally.cpp
     round_tally.hpp)
+lcd_embed(lcd_career catalogue.json kCareerCatalogue)
 target_include_directories(lcd_career PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_career PUBLIC lcd_sim PRIVATE lcd_content nlohmann_json::nlohmann_json)

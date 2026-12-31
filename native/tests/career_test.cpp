@@ -1,10 +1,12 @@
 #include "career/career.hpp"
 #include "career/career_file.hpp"
 #include "career/career_score.hpp"
+#include "career/catalogue.hpp"
 #include "career/live_round.hpp"
 #include "career/objectives.hpp"
 #include "career/round_record.hpp"
 #include "career_reference.hpp"
+#include "content/game_content.hpp"
 #include "sim/lap_recording.hpp"
 
 #include <doctest/doctest.h>
@@ -438,6 +440,76 @@ TEST_CASE("a race's score, line by line") {
         check(scoreOf(round, true, race, skill), e["filed"]);
         check(scoreOf(round, false, race, skill), e["first"]);
     }
+}
+
+TEST_CASE("the career's cars and circuits are known without their files") {
+    CHECK(allCircuits().size() == 38);
+    CHECK(allCars().size() == 28);
+    const Content& whole = wholeContent();
+    for (const Series& s : allSeries()) {
+        CHECK(contentOf(s, whole).calendar == s.calendar);
+        CHECK(contentOf(s, whole).cars == s.cars);
+    }
+    const CircuitFacts* chang = circuitFacts("chang");
+    REQUIRE(chang != nullptr);
+    CHECK(chang->name == "Chang International Circuit");
+    CHECK(chang->length == lapLengthOf("chang"));
+    CHECK(chang->turns == 10);
+    CHECK(chang->outline);
+    int night = 0;
+    for (const CircuitFacts& c : allCircuits()) {
+        CHECK(c.length > 1000.0);
+        CHECK(c.outline.has_value() == !c.id.starts_with("rwanda"));
+        night += c.night ? 1 : 0;
+    }
+    CHECK(night == 2);
+    CHECK(carFacts("liana")->title == "Suzuki Liana 1.6");
+    CHECK(carFacts("audi-r8-hit") == nullptr);
+    CHECK(circuitFacts("nordschleife") == nullptr);
+    CHECK(lapLengthOf("nordschleife") == 0.0);
+}
+
+TEST_CASE("what of the career can be driven here") {
+    GameContent game;
+    Career career = *newCareer(Discipline::Road, "clubCup_europe", wholeContent(), 3, 1000.0);
+    const std::string car = career.season->settings.car;
+    const std::string first = career.season->settings.circuits[0];
+    // Nothing of it installed: it opens all the same, and says what is missing
+    CHECK(missingFor(career, Installed(game)) == Missing{car, first});
+
+    // As a download would list them
+    ContentCar here;
+    here.id = car;
+    game.cars.push_back(here);
+    CHECK(missingFor(career, Installed(game)) == Missing{"", first});
+    ContentTrack there;
+    there.id = first;
+    game.tracks.push_back(there);
+    CHECK_FALSE(missingFor(career, Installed(game)));
+    game.cars[0].notDrivable = "a hybrid";
+    CHECK(missingFor(career, Installed(game)) == Missing{car, ""});
+
+    // Others in their places
+    game.cars[0].id = "mod:a/b";
+    game.cars[0].notDrivable.reset();
+    game.tracks[0].id = "test_pad";
+    Installed installed(game);
+    CHECK_FALSE(installed.car(car));
+    CHECK(installed.standIn("nothing", game) != "");
+    const Json names{{"cars", {{car, "mod:a/b"}, {"tank", "mod:a/b"}}},
+                     {"circuits", {{first, "test_pad"}, {"vir", "moon"}}}};
+    CHECK(installed.standIn(names.dump(), game) == "tank: not of the career, vir: no moon here");
+    CHECK(installed.car(car) == "mod:a/b");
+    CHECK(installed.circuit(first) == "test_pad");
+    CHECK_FALSE(installed.circuit("vir"));
+    CHECK_FALSE(missingFor(career, installed));
+
+    // The next round's circuit is another
+    REQUIRE(startSeason(career, lapLengthOf, 1000.0));
+    REQUIRE(fileRetirement(career, *racePlan(career, lapLengthOf, "ZZZ"), wholeContent(), 5000.0));
+    CHECK(missingFor(career, installed) == Missing{"", career.season->settings.circuits[1]});
+    career.season.reset();
+    CHECK_FALSE(missingFor(career, installed));
 }
 
 TEST_CASE("another try is later than the copy it replaces") {
