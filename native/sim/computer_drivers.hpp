@@ -76,6 +76,8 @@ public:
     /// @param box of the lane's, for its own
     void ready(std::uint32_t seed, int race, bool standing, DamageLevel damage, RaceStops* stops = nullptr,
                std::size_t box = 0);
+    /// The laps of those that the race asks for
+    void planStops();
     /// Its lap's form. After `ready`, once the car feels the weather
     void newLap();
 
@@ -165,6 +167,10 @@ public:
         bool out = false;
     };
     Broken judge(double seconds, double now, const LapClock::Finish& finish, IncidentHeat& heat);
+    /// Its race turns out to have ended after so many laps
+    void finishAfter(int laps) { clock_.finishAfter(laps); }
+    /// A car touched it that is driven elsewhere: what that broke
+    void bumped(const CarDamage::Hit& hit);
 
     DrivenCar& car() const { return car_; }
     const DriverProfile& profile() const { return profile_; }
@@ -278,6 +284,8 @@ private:
 
 /// The share of its dry pace that a driver takes a car round at in this weather, on the tyres that it has
 double paceIn(const Weather& weather, const DrivenCar& car, const Track& track);
+/// A driver's on a usual lap, of the autopilot's at its quickest
+double paceAtSkill(const DriverProfile& profile, double skill);
 
 /// All of them on one circuit, among whom the player may be
 class DriverField {
@@ -322,6 +330,34 @@ public:
     /// What the player did under the flags. After `drive`
     /// @param racing the player's race goes on
     std::vector<RaceCall> judgePlayer(double seconds, bool racing);
+    /// Another player's car, in a race of some computers: driven elsewhere, and placed anew before each
+    /// `drive`
+    struct Guest {
+        /// Of its race only `grid` counts here, and where it is in it as it comes (back) on the road
+        RoadCar seen;
+        WakeCar air;
+        /// None for a car that nobody knows here
+        std::shared_ptr<const CarData> car;
+    };
+    /// For such a race, before `start`: no flags, and whoever holds the race tells its clock
+    struct Shared {
+        /// As many as may ever come
+        std::size_t guests = 0;
+        /// Whether two of the cars here can touch each other now, by their numbers: the player's is the last
+        std::function<bool(std::size_t, std::size_t)> touch{};
+        /// The race's time in the next `drive` (s), and whether somebody has taken the flag
+        double now = 0.0;
+        bool flag = false;
+        /// The player's car isn't driven now: for the others it isn't there
+        bool playerAway = false;
+    };
+    std::optional<Shared> shared;
+    /// @param guest none while it isn't on the road
+    void setGuest(std::size_t place, const std::optional<Guest>& guest);
+    /// By `setGuest`'s places
+    const LapClock& guestClock(std::size_t place) const { return guests_.at(place).clock; }
+    /// Without any driver again
+    void clear();
     /// What the last `drive` has to say of the virtual safety car
     const std::vector<RaceCall>& calls() const { return calls_; }
     // While the player's race goes on: the flag where its car is, for somebody else's trouble, and who is
@@ -377,6 +413,21 @@ public:
     double now() const { return now_; }
 
 private:
+    struct Placed {
+        std::optional<Guest> guest;
+        LapClock clock;
+        const OwnPace* pace = nullptr;
+    };
+    struct Seen {
+        double s = 0.0;
+        double lateral = 0.0;
+        double forwards = 0.0;
+    };
+    /// Everybody's, by their numbers: the player's after the drivers', then the guests'; none for one that
+    /// isn't on the road
+    std::vector<std::optional<Seen>> everybody() const;
+    std::size_t playerPlace() const { return drivers_.size(); }
+    bool playerThere() const { return player_ != nullptr && !(shared && shared->playerAway); }
     /// Nobody is beside the car, or comes up behind it
     bool clearBehind(const DrivenCar& car) const;
     /// Nobody comes up to where the pit lane rejoins the road
@@ -397,6 +448,8 @@ private:
     void raiseFlags(double seconds, const Watch& with);
     void touch(const CarTouch& touch);
     const OwnPace& paceOf(const CarData& car);
+    /// Of a car that this version doesn't have
+    const OwnPace& paceOfUnknown();
 
     ComputerDriver::Circuit circuit_;
     std::vector<std::unique_ptr<ComputerDriver>> drivers_;
@@ -410,6 +463,7 @@ private:
     std::map<std::string, OwnPace, std::less<>> pacesByModel_;
 
     DrivenCar* player_ = nullptr;
+    std::vector<Placed> guests_;
     LapClock playerClock_;
     /// Metres right of its line. None while the player drives
     std::optional<double> playerAside_;

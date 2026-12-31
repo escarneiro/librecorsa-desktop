@@ -4,6 +4,7 @@
 #include "net/room_race.hpp"
 #include "net/shared_road.hpp"
 #include "sim/drive_state.hpp"
+#include "sim/room_computers.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -40,6 +41,17 @@ public:
         std::string carClass;
         /// `OwnRace::Start::backAt`
         std::optional<double> backAt;
+        /// The host's: the computer's drivers, for its computer to run
+        struct Computers {
+            /// Each one's on the grid, 0 for the front
+            std::vector<std::size_t> places;
+            double skill = 0.0;
+            Collisions collisions = Collisions::On;
+            int laps = 1;
+            int minutes = 0;
+            int stops = 0;
+        };
+        std::optional<Computers> computers;
     };
     /// To a flying start: qualifying is on
     struct Qualifies {};
@@ -61,6 +73,19 @@ public:
     void follow(double now, const Own* own);
     /// After it
     void see(std::span<const RemoteCar* const> cars);
+
+    // ---- The computer's drivers, on the host's computer ----
+
+    /// Those that this computer runs in the race it drives, in the order of `Begins::Computers`
+    const std::vector<RoomDriver>& computers() const { return computers_; }
+    /// The number of that start, as the drive's readings carry it
+    std::uint64_t run() const { return run_; }
+    /// After `see`: their finishes go into the book, and who is out is told to all
+    void report(std::span<const RoomComputers::Reading> readings);
+    /// They don't drive in the qualifying: their laps wait for one by the autopilot in this car
+    bool wantsUsualLap() const;
+    /// @param lap as the weather makes it now (ms)
+    void takeUsualLap(double lap);
 
     // ---- What the others hear and may do ----
 
@@ -99,6 +124,7 @@ private:
     void send(RoomRace& race);
     void follow(const DriveState& car);
     void time(const Own* own);
+    void tellPresent(RoomRace& race) const;
 
     Room& room_;
     const Track* track_ = nullptr;
@@ -114,6 +140,9 @@ private:
     bool placed_ = false;
     std::size_t calls_ = 0;
     int spoilt_ = 0;
+    std::vector<RoomDriver> computers_;
+    /// Whose finish or end has been told
+    std::vector<bool> reported_;
     std::shared_ptr<const RaceState> shown_;
     double shownAt_ = 0.0;
 
@@ -122,6 +151,8 @@ private:
         /// The lap that was last looked at
         int lap = 0;
         std::optional<double> best;
+        /// The computer's drivers have their laps
+        bool computersTimed = false;
     };
     std::optional<Session> session_;
     std::optional<QualifyingReading> reading_;

@@ -15,6 +15,8 @@ namespace {
 constexpr double kMostAtOnce = 0.25;
 /// Away from a state's own moment (s)
 constexpr double kFarthestCarried = 0.05;
+/// Slower than that nobody feels another car (m/s)
+constexpr double kFelt = 1.5;
 /// Between looks at whether to go on
 constexpr auto kPausedWait = std::chrono::milliseconds(4);
 /// At a time, for a lap measured meanwhile
@@ -50,7 +52,7 @@ DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Gr
             }),
       others_(others, track, ground, walls, car_.edges()), online_(track.length()), limits_(car_, track) {
     others_.setPlayerDamage(crew_.damage());
-    publish(Clock::now(), true);
+    publish(Clock::now(), true, true);
     thread_ = std::thread([this] { run(); });
 }
 
@@ -209,6 +211,9 @@ void DriveThread::startOwnRace(const OwnRace::Start& start) {
         crew_.damage().level = start.damage;
         own_.emplace(start);
         own_->place(car_, crew_.stops().lane());
+        others_.leaveRoom();
+        if (start.computers != nullptr && !start.backAt)
+            others_.startRoom(car_, start.computers->car, start.computers->start);
         placements_++;
         race_.reset();
         forgetReplay();
@@ -230,6 +235,7 @@ void DriveThread::endOwnRace() {
     ownGiven_.reset();
     asked_.push_back([this] {
         own_.reset();
+        others_.leaveRoom();
         race_.reset();
         car_.heldOnGrid = false;
         car_.vehicle().racing = false;
@@ -273,6 +279,19 @@ std::vector<std::optional<DriveThread::Other>> DriveThread::others(Clock::time_p
         if (car)
             other = {.state = &*car,
                      .pose = newest.waits ? car->pose : carriedOn(*car, later(newest, moment))};
+    }
+    return out;
+}
+
+std::vector<DriveThread::Computer> DriveThread::computers(Clock::time_point moment) {
+    const Published& newest = published_.read();
+    std::vector<Computer> out;
+    for (const Published::Computer& is : newest.computers) {
+        Computer& computer = out.emplace_back(Computer{.car = {}, .race = is.race});
+        if (is.car)
+            computer.car = {.state = &*is.car,
+                            .pose = newest.computersWait ? is.car->pose
+                                                         : carriedOn(*is.car, later(newest, moment))};
     }
     return out;
 }
@@ -342,16 +361,16 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
             race->pedals = {.throttle = input_.throttle, .clutch = input_.clutch};
         rollUp(race);
         crew_.stops().inRace(stopsAskedBy(race));
-        online_.drive(car_, moment(i));
+        online_.drive(car_, moment(i), others_.room() == nullptr);
         for (const OnlineCars::Touch& touch : online_.touches())
-            hitBy(touch);
+            hitBy(touch.car, touch.speed);
         if (coolDown_.active())
             crew_.drive(kVehicleStep, coolDown_.input());
         else if (!held || car_.heldOnGrid)
             crew_.drive(kVehicleStep, input_, towHeld_);
         if (crew_.placed())
             placements_++;
-        others_.drive(kVehicleStep, held ? std::nullopt : crew_.wallBroke());
+        driveOthers(moment(i), false, held);
         judge();
         qualify();
         steps_++;
@@ -361,13 +380,48 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
     }
 }
 
-void DriveThread::hitBy(const OnlineCars::Touch& touch) {
+void DriveThread::driveAlone(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment) {
+    for (std::uint64_t i = 0; i < steps; i++) {
+        own_->step(moment(i));
+        driveOthers(moment(i), true, true);
+    }
+}
+
+void DriveThread::driveOthers(double moment, bool away, bool held) {
+    const std::optional<double> wall = held ? std::nullopt : crew_.wallBroke();
+    if (others_.room() == nullptr) {
+        others_.drive(kVehicleStep, wall);
+        return;
+    }
+    const std::optional<OnlineCars::Given> given = online_.given(moment);
+    others_.driveRoom(kVehicleStep, own_->forComputers(moment, away),
+                      given ? given->cars : std::span<const OnlineCar>(), given ? given->since : 0.0, wall);
+    hitByComputers();
+}
+
+void DriveThread::hitByComputers() {
+    const std::size_t player = others_.drivers().size();
+    for (const Incident& incident : others_.room()->incidents()) {
+        if (incident.kind != Incident::Kind::Contact || (incident.car != player && incident.other != player))
+            continue;
+        const int car = online_.computer(incident.car != player ? incident.car : incident.other).value_or(0);
+        moments_.touched(car);
+        // The field has seen to what it broke
+        touched_ = {.times = touched_.times + 1, .speed = incident.speed, .car = car};
+        if (incident.speed > kFelt) {
+            touchedSoFar_.contacts++;
+            touchedSoFar_.contactSpeed = incident.speed;
+        }
+    }
+}
+
+void DriveThread::hitBy(int car, double speed) {
     // Slower than this it breaks nothing (m/s)
     constexpr double kBreaks = 2.0;
-    touched_ = {.times = touched_.times + 1, .speed = touch.speed, .car = touch.car};
+    touched_ = {.times = touched_.times + 1, .speed = speed, .car = car};
     // Where it was hit nobody says: at the front, as in the web version
-    if (own_ && own_->races() && touch.speed > kBreaks && crew_.damage().level != DamageLevel::Off)
-        crew_.damage().hit({.left = 0.0, .forward = 2.0, .speed = touch.speed, .wall = false});
+    if (own_ && own_->races() && speed > kBreaks && crew_.damage().level != DamageLevel::Off)
+        crew_.damage().hit({.left = 0.0, .forward = 2.0, .speed = speed, .wall = false});
 }
 
 ReplayCar replayCarOf(int id, const DrivenCar& car) {
@@ -463,8 +517,6 @@ void DriveThread::goBackTo(double time) {
 }
 
 void DriveThread::record(double moment) {
-    // Slower than that nobody feels another car (m/s)
-    constexpr double kFelt = 1.5;
     // Steps
     constexpr auto kEvery = static_cast<std::uint64_t>(1.0 / (kVehicleStep * Replay::kRate) + 0.5);
     // The flag ends it
@@ -663,11 +715,15 @@ void DriveThread::run() {
     while (!stopping_) {
         const bool goes = takeOrders() && !paused_;
         const Clock::time_point now = Clock::now();
-        if (!goes) {
+        // Unlike these, a race in a room waits for nobody
+        const bool alone = !goes && own_ && others_.room() != nullptr;
+        if (alone) {
+            feel(std::nullopt);
+        } else if (!goes) {
             // Paused, or nobody drives: the wheel goes limp
             feel(std::nullopt);
             // Also for what was asked of a waiting car
-            publish(now, true);
+            publish(now, true, true);
             waits = true;
             // There is time for it now
             while (measured_ && !measured_->done() && Clock::now() < now + kPausedWork)
@@ -691,10 +747,14 @@ void DriveThread::run() {
             done += due - mostAtOnce;
             due = mostAtOnce;
         }
-        drive(due, [&](std::uint64_t i) { return seconds(after(start, done + i + 1) - began_); });
+        const auto moment = [&](std::uint64_t i) { return seconds(after(start, done + i + 1) - began_); };
+        if (alone)
+            driveAlone(due, moment);
+        else
+            drive(due, moment);
         done += due;
         if (due > 0) {
-            publish(after(start, done), false);
+            publish(after(start, done), alone, false);
             made_ = steps_;
             busySeconds_ = busySeconds_ + seconds(Clock::now() - now);
         }
@@ -755,7 +815,7 @@ std::optional<double> DriveThread::steerInput() const {
     return input_.steer.value_or(0.0);
 }
 
-void DriveThread::publish(Clock::time_point moment, bool waits) {
+void DriveThread::publish(Clock::time_point moment, bool waits, bool computersWait) {
     Published& next = published_.next();
     next.drive = stateOf(car_);
     next.drive.steps = steps_;
@@ -781,6 +841,8 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
                                                   .counts = session_->clock.counts(),
                                                   .best = session_->clock.best()};
     next.drive.usualLap = measured_ ? measured_->time() : std::nullopt;
+    next.drive.weatherPace =
+        next.drive.usualLap && car_.weather() ? paceIn(*car_.weather(), car_, track_) : 1.0;
     followRun();
     next.drive.limits = limits_.reading();
     next.drive.ownRace.reset();
@@ -800,8 +862,20 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
         next.others[i] = stateOf(driver.car());
         next.others[i]->touches = driver.touches();
     }
+    const RoomComputers* const room = others_.room();
+    next.computers.resize(room != nullptr ? others_.drivers().size() : 0);
+    for (std::size_t i = 0; i < next.computers.size(); i++) {
+        Published::Computer& computer = next.computers[i];
+        computer.race = room->reading(i);
+        computer.car.reset();
+        if (!computer.race.removed) {
+            computer.car = stateOf(others_.drivers()[i]->car());
+            computer.car->touches = others_.drivers()[i]->touches();
+        }
+    }
     next.moment = moment;
     next.waits = waits;
+    next.computersWait = computersWait;
     published_.publish();
 }
 

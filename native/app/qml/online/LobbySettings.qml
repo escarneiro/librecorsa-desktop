@@ -29,6 +29,15 @@ Column {
         return numbers.map(n => ({ id: String(n), label: n === 0 ? "Off" : n + " min" }));
     }
 
+    /// The nearest of the web's four levels, the higher of two as near
+    function skillWord(skill) {
+        let best = ["Rookie", 0];
+        for (const level of [["Rookie", 0], ["Amateur", 35], ["Pro", 70], ["Alien", 100]])
+            if (Math.abs(level[1] - skill) <= Math.abs(best[1] - skill))
+                best = level;
+        return best[0];
+    }
+
     component Row_: LobbyRow {
         room: cards.room
         editable: cards.editable
@@ -131,6 +140,23 @@ Column {
             hint: ({ qualifying: "Quickest lap first; join order if no times set", reverse: "Reverse qualifying order (or join order)",
                      random: "Drawn at the start" })[value] ?? ""
             options: [{ id: "qualifying", label: "Qualifying" }, { id: "reverse", label: "Reverse" }, { id: "random", label: "Random" }]
+        }
+        Row_ {
+            name: "computers"
+            label: "AI drivers"
+            hint: "Race only (not practice or qualifying). Runs on your computer: up to 6."
+            options: Array.from({ length: 7 }, (_, i) => ({ id: String(i), label: i === 0 ? "None" : String(i) }))
+        }
+        Row_ {
+            visible: Number(cards.is.computers ?? 0) > 0
+            name: "computerSkill"
+            label: "AI level"
+            kind: "slider"
+            from: 0
+            to: 100
+            usual: 100
+            format: v => cards.skillWord(v) + " " + v
+            shown: format(Number(value))
         }
         Row_ {
             name: "start"

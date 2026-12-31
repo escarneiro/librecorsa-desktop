@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/replayed_car.hpp"
+#include "net/computer_cars.hpp"
 #include "net/messages.hpp"
 #include "net/remote_cars.hpp"
 #include "sim/drive_state.hpp"
@@ -15,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -60,6 +62,8 @@ public:
         /// Behind a menu or a replay: it stands there for the others
         bool parked = false;
         bool heldOnGrid = false;
+        /// On the host's computer: the drivers it runs, whose cars `see` gets too (`seenAs`)
+        std::span<const ComputerCar> computers{};
     };
     /// What it says of itself. Its driver and look are the caller's to add
     CarPacket tell(const Own& own);
@@ -73,6 +77,8 @@ public:
             bool finished = false;
             /// Whether no truce is between this player and that one
             std::function<bool(const RemoteCar&)> open;
+            /// A driver's place on the grid, 0 for the front
+            std::function<std::size_t(const std::string&)> slot{};
         };
         std::optional<Race> race;
     };
@@ -102,7 +108,12 @@ public:
 private:
     std::size_t seatOf(const RemoteCar& car);
     /// Its size and weight, by its own data or by the model it says it is
-    const ContactBody& bodyOf(const Look& look, const CarData* data);
+    struct Kind {
+        ContactBody body;
+        /// None where it isn't known here
+        std::shared_ptr<const CarData> car;
+    };
+    const Kind& kindOf(const Look& look, const CarData* data);
     bool inPits(const RemoteCar& car, Ground& ground) const;
     TouchVerdict judge(const RemoteCar& car, const GuardBody& own, bool pits);
 
@@ -122,7 +133,7 @@ private:
     std::vector<Seat> seats_;
     std::uint64_t changes_ = 0;
     std::vector<OnlineCar> drive_;
-    std::map<std::string, ContactBody> bodies_;
+    std::map<std::string, Kind> kinds_;
     /// Where the others were last
     std::vector<GroundPoint> places_;
     std::uint64_t touched_ = 0;

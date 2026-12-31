@@ -281,6 +281,20 @@ async function main() {
         const stops = JSON.parse(c.kept ?? "null")?.settings.rules?.pitStops;
         if (stops) c.mgr.lobbySettings.rules.pitStops = stops;
       };
+      // Liveries are this program's own affair
+      const listed = c.mgr.lobbyAi.bind(c.mgr);
+      c.mgr.lobbyAi = () => (c.mgr.activeRace && c.mgr.raceAi ? c.mgr.raceAi : listed().map(({ liveryId: _, ...rest }: Raw) => rest));
+      // Another: a race started again kept the last one's computer drivers on its grid, though fewer or more were wanted by then
+      const launch = c.mgr.launchRaceInternal.bind(c.mgr);
+      c.mgr.launchRaceInternal = (ms: unknown, grid: string[] | undefined, ...rest: unknown[]) => {
+        if (grid) {
+          c.mgr.raceAi = null;
+          const ai = c.mgr.lobbyAi().map((a: Raw) => a.id);
+          grid = grid.filter((id) => !id.startsWith("bot_") || ai.includes(id));
+          for (const id of ai) if (!grid.includes(id)) grid.push(id);
+        }
+        return launch(ms, grid, ...rest);
+      };
       const said = (...what: unknown[]) => void c.news.push(what);
       c.mgr.onRaceStart = (s: Raw) => said("start", s.id);
       c.mgr.onRaceAbort = (id: string) => said("ended", id);
@@ -340,8 +354,12 @@ async function main() {
       serverSays(c, { t: "welcome", settings: JSON.parse(JSON.stringify(host.mgr.lobbySettings)), ...(net.relay ? { relay: "server" } : {}) });
       const link = `room_guest_${(++hosted * 4097 + seed).toString(16).padStart(12, "0")}`;
       net.at(net.t + 2 * net.trip, () => {
-        linkUp(host, link, c, "room_host");
-        linkUp(c, "room_host", host, link);
+        // Who has gone meanwhile links up with nobody, and the other loses the link again
+        const [here, there] = [host.mgr.status.mode === "room_host", c.mgr.status.mode === "room_guest"];
+        if (here) linkUp(host, link, c, "room_host");
+        if (there) linkUp(c, "room_host", host, link);
+        if (here && !there) net.at(net.t + trip(), () => cut(host, link));
+        if (there && !here) net.at(net.t + trip(), () => cut(c, "room_host"));
       });
     };
     driver(host);
@@ -368,8 +386,14 @@ async function main() {
         const bytes = encodeState(raw, stateInfoJson(raw));
         const d = decodeState(bytes, memory);
         const own = rng() < 0.97 ? sanitizePacket(d.ok ? d.packet : null) : null;
-        c.happens("frame", [own ? net.word(hex(bytes)) : -1], () => {
+        // The cars of the computer's drivers, and one that no lobby lists
+        const bots = m.isHost && m.activeRace && rng() < 0.98
+          ? [...m.activeRace.grid.filter((x: string) => x.startsWith("bot_")), "bot_9"].slice(0, rng() < 0.9 ? 7 : 1).map((x: string, i: number) => ({ ...raw, peerId: x, driverCode: "BOT", name: x, vehicle: c.car.vehicle, pos: [s * 20, 1, -30 * i], hz: i === 1 && still ? true : undefined, race: { id: m.activeRace.id, dist: Math.round(s * 20), fin: null, best: null, last: null } }) as unknown as Sync.NetworkVehiclePacket)
+          : [];
+        const sent = bots.map((b: Sync.NetworkVehiclePacket) => net.word(hex(encodeState(b, stateInfoJson(b)))));
+        c.happens("frame", [own ? net.word(hex(bytes)) : -1, sent], () => {
           const drawn = m.update(c.now, own) as { peerId: string; position: { x: number }; name?: string }[];
+          if (bots.length > 0) m.publishBots(c.now, bots);
           return [drawn.map((p) => [p.peerId, p.position.x, p.name ?? null]), m.getPeerStats().map((p: Raw) => [p.peerId, p.name, p.code, p.rttMs, p.lossPct, p.jitterMs, p.relayed])];
         });
         net.at(net.t + 1000 / fps + rng() * 20, frame);
@@ -395,6 +419,8 @@ async function main() {
       some("timeOfDay", () => one(["dusk", undefined]));
       some("timeScale", () => one([0, 15, undefined]));
       some("rules", () => ({ preset: "auto", trackLimits: one(["auto", "off"]), penalties: rng() < 0.5, damage: one(["off", "full"]), stewards: rng() < 0.5, racingLine: one(["player", "zones"]), ...(rng() < 0.5 ? { pitStops: 1 } : {}) }));
+      some("aiDrivers", () => one([0, 1, 2, 3, 6, undefined]));
+      some("aiSkill", () => one([0, 70, 100, undefined]));
       if (rng() < 0.1) p.trackId = one(TRACKS_USED);
       return p;
     };
@@ -463,6 +489,15 @@ async function main() {
         host.happens("record", [to, JSON.stringify(r)], () => host.mgr.sendResume(to, r.id, r.car ?? null));
       }],
       [0.5, () => host.happens("watch", [!host.mgr.watching], () => host.mgr.setWatching(!host.mgr.watching))],
+      [1, () => {
+        const id = one(["bot_1", "bot_2", "bot_9", "peer_1"]);
+        host.happens("computer out", [id], () => host.mgr.setRoomAiOut(id));
+      }],
+      [3, () => {
+        const laps = Object.fromEntries(["bot_1", "bot_2", "bot_3", "bot_9", "peer_1"].filter(() => rng() < 0.7).map((x) => [x, one([85000.4, 80000 + Math.floor(rng() * 9e6) / 1e3, 5000])]));
+        const id = rng() < 0.9 ? (host.mgr.activeQualifying?.id ?? "x") : "old";
+        host.happens("computer laps", [id, laps], () => host.mgr.setRoomAiQualifying(id, new Map(Object.entries(laps))));
+      }],
       [0.5, () => host.happens("ready", [true], () => host.mgr.setReady(true))],
       [1, () => change(host)],
       [1, () => lap(host)],
@@ -503,6 +538,9 @@ async function main() {
       const env = one<unknown>([
         { ctl: { ...hello, proto: rng() < 0.3 ? 6 : 7, sim: rng() < 0.3 ? 1 : SIM }, from: c.id },
         { ctl: { ...hello, timed: false }, from: c.id },
+        { ctl: { ...hello, aiMax: undefined }, from: c.id },
+        { ctl: { ...hello, aiMax: int(0, 5) }, from: c.id },
+        { ctl: { ...hello, ai: undefined, aiMax: undefined }, from: c.id },
         { ctl: { ...hello, timed: rng() < 0.9, watch: true }, from: c.id },
         { ctl: { type: "ready", ready: true }, from: "peer_1" },
         { ctl: { type: "ready", ready: true }, from: c.id, to: one(clients).id },
@@ -564,7 +602,7 @@ async function main() {
     };
     if (opts.calm) {
       // An evening as it should go
-      net.at(4000, () => settle({ laps: 5, qualifyingMinutes: 3, gridOrder: "qualifying" }));
+      net.at(4000, () => settle({ laps: 5, qualifyingMinutes: 3, gridOrder: "qualifying", aiDrivers: 2, aiSkill: 80 }));
       net.at(6000, () => host.happens("start", [], () => void host.mgr.startSession()));
       for (let i = 0; i < 12; i++) net.at(20000 + i * 9000, () => lap(clients[i % clients.length]));
       // A guest whose program stands still too long, and one that comes back
@@ -572,6 +610,8 @@ async function main() {
       net.at(64000, () => joins(guests[0]));
       net.at(205000, () => { const id = guests[0].mgr.activeRace?.id ?? "x"; guests[0].happens("ask", [id, true], () => guests[0].mgr.requestRejoin(id, true)); });
       clients.forEach((c, i) => net.at(230000 + i * 500, () => finish(c)));
+      net.at(16000, () => { const id = host.mgr.activeQualifying?.id ?? "x"; const laps = { bot_1: 91000.6, bot_2: 79000 }; host.happens("computer laps", [id, laps], () => host.mgr.setRoomAiQualifying(id, new Map(Object.entries(laps)))); });
+      net.at(225000, () => host.happens("computer out", ["bot_2"], () => host.mgr.setRoomAiOut("bot_2")));
       net.at(236000, () => host.happens("end", [], () => host.mgr.abortRace()));
     } else {
       net.at(3000, busy);
@@ -588,7 +628,7 @@ async function main() {
     return { name, words: mine.words, players: clients.map((c) => ({ peer: c.id, log: c.log })) };
   };
 
-  const kept = JSON.stringify({ v: 1, settings: { laps: 12, collisions: "on", carClass: "gt3", startType: "rolling", gridOrder: "reverse", raceMinutes: 10, watchDelayS: 15, rules: { damage: "full" }, trackId: "monza", weather: "light_rain" }, startPicked: true });
+  const kept = JSON.stringify({ v: 1, settings: { laps: 12, collisions: "on", carClass: "gt3", startType: "rolling", gridOrder: "reverse", raceMinutes: 10, aiDrivers: 4, aiSkill: 70, watchDelayS: 15, rules: { damage: "full" }, trackId: "monza", weather: "light_rain" }, startPicked: true });
   const plays = [
     play("a quiet evening", 1, 3, 245, wide ? 6 : 1, { calm: true }),
     play("a lively one", 2, 3, 110, 1.2),

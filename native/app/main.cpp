@@ -231,7 +231,9 @@ int main(int argc, char** argv) {
         "room-race",
         "In a room: the autopilot, if it drives, drives its races too. As the host, one over so many laps "
         "begins "
-        "once so many are in the room, as in 2,3 or 2,3,rolling or 2,3,standing,5 with minutes to qualify.",
+        "once so many are in the room, as in 2,3 or 2,3,rolling or 2,3,standing,5 with minutes to qualify, "
+        "or "
+        "2,3,standing,0,4 with four of the computer's drivers.",
         "players,laps");
     options.addOptions({roomServer, roomHost, roomJoin, roomRace});
     options.addOptions({effects, weather,    time,      graphics,       validate,     shadows,    selfTest,
@@ -646,7 +648,8 @@ int main(int argc, char** argv) {
                 if (options.isSet(roomRace)) {
                     const QStringList race = options.value(roomRace).split(',');
                     window.scene().raceInRoom(hosts ? race.value(0).toUInt() : 0, race.value(1, "3").toInt(),
-                                              race.value(2) == "rolling", race.value(3).toInt());
+                                              race.value(2) == "rolling", race.value(3).toInt(),
+                                              race.value(4).toInt());
                 }
             }
             if (options.isSet(replay)) {

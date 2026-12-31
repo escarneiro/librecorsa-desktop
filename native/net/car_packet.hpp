@@ -71,6 +71,10 @@ struct CarInfo {
     bool operator==(const CarInfo&) const = default;
 };
 
+/// The web's cars turn their front wheels as far (rad): what is told is their angle, and full lock is the
+/// same for all
+inline constexpr double kToldLock = 0.36;
+
 /// One car at one moment. Vectors are x, y, z in the web's axes
 struct CarPacket {
     /// Its driver's id in the room

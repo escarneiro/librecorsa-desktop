@@ -1,5 +1,6 @@
 #include "content/track_file.hpp"
 #include "made_up_wire.hpp"
+#include "net/computer_cars.hpp"
 #include "net/race_desk.hpp"
 #include "sim/lap_ring.hpp"
 
@@ -71,6 +72,10 @@ struct Computer {
         for (const net::RaceDesk::Order& order : desk->orders()) {
             if (const auto* begins = std::get_if<net::RaceDesk::Begins>(&order)) {
                 begun.push_back(*begins);
+                computers.assign(desk->computers().size(), {});
+                for (std::size_t i = 0; i < computers.size(); i++)
+                    computers[i].distance =
+                        -10.0 - 8.0 * static_cast<double>(begins->computers->places.at(i));
                 own.emplace(lcd::OwnRace::Start{.run = begins->run,
                                                 .slot = begins->slot,
                                                 .cars = begins->cars,
@@ -120,7 +125,42 @@ struct Computer {
         packet.info.vehicle = "lc26";
         packet.info.track = "test_pad";
         packet.info.race = desk->progress(state);
-        desk->see(room->frame(here, desk->hidden() ? nullptr : &packet));
+        std::vector<net::CarPacket> theirs;
+        for (std::size_t i = 0; i < computers.size() && i < desk->computers().size(); i++)
+            if (auto of = computer(i))
+                theirs.push_back(*of);
+        std::vector<const net::RemoteCar*> cars =
+            room->frame(here, desk->hidden() ? nullptr : &packet, theirs);
+        std::vector<net::RemoteCar> run;
+        for (const net::CarPacket& car : theirs)
+            run.push_back(net::seenAs(car));
+        for (const net::RemoteCar& car : run)
+            cars.push_back(&car);
+        desk->see(cars);
+        desk->report(computers);
+    }
+
+    /// One of the computer's drivers goes on, each a little slower than the one before it
+    std::optional<net::CarPacket> computer(std::size_t i) {
+        lcd::RoomComputers::Reading& is = computers[i];
+        if (is.removed)
+            return std::nullopt;
+        const double pace = is.out || !own->started() ? 0.0 : 68.0 - 3.0 * static_cast<double>(i);
+        is.distance += pace * kPicture / 1000.0;
+        const double goal = pad().length() * desk->race()->start().laps;
+        if (is.distance >= goal && !is.finishedAt) {
+            is.finishedAt = desk->race()->clock().now - (is.distance - goal) / pace;
+            is.finishLaps = desk->race()->start().laps;
+            is.best = 40'000.0 + static_cast<double>(i);
+        }
+        lcd::DriveState car;
+        car.place.s = lcd::wrap(is.distance, pad().length());
+        car.place.forwards = pace;
+        lcd::CarPose pose;
+        pose.position = pad().sampleAt(car.place.s).position;
+        return net::packetOf(
+            {.driver = desk->computers()[i], .place = i, .car = car, .pose = pose, .race = is}, "test_pad",
+            desk->race()->start().id);
     }
 
     const RaceState& race() const {
@@ -142,6 +182,7 @@ struct Computer {
     bool stands = false;
     bool dead = false;
     lcd::DriveState state;
+    std::vector<lcd::RoomComputers::Reading> computers;
     std::optional<lcd::OwnRace> own;
     double startedAt = 0.0;
     std::vector<net::RaceDesk::Begins> begun;
@@ -271,6 +312,7 @@ TEST_CASE("race desk: everybody starts at once and comes to the same result") {
         REQUIRE(party[i].begun.size() == 1);
         CHECK(party[i].begun[0].slot == i);
         CHECK(party[i].begun[0].cars == 3);
+        CHECK_FALSE(party[i].begun[0].computers);
         CHECK(party[i].race().phase == Phase::Lights);
         CHECK(party[i].race().gridFor.value_or(0.0) > 20.0);
         CHECK(party[i].desk->heldOnGrid());
@@ -448,6 +490,125 @@ TEST_CASE("race desk: a wreck is out for everybody") {
     CHECK_FALSE(party[0].race().results[0].out);
     CHECK(party[1].race().results[1].out);
     CHECK(party[1].race().results[1].player);
+}
+
+TEST_CASE("race desk: the host's computer drivers race with everybody") {
+    Party party(2);
+    net::RoomSettings settings = settingsFor(2);
+    settings.computerDrivers = 3;
+    settings.computerSkill = 40;
+    settings.collisions = net::Collisions::GhostFirstLap;
+    settings.rules.emplace().damage = "full";
+    party[0].room->settle(settings);
+    // Too far behind to hear of anybody's end
+    party[0].speed = 63.0;
+    party[1].speed = 57.0;
+    party[0].room->start();
+    party.go(6.0);
+    REQUIRE(party[0].begun.size() == 1);
+    CHECK(party[0].begun[0].cars == 5);
+    REQUIRE(party[0].begun[0].computers);
+    const net::RaceDesk::Begins::Computers& they = *party[0].begun[0].computers;
+    CHECK(they.places == std::vector<std::size_t>{2, 3, 4});
+    CHECK(they.skill == 40.0);
+    CHECK(they.collisions == net::Collisions::GhostFirstLap);
+    CHECK(they.laps == 2);
+    CHECK(they.minutes == 0);
+    CHECK(they.stops == 0);
+    REQUIRE(party[1].begun.size() == 1);
+    CHECK_FALSE(party[1].begun[0].computers);
+    CHECK(party[1].desk->computers().empty());
+    for (std::size_t i = 0; i < 2; i++) {
+        const std::vector<net::RoomRace::Driver> drivers = party[i].desk->race()->drivers();
+        REQUIRE(drivers.size() == 5);
+        for (std::size_t k = 2; k < 5; k++) {
+            CHECK(net::isComputerId(drivers[k].peer));
+            CHECK(drivers[k].code == party[0].desk->computers()[k - 2].code);
+            CHECK(drivers[k].colour == party[0].desk->computers()[k - 2].colour);
+        }
+        // Each knows where it starts
+        REQUIRE(party[i].desk->rules());
+        CHECK(party[i].desk->rules()->slot("bot_2") == 3);
+        CHECK(party[i].desk->rules()->slot("peer_1") == 1);
+    }
+    party.go(50.0);
+    // The second one can't go on, and is taken away
+    party[0].computers[1].out = true;
+    party.go(3.0);
+    party[0].computers[1].removed = true;
+    party.go(3.0);
+    for (std::size_t i = 0; i < 2; i++) {
+        const std::vector<net::RoomRace::Driver> drivers = party[i].desk->race()->drivers();
+        for (const RaceState::Standing& it : party[i].race().order) {
+            CHECK(it.out == (drivers[it.car].peer == "bot_2"));
+            if (it.out)
+                CHECK(it.why == lcd::OutReason::Damage);
+        }
+    }
+    CHECK_FALSE(party[0].desk->race()->flagIsOut());
+    party.finish(300.0);
+    for (std::size_t i = 0; i < 2; i++) {
+        CHECK(party[i].race().official);
+        // "bot_1", "peer_0", "bot_3", "peer_1", and who is out
+        CHECK(places(party[i]) == "10312");
+        CHECK(party[i].race().results[0].best == 40'000.0);
+        CHECK(party[i].race().results[0].time == party[0].computers[0].finishedAt);
+        CHECK(party[i].race().results[4].out);
+        CHECK(party[i].desk->race()->flagIsOut());
+        CHECK_FALSE(party[i].desk->race()->lastLap());
+    }
+    // Once more, with all of them
+    party[0].room->restart(std::nullopt);
+    party.go(6.0);
+    REQUIRE(party[0].begun.size() == 2);
+    REQUIRE(party[0].begun[1].computers);
+    CHECK(party[0].begun[1].computers->places.size() == 3);
+    CHECK(party[0].desk->computers().size() == 3);
+    CHECK(std::ranges::none_of(party[1].race().order, &RaceState::Standing::out));
+    // They go with the host
+    party[0].desk->leave();
+    party.go(1.0);
+    CHECK(party[0].desk->computers().empty());
+}
+
+TEST_CASE("race desk: the computer's drivers have laps in a qualifying in which they don't drive") {
+    Party party(2);
+    net::RoomSettings settings = settingsFor(2);
+    settings.computerDrivers = 2;
+    settings.computerSkill = 100;
+    settings.qualifyingMinutes = 3;
+    settings.grid = net::GridOrder::Qualifying;
+    CHECK_FALSE(party[0].desk->wantsUsualLap());
+    party[0].room->settle(settings);
+    party[0].room->start();
+    party.go(6.0);
+    CHECK(party[0].desk->computers().empty());
+    CHECK(party[0].desk->wantsUsualLap());
+    // Only the host sees to it
+    CHECK_FALSE(party[1].desk->wantsUsualLap());
+    party[0].desk->takeUsualLap(60'000.4);
+    CHECK_FALSE(party[0].desk->wantsUsualLap());
+    // Not twice
+    party[0].desk->takeUsualLap(30'000.0);
+    party.go(1.0);
+    REQUIRE(party[1].room->qualifying()->times);
+    const std::vector<net::QualifyingTime> times = *party[1].room->qualifying()->times;
+    REQUIRE(times.size() == 4);
+    for (std::size_t i = 0; i < 2; i++) {
+        CHECK(net::isComputerId(times[i].peer));
+        REQUIRE(times[i].lap);
+        CHECK(*times[i].lap > 57'000.0);
+        CHECK(*times[i].lap < 66'000.0);
+        CHECK_FALSE(times[i + 2].lap);
+    }
+    party.go(190.0);
+    REQUIRE(party[0].begun.size() == 1);
+    REQUIRE(party[0].begun[0].computers);
+    const std::vector<std::size_t>& at = party[0].begun[0].computers->places;
+    REQUIRE(at.size() == 2);
+    CHECK(at[times[0].peer == "bot_1" ? 0 : 1] == 0);
+    CHECK(at[times[0].peer == "bot_1" ? 1 : 0] == 1);
+    CHECK(party[0].begun[0].slot == 2);
 }
 
 TEST_CASE("race desk: a rolling start, penalties and laps that don't count") {

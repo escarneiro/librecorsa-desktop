@@ -5608,7 +5608,7 @@ const char* SelfTest::tryRoomPage() {
         hello.track = scene.trackId().toStdString();
         hello.protocol = net::kProtocol;
         hello.physics = 9;
-        hello.knowsTimedRaces = true;
+        hello.knowsTimedRaces = hello.knowsComputerDrivers = true;
         wire->say(net::wire::PeerText{link, net::writeEnvelope({hello, peer, {}})});
         hear();
     };
@@ -5632,6 +5632,28 @@ const char* SelfTest::tryRoomPage() {
         return end("the host's laps aren't on the page, or the others aren't told");
     if (!scene.raining() || scene.settings().weather != before.weather)
         return end("the room's weather isn't over the host's circuit, or became the player's own");
+    // The computer's drivers, after everybody else and without what only players have
+    if (item("room-computerSkill") != nullptr)
+        return end("the computer's drivers have a level while there are none");
+    room.set("computers", "2");
+    hear();
+    if (room.players().size() != 4 || !room.players()[3].toMap()["computer"].toBool() ||
+        room.players()[3].toMap()["name"].toString().isEmpty() ||
+        room.players()[3].toMap()["car"] != room.players()[0].toMap()["car"] ||
+        room.players()[1].toMap()["computer"].toBool() || item("roomKick2") != nullptr)
+        return end("the computer's drivers aren't in the room as such");
+    QQuickItem* level = item("room-computerSkill");
+    if (level == nullptr || level->property("value").toInt() != 100)
+        return end("the computer's drivers have no level, or not the usual one");
+    level->forceActiveFocus();
+    pressKey(Qt::Key_Left);
+    hear();
+    if (scene.online()->room().settings().computerSkill != 99)
+        return end("Left on the computer drivers' level doesn't lower it");
+    room.set("computers", "0");
+    hear();
+    if (room.players().size() != 2 || item("room-computerSkill") != nullptr)
+        return end("the computer's drivers stay in the room without any");
     room.set("carClass", "f1");
     hear();
     if (room.warnings()["car"].toString().isEmpty() || item("roomCarWarning") == nullptr)

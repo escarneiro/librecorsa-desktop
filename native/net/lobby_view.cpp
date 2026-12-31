@@ -1,5 +1,6 @@
 #include "net/lobby_view.hpp"
 
+#include "net/room_drivers.hpp"
 #include "sim/weather.hpp"
 
 #include <algorithm>
@@ -124,6 +125,12 @@ std::optional<RoomSettings> withChoice(const RoomSettings& settings, std::string
     } else if (what == "qualifying") {
         good = isOneOf(std::array{0, 3, 5, 10}, number);
         out.qualifyingMinutes = number;
+    } else if (what == "computers") {
+        good = number && *number >= 0 && *number <= kMostRoomDrivers;
+        out.computerDrivers = number;
+    } else if (what == "computerSkill") {
+        good = number && *number >= 0 && *number <= 100;
+        out.computerSkill = number;
     } else if (what == "gridOrder") {
         good = kind(kGridWords, out.grid);
     } else if (what == "start") {
@@ -170,6 +177,8 @@ std::vector<std::pair<std::string_view, std::string>> choicesOf(const RoomSettin
         {"laps", std::to_string(s.laps)},
         {"qualifying", std::to_string(*s.qualifyingMinutes)},
         {"gridOrder", at(kGridWords, *s.grid)},
+        {"computers", std::to_string(std::clamp(s.computerDrivers.value_or(0), 0, kMostRoomDrivers))},
+        {"computerSkill", std::to_string(std::lround(roomSkill(s)))},
         {"start", at(kStartWords, *s.start)},
         {"launch", *s.manualStart ? "manual" : "assisted"},
         {"rules.preset", s.rules->preset},

@@ -4,6 +4,7 @@
 #include "sim/race.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/race_start.hpp"
+#include "sim/room_computers.hpp"
 #include "sim/track_limits.hpp"
 
 #include <cstddef>
@@ -38,6 +39,13 @@ public:
         DamageLevel damage = DamageLevel::Off;
         /// Back in a race that goes on: from the car's box, or without a pit lane from here on the lap (m)
         std::optional<double> backAt{};
+        /// On the host's computer, with the room's rules: the computer's drivers, all in such a car. The
+        /// host's own `slot`, `cars` and `damage` are theirs too
+        struct Computers {
+            RoomComputers::Start start;
+            CarData car;
+        };
+        std::shared_ptr<const Computers> computers{};
     };
     /// Once a picture. Moments are by the drive's clock (s)
     struct Now {
@@ -49,6 +57,11 @@ public:
         /// For this car: the flag, or out
         bool over = false;
         bool out = false;
+        // For the computer's drivers: somebody has taken the flag; after so many laps it ends, if that is
+        // another number than at the start; the player's car lets all others through
+        bool flag = false;
+        std::optional<int> lastLap{};
+        bool lets = false;
     };
     struct Reading {
         std::uint64_t run = 0;
@@ -81,6 +94,9 @@ public:
     bool started() const { return started_; }
     /// Before a rolling start's green flag (m/s)
     std::optional<double> formationPace() const;
+    /// What the computer's drivers have to know of it at that moment
+    /// @param away nobody drives the player's car
+    RoomComputers::Now forComputers(double moment, bool away) const;
     /// Still on its way to the flag
     bool races() const { return started_ && !now_.over && !now_.out; }
 

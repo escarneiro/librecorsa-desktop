@@ -636,3 +636,15 @@ TEST_CASE("another car's laps are put down from what it says") {
     log.note(7, 57'000.0, 430.0);
     CHECK(log.laps(7) == Laps{{}, {}, 59'500.0, {}, 58'000.0, 58'000.0, 57'000.0});
 }
+
+TEST_CASE("room race: a car is where it is drawn, but for leaps and after its finish") {
+    net::RemoteCar car;
+    car.along = 990.0;
+    car.info.race.emplace().distance = 1990.0;
+    CHECK(net::raceDistance(car, 15.0, 1000.0) == doctest::Approx(2015.0));
+    CHECK(net::raceDistance(car, 980.0, 1000.0) == doctest::Approx(1980.0));
+    CHECK(net::raceDistance(car, 400.0, 1000.0) == 1990.0);
+    CHECK(net::raceDistance(car, std::nan(""), 1000.0) == 1990.0);
+    car.info.race->finish = 90.0;
+    CHECK(net::raceDistance(car, 15.0, 1000.0) == 1990.0);
+}

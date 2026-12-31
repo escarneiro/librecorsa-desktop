@@ -2,6 +2,7 @@
 
 #include "content/car_file.hpp"
 #include "core/jsmath.hpp"
+#include "net/room_race.hpp"
 #include "sim/own_line.hpp"
 #include "sim/vehicle_parts.hpp"
 
@@ -14,9 +15,6 @@ namespace lcd::net {
 
 namespace {
 
-/// The web's cars turn their front wheels as far (rad): what is told is their angle, and full lock is the
-/// same for all
-constexpr double kLock = 0.36;
 /// rad/s for each turn a minute
 constexpr double kPerRpm = std::numbers::pi / 30.0;
 /// The packets name the wheels from the right
@@ -84,24 +82,18 @@ CarPacket SharedRoad::tell(const Own& own) {
     why_ = safety_.update(now);
 
     CarPacket out;
-    out.position = {at.x, at.y, at.z};
-    const Quaternion& turn = own.pose.orientation;
-    out.turn = {turn.x, turn.y, turn.z, turn.w};
-    out.along = car.place.s;
+    putInto(out, car, own.pose);
+    if (own.parked) {
+        CarPacket still;
+        still.position = out.position;
+        still.turn = out.turn;
+        still.along = out.along;
+        still.inPits = out.inPits;
+        still.offTrack = out.offTrack;
+        out = std::move(still);
+    }
     out.hazard = (guard_ && racing && guard_->own.told()) || why_ != OwnSafety::Why::None;
-    out.inPits = car.place.pit.has_value();
-    out.offTrack = car.place.offTrack;
     out.info.track = trackId_;
-    if (own.parked)
-        return out;
-    out.velocity = {own.pose.velocity.x, own.pose.velocity.y, own.pose.velocity.z};
-    out.spin = {0.0, car.place.turning, 0.0};
-    out.steering = own.pose.steering * kLock;
-    for (std::size_t i = 0; i < kWheels; i++)
-        out.wheelSpeeds[kToldAs[i]] = car.wheelSpeeds[i] / kPerRpm;
-    out.throttle = car.throttle;
-    out.brake = car.brake;
-    out.speedKmh = speed * 3.6;
     return out;
 }
 
@@ -128,21 +120,23 @@ std::size_t SharedRoad::seatOf(const RemoteCar& car) {
     return static_cast<std::size_t>(seat - seats_.begin());
 }
 
-const ContactBody& SharedRoad::bodyOf(const Look& look, const CarData* data) {
-    const auto [at, fresh] = bodies_.try_emplace(data != nullptr ? look.livery : look.vehicle);
-    ContactBody& body = at->second;
+const SharedRoad::Kind& SharedRoad::kindOf(const Look& look, const CarData* data) {
+    const auto [at, fresh] = kinds_.try_emplace(data != nullptr ? look.livery : look.vehicle);
+    Kind& kind = at->second;
     if (!fresh)
-        return body;
+        return kind;
+    ContactBody& body = kind.body;
     // Of a car that isn't known here
     body.mass = 778.0;
     body.yawInertia = 1120.0;
     if (data != nullptr || hasOwnCar(look.vehicle)) {
-        const CarData car = data != nullptr ? *data : ownCar(look.vehicle);
+        kind.car = std::make_shared<const CarData>(data != nullptr ? *data : ownCar(look.vehicle));
+        const CarData& car = *kind.car;
         body.mass = car.chassis.mass;
         body.yawInertia = car.chassis.yawInertia;
         body.box = contactBoxOf(car, car.compounds[car.fitted[0]]);
     }
-    return body;
+    return kind;
 }
 
 bool SharedRoad::inPits(const RemoteCar& car, Ground& ground) const {
@@ -231,13 +225,14 @@ void SharedRoad::see(const std::vector<const RemoteCar*>& cars, const Own& own, 
                     .position = car->position,
                     .orientation = car->turn,
                     .speedKmh = car->speedKmh,
-                    .steering = js::max(-1.0, js::min(1.0, car->steering / kLock)),
+                    .steering = js::max(-1.0, js::min(1.0, car->steering / kToldLock)),
                     .throttle = car->throttle,
                     .brake = car->brake,
                     .s = place.s,
                     .pit = pits,
                     .offTrack = car->offTrack};
-        out.body = bodyOf(seat.look, built->data);
+        const Kind& kind = kindOf(seat.look, built->data);
+        out.body = kind.body;
         out.body.at = {car->position.x, car->position.z};
         out.body.height = car->position.y;
         out.body.forward = noseOf(car->turn);
@@ -245,6 +240,26 @@ void SharedRoad::see(const std::vector<const RemoteCar*>& cars, const Own& own, 
         out.body.turning = -car->yawRate;
         out.wake = {place.s, place.lateral, speed};
         out.solid = verdict.solid && !own.parked;
+        out.safety = {.ready = car->solid,
+                      .silent = car->silent,
+                      .faltering = car->faltering,
+                      .hazard = car->hazard,
+                      .inPits = pits};
+        out.model = kind.car;
+        if (rules_.race && car->info.race && car->info.race->race == rules_.race->id)
+            out.race = {.distance = raceDistance(*car, place.s, track_.length()),
+                        .finished = car->info.race->finish.has_value(),
+                        .slot = rules_.race->slot ? rules_.race->slot(car->peer) : 0};
+        if (const auto run =
+                std::ranges::find(own.computers, car->peer,
+                                  [](const ComputerCar& it) -> const std::string& { return it.driver.id; });
+            run != own.computers.end()) {
+            // It is driven here: all of it is known
+            out.computer = run->place;
+            seat.car = run->car;
+            seat.car->pose = run->pose;
+            continue;
+        }
 
         seat.rolled = std::fmod(seat.rolled + speed * own.seconds, 1e6);
         DriveState& state =

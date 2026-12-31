@@ -150,6 +150,13 @@ Card {
                             tone: "player"
                             text: "You"
                         }
+                        Badge {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: line.is.computer === true
+                            variant: "outline"
+                            size: "sm"
+                            text: "AI"
+                        }
                     }
                     UiText {
                         width: parent.width
@@ -218,7 +225,7 @@ Card {
                     }
                     Button {
                         objectName: "roomKick" + line.index
-                        visible: card.hosts && !line.is.me
+                        visible: card.hosts && !line.is.me && !line.is.computer
                         size: "sm"
                         variant: "ghost"
                         text: "Kick"
@@ -229,7 +236,7 @@ Card {
                     }
                     Badge {
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !card.status.qualifying && !line.is.watches
+                        visible: !card.status.qualifying && !line.is.watches && !line.is.computer
                         size: "sm"
                         tone: line.is.ready ? "good" : "neutral"
                         variant: line.is.ready ? "soft" : "outline"

@@ -140,7 +140,7 @@ TEST_CASE("what an older host leaves out is as it always was") {
 }
 
 TEST_CASE("the host's choices are kept as they are made, and only those there are") {
-    const std::array<std::pair<const char*, const char*>, 45> good{{{"carClass", "gt3"},
+    const std::array<std::pair<const char*, const char*>, 49> good{{{"carClass", "gt3"},
                                                                     {"carClass", "any"},
                                                                     {"weather", "heavy_rain"},
                                                                     {"weather", "dynamic"},
@@ -165,6 +165,10 @@ TEST_CASE("the host's choices are kept as they are made, and only those there ar
                                                                     {"qualifying", "5"},
                                                                     {"qualifying", "10"},
                                                                     {"qualifying", "0"},
+                                                                    {"computers", "6"},
+                                                                    {"computers", "0"},
+                                                                    {"computerSkill", "0"},
+                                                                    {"computerSkill", "100"},
                                                                     {"gridOrder", "reverse"},
                                                                     {"gridOrder", "random"},
                                                                     {"gridOrder", "qualifying"},
@@ -206,24 +210,14 @@ TEST_CASE("the host's choices are kept as they are made, and only those there ar
             }
         }
     }
-    for (const auto& [what, choice] :
-         std::array<std::pair<const char*, const char*>, 17>{{{"carClass", "gt4"},
-                                                              {"weather", "snow"},
-                                                              {"timeOfDay", ""},
-                                                              {"timePace", "2"},
-                                                              {"length", "km"},
-                                                              {"raceMinutes", "25"},
-                                                              {"raceMinutes", "x"},
-                                                              {"laps", "3x"},
-                                                              {"laps", ""},
-                                                              {"qualifying", "4"},
-                                                              {"gridOrder", "best"},
-                                                              {"start", "flying"},
-                                                              {"launch", "on"},
-                                                              {"rules.trackLimits", "yes"},
-                                                              {"collisions", "protected"},
-                                                              {"ghostMode", ""},
-                                                              {"weatherr", "clear"}}}) {
+    for (const auto& [what, choice] : std::array<std::pair<const char*, const char*>, 21>{
+             {{"carClass", "gt4"},         {"weather", "snow"},     {"timeOfDay", ""},
+              {"timePace", "2"},           {"length", "km"},        {"raceMinutes", "25"},
+              {"raceMinutes", "x"},        {"laps", "3x"},          {"laps", ""},
+              {"qualifying", "4"},         {"computers", "7"},      {"computers", "-1"},
+              {"computerSkill", "101"},    {"computerSkill", "-1"}, {"gridOrder", "best"},
+              {"start", "flying"},         {"launch", "on"},        {"rules.trackLimits", "yes"},
+              {"collisions", "protected"}, {"ghostMode", ""},       {"weatherr", "clear"}}}) {
         INFO(what << " " << choice);
         CHECK_FALSE(withChoice(settings, what, choice));
     }

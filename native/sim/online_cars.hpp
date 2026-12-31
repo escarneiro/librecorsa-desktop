@@ -3,10 +3,14 @@
 #include "sim/car_contact.hpp"
 #include "sim/car_wake.hpp"
 #include "sim/driven_car.hpp"
+#include "sim/online_contact.hpp"
 #include "sim/replay.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace lcd {
@@ -19,6 +23,22 @@ struct OnlineCar {
     WakeCar wake;
     /// It may be touched now (`judgeTouch`)
     bool solid = false;
+
+    // For the computer's drivers on the host's computer (`RoomComputers`)
+    /// It is one of theirs, by its place among them: it is driven here
+    std::optional<std::size_t> computer{};
+    TouchRules::Other safety{};
+    /// None for a car that nobody knows here
+    std::shared_ptr<const CarData> model{};
+    struct InRace {
+        /// m
+        double distance = 0.0;
+        bool finished = false;
+        /// On the grid, 0 for the front
+        std::size_t slot = 0;
+    };
+    /// Where it is in the race that is on, if it is in that
+    std::optional<InRace> race{};
 };
 
 /// The other players' cars about the driven one: it feels the air behind them and its own half of their
@@ -35,7 +55,16 @@ public:
     /// @param at when they are there, by the clock of `drive` (s)
     void give(std::vector<OnlineCar> cars, double at);
     /// Before each step of the car
-    void drive(DrivenCar& car, double now);
+    /// @param air whether it feels theirs by this, not by somebody else
+    void drive(DrivenCar& car, double now, bool air = true);
+    /// As they were given, and how long ago (s). None once that is too long
+    struct Given {
+        std::span<const OnlineCar> cars;
+        double since = 0.0;
+    };
+    std::optional<Given> given(double now) const;
+    /// The id of a computer's car, by its place among them
+    std::optional<int> computer(std::size_t place) const;
     /// Those that are on the circuit now
     std::vector<ReplayCar> seen(double now) const;
 

@@ -100,6 +100,41 @@ TEST_CASE("own race: the car waits for the host's lights") {
     CHECK_FALSE(race.races());
 }
 
+TEST_CASE("own race: what the computer's drivers have to know of it") {
+    OwnRace race({.cars = 3});
+    race.set({.lights = 10.0, .starts = 15.0});
+    race.step(14.0);
+    CHECK_FALSE(race.forComputers(14.0, false).racing);
+    race.step(15.0);
+    lcd::RoomComputers::Now now = race.forComputers(17.5, false);
+    CHECK(now.racing);
+    CHECK(now.now == 2.5);
+    CHECK_FALSE(now.rolls);
+    CHECK_FALSE(now.lastLap);
+    CHECK_FALSE((now.flag || now.away || now.lets || now.over));
+    CHECK(race.forComputers(17.5, true).away);
+    race.set({.starts = 15.0, .flag = true, .lastLap = 4});
+    CHECK(race.forComputers(18.0, false).flag);
+    CHECK(race.forComputers(18.0, false).lastLap == 4);
+    race.set({.starts = 15.0, .over = true, .lets = true});
+    CHECK(race.forComputers(18.0, false).lets);
+    CHECK(race.forComputers(18.0, false).over);
+    race.set({.starts = 15.0, .out = true});
+    CHECK(race.forComputers(18.0, false).over);
+
+    // They roll once it is known how fast
+    OwnRace rolling({.cars = 3, .rolling = true});
+    rolling.set({.starts = 15.0});
+    rolling.step(15.0);
+    CHECK_FALSE(rolling.forComputers(15.1, false).racing);
+    auto state = std::make_shared<lcd::RaceState>();
+    state->phase = lcd::RaceState::Phase::Racing;
+    state->formation.emplace().pace = 22.0;
+    rolling.set({.starts = 15.0, .race = state});
+    CHECK(rolling.forComputers(15.2, false).racing);
+    CHECK(rolling.forComputers(15.2, false).rolls == 22.0);
+}
+
 TEST_CASE("own race: a start by hand is held from the first light on") {
     OwnRace race({.byHand = true});
     race.set({.lights = 10.0, .starts = 15.0});

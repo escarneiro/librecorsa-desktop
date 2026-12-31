@@ -5,6 +5,7 @@
 #include "sim/driven_car.hpp"
 
 #include <array>
+#include <functional>
 #include <map>
 #include <span>
 #include <utility>
@@ -49,13 +50,16 @@ public:
 
     /// Gives each the air it drives in. Before they all make a step
     /// @param cars nullptr for one that isn't there
-    void stirAir(std::span<DrivenCar* const> cars);
+    /// @param more driven elsewhere, whose air these feel too
+    void stirAir(std::span<DrivenCar* const> cars, std::span<const WakeCar> more = {});
     /// Parts those that touch. After they all made a step
     /// @param cars nullptr for one that nobody can touch, such as one in the pits. Each always at its own
     /// place
     /// @param now seconds of a clock that only goes forwards
+    /// @param may whether two of them, by their places, can touch each other now. It is asked about each two
     /// @returns until the next call
-    std::span<const CarTouch> part(std::span<DrivenCar* const> cars, double now);
+    std::span<const CarTouch> part(std::span<DrivenCar* const> cars, double now,
+                                   const std::function<bool(std::size_t, std::size_t)>& may = {});
 
 private:
     struct Episode {

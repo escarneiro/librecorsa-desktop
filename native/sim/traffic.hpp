@@ -2,6 +2,7 @@
 
 #include "sim/computer_drivers.hpp"
 #include "sim/race.hpp"
+#include "sim/room_computers.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +43,15 @@ public:
     /// @param qualified as `Race::start`'s
     void startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& setup,
                    const std::optional<Qualified>& qualified = {});
+    /// The drivers of a room's race instead, on the grid with the player's car, which stands there already
+    void startRoom(DrivenCar& player, const CarData& car, const RoomComputers::Start& start);
+    /// None outside such a race
+    const RoomComputers* room() const { return room_ ? &*room_ : nullptr; }
+    /// Instead of `drive`, there
+    void driveRoom(double seconds, const RoomComputers::Now& now, std::span<const OnlineCar> others,
+                   double since, std::optional<double> wall = {});
+    /// Nobody drives any more
+    void leaveRoom();
     /// For all of them
     void setRealism(const Realism& realism);
     /// The race, if they are in one
@@ -64,12 +74,16 @@ public:
 
 private:
     const Track& track_;
+    Ground* const ground_;
+    const Walls* const walls_;
+    const std::shared_ptr<const AutopilotEdges> edges_;
     std::vector<std::unique_ptr<DrivenCar>> cars_;
     DriverField field_;
     std::optional<double> apart_;
     /// None before the start
     DrivenCar* player_ = nullptr;
     std::optional<Race> race_;
+    std::optional<RoomComputers> room_;
 };
 
 } // namespace lcd

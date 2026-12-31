@@ -176,6 +176,8 @@ struct DriveState {
     std::optional<QualifyingReading> qualifying;
     /// `DriveThread::measureUsualLap`'s (ms), once it is known
     std::optional<double> usualLap;
+    /// What the weather leaves of that lap's pace, once that is known
+    double weatherPace = 1.0;
     /// The player's track limits
     LimitsReading limits{};
     /// Its race is over: the autopilot takes it round, or stops it, whatever the player does

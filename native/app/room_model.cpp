@@ -2,6 +2,7 @@
 
 #include "content/driver_name.hpp"
 #include "hud/hud_format.hpp"
+#include "net/car_sign.hpp"
 #include "net/lobby_view.hpp"
 #include "net/race_grid.hpp"
 #include "net/room_code.hpp"
@@ -491,6 +492,36 @@ void RoomModel::showPlayers(const net::Room& room) {
         }
         next.append(row);
     }
+    // Run on the host's computer: they are always ready, and nobody sends them away
+    // They drive the host's car, a mod's too, which only its livery tells
+    const auto carOf = [content](const net::RoomDriver& driver) {
+        const std::optional<net::CarSign> sign = net::signIn(driver.livery.value_or(""));
+        if (sign && content != nullptr)
+            for (const ContentCar& car : content->cars)
+                if (net::signOf(car.id) == sign->car)
+                    return text(car.title);
+        return driver.vehicle ? text(net::titleOfVehicle(*driver.vehicle)) : QStringLiteral("No car yet");
+    };
+    for (const net::RoomDriver& driver : room.lobby()->computerDrivers)
+        next.append(
+            QVariantMap{{"peer", text(driver.id)},
+                        {"name", text(driver.name)},
+                        {"code", text(driver.code)},
+                        {"colour", text(driver.colour)},
+                        {"computer", true},
+                        {"me", false},
+                        {"host", false},
+                        {"car", carOf(driver)},
+                        {"ready", true},
+                        {"watches", false},
+                        {"wrongCar", false},
+                        {"lap", qualifies ? laps[driver.id] ? text(hud::formatLapTime(laps[driver.id]))
+                                                            : QStringLiteral("No time")
+                                          : QString()},
+                        {"relayed", false},
+                        {"steps", -1},
+                        {"trip", -1},
+                        {"loss", 0}});
     if (renew(players_, std::move(next)))
         emit playersChanged();
 }

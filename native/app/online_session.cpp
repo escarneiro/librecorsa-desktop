@@ -111,6 +111,14 @@ OnlineSession::OnlineSession(const Wish& wish)
       room_(*wire_, connection_, identity().peer, kPhysics, chance()) {
     connection_.setOwnRelay(wish.relay);
     room_.setKept(wish.kept);
+    // In the host's car, but none in the host's own livery while there are others
+    room_.setComputerLiveries([this](int place) -> std::optional<std::string> {
+        if (carId_.empty())
+            return std::nullopt;
+        const std::size_t others = std::max<std::size_t>(skins_, 2) - 1;
+        const std::size_t skin = skin_ + 1 + static_cast<std::size_t>(place) % others;
+        return net::liveryWord({net::signOf(carId_), skin % std::max<std::size_t>(skins_, 1)});
+    });
     if (wish.byHand && wish.hosts)
         room_.offerByHand();
     else if (wish.byHand)
@@ -138,6 +146,7 @@ void OnlineSession::setRoad(const std::optional<Driven>& driven) {
     trackId_ = driven->trackId;
     carId_ = driven->carId;
     skin_ = driven->skin;
+    skins_ = driven->skins;
     vehicle_ = driven->car.model;
     road_ = std::make_unique<net::SharedRoad>(driven->track, driven->car, trackId_);
     mod_.reset();
@@ -234,12 +243,31 @@ void OnlineSession::advance(Clock::time_point moment, const std::optional<Own>& 
     }
     const net::RaceDesk::Own player{.car = own->car, .autopilot = own->autopilot};
     desk_.follow(now, &player);
+    std::vector<net::ComputerCar> computers;
+    std::vector<net::CarPacket> theirs;
+    std::vector<RoomComputers::Reading> readings;
+    // Those of another start are still on their way out
+    if (desk_.drives() && own->car.ownRace && own->car.ownRace->run == desk_.run() &&
+        own->computers.size() == desk_.computers().size())
+        for (std::size_t i = 0; i < own->computers.size(); i++) {
+            const DriveThread::Computer& computer = own->computers[i];
+            readings.push_back(computer.race);
+            if (!computer.car)
+                continue;
+            computers.push_back({.driver = desk_.computers()[i],
+                                 .place = i,
+                                 .car = *computer.car->state,
+                                 .pose = computer.car->pose,
+                                 .race = computer.race});
+            theirs.push_back(net::packetOf(computers.back(), trackId_, desk_.race()->start().id));
+        }
     const net::SharedRoad::Own mine{.car = own->car,
                                     .pose = own->pose,
                                     .now = now,
                                     .seconds = own->seconds,
                                     .parked = own->parked,
-                                    .heldOnGrid = desk_.heldOnGrid()};
+                                    .heldOnGrid = desk_.heldOnGrid(),
+                                    .computers = computers};
     const net::Collisions touches = desk_.drives()  ? desk_.race()->start().collisions
                                     : room_.lobby() ? room_.lobbySettings().collisions
                                                     : net::Collisions::On;
@@ -259,11 +287,19 @@ void OnlineSession::advance(Clock::time_point moment, const std::optional<Own>& 
         at.best = times.best;
         at.compound = kCompoundSlotNames[static_cast<std::size_t>(own->car.compound)];
     }
-    std::vector<const net::RemoteCar*> cars = room_.frame(now, desk_.hidden() ? nullptr : &packet);
+    std::vector<const net::RemoteCar*> cars = room_.frame(now, desk_.hidden() ? nullptr : &packet, theirs);
+    std::vector<net::RemoteCar> run;
+    for (const net::CarPacket& car : theirs)
+        run.push_back(net::seenAs(car));
+    for (const net::RemoteCar& car : run)
+        cars.push_back(&car);
     if (pretended_)
         for (const net::RemoteCar& car : *pretended_)
             cars.push_back(&car);
     desk_.see(cars);
+    desk_.report(readings);
+    if (own->car.usualLap && desk_.wantsUsualLap())
+        desk_.takeUsualLap(*own->car.usualLap / js::max(0.5, own->car.weatherPace));
     tellResult();
     road_->see(cars, mine, modelOf, ground);
 }
@@ -300,7 +336,10 @@ std::optional<OnlineSession::ForDrive> OnlineSession::raceForDrive() {
                             .starts = std::nullopt,
                             .race = numbered_,
                             .over = race.hasFinished(),
-                            .out = race.hasRetired()},
+                            .out = race.hasRetired(),
+                            .flag = race.flagIsOut(),
+                            .lastLap = race.lastLap(),
+                            .lets = road_ && road_->lets() != OwnSafety::Why::None},
                     .lights = momentOf(desk_.lightsAt()),
                     .starts = momentOf(desk_.startsAt())};
 }

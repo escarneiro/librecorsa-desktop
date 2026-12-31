@@ -31,7 +31,8 @@ class RoomModel : public QObject {
     /// qualifying, racing, locked, blocked (why the host can't start), missing (the circuit isn't here as the
     /// host has it)}
     Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
-    /// [{peer, name, code, colour, me, host, car, ready, lap, wrongCar, relayed, trip, loss, steps}]
+    /// [{peer, name, code, colour, me, host, car, ready, lap, wrongCar, relayed, trip, loss, steps,
+    /// computer}], the computer's drivers after the others
     Q_PROPERTY(QVariantList players READ players NOTIFY playersChanged)
     /// By the names that `set` takes, in its words; and what is only read: circuit, circuitQuality, distance,
     /// cars, carsHint

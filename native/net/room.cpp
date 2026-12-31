@@ -11,8 +11,7 @@
 
 // Ported from the web version's src/lib/sim/multiplayer-sync.ts (the lobby, race start and clock parts,
 // update's sending half, and what its room server says of a room) and src/lib/net/room-config.ts. Left out
-// until their steps: computer drivers (11.9), the host's list of numbers and teams (11.10), races at set
-// times (11.14)
+// until their steps: the host's list of numbers and teams (11.10), races at set times (11.14)
 
 namespace lcd::net {
 
@@ -47,6 +46,8 @@ constexpr double kAskAgain = 3000.0;
 constexpr double kAnswerAgain = 2000.0;
 /// A guest whose way to the server is broken sends its car by its link for so long at least (ms)
 constexpr double kFallback = 1000.0;
+/// So long after the last of the computer's cars the host's goes out alone again (ms)
+constexpr double kTogether = 100.0;
 /// Of what is kept for those who watch later
 constexpr std::size_t kMostLate = 6000;
 // How often a second a car's state goes out by a server, and if it doesn't move or has finished
@@ -249,6 +250,7 @@ void Room::forgetRace() {
     lapSaid_.reset();
     done_.clear();
     launchAt_.reset();
+    racing_.clear();
 }
 
 void Room::forgetServer() {
@@ -314,6 +316,8 @@ void Room::becomeGuest() {
     answered_.clear();
     asked_.reset();
     knowTimed_.clear();
+    mostComputers_.clear();
+    computerSends_.clear();
     clock_ = 0.0;
     bestTrip_ = std::numeric_limits<double>::infinity();
     lobby_.reset();
@@ -471,6 +475,7 @@ void Room::take(const news::ByServer&) {
     cars_.forgetRoundTrips();
     sendTimes_.reset();
     relayTimes_.reset();
+    computerTimes_.reset();
 }
 
 void Room::take(const news::Welcomed& e) {
@@ -662,6 +667,11 @@ void Room::takeHello(const Hello& hello, const std::string& from, Link* via) {
         refuseVersion(from, via);
         return;
     }
+    mostComputers_[from] = mostComputersOf(hello);
+    if (computersHere() > mostComputers_[from]) {
+        refuseVersion(from, via);
+        return;
+    }
     if (hello.knowsTimedRaces)
         knowTimed_.insert(from);
     else
@@ -822,6 +832,52 @@ std::vector<std::string> Room::racers() const {
     return out;
 }
 
+int Room::seats() const {
+    return std::clamp(seats_ ? seats_(settings_.track) : kUsualSeats, 1, kMostSeats);
+}
+
+int Room::computersWanted() const {
+    // The players come first
+    const int free = seats() - 1 - static_cast<int>(members_.size());
+    return std::max(0, std::min({settings_.computerDrivers.value_or(0), kMostRoomDrivers, free}));
+}
+
+int Room::computersHere() const {
+    return std::max(computersWanted(), race_ ? static_cast<int>(racing_.size()) : 0);
+}
+
+std::vector<RoomDriver> Room::computers() const {
+    if (race_ && !racing_.empty())
+        return racing_;
+    return computerRoster(computersWanted(), players(), settings_.vehicle ? settings_.vehicle : vehicle_,
+                          livery_);
+}
+
+void Room::setComputerOut(std::string_view id) {
+    const auto found = std::ranges::find(racing_, id, &RoomDriver::id);
+    if (!hosting_ || found == racing_.end() || found->out)
+        return;
+    found->out = true;
+    tellLobby();
+}
+
+void Room::setComputerLaps(std::string_view session, const std::map<std::string, double>& laps) {
+    if (!hosting_ || !qualifying_ || qualifying_->id != session)
+        return;
+    const std::vector<RoomDriver> all = computers();
+    bool any = false;
+    for (const auto& [id, lap] : laps) {
+        if (!holds(all, id, &RoomDriver::id) || !isLap(lap))
+            continue;
+        laps_[id] = js::round(lap);
+        any = true;
+    }
+    if (!any)
+        return;
+    classifyLaps();
+    tellLobby();
+}
+
 void Room::tellLobby() {
     if (!hosting_)
         return;
@@ -830,6 +886,7 @@ void Room::tellLobby() {
     lobby.host = peer_;
     lobby.settings = settings_;
     lobby.players = players();
+    lobby.computerDrivers = computers();
     lobby.race = race_;
     lobby.weather = weather_;
     lobby.protocol = kProtocol;
@@ -856,12 +913,16 @@ void Room::settle(const RoomSettings& settings, bool startChosen) {
         startChosen_ = true;
     else if (!startChosen_ && settings_.carClass != classBefore && settings_.carClass != "any")
         settings_.start = startOfClass(settings_.carClass);
-    if (settings_.raceMinutes) {
-        // One that doesn't know such races would drive another
-        const std::vector<RoomPlayer> all = members_;
-        for (const RoomPlayer& one : all)
-            if (!knowTimed_.contains(one.peer))
-                refuseVersion(one.peer, linkOf(one.peer));
+    // One that doesn't know a race over a time would drive another, and one that doesn't know so many of the
+    // computer's drivers another with others. (Who goes leaves a place for one more of those: too late to
+    // ask)
+    const int computers = computersHere();
+    const std::vector<RoomPlayer> all = members_;
+    for (const RoomPlayer& one : all) {
+        const auto most = mostComputers_.find(one.peer);
+        if ((settings_.raceMinutes && !knowTimed_.contains(one.peer)) ||
+            (most == mostComputers_.end() ? 0 : most->second) < computers)
+            refuseVersion(one.peer, linkOf(one.peer));
     }
     const CarRule now = ruleOf(settings_);
     for (RoomPlayer& one : members_)
@@ -1067,7 +1128,10 @@ void Room::startQualifying() {
     laps_.clear();
     lapSaid_.reset();
     const std::vector<std::string> all = racers();
-    session.times = classified(all, laps_);
+    std::vector<std::string> field = all;
+    for (const RoomDriver& one : computers())
+        field.push_back(one.id);
+    session.times = classified(field, laps_);
     qualifying_ = session;
     tellServer("start_session", [&](js::Writer& w) {
         w.text("sessionId", fromUtf8(session.id));
@@ -1111,6 +1175,8 @@ void Room::classifyLaps() {
     std::vector<std::string> all;
     for (const RoomPlayer& one : players())
         all.push_back(one.peer);
+    for (const RoomDriver& one : computers())
+        all.push_back(one.id);
     qualifying_->times = classified(all, laps_);
 }
 
@@ -1162,21 +1228,32 @@ void Room::startRace(const std::optional<std::vector<std::string>>& wanted, bool
         return;
     launchAt_.reset();
     const std::vector<std::string> all = racers();
+    racing_.clear();
+    std::vector<RoomDriver> drivers = computers();
+    std::vector<std::string> field = all;
+    for (const RoomDriver& one : drivers)
+        field.push_back(one.id);
     const std::optional<RoomSession> session = qualifying_;
     std::optional<BestLaps> laps;
     std::optional<std::vector<QualifyingTime>> times;
     if (session) {
-        times = classified(all, laps_);
+        times = classified(field, laps_);
         laps.emplace();
         for (const QualifyingTime& one : *times)
             (*laps)[one.peer] = one.lap;
     }
     std::vector<std::string> grid = wanted ? *wanted
-                                           : raceGrid(all, settings_.grid.value_or(GridOrder::Qualifying),
+                                           : raceGrid(field, settings_.grid.value_or(GridOrder::Qualifying),
                                                       laps, session.has_value(), chance_);
-    const int seats = std::clamp(seats_ ? seats_(settings_.track) : kUsualSeats, 1, kMostSeats);
-    if (grid.size() > static_cast<std::size_t>(seats))
-        grid.resize(static_cast<std::size_t>(seats));
+    // Where the grid hasn't a place for everybody the computer's drivers go first
+    const auto seats = static_cast<std::size_t>(this->seats());
+    while (grid.size() > seats && !drivers.empty()) {
+        std::erase(grid, drivers.back().id);
+        drivers.pop_back();
+    }
+    if (grid.size() > seats)
+        grid.resize(seats);
+    std::erase_if(drivers, [&](const RoomDriver& one) { return !holds(grid, one.id); });
     qualifying_.reset();
     laps_.clear();
     lapSaid_.reset();
@@ -1212,6 +1289,7 @@ void Room::startRace(const std::optional<std::vector<std::string>>& wanted, bool
     start.rules = settings_.rules;
     start.qualifying = std::move(times);
     race_ = start;
+    racing_ = std::move(drivers);
     flag_.reset();
     send(start);
     tellLobby();
@@ -1231,6 +1309,7 @@ void Room::end() {
         return;
     const std::string id = race_->id;
     race_.reset();
+    racing_.clear();
     tellServer("abort", {});
     send(Abort{id});
     tellLobby();
@@ -1240,9 +1319,12 @@ void Room::end() {
 void Room::restart(const std::optional<std::vector<std::string>>& wanted) {
     if (!hosting_ || !race_)
         return;
+    end();
     std::optional<std::vector<std::string>> grid;
     if (wanted) {
-        const std::vector<std::string> here = racers();
+        std::vector<std::string> here = racers();
+        for (const RoomDriver& one : computers())
+            here.push_back(one.id);
         grid.emplace();
         for (const std::string& one : *wanted)
             if (holds(here, one))
@@ -1252,7 +1334,6 @@ void Room::restart(const std::optional<std::vector<std::string>>& wanted) {
             if (!holds(*grid, one))
                 grid->push_back(one);
     }
-    end();
     startRace(grid, true);
 }
 
@@ -1471,6 +1552,30 @@ void Room::sendCars(double now, const CarPacket& own, double interval) {
     }
 }
 
+void Room::sendComputers(double now, std::span<const CarPacket> cars, double interval) {
+    if (!computerTimes_.due(now, interval))
+        return;
+    const std::vector<RoomDriver> known = computers();
+    const bool server = byServer();
+    const bool byLink = !server || anyOnFallback();
+    for (const CarPacket& car : cars) {
+        if (!holds(known, car.peer, &RoomDriver::id))
+            continue;
+        ComputerSends& sends = computerSends_[car.peer];
+        CarPacket packet = car;
+        packet.at = now;
+        packet.delay = 0.0;
+        packet.number = sends.number++;
+        const bool withInfo = sends.info.with(packet.info, now);
+        if (server) {
+            const std::vector<std::uint8_t> bytes = encodePacket(packet, withInfo);
+            wire_.sendSocket(std::span<const std::uint8_t>(bytes));
+        }
+        if (byLink)
+            relay_.put(kHostsCar, packet, withInfo);
+    }
+}
+
 void Room::passOn(double interval) {
     if (!hosting_ || relay_.size() == 0 || !relayTimes_.due(now_, interval))
         return;
@@ -1533,7 +1638,8 @@ void Room::tick() {
         tellLobby();
 }
 
-const std::vector<const RemoteCar*>& Room::frame(double now, const CarPacket* own) {
+const std::vector<const RemoteCar*>& Room::frame(double now, const CarPacket* own,
+                                                 std::span<const CarPacket> computers) {
     hear(now);
     const bool still = own != nullptr && own->speedKmh < 0.5 && own->throttle < 0.05 && own->brake < 0.05 &&
                        std::abs(own->steering) < 0.02;
@@ -1544,13 +1650,22 @@ const std::vector<const RemoteCar*>& Room::frame(double now, const CarPacket* ow
     const double interval = 1000.0 / paceNow(own);
     if (own != nullptr)
         sendCars(now, *own, interval);
-    passOn(interval);
+    // While the computer's drivers race all goes out together, after them
+    if (now - computersAt_ > kTogether)
+        passOn(interval);
     for (auto& [id, link] : links_)
         if (!link.late.empty() && !link.refused)
             sendLate(link, id);
     cars_.timeBy(hosting_ ? std::string() : host_, byServer());
     cars_.admit(now, [this](const CarPacket& packet, double at) { heardCar(packet, at); });
     tick();
+    if (hosting_ && !computers.empty()) {
+        computersAt_ = now;
+        // Even while the host's own stands about
+        const double full = 1000.0 / paceNow(nullptr);
+        sendComputers(now, computers, full);
+        passOn(full);
+    }
     if (!race_)
         cars_.forgetComputers();
     return cars_.frame(now);

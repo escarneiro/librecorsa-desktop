@@ -1,6 +1,7 @@
 #include "sim/online_contact.hpp"
 
 #include "core/jsmath.hpp"
+#include "sim/lap_ring.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -167,6 +168,27 @@ bool ClearHold::holds(const std::string& peer, GroundPoint own, GroundPoint othe
         return true;
     clear_.insert(peer);
     return false;
+}
+
+bool LappedPairs::lets(const std::string& first, double a, const std::string& second, double b, double lap) {
+    // m: the one that laps so far behind the other, or ahead of it; and once they do, so far
+    constexpr double kBehind = 90.0;
+    constexpr double kAhead = 15.0;
+    constexpr double kStaysBehind = 125.0;
+    constexpr double kStaysAhead = 40.0;
+    const std::pair<std::string, std::string> pair = std::minmax(first, second);
+    const double lead = std::abs(a - b);
+    bool now = false;
+    if (lap > 0.0 && std::isfinite(lead) && lead >= 0.5 * lap) {
+        const double gap = wrap(lead + lap / 2.0, lap) - lap / 2.0;
+        now = (gap >= -kBehind && gap <= kAhead) ||
+              (on_.contains(pair) && gap >= -kStaysBehind && gap <= kStaysAhead);
+    }
+    if (now)
+        on_.insert(pair);
+    else
+        on_.erase(pair);
+    return now;
 }
 
 bool inOpeningTruce(double distance, double lapLength) {

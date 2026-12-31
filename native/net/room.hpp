@@ -4,6 +4,7 @@
 #include "net/race_grid.hpp"
 #include "net/remote_cars.hpp"
 #include "net/room_connection.hpp"
+#include "net/room_drivers.hpp"
 #include "net/state_relay.hpp"
 
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -138,6 +140,10 @@ public:
     void setListener(std::function<void(const CarPacket&, double hostTime)> listener) {
         listener_ = std::move(listener);
     }
+    /// What the computer's driver in that place wears
+    void setComputerLiveries(std::function<std::optional<std::string>(int place)> livery) {
+        livery_ = std::move(livery);
+    }
     /// How often a second this computer's car is told
     void setPace(double hertz) { pace_ = hertz; }
 
@@ -157,7 +163,9 @@ public:
     /// Once a picture, or often enough without one: this computer's car goes out, and where the others' are
     /// now
     /// @param own nothing while there is none to show; the others then see it go
-    const std::vector<const RemoteCar*>& frame(double now, const CarPacket* own);
+    /// @param computers the host's: those of the race's drivers
+    const std::vector<const RemoteCar*>& frame(double now, const CarPacket* own,
+                                               std::span<const CarPacket> computers = {});
     /// What happened since the last time
     std::vector<RoomNews> news() { return std::exchange(news_, {}); }
 
@@ -185,6 +193,10 @@ public:
     /// @param grid who starts where, or as the lobby has it
     void restart(const std::optional<std::vector<std::string>>& grid);
     void setFlag(std::optional<RaceFlagShown> flag);
+    /// One of the race's computer drivers can't go on
+    void setComputerOut(std::string_view id);
+    /// Their laps in this qualifying (ms), by id
+    void setComputerLaps(std::string_view session, const std::map<std::string, double>& laps);
     void sendResult(const Result& result);
     void sendCall(const Called& call, const std::optional<std::string>& to = {});
     void sendRecord(const std::string& to, const std::string& race, const std::optional<RejoinRecord>& car);
@@ -305,6 +317,7 @@ private:
     void sendToHost(const Message& message);
     void sendLate(Link& link, const std::string& id);
     void sendCars(double now, const CarPacket& own, double interval);
+    void sendComputers(double now, std::span<const CarPacket> cars, double interval);
     void passOn(double interval);
     void tellServer(std::string_view kind, const std::function<void(js::Writer&)>& rest);
     bool byServer() const;
@@ -320,6 +333,13 @@ private:
     void heardOf(const std::string& peer, double at);
     std::vector<RoomPlayer> players() const;
     std::vector<std::string> racers() const;
+    int seats() const;
+    /// As many as the host wants, where the players leave them a place
+    int computersWanted() const;
+    /// Or those of the race, where that has more
+    int computersHere() const;
+    /// The race's while one is on
+    std::vector<RoomDriver> computers() const;
     void tellLobby();
     Hello hello() const;
     CarRule rule() const;
@@ -341,6 +361,7 @@ private:
     std::function<double()> chance_;
     std::function<int(const std::string&)> seats_;
     std::function<bool(const RoomSettings&)> hasTrack_;
+    std::function<std::optional<std::string>(int)> livery_;
     std::function<void(const CarPacket&, double)> listener_;
     std::optional<Kept> kept_;
     std::optional<RoomWeather> weather_;
@@ -382,6 +403,9 @@ private:
     std::vector<RoomPlayer> lapsed_;
     std::map<std::string, double, std::less<>> heardAt_;
     std::set<std::string, std::less<>> knowTimed_;
+    std::map<std::string, int, std::less<>> mostComputers_;
+    /// Those of the race that is on, as it began with them
+    std::vector<RoomDriver> racing_;
 
     // The host's clock
     double clock_ = 0.0;
@@ -400,6 +424,13 @@ private:
     SendTimes relayTimes_;
     InfoTimes infoTimes_;
     std::uint32_t number_ = 0;
+    struct ComputerSends {
+        std::uint32_t number = 0;
+        InfoTimes info;
+    };
+    std::map<std::string, ComputerSends, std::less<>> computerSends_;
+    SendTimes computerTimes_;
+    double computersAt_ = kNever;
     std::optional<double> stillSince_;
 };
 

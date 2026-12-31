@@ -29,10 +29,14 @@ add_library(lcd_net STATIC
     room_code.hpp
     room_connection.cpp
     room_connection.hpp
+    room_drivers.cpp
+    room_drivers.hpp
     room_race.cpp
     room_weather.cpp
     room_weather.hpp
     room_race.hpp
+    computer_cars.cpp
+    computer_cars.hpp
     shared_road.cpp
     shared_road.hpp
     state_relay.cpp

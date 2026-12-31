@@ -387,8 +387,7 @@ FocusScope {
                                 }
                                 Badge {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    // Nobody in a room is the computer's
-                                    visible: line.row.player === true || page.sheet.online !== true
+                                    visible: line.row.player === true || line.row.computer === true || page.sheet.online !== true
                                     size: "sm"
                                     tone: line.row.player ? "player" : "neutral"
                                     variant: line.row.player ? "solid" : "outline"

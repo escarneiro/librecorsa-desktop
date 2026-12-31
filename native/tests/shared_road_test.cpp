@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -459,6 +460,83 @@ TEST_CASE("shared road: a computer's car is only there in its race") {
     CHECK(own.road.seats()[0].computer);
 }
 
+TEST_CASE("shared road: what the host's computer drivers get to know of the cars") {
+    const Place& at = place();
+    std::vector<RemoteCar> cars(4);
+    for (std::size_t i = 0; i < cars.size(); i++) {
+        cars[i].peer = std::array{"one", "bot_1", "bot_2", "else"}[i];
+        cars[i].along = 200.0 + 50.0 * static_cast<double>(i);
+        cars[i].position = at.track.sampleAt(cars[i].along).position;
+        cars[i].solid = true;
+        cars[i].info.vehicle = std::string(kCar);
+        cars[i].info.race.emplace().race = "it";
+        cars[i].info.race->distance = 1000.0 + 50.0 * static_cast<double>(i);
+    }
+    // It has gone on since it told where it was, and has finished
+    cars[0].along -= 4.0;
+    cars[0].hazard = cars[0].faltering = true;
+    cars[1].computer = cars[2].computer = true;
+    cars[2].info.race->finish = 100.0;
+    cars[3].info.race->race = "another";
+    cars[3].silent = true;
+    cars[3].info.vehicle = "a-car-from-later";
+
+    Player own("own", 100.0, 30.0);
+    const lcd::DriveState state = stateOf(own.car);
+    std::array<lcd::net::RoomDriver, 2> drivers;
+    std::array<lcd::DriveState, 2> driven{state, state};
+    std::vector<lcd::net::ComputerCar> run;
+    for (std::size_t i = 0; i < 2; i++) {
+        drivers[i].id = i == 0 ? "bot_2" : "bot_1";
+        driven[i].engineRpm = 4321.0 + static_cast<double>(i);
+        lcd::CarPose pose = state.pose;
+        pose.position = at.track.sampleAt(300.0 - 50.0 * static_cast<double>(i)).position;
+        run.push_back({.driver = drivers[i], .place = 5 - i, .car = driven[i], .pose = pose, .race = {}});
+    }
+    own.road.setRules(
+        {.race = SharedRoad::Rules::Race{
+             .id = "it", .open = {}, .slot = [](const std::string& peer) { return peer.size(); }}});
+    const std::vector<const RemoteCar*> seen{&cars[0], &cars[1], &cars[2], &cars[3]};
+    own.road.see(
+        seen, {.car = state, .pose = state.pose, .computers = run},
+        [&](std::size_t) {
+            return std::optional(SharedRoad::Built{{.rig = place().rig, .wheels = place().wheels}});
+        },
+        place().ground);
+    const std::vector<lcd::OnlineCar> told = own.road.forDrive();
+    REQUIRE(told.size() == 4);
+    // Of another race, and a car that nobody knows here
+    CHECK_FALSE(told[3].race);
+    CHECK_FALSE(told[3].model);
+    CHECK(told[3].safety.silent);
+    CHECK_FALSE(told[0].computer);
+    CHECK(told[1].computer == 4);
+    CHECK(told[2].computer == 5);
+    CHECK(told[0].safety.ready);
+    CHECK(told[0].safety.hazard);
+    CHECK(told[0].safety.faltering);
+    CHECK_FALSE(told[0].safety.silent);
+    CHECK_FALSE(told[0].safety.inPits);
+    CHECK_FALSE(told[1].safety.hazard);
+    for (const lcd::OnlineCar& car : std::span(told).first(3)) {
+        REQUIRE(car.model);
+        CHECK(car.model->garageKey == lcd::ownCar(kCar).garageKey);
+        REQUIRE(car.race);
+    }
+    CHECK(told[0].race->distance == doctest::Approx(1004.0).epsilon(1e-4));
+    CHECK(told[1].race->distance == doctest::Approx(1050.0).epsilon(1e-4));
+    CHECK(told[0].race->slot == 3);
+    CHECK(told[1].race->slot == 5);
+    CHECK_FALSE(told[1].race->finished);
+    CHECK(told[2].race->finished);
+    // What is driven here is seen as it is, not as it was told
+    REQUIRE(own.road.seats().size() == 4);
+    REQUIRE(own.road.seats()[1].car);
+    CHECK(own.road.seats()[1].car->engineRpm == 4322.0);
+    CHECK(own.road.seats()[1].car->pose.position == run[1].pose.position);
+    CHECK(own.road.seats()[2].car->engineRpm == 4321.0);
+}
+
 TEST_CASE("car sign: a mod's car in the place of a livery's name") {
     using lcd::net::CarSign;
     const std::string sign = lcd::net::signOf("mod:some.package/a-car");
@@ -676,4 +754,27 @@ TEST_CASE("shared road: a car in the pits, off the road and on the grid") {
     it.heldOnGrid = false;
     (void)own.road.tell(it);
     CHECK(own.road.lets() == lcd::OwnSafety::Why::None);
+}
+
+TEST_CASE("shared road: a car that waits for its driver is told of where it stands, and that it does") {
+    Player own("own", 640.0, 30.0, 25.0);
+    double now = 0.0;
+    go({&own}, now, 0.5);
+    lcd::DriveState state = stateOf(own.car);
+    state.throttle = 0.7;
+    state.place.pit.emplace();
+    REQUIRE(state.place.offTrack);
+    const CarPacket goes = own.road.tell({.car = state, .pose = state.pose});
+    const CarPacket waits = own.road.tell({.car = state, .pose = state.pose, .parked = true});
+    CHECK(goes.speedKmh > 10.0);
+    CHECK(goes.throttle == 0.7);
+    CHECK(waits.position == goes.position);
+    CHECK(waits.turn == goes.turn);
+    CHECK(waits.along == goes.along);
+    CHECK(waits.along > 600.0);
+    CHECK(waits.inPits);
+    CHECK(waits.offTrack);
+    CHECK(waits.speedKmh == 0.0);
+    CHECK(waits.throttle == 0.0);
+    CHECK(waits.velocity == std::array{0.0, 0.0, 0.0});
 }

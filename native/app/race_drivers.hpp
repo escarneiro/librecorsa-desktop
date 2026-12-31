@@ -26,6 +26,8 @@ struct RaceDrivers {
     std::string playerColour;
     /// The player's too, in a career's round; elsewhere there are only codes
     std::vector<career::ShowDriver> named{};
+    /// In a room: which of them are the computer's, as most aren't
+    std::vector<bool> computers{};
 
     /// @param cars with the player's
     static RaceDrivers of(const PlayerSettings& settings, std::size_t cars);
@@ -36,8 +38,8 @@ struct RaceDrivers {
     QString code(std::size_t car) const;
     /// "#rrggbb"
     QString colour(std::size_t car) const;
-    /// {code, colour, player, first, last, number}: the names as the show has them, "" and the code where
-    /// there is none. A number only where there is one
+    /// {code, colour, player, computer (only in a room), first, last, number}: the names as the show has
+    /// them, "" and the code where there is none. A number only where there is one
     QVariantMap driver(std::size_t car) const;
 
     bool operator==(const RaceDrivers&) const = default;

@@ -239,6 +239,7 @@ add_executable(lcd_net_tests
     room_race_test.cpp
     room_test.cpp
     lobby_view_test.cpp
+    room_drivers_test.cpp
     room_weather_test.cpp
     shared_road_test.cpp)
 target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

@@ -1900,11 +1900,13 @@ RaceDrivers SceneControls::raceDrivers() const {
     if (roomRacing()) {
         RaceDrivers out{.codes = std::vector<std::string>(OnlineSession::kNumbers),
                         .colours = std::vector<std::uint32_t>(OnlineSession::kNumbers),
-                        .playerColour = settings_.driverColour};
+                        .playerColour = settings_.driverColour,
+                        .computers = std::vector<bool>(OnlineSession::kNumbers)};
         const std::vector<net::RoomRace::Driver> drivers = online_->desk().race()->drivers();
         const std::vector<std::size_t> numbers = online_->numbers();
         for (std::size_t i = 0; i < drivers.size(); i++) {
             out.codes[numbers[i]] = drivers[i].code;
+            out.computers[numbers[i]] = net::isComputerId(drivers[i].peer);
             out.colours[numbers[i]] = QColor(QString::fromStdString(drivers[i].colour)).rgb() & 0xFFFFFFU;
         }
         return out;
@@ -3819,7 +3821,12 @@ void SceneControls::joinRoad() {
         if (const ManifestSkin* worn = wornSkin(*listed, settings_.carSkins))
             skin = static_cast<std::size_t>(worn - listed->skins.data());
     online_->setRoad(OnlineSession::Driven{
-        .track = *track_, .car = *data_, .trackId = trackId_, .carId = carId_, .skin = skin});
+        .track = *track_,
+        .car = *data_,
+        .trackId = trackId_,
+        .carId = carId_,
+        .skin = skin,
+        .skins = listed != nullptr ? std::max<std::size_t>(listed->skins.size(), 1) : 1});
 }
 
 std::vector<net::SharedRoad::Look> SceneControls::onlineLooks() const {
@@ -3853,9 +3860,12 @@ void SceneControls::followRoom(double seconds) {
                                        .pose = {},
                                        .seconds = seconds,
                                        .parked = waiting(),
-                                       .autopilot = autopilot_});
-    if (own)
+                                       .autopilot = autopilot_,
+                                       .computers = {}});
+    if (own) {
         own->pose = live_->pose(now);
+        own->computers = live_->computers(now);
+    }
     online_->advance(
         now, own,
         [this](std::size_t seat) -> std::optional<net::SharedRoad::Built> {
@@ -3881,6 +3891,11 @@ void SceneControls::followRoom(double seconds) {
         return;
     if (const std::optional<OnlineSession::ForDrive> race = online_->raceForDrive())
         live_->setOwnRace(race->now, race->lights, race->starts);
+    // The computer's drivers don't drive in it: their laps come from one of this car's
+    if (!online_->desk().wantsUsualLap())
+        usualLapAsked_ = false;
+    else if (!std::exchange(usualLapAsked_, true) && !live_->state().usualLap)
+        live_->measureUsualLap();
     const std::optional<QualifyingReading> qualifies = online_->desk().qualifying();
     if (qualifies || roomQualifies_)
         live_->setQualifying(qualifies);
@@ -4010,6 +4025,26 @@ void SceneControls::takeRoomOrders() {
 void SceneControls::startRoomRace(const net::RaceDesk::Begins& begins) {
     newRun();
     const net::RoomRules& rules = begins.rules;
+    std::shared_ptr<OwnRace::Start::Computers> computers;
+    if (begins.computers) {
+        const net::RaceDesk::Begins::Computers& they = *begins.computers;
+        const bool truce = they.collisions == net::Collisions::GhostFirstLap ||
+                           they.collisions == net::Collisions::Protected;
+        computers = std::make_shared<OwnRace::Start::Computers>(
+            OwnRace::Start::Computers{.start = {.seed = QRandomGenerator::global()->generate(),
+                                                .standing = !begins.rolling,
+                                                .places = they.places,
+                                                .slot = begins.slot,
+                                                .cars = begins.cars,
+                                                .skill = they.skill,
+                                                .damage = damageLevelNamed(rules.damage),
+                                                .touch = they.collisions != net::Collisions::Off,
+                                                .truce = truce,
+                                                .laps = they.laps,
+                                                .minutes = they.minutes,
+                                                .stops = they.stops},
+                                      .car = *data_});
+    }
     live_->startOwnRace({.run = begins.run,
                          .slot = begins.slot,
                          .cars = begins.cars,
@@ -4020,7 +4055,8 @@ void SceneControls::startRoomRace(const net::RaceDesk::Begins& begins) {
                          .limits = limitsRules(carClass_, rules.preset,
                                                rules.trackLimits && rules.penalties ? "auto" : "off"),
                          .damage = damageLevelNamed(rules.damage),
-                         .backAt = begins.backAt});
+                         .backAt = begins.backAt,
+                         .computers = std::move(computers)});
     if (!roomPilot_)
         autopilot_ = false;
     live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
@@ -4036,7 +4072,7 @@ void SceneControls::leaveRoomRace() {
     setPaused(false);
 }
 
-void SceneControls::raceInRoom(std::size_t players, int laps, bool rolling, int qualifying) {
+void SceneControls::raceInRoom(std::size_t players, int laps, bool rolling, int qualifying, int computers) {
     if (!online_)
         return;
     roomPilot_ = autopilot_;
@@ -4048,6 +4084,8 @@ void SceneControls::raceInRoom(std::size_t players, int laps, bool rolling, int 
     settings.start = rolling ? net::StartKind::Rolling : net::StartKind::Standing;
     if (qualifying > 0)
         settings.qualifyingMinutes = qualifying;
+    if (computers > 0)
+        settings.computerDrivers = computers;
     online_->raceBetween(players, std::move(settings));
 }
 
@@ -4310,7 +4348,8 @@ void SceneControls::nameOthers(const CarPose& car, const SceneState& state) {
         const std::vector<std::size_t> numbers = online_->numbers();
         connections.assign(OnlineSession::kNumbers, -1);
         for (std::size_t i = 1; i < drivers.size(); i++)
-            connections[numbers[i]] = room_->steps(drivers[i].peer).value_or(0);
+            if (!net::isComputerId(drivers[i].peer))
+                connections[numbers[i]] = room_->steps(drivers[i].peer).value_or(0);
     }
     hud_.gameModel().setConnections(std::move(connections));
     hud_.setAbout(about, race, raceDrivers());

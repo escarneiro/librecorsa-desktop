@@ -61,8 +61,9 @@ public:
         const CarData& car;
         std::string trackId;
         std::string carId;
-        /// Its livery, by its place in the car's list
+        /// Its livery, by its place in the car's list, and how long that is
         std::size_t skin = 0;
+        std::size_t skins = 1;
     };
     void setRoad(const std::optional<Driven>& driven);
     /// The package that the circuit driven comes from, once its hash is known
@@ -77,6 +78,8 @@ public:
         double seconds = 0.0;
         bool parked = false;
         bool autopilot = false;
+        /// Those of `DriveThread::computers`, good until the drive is next asked
+        std::vector<DriveThread::Computer> computers{};
     };
     /// @param own none while this player isn't on the road
     void advance(Clock::time_point now, const std::optional<Own>& own,
@@ -165,6 +168,7 @@ private:
     std::string carId_;
     std::string vehicle_;
     std::size_t skin_ = 0;
+    std::size_t skins_ = 1;
 };
 
 } // namespace lcd

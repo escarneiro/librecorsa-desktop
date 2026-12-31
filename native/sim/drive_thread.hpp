@@ -145,6 +145,15 @@ public:
     /// until the next call of this, `state` or `pose`.
     std::vector<std::optional<Other>> others(Clock::time_point moment = Clock::now());
 
+    /// The drivers of a room's race on its host's computer, in the order they were given; none outside one.
+    /// They point into the newest state too
+    struct Computer {
+        /// None once it is off the road
+        std::optional<Other> car;
+        RoomComputers::Reading race;
+    };
+    std::vector<Computer> computers(Clock::time_point moment = Clock::now());
+
     DriveStats stats() const;
 
     /// What this run has recorded, for its replay: until its race is over, and from the start in a new run.
@@ -155,9 +164,16 @@ private:
     struct Published {
         DriveState drive;
         std::vector<std::optional<DriveState>> others;
+        struct Computer {
+            std::optional<DriveState> car;
+            RoomComputers::Reading race;
+        };
+        std::vector<Computer> computers;
         /// When the clock was there
         Clock::time_point moment;
+        /// The player's car, and those
         bool waits = true;
+        bool computersWait = true;
     };
 
     void run();
@@ -172,11 +188,16 @@ private:
     void releaseForce();
     /// What the player steers with now
     std::optional<double> steerInput() const;
-    void publish(Clock::time_point moment, bool waits);
+    void publish(Clock::time_point moment, bool waits, bool computersWait);
+    /// The same while nobody drives the player's car: a room's race goes on without it
+    void driveAlone(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment);
+    void driveOthers(double moment, bool away, bool held);
+    /// The player's car, by one of the computer's
+    void hitByComputers();
+    void hitBy(int car, double speed);
     void lookAtRace();
     /// What only the drive knows of it, before it is shown
     void finish(RaceState now);
-    void hitBy(const OnlineCars::Touch& touch);
     void beginRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified);
     /// After the player's step
     void qualify();

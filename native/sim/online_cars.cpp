@@ -18,13 +18,23 @@ std::optional<double> OnlineCars::age(double now) const {
     return age <= kGood ? std::optional(js::max(0.0, age)) : std::nullopt;
 }
 
-void OnlineCars::drive(DrivenCar& car, double now) {
+std::optional<OnlineCars::Given> OnlineCars::given(double now) const {
+    const std::optional<double> since = age(now);
+    return since ? std::optional(Given{.cars = cars_, .since = *since}) : std::nullopt;
+}
+
+std::optional<int> OnlineCars::computer(std::size_t place) const {
+    const auto found = std::ranges::find(cars_, std::optional(place), &OnlineCar::computer);
+    return found != cars_.end() ? std::optional(found->seen.id) : std::nullopt;
+}
+
+void OnlineCars::drive(DrivenCar& car, double now, bool air) {
     touches_.clear();
     if (steps_++ % kEvery != 0)
         return;
     const std::optional<double> since = age(now);
     if (cars_.empty() || !since) {
-        if (std::exchange(stirred_, false))
+        if (std::exchange(stirred_, false) && air)
             car.setWake({});
         return;
     }
@@ -34,13 +44,14 @@ void OnlineCars::drive(DrivenCar& car, double now) {
         wakes_.back().s = wrap(other.wake.s + other.wake.speed * *since, lapLength_);
     }
     const CarPlace& place = car.place();
-    car.setWake(wakeAt({place.s, place.lateral, place.forwards}, wakes_, lapLength_));
+    if (air)
+        car.setWake(wakeAt({place.s, place.lateral, place.forwards}, wakes_, lapLength_));
     stirred_ = true;
 
     // How hard it hits, before any of them has pushed it
     const GroundPoint own = car.contactBody().velocity;
     for (const OnlineCar& other : cars_) {
-        if (!other.solid)
+        if (!other.solid || other.computer)
             continue;
         ContactBody body = other.body;
         body.at.x += body.velocity.x * *since;

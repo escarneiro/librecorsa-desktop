@@ -43,6 +43,24 @@ std::optional<double> OwnRace::formationPace() const {
                                                                    : std::nullopt;
 }
 
+RoomComputers::Now OwnRace::forComputers(double moment, bool away) const {
+    const RaceState* const race = now_.race.get();
+    // How fast they roll is known a picture after the start
+    const bool ready = !start_.rolling || (race != nullptr && race->phase != RaceState::Phase::Lights);
+    RoomComputers::Now out{.racing = started_ && ready && now_.starts.has_value()};
+    if (!out.racing)
+        return out;
+    out.now = moment - *now_.starts;
+    if (race != nullptr && race->formation)
+        out.rolls = race->formation->pace;
+    out.flag = now_.flag;
+    out.lastLap = now_.lastLap;
+    out.away = away;
+    out.lets = now_.lets;
+    out.over = now_.over || now_.out;
+    return out;
+}
+
 void OwnRace::costs(double seconds, RaceFault why, double limit) {
     if (!start_.penalties || seconds == 0.0)
         return;

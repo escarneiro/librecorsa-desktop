@@ -640,7 +640,7 @@ public:
     /// Out of the room's race, for a drive alone
     void leaveRoomRace();
     /// For trials: `OnlineSession::raceBetween`, with this start
-    void raceInRoom(std::size_t players, int laps, bool rolling, int qualifying);
+    void raceInRoom(std::size_t players, int laps, bool rolling, int qualifying, int computers = 0);
     OnlineSession* online() const { return online_.get(); }
     /// What the other players in it drive, by their places; none outside a room
     std::vector<net::SharedRoad::Look> onlineLooks() const;
@@ -1322,6 +1322,7 @@ private:
     /// The room's circuit was asked for
     std::string trackAsked_;
     /// The room's qualifying is on the screen
+    bool usualLapAsked_ = false;
     bool roomQualifies_ = false;
     /// For trials: the autopilot drives the room's races too
     bool roomPilot_ = false;

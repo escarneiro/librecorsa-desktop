@@ -1,6 +1,8 @@
 #include "net/race_desk.hpp"
 
 #include "core/jsmath.hpp"
+#include "net/room_drivers.hpp"
+#include "sim/computer_drivers.hpp"
 #include "sim/lap_ring.hpp"
 
 #include <algorithm>
@@ -13,6 +15,8 @@ namespace {
 
 /// What is shown is looked at so often (ms)
 constexpr double kLook = 50.0;
+/// That a race asks for
+constexpr int kMostStops = 2;
 /// A quicker lap in qualifying is none (ms)
 constexpr double kShortestLap = 10'000.0;
 
@@ -53,7 +57,8 @@ void RaceDesk::take(const RoomNews& news) {
                          drop();
                          if (track_ == nullptr)
                              return;
-                         session_ = {.room = it.session, .lap = 0, .best = std::nullopt};
+                         session_ = {
+                             .room = it.session, .lap = 0, .best = std::nullopt, .computersTimed = false};
                          // Instead of a way back to practice
                          orders_.clear();
                          orders_.emplace_back(Qualifies{});
@@ -63,12 +68,11 @@ void RaceDesk::take(const RoomNews& news) {
                          reading_.reset();
                      },
                      [this](const said::LobbyChanged&) {
-                         if (!race_ || !room_.lobby())
+                         if (!room_.lobby())
                              return;
-                         std::vector<std::string> peers;
-                         for (const RoomPlayer& player : room_.lobby()->players)
-                             peers.push_back(player.peer);
-                         race_->setPresent(peers);
+                         for (std::optional<RoomRace>* race : {&race_, &kept_})
+                             if (*race)
+                                 tellPresent(**race);
                      },
                      [this](const said::CarFinished& it) {
                          for (std::optional<RoomRace>* race : {&race_, &kept_})
@@ -107,18 +111,23 @@ void RaceDesk::begin(const RaceStart& start) {
         std::ranges::find(start.grid, room_.peer()) == start.grid.end())
         drop();
     race_.reset();
+    computers_.clear();
     shown_.reset();
     if (track_ == nullptr || start.track != trackId_)
         return;
     RoomRace::Driver own{.peer = room_.peer(), .name = {}, .code = {}, .colour = {}};
     std::vector<RoomRace::Driver> roster;
-    if (room_.lobby())
+    if (room_.lobby()) {
         for (const RoomPlayer& player : room_.lobby()->players) {
             roster.push_back(
                 {.peer = player.peer, .name = player.name, .code = player.code, .colour = player.colour});
             if (player.peer == own.peer)
                 own = roster.back();
         }
+        for (const RoomDriver& driver : room_.lobby()->computerDrivers)
+            roster.push_back(
+                {.peer = driver.id, .name = driver.name, .code = driver.code, .colour = driver.colour});
+    }
     race_.emplace(start, track_->length(), std::move(own), roster);
     if (room_.isHost())
         race_->keepBook();
@@ -139,6 +148,24 @@ void RaceDesk::order(std::optional<double> backAt) {
     placed_ = false;
     calls_ = 0;
     spoilt_ = 0;
+    std::optional<Begins::Computers> computers;
+    if (room_.isHost() && !backAt && room_.lobby()) {
+        const RoomRules rules = start.rules.value_or(RoomRules{});
+        computers = {.places = {},
+                     .skill = roomSkill(room_.lobbySettings()),
+                     .collisions = start.collisions,
+                     .laps = start.laps,
+                     .minutes = start.raceMinutes.value_or(0),
+                     .stops = std::max(0, std::min({rules.pitStops, kMostStops, start.laps - 2}))};
+        for (const RoomDriver& driver : room_.lobby()->computerDrivers)
+            if (const auto slot = std::ranges::find(start.grid, driver.id); slot != start.grid.end()) {
+                computers_.push_back(driver);
+                computers->places.push_back(static_cast<std::size_t>(slot - start.grid.begin()));
+            }
+        if (computers_.empty())
+            computers.reset();
+    }
+    reported_.assign(computers_.size(), false);
     // Instead of a way back to practice
     orders_.clear();
     orders_.emplace_back(
@@ -149,13 +176,15 @@ void RaceDesk::order(std::optional<double> backAt) {
                .manualStart = start.manualStart,
                .rules = start.rules.value_or(RoomRules{}),
                .carClass = start.carClass,
-               .backAt = backAt ? std::optional(wrap(*backAt, track_->length())) : std::nullopt});
+               .backAt = backAt ? std::optional(wrap(*backAt, track_->length())) : std::nullopt,
+               .computers = std::move(computers)});
 }
 
 void RaceDesk::drop() {
     if (race_ && !race_->watches())
         orders_.emplace_back(Leaves{});
     race_.reset();
+    computers_.clear();
     shown_.reset();
 }
 
@@ -246,6 +275,54 @@ void RaceDesk::see(std::span<const RemoteCar* const> cars) {
         kept_.reset();
 }
 
+void RaceDesk::tellPresent(RoomRace& race) const {
+    std::vector<std::string> present;
+    std::vector<std::string> out;
+    for (const RoomPlayer& player : room_.lobby()->players)
+        present.push_back(player.peer);
+    for (const RoomDriver& driver : room_.lobby()->computerDrivers)
+        (driver.out ? out : present).push_back(driver.id);
+    race.setPresent(present, out);
+}
+
+void RaceDesk::report(std::span<const RoomComputers::Reading> readings) {
+    for (std::size_t i = 0; race_ && i < std::min(readings.size(), computers_.size()); i++) {
+        const RoomComputers::Reading& is = readings[i];
+        if (reported_[i] || (!is.finishedAt && !is.out))
+            continue;
+        reported_[i] = true;
+        const std::string& id = computers_[i].id;
+        if (is.finishedAt) {
+            race_->takeFinish(id, {.race = race_->start().id,
+                                   .time = *is.finishedAt,
+                                   .laps = is.finishLaps,
+                                   .bestLap = is.best});
+        } else {
+            race_->retireRival(id);
+            room_.setComputerOut(id);
+        }
+    }
+    if (race_)
+        send(*race_);
+}
+
+bool RaceDesk::wantsUsualLap() const {
+    return session_ && !session_->computersTimed && room_.isHost() && room_.lobby() &&
+           !room_.lobby()->computerDrivers.empty();
+}
+
+void RaceDesk::takeUsualLap(double lap) {
+    if (!wantsUsualLap())
+        return;
+    session_->computersTimed = true;
+    const double skill = roomSkill(room_.lobbySettings());
+    room_.setComputerLaps(session_->room.id,
+                          computerLaps(
+                              room_.lobby()->computerDrivers, js::round(lap),
+                              [&](std::size_t place) { return paceAtSkill(driverProfiles()[place], skill); },
+                              session_->room.id));
+}
+
 void RaceDesk::send(RoomRace& race) {
     for (const RoomRace::Letter& letter : race.letters())
         std::visit(Cases{[this](const Finished& finish) { room_.reportFinish(finish); },
@@ -296,7 +373,13 @@ std::optional<SharedRoad::Rules::Race> RaceDesk::rules() {
         .id = race_->start().id,
         .racing = race_->clock().phase == RoomRace::Clock::Phase::Racing,
         .finished = race_->hasFinished(),
-        .open = [this](const RemoteCar& car) { return race_ && race_->opensTo(car.peer); }};
+        .open = [this](const RemoteCar& car) { return race_ && race_->opensTo(car.peer); },
+        .slot = [this](const std::string& peer) -> std::size_t {
+            if (!race_)
+                return 0;
+            const std::vector<std::string>& grid = race_->start().grid;
+            return static_cast<std::size_t>(std::ranges::find(grid, peer) - grid.begin());
+        }};
 }
 
 bool RaceDesk::heldOnGrid() const {

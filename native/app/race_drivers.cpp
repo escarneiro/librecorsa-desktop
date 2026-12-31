@@ -36,11 +36,9 @@ QString RaceDrivers::colour(std::size_t car) const {
 }
 
 QVariantMap RaceDrivers::driver(std::size_t car) const {
-    QVariantMap out{{"code", code(car)},
-                    {"colour", colour(car)},
-                    {"player", isPlayer(car)},
-                    {"first", QString()},
-                    {"last", code(car)}};
+    QVariantMap out{{"code", code(car)},       {"colour", colour(car)},
+                    {"player", isPlayer(car)}, {"computer", car < computers.size() && computers[car]},
+                    {"first", QString()},      {"last", code(car)}};
     if (car >= named.size())
         return out;
     const career::ShownName name = career::ShownName::of(named[car]);

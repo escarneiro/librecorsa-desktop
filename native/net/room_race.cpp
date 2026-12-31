@@ -57,7 +57,7 @@ double sinceLast(std::optional<double>& last, double now) {
 
 } // namespace
 
-// ---- LapLog, LappedPairs ----
+// ---- LapLog ----
 
 void LapLog::note(int laps, std::optional<double> last, double now) {
     laps = std::max(0, laps);
@@ -93,27 +93,6 @@ std::vector<std::optional<double>> LapLog::laps(int done) const {
         out.push_back(found != times_.end() ? found->second : std::nullopt);
     }
     return out;
-}
-
-bool LappedPairs::lets(const std::string& first, double a, const std::string& second, double b, double lap) {
-    // m: the one that laps so far behind the other, or ahead of it; and once they do, so far
-    constexpr double kBehind = 90.0;
-    constexpr double kAhead = 15.0;
-    constexpr double kStaysBehind = 125.0;
-    constexpr double kStaysAhead = 40.0;
-    const std::pair<std::string, std::string> pair = std::minmax(first, second);
-    const double lead = std::abs(a - b);
-    bool now = false;
-    if (lap > 0.0 && std::isfinite(lead) && lead >= 0.5 * lap) {
-        const double gap = wrap(lead + lap / 2.0, lap) - lap / 2.0;
-        now = (gap >= -kBehind && gap <= kAhead) ||
-              (on_.contains(pair) && gap >= -kStaysBehind && gap <= kStaysAhead);
-    }
-    if (now)
-        on_.insert(pair);
-    else
-        on_.erase(pair);
-    return now;
 }
 
 // ---- The start and its clock ----
@@ -266,8 +245,9 @@ const RoomRace::Rival* RoomRace::rival(std::string_view peer) const {
     return const_cast<RoomRace*>(this)->rival(peer);
 }
 
-void RoomRace::setPresent(const std::vector<std::string>& peers) {
+void RoomRace::setPresent(const std::vector<std::string>& peers, const std::vector<std::string>& out) {
     present_ = {peers.begin(), peers.end()};
+    wrecked_ = {out.begin(), out.end()};
 }
 
 void RoomRace::see(std::span<const RemoteCar* const> cars, const Project& project) {
@@ -295,12 +275,8 @@ void RoomRace::see(std::span<const RemoteCar* const> cars, const Project& projec
             it->driver.name = *car->info.name;
         it->driver.code = car->info.code;
         it->driver.colour = car->info.colour;
-        // Where it is drawn, not where its last packet had it
-        double ahead = wrapHalf(project(car->position, car->along) - car->along, lap_);
-        if (!std::isfinite(ahead) || std::abs(ahead) > kMostAhead)
-            ahead = 0.0;
         Racer& racer = it->racer;
-        racer.distance = said.distance + (said.finish ? 0.0 : ahead);
+        racer.distance = raceDistance(*car, project(car->position, car->along), lap_);
         racer.speed = car->speedKmh / 3.6;
         racer.finishedAt = said.finish;
         racer.finishLaps = said.finish ? said.laps.value_or(mostLaps()) : 0;
@@ -369,7 +345,7 @@ std::vector<Racer> RoomRace::field() const {
         if (!racer.out && !racer.finishedAt && clock_.phase == Clock::Phase::Racing &&
             !present_.contains(rival.driver.peer)) {
             racer.out = true;
-            racer.why = OutReason::Disconnected;
+            racer.why = wrecked_.contains(rival.driver.peer) ? OutReason::Damage : OutReason::Disconnected;
         }
     }
     return out;
@@ -785,6 +761,15 @@ std::vector<RoomRace::Driver> RoomRace::drivers() const {
     for (const auto& [peer, code] : ownCodes(entries))
         std::ranges::find(out, peer, &Driver::peer)->code = code;
     return out;
+}
+
+double raceDistance(const RemoteCar& car, double s, double lap) {
+    const RaceProgress& said = *car.info.race;
+    const double ahead = wrapHalf(s - car.along, lap);
+    // The race ends for it at the line, and a leap is no way driven
+    if (said.finish || !std::isfinite(ahead) || std::abs(ahead) > kMostAhead)
+        return said.distance;
+    return said.distance + ahead;
 }
 
 RaceState renumbered(RaceState race, std::span<const std::size_t> numbers) {

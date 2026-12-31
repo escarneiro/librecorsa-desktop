@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 /// Touches between players in a room (the web's `mp-contact.ts`, `contact-guard.ts` and
 /// `online-contacts.ts`). Each computer moves only its own car, against where the others' are now: the other
@@ -122,6 +123,17 @@ public:
 
 private:
     std::set<std::string, std::less<>> clear_;
+};
+
+/// A lapped car and the one that laps it go through each other while they are close: neither can hold the
+/// other up (the web's `lapped-ghost.ts`)
+class LappedPairs {
+public:
+    /// @param a, b their distances in the race (m)
+    bool lets(const std::string& first, double a, const std::string& second, double b, double lap);
+
+private:
+    std::set<std::pair<std::string, std::string>> on_;
 };
 
 /// The first lap's truce: to the line, or 6 km into a longer lap

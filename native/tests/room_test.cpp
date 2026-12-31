@@ -236,8 +236,14 @@ private:
                 REQUIRE(got.result == net::DecodedPacket::Result::Good);
                 own = std::move(got.packet);
             }
+            std::vector<net::CarPacket> computers;
+            for (const Json& one : a[1]) {
+                net::DecodedPacket got = net::decodePacket(unhex(word(one)), memory_);
+                REQUIRE(got.result == net::DecodedPacket::Result::Good);
+                computers.push_back(std::move(got.packet));
+            }
             Json drawn = Json::array();
-            for (const net::RemoteCar* car : room_.frame(now, own ? &*own : nullptr))
+            for (const net::RemoteCar* car : room_.frame(now, own ? &*own : nullptr, computers))
                 drawn.push_back(
                     {car->peer, car->position.x, car->info.name ? Json(*car->info.name) : Json()});
             Json quality = Json::array();
@@ -314,6 +320,10 @@ private:
                                {"settings", Json::object()},
                                {"weather", Json::parse(a[0].get<std::string>())}}}};
             room_.setWeather(message<net::Lobby>(lobby).weather);
+        } else if (kind == "computer out") {
+            room_.setComputerOut(a[0].get<std::string>());
+        } else if (kind == "computer laps") {
+            room_.setComputerLaps(a[0].get<std::string>(), a[1].get<std::map<std::string, double>>());
         } else if (kind == "leave race") {
             room_.leaveRace();
         } else if (kind == "ask") {

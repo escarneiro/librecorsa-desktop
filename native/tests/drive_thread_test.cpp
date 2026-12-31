@@ -308,6 +308,81 @@ TEST_CASE("another player's car is felt, counted and recorded") {
     CHECK(drive.state().placements == placements);
 }
 
+TEST_CASE("a room's computer drivers race on while their host is away") {
+    const auto computers = std::make_shared<lcd::OwnRace::Start::Computers>(lcd::OwnRace::Start::Computers{
+        .start = {.seed = 7, .places = {1, 2}, .slot = 0, .cars = 3, .laps = 3}, .car = bonneville()});
+    DriveThread drive(bonneville(), testPad());
+    CHECK(drive.computers().empty());
+    drive.startOwnRace({.run = 5, .cars = 3, .computers = computers});
+    REQUIRE(until(drive, [&] {
+        const lcd::DriveState& now = drive.state();
+        return now.ownRace && now.ownRace->run == 5;
+    }));
+    const auto lights = DriveThread::Clock::now() + std::chrono::milliseconds(100);
+    const auto starts = lights + std::chrono::milliseconds(200);
+    drive.setOwnRace({}, lights, starts);
+    // On the grid, one behind the other, until it starts
+    std::vector<DriveThread::Computer> they = drive.computers();
+    REQUIRE(they.size() == 2);
+    const double first = they[0].race.distance;
+    CHECK(first < 0.0);
+    CHECK(they[1].race.distance < first);
+    REQUIRE(until(drive, [&] { return drive.computers()[0].race.distance > first + 3.0; }));
+    CHECK(DriveThread::Clock::now() > starts);
+
+    // The host's car stands where it was, theirs go on
+    drive.setPaused(true);
+    sleepMs(60);
+    const std::uint64_t steps = drive.state().steps;
+    const double had = drive.computers()[1].race.distance;
+    REQUIRE(until(drive, [&] { return drive.computers()[1].race.distance > had + 40.0; }));
+    CHECK(drive.state().steps == steps);
+    REQUIRE(drive.computers()[1].car);
+    CHECK(drive.computers()[1].car->state->place.forwards > 5.0);
+    // Carried on to the moment of the picture
+    const auto now = DriveThread::Clock::now();
+    const std::vector<DriveThread::Computer> late = drive.computers(now + std::chrono::milliseconds(8));
+    REQUIRE(late[0].car);
+    CHECK(length(late[0].car->pose.position - late[0].car->state->pose.position) > 0.01);
+    drive.setPaused(false);
+
+    // A touch is told with the id that the picture has given the car
+    std::vector<lcd::OnlineCar> cars(2);
+    for (std::size_t i = 0; i < 2; i++) {
+        cars[i].seen.id = 11 + static_cast<int>(i);
+        cars[i].computer = i;
+        cars[i].solid = true;
+    }
+    // Too close before a quick one for it to go round
+    const auto inItsWay = [&, asked = 0]() mutable {
+        drive.setOnline(cars, DriveThread::Clock::now());
+        const DriveThread::Computer it = drive.computers()[0];
+        if (it.car && it.car->state->place.forwards > 15.0 && asked++ % 1500 == 0)
+            drive.ask([s = it.car->state->place.s](lcd::DrivenCar& car) { car.toPlace(s + 16.0, 1.0); });
+        return drive.state().touched.times > 0;
+    };
+    REQUIRE(until(drive, inItsWay));
+    CHECK(drive.state().touched.car >= 11);
+    CHECK(drive.state().touched.car <= 12);
+
+    // Once more, with the same ones, and the host away before the lights
+    drive.startOwnRace({.run = 6, .cars = 3, .computers = computers});
+    REQUIRE(until(drive, [&] {
+        const lcd::DriveState& state = drive.state();
+        return state.ownRace && state.ownRace->run == 6;
+    }));
+    CHECK(drive.computers().size() == 2);
+    CHECK(drive.computers()[0].race.distance == doctest::Approx(first));
+    drive.setPaused(true);
+    sleepMs(30);
+    const auto next = DriveThread::Clock::now() + std::chrono::milliseconds(50);
+    drive.setOwnRace({}, next, next + std::chrono::milliseconds(50));
+    CHECK(until(drive, [&] { return drive.computers()[0].race.distance > first + 3.0; }));
+
+    drive.endOwnRace();
+    CHECK(until(drive, [&] { return drive.computers().empty(); }));
+}
+
 TEST_CASE("each gear change is made once") {
     DriveThread drive(bonneville(), testPad());
     drive.ask([](lcd::DrivenCar& car) { car.automaticGearbox = false; });

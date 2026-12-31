@@ -14,13 +14,16 @@ Item {
     required property string name
     property string label
     property string hint
-    /// "select", "segmented", "toggle", "stepper"; "" for one that is only read
+    /// "select", "segmented", "toggle", "stepper", "slider"; "" for one that is only read
     property string kind: "select"
     /// [{ id, label }]
     property var options: []
     property bool editable: false
     property int from: 1
     property int to: 50
+    // Of a slider
+    property int usual: 0
+    property var format: v => String(v)
 
     readonly property string value: String(room.choices[name] ?? "")
     /// How it reads
@@ -48,7 +51,7 @@ Item {
 
         Loader {
             active: row.changes
-            sourceComponent: ({ select: choices, segmented: segments, toggle: toggle, stepper: stepper })[row.kind] ?? null
+            sourceComponent: ({ select: choices, segmented: segments, toggle: toggle, stepper: stepper, slider: slider })[row.kind] ?? null
         }
     }
     Component {
@@ -91,6 +94,21 @@ Item {
             inRow: true
             from: row.from
             to: row.to
+            value: Number(row.value)
+            onMoved: value => row.choose(value)
+        }
+    }
+
+    Component {
+        id: slider
+
+        Slider {
+            objectName: "room-" + row.name
+            from: row.from
+            to: row.to
+            bigStep: 5
+            defaultValue: row.usual
+            format: row.format
             value: Number(row.value)
             onMoved: value => row.choose(value)
         }

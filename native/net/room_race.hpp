@@ -6,6 +6,7 @@
 #include "net/result_book.hpp"
 #include "sim/flags.hpp"
 #include "sim/lap_clock.hpp"
+#include "sim/online_contact.hpp"
 #include "sim/race.hpp"
 #include "sim/race_order.hpp"
 #include "sim/race_timing.hpp"
@@ -46,17 +47,6 @@ private:
     };
     std::optional<Waits> waits_;
     std::map<int, std::optional<double>> times_;
-};
-
-/// A lapped car and the one that laps it go through each other while they are close: neither can hold the
-/// other up (the web's `lapped-ghost.ts`)
-class LappedPairs {
-public:
-    /// @param a, b their distances in the race (m)
-    bool lets(const std::string& first, double a, const std::string& second, double b, double lap);
-
-private:
-    std::set<std::pair<std::string, std::string>> on_;
 };
 
 /// A race in a room as one of its computers sees it. Everybody goes by the host's clock: the lights, the time
@@ -133,6 +123,10 @@ public:
     bool retire(OutReason why);
     bool hasRetired() const { return retired_.has_value(); }
     bool hasFinished() const { return laps_.finishedAt().has_value(); }
+    /// Somebody has
+    bool flagIsOut() const;
+    /// Of a race over a time, once that is up
+    const std::optional<int>& lastLap() const { return lastLap_; }
     /// What it says with each packet
     RaceProgress progress() const;
     /// For the player alone: shown for some seconds
@@ -140,8 +134,8 @@ public:
 
     // ---- The others ----
 
-    /// Who is in the room now
-    void setPresent(const std::vector<std::string>& peers);
+    /// Who is in the room now, and which of the computer's drivers can't go on
+    void setPresent(const std::vector<std::string>& peers, const std::vector<std::string>& out = {});
     /// Where they are drawn now. Once a picture
     /// @param project a place to metres along the lap, near a guess of them
     using Project = std::function<double(const Vector3& place, double near)>;
@@ -156,6 +150,8 @@ public:
     bool keepsBook() const { return book_.has_value(); }
     /// A finish that came to the host
     void takeFinish(const std::string& peer, const Finished& finish);
+    /// A car that can't go on, by the host's word
+    void retireRival(const std::string& peer);
     /// The host has stepped out, and the others go on
     /// @returns whether there is still something to do
     bool keepBook(double now, std::span<const RemoteCar* const> cars, const Project& project);
@@ -206,14 +202,12 @@ private:
     double lapsToRun();
     /// The most laps that anybody runs
     int mostLaps() const;
-    bool flagIsOut() const;
     bool onOpeningLap(double distance) const;
     std::vector<Racer> field() const;
     void judgeBlue(const std::vector<Racer>& field);
     void judgeFormation(const std::vector<Racer>& ordered);
     void reportFinish();
     void publish();
-    void retireRival(const std::string& peer);
     std::vector<RaceResult> official(const std::vector<Racer>& field) const;
     std::vector<RaceCall> callsNow();
     std::optional<RaceCall> truceCall();
@@ -237,6 +231,7 @@ private:
     std::optional<OutReason> retired_;
     std::vector<Rival> rivals_;
     std::set<std::string, std::less<>> present_;
+    std::set<std::string, std::less<>> wrecked_;
     /// Through whom everybody drives all race long
     std::set<std::string, std::less<>> ghosts_;
     LappedPairs lapped_;
@@ -270,6 +265,10 @@ private:
     bool inTruce_ = false;
     std::optional<double> truceOver_;
 };
+
+/// How far a car is in its race: where it is drawn, not where its last packet had it (m)
+/// @param s where that is along the lap
+double raceDistance(const RemoteCar& car, double s, double lap);
 
 /// The same race with other numbers for its cars
 /// @param numbers by those it has
