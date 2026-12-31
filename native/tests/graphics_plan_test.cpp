@@ -63,4 +63,8 @@ TEST_CASE("a circuit has fewer trees with plainer graphics, and High keeps their
     CHECK(plan(Quality::Low).treesReach == 1.0);
     CHECK(plan(Quality::Medium).treesReach == 1.0);
     CHECK(plan(Quality::High).treesReach == 1.25);
+    // CITY_REACH
+    CHECK(plan(Quality::Low).cityReach == 0.6);
+    CHECK(plan(Quality::Medium).cityReach == 0.8);
+    CHECK(plan(Quality::High).cityReach == 1.0);
 }

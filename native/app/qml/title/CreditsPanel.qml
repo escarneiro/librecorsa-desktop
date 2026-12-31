@@ -8,6 +8,9 @@ import "../ui"
 Column {
     id: credits
 
+    /// [{title, lead}]
+    property var shipped: []
+
     readonly property bool twoColumns: width >= 2 * 320 + 32
     readonly property real columnWidth: twoColumns ? (width - 32) / 2 : width
 
@@ -69,6 +72,38 @@ Column {
         lineHeightFactor: 1.375
         wrapMode: Text.Wrap
         text: "A native desktop version of LibreCorsa, the open-source racing sim, ported from its web version to C++, Vulkan, Qt and SDL, and checked against it."
+    }
+
+    // Who made the cars and circuits that come with the game, from their own packages. None in a build without them.
+    Column {
+        objectName: "shippedCredits"
+        width: parent.width
+        visible: credits.shipped.length > 0
+        spacing: 12
+
+        UiText {
+            width: parent.width
+            role: "title"
+            text: "The circuits"
+        }
+        Grid {
+            width: parent.width
+            columns: credits.twoColumns ? 2 : 1
+            columnSpacing: 32
+
+            Repeater {
+                model: credits.shipped
+                delegate: CreditRow {
+                    width: credits.columnWidth
+                }
+            }
+        }
+        UiText {
+            width: parent.width
+            topPadding: 14
+            role: "title"
+            text: "The game"
+        }
     }
 
     Grid {

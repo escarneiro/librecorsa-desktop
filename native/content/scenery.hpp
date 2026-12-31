@@ -16,7 +16,11 @@ namespace lcd {
 
 /// What stands beside a circuit many times over, in a file of its own (`mesh.scenery` in its track data):
 /// forests. Its trees are in tiles, each with several levels, the plainer ones for further away. As the web's
-/// scenery-instances.ts and lod-fade.ts; not its cities nor what only its phones and Ultra have.
+/// scenery-instances.ts and lod-fade.ts, but for what only its phones and Ultra have.
+///
+/// Or a city (city-scenery.ts): every house, lamp and tree is a tile of its own, judged by the ball around it. Its
+/// shadows come from plainer, merged models that are never seen. Its traffic lights' lamps, its lit windows at night
+/// and what its houses take of the sky's light aren't here.
 struct Scenery {
     static constexpr double kForever = std::numeric_limits<double>::infinity();
 
@@ -47,7 +51,7 @@ struct Scenery {
         std::array<float, 4> range{-2.0F, -1.0F, 1e8F, 2e8F};
     };
     struct Tile {
-        /// Around the first level's copies: how far away it is
+        /// Around the first level's copies: how far away it is, unless it is `placed`
         std::array<float, 3> low;
         std::array<float, 3> high;
         /// Around all that any level draws
@@ -55,6 +59,10 @@ struct Scenery {
         float reach = 0.0F;
         /// Its levels change copy by copy, not all at once
         bool blends = false;
+        /// One placement in a city: `centre` and `reach` are its first level's ball, and how far away it is goes by
+        /// that
+        /// It throws no shadow, whatever its levels say
+        bool placed = false;
         /// Nothing of it is drawn from there on (m)
         double end = kForever;
         /// The nearest first
@@ -69,6 +77,7 @@ struct Scenery {
     std::vector<std::string> replaces;
 
     bool blends() const;
+    bool city() const;
 };
 
 /// @throws std::runtime_error when it can't be read
@@ -84,6 +93,11 @@ double levelSpread(double distance);
 /// How many of a group are drawn
 /// @param density 0 to 1
 std::uint32_t drawnOf(std::uint32_t count, double density);
+
+/// Which level of a tile is in a picture beside the scene (a mirror, what the car reflects), if any: a city's
+/// placement only near by, unless it is small, and a level plainer (`selectAround`)
+/// @param level the one the scene shows
+std::optional<std::size_t> levelAside(const Scenery::Tile& tile, std::size_t level, const std::array<float, 3>& eye);
 
 /// Which levels of the tiles a frame shows, from where the scene is seen: the mirrors show the same
 class SceneryPicker {
@@ -103,7 +117,7 @@ public:
     const std::vector<Shown>& casting() const { return casting_; }
 
 private:
-    /// For each tile that doesn't blend, the level it had: its levels' number for none
+    /// For each tile that doesn't blend, the level it had: its levels' number or more for none
     std::vector<std::size_t> levels_;
     std::vector<Shown> shown_;
     std::vector<Shown> casting_;

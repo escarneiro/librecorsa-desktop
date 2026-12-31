@@ -47,6 +47,13 @@ QString converterFolder() {
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/converter";
 }
 
+QString shippedFolder() {
+    const QString installed = installedData();
+    if (QFileInfo::exists(installed))
+        return QFileInfo(installed + "/shipped").isDir() ? installed + "/shipped" : QString();
+    return QFileInfo(QStringLiteral(LCD_SOURCE_SHIPPED)).isDir() ? QStringLiteral(LCD_SOURCE_SHIPPED) : QString();
+}
+
 QString repositoryModFolder() {
     // An installed program never reads the build machine's folders
     if (!QFileInfo::exists(installedData()) && QFileInfo(QStringLiteral(LCD_SOURCE_MODS)).isDir())

@@ -147,6 +147,8 @@ struct TrackMesh {
     bool conformSurfaces = false;
     /// The off-road bands already lie on the mod's own heights (`scanRunoff`): only the road collider is fitted
     bool scanRunoff = false;
+    /// The model's ground was made for its road (`ownGround`): nothing of it is cut away over the road
+    bool ownGround = false;
     /// Scenery files drawn with the circuit
     std::vector<std::string> scenery;
     /// Drawn barriers without colliders, by mesh name: the cars hit them as walls
@@ -154,6 +156,15 @@ struct TrackMesh {
     std::vector<DrawnBarrierArea> barrierAreas;
     std::vector<std::string> noShadowMeshes;
     std::vector<std::string> noShadowMaterials;
+};
+
+/// Where a free-roam map ends across a street (`streets.closed`): the middle of the line at the road's height, which way
+/// is out, and how wide the street is (m)
+struct ClosedStreet {
+    Vector3 middle;
+    double outX = 0.0;
+    double outZ = 0.0;
+    double width = 0.0;
 };
 
 struct TrackData {
@@ -179,6 +190,7 @@ struct TrackData {
     std::optional<PitLaneData> pitLane;
     /// How many boxes the pits have (`metadata.pitboxes`), as JavaScript reads it as a number (NaN for what isn't one)
     std::optional<double> pitBoxes;
+    std::vector<ClosedStreet> closedStreets;
 };
 
 /// Moves the zones of the circuits whose published ones are wrong (the web's `drs-zone-fixes.ts`)

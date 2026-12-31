@@ -6,7 +6,7 @@ VERSION=${VERSION:?}
 ROOT=/usr/x86_64-w64-mingw32/sys-root/mingw
 NAME=LibreCorsaDesktop-$VERSION-windows-x86_64
 
-mingw64-cmake -S /source/native -B /work/build -G Ninja -DLCD_CONVERTER=/out/converter -DLCD_ONLINE=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+mingw64-cmake -S /source/native -B /work/build -G Ninja -DLCD_CONVERTER=/out/converter -DLCD_SHIPPED=/out/shipped -DLCD_ONLINE=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DQT_HOST_PATH=/usr -DCMAKE_INSTALL_PREFIX=/app -DCMAKE_INSTALL_BINDIR=. -DCMAKE_INSTALL_DATADIR=share \
     -DLCD_LICENCE_DIR=licences -DBUILD_TESTING=$([ "${1:-}" = test ] && echo ON || echo OFF)
 ninja -C /work/build -j"${JOBS:-4}"

@@ -296,11 +296,12 @@ private:
         const Json& attributes = child(from, "attributes");
         const auto position = place(attributes, "POSITION", accessors);
         const auto normal = place(attributes, "NORMAL", accessors);
-        if (!position || !normal)
-            fail("a mesh without positions or normals");
+        if (!position)
+            fail("a mesh without positions");
         const std::vector<float> positions = buffers_.floats(*position, 3);
-        const std::vector<float> normals = buffers_.floats(*normal, 3);
         const std::size_t count = positions.size() / 3;
+        const std::vector<float> normals =
+            normal ? buffers_.floats(*normal, 3) : std::vector<float>(count * 3, 0.0F);
         std::vector<float> uvs(count * 2, 0.0F);
         const auto uv = place(attributes, "TEXCOORD_0", accessors);
         if (uv)
@@ -313,9 +314,11 @@ private:
         const Json& positionAccessor = list(document(), "accessors").at(*position);
         part.positionType = positionAccessor.value("componentType", 5126u);
         part.positionNormalized = positionAccessor.value("normalized", false);
-        const Json& normalAccessor = list(document(), "accessors").at(*normal);
-        part.normalType = normalAccessor.value("componentType", 5126u);
-        part.normalNormalized = normalAccessor.value("normalized", false);
+        if (normal) {
+            const Json& normalAccessor = list(document(), "accessors").at(*normal);
+            part.normalType = normalAccessor.value("componentType", 5126u);
+            part.normalNormalized = normalAccessor.value("normalized", false);
+        }
         if (uv) {
             const Json& uvAccessor = list(document(), "accessors").at(*uv);
             part.uvType = uvAccessor.value("componentType", 5126u);
@@ -346,8 +349,31 @@ private:
         if (part.indices.size() % 3 != 0 ||
             std::ranges::any_of(part.indices, [&](std::uint32_t i) { return i >= count; }))
             fail("a mesh with impossible triangles");
+        if (!normal)
+            faceNormals(part);
         part.material = place(from, "material", model_.materials.size());
         return part;
+    }
+
+    /// For a mesh that says nothing of how it faces: each corner as the triangles round it do, the larger ones more.
+    /// Three.js shades such a mesh flat; those we have met are a circuit's colliders, which are never drawn
+    static void faceNormals(MeshPart& part) {
+        const auto at = [&](std::size_t i) {
+            const std::array<float, 3>& p = part.vertices[part.indices[i]].position;
+            return Vector3{p[0], p[1], p[2]};
+        };
+        std::vector<Vector3> sums(part.vertices.size());
+        for (std::size_t i = 0; i < part.indices.size(); i += 3) {
+            const Vector3 facing = cross(at(i + 1) - at(i), at(i + 2) - at(i));
+            for (std::size_t c = 0; c < 3; c++)
+                sums[part.indices[i + c]] = sums[part.indices[i + c]] + facing;
+        }
+        for (std::size_t v = 0; v < sums.size(); v++) {
+            const double length = std::hypot(sums[v].x, sums[v].y, sums[v].z);
+            if (length > 0.0)
+                part.vertices[v].normal = {static_cast<float>(sums[v].x / length), static_cast<float>(sums[v].y / length),
+                                           static_cast<float>(sums[v].z / length)};
+        }
     }
 
     void readSkinned(const Json& attributes, std::size_t count, MeshPart& part) {

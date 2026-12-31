@@ -8,6 +8,7 @@
 #include "content/car_rig.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/circuit_model.hpp"
+#include "content/city_streets.hpp"
 #include "content/mod_manifest.hpp"
 #include "content/pit_road.hpp"
 #include "content/seam_fill.hpp"
@@ -248,6 +249,10 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             out.beside = sceneriesOf(*mesh, package.empty() ? data.parent_path() : package);
             for (const Scenery& scenery : out.beside)
                 hideReplaced(model, scenery);
+            if (std::ranges::any_of(out.beside, &Scenery::city)) {
+                layCityRoad(model);
+                closeStreets(model, out.track.data().closedStreets);
+            }
             out.stations = stationsOf(out.track, model);
             out.scenery = std::move(model);
             out.model = file;

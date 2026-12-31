@@ -32,9 +32,6 @@ struct PartConstants {
 static_assert(sizeof(Scenery::Copy) == 64, "as model.glsl's");
 
 constexpr VkShaderStageFlags kBothStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-/// Levels from there on are only in the scene, not in the mirrors nor in what the car reflects
-/// (VIEW_ONLY_FAR_M)
-constexpr double kSceneOnly = 360.0;
 
 } // namespace
 
@@ -42,7 +39,8 @@ SceneryView::SceneryView(const Device& device, const ModelView::Around& around,
                          std::shared_ptr<ModelParts> parts, const Scenery& scenery, const ModelView& circuit,
                          std::size_t framesInFlight, bool multisampled)
     : device_(device), around_(around), model_(std::move(parts)), copies_(scenery.copies),
-      tiles_(scenery.tiles), blends_(scenery.blends()), multisampled_(multisampled) {
+      tiles_(scenery.tiles), blends_(scenery.blends()), city_(scenery.city()),
+      multisampled_(multisampled) {
     const std::size_t meshes = model_->rest().size();
     parts_.resize(meshes);
     for (const ModelParts::Part& part : model_->parts())
@@ -170,24 +168,25 @@ void SceneryView::createShadowPipelines() {
     cutShadow_.emplace(device_, options);
 }
 
-void SceneryView::prepare(std::size_t frame, const ModelView::Scene& scene, double density, double reach) {
+void SceneryView::prepare(std::size_t frame, const ModelView::Scene& scene, double density, double reach,
+                          double cityReach) {
     frame_ = frame;
     density_ = density;
     eye_ = scene.camera.position;
-    const double further = blends_ ? reach : 1.0;
+    const double further = city_ ? cityReach : blends_ ? reach : 1.0;
     nearness_ = static_cast<float>(1.0 / further);
     wet_ = scene.wet.road.any();
     picker_.pick(tiles_, eye_, further);
     const Mat4 toPicture = scene.camera.viewProjection(scene.aspect);
     pictures_[kScene].turned = isTurned(scene.camera.axes);
-    gather(kScene, picker_.shown(), [&](const Scenery::Tile& tile, std::size_t) {
-        return inPicture(toPicture, tile.centre, tile.reach);
+    gather(kScene, picker_.shown(), [&](const Scenery::Tile& tile, std::size_t level) {
+        return inPicture(toPicture, tile.centre, tile.reach) ? std::optional(level) : std::nullopt;
     });
     for (std::size_t i = 0; i < kSunCascades; i++) {
         const std::span<const SceneryPicker::Shown> casting =
             scene.shadows == SunShadows::None ? std::span<const SceneryPicker::Shown>() : picker_.casting();
-        gather(i, casting, [&](const Scenery::Tile& tile, std::size_t) {
-            return reaches(scene.cascades[i].draw, tile.centre, tile.reach);
+        gather(i, casting, [&](const Scenery::Tile& tile, std::size_t level) {
+            return reaches(scene.cascades[i].draw, tile.centre, tile.reach) ? std::optional(level) : std::nullopt;
         });
     }
 }
@@ -196,7 +195,7 @@ void SceneryView::prepareAside(std::uint32_t picture, const ModelView::Scene& sc
     const Mat4 toPicture = scene.camera.viewProjection(scene.aspect);
     pictures_[kFirstAside + picture].turned = isTurned(scene.camera.axes);
     gather(kFirstAside + picture, picker_.shown(), [&](const Scenery::Tile& tile, std::size_t level) {
-        return tile.levels[level].from < kSceneOnly && inPicture(toPicture, tile.centre, tile.reach);
+        return inPicture(toPicture, tile.centre, tile.reach) ? levelAside(tile, level, eye_) : std::nullopt;
     });
 }
 
@@ -209,11 +208,12 @@ void SceneryView::gather(std::size_t picture, std::span<const SceneryPicker::Sho
     const bool casts = picture < kSunCascades;
     for (const SceneryPicker::Shown& shown : from) {
         const Scenery::Tile& tile = tiles_[shown.tile];
-        if (!inPicture(tile, shown.level))
+        const std::optional<std::size_t> level = inPicture(tile, shown.level);
+        if (!level)
             continue;
-        const std::uint32_t range = rangeOf_[shown.tile][shown.level];
+        const std::uint32_t range = rangeOf_[shown.tile][*level];
         const std::array<float, 4>& limits = ranges_[range];
-        for (const Scenery::Group& group : tile.levels[shown.level].groups) {
+        for (const Scenery::Group& group : tile.levels[*level].groups) {
             std::vector<Seen>& seen = into.seen[group.mesh];
             const std::uint32_t end = group.first + drawnOf(group.count, density_);
             for (std::uint32_t copy = group.first; copy < end; copy++) {

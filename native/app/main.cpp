@@ -382,6 +382,9 @@ int main(int argc, char** argv) {
     }
     places.off.insert(keptChoice.modsOff.begin(), keptChoice.modsOff.end());
     places.builtIn = lcd::builtInFolder().toStdString();
+    // Not in the self-test, which is to find the same everywhere
+    if (const QString folder = lcd::shippedFolder(); !folder.isEmpty() && !options.isSet(selfTest))
+        places.shipped = pathOfText(folder.toStdString());
     const auto game = std::make_shared<const lcd::GameContent>(lcd::readGameContent(places));
     for (const lcd::ContentPackage& package : game->packages)
         for (const std::string& error : package.errors)

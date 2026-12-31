@@ -168,11 +168,38 @@ ModsModel::~ModsModel() {
         worker_.join();
 }
 
+namespace {
+
+/// "By AHZA · CC BY 4.0. Map data ...", its author and licence links
+QVariantMap creditRow(const ShippedCredit& c) {
+    const auto linked = [](const std::string& words, const std::optional<std::string>& href) {
+        const QString shown = QString::fromStdString(words).toHtmlEscaped();
+        return href && !href->empty()
+                   ? "<a href=\"" + QString::fromStdString(*href).toHtmlEscaped() + "\">" + shown + "</a>"
+                   : shown;
+    };
+    QString lead = "By " + linked(c.credit.author, c.credit.authorUrl ? c.credit.authorUrl : c.credit.url) + " · " +
+                   linked(c.credit.license, c.credit.licenseUrl) + ".";
+    if (c.credit.note)
+        lead += " " + QString::fromStdString(*c.credit.note).toHtmlEscaped();
+    return {{"title", QString::fromStdString(c.name)}, {"lead", lead}};
+}
+
+bool comesWithGame(const ContentPackage& p) {
+    return p.source == ContentPackage::Source::BuiltIn || p.source == ContentPackage::Source::Shipped;
+}
+
+} // namespace
+
 void ModsModel::setPlaces(ContentPlaces places, const GameContent& found, fs::path usual) {
     places_ = std::move(places);
     usual_ = std::move(usual);
     if (places_.own)
         converter_.setModFolder(*places_.own);
+    shippedCredits_.clear();
+    if (places_.shipped)
+        for (const ShippedCredit& c : lcd::shippedCredits(*places_.shipped))
+            shippedCredits_.append(creditRow(c));
     // Their sizes come when the panel first opens
     show({found.packages, std::vector<std::uintmax_t>(found.packages.size(), 0), {}});
 }
@@ -180,7 +207,7 @@ void ModsModel::setPlaces(ContentPlaces places, const GameContent& found, fs::pa
 ModsModel::Listed ModsModel::listed(const ContentPlaces& places) {
     Listed out{readGameContent(places).packages, {}, {}};
     for (const ContentPackage& p : out.packages) {
-        out.bytes.push_back(p.source == ContentPackage::Source::BuiltIn ? 0 : bytesIn(p.folder));
+        out.bytes.push_back(comesWithGame(p) ? 0 : bytesIn(p.folder));
         if (QFile from(textOf(p.folder / kImportedFrom)); from.open(QIODevice::ReadOnly))
             out.imported.push_back(QString::fromUtf8(from.read(4096)).trimmed().toLower());
     }
@@ -194,7 +221,7 @@ void ModsModel::show(const Listed& listed) {
     for (std::size_t i = 0; i < listed.packages.size(); i++) {
         const ContentPackage& p = listed.packages[i];
         // The game's own, as the web's own cars, aren't mods
-        if (p.source == ContentPackage::Source::BuiltIn)
+        if (comesWithGame(p))
             continue;
         const QString id = QString::fromStdString(p.id);
         const bool own = p.source == ContentPackage::Source::Own;

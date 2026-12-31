@@ -63,6 +63,10 @@ The AppImage, what the releases offer, is built by `packaging/appimage/build.sh`
 AlmaLinux 9, whose glibc is old enough for Ubuntu 22.04 and Debian 12, with Qt's own builds. `build.sh test` runs the
 test suites there first. It lands in `build/appimage/`.
 
+Both take in the circuits that come with the game from `def-content/shipped`, which isn't in the repository: they belong to
+their authors. `packaging/content/pack.py` makes that folder from the authors' files, and without it the builds stop. A
+program built with CMake alone has the test content only.
+
 The Windows version is made on Linux too: `packaging/windows/build.sh` compiles it in Docker with Fedora's MinGW-w64
 packages and packs a zip in `build/windows/`. After `build.sh test`, `packaging/windows/test.sh` runs the test suites in
 Wine; the comparisons to the last bit fail there wherever Windows' `pow` rounds its last digit otherwise. It has not been

@@ -254,6 +254,20 @@ TEST_CASE("a plain model is read, and an impossible one is refused") {
     CHECK_THROWS_AS(lcd::loadModel("/no/such/file.glb"), std::runtime_error);
 }
 
+TEST_CASE("a mesh that doesn't say how it faces does as its triangles do") {
+    std::string text = triangle(kAccessor);
+    text.replace(text.find(R"(, "NORMAL": 0)"), 13, "");
+    const lcd::Model model = lcd::parseModel(glb(text, kData));
+    const lcd::MeshPart& part = model.meshes[0].parts[0];
+    REQUIRE(part.vertices.size() == 3);
+    for (const lcd::Vertex& v : part.vertices)
+        CHECK(v.normal == std::array{0.0F, 0.0F, 1.0F});
+    // Without places there is nothing to draw
+    std::string lost = triangle(kAccessor);
+    lost.replace(lost.find(R"("POSITION": 0, )"), 15, "");
+    CHECK_THROWS_AS(lcd::parseModel(glb(lost, kData)), std::runtime_error);
+}
+
 TEST_CASE("the colours at a model's vertices are read, however the file keeps them") {
     // The triangle, then its colours in a view of their own
     const auto coloured = [](const std::string& accessor, const std::vector<float>& colours) {

@@ -114,7 +114,9 @@ struct ContentPackage {
         Own,
         /// Another folder of packages
         Folder,
-        BuiltIn
+        BuiltIn,
+        /// Other people's, sent with the game
+        Shipped
     };
     Source source = Source::Folder;
     /// Switched off it is listed, and adds nothing
@@ -149,6 +151,9 @@ struct ContentPlaces {
     /// The built-in content (`test-content` in the repository): mod packages up to three folders down, after the
     /// mod folders', and the Test Pad
     std::optional<std::filesystem::path> builtIn{};
+    /// The cars and circuits that come with the program, each a folder with a `mod.json`: after all others, so that a
+    /// player's newer copy counts. They can't be switched off.
+    std::optional<std::filesystem::path> shipped{};
     /// The ids of packages switched off
     std::set<std::string> off{};
 };
@@ -156,6 +161,15 @@ struct ContentPlaces {
 /// Finds, reads and checks the packages, and lists what they add. Never throws: what can't be read is a package's
 /// errors.
 GameContent readGameContent(const ContentPlaces& places);
+
+/// Whom the game thanks for a car or circuit it comes with
+struct ShippedCredit {
+    std::string name;
+    ManifestCredit credit;
+};
+/// By name. Read from the folder itself: a player's own copy of one takes nobody's credit away.
+/// @param shipped as in ContentPlaces
+std::vector<ShippedCredit> shippedCredits(const std::filesystem::path& shipped);
 
 /// The built-in content's car and circuit, driven at a first start
 inline constexpr const char* kDefaultCarId = "mod:test.pontiac-1958/bonneville-58";

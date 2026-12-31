@@ -425,6 +425,44 @@ TEST_CASE("the repository's built-in content: the test Bonneville can be driven,
     CHECK(content.track("nowhere") == nullptr);
 }
 
+TEST_CASE("what comes with the game: listed after the player's own, never switched off, and credited") {
+    const fs::path folder = fs::temp_directory_path() / ("lcd-shipped-" + std::to_string(std::random_device{}()));
+    const auto package = [&](const char* place, const std::string& id, const std::string& name, const std::string& version) {
+        const fs::path made = folder / place / id;
+        fs::create_directories(made / "loop");
+        std::ofstream(made / "loop" / "track_data.json") << "{}";
+        std::ofstream(made / "mod.json")
+            << R"({"format":1,"id":")" << id << R"(","name":")" << name << R"(","version":")" << version
+            << R"(","credit":{"author":"Ann","license":"CC BY 4.0","url":"https://example.org","note":"Changed."},)"
+            << R"("tracks":[{"id":"loop","name":")" << name
+            << R"(","layout":"Full circuit","country":"Italy","city":"X","lengthM":5000,"turns":9,"direction":"clockwise","data":"loop/track_data.json"}]})";
+    };
+    package("shipped", "ann.zolder", "Zolder", "1.0.0");
+    package("shipped", "zoe.imola", "imola", "1.0.0");
+    package("own", "ann.zolder", "Zolder", "2.0.0");
+    ContentPlaces places;
+    places.own = folder / "own";
+    places.shipped = folder / "shipped";
+    places.off = {"zoe.imola"};
+    const GameContent content = readGameContent(places);
+    REQUIRE(content.packages.size() == 2);
+    CHECK(content.packages[0].version == "2.0.0");
+    CHECK(content.packages[0].source == ContentPackage::Source::Own);
+    CHECK(content.packages[1].id == "zoe.imola");
+    CHECK(content.packages[1].source == ContentPackage::Source::Shipped);
+    CHECK(content.packages[1].enabled);
+    CHECK(content.tracks.size() == 2);
+    // The player's own copy takes no credit away
+    const std::vector<ShippedCredit> credits = shippedCredits(*places.shipped);
+    REQUIRE(credits.size() == 2);
+    CHECK(credits[0].name == "imola");
+    CHECK(credits[1].name == "Zolder");
+    CHECK(credits[0].credit.author == "Ann");
+    CHECK(credits[0].credit.note == "Changed.");
+    CHECK(shippedCredits(folder / "nowhere").empty());
+    fs::remove_all(folder);
+}
+
 TEST_CASE("the car and circuit to start with: the kept ones, else the defaults, else the first") {
     GameContent content;
     const auto car = [](std::string id, bool drivable) {

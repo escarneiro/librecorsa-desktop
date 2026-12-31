@@ -1296,7 +1296,8 @@ CircuitColliders circuitColliders(const Model& model, const Track& track) {
     const TrackData& data = track.data();
     const bool conform = data.mesh && data.mesh->conformSurfaces;
     CircuitColliders out;
-    std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(model, conform, data.mesh && data.mesh->scanRunoff);
+    std::optional<std::vector<GroundLayer>> layers = modelGroundLayers(
+        model, conform, data.mesh && data.mesh->scanRunoff, data.mesh && data.mesh->ownGround);
     if (layers)
         out.ground = std::make_shared<MeshGround>(*layers, data.surfaces, conform);
     std::optional<PitLane> lane;

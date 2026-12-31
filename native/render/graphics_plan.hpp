@@ -60,6 +60,8 @@ struct GraphicsPlan {
     /// than its file says they change to plainer ones, where they do so one by one (BLEND_REACH_HIGH)
     double trees = 1.0;
     double treesReach = 1.25;
+    /// How far a city's houses, lamps and trees keep their detail, and how far away the small ones are drawn at all
+    double cityReach = 1.0;
     /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
     bool physicalSky = true;
     /// With clouds that have depth (`cloudsQualityFor`)

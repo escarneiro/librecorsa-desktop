@@ -508,7 +508,7 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (field_)
         field_->prepare(frame_, scene.others, drawn, plan_.farCarPixels, reflects);
     for (const auto& scenery : sceneries_)
-        scenery->prepare(frame_, drawn, plan_.trees, plan_.treesReach);
+        scenery->prepare(frame_, drawn, plan_.trees, plan_.treesReach, plan_.cityReach);
     crowd_->prepare(
         frame_,
         {.seconds = scene.frozen ? 0.0 : scene.seconds,

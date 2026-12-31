@@ -2,6 +2,7 @@
 
 #include "content/car_file.hpp"
 #include "content/json_numbers.hpp"
+#include "content/locale_text.hpp"
 #include "content/mod_store.hpp"
 
 #include <nlohmann/json.hpp>
@@ -296,6 +297,17 @@ std::vector<ContentVenue> groupVenues(const std::vector<ContentTrack>& tracks) {
     return venues;
 }
 
+std::vector<ShippedCredit> shippedCredits(const fs::path& shipped) {
+    ContentPlaces places;
+    places.shipped = shipped;
+    std::vector<ShippedCredit> out;
+    for (const ContentPackage& p : readGameContent(places).packages)
+        if (p.manifest)
+            out.push_back({p.name, p.manifest->credit});
+    std::ranges::sort(out, [](const ShippedCredit& a, const ShippedCredit& b) { return compareText(a.name, b.name) < 0; });
+    return out;
+}
+
 GameContent readGameContent(const ContentPlaces& places) {
     GameContent content;
     std::vector<Found> entries;
@@ -311,6 +323,8 @@ GameContent readGameContent(const ContentPlaces& places) {
         add(packagesIn(folder), ContentPackage::Source::Folder);
     if (places.builtIn)
         add(discoverPackages(*places.builtIn), ContentPackage::Source::BuiltIn);
+    if (places.shipped)
+        add(discoverPackages(*places.shipped), ContentPackage::Source::Shipped);
 
     std::set<std::string> seen;
     std::vector<std::pair<std::size_t, std::set<std::string>>> read;
@@ -318,7 +332,8 @@ GameContent readGameContent(const ContentPlaces& places) {
         if (!seen.insert(e.id).second)
             continue;
         ContentPackage pkg{e.id, e.id, "", e.folder, std::nullopt, {}, e.source};
-        pkg.enabled = e.source == ContentPackage::Source::BuiltIn || !places.off.contains(e.id);
+        pkg.enabled = e.source == ContentPackage::Source::BuiltIn ||
+                      e.source == ContentPackage::Source::Shipped || !places.off.contains(e.id);
         std::string problem;
         if (const std::optional<std::string> text = textOf(e.folder / "mod.json", problem); !text) {
             pkg.errors.push_back("mod.json: " + problem);

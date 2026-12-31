@@ -8,7 +8,7 @@ APP=io.github.escarneiro.LibreCorsaDesktop
 VERSION=${VERSION:?}
 export LD_LIBRARY_PATH=$QT/lib:/usr/local/lib64
 
-cmake -S /source/native -B /work/build -G Ninja -DLCD_CONVERTER=/out/converter -DLCD_ONLINE=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
+cmake -S /source/native -B /work/build -G Ninja -DLCD_CONVERTER=/out/converter -DLCD_SHIPPED=/out/shipped -DLCD_ONLINE=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
     -DCMAKE_PREFIX_PATH="$QT;/usr/local" -DBUILD_TESTING=$([ "${1:-}" = test ] && echo ON || echo OFF)
 ninja -C /work/build -j"${JOBS:-4}"
 if [ "${1:-}" = test ]; then ctest --test-dir /work/build --output-on-failure -j3; fi

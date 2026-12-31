@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -355,9 +356,161 @@ TEST_CASE("a damaged scenery is refused") {
     CHECK_THROWS_AS(broken([](File& f, Json& at) { at = {{"_COLOR_0", f.add({1, 1, 1}, 3)}}; }).read(),
                     std::runtime_error);
     CHECK_THROWS_AS(File().read(), std::runtime_error);
-    File city = broken([](File&, Json&) {});
-    city.json()["nodes"][0]["extras"]["city"] = true;
-    CHECK_THROWS_AS(city.read(), std::runtime_error);
     // Cars and circuits are drawn once: such a file isn't taken for one
     CHECK_THROWS_AS(lcd::parseModel(broken([](File&, Json&) {}).bytes()), std::runtime_error);
+}
+
+namespace {
+
+Json placed(const char* set, int number, double from, std::optional<double> until = {}) {
+    Json out{{"citySet", set}, {"level", number}, {"from", from}};
+    if (until)
+        out["until"] = *until;
+    return out;
+}
+
+/// Two houses 1000 m apart, the second twice as large: seen whole up to 20 m, plainer up to 50, plainest up to 110.
+/// The file has the levels in another order
+File town() {
+    File file;
+    const Json at{{"TRANSLATION", file.add({0, 0, 0, 1000, 0, 0}, 3)}, {"SCALE", file.add({1, 1, 1, 2, 2, 2}, 3)}};
+    file.node(1, at, placed("house", 1, 20));
+    file.node(0, at, placed("house", 0, 0));
+    file.node(1, at, placed("house", 2, 50, 110));
+    // What throws the shadows, and what belongs to nothing
+    file.node(0, Json::object(), {{"cityShadow", true}, {"cover", true}});
+    file.json()["nodes"].push_back({{"children", {0, 1, 2, 3}}, {"extras", {{"city", true}}}});
+    return file;
+}
+
+} // namespace
+
+TEST_CASE("every placement in a city goes by its own distance") {
+    const lcd::Scenery made = town().read();
+    CHECK(made.city());
+    CHECK_FALSE(made.blends());
+    CHECK_FALSE(threeLevels(false).city());
+    REQUIRE(made.tiles.size() == 3);
+    // The shadow's tile comes first, then the houses in the file's order
+    const lcd::Scenery::Tile& shadow = made.tiles[0];
+    CHECK_FALSE(shadow.placed);
+    CHECK(shadow.levels[0].groups.empty());
+    CHECK(shadow.levels[1].groups == std::vector{lcd::Scenery::Group{0, 2, 1}});
+    CHECK(shadow.low == std::array{-1.0F, 0.0F, 0.0F});
+    CHECK(shadow.high == std::array{1.0F, 3.0F, 0.5F});
+    CHECK(shadow.centre == std::array{0.0F, 1.5F, 0.25F});
+    CHECK(shadow.reach == doctest::Approx(std::hypot(1.0F, 1.5F, 0.25F)));
+    const lcd::Scenery::Tile& near = made.tiles[1];
+    const lcd::Scenery::Tile& far = made.tiles[2];
+    REQUIRE(near.levels.size() == 3);
+    CHECK(near.placed);
+    CHECK(near.end == 110.0);
+    CHECK(near.levels[0].groups == std::vector{lcd::Scenery::Group{0, 0, 1}});
+    CHECK(near.levels[1].groups == std::vector{lcd::Scenery::Group{1, 0, 1}});
+    CHECK(far.levels[0].groups == std::vector{lcd::Scenery::Group{0, 1, 1}});
+    CHECK(made.copies[1].rows[0][3] == 1000.0F);
+    CHECK(near.levels[1].from == 20.0);
+    CHECK(near.levels[1].until == 50.0);
+    // Three.js's ball: round the middle of the box, as far as the farthest corner; (0, 3, 0.5) and (+-1, 0, 0)
+    const float ball = std::hypot(1.0F, 1.5F, 0.25F);
+    CHECK(near.centre[1] == doctest::Approx(1.5));
+    CHECK(near.centre[2] == doctest::Approx(0.25));
+    CHECK(near.reach == doctest::Approx(ball));
+    CHECK(far.reach == doctest::Approx(2.0F * ball));
+    CHECK(far.centre[0] == doctest::Approx(1000.0));
+    CHECK(far.centre[1] == doctest::Approx(3.0));
+
+    // From the near house's ball
+    lcd::SceneryPicker picker;
+    const auto at = [&](float away, double reach = 1.0) {
+        picker.pick(made.tiles, {-away - ball, 1.5F, 0.25F}, reach);
+        // Never seen itself
+        CHECK(std::ranges::find(picker.shown(), Shown{0, 1}) == picker.shown().end());
+        std::vector<Shown> houses;
+        for (const Shown& shown : picker.shown())
+            if (shown.tile != 0)
+                houses.push_back(shown);
+        return houses;
+    };
+    CHECK(at(0) == std::vector<Shown>{{1, 0}});
+    CHECK(at(21) == std::vector<Shown>{{1, 0}}); // Stays 6 % past the change
+    CHECK(at(21.5F) == std::vector<Shown>{{1, 1}});
+    CHECK(at(19) == std::vector<Shown>{{1, 1}});
+    CHECK(at(18.5F) == std::vector<Shown>{{1, 0}});
+    CHECK(at(60) == std::vector<Shown>{{1, 2}});
+    CHECK(at(116) == std::vector<Shown>{{1, 2}});
+    CHECK(at(117) == std::vector<Shown>{});
+    CHECK(at(111) == std::vector<Shown>{});
+    CHECK(at(109) == std::vector<Shown>{{1, 2}});
+    // Plainer graphics: all of it nearer
+    CHECK(at(60, 0.5) == std::vector<Shown>{});
+    CHECK(at(12, 0.5) == std::vector<Shown>{{1, 1}});
+    // The houses throw none, their merged models do, from however far
+    CHECK(picker.casting() == std::vector<Shown>{{0, 1}});
+    at(1e6F);
+    CHECK(picker.casting() == std::vector<Shown>{{0, 1}});
+}
+
+TEST_CASE("a model in several pieces has one ball round them all") {
+    // Triangles of 1.82 m about their middles, their second piece moved or enlarged
+    const auto ballOf = [](const std::vector<float>& place, const std::vector<float>& size) {
+        File file;
+        file.node(0, {{"TRANSLATION", file.add({0, 0, 0}, 3)}, {"SCALE", file.add({1, 1, 1}, 3)}}, placed("lamp", 0, 0));
+        file.node(1, {{"TRANSLATION", file.add(place, 3)}, {"SCALE", file.add(size, 3)}}, placed("lamp", 0, 0));
+        file.json()["nodes"][0]["extras"]["city"] = true;
+        const lcd::Scenery made = file.read();
+        REQUIRE(made.tiles.size() == 1);
+        CHECK(made.tiles[0].levels[0].groups.size() == 2);
+        return made.tiles[0];
+    };
+    const float one = std::hypot(1.0F, 1.5F, 0.25F);
+    // Beside each other: as far as both reach
+    const lcd::Scenery::Tile apart = ballOf({10, 0, 0}, {1, 1, 1});
+    CHECK(apart.reach == doctest::Approx(5.0F + one));
+    CHECK(apart.centre[0] == doctest::Approx(5.0));
+    CHECK(apart.centre[1] == doctest::Approx(1.5));
+    // One within the other, either way round
+    const lcd::Scenery::Tile small = ballOf({0, 1.4F, 0.2F}, {0.1F, 0.1F, 0.1F});
+    CHECK(small.reach == doctest::Approx(one));
+    CHECK(small.centre[1] == doctest::Approx(1.5));
+    const lcd::Scenery::Tile large = ballOf({0, -10, 0}, {10, 10, 10});
+    CHECK(large.reach == doctest::Approx(10.0F * one));
+    CHECK(large.centre[1] == doctest::Approx(5.0));
+}
+
+TEST_CASE("the mirrors show a city near by, a level plainer") {
+    const lcd::Scenery made = town().read();
+    lcd::Scenery::Tile house = made.tiles[1];
+    const auto from = [&](double away) {
+        return std::array<float, 3>{static_cast<float>(-away) - house.reach, 1.5F, 0.25F};
+    };
+    CHECK(house.reach < 2.2F);
+    CHECK_FALSE(lcd::levelAside(house, 0, from(5)));
+    house.reach = 2.3F;
+    CHECK(lcd::levelAside(house, 0, from(5)) == 1);
+    CHECK(lcd::levelAside(house, 2, from(100)) == 2);
+    CHECK(lcd::levelAside(house, 2, from(169)) == 2);
+    CHECK_FALSE(lcd::levelAside(house, 2, from(171)));
+    // A forest's tile goes by its level alone
+    lcd::Scenery wood = threeLevels(false);
+    CHECK(lcd::levelAside(wood.tiles[0], 2, from(5000)) == 2);
+    wood.tiles[0].levels[2].from = 360.0;
+    CHECK_FALSE(lcd::levelAside(wood.tiles[0], 2, from(5)));
+}
+
+TEST_CASE("a city's cut-outs are leaves by their names, and its levels must match") {
+    File file = town();
+    file.json()["materials"][0]["name"] = "MI_MapleLeaf_A";
+    CHECK(file.read().model.materials[0].leaf);
+    file.json()["materials"][0]["name"] = "MI_Fence_08";
+    const lcd::Scenery fence = file.read();
+    CHECK(fence.model.materials[0].coverage);
+    CHECK_FALSE(fence.model.materials[0].leaf);
+    CHECK_FALSE(fence.model.materials[0].doubleSided);
+    file.json()["materials"][0]["name"] = "MI_Bush01";
+    CHECK(file.read().model.materials[0].leaf);
+    // One house where the other levels have two
+    File other = town();
+    other.node(0, {{"TRANSLATION", other.add({0, 0, 0}, 3)}}, placed("house", 3, 80));
+    CHECK_THROWS_AS(other.read(), std::runtime_error);
 }

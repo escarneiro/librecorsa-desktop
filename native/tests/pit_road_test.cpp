@@ -108,7 +108,8 @@ TEST_CASE("the pit road, its ground and walls are built as the web builds them")
         const bool conform = data.mesh && data.mesh->conformSurfaces;
 
         // As circuitColliders takes the steps, to see what is added on the way
-        const std::optional<std::vector<lcd::GroundLayer>> layers = lcd::modelGroundLayers(model, conform, data.mesh && data.mesh->scanRunoff);
+        const std::optional<std::vector<lcd::GroundLayer>> layers = lcd::modelGroundLayers(model, conform, data.mesh && data.mesh->scanRunoff,
+                                                 data.mesh && data.mesh->ownGround);
         REQUIRE(layers);
         lcd::MeshGround ground(*layers, data.surfaces, conform);
         REQUIRE(data.pitLane);

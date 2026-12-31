@@ -174,8 +174,13 @@ TrackMesh trackMesh(const Json& from) {
         }
     out.cutMaterials = strings(from, "cutMaterials");
     out.conformSurfaces = from.value("conformSurfaces", false);
-    // as the web reads it (`mesh?.scanRunoff === true`): anything but true is no
-    out.scanRunoff = from.contains("scanRunoff") && from.at("scanRunoff").is_boolean() && from.at("scanRunoff").get<bool>();
+    // as the web reads them (`mesh?.scanRunoff === true`): anything but true is no
+    const auto isTrue = [&from](const char* key) {
+        const auto found = from.find(key);
+        return found != from.end() && found->is_boolean() && found->get<bool>();
+    };
+    out.scanRunoff = isTrue("scanRunoff");
+    out.ownGround = isTrue("ownGround");
     out.scenery = strings(from, "scenery");
     out.barrierMeshes = strings(from, "barrierMeshes");
     if (const auto areas = from.find("barrierAreas"); areas != from.end())
@@ -316,6 +321,10 @@ TrackData parseTrack(std::string_view json, std::string id) {
         out.grid = list(file, "spawnGrid", gridSlot);
         if (const auto lane = file.find("pitLane"); lane != file.end() && lane->is_object())
             out.pitLane = pitLane(*lane);
+        if (const auto streets = file.find("streets"); streets != file.end() && streets->is_object())
+            if (const auto closed = streets->find("closed"); closed != streets->end())
+                for (const std::vector<double>& c : numberRows(*closed, 6))
+                    out.closedStreets.push_back({{c[0], c[1], c[2]}, c[3], c[4], c[5]});
         if (const auto boxes = about.find("pitboxes"); boxes != about.end())
             out.pitBoxes = jsNumber(*boxes);
         check(out);

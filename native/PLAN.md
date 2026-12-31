@@ -317,8 +317,17 @@ drawing that converted ones never did, tried on the Nordschleife (github.com/lib
   `leaf-shading.ts` of `bac648e5e`): plainer trees further out, changed one by one or by tiles, shadows, mirrors, fewer on
   Medium and Low. A file that can't be read is left out with a message. Left out: cities, light through the leaves, the
   crowns' own ambient light, trackside cameras moved out from behind the trees, the detail of plain meshes in such files
-- [ ] Not begun: a circuit's own meshes with levels (`attachCircuitTiles`; the Nordschleife draws both at once now),
-  `mesh.ownGround`
+- [x] **C.3** Six circuits that come with the releases: the Nordschleife, Madring, Yas Marina, Mugello, Town13 and RISE Motordrome.
+  Their files are never in git: `packaging/content/pack.py` makes their packages from `def-content/` on the maintainer's disk
+  (Mugello's sign logos painted out), and the release builds take them in and stop when one is missing. The Credits panel
+  names their authors, licences and sources from the packages themselves. A player's own copy of one counts before it.
+  For them: `mesh.ownGround`; meshes without normals; nodes that a file's scene leaves out aren't drawn; and Town13's city
+  (`content/scenery`, `content/city_streets`, after `city-scenery.ts`, `city-road-texture.ts` and `road-closures.ts`): 28,000
+  houses, lamps and trees, each with its own level, merged models for their shadows, barriers where streets end. Left out of
+  the city: its traffic lights, lit windows and street lamps at night, traffic, people, see-through glass, and the light its
+  houses keep from the streets
+- [ ] Not begun: a circuit's own meshes with levels (`attachCircuitTiles`; the Nordschleife draws both at once now); the five
+  cars that come with the releases; downloading the rest
 
 ### Milestone 8: racing
 

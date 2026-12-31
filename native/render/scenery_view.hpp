@@ -32,7 +32,8 @@ public:
     /// @param frame which of the frames in flight this is; the card has finished its last one
     /// @param density how many of the copies are there, 0 to 1
     /// @param reach how much further out the levels change, where they do so copy by copy
-    void prepare(std::size_t frame, const ModelView::Scene& scene, double density, double reach);
+    /// @param cityReach the same for a city
+    void prepare(std::size_t frame, const ModelView::Scene& scene, double density, double reach, double cityReach);
     /// Between SunShadow::begin and end, aimed at that map
     void drawShadow(VkCommandBuffer commands, std::size_t cascade) const;
     void draw(VkCommandBuffer commands) const;
@@ -93,6 +94,7 @@ private:
     std::vector<Scenery::Copy> copies_;
     std::vector<Scenery::Tile> tiles_;
     bool blends_;
+    bool city_;
     bool multisampled_;
     SceneryPicker picker_;
     /// Of all levels, each once; and for each tile, each level's place there

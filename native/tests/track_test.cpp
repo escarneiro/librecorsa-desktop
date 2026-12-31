@@ -323,6 +323,26 @@ TEST_CASE("a broken circuit's file says what is wrong") {
         CHECK_FALSE(errorFor(whole.substr(0, size)).empty());
 }
 
+TEST_CASE("a free-roam map's closed streets are read") {
+    const std::string head = R"({"metadata":{"name":"Hilly test track",)";
+    const auto streets = [&](const std::string& closed) {
+        return lcd::parseTrack(hillyWith(head, R"({"streets":)" + closed + "," + head.substr(1)), "hilly").closedStreets;
+    };
+    CHECK(lcd::parseTrack(textOf(kTestPadFile), "pad").closedStreets.empty());
+    const std::vector<lcd::ClosedStreet> made =
+        streets(R"({"version":1,"closed":[[-785.5,3.9,188.6,-1,0,6.8],[1,2,3],[1,2,3,"a",5,6],[4,5,6,0,1,13.6]]})");
+    REQUIRE(made.size() == 2);
+    CHECK(made[0].middle.x == -785.5);
+    CHECK(made[0].middle.y == 3.9);
+    CHECK(made[0].middle.z == 188.6);
+    CHECK(made[0].outX == -1.0);
+    CHECK(made[0].outZ == 0.0);
+    CHECK(made[0].width == 6.8);
+    CHECK(made[1].outZ == 1.0);
+    CHECK(streets("{}").empty());
+    CHECK(streets("[]").empty());
+}
+
 // `metadata.mesh.scanRunoff`: only a true says the bands lie on the mod's own heights; absent, false or not a boolean,
 // the fitting moves them, as the web reads it (`mesh?.scanRunoff === true`)
 TEST_CASE("a circuit's file says whether its bands are fitted") {
@@ -340,4 +360,9 @@ TEST_CASE("a circuit's file says whether its bands are fitted") {
     CHECK_FALSE(mesh(R"(,"scanRunoff":false)")->scanRunoff);
     CHECK_FALSE(mesh(R"(,"scanRunoff":1)")->scanRunoff);
     CHECK_FALSE(mesh(R"(,"scanRunoff":"yes")")->scanRunoff);
+    // `ownGround` alike, and neither says the other
+    CHECK_FALSE(mesh(R"(,"scanRunoff":true)")->ownGround);
+    CHECK(mesh(R"(,"ownGround":true)")->ownGround);
+    CHECK_FALSE(mesh(R"(,"ownGround":true)")->scanRunoff);
+    CHECK_FALSE(mesh(R"(,"ownGround":1)")->ownGround);
 }

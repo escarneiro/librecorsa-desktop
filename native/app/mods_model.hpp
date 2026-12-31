@@ -52,10 +52,14 @@ class ModsModel : public QObject {
     /// There is a circuit among them
     Q_PROPERTY(bool pickedCircuits READ pickedCircuits NOTIFY pickedChanged)
     Q_PROPERTY(QObject* converter READ converterPanel CONSTANT)
+    /// Whose cars and circuits come with the game: [{title, lead}], for the Credits panel, `lead` in styled text
+    Q_PROPERTY(QVariantList shippedCredits READ shippedCredits NOTIFY changed)
 
 public:
     explicit ModsModel(QObject* parent = nullptr);
     ~ModsModel() override;
+
+    QVariantList shippedCredits() const { return shippedCredits_; }
 
     /// Where packages are, and those found there at the start
     /// @param usual the player's own folder when none was chosen
@@ -145,6 +149,7 @@ private:
     int looks_ = 0;
     std::map<QString, std::filesystem::path> removable_;
     std::function<std::string(const std::filesystem::path&)> remover_;
+    QVariantList shippedCredits_;
     QVariantList packages_;
     bool changed_ = false;
     QString busy_;

@@ -27,6 +27,10 @@ QString converterBundle();
 /// Where they are set up, with what they run on: on this computer only, as it is hundreds of megabytes
 QString converterFolder();
 
+/// The cars and circuits sent with the program (native/packaging/content/pack.py makes them; the repository has none);
+/// empty where there are none
+QString shippedFolder();
+
 /// While running from the repository the web version's `public/mods`, if there is one; empty otherwise
 QString repositoryModFolder();
 

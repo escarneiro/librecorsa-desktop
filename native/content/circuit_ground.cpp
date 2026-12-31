@@ -597,7 +597,8 @@ GroundLayer layerOf(const GroundScene& scene, std::size_t source, bool roadColli
 
 } // namespace
 
-std::optional<std::vector<GroundLayer>> modelGroundLayers(const Model& model, bool fitted, bool scanRunoff) {
+std::optional<std::vector<GroundLayer>> modelGroundLayers(const Model& model, bool fitted, bool scanRunoff,
+                                                          bool ownGround) {
     GroundScene scene(model);
     const ThreeTree& tree = scene.tree;
     if (std::ranges::none_of(tree.objects, [](const ThreeObject& o) { return o.name == kRoadCollider; }))
@@ -605,7 +606,8 @@ std::optional<std::vector<GroundLayer>> modelGroundLayers(const Model& model, bo
     if (fitted) {
         conform(scene, scanRunoff);
         // After the fitting: the pieces kept of a face split here lie in its fitted plane
-        clearOverRoad(scene);
+        if (!ownGround)
+            clearOverRoad(scene);
     }
     std::optional<std::size_t> road;
     std::vector<std::size_t> sources;

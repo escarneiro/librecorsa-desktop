@@ -884,7 +884,9 @@ FocusScope {
     Component {
         id: creditsPanel
 
-        CreditsPanel {}
+        CreditsPanel {
+            shipped: title.scene.mods.shippedCredits
+        }
     }
     Component {
         id: modsPanel
