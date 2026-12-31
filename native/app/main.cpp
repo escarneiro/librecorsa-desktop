@@ -527,6 +527,8 @@ int main(int argc, char** argv) {
                     std::printf("simulation: %.1f us a step, %llu missed, %.2f ms late at most\n",
                                 kept->stepMs * 1000.0, static_cast<unsigned long long>(kept->missed),
                                 kept->longestDelayMs);
+                std::printf("sound: %d gaps so far, %d in the car's\n", window.sound().gaps(),
+                            window.scene().carSoundGaps());
             }
             second = {};
         };

@@ -8,6 +8,7 @@
 #include <utility>
 
 #if LCD_HAVE_MUSIC
+#include <SDL3/SDL_thread.h>
 #include <SDL3_sound/SDL_sound.h>
 #endif
 
@@ -218,6 +219,10 @@ void MusicReader::run() {
             // Soon enough: 4 s are ahead
             wake_.wait_for(hold, std::chrono::milliseconds(mine.empty() ? 1000 : 100));
     }
+#if LCD_HAVE_MUSIC
+    // What SDL keeps for a thread it didn't make
+    SDL_CleanupTLS();
+#endif
 }
 
 } // namespace lcd

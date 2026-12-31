@@ -176,7 +176,7 @@ TEST_CASE("the drive's player plays the other cars and the spotter as it is told
             lcd::CarSoundInputs mine;
             mine.stalled = true;
             player.set(mine);
-            for (int i = 0; i < 70; i++) {
+            for (int i = 0; i < 100; i++) {
                 tell(player);
                 std::this_thread::sleep_for(std::chrono::milliseconds(16));
             }
