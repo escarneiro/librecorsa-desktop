@@ -20,6 +20,18 @@ namespace lcd {
 
 using namespace career;
 
+QString figure(double n, int most) {
+    static const QLocale kWords(QLocale::English, QLocale::UnitedStates);
+    QString out = kWords.toString(n, 'f', most);
+    if (out.contains('.')) {
+        while (out.endsWith('0'))
+            out.chop(1);
+        if (out.endsWith('.'))
+            out.chop(1);
+    }
+    return out;
+}
+
 namespace {
 
 QString text(std::string_view from) {
@@ -34,19 +46,6 @@ template <typename E> std::size_t at(E value) {
 QString whole(double n) {
     static const QLocale kWords(QLocale::English, QLocale::UnitedStates);
     return kWords.toString(n, 'f', 0);
-}
-
-/// With as many decimals as it needs, `most` at most
-QString figure(double n, int most) {
-    static const QLocale kWords(QLocale::English, QLocale::UnitedStates);
-    QString out = kWords.toString(n, 'f', most);
-    if (out.contains('.')) {
-        while (out.endsWith('0'))
-            out.chop(1);
-        if (out.endsWith('.'))
-            out.chop(1);
-    }
-    return out;
 }
 
 /// "1 lap", "3 laps"
@@ -180,29 +179,6 @@ QString mulliganText(int allowed) {
     return bonus > 0.0 ? QStringLiteral("+%1 pts bonus").arg(whole(bonus)) : QStringLiteral("No bonus");
 }
 
-QString objectiveTitle(const Objective& objective) {
-    const QString target = figure(objective.target, 1);
-    switch (objective.kind) {
-    case Objective::Kind::PoleThreat:
-        return QStringLiteral("Qualify P%1 or better").arg(target);
-    case Objective::Kind::QualifyPro:
-        return QStringLiteral("Average qualifying P%1 or better").arg(target);
-    case Objective::Kind::PodiumThreat:
-        return QStringLiteral("Finish P%1 or better").arg(target);
-    case Objective::Kind::Consistent:
-        return QStringLiteral("Average finish P%1 or better").arg(target);
-    case Objective::Kind::CleanRacer:
-        return "Finish " + counted(objective.target, "clean race", "clean races");
-    case Objective::Kind::LeadTheCharge:
-        return "Lead " + counted(objective.target, "lap", "laps");
-    case Objective::Kind::PutInTheWork:
-        return QStringLiteral("Complete %1% of race laps").arg(target);
-    case Objective::Kind::FastestLap:
-        return QStringLiteral("Set the fastest lap");
-    }
-    return {};
-}
-
 const char* objectiveIcon(Objective::Kind kind) {
     constexpr std::array<const char*, 8> kIcons{"grid",        "lapTimes",  "podium", "racingLine",
                                                 "trackLimits", "chequered", "drive",  "lapTimes"};
@@ -302,6 +278,29 @@ RaceSettings plainRace(const RoundResult& round) {
 }
 
 } // namespace
+
+QString objectiveTitle(const Objective& objective) {
+    const QString target = figure(objective.target, 1);
+    switch (objective.kind) {
+    case Objective::Kind::PoleThreat:
+        return QStringLiteral("Qualify P%1 or better").arg(target);
+    case Objective::Kind::QualifyPro:
+        return QStringLiteral("Average qualifying P%1 or better").arg(target);
+    case Objective::Kind::PodiumThreat:
+        return QStringLiteral("Finish P%1 or better").arg(target);
+    case Objective::Kind::Consistent:
+        return QStringLiteral("Average finish P%1 or better").arg(target);
+    case Objective::Kind::CleanRacer:
+        return "Finish " + counted(objective.target, "clean race", "clean races");
+    case Objective::Kind::LeadTheCharge:
+        return "Lead " + counted(objective.target, "lap", "laps");
+    case Objective::Kind::PutInTheWork:
+        return QStringLiteral("Complete %1% of race laps").arg(target);
+    case Objective::Kind::FastestLap:
+        return QStringLiteral("Set the fastest lap");
+    }
+    return {};
+}
 
 QVariantMap CareerPages::car(const std::string& id) const {
     const std::optional<std::string> own = here_.car(id);

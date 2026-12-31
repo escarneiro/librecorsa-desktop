@@ -160,6 +160,43 @@ TEST_CASE("each call has a number of its own, in the next race too, and nothing 
     CHECK(control.calls(1.5).front().id > first + 1);
 }
 
+TEST_CASE("what the player was called for is kept, by lap") {
+    using Call = RaceIncidents::PlayerCall;
+    RaceIncidents control;
+    control.start(4, 3);
+    // The lap of the contact, not of the call
+    control.playerLap = 2;
+    control.judge(1.0, std::vector{hit(3, 0, 5.0)});
+    control.judge(2.0, std::vector{Incident{.kind = Incident::Kind::Spin, .car = 0}});
+    control.playerLap = 3;
+    control.judge(6.0, {});
+    REQUIRE(control.penalty(3) == 5.0);
+    CHECK(control.playerCalls() == std::vector{Call{2, RaceFault::Collision}});
+    // Another's isn't the player's
+    control.judge(6.1, std::vector{hit(1, 2, 5.0)});
+    control.judge(6.2, std::vector{Incident{.kind = Incident::Kind::Spin, .car = 2}});
+    control.judge(6.9, {});
+    control.judge(12.0, {});
+    REQUIRE(control.penalty(1) == 5.0);
+    CHECK(control.playerCalls().size() == 1);
+    control.penalise(13.0, 3, 5.0, RaceFault::PitSpeeding, 60.0);
+    control.penalise(13.0, 0, 5.0, RaceFault::BlueFlag);
+    control.call(14.0, {.kind = RaceCall::Kind::Warning, .car = 3, .why = RaceFault::Passed});
+    CHECK(control.playerCalls() ==
+          std::vector{Call{2, RaceFault::Collision}, Call{3, RaceFault::PitSpeeding}});
+    // One without a consequence
+    control.judge(20.0, std::vector{hit(3, 1, 5.0)});
+    control.judge(26.0, {});
+    // The other's fault isn't the player's
+    control.playerLap = 4;
+    control.judge(40.0, std::vector{hit(1, 3, 5.0)});
+    control.judge(46.0, {});
+    REQUIRE(control.playerCalls().size() == 3);
+    CHECK(control.playerCalls().back() == Call{3, RaceFault::HitAhead, true});
+    control.start(4, 3);
+    CHECK(control.playerCalls().empty());
+}
+
 TEST_CASE("a disqualification is told by name") {
     RaceIncidents control;
     control.start(3, 2);

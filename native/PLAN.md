@@ -480,12 +480,17 @@ as before.
   history and its dialogs. Side by side with 15 of the web's kit pages. Other than in the web: a series of the ladder opens in a
   dialog, not beside it, and "Practice" stands in the lap board's place. A round whose car or circuit isn't here can't be started
 
+- [x] **9.15** A round driven: from the career's screen to its car and circuit (loaded for it, and never kept as the player's
+  choice), a test day with its lap to beat, qualifying and the race on the round's own terms against the career's rivals, the
+  championship in the pause menu and on the podium, the result filed at once, a restart for a mulligan, and a round left half way
+  settled. The championship line equals the web's for 300 made-up results. Other than in the web, the restart key asks first, and
+  "Back to career" stands in the pause menu too. Tried with stand-ins on the Test Pad only, as no career car is here
+
 9.5 is postponed by the user (2026-12-28).
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [ ] | **9.5** Telemetry over UDP for dashboards, SimHub and motion rigs (`telemetry-out.ts`), 60 a second in the web's format, sent by the program itself without a bridge; off until switched on, to this computer or one in the home network | S | The packets equal the web's for the same drive; a small listener gets them |
-| [ ] | **9.15** A round driven (`useCareerDrive.ts`): test day, qualifying and race on the round's own terms, the pause menu's panel, the championship on the podium, the debrief, retries and a round left half way | L | A season from its first round to its promotion |
 | [ ] | **9.16** The show before a round (`pre-race/`, `show-timeline.ts`, `circuit-stage.ts`): title, circuit drawn in 3D, flight, tyres, grid, and its row; silent until the music comes (milestone 10). Then the whole milestone's check: cost, memory, sanitizers | L | The scenes come at the web's times, and a press moves on; a career round from the show to the podium, by a person |
 
 Left to milestone 11, as they need the online boards: time trials and the weekly challenge (`time-trial.ts`), the lap board and

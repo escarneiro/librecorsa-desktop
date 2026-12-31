@@ -18,7 +18,7 @@ namespace lcd {
 
 namespace {
 
-constexpr std::array kDrivers{
+const std::array kDrivers{
     DriverProfile{"KIG", 0xff8000, 0.975, 0.2, 0.05},  DriverProfile{"MUS", 0xee1a10, 0.968, 0.5, -0.05},
     DriverProfile{"NYA", 0x27f4d2, 0.961, -0.3, 0.08}, DriverProfile{"RUB", 0x636af4, 0.954, 0.3, -0.03},
     DriverProfile{"HUY", 0xb6babd, 0.947, -0.5, 0.0},  DriverProfile{"GIS", 0x109e75, 0.951, 0.6, -0.06},

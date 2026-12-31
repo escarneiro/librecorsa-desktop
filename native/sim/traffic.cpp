@@ -20,7 +20,8 @@ Traffic::Traffic(const Wish& wish, const Track& track, Ground* ground, const Wal
     : track_(track), field_(track), apart_(wish.apart) {
     if (wish.kinds.empty() || track.data().pointToPoint)
         return;
-    const std::span<const DriverProfile> profiles = driverProfiles();
+    const std::span<const DriverProfile> profiles =
+        wish.drivers.empty() ? driverProfiles() : std::span<const DriverProfile>(wish.drivers);
     for (std::size_t i = 0; i < wish.cars; i++) {
         cars_.push_back(
             std::make_unique<DrivenCar>(wish.kinds[i % wish.kinds.size()], track, ground, walls, edges));

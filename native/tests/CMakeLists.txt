@@ -208,6 +208,7 @@ add_executable(lcd_career_tests
     career_test.cpp
     career_file_test.cpp
     career_view_test.cpp
+    driven_round_test.cpp
     main.cpp
     round_tally_test.cpp)
 target_include_directories(lcd_career_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

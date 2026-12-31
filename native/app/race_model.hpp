@@ -92,7 +92,8 @@ public:
     /// @param waits the car stands still for a menu: cards and battles aren't seen meanwhile
     /// @returns the tone that is due
     std::optional<RaceCue> update(const DriveState& car, const std::array<double, 2>& launchRevs,
-                                  const PlayerSettings& settings, double nowMs, bool waits);
+                                  const PlayerSettings& settings, const RaceDrivers& drivers, double nowMs,
+                                  bool waits);
     /// No car is driven
     void clear();
 
@@ -140,7 +141,7 @@ signals:
 private:
     /// Another race: nothing of the last one's cards and battles
     void forget();
-    void showOrder(const PlayerSettings& settings);
+    void showOrder(const PlayerSettings& settings, const RaceDrivers& drivers);
     void showResults();
     void showCall(const PlayerSettings& settings);
     /// After showCall

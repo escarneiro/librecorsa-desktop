@@ -34,7 +34,7 @@ namespace lcd {
 
 struct DriverProfile {
     /// Three letters, on boards and maps
-    std::string_view code;
+    std::string code;
     /// 0xRRGGBB
     std::uint32_t colour = 0;
     /// Share of the car's limits that it drives at, at the usual skill

@@ -4,6 +4,7 @@
 #include "sim/flying_start.hpp"
 #include "sim/race.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace lcd {
@@ -27,6 +28,7 @@ std::optional<double> PlayerLimits::usualTime(double from, double to) {
 
 void PlayerLimits::newRun(std::optional<LimitsRules> rules) {
     limits_.reset(rules);
+    marks_ = {};
     car_.judgedLater = rules.has_value();
     car_.undecided = false;
     run_++;
@@ -80,6 +82,18 @@ void PlayerLimits::judge(double seconds, Race* race) {
                        .z = at.position.z,
                        .wall = car_.wallContact(),
                        .wallRule = walls});
+    if (race != nullptr && race->phase() == RaceState::Phase::Racing) {
+        const int lap = race->playerLap();
+        if (verdict) {
+            // By the race's laps: the car counts its own from its first time over the line
+            const int its = std::max(1, verdict->lap + lap - times.lap);
+            marks_.off.push_back(its);
+            if (verdict->costsLap())
+                marks_.strikes.push_back(its);
+        }
+        if (car_.autopilotDrives && (marks_.autopilot.empty() || marks_.autopilot.back() != lap))
+            marks_.autopilot.push_back(lap);
+    }
     if (verdict && verdict->costsLap() && verdict->lap == times.lap)
         car_.spoilLap();
     car_.undecided = limits_.undecided();

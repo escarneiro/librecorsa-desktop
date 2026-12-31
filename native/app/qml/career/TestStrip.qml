@@ -97,7 +97,7 @@ Well {
         anchors.rightMargin: 15
         anchors.verticalCenter: parent.verticalCenter
         icon: "play"
-        text: "Start test day"
+        text: strip.careers.loading ? "Loading…" : "Start test day"
         reason: strip.drivable ? "" : "Its car or circuit isn't installed."
         onClicked: strip.careers.testDay()
     }

@@ -15,6 +15,10 @@ namespace lcd {
 
 struct GameContent;
 
+/// With so many decimals at the most
+QString figure(double n, int most);
+QString objectiveTitle(const career::Objective& objective);
+
 /// The career's screens in words, for QML (the web's `src/components/career`, in English). Cars and circuits
 /// that aren't here keep their names and are marked `missing`.
 ///

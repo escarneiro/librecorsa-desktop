@@ -1,6 +1,7 @@
 #pragma once
 
 #include "career/career.hpp"
+#include "sim/lap_marks.hpp"
 
 #include <map>
 #include <optional>
@@ -58,14 +59,6 @@ struct RaceView {
     std::vector<Result> results{};
     std::vector<Qualified> qualifying{};
     std::vector<Call> calls{};
-};
-
-/// Of the player's laps, by number: one for each strike and each trip off the road, and those that the
-/// autopilot drove any of
-struct LapMarks {
-    std::vector<int> strikes{};
-    std::vector<int> off{};
-    std::vector<int> autopilot{};
 };
 
 class RoundTally {

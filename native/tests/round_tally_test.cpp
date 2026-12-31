@@ -68,8 +68,8 @@ TEST_CASE("what a round's race tells of the player, as the web counts it") {
                 tally.see(view, static_cast<int>(realism - lcd::kRealismOrder.begin()), race["laps"]);
             }
             CAPTURE(seen);
-            const LapMarks marks{read["marks"]["strikes"], read["marks"]["offs"],
-                                 read["marks"].value("autopilot", std::vector<int>{})};
+            const lcd::LapMarks marks{read["marks"]["strikes"], read["marks"]["offs"],
+                                      read["marks"].value("autopilot", std::vector<int>{})};
             const RoundTally::Live live = tally.live(view.calls, marks);
             CHECK(Json{{"lapsDone", live.lapsDone},
                        {"cleanLaps", live.cleanLaps},

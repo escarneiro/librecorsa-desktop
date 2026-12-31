@@ -15,8 +15,10 @@ void RaceShow::restart() {
 
 void RaceShow::update(const std::optional<Frame>& frame, const PlayerSettings& settings) {
     race_ = frame ? frame->race : nullptr;
-    if (frame)
+    if (frame) {
         drivers_ = frame->drivers;
+        career_ = frame->career;
+    }
     const double seconds = frame ? frame->seconds : 0.0;
     const bool grid = race_ != nullptr && race_->phase == RaceState::Phase::Lights && !race_->formation;
     startShare_ = start_.update({.wanted = settings.startCamera,
@@ -85,8 +87,9 @@ void RaceShow::showBoard() {
     hud::PodiumBoard now;
     if (podium_.stage() == Podium::Stage::Board && race_ != nullptr)
         now = hud::podiumBoard(race_->results, race_->closed);
-    if (now == board_)
+    if (now == board_ && career_ == shownCareer_)
         return;
+    shownCareer_ = career_;
     board_ = std::move(now);
     shownBoard_.clear();
     if (!board_.podium.empty()) {
@@ -113,6 +116,19 @@ void RaceShow::showBoard() {
             QVariantMap fastest = drivers_.driver(board_.fastest->car);
             fastest["lap"] = QString::fromStdString(board_.fastest->lap);
             shownBoard_["fastest"] = fastest;
+        }
+        if (career_) {
+            const auto points = [](int n, const char* more) {
+                return QString::number(n) + QLatin1String(n == 1 ? " pt" : " pts") + QLatin1String(more);
+            };
+            QVariantMap championship{{"scored", career_->points > 0 ? "+" + points(career_->points, "")
+                                                                    : QStringLiteral("No points")},
+                                     {"total", points(career_->total, " total")}};
+            if (career_->place) {
+                championship["place"] = QStringLiteral("Championship P%1").arg(*career_->place);
+                championship["moved"] = career_->was.value_or(*career_->place) - *career_->place;
+            }
+            shownBoard_["championship"] = championship;
         }
     }
     emit boardChanged();

@@ -104,7 +104,7 @@ compared with what the web version gives for the same inputs.
 | 7: graphics | Done, up to the web version's High quality |
 | 8: racing | Done: qualifying, races with their starts, stops, damage, penalties and flags, and the podium |
 | The rest of the HUD | Done: all sixteen layouts and an editor |
-| 9: laps, replay and career | Under way: kept laps, the ghost, telemetry and the replay are done |
+| 9: laps, replay and career | Under way: kept laps, the ghost, telemetry, the replay with its videos and the career's rounds are done; the career's own cars and circuits are still to come |
 | 10 to 12: full sound, online, more hardware | Later |
 
 ### What works now
@@ -144,7 +144,7 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- The career, telemetry for dashboards and motion rigs, saving the replay as a video, the other cars' sound, online play, triple screens and VR.
+- The career's own cars and circuits, telemetry for dashboards and motion rigs, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the

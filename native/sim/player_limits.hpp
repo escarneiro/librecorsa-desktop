@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/lap_delta.hpp"
+#include "sim/lap_marks.hpp"
 #include "sim/live_guide.hpp"
 #include "sim/track_limits.hpp"
 
@@ -36,6 +37,8 @@ public:
 
     LimitsReading reading() const { return limits_.reading(); }
     const TrackLimits& limits() const { return limits_; }
+    /// Of its race so far
+    const LapMarks& marks() const { return marks_; }
 
 private:
     std::optional<double> usualTime(double from, double to);
@@ -50,6 +53,7 @@ private:
     /// Worked out when it is first asked for
     std::optional<CarGuides> guides_;
     TrackLimits limits_;
+    LapMarks marks_;
 };
 
 } // namespace lcd

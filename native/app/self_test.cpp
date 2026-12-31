@@ -60,7 +60,7 @@ QQuickItem* visibleItem(QQuickItem* from, const QString& name) {
 
 constexpr int kFramesPerSize = 12;
 constexpr int kConverterStages = 5;
-constexpr int kDeadlineMs = 120'000;
+constexpr int kDeadlineMs = 240'000;
 constexpr std::array<QSize, 6> kSizes{QSize(960, 540), QSize(640, 360), QSize(1100, 700),
                                       QSize(333, 777), QSize(1, 1),     QSize(1280, 720)};
 
@@ -1706,15 +1706,280 @@ const char* SelfTest::contentStep(int k) {
         scene.drive();
         next();
         return nullptr;
-    default:
+    case 8:
         if (since < 5)
             return nullptr;
         if (!scene.live() || scene.racing() || scene.liveState()->race || scene.othersMoving() > 0)
             return "a race's cars stayed for the drive after it";
         scene.toTitle();
+        if (!scene.chooseCircuit(kCopiedTrack))
+            return "a circuit couldn't be chosen after a race";
+        next();
+        return nullptr;
+    case 9:
+        if (!shows(kDefaultCarId, kCopiedTrack))
+            return since > kLoadFrames ? "the circuit chosen after a race didn't come" : nullptr;
+        if (const char* problem = askForRound())
+            return problem;
+        next();
+        return nullptr;
+    case 10:
+        if (!scene.careers().trouble().isEmpty())
+            return "a career's round couldn't be loaded";
+        if (!scene.racing())
+            return since > kLoadFrames ? "a career's round never started" : nullptr;
+        if (const char* problem = tryRound())
+            return problem;
+        next();
+        return nullptr;
+    case 11:
+        // The player's own car comes back, the circuit stays
+        if (!shows(kDefaultCarId, kDefaultTrackId))
+            return since > kLoadFrames ? "the player's car didn't come back after a career's round" : nullptr;
+        if (const PlayerSettings& kept = scene.settings();
+            kept.car == kCopiedCar || kept.track == kDefaultTrackId ||
+            std::ranges::find(kept.library.recentCars, kCopiedCar) != kept.library.recentCars.end())
+            return "a career's car or circuit was kept as the player's choice";
+        scene.careers().race();
+        next();
+        return nullptr;
+    case 12:
+        if (!scene.racing())
+            return since > kLoadFrames ? "a career's round never started again" : nullptr;
+        if (const char* problem = tryRoundsEnd())
+            return problem;
+        next();
+        return nullptr;
+    case 13:
+        if (!shows(kDefaultCarId, kDefaultTrackId))
+            return since > kLoadFrames ? "the player's car didn't come back after a career's result"
+                                       : nullptr;
+        scene.careers().testDay();
+        next();
+        return nullptr;
+    case 14:
+        if (!scene.live())
+            return since > kLoadFrames ? "a test day never started" : nullptr;
+        if (const char* problem = tryTestDay())
+            return problem;
+        next();
+        return nullptr;
+    default:
+        if (!shows(kDefaultCarId, kDefaultTrackId))
+            return since > kLoadFrames ? "the player's car didn't come back after a test day" : nullptr;
+        scene.careers().useFolder(std::nullopt);
         contentDone_ = true;
         return nullptr;
     }
+}
+
+const char* SelfTest::askForRound() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    scene.useSettings(
+        SettingsFile(std::filesystem::path(careerFolder_.path().toStdString()) / "settings.json"));
+    careers.useFolder(careerFolder_.path().toStdString());
+    if (!careers.begin(0, careers.starts(0).first().toMap().value("id").toString()) || !careers.startSeason())
+        return "a career's season couldn't be started";
+    const career::Season& season = *careers.save().careers.front().season;
+    careers.changeRace({{"qualifying", 0}, {"adaptive", true}});
+    if (careers.career().value("drivable").toBool())
+        return "a round can be driven without its car and circuit";
+    QJsonObject circuits;
+    for (const std::string& circuit : season.settings.circuits)
+        circuits[QString::fromStdString(circuit)] = kDefaultTrackId;
+    const QJsonObject others{{"cars", QJsonObject{{QString::fromStdString(season.settings.car), kCopiedCar}}},
+                             {"circuits", circuits}};
+    if (!scene.standInCareers(QJsonDocument(others).toJson().toStdString()).empty() ||
+        !careers.career().value("drivable").toBool())
+        return "a round can't be driven with others in the places of its car and circuit";
+    careers.askScreen();
+    if (!soon([&] { return visibleItem(root, "careerRace") != nullptr; }))
+        return "the career's screen doesn't show its next round";
+    QMetaObject::invokeMethod(visibleItem(root, "careerRace"), "press");
+    if (!careers.loading() || !scene.loading() ||
+        visibleItem(root, "careerRace")->property("text") != "Loading…")
+        return "a round didn't load its car and circuit";
+    return nullptr;
+}
+
+const char* SelfTest::tryRound() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    const auto season = [&]() -> const career::Season& { return *careers.save().careers.front().season; };
+    if (scene.carId() != kCopiedCar || scene.trackId() != kDefaultTrackId)
+        return "a career's round isn't in its car, on its circuit";
+    if (season().racing != 0)
+        return "a round under way isn't kept as such";
+    if (!soon([&] { return visibleItem(root, "careerScreen") == nullptr; }))
+        return "the career's screen stayed over its round";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights > 0; }))
+        return "a round's lights didn't come on";
+    const RaceState& race = *scene.liveState()->race;
+    if (static_cast<int>(race.order.size()) != season().race.grid || !race.order.back().player ||
+        !race.laps || *race.laps < 3)
+        return "a round isn't raced on its own terms";
+    // Its rivals, not the regular drivers
+    const auto* model = static_cast<RaceModel*>(scene.race());
+    const QString first = model->order().first().toMap().value("code").toString();
+    if (std::ranges::none_of(careers.save().careers.front().rivals, [&](const career::Rival& it) {
+            return it.code == first.toStdString() || it.otherCode == first.toStdString();
+        }))
+        return "a round isn't raced against the career's rivals";
+    if (scene.canFlashback())
+        return "a round can be driven again from a moment of it";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race->phase == RaceState::Phase::Racing; }))
+        return "a round didn't start";
+
+    // Its place in the championship beside the menu, which has nothing of the round's terms
+    pressKey(Qt::Key_Escape);
+    const QQuickItem* panel = nullptr;
+    if (!soon([&] { return (panel = visibleItem(root, "careerPausePanel")) != nullptr; }) ||
+        visibleItem(root, "careerPauseTitle")->property("text").toString().left(10) != "Round 1 of")
+        return "a round's pause doesn't show the championship";
+    if (scene.menuItems().contains("Race settings") || scene.menuItems().contains("Conditions") ||
+        scene.menuItems().last() != "Back to career" || scene.menuItems()[1] != "Restart race")
+        return "a round's pause menu isn't a round's";
+    pressKey(Qt::Key_Escape);
+
+    // Once more for a mulligan, and never without a question
+    const int mulligans = season().settings.mulligans;
+    const auto* card = window_.overlay()->root()->findChild<QObject*>("restartCard");
+    pressKey(Qt::Key_Backspace);
+    if (!scene.paused() || !soon([&] { return card->property("opened").toBool(); }) ||
+        season().mulligansUsed != 0)
+        return "restarting a round didn't ask first";
+    if (!card->property("text").toString().endsWith(
+            QStringLiteral("Uses a mulligan: %1 left.").arg(mulligans)))
+        return "restarting a round doesn't say what it costs";
+    pressKey(Qt::Key_Right);
+    pressKey(Qt::Key_Return);
+    if (!soon([&] { return !card->property("visible").toBool(); }) || scene.paused() ||
+        season().mulligansUsed != 1 || season().racing != 0)
+        return "a round raced again took no mulligan";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights > 0; }))
+        return "a round didn't start again";
+
+    // Left half way: it has to be settled, here with another mulligan
+    scene.toTitle();
+    const bool more = mulligans > 1;
+    const char* way = more ? "careerMulligan" : "careerRetire";
+    if (!soon([&] { return visibleItem(root, way) != nullptr; }))
+        return "a round left half way isn't asked about";
+    if (season().racing != 0)
+        return "a round left half way was settled by itself";
+    careers.settle(more);
+    if (more && (season().mulligansUsed != 2 || season().nextRound() != 0))
+        return "a round left half way can't be raced again";
+    return nullptr;
+}
+
+const char* SelfTest::tryRoundsEnd() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    const auto season = [&]() -> const career::Season& { return *careers.save().careers.front().season; };
+    const int round = season().nextRound().value_or(-1);
+    if (!driveUntil(30.0, [](const DriveState& car) {
+            return car.race && car.race->phase == RaceState::Phase::Racing;
+        }))
+        return "a round's race didn't start";
+    const DriverProfile& rival = scene.driverOf(0);
+    if (std::ranges::none_of(careers.save().careers.front().rivals, [&](const career::Rival& it) {
+            return it.codeAgainst(scene.settings().driverCode) == rival.code && it.pace() == rival.pace &&
+                   it.consistency == rival.steadiness;
+        }))
+        return "a round's rivals don't drive as they are";
+    if (!scene.openReplay())
+        return "a round's race couldn't be watched again";
+    if (scene.canFlashback())
+        return "a round can go on from a moment of its replay";
+    scene.closeReplay();
+    // As if it were over: the player second, and the results still open
+    auto over = std::make_shared<RaceState>(*scene.liveState()->race);
+    const std::size_t player = over->order.size() - 1;
+    for (std::size_t place = 0; place < over->order.size(); place++) {
+        const std::size_t car = place == 1 ? player : place > 1 ? place - 1 : place;
+        const auto behind = static_cast<double>(place);
+        over->results.push_back({.car = car,
+                                 .player = car == player,
+                                 .time = 300.0 + behind,
+                                 .gap = place > 0 ? std::optional(behind) : std::nullopt,
+                                 .laps = *over->laps,
+                                 .best = 80000.0 + behind});
+    }
+    over->phase = RaceState::Phase::Finished;
+    over->position = 2;
+    auto open = std::make_shared<RaceState>(*over);
+    open->closed = false;
+    open->results.back().time.reset();
+    scene.pretendRace(open);
+    scene.state();
+    if (season().rounds[static_cast<std::size_t>(round)] || !scene.careerRound().value("restarts").toBool())
+        return "a round's result was filed while others still drive";
+    over->closed = true;
+    scene.pretendRace(over);
+    scene.state();
+    const auto& filed = season().rounds[static_cast<std::size_t>(round)];
+    if (!filed || season().racing)
+        return "a round's result wasn't filed";
+    if (scene.careerRound().value("restarts").toBool() || scene.menuItems().contains("Restart race"))
+        return "a round with its result can be raced again from the car";
+
+    // The championship on its podium
+    const auto* show = static_cast<RaceShow*>(scene.raceShow());
+    if (!soon([&] { return show->podiumStage() == "cars"; }))
+        return "a round has no podium";
+    pressKey(Qt::Key_Space);
+    if (!soon([&] { return visibleItem(root, "podiumChampionship") != nullptr; }))
+        return "a round's podium doesn't show the championship";
+    if (show->board().value("championship").toMap().value("scored") != "+18 pts")
+        return "a round's podium doesn't say what it scored";
+    QQuickItem* go = nullptr;
+    if (!soon([&] { return (go = visibleItem(root, "podiumContinue")) != nullptr; }))
+        return "a round's podium has no button to go on";
+    QMetaObject::invokeMethod(go, "press");
+    // Its page, which a race that only pretends to be over doesn't open
+    const auto* page = window_.overlay()->root()->findChild<QQuickItem*>("raceResults");
+    if (page->property("restarts").toBool())
+        return "a round's result offers its race again";
+    scene.toTitle();
+    scene.pretendRace(nullptr);
+    if (!soon([&] { return visibleItem(root, "careerAdvance") != nullptr; }))
+        return "the career doesn't say what a round did to it";
+    careers.closeSummary();
+    if (season().nextRound() != round + 1)
+        return "the season didn't go on to its next round";
+    return nullptr;
+}
+
+const char* SelfTest::tryTestDay() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    if (scene.racing() || scene.carId() != kCopiedCar || !scene.careerRound().value("driven").toBool() ||
+        scene.careerRound().contains("title"))
+        return "a test day isn't alone in the season's car";
+    if (!soon([&] { return visibleItem(root, "calibrationChip") != nullptr; }))
+        return "a test day doesn't say how far it is";
+    if (!driveUntil(60.0, [](const DriveState& car) { return car.usualLap.has_value(); }))
+        return "a test day never knew its lap to beat";
+    scene.state();
+    if (scene.menuItems().contains("Conditions") || scene.menuItems().last() != "Back to career")
+        return "a test day's pause menu isn't a test day's";
+    scene.toTitle();
+    if (!soon([&] { return visibleItem(root, "careerTestDay") != nullptr; }) ||
+        careers.save().careers.empty())
+        return "a test day didn't lead back to the career";
+    if (visibleItem(root, "calibrationChip") != nullptr)
+        return "a test day's progress stayed on the screen";
+    pressKey(Qt::Key_Escape);
+    pressKey(Qt::Key_Escape);
+    if (!soon([&] { return visibleItem(root, "careerScreen") == nullptr; }))
+        return "Esc didn't close the career's screen after a test day";
+    return nullptr;
 }
 
 const char* SelfTest::askForRace() {

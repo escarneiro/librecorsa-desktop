@@ -451,6 +451,7 @@ void Race::drive(double seconds, Weather* weather) {
     if (const CarDamage* damage = field_.playerDamage;
         damage != nullptr && damage->out() && retire(damage->why().value_or(OutReason::Damage)))
         happened.push_back({.kind = Incident::Kind::Out, .car = grid_.size() - 1});
+    stewards_.playerLap = playerLap();
     for (const RaceCall& call : field_.calls())
         stewards_.call(now_, call);
     stewards_.judge(now_, happened);
@@ -558,6 +559,14 @@ int Race::lights() const {
                : 0;
 }
 
+int Race::lapAt(double distance) const {
+    return std::max(1, std::min(mostLaps(), static_cast<int>(std::floor(distance / track_.length())) + 1));
+}
+
+int Race::playerLap() const {
+    return player_ != nullptr ? lapAt(distanceOf(grid_.size() - 1)) : 1;
+}
+
 RaceState Race::state() {
     const double length = track_.length();
     const std::vector<Racer> order = racers();
@@ -586,9 +595,7 @@ RaceState Race::state() {
     if (order.empty())
         return out;
 
-    const auto lapOf = [&](const Racer& racer) {
-        return std::max(1, std::min(mostLaps(), static_cast<int>(std::floor(racer.distance / length)) + 1));
-    };
+    const auto lapOf = [&](const Racer& racer) { return lapAt(racer.distance); };
     const Racer& leader = order.front();
     double before = 0.0;
     for (std::size_t i = 0; i < order.size(); i++) {
@@ -632,6 +639,7 @@ RaceState Race::state() {
         }
     }
     out.calls = stewards_.calls(now_);
+    out.playerCalls = stewards_.playerCalls();
     if (out.calls.size() > kMostCalls)
         out.calls.resize(kMostCalls);
     if (playerRaces()) {

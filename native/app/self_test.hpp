@@ -102,6 +102,13 @@ private:
     bool soon(const std::function<bool()>& so);
     const char* tryRollingStart();
     const char* tryQualifying();
+    /// A career whose cars and circuits are ones that are here, on the screen with its first round next
+    const char* askForRound();
+    /// Its race: on its own terms, again for a mulligan, and left before the flag
+    const char* tryRound();
+    /// The same to its flag, and what comes of it
+    const char* tryRoundsEnd();
+    const char* tryTestDay();
     /// Of the race's start
     bool showsOfRace(const char* name);
     /// Drives on until something is so, for this long at most
@@ -159,6 +166,7 @@ private:
     bool flewBackWith_ = false;
     /// Where the clip is written, and what was still to be put back after it
     QTemporaryDir clipFolder_;
+    QTemporaryDir careerFolder_;
     double clipFrom_ = 0.0;
     bool clipSeen_ = false;
     bool clipCancelled_ = false;

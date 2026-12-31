@@ -93,6 +93,9 @@ public:
     void startQualifying(double seconds, std::uint32_t seed, const RaceSetup& setup);
     /// The player has had enough of it
     void endQualifying();
+    /// Finds out how long a flying lap at full pace takes in this car, beside the drive:
+    /// `DriveState::usualLap`
+    void measureUsualLap();
     /// The control that calls the tow is held, until told otherwise
     void setTowHeld(bool held) { towHeld_ = held; }
     void setPaused(bool paused);
@@ -101,6 +104,9 @@ public:
     /// `ask`; nothing in qualifying, or in a race that isn't on
     /// @param time as `Replay::record`'s
     void flashback(double time);
+
+    /// How one of the other cars is driven, by `DriveState::others`' place: always the same
+    const DriverProfile& driverOf(std::size_t other) const { return others_.drivers().at(other)->profile(); }
 
     /// The newest. Stays as it is until the next call of this, `pose` or `others`.
     const DriveState& state();
@@ -185,6 +191,8 @@ private:
         bool ended = false;
     };
     std::unique_ptr<Session> session_;
+    /// `measureUsualLap`'s, also after it is done
+    std::unique_ptr<UsualLap> measured_;
     PlayerLimits limits_;
     /// The run they count in (`PitCrew::runs`)
     std::uint64_t run_ = 0;

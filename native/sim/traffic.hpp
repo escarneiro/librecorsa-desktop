@@ -21,6 +21,8 @@ public:
         /// Their models, which the cars take in turn
         std::vector<CarData> kinds{};
         std::size_t cars = 0;
+        /// Who drives them, in turn; the regulars where nobody is named
+        std::vector<DriverProfile> drivers{};
         double skill = kUsualSkill;
         /// They start in a bunch before the player, as fast as it is and so far from each other (m);
         /// otherwise all round the lap

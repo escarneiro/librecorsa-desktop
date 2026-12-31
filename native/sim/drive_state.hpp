@@ -158,6 +158,8 @@ struct DriveState {
     std::shared_ptr<const RaceState> race;
     /// The qualifying before it, until the race lines up
     std::optional<QualifyingReading> qualifying;
+    /// `DriveThread::measureUsualLap`'s (ms), once it is known
+    std::optional<double> usualLap;
     /// The player's track limits
     LimitsReading limits{};
     /// Its race is over: the autopilot takes it round, or stops it, whatever the player does

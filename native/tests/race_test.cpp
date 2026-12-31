@@ -332,6 +332,32 @@ TEST_CASE("qualifying on the drive's thread: alone, then the race on the grid th
     }
 }
 
+TEST_CASE("a car's usual lap measured beside a drive") {
+    lcd::DriveThread drive(scirocco(), testPad(), 20.0);
+    CHECK(!drive.state().usualLap);
+    drive.measureUsualLap();
+    REQUIRE(until(drive, pressed(0.4), [](const auto& car) { return car.usualLap.has_value(); }));
+    // As qualifying has it
+    CHECK(*drive.state().usualLap == 63918.0);
+    CHECK(drive.state().place.forwards > 1.0);
+}
+
+TEST_CASE("others than the regular drivers, as a career has them") {
+    lcd::Traffic::Wish wish{.kinds = {scirocco()}, .cars = 2, .skill = 90.0};
+    wish.drivers = {{.code = "ONE", .colour = 1, .pace = 0.95}, {.code = "TWO", .colour = 2, .pace = 1.0}};
+    lcd::DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr, wish);
+    lcd::RaceSetup setup;
+    setup.opponents = 2;
+    setup.order = lcd::RaceSetup::Order::Pace;
+    setup.skill = 90.0;
+    drive.startRace(5, setup);
+    REQUIRE(until(drive, {}, [](const auto& car) { return car.race && car.race->order.size() == 3; }));
+    // The second is the quicker one, which none of the regulars in its place is
+    CHECK(drive.state().race->order[0].car == 1);
+    CHECK(drive.state().race->order[1].car == 0);
+    CHECK(drive.state().race->order[2].player);
+}
+
 TEST_CASE("qualifying in the rain: the others' usual lap is a wet one") {
     const lcd::Traffic::Wish rivals{.kinds = {scirocco()}, .cars = 1, .skill = 90.0};
     lcd::DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr, rivals);

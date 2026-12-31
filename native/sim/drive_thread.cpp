@@ -156,7 +156,15 @@ void DriveThread::endQualifying() {
     });
 }
 
+void DriveThread::measureUsualLap() {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this] { measured_ = std::make_unique<UsualLap>(car_); });
+}
+
 void DriveThread::qualify() {
+    // Some four times as fast as the drive
+    if (measured_)
+        measured_->drive(1);
     if (!session_)
         return;
     // A frame of it for each of the player's steps is some four times as fast
@@ -578,6 +586,7 @@ void DriveThread::lookAtRace() {
         if (pit->phase == PitPhase::Servicing)
             me.box = {.done = js::round((pit->total - pit->left) * 100.0) / 100.0, .total = pit->total};
     }
+    now.marks = limits_.marks();
     race_ = std::make_shared<const RaceState>(std::move(now));
     raceSeen_ = steps_;
 }
@@ -618,6 +627,7 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
                                                   .lastLap = session_->clock.stage() == QualifyingClock::Stage::LastLap,
                                                   .counts = session_->clock.counts(),
                                                   .best = session_->clock.best()};
+    next.drive.usualLap = measured_ ? measured_->time() : std::nullopt;
     followRun();
     next.drive.limits = limits_.reading();
     next.drive.coolsDown = coolDown_.active();

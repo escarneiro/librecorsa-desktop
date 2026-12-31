@@ -13,6 +13,8 @@ add_library(lcd_career STATIC
     career_view.hpp
     catalogue.cpp
     catalogue.hpp
+    driven_round.cpp
+    driven_round.hpp
     ladder.cpp
     ladder.hpp
     live_round.cpp

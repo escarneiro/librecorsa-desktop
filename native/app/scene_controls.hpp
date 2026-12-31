@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/browser_model.hpp"
+#include "app/career_drive.hpp"
 #include "app/career_model.hpp"
 #include "app/clip_model.hpp"
 #include "app/control_bindings.hpp"
@@ -150,6 +151,11 @@ class SceneControls : public QObject {
     Q_PROPERTY(QStringList menuItems READ menuItems NOTIFY menuItemsChanged)
     /// The race's settings aren't those that it was started with
     Q_PROPERTY(bool raceChanges READ raceChanges NOTIFY menuItemsChanged)
+    /// Driven for a career: CareerDrive::panel with {driven: true, restarts, left: mulligans, for a round};
+    /// empty otherwise
+    Q_PROPERTY(QVariantMap careerRound READ careerRound NOTIFY menuItemsChanged)
+    /// CareerDrive::calibration
+    Q_PROPERTY(QVariantMap calibration READ calibration NOTIFY calibrationChanged)
     Q_PROPERTY(int menuChoice READ menuChoice WRITE setMenuChoice NOTIFY menuChoiceChanged)
     /// The title screen is up: the standing car turns slowly behind it
     Q_PROPERTY(bool title READ title NOTIFY titleChanged)
@@ -356,6 +362,21 @@ public:
     void setLive(bool live);
     /// The computer's cars start anew from where the player is, as every run does by itself. Only while live
     void startOthers();
+    /// Loads what a career's round or test day needs, and then begins it
+    void askCareer(const std::string& id, CareerDrive::Mode mode);
+    void beginCareer();
+    /// It couldn't be driven after all
+    void dropCareer();
+    void leaveCareer();
+    /// The race on the screen, if one is driven
+    std::shared_ptr<const RaceState> raceNow() const;
+    void followCareer();
+    std::optional<career::Championship> championship();
+    // As a career's round asks for them, or the player's settings
+    RaceSetup raceWanted() const;
+    double qualifyingWanted() const;
+    RaceDrivers raceDrivers() const;
+    PlayerSettings daySettings() const;
     /// Qualifying is over: its race has lined up
     void raceBegins(const RaceState& race);
     /// How many of them are on their way
@@ -475,6 +496,8 @@ public:
     double carFieldOfView() const;
     QStringList menuItems() const;
     bool raceChanges() const;
+    QVariantMap careerRound() const;
+    QVariantMap calibration() const { return calibration_; }
     /// Its grid again, with the settings as they are now
     Q_INVOKABLE void restartRace();
     /// The item at this place of the pause menu
@@ -597,6 +620,7 @@ public:
     /// B closing the screen does not resume the car too
     void setSettingsOpen(bool open);
     /// The driven car's newest state, if one is driven
+    const DriverProfile& driverOf(std::size_t other) const { return live_->driverOf(other); }
     std::optional<DriveState> liveState() { return live_ ? std::optional(live_->state()) : std::nullopt; }
     /// The player's settings changed: each takes effect at once, while driving too, and they are saved
     void changeSettings(const PlayerSettings& settings);
@@ -701,6 +725,7 @@ signals:
     void speedUnitChanged();
     void menuChoiceChanged();
     void menuItemsChanged();
+    void calibrationChanged();
     void telemetryAsked();
     /// The pause menu's Restart race, and its Race settings
     void restartAsked();
@@ -974,6 +999,24 @@ private:
         std::optional<Qualified> qualified{};
     };
     std::optional<RunningRace> race_;
+    /// A career's round or test day that is loaded for, by the game's own names
+    struct CareerAsked {
+        std::string career;
+        CareerDrive::Mode mode{};
+        std::string car;
+        std::string circuit;
+    };
+    std::optional<CareerAsked> careerAsked_;
+    /// What is driven for a career
+    std::unique_ptr<CareerDrive> careerDrive_;
+    /// Loaded for a career, not chosen by the player: the settings keep the player's own
+    std::string lentCar_;
+    std::string lentTrack_;
+    /// The player's own car, to come back after it
+    std::string ownCar_;
+    /// The screen of careers comes back with the title
+    bool careerBack_ = false;
+    QVariantMap calibration_;
     /// The player still qualifies for it
     bool qualifying_ = false;
     /// To start anew with other settings: without another qualifying, on the last one's grid

@@ -2,6 +2,7 @@
 
 #include "sim/computer_drivers.hpp"
 #include "sim/dice.hpp"
+#include "sim/lap_marks.hpp"
 #include "sim/qualifying.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/race_order.hpp"
@@ -114,6 +115,9 @@ struct RaceState {
     std::optional<YellowPasses::Shown> owed{};
     /// What race control says now, the newest first
     std::vector<RaceCall> calls;
+    // All of the race's, for the player's own account of it
+    std::vector<RaceIncidents::PlayerCall> playerCalls{};
+    LapMarks marks{};
     /// Once the player has finished, or is out
     std::vector<RaceResult> results;
     /// They don't change any more
@@ -163,6 +167,8 @@ public:
     void judgeStops(int made, const CompoundsUsed& used);
     /// 1 for the leader
     std::optional<std::size_t> playerPosition() const;
+    /// 1 for the first
+    int playerLap() const;
     /// More care of a driver after a mistake that was called
     double caution(std::size_t car) const { return stewards_.caution(car, now_); }
 
@@ -200,6 +206,7 @@ private:
     /// A frame of the player's own start
     void judgeStart(double seconds, bool lit);
     double distanceOf(std::size_t car) const;
+    int lapAt(double distance) const;
     const DrivenCar& carOf(std::size_t car) const;
     /// Since the lights went out, until it has finished or is out
     bool playerRaces() const;

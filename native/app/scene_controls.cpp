@@ -105,6 +105,8 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     });
     connect(&careers_, &CareerModel::outAsked, this,
             [this](const QString& inCar, const QString& on, bool race) {
+                lentCar_.clear();
+                lentTrack_.clear();
                 if (inCar.toStdString() != carId_ || on.toStdString() != trackId_)
                     emit loadAsked(inCar, on);
                 if (race)
@@ -112,6 +114,10 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
                 else
                     drive();
             });
+    connect(&careers_, &CareerModel::raceAsked, this,
+            [this](const std::string& id) { askCareer(id, CareerDrive::Mode::Race); });
+    connect(&careers_, &CareerModel::testAsked, this,
+            [this](const std::string& id) { askCareer(id, CareerDrive::Mode::Test); });
     connect(&mods_, &ModsModel::switchedOff, this, [this](const std::vector<std::string>& ids) {
         settings_.modsOff = ids;
         saveSettings();
@@ -376,14 +382,18 @@ void SceneControls::setContent(Content content) {
     shown_ = std::move(content.shown);
     showWornLivery();
     startDay();
+    if (carId_ == ownCar_ && !careerAsked_) {
+        ownCar_.clear();
+        lentCar_.clear();
+    }
     // Kept as the web keeps them: the choice, and the recents (the web's `pushLibraryRecent` on each change)
     if (settingsFile_) {
         PlayerSettings next = settings_;
-        if (!carId_.empty()) {
+        if (!carId_.empty() && carId_ != lentCar_) {
             next.car = carId_;
             next.library = withRecent(next.library, LibraryKind::Cars, carId_);
         }
-        if (!trackId_.empty()) {
+        if (!trackId_.empty() && trackId_ != lentTrack_) {
             next.track = trackId_;
             next.library = withRecent(next.library, LibraryKind::Circuits, trackId_);
         }
@@ -425,6 +435,9 @@ bool SceneControls::chooseCar(const QString& id) {
     const ContentCar* car = game_ ? game_->car(id.toStdString()) : nullptr;
     if (car == nullptr || car->notDrivable)
         return false;
+    // Chosen by the player now, whoever had it loaded
+    lentCar_.clear();
+    ownCar_.clear();
     emit loadAsked(id, {});
     return true;
 }
@@ -433,6 +446,7 @@ bool SceneControls::chooseCircuit(const QString& id) {
     if (game_ == nullptr || game_->track(id.toStdString()) == nullptr)
         return false;
     loadingTrack_ = id.toStdString();
+    lentTrack_.clear();
     emit loadAsked({}, id);
     return true;
 }
@@ -600,7 +614,10 @@ void SceneControls::setLive(bool live) {
         setFlying(false);
         setDriving(false);
         setTitle(false);
-        live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_, walls_, others_.wish());
+        Traffic::Wish others = others_.wish();
+        if (careerDrive_)
+            others.drivers = careerDrive_->drivers();
+        live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_, walls_, others);
         // Cold tyres are as warm as the air
         startDay();
         live_->ask([](DrivenCar& car) { car.toGrid(); });
@@ -625,7 +642,7 @@ void SceneControls::setLive(bool live) {
         putSetupOn();
         live_->askCrew([](PitCrew& crew) { crew.newRun(); });
         if (qualifying_)
-            live_->startQualifying(settings_.race.qualifying * 60.0, race_->seed, race_->setup);
+            live_->startQualifying(qualifyingWanted() * 60.0, race_->seed, race_->setup);
         else if (race_)
             live_->startRace(race_->seed, race_->setup, race_->qualified);
         else
@@ -642,6 +659,7 @@ void SceneControls::setLive(bool live) {
             }
         }
     } else {
+        leaveCareer();
         if (sound_)
             soundGaps_ += sound_->gaps();
         sound_.reset();
@@ -712,7 +730,16 @@ void SceneControls::setPaused(bool paused) {
 }
 
 void SceneControls::restart() {
-    startRun(false);
+    // A round's qualifying goes on with another flying lap. Its race costs a mulligan, and none is lost to a
+    // key pressed by chance
+    if (careerDrive_ && racing() && !livePaused_) {
+        if (careerDrive_->canRestart()) {
+            setPaused(true);
+            emit restartAsked();
+        }
+        return;
+    }
+    startRun(careerDrive_ && qualifying());
 }
 
 void SceneControls::startOthers() {
@@ -747,7 +774,7 @@ std::size_t SceneControls::othersMoving() const {
 }
 
 void SceneControls::startRun(bool flying) {
-    if (!live_)
+    if (!live_ || (careerDrive_ && racing() && !careerDrive_->restart()))
         return;
     // resetRun: a new run, without the autopilot, the keys' pedals let go; then the grid, as practice's grid start,
     // or a flying lap
@@ -758,7 +785,7 @@ void SceneControls::startRun(bool flying) {
     show_.restart();
     autopilot_ = false;
     // The grid of qualifying stays for its race's next starts, unless there is to be none
-    if (race_ && settings_.race.qualifying == 0.0)
+    if (race_ && qualifyingWanted() == 0.0)
         race_->qualified.reset();
     live_->askCrew([flying, toGrid = racing()](PitCrew& crew) {
         crew.car().autopilotDrives = false;
@@ -920,7 +947,7 @@ bool SceneControls::openReplay(bool fromStart, bool plays) {
     if (std::exchange(livePaused_, false))
         emit pausedChanged();
     rerun_ = std::make_unique<Rerun>(*live_, fromStart, plays);
-    replayModel_.open(*rerun_, RaceDrivers::of(settings_, others_.count() + 1));
+    replayModel_.open(*rerun_, raceDrivers());
     // A mod's by its own name
     clip_.open(*rerun_, trackId_.substr(trackId_.rfind('/') + 1));
     // The free camera flies on in it, but not after it
@@ -949,6 +976,9 @@ bool SceneControls::canFlashback() const {
     if (!rerun_)
         return false;
     const DriveState& now = live_->state();
+    // A round is raced again for a mulligan, not from a moment of it
+    if (careerDrive_ && careerDrive_->races())
+        return false;
     return !now.qualifying && (!now.race || now.race->phase == RaceState::Phase::Racing);
 }
 
@@ -1280,6 +1310,13 @@ std::vector<SceneControls::MenuItem> SceneControls::menu() const {
         out = {Resume, GridStart, EndQualifying, Garage, Conditions, Telemetry, Settings, MainMenu};
     if (menuReplays_)
         out.insert(out.end() - 2, Replay);
+    if (careerDrive_) {
+        // On its own terms, and in its own weather
+        std::erase(out, RaceSettings);
+        std::erase(out, Conditions);
+        if (racing() && !careerDrive_->canRestart())
+            std::erase(out, GridStart);
+    }
     return out;
 }
 
@@ -1291,9 +1328,10 @@ QStringList SceneControls::menuItems() const {
             out.append(QStringLiteral("Resume"));
             break;
         case MenuItem::GridStart:
-            out.append(!racing()       ? QStringLiteral("Grid start")
-                       : raceChanges() ? QStringLiteral("Apply & restart race")
-                                       : QStringLiteral("Restart race"));
+            out.append(careerDrive_ && qualifying() ? QStringLiteral("Flying lap")
+                       : !racing()                  ? QStringLiteral("Grid start")
+                       : raceChanges()              ? QStringLiteral("Apply & restart race")
+                                                    : QStringLiteral("Restart race"));
             break;
         case MenuItem::EndQualifying:
             out.append(QStringLiteral("End qualifying"));
@@ -1317,24 +1355,24 @@ QStringList SceneControls::menuItems() const {
             out.append(QStringLiteral("Settings"));
             break;
         case MenuItem::MainMenu:
-            out.append(QStringLiteral("Main menu"));
+            out.append(careerDrive_ ? QStringLiteral("Back to career") : QStringLiteral("Main menu"));
             break;
         }
     return out;
 }
 
 bool SceneControls::raceChanges() const {
-    return racing() && raceSetup(settings_, carClass_) != race_->setup;
+    return racing() && !careerDrive_ && raceWanted() != race_->setup;
 }
 
 void SceneControls::restartRace() {
     if (!raceChanges()) {
-        restart();
+        startRun(false);
         return;
     }
     RunningRace again = *race_;
     // Another field doesn't line up by the times of this one
-    if (settings_.race.qualifying == 0.0 || raceSetup(settings_).opponents != again.setup.opponents)
+    if (qualifyingWanted() == 0.0 || raceWanted().opponents != again.setup.opponents)
         again.qualified.reset();
     // Another field may be on its way: as from the title screen
     toTitle();
@@ -1425,11 +1463,18 @@ void SceneControls::setTitle(bool shown) {
 void SceneControls::loaded() {
     const bool drives = std::exchange(driveWaits_, false);
     const bool races = std::exchange(raceWaits_, false);
+    if (careerAsked_) {
+        beginCareer();
+        return;
+    }
     if (!drives && !races)
         return;
     emit loadingChanged();
-    if (!loadProblem_.isEmpty() || !title_ || settingsOpen_)
+    // The screen of careers is one of those pages
+    if (!loadProblem_.isEmpty() || !title_ || (settingsOpen_ && !careerDrive_)) {
+        dropCareer();
         return;
+    }
     if (races)
         startRace();
     else
@@ -1444,7 +1489,8 @@ void SceneControls::setOthers(std::vector<OtherCars::Kind> kinds, std::size_t ca
 }
 
 void SceneControls::startRace() {
-    carBrowser_->takePick();
+    if (!careerDrive_)
+        carBrowser_->takePick();
     if (loading_) {
         driveWaits_ = false;
         raceWaits_ = true;
@@ -1452,23 +1498,30 @@ void SceneControls::startRace() {
         return;
     }
     if (data_)
-        emit fieldAsked(raceSetup(settings_).opponents);
+        emit fieldAsked(raceWanted().opponents);
 }
 
 void SceneControls::raceReady() {
-    if (!data_ || !others_.about())
+    if (!data_ || !others_.about()) {
+        dropCareer();
         return;
+    }
     setAutopilot(false);
     const std::optional<RunningRace> again = std::exchange(again_, std::nullopt);
-    race_ = {raceSetup(settings_, carClass_), again && again->qualified ? again->seed : std::random_device{}(),
+    race_ = {raceWanted(), again && again->qualified ? again->seed : std::random_device{}(),
              again ? again->qualified : std::nullopt};
-    qualifying_ = !again && settings_.race.qualifying > 0.0;
+    qualifying_ = !again && qualifyingWanted() > 0.0;
+    if (careerDrive_) {
+        careers_.drives();
+        careerDrive_->begin(settings_.realism);
+    }
     setLive(true);
 }
 
 void SceneControls::drive() {
     // Straight from the car browser: in the car picked there
-    carBrowser_->takePick();
+    if (!careerDrive_)
+        carBrowser_->takePick();
     if (loading_) {
         raceWaits_ = false;
         if (!std::exchange(driveWaits_, true))
@@ -1487,6 +1540,136 @@ void SceneControls::toTitle() {
     setFlying(false);
     setDriving(false);
     setTitle(true);
+    if (!std::exchange(careerBack_, false))
+        return;
+    careers_.askScreen();
+    if (!ownCar_.empty())
+        emit loadAsked(QString::fromStdString(ownCar_), {});
+}
+
+void SceneControls::askCareer(const std::string& id, CareerDrive::Mode mode) {
+    const career::Career* career = careers_.save().find(id);
+    const std::optional<CareerDrive::Place> at =
+        career != nullptr ? CareerDrive::placeOf(*career, mode) : std::nullopt;
+    if (!at)
+        return;
+    const career::Installed& here = careers_.pages().here();
+    const std::optional<std::string> inCar = here.car(at->car);
+    const std::optional<std::string> on = here.circuit(at->circuit);
+    if (!inCar || !on)
+        return;
+    driveWaits_ = raceWaits_ = false;
+    again_.reset();
+    careerAsked_ = {.career = id, .mode = mode, .car = *inCar, .circuit = *on};
+    careers_.setLoading(true);
+    // After an earlier round the player's own may still be on its way back
+    const std::string own = ownCar_.empty() ? carId_ : ownCar_;
+    lentCar_ = *inCar != own ? *inCar : std::string();
+    ownCar_ = *inCar != own ? own : std::string();
+    if (*on != trackId_)
+        lentTrack_ = *on;
+    if (loading_ || *inCar != carId_ || *on != trackId_)
+        emit loadAsked(QString::fromStdString(*inCar), QString::fromStdString(*on));
+    if (!loading_)
+        beginCareer();
+}
+
+void SceneControls::beginCareer() {
+    const CareerAsked asked = *std::exchange(careerAsked_, std::nullopt);
+    const career::Career* career = careers_.save().find(asked.career);
+    if (!loadProblem_.isEmpty() || !data_ || !title_ || carId_ != asked.car || trackId_ != asked.circuit ||
+        career == nullptr || !CareerDrive::placeOf(*career, asked.mode)) {
+        careers_.setLoading(false, loadProblem_.isEmpty() ? QStringLiteral("It couldn't be started.")
+                                                          : loadProblem_);
+        return;
+    }
+    careerDrive_ = std::make_unique<CareerDrive>(careers_, asked.career, asked.mode, settings_.driverCode);
+    if (careerDrive_->races()) {
+        startRace();
+        return;
+    }
+    careers_.drives();
+    drive();
+    live_->measureUsualLap();
+}
+
+void SceneControls::dropCareer() {
+    if (!careerDrive_)
+        return;
+    careerDrive_.reset();
+    careers_.setLoading(false,
+                        loadProblem_.isEmpty() ? QStringLiteral("It couldn't be started.") : loadProblem_);
+}
+
+std::shared_ptr<const RaceState> SceneControls::raceNow() const {
+    return pretended_ ? pretended_ : live_->state().race;
+}
+
+void SceneControls::leaveCareer() {
+    if (!careerDrive_)
+        return;
+    const std::shared_ptr<const RaceState> race = raceNow();
+    careerDrive_->leave(race.get(), raceDrivers().codes);
+    careerDrive_.reset();
+    careerBack_ = true;
+    calibration_.clear();
+    emit calibrationChanged();
+}
+
+void SceneControls::followCareer() {
+    if (!careerDrive_)
+        return;
+    const DriveState& now = live_->state();
+    const bool recorded = careerDrive_->recorded();
+    careerDrive_->see(raceNow(), raceDrivers().codes, settings_.realism);
+    if (!careerDrive_->races() && now.usualLap)
+        careerDrive_->usualLap(*now.usualLap);
+    // Without a restart now
+    if (recorded != careerDrive_->recorded())
+        emit menuItemsChanged();
+    QVariantMap calibration = careerDrive_->calibration();
+    if (calibration != calibration_) {
+        calibration_ = std::move(calibration);
+        emit calibrationChanged();
+    }
+}
+
+RaceSetup SceneControls::raceWanted() const {
+    return careerDrive_ && careerDrive_->races() ? careerDrive_->setup(settings_, carClass_)
+                                                 : raceSetup(settings_, carClass_);
+}
+
+double SceneControls::qualifyingWanted() const {
+    return careerDrive_ && careerDrive_->races() ? careerDrive_->plan()->qualifying
+                                                 : settings_.race.qualifying;
+}
+
+RaceDrivers SceneControls::raceDrivers() const {
+    return careerDrive_ && careerDrive_->races() ? RaceDrivers::of(settings_, careerDrive_->drivers())
+                                                 : RaceDrivers::of(settings_, others_.count() + 1);
+}
+
+PlayerSettings SceneControls::daySettings() const {
+    return careerDrive_ ? careerDrive_->day(settings_) : settings_;
+}
+
+std::optional<career::Championship> SceneControls::championship() {
+    const std::shared_ptr<const RaceState> race = raceNow();
+    if (!careerDrive_ || race == nullptr || race->results.empty())
+        return std::nullopt;
+    return careerDrive_->championship(*race, raceDrivers().codes);
+}
+
+QVariantMap SceneControls::careerRound() const {
+    if (!careerDrive_ || !live_)
+        return {};
+    const std::shared_ptr<const RaceState> race = raceNow();
+    QVariantMap out = careerDrive_->panel(race.get(), raceDrivers().codes);
+    out["driven"] = true;
+    out["restarts"] = careerDrive_->canRestart();
+    if (careerDrive_->races())
+        out["left"] = careerDrive_->mulligansLeft();
+    return out;
 }
 
 void SceneControls::frameTitle(double frameX, double space) {
@@ -1851,6 +2034,8 @@ void SceneControls::keepLap(LapRecorder::Lap lap) {
     LapRecording& kept = lap.recording;
     kept.setup = sharedSetupJson(garage_->ofLap());
     lastLap_ = kept;
+    if (careerDrive_)
+        careerDrive_->lap(kept.time, lap.summary.valid && !lap.summary.autopilot);
     // Written with the stint it is part of
     if (record_ && !carId_.empty() && !trackId_.empty())
         record_->drove(kept.trackLength.value_or(0.0));
@@ -2346,7 +2531,7 @@ double SceneControls::hourOfTime(const QString& id) const {
 double SceneControls::startHour() const {
     if (givenHour_)
         return *givenHour_;
-    return hourOf(timeOfDayOn(settings_, circuitsOwnTime())).value_or(kUsualHour);
+    return hourOf(timeOfDayOn(daySettings(), circuitsOwnTime())).value_or(kUsualHour);
 }
 
 void SceneControls::startAt(double hour) {
@@ -2415,15 +2600,16 @@ void SceneControls::startIn(WeatherKind kind) {
 }
 
 Weather SceneControls::startWeather() const {
+    const PlayerSettings day = daySettings();
     return {track_->length(),
-            {.kind = givenWeather_.value_or(weatherOf(settings_.weather).value_or(WeatherKind::Clear)),
+            {.kind = givenWeather_.value_or(weatherOf(day.weather).value_or(WeatherKind::Clear)),
              .hour = startHour(),
-             .pace = settings_.timeScale,
-             .seed = settings_.weatherSeed,
-             .forecast = givenWeather_ ? Forecast{} : settings_.forecast,
-             .forecastSeconds = settings_.forecastSeconds,
-             .rubber = rubberOf(settings_.grip).value_or(kUsualRubber),
-             .rubberPace = settings_.gripPace}};
+             .pace = day.timeScale,
+             .seed = day.weatherSeed,
+             .forecast = givenWeather_ ? Forecast{} : day.forecast,
+             .forecastSeconds = day.forecastSeconds,
+             .rubber = rubberOf(day.grip).value_or(kUsualRubber),
+             .rubberPace = day.gripPace}};
 }
 
 void SceneControls::startDay() {
@@ -2900,9 +3086,10 @@ SceneState SceneControls::drawn() {
         readInstruments(live_->state());
         if (qualifying_ && live_->state().race != nullptr)
             raceBegins(*live_->state().race);
+        followCareer();
         const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
         // Not by the race's own list: each `state()` may be a newer one, in which the race has only just begun
-        const RaceDrivers drivers = RaceDrivers::of(settings_, others_.count() + 1);
+        const RaceDrivers drivers = raceDrivers();
         hud_.setForce(forceReading());
         hud_.gameModel().setDevice(kDeviceNames[static_cast<std::size_t>(controls_.drivenWith())]);
         hud_.setFreeCamera(seat_ == Seat::Free && !rerun_ ? std::optional(freeCameraKey()) : std::nullopt);
@@ -2920,7 +3107,7 @@ SceneState SceneControls::drawn() {
         mfd_->update(live_->state(), runId_, nowMs, drivers, hud_.bestLap(), track_->length());
         const auto tone =
             raceModel_.update(live_->state(), launchRevs(data_->launchRevs, data_->gearbox.limiter),
-                              settings_, nowMs, waiting());
+                              settings_, drivers, nowMs, waiting());
         const bool changeUp = shiftBeep_.update(live_->state().gear, js::round(live_->state().engineRpm),
                                                 data_->gearbox.limiter, settings_.shiftBeep);
         // The start's ring has its own tones for a rolling start's count and its flag
@@ -2929,12 +3116,13 @@ SceneState SceneControls::drawn() {
             sound_->play(asked ? *asked : tone.value_or(RaceCue::Shift));
         if (!waiting())
             resultShown_ = resultsOpen_;
-        show_.update(RaceShow::Frame{.race = pretended_ ? pretended_ : live_->state().race,
+        show_.update(RaceShow::Frame{.race = raceNow(),
                                      .drivers = drivers,
+                                     .career = championship(),
                                      .result = resultShown_ && !rerun_,
                                      .seconds = waiting() ? 0.0 : seconds},
                      settings_);
-        keepRace(pretended_ ? pretended_.get() : live_->state().race.get());
+        keepRace(raceNow().get());
         takeFitted(live_->state());
         // A wreck starts anew by itself, once: the car says so for a moment longer
         const bool wrecked = live_->state().wrecked;
@@ -3414,7 +3602,7 @@ void SceneControls::nameOthers(const CarPose& car, const SceneState& state) {
         about.radar = settings_.radar && (race == nullptr || race->phase != RaceState::Phase::Lights);
         about.names = settings_.carNames && picture_.width > 0.0 && picture_.height > 0.0;
     }
-    hud_.setAbout(about, race, RaceDrivers::of(settings_, others_.count() + 1));
+    hud_.setAbout(about, race, raceDrivers());
 }
 
 void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, double nowMs, SceneState& state) {

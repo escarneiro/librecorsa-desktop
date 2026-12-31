@@ -101,6 +101,7 @@ Item {
         // Looked at as the result opens
         replays: resultsShown && root.scene.hasReplay()
         onMenuAsked: root.scene.toTitle()
+        career: root.scene.careerRound
         onPauseAsked: root.scene.paused = true
         visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
                  && (!root.scene.paused || (hudEditor.visible && root.scene.race.phase === "lights"))
@@ -148,6 +149,16 @@ Item {
             size: 13
             text: key !== "" ? "HUD off · " + key + " to show" : "HUD off"
         }
+    }
+
+    // Under the notices of a drive alone
+    CalibrationChip {
+        objectName: "calibrationChip"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(20, hud.topTaken + 10, hud.mirrorEnd + 10, hud.layoutEnd + 10)
+        transformOrigin: Item.Top
+        scale: hud.fit
+        calibration: root.scene.live && hud.visible && !root.pageOpen && !root.scene.paused ? root.scene.calibration : ({})
     }
 
     // Without the HUD the car that can't go on still says so
@@ -527,6 +538,9 @@ Item {
         function onOutAsked() {
             careerScreen.close();
         }
+        function onDriven() {
+            careerScreen.close();
+        }
     }
     Component.onCompleted: if (root.scene.careers.waiting)
         Qt.callLater(() => careerScreen.open())
@@ -572,9 +586,14 @@ Item {
         id: quitCard
 
         objectName: "quitCard"
-        title: "Quit to the main menu?"
-        text: "Ends the current session."
-        confirmLabel: "Quit to menu"
+        readonly property var round: root.scene.careerRound
+
+        title: round.driven ? "Back to your career?" : "Quit to the main menu?"
+        // A round without its result has to be settled there
+        text: round.left === undefined ? "Ends the current session."
+            : root.scene.race.phase === "finished" ? "The race counts as it stands."
+            : "The round isn't finished: it takes a mulligan to race it again, or it counts as a retirement."
+        confirmLabel: round.driven ? "Back to career" : "Quit to menu"
         cancelLabel: "Keep driving"
         icon: "leave"
         onConfirmed: root.scene.toTitle()
@@ -587,6 +606,7 @@ Item {
         title: "Restart the race?"
         text: root.scene.raceChanges ? "The race starts again from the grid with your changes, and the laps so far are lost."
                                      : "The race starts again from the grid, and the laps so far are lost."
+                                       + (root.scene.careerRound.left !== undefined ? " Uses a mulligan: " + root.scene.careerRound.left + " left." : "")
         confirmLabel: root.scene.raceChanges ? "Apply & restart race" : "Restart race"
         cancelLabel: "Keep driving"
         icon: "restart"

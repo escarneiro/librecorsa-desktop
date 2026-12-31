@@ -39,9 +39,19 @@ Item {
         }
     }
 
+    CareerPausePanel {
+        id: round
+
+        x: box.x + box.width + 16
+        y: box.y
+        width: implicitWidth
+        height: implicitHeight
+        round: menu.scene.careerRound
+    }
     Rectangle {
         id: box
-        anchors.centerIn: parent
+        anchors.verticalCenter: parent.verticalCenter
+        x: (parent.width - width - (round.visible ? round.width + 16 : 0)) / 2
         width: 360
         height: column.height + 40
         color: menu.plate
@@ -94,6 +104,18 @@ Item {
                     width: column.width
                     height: 44
                     color: chosen ? menu.volt : "#1b1f2b"
+                    // What a round's restart costs
+                    Text {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: parent.modelData === "Restart race" && menu.scene.careerRound.left !== undefined
+                        text: "MULLIGANS LEFT: " + menu.scene.careerRound.left
+                        font.family: mono.name
+                        font.pixelSize: 10
+                        font.bold: true
+                        color: parent.chosen ? menu.voidInk : menu.slate
+                    }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         x: 16

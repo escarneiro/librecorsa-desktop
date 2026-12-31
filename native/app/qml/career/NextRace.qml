@@ -143,6 +143,14 @@ Item {
             width: parent.width
             missing: week.page.missing
         }
+        UiText {
+            objectName: "careerTrouble"
+            width: parent.width
+            visible: text !== ""
+            wrapMode: Text.WordWrap
+            color: Theme.loss
+            text: week.careers.trouble
+        }
         Flow {
             width: parent.width
             spacing: 12
@@ -153,7 +161,7 @@ Item {
                 size: "lg"
                 icon: "race"
                 padPrompt: "menu"
-                text: week.next.button || ""
+                text: week.careers.loading ? "Loading…" : week.next.button || ""
                 reason: week.page.drivable ? "" : "Its car or circuit isn't installed."
                 Nav.entry: true
                 onClicked: week.careers.race()

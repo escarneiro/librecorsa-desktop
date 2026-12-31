@@ -105,6 +105,18 @@ struct RaceCall {
 
 class RaceIncidents {
 public:
+    /// What the player was punished for or warned of, and on which lap
+    struct PlayerCall {
+        int lap = 1;
+        RaceFault why = RaceFault::None;
+        /// Of a contact
+        bool warning = false;
+
+        bool operator==(const PlayerCall&) const = default;
+    };
+    /// The one it is on, before each step
+    int playerLap = 1;
+
     /// @param player its place among the cars; none where nobody plays
     void start(std::size_t cars, std::optional<std::size_t> player);
     /// What happened in this step, in that order
@@ -125,6 +137,8 @@ public:
     double caution(std::size_t car, double now) const;
     /// The newest that is still shown
     std::vector<RaceCall> calls(double now) const;
+    /// All of them since the start
+    const std::vector<PlayerCall>& playerCalls() const { return playerCalls_; }
 
 private:
     /// What a contact did to the car that was hit is seen some seconds later
@@ -134,6 +148,8 @@ private:
         std::size_t victim = 0;
         RaceFault why = RaceFault::None;
         double since = 0.0;
+        /// The player's
+        int lap = 1;
         double speed = 0.0;
         double damage = 0.0;
         bool spun = false;
@@ -151,6 +167,7 @@ private:
     std::vector<Inquiry> open_;
     std::map<std::pair<std::size_t, std::size_t>, double> met_;
     std::vector<RaceCall> calls_;
+    std::vector<PlayerCall> playerCalls_;
     std::uint64_t said_ = 0;
 
     /// The one that was called, since when, and since when it is over (s)

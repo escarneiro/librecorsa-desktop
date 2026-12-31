@@ -27,6 +27,10 @@ class CareerModel : public QObject {
     Q_PROPERTY(QString status READ status NOTIFY changed)
     /// Something is there that the screen should open for, as the program starts
     Q_PROPERTY(bool waiting READ waiting NOTIFY changed)
+    /// A round or test day was asked for, and its car or circuit is being loaded
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+    /// Why the last one asked for couldn't be driven, "" when it could
+    Q_PROPERTY(QString trouble READ trouble NOTIFY loadingChanged)
 
 public:
     using QObject::QObject;
@@ -39,15 +43,22 @@ public:
     const CareerPages& pages() const { return pages_; }
     /// The save has changed
     void commit();
-    /// The round just raced, and the season it ended
+    /// The round just raced, and the season it ended: for its screen, which `askScreen` opens
     void add(career::Recorded recorded);
-    /// The round under way was left
+    /// The round under way was left: to be settled there
     void leave(const std::string& careerId, const career::RacePlan& plan);
+
+    void askScreen() { emit screenAsked(); }
+    void setLoading(bool loading, const QString& trouble = {});
+    /// It is driven: the screen goes
+    void drives();
 
     QVariantMap hub() const { return hub_; }
     QVariantMap career() const { return career_; }
     QVariantMap summary() const { return summary_; }
     QVariantMap unfinished() const { return unfinishedPage_; }
+    bool loading() const { return loading_; }
+    QString trouble() const { return trouble_; }
     bool waiting() const { return left_ || !summaries_.empty() || shown_; }
     QString status() const { return pages_.status(file_ ? file_->save() : loose_); }
 
@@ -91,6 +102,8 @@ public:
 
 signals:
     void changed();
+    void loadingChanged();
+    void driven();
     /// The screen should open, for `unfinished` or a summary
     void screenAsked();
     void raceAsked(const std::string& career);
@@ -132,6 +145,8 @@ private:
     QVariantMap stateView_;
     /// By `showState`
     bool shown_ = false;
+    bool loading_ = false;
+    QString trouble_;
 };
 
 } // namespace lcd

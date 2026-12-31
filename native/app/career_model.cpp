@@ -131,14 +131,23 @@ void CareerModel::add(Recorded recorded) {
         summaries_.emplace_back(Ended{id, std::move(*recorded.season)});
     open_ = id;
     commit();
-    emit screenAsked();
 }
 
 void CareerModel::leave(const std::string& careerId, const RacePlan& plan) {
     left_ = Unfinished{careerId, plan};
     open_ = careerId;
     refresh();
-    emit screenAsked();
+}
+
+void CareerModel::setLoading(bool loading, const QString& trouble) {
+    loading_ = loading;
+    trouble_ = trouble;
+    emit loadingChanged();
+}
+
+void CareerModel::drives() {
+    setLoading(false);
+    emit driven();
 }
 
 void CareerModel::enter() {
@@ -294,12 +303,12 @@ void CareerModel::settle(bool mulligan) {
 }
 
 void CareerModel::race() {
-    if (career_["drivable"].toBool())
+    if (!loading_ && career_["drivable"].toBool())
         emit raceAsked(open_);
 }
 
 void CareerModel::testDay() {
-    if (!career_.isEmpty() && career_["missing"].toMap().isEmpty())
+    if (!loading_ && !career_.isEmpty() && career_["missing"].toMap().isEmpty())
         emit testAsked(open_);
 }
 

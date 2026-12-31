@@ -56,7 +56,8 @@ QString forecastText(const hud::BattleForecast& forecast) {
 } // namespace
 
 std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array<double, 2>& launchRevs,
-                                         const PlayerSettings& settings, double nowMs, bool waits) {
+                                         const PlayerSettings& settings, const RaceDrivers& drivers,
+                                         double nowMs, bool waits) {
     using Phase = RaceState::Phase;
     const hud::SpeedUnit unit = settings.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh;
     const std::shared_ptr<const RaceState> before = state_;
@@ -84,7 +85,7 @@ std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array
     }
     if (before && state_ != before && state_->phase == Phase::Lights && before->phase != Phase::Lights)
         forget();
-    showOrder(settings);
+    showOrder(settings, drivers);
     const bool struck = std::exchange(strikes_, car.limits.strikes) != car.limits.strikes;
     if (state_ != before || struck)
         showResults();
@@ -147,14 +148,13 @@ void RaceModel::forget() {
         emit finalLapChanged();
 }
 
-void RaceModel::showOrder(const PlayerSettings& settings) {
-    RaceDrivers drivers = RaceDrivers::of(settings, state_->order.size());
+void RaceModel::showOrder(const PlayerSettings& settings, const RaceDrivers& drivers) {
     const bool toLeader = settings.towerGaps == "leader";
     hud::RaceHeader header = hud::raceHeader(*state_);
     hud::OrderWindow window = hud::orderWindow(*state_, toLeader ? hud::GapsTo::Leader : hud::GapsTo::Player);
     if (drivers == drivers_ && toLeader == toLeader_ && header == header_ && window == window_)
         return;
-    drivers_ = std::move(drivers);
+    drivers_ = drivers;
     toLeader_ = toLeader;
     header_ = std::move(header);
     window_ = std::move(window);

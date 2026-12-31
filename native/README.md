@@ -479,8 +479,8 @@ preceded by a short trial that finds this out (`clip::RateTrial`).
 
 The career's rules are in `career/`, checked against the web's careers played step by step (`tools/career-reference.ts`; with
 `WIDE=1` many more, read by `lcd_career_tests` with `LCD_CAREER_REFERENCE=FILE`). Career on the title screen shows them; the
-save is `career.json` beside `settings.json`. The career's own cars and circuits aren't here, so its rounds can't be driven:
-`--career-stand-ins FILE` puts others in their places (`{"cars": {"liana": "mod:..."}, "circuits": {"rwanda_official":
+save is `career.json` beside `settings.json`. The career's own cars and circuits aren't here, so its rounds can only be driven with others:
+`--career-stand-ins FILE` puts those in their places (`{"cars": {"liana": "mod:..."}, "circuits": {"rwanda_official":
 "test_pad"}}`). `--career-state native/tests/career_states.json,hub` shows the screens in one of the states written by
 `tools/career-states.ts`, for pictures.
 
