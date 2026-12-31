@@ -278,9 +278,9 @@ def clip(path, tracks):
 
 node = lambda name, parent, mesh=None: {'name': name, 'kind': 2 if mesh else 1, 'parent': parent, 'local': np.eye(4), 'world': np.eye(4), 'mesh': mesh}
 nodes = [node('COCKPIT', None), node('GAUGE', 0, {}), node('LEVER', 0), node('KNOB', 2, {}), node('ELSEWHERE', None), node('DOOR', 4, {}),
-         node('WHEEL_LF', None), node('RIM', 6), node('SPOKES', 7, {})]
+         node('WHEEL_LF', 9), node('RIM', 6), node('SPOKES', 7, {}), node('CAR', None), node('SHELL', 9, {})]
 with tempfile.TemporaryDirectory() as d:
-    clip(d + '/a', {'COCKPIT': [(0, 0, 0)] * 3, 'LEVER': [(0, 0, 0), (0, 1, 0), (0, 0, 0)], 'ELSEWHERE': [(0, 2, 0)] * 3,
+    clip(d + '/a', {'COCKPIT': [(0, 0, 0)] * 3, 'LEVER': [(0, 0, 0), (0, 1, 0), (0, 0, 0)], 'ELSEWHERE': [(0, 2, 0)] * 3, 'CAR': [(0, 0.02, 0)] * 3,
                      'WHEEL_LF': [(0.1, 0, 0)] * 3, 'RIM': [(0, 0, 0), (0, 0.1, 0), (0, 0, 0)]})
     clip(d + '/b', {'LEVER': [(0, 0, 0)] * 2, 'ELSEWHERE': [(0, 3, 0)] * 2})
     clip(d + '/c', {'COCKPIT': [(0, 0, 0)] * 3})
@@ -299,7 +299,7 @@ print(json.dumps({'needles': {n['node']: n.get('curve', n.get('placed')) for n i
     );
     check("an odometer's window as shares of its dial's picture; none without a picture", JSON.stringify(dg?.odometers) === '[{"node":"DIAL","window":[0.1,0.1,0.2,0.05]}]', why);
     check(
-      'a clip takes what it moves or puts elsewhere, and not a cockpit it only lists, nor a wheel, which the physics places',
+      'a clip takes what it moves or puts elsewhere, and not a cockpit it only lists, nor a wheel, which the physics places, nor the whole car',
       JSON.stringify(dg?.moved) === '["ELSEWHERE","LEVER"]' && JSON.stringify(dg?.meshes) === '["DOOR","KNOB"]' && JSON.stringify(dg?.tracks) === '{"a":["ELSEWHERE","LEVER"],"b":["ELSEWHERE","LEVER"]}',
       why,
     );

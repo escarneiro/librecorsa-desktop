@@ -3414,6 +3414,14 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
         by_name.setdefault(nd['name'], []).append(i)
         if PHYSICS_NODES.match(nd['name']) or nd.get('parent') in placed:
             placed.add(i)
+    # What the wheels hang from is the whole car: a clip that lists it a little off and leaves it there (the Mazda MX-5
+    # NE GT4's rear wing, 2 cm) doesn't move it
+    whole: set[int] = set()
+    for i in placed:
+        cur = nodes[i].get('parent')
+        while cur is not None:
+            whole.add(cur)
+            cur = nodes[cur].get('parent')
 
     for cname, path in clip_paths.items():
         try:
@@ -3436,6 +3444,8 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
             rest = mats[0] if local is None else local
             if all(float(np.abs(np.asarray(m) - rest).max()) <= 1e-4 for m in mats):
                 still[tname] = mats
+                continue
+            if chosen in whole and all(float(np.abs(np.asarray(m) - np.asarray(mats[0])).max()) <= 1e-4 for m in mats):
                 continue
             animated_node_indices.add(chosen)
             matched_tracks[tname] = mats
