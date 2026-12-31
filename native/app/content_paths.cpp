@@ -32,6 +32,10 @@ QString ownModFolder() {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mods";
 }
 
+QString ownMusicFolder() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/music";
+}
+
 QString converterBundle() {
     for (const QString& folder : {installedData() + "/converter", QStringLiteral(LCD_BUILT_CONVERTER)})
         if (QFileInfo(folder + "/desktop.json").isFile())

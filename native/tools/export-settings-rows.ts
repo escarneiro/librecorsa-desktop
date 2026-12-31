@@ -53,6 +53,7 @@ import {
   keyboardFeel,
   masterVolume,
   maxVisibleCars,
+  menuMusic,
   mute,
   noticeSize,
   pedalHelpStrength,
@@ -63,6 +64,9 @@ import {
   quality,
   raceEventCards,
   raceMessages,
+  raceMusic,
+  raceMusicOn,
+  replayMusic,
   RACING_LINE_OPTION_ROWS,
   realism,
   racingLine,
@@ -373,7 +377,7 @@ add(roadDetailBlur);
 // What Auto stands for changes with the preset: SettingsScreen says it
 add(maxVisibleCars);
 for (const row of cameraFeelRows) add(row);
-for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume, spotterVolume, spotterOn, spotterVoice, spotterRadio]) add(row);
+for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume, spotterVolume, spotterOn, spotterVoice, spotterRadio, menuMusic, raceMusicOn, raceMusic, replayMusic]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
 const special = {
@@ -408,6 +412,11 @@ const texts = {
     interfaceSoundOff: settingsText.rows.uiSound.off,
     cockpitCues: settingsText.audio.cockpitCues,
     spotterOff: settingsText.rows.spotter.off,
+    music: settingsText.audio.music,
+    menuTracks: settingsText.audio.menuTracks,
+    raceTracks: settingsText.audio.raceTracks,
+    resultsTracks: settingsText.audio.resultsTracks,
+    raceMusicOff: settingsText.rows.raceMusic.off,
   },
   // The port has no time trial yet
   maxVisibleCars: settingsText.rows.maxVisibleCars.options,

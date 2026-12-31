@@ -843,7 +843,9 @@ FocusScope {
         x: title.padX
         y: title.height - title.padBottom - height
         width: title.width - 2 * title.padX
-        height: 13 + Math.max(prompts.height, outLinks.height)
+        height: 13 + line
+
+        readonly property real line: Math.max(prompts.height, outLinks.height, player.visible ? player.height : 0)
 
         Rectangle {
             width: parent.width
@@ -853,8 +855,8 @@ FocusScope {
         PromptBar {
             id: prompts
 
-            y: 13
-            width: parent.width - outLinks.width - 24
+            y: 13 + (footer.line - height) / 2
+            width: parent.width - outLinks.width - 24 - (player.visible ? player.width + 24 : 0)
             rule: false
             prompts: {
                 const list = [{ action: "move", label: "Move" }, { action: "select", label: "Select" }];
@@ -865,11 +867,68 @@ FocusScope {
                 return list;
             }
         }
+        // What plays, the next piece and off (the web's TitleMusic); a piece just switched off stays as a way back
+        Row {
+            id: player
+
+            readonly property QtObject music: title.scene.music
+
+            objectName: "titleMusic"
+            anchors.right: parent.right
+            y: 13 + (footer.line - height) / 2
+            spacing: 4
+            visible: music.available && (music.off ? music.tracks.length > 0 : music.title !== "")
+
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "music"
+                size: 16
+                colour: Theme.slate
+            }
+            UiText {
+                objectName: "titleMusicName"
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 4
+                width: Math.min(implicitWidth, 240)
+                size: 13
+                weight: player.music.off ? 400 : 600
+                lineHeightFactor: 1.375
+                elide: Text.ElideRight
+                color: player.music.off ? Theme.slate : Theme.fog
+                text: player.music.off ? "Music off" : player.music.title
+            }
+            UiText {
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 4
+                rightPadding: 4
+                visible: !player.music.off && text !== ""
+                size: 13
+                lineHeightFactor: 1.375
+                color: Theme.slate
+                text: player.music.composer
+            }
+            IconButton {
+                objectName: "titleNextTrack"
+                visible: !player.music.off
+                size: "sm"
+                icon: "skip"
+                label: "Next track"
+                onClicked: player.music.next()
+            }
+            IconButton {
+                objectName: "titleMusicSwitch"
+                size: "sm"
+                icon: player.music.off ? "mute" : "volume"
+                label: player.music.off ? "Turn music on" : "Turn music off"
+                onClicked: title.scene.setSettings({ "audio.musicMuted": !player.music.off })
+            }
+        }
         Row {
             id: outLinks
 
-            anchors.right: parent.right
-            y: 13 + (Math.max(prompts.height, height) - height) / 2
+            anchors.right: player.visible ? player.left : parent.right
+            anchors.rightMargin: player.visible ? 24 : 0
+            y: 13 + (footer.line - height) / 2
             spacing: 20
 
             Repeater {

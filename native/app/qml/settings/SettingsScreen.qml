@@ -104,6 +104,9 @@ FocusScope {
         driverColour: { id: "driverColour", kind: "colour", key: "profile.color", label: texts.profile.colour, def: "#E10600",
                         options: ["#E10600", "#00D2BE", "#FF8700", "#0600EF", "#006F62", "#2B4562", "#B6BABD", "#CCFF00"].map((c, i) => ({
                             id: c, label: texts.profile.colours[["red", "teal", "orange", "blue", "racingGreen", "navy", "silver", "lime"][i]] })) },
+        // Kept as the opposite
+        musicOn: { id: "musicOn", kind: "toggle", key: "audio.musicMuted", special: "musicOn", label: texts.audio.music, def: true },
+        nextTrack: { id: "nextTrack", kind: "action", label: "Now playing", action: "Skip track" },
         // As a list, for the pause; as pictures under Display
         hudLayout: { id: "hudLayout", kind: "select", key: "hud.preset", special: "hudLayout", label: "HUD layout", def: "blade",
                      options: Layouts.layouts },
@@ -153,7 +156,9 @@ FocusScope {
             else
                 scene.toggleTvCamera();
             scene.paused = false;
-        } else if (row.id === "resetSeats")
+        } else if (row.id === "nextTrack")
+            scene.music.next();
+        else if (row.id === "resetSeats")
             resetSeats.open();
         else if (row.id === "carForce")
             scene.clearCarForce();
@@ -180,7 +185,8 @@ FocusScope {
             { title: texts.screen.tabs.display.camera, link: ["display", "camera"], rows: ["camera", "freeCamera", "tvCamera", "cockpitFovDeg"] },
             { title: "View", link: ["hud", "layout"], rows: ["virtualMirror", "racingLine", "hudLayout", "autopilot"] },
             quickInput,
-            { title: texts.screen.categories.audio, link: ["audio", "main"], rows: ["volume", "muted"] },
+            { title: texts.screen.categories.audio, link: ["audio", "main"],
+              rows: ["volume", "muted"].concat(scene.music.available ? ["raceMusicOn", "raceMusic", "nextTrack"] : [], ["spotter"]) },
             { title: texts.screen.tabs.display.graphics, link: ["display", "graphics"], rows: ["quality", "windowMode"] }
         ] }]
     })
@@ -287,6 +293,8 @@ FocusScope {
             { id: "main", label: texts.screen.tabs.audio.main, cards: [
                 { title: texts.audio.sound, rows: ["volume", "kerbs", "spotterVolume", "muted"] },
                 { title: texts.audio.interfaceSound, shown: () => UiSounds.available, rows: ["uiSound", "uiSoundSet", "uiSoundVolume"] },
+                { title: texts.audio.music, shown: () => scene.music.available, extra: "music",
+                  rows: ["musicOn", "menuMusic", "raceMusicOn", "raceMusic", "replayMusic"] },
                 { title: texts.audio.cockpitCues, rows: ["shiftBeep", "spotter", "spotterVoice", "spotterRadio"] }
             ] }
         ] },
@@ -454,6 +462,8 @@ FocusScope {
             return from.cockpitFovDeg || carFieldOfView;
         case "hudLayout":
             return Layouts.shown(from["hud.preset"]);
+        case "musicOn":
+            return !from["audio.musicMuted"];
         case "autopilot":
             return from === values && scene.autopilot;
         case "ghostLap":
@@ -489,6 +499,9 @@ FocusScope {
                 out[row.group + "." + s.key] = p.tuning[s.key];
             break;
         }
+        case "musicOn":
+            out["audio.musicMuted"] = !v;
+            break;
         case "padSensitivity": {
             const feel = special.padSensitivity[v];
             out.padSensitivity = v;
@@ -544,6 +557,10 @@ FocusScope {
             return texts.audio.interfaceSoundOff;
         if ((row.id === "spotterVolume" || row.id === "spotterVoice" || row.id === "spotterRadio") && !values["audio.spotter"])
             return texts.audio.spotterOff;
+        if (row.id === "raceMusic" && !values["audio.raceMusicOn"])
+            return texts.audio.raceMusicOff;
+        if (row.id === "nextTrack" && scene.music.title === "")
+            return "";
         if (row.id === "sharpLow" && values["graphics.quality"] !== "low")
             return texts.sharpLowOff;
         if ((row.id === "helmetCam" || row.id === "helmetCamStrength") && values["hud.headMovement"] !== "natural")
@@ -608,6 +625,10 @@ FocusScope {
             const named = key ? "Key " + key : "No key";
             return row.id === "freeCamera" ? `${named} · ${texts.display.camera.freeCameraHint}` : named;
         }
+        if (row.id === "raceMusic")
+            return bindings.keys.nextTrack[0] ? "Skip track: " + bindings.keys.nextTrack[0] : "";
+        if (row.id === "nextTrack")
+            return scene.music.title === "" ? "Nothing" : scene.music.composer === "" ? scene.music.title : `${scene.music.title}, ${scene.music.composer}`;
         if (row.id === "muted")
             return bindings.keys.mute[0] ? "Key " + bindings.keys.mute[0] : "";
         return row.hint || "";
@@ -1044,7 +1065,7 @@ FocusScope {
     }
     /// A card's part that isn't made of rows
     readonly property var partKinds: ({ keys: keysKind, pad: padKind, wheel: wheelKind, fixed: fixedKind, rim: rimKind, pedals: pedalsKind,
-                                        check: checkKind, devices: devicesKind, curves: curvesKind, layouts: layoutsKind, totals: totalsKind })
+                                        check: checkKind, devices: devicesKind, curves: curvesKind, layouts: layoutsKind, totals: totalsKind, music: musicKind })
     // What the wheel and the gamepad say is followed only for someone to see
     Binding {
         target: screen.bindings
@@ -1091,6 +1112,16 @@ FocusScope {
         DriverTotals {
             objectName: "driverTotals"
             figures: screen.scene.driverTotals
+        }
+    }
+    Component {
+        id: musicKind
+
+        MusicShelf {
+            objectName: "musicShelf"
+            music: screen.scene.music
+            texts: screen.texts.audio
+            advanced: screen.detail === "advanced"
         }
     }
     Component {

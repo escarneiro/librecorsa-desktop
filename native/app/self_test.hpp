@@ -130,6 +130,9 @@ private:
     const char* tryHighlights();
     /// The Mods panel, open: a package switched, one imported through the shelf, updated and removed
     const char* tryMods();
+    /// The music on the title screen, and while driving
+    const char* tryMusic();
+    const char* tryMusicOnTrack();
     const char* tryCareer();
     /// Its folder changed for another in `from`, and back
     const char* tryModFolder(const QString& from);

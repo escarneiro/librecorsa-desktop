@@ -3,6 +3,9 @@
 #include "audio/sound_buffer.hpp"
 #include "core/jsmath.hpp"
 
+#include <SDL3/SDL_hints.h>
+
+#include <filesystem>
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -33,5 +36,20 @@ inline std::shared_ptr<const SoundBuffer> madeUpSound(const nlohmann::json& file
     buffer->channels.assign(file.at("channels").get<std::size_t>(), samples);
     return buffer;
 }
+
+/// What is played goes to a file meanwhile, never to a device of this computer. To be there before anything
+/// of SDL's sound begins: what has begun keeps its device
+struct HeardInFile {
+    explicit HeardInFile(const std::filesystem::path& file) {
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "disk");
+        SDL_SetHint(SDL_HINT_AUDIO_DISK_OUTPUT_FILE, file.string().c_str());
+    }
+    ~HeardInFile() {
+        SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+        SDL_ResetHint(SDL_HINT_AUDIO_DISK_OUTPUT_FILE);
+    }
+    HeardInFile(const HeardInFile&) = delete;
+    HeardInFile& operator=(const HeardInFile&) = delete;
+};
 
 } // namespace lcd::test

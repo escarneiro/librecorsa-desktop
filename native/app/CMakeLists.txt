@@ -61,6 +61,8 @@ add_executable(librecorsa-desktop
     mfd_model.hpp
     mods_model.cpp
     mods_model.hpp
+    soundtrack.cpp
+    soundtrack.hpp
     program_restart.cpp
     program_restart.hpp
     qml_overlay.cpp
@@ -227,6 +229,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/settings/FixedKeys.qml
     qml/settings/HudLayoutPicker.qml
     qml/settings/KeyBindings.qml
+    qml/settings/MusicShelf.qml
     qml/settings/PadBindings.qml
     qml/settings/DriverTotals.qml
     qml/settings/PadCheck.qml

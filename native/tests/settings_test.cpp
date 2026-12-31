@@ -451,6 +451,15 @@ TEST_CASE("a time of day picked is kept as the web keeps it") {
     CHECK(lcd::withTimeOfDay({}, "evening", std::nullopt) == PlayerSettings{});
 }
 
+TEST_CASE("the pieces of music switched off keep the names of the player's own files") {
+    const Folder folder;
+    write(folder.path / "own.json", R"json({"audio": {"musicOff": ["air", "menu/Água & Fogo (ao vivo)", "", 3, "air"]}})json");
+    const PlayerSettings read = lcd::SettingsFile(folder.path / "own.json").load();
+    CHECK(read.audio.musicOff == std::vector<std::string>{"air", "menu/Água & Fogo (ao vivo)"});
+    lcd::SettingsFile(folder.path / "own.json").save(read);
+    CHECK(lcd::SettingsFile(folder.path / "own.json").load().audio.musicOff == read.audio.musicOff);
+}
+
 TEST_CASE("settings by name: every field, set by the reader's rules") {
     const PlayerSettings usual;
     const auto fields = settingFields(usual);
@@ -474,6 +483,8 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
                                  "wheelClutch", "wheelHandbrake", "pitPlans"})
         CHECK(settingsOnly["desktop"].erase(bindings) == 1);
     CHECK(settingsOnly["padTuning"].erase("pedalSources") == 1);
+    // The pieces of music switched off are a list too
+    CHECK(settingsOnly["audio"].erase("musicOff") == 1);
     count(settingsOnly);
     // The wheel's type is listed but not written while unchosen; the favourites and recents are lists, not settings
     CHECK(fields.size() == leaves + 1);

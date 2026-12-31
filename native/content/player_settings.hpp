@@ -159,6 +159,16 @@ struct AudioSettings {
     std::string spotterVoice = "jim";
     /// As a team's radio sounds
     bool spotterRadio = true;
+    /// The music's level in the menus, in a race and over its result and replays, 0 to 1
+    double menuMusic = 0.8;
+    double raceMusic = 0.2;
+    double replayMusic = 0.8;
+    /// Music while driving
+    bool raceMusicOn = false;
+    /// The pieces switched off: the web's ids, and those of the player's own ("menu/My song")
+    std::vector<std::string> musicOff;
+    /// The music alone is off
+    bool musicMuted = false;
 
     bool operator==(const AudioSettings&) const = default;
 };

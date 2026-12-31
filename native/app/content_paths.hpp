@@ -17,6 +17,9 @@ QString builtInFolder();
 /// exist.
 QString ownModFolder();
 
+/// The player's own folder of music, beside it. It needn't exist.
+QString ownMusicFolder();
+
 /// The tools that convert other games' content, as they come with the program (native/converter); empty for a
 /// program built without them
 QString converterBundle();

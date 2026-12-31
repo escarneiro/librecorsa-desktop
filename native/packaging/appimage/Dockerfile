@@ -23,13 +23,16 @@ RUN source /opt/rh/gcc-toolset-15/enable && mkdir /src && cd /src \
         -DCMAKE_INSTALL_LIBDIR=lib64 "${@:2}" && ninja -C "$1/out" install; } \
     && fetch sdl https://github.com/libsdl-org/SDL.git f00dc919ca35b9756316e86c4777392de442f9b2 \
     && build sdl -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_STATIC=OFF \
+    && fetch sdlsound https://github.com/icculus/SDL_sound.git 49b3fad05c70c4f0eeb2a10055dee7a633d86cda \
+    && build sdlsound -DSDLSOUND_BUILD_STATIC=OFF -DSDLSOUND_BUILD_TEST=OFF -DSDLSOUND_BUILD_DOCS=OFF \
+        -DSDLSOUND_DECODER_AIFF=OFF -DSDLSOUND_DECODER_AU=OFF -DSDLSOUND_DECODER_VOC=OFF -DSDLSOUND_DECODER_RAW=OFF -DSDLSOUND_DECODER_SHN=OFF -DSDLSOUND_DECODER_MODPLUG=OFF \
     && fetch meshopt https://github.com/zeux/meshoptimizer.git 9d9890c73011d75920af614485296d1e03e95448 \
     && build meshopt -DMESHOPT_INSTALL=ON \
     && fetch json https://github.com/nlohmann/json.git 55f93686c01528224f448c19128836e7df245f72 \
     && build json -DJSON_BuildTests=OFF \
     && fetch stb https://github.com/nothings/stb.git 21866938dc8288aec83f31bb02e655a0d3847cd7 \
     && install -Dm644 stb/stb_image.h /usr/local/include/stb/stb_image.h \
-    && for l in sdl/LICENSE.txt meshopt/LICENSE.md json/LICENSE.MIT stb/LICENSE; do \
+    && for l in sdl/LICENSE.txt sdlsound/LICENSE.txt meshopt/LICENSE.md json/LICENSE.MIT stb/LICENSE; do \
         install -Dm644 $l /usr/local/share/licenses/${l%%/*}/$(basename $l); done \
     && rm -rf /src
 

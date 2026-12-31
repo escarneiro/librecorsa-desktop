@@ -46,6 +46,28 @@ modules:
         tag: release-3.4.20
         commit: f00dc919ca35b9756316e86c4777392de442f9b2
 
+  # The player's own music: MP3, FLAC, Ogg Vorbis and WAV, the other formats left out
+  - name: SDL3_sound
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DSDLSOUND_BUILD_STATIC=OFF
+      - -DSDLSOUND_BUILD_TEST=OFF
+      - -DSDLSOUND_BUILD_DOCS=OFF
+      - -DSDLSOUND_DECODER_AIFF=OFF
+      - -DSDLSOUND_DECODER_AU=OFF
+      - -DSDLSOUND_DECODER_VOC=OFF
+      - -DSDLSOUND_DECODER_RAW=OFF
+      - -DSDLSOUND_DECODER_SHN=OFF
+      - -DSDLSOUND_DECODER_MODPLUG=OFF
+    cleanup:
+      - /bin
+    sources:
+      - type: git
+        url: https://github.com/icculus/SDL_sound.git
+        tag: v3.2.0
+        commit: 49b3fad05c70c4f0eeb2a10055dee7a633d86cda
+
   # meshoptimizer, nlohmann/json and stb are not in the SDK; the versions are openSUSE's, which the tests ran on
   - name: meshoptimizer
     buildsystem: cmake-ninja

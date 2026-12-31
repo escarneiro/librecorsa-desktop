@@ -15,6 +15,12 @@ if(NOT OPUSFILE_FOUND)
     message(WARNING "libopusfile not found (opusfile-devel): the menus make no sound")
 endif()
 
+# The player's own music: MP3, FLAC, Ogg Vorbis and WAV, read as it plays
+find_package(SDL3_sound QUIET CONFIG)
+if(NOT SDL3_sound_FOUND)
+    message(WARNING "SDL3_sound not found (SDL3_sound-devel): there is no music")
+endif()
+
 # audio: sound out through SDL3, and the small Web Audio the car's sound is played by. No Qt here, and SDL opens
 # no window.
 add_library(lcd_audio STATIC
@@ -34,6 +40,20 @@ add_library(lcd_audio STATIC
     gap_counter.hpp
     head_responses.cpp
     head_responses.hpp
+    music.cpp
+    music.hpp
+    music_catalog.cpp
+    music_catalog.hpp
+    music_director.cpp
+    music_director.hpp
+    music_file.cpp
+    music_file.hpp
+    music_folder.cpp
+    music_folder.hpp
+    music_mix.cpp
+    music_mix.hpp
+    music_player.cpp
+    music_player.hpp
     nodes.cpp
     nodes.hpp
     other_cars_sound.cpp
@@ -65,9 +85,11 @@ add_library(lcd_audio STATIC
     ui_sound_player.hpp)
 target_include_directories(lcd_audio PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_audio PUBLIC lcd_options lcd_core PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json $<$<BOOL:${VORBISFILE_FOUND}>:PkgConfig::VORBISFILE>
-    $<$<BOOL:${OPUSFILE_FOUND}>:PkgConfig::OPUSFILE>)
+    $<$<BOOL:${OPUSFILE_FOUND}>:PkgConfig::OPUSFILE>
+    $<$<BOOL:${SDL3_sound_FOUND}>:SDL3_sound::SDL3_sound>)
 target_compile_definitions(lcd_audio PRIVATE LCD_HAVE_VORBIS=$<BOOL:${VORBISFILE_FOUND}>
-    LCD_HAVE_OPUS=$<BOOL:${OPUSFILE_FOUND}>)
+    LCD_HAVE_OPUS=$<BOOL:${OPUSFILE_FOUND}>
+    LCD_HAVE_MUSIC=$<BOOL:${SDL3_sound_FOUND}>)
 
 # The web's fallback engine loops (the project's own, AGPL-3.0), for a car without a bank of its own
 lcd_embed(lcd_audio ../../public/audio/f1_real_v6_low.wav kLoopLow)

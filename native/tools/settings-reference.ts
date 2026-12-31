@@ -154,6 +154,13 @@ const FIELDS: Field[] = [
   [["audio", "spotterVolume"], "number", 0, 1],
   [["audio", "spotterVoice"], "choice", ["jim", "clare", "geoffrey"]],
   [["audio", "spotterRadio"], "boolean"],
+  [["audio", "menuMusic"], "number", 0, 1],
+  [["audio", "raceMusic"], "number", 0, 1],
+  [["audio", "replayMusic"], "number", 0, 1],
+  [["audio", "raceMusicOn"], "boolean"],
+  // The port keeps ids that the web doesn't know: never in the made-up texts
+  [["audio", "musicOff"], "among", [[], ["air"], ["william-tell", "air", "william-tell"], [3, "air", null], "air", {}]],
+  [["audio", "musicMuted"], "boolean"],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
   [["hud", "scale"], "number", 0.75, 1.5],
   [["hud", "radar"], "boolean"],

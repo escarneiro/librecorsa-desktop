@@ -8,6 +8,8 @@ Item {
     /// "neutral", "info", "good", "warn" or "bad"
     property string tone: "neutral"
     property string text
+    /// In place of the tone's
+    property string icon: look.icon
     /// Room kept at its end for buttons laid over it
     property real endRoom: 0
 
@@ -40,7 +42,7 @@ Item {
     Icon {
         x: 14
         anchors.verticalCenter: parent.verticalCenter
-        name: toast.look.icon
+        name: toast.icon
         size: 20
         colour: toast.look.colour
     }

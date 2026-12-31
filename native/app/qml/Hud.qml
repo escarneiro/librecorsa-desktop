@@ -492,7 +492,7 @@ Item {
         /// What the slim line keeps of it
         property string slimDetail
         property bool urgent: false
-        readonly property color ring: tone === "bad" ? Ui.Theme.alpha(Ui.Theme.loss, 0.7) : Ui.Theme.alpha(Ui.Theme.caution, 0.6)
+        readonly property color ring: tone === "neutral" ? Ui.Theme.line : tone === "bad" ? Ui.Theme.alpha(Ui.Theme.loss, 0.7) : Ui.Theme.alpha(Ui.Theme.caution, 0.6)
 
         /// One slim line (the web's `compact`): no detail, 28 px high
         readonly property bool slim: hud.model.noticesCompact
@@ -1164,6 +1164,16 @@ Item {
             title: urgent ? "Fuel critical" : "Low fuel"
             detail: hud.model.fuelLeft
             urgent: hud.model.lowFuel === "critical"
+        }
+        // A new piece of music
+        Notice {
+            objectName: "musicNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: hud.day.music.announced
+            tone: "neutral"
+            icon: "music"
+            title: hud.day.music.title
+            detail: hud.day.music.composer
         }
         RecoveryPrompt {
             objectName: "recoveryPrompt"

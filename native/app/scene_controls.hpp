@@ -19,6 +19,7 @@
 #include "app/replay_model.hpp"
 #include "app/rerun.hpp"
 #include "app/show_model.hpp"
+#include "app/soundtrack.hpp"
 #include "app/telemetry_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
@@ -219,6 +220,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
     Q_PROPERTY(QObject* telemetry READ telemetry CONSTANT)
     Q_PROPERTY(QObject* mods READ modsPanel CONSTANT)
+    Q_PROPERTY(QObject* music READ musicObject CONSTANT)
     Q_PROPERTY(QObject* careers READ careersObject CONSTANT)
     Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
     /// What the ghost drives (`raceGhost`)
@@ -596,6 +598,10 @@ public:
     /// The Mods panel's
     ModsModel& mods() { return mods_; }
     QObject* modsPanel() { return &mods_; }
+    Soundtrack& music() { return music_; }
+    QObject* musicObject() { return &music_; }
+    /// Each frame, in the menus as well
+    void followMusic();
     Q_INVOKABLE void openTelemetry();
     /// The driven car's best lap here: {time, older}, empty without one
     QVariantMap personalBest() const;
@@ -1188,6 +1194,7 @@ private:
     std::unique_ptr<Rerun> rerun_;
     ReplayModel replayModel_;
     ClipModel clip_;
+    Soundtrack music_;
     /// The pause menu has it
     bool menuReplays_ = false;
     bool replayPicks_ = false;

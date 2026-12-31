@@ -103,6 +103,12 @@ public:
     std::optional<ShowView> view(double aspect, const PreRaceShow::Cars& cars) {
         return show_.view(aspect, cars);
     }
+    /// Where it is in its piece of music (s), and where a press took it, told once
+    double musicTime() const {
+        return show_.clock() ? show_.clock()->timeline().musicFrom + show_.clock()->time() : 0.0;
+    }
+    double musicFrom() const { return show_.clock() ? show_.clock()->timeline().musicFrom : 0.0; }
+    std::optional<double> takeJump() { return show_.takeJump(); }
     /// It ended since last asked
     bool takeEnd() { return show_.takeEnd(); }
 

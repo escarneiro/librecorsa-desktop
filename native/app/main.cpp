@@ -560,6 +560,10 @@ int main(int argc, char** argv) {
                 !wrong.isEmpty())
                 return fail("--career-state: " + wrong);
         }
+        if (options.isSet(selfTest) || !settingsPath.isEmpty())
+            window.scene().music().setFolder(
+                options.isSet(selfTest) ? std::filesystem::path(selfTestOwn.path().toStdString()) / "music"
+                                        : pathOfText(lcd::ownMusicFolder().toStdString()));
         window.scene().mods().setPlaces(places, *game, usualOwn);
         if (!options.isSet(selfTest))
             window.scene().mods().converter().setPlaces(

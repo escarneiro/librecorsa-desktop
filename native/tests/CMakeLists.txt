@@ -30,7 +30,8 @@ if(LCD_BUILD_APP)
         other_cars_sound_test.cpp
         clip_plan_test.cpp
         sound_graph_test.cpp
-        spotter_test.cpp
+        music_test.cpp
+    spotter_test.cpp
         ui_sound_test.cpp)
     target_include_directories(lcd_audio_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
     target_link_libraries(lcd_audio_tests PRIVATE lcd_audio SDL3::SDL3 nlohmann_json::nlohmann_json)

@@ -219,6 +219,12 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"audio", "spotterVolume"}, s.audio.spotterVolume, 0.0, 1.0);
     visit.choice({"audio", "spotterVoice"}, s.audio.spotterVoice, {"jim", "clare", "geoffrey"});
     visit.boolean({"audio", "spotterRadio"}, s.audio.spotterRadio);
+    visit.number({"audio", "menuMusic"}, s.audio.menuMusic, 0.0, 1.0);
+    visit.number({"audio", "raceMusic"}, s.audio.raceMusic, 0.0, 1.0);
+    visit.number({"audio", "replayMusic"}, s.audio.replayMusic, 0.0, 1.0);
+    visit.boolean({"audio", "raceMusicOn"}, s.audio.raceMusicOn);
+    visit.names({"audio", "musicOff"}, s.audio.musicOff);
+    visit.boolean({"audio", "musicMuted"}, s.audio.musicMuted);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.number({"hud", "scale"}, s.hudScale, 0.75, 1.5);
     visit.boolean({"hud", "radar"}, s.radar);
@@ -624,6 +630,17 @@ struct Reader {
             value = v->get<std::string>();
     }
     void modsOff(Path path, std::vector<std::string>& ids) const { idList(path, ids, kModsOffMost); }
+    /// Files' names among them, so in any letters
+    void names(Path path, std::vector<std::string>& list) const {
+        list.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_array())
+            return;
+        for (const Json& name : *v)
+            if (name.is_string() && !name.get<std::string>().empty() && list.size() < kModsOffMost &&
+                std::ranges::find(list, name.get<std::string>()) == list.end())
+                list.push_back(name.get<std::string>());
+    }
     void path(Path path, std::optional<std::string>& value) const {
         if (const Json* v = at(doc, path); v && v->is_string() && !v->get<std::string>().empty())
             value = v->get<std::string>();
@@ -864,6 +881,7 @@ struct Writer {
         if (value)
             placeOf(doc, path) = *value;
     }
+    void names(Path path, const std::vector<std::string>& list) const { placeOf(doc, path) = list; }
     void modsOff(Path path, const std::vector<std::string>& ids) const {
         if (!ids.empty() || at(doc, path) != nullptr)
             placeOf(doc, path) = ids;
@@ -1016,6 +1034,7 @@ struct Lister {
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void id(Path, const std::optional<std::string>&) const {}
     void modsOff(Path, const std::vector<std::string>&) const {}
+    void names(Path, const std::vector<std::string>&) const {}
     void path(Path, const std::optional<std::string>&) const {}
     void carSkins(Path, const std::map<std::string, std::string>&) const {}
     // The bindings have a model of their own (app/control_bindings.hpp)
@@ -1113,6 +1132,7 @@ struct Setter {
     void idList(Path, std::vector<std::string>&, std::size_t) const {}
     void id(Path, std::optional<std::string>&) const {}
     void modsOff(Path, std::vector<std::string>&) const {}
+    void names(Path, std::vector<std::string>&) const {}
     void path(Path, std::optional<std::string>&) const {}
     void carSkins(Path, std::map<std::string, std::string>&) const {}
     void keys(KeyBindings&) const {}

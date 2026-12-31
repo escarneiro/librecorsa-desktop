@@ -11,6 +11,7 @@
 #include "sim/setup_sheet.hpp"
 
 #include <QClipboard>
+#include <QDataStream>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -674,6 +675,134 @@ const char* SelfTest::tryCareer() {
     press(Qt::Key_Escape);
     careers.useFolder(std::nullopt);
     return item("careerScreen") == nullptr ? nullptr : "Esc didn't close the empty career's screen";
+}
+
+namespace {
+
+/// A piece of music: 20 s of one tone
+void writeMusic(const QString& file) {
+    QDir().mkpath(QFileInfo(file).path());
+    QFile out(file);
+    if (!out.open(QIODevice::WriteOnly))
+        return;
+    constexpr quint32 kFrames = 20 * 8000;
+    QDataStream to(&out);
+    to.setByteOrder(QDataStream::LittleEndian);
+    out.write("RIFF");
+    to << quint32(36 + 2 * kFrames);
+    out.write("WAVEfmt ");
+    to << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(16'000) << quint16(2)
+       << quint16(16);
+    out.write("data");
+    to << quint32(2 * kFrames);
+    for (quint32 i = 0; i < kFrames; i++)
+        to << qint16(6000.0 * std::sin(i * 0.3));
+}
+
+/// Its files are read by a thread of its own
+bool heard(SceneControls& scene, const std::function<bool()>& what) {
+    for (int i = 0; i < 1000; i++) {
+        scene.followMusic();
+        if (what())
+            return true;
+        QThread::msleep(5);
+    }
+    return false;
+}
+
+} // namespace
+
+const char* SelfTest::tryMusic() {
+    SceneControls& scene = window_.scene();
+    Soundtrack& music = scene.music();
+    if (!music.available())
+        return nullptr;
+    QQuickItem* root = window_.overlay()->root();
+    const auto item = [root](const char* name) { return visibleItem(root, name); };
+    const auto press = [&](const char* name) {
+        QQuickItem* button = item(name);
+        if (button == nullptr)
+            return false;
+        QMetaObject::invokeMethod(button, "clicked");
+        window_.overlay()->polish();
+        return true;
+    };
+    const auto name = [&] {
+        const QQuickItem* at = item("titleMusicName");
+        return at != nullptr ? at->property("text").toString() : QString();
+    };
+    scene.followMusic();
+    if (!music.tracks().isEmpty() || !music.title().isEmpty() || item("titleMusic") != nullptr)
+        return "there is music without any";
+    const PlayerSettings before = scene.settings();
+    writeMusic(music.folder() + "/menu/A piece.wav");
+    writeMusic(music.folder() + "/air.wav");
+    music.refresh();
+    if (music.tracks().size() != 2 || !heard(scene, [&] { return !music.title().isEmpty(); }))
+        return "the player's music doesn't play in the menus";
+    window_.overlay()->polish();
+    if (name() != music.title() || !music.announced() || item("musicToast") == nullptr)
+        return "the title screen doesn't say what plays";
+    const QString first = music.title();
+    if (!press("titleNextTrack") || !heard(scene, [&] { return music.title() != first; }) ||
+        music.number() < 2)
+        return "the next piece doesn't come";
+    if (!press("titleMusicSwitch") || !scene.settings().audio.musicMuted || name() != "Music off" ||
+        item("titleNextTrack") != nullptr)
+        return "the title screen doesn't switch the music off";
+    if (!press("titleMusicSwitch") || scene.settings().audio.musicMuted ||
+        !heard(scene, [&] { return !music.title().isEmpty(); }))
+        return "the title screen doesn't switch the music on again";
+    // Without the one that plays, the other
+    const QString last = music.title();
+    const QVariantList tracks = music.tracks();
+    for (const QVariant& it : tracks)
+        if (it.toMap()["title"] == last)
+            music.choose(it.toMap()["id"].toString(), false);
+    if (scene.settings().audio.musicOff.size() != 1 ||
+        !heard(scene, [&] { return !music.title().isEmpty() && music.title() != last; }))
+        return "a piece switched off plays on";
+    scene.changeSettings(before);
+    return nullptr;
+}
+
+const char* SelfTest::tryMusicOnTrack() {
+    SceneControls& scene = window_.scene();
+    Soundtrack& music = scene.music();
+    if (!music.available())
+        return nullptr;
+    QQuickItem* root = window_.overlay()->root();
+    const PlayerSettings before = scene.settings();
+    const auto here = [&](auto&& holds) {
+        return [&scene, holds](const DriveState&) {
+            scene.followMusic();
+            return holds();
+        };
+    };
+    writeMusic(music.folder() + "/race/One.wav");
+    writeMusic(music.folder() + "/race/Two.wav");
+    music.refresh();
+    if (!driveUntil(3.0, here([&] { return music.title().isEmpty(); })))
+        return "music plays while driving with that switched off";
+    scene.setSettings({{"audio.raceMusicOn", true}});
+    const auto ofRace = [&] { return music.title() == "One" || music.title() == "Two"; };
+    if (!driveUntil(5.0, here([&] { return ofRace() && visibleItem(root, "musicNotice") != nullptr; })))
+        return "the music while driving doesn't play, or isn't said";
+    const QString first = music.title();
+    QKeyEvent down(QEvent::KeyPress, Qt::Key_K, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window_, &down);
+    QKeyEvent up(QEvent::KeyRelease, Qt::Key_K, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window_, &up);
+    if (!driveUntil(3.0, here([&] { return ofRace() && music.title() != first; })))
+        return "the key for the next piece does nothing";
+    if (!driveUntil(8.0,
+                    here([&] { return !music.announced() && visibleItem(root, "musicNotice") == nullptr; })))
+        return "the music's notice stays";
+    scene.changeSettings(before);
+    if (!QDir(music.folder()).removeRecursively())
+        return "the self-test's music can't be removed";
+    music.refresh();
+    return music.tracks().isEmpty() ? nullptr : "music that is gone is still listed";
 }
 
 const char* SelfTest::tryMods() {
@@ -1480,6 +1609,8 @@ const char* SelfTest::replayStep(int k) {
         scene.setSettings({{"audio.spotter", false}});
         if (before || came != SpotterCall::CarLeft || went != SpotterCall::ClearLeft)
             return "the spotter doesn't call a car beside the player's, or does while it is off";
+        if (const char* problem = tryMusicOnTrack())
+            return problem;
         break;
     }
     case 6: {
@@ -3113,6 +3244,8 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Escape);
         if (panelArea->isVisible())
             return "Esc didn't close Mods";
+        if (const char* problem = tryMusic())
+            return problem;
         if (const char* problem = tryCareer())
             return problem;
 

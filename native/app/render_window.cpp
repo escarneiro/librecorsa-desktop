@@ -120,6 +120,7 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const Game
         followSettings();
         followLivery();
         UiCues::instance().follow(scene_.settings().audio);
+        scene_.music().follow(scene_.settings().audio);
     });
     UiCues::instance().listenWhile(
         [this] { return !scene_.live() || scene_.paused() || scene_.replaying(); });
@@ -196,6 +197,7 @@ void RenderWindow::windowStateChanged() {
 // Before QWindow's destructor takes the surface away. The interface goes first: it draws with the renderer's
 // device.
 RenderWindow::~RenderWindow() {
+    scene_.music().close();
     UiCues::instance().close();
 }
 
@@ -659,6 +661,7 @@ bool RenderWindow::tryDrawFrame() {
     // The settings as well: those read at the start come without a change
     UiCues::instance().follow(scene_.settings().audio);
     UiCues::instance().update();
+    scene_.followMusic();
     // The game has this frame's buttons before the menus act on them: Start on the title screen starts the car,
     // and the game must see that press as held already, not as a new one that pauses it
     scene_.setGamepad(readPad(input_.all()));

@@ -22,12 +22,13 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [zlib](https://zlib.net) | Unpacking the .zip packages of mods | zlib | `zlib-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 | [opusfile](https://opus-codec.org) | Reading the menus' sounds (Ogg Opus). Optional: without it Settings has no "Interface sound", and the tests that need it are skipped | BSD 3-Clause | `opusfile-devel` |
+| [SDL_sound](https://github.com/icculus/SDL_sound) 3 | Reading the player's own music (MP3, FLAC, Ogg Vorbis, WAV). Optional: without it there is no music | zlib | `SDL3_sound-devel` |
 
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
 
 ```sh
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel qt6-multimedia-devel \
-    SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
+    SDL3-devel SDL3_sound-devel vulkan-devel glslang-devel vulkan-validationlayers \
     meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
     libwebp-devel libzstd-devel zlib-devel
 ```
@@ -70,7 +71,7 @@ Releases are numbered `0.MINOR.PATCH`, from the `project()` line of `CMakeLists.
 (LibreCorsa's own tags are `v…`, `desktop-v…` and `launcher-v…`): new features raise MINOR, a release of fixes only PATCH.
 
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
-runtime 6.11. Make the converter's bundle first: `node native/converter/bundle.mjs native/build/converter`. The runtime has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+runtime 6.11. Make the converter's bundle first: `node native/converter/bundle.mjs native/build/converter`. The runtime has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL_sound, and SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
 feedback), read the home folder (cars and circuits given with `--car`, `--track` and `--mods`) and use the network (only the
@@ -214,7 +215,12 @@ their authors, licences and sources: TinyPedal (many small tables, each with its
 pause, Edit layout there moves, resizes and hides the groups of the one chosen, with the mouse, the keys or a pad, and
 Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point, and a spotter (off at
 first): a voice that calls the cars alongside and a blue flag, one of three, as on a team's radio (`audio/spotter`; its clips
-are in `public/audio/spotter`, Apache 2.0). The HUD's numbers are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+are in `public/audio/spotter`, Apache 2.0). There is music too, but none comes with the program, as the web version's is for its own site: put your own MP3, FLAC, Ogg
+Vorbis or WAV files in the folders `menu`, `race` and `results` of `~/.local/share/librecorsa-desktop/music`
+(`%APPDATA%\librecorsa-desktop\music` on Windows; Settings › Audio › Music opens it), or the soundtrack's pieces by their
+ids beside those folders (`air.mp3`; the list is in `audio/music_catalog.cpp`), which then also play in the show before a
+career's round. It plays in the menus, over results and replays and, once turned on, while driving, where K brings the next
+piece. The HUD's numbers are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
 driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › HUD › Race messages says so. (A warning of low fuel is there too, but as in the web version
 only races burn fuel, so it waits for them.) "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it

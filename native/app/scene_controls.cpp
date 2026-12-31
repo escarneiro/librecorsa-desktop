@@ -126,6 +126,14 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
         settings_.modFolder = folder;
         saveSettings();
     });
+    connect(&music_, &Soundtrack::switchedOff, this, [this](const std::vector<std::string>& ids) {
+        settings_.audio.musicOff = ids;
+        saveSettings();
+    });
+    connect(&music_, &Soundtrack::failed, this, [this](const QString& why) {
+        problem_ = why;
+        emit problemChanged();
+    });
     // Seen at once in a replay that stands, where the camera doesn't move over
     connect(this, &SceneControls::seatChanged, this, [this] {
         if (rerun_)
@@ -1722,7 +1730,10 @@ void SceneControls::followPreRace(double seconds) {
                              .qualifying =
                                  now.qualifying && now.qualifying->left > qualifyingWanted() * 60.0 - 1.0,
                              .atLights = race != nullptr && race->phase == RaceState::Phase::Lights,
-                             .playerS = now.place.s};
+                             .playerS = now.place.s,
+                             .musicExpected = music_.showExpected()};
+    if (const std::optional<double> at = music_.showAt())
+        frame.music = *at - preRace_.musicFrom();
     if (!race_)
         frame.practice = std::abs(now.place.forwards) * 3.6 < 3.0 ? PreRaceShow::Frame::Practice::Standing
                                                                   : PreRaceShow::Frame::Practice::Moving;
@@ -3168,6 +3179,27 @@ void SceneControls::followSpotter(double now) {
         sound_->order(order);
 }
 
+void SceneControls::followMusic() {
+    // A press moved the show on: its piece goes there with it
+    if (const std::optional<double> to = preRace_.takeJump())
+        music_.jumpShow(preRace_.musicFrom() + *to);
+    MusicInputs in{.replaying = rerun_ != nullptr,
+                   .frozen = livePaused_ || seatPanel_,
+                   .show = preRace_.playing(),
+                   .showFrom = preRace_.musicTime()};
+    if (live_) {
+        in.phase = MusicInputs::Phase::Driving;
+        const DriveState& now = live_->state();
+        if (const std::shared_ptr<const RaceState> race = raceNow())
+            in.race = race->phase == RaceState::Phase::Lights   ? MusicInputs::Race::Lights
+                      : race->phase == RaceState::Phase::Racing ? MusicInputs::Race::Racing
+                                                                : MusicInputs::Race::Finished;
+        in.speed = now.place.forwards;
+        in.load = now.throttle * std::min(1.0, now.engineRpm / data_->gearbox.limiter);
+    }
+    music_.update(std::chrono::duration<double>(Clock::now().time_since_epoch()).count(), in);
+}
+
 bool SceneControls::hushed() const {
     return rerun_ ? livePaused_ || clip_.running() || !rerun_->player.sounds() : waiting();
 }
@@ -4014,9 +4046,9 @@ void SceneControls::handle(QEvent* event) {
 void SceneControls::act(KeyAction action) {
     // The car's keys do nothing in a replay
     if (rerun_) {
-        constexpr std::array kThere{KeyAction::Camera,     KeyAction::Replay, KeyAction::Mute,
-                                    KeyAction::Headlights, KeyAction::Usage,  KeyAction::FreeCamera,
-                                    KeyAction::TvCamera};
+        constexpr std::array kThere{KeyAction::Camera,     KeyAction::Replay,   KeyAction::Mute,
+                                    KeyAction::Headlights, KeyAction::Usage,    KeyAction::FreeCamera,
+                                    KeyAction::TvCamera,   KeyAction::NextTrack};
         if (std::ranges::find(kThere, action) == kThere.end())
             return;
     }
@@ -4064,6 +4096,9 @@ void SceneControls::act(KeyAction action) {
         break;
     case KeyAction::RacingLine:
         setSettings({{"racingLine", !settings_.racingLine}});
+        break;
+    case KeyAction::NextTrack:
+        music_.next();
         break;
     case KeyAction::Mute:
         setSettings({{"audio.muted", !settings_.audio.muted}});

@@ -673,6 +673,28 @@ Item {
 
         anchors.fill: parent
     }
+    // A new piece of music, over the menus and the pages: driving, the HUD says it. The career has its own quiet
+    Item {
+        id: musicToast
+
+        objectName: "musicToast"
+        readonly property QtObject music: root.scene.music
+
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 76
+        width: plate.implicitWidth
+        height: plate.implicitHeight
+        visible: music.announced && !careerScreen.visible && (!root.scene.live || root.scene.replaying || root.pageOpen)
+
+        Ui.Toast {
+            id: plate
+
+            anchors.fill: parent
+            icon: "music"
+            text: musicToast.music.composer === "" ? musicToast.music.title : `${musicToast.music.title} · ${musicToast.music.composer}`
+        }
+    }
     // The car browser was left on another car
     Connections {
         target: root.scene

@@ -4,7 +4,6 @@
 #include "audio/spotter.hpp"
 #include "made_up_sound.hpp"
 
-#include <SDL3/SDL_hints.h>
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
@@ -166,8 +165,7 @@ TEST_CASE("the drive's player plays the other cars and the spotter as it is told
     // Into a file, in place of a device
     const std::filesystem::path file =
         std::filesystem::temp_directory_path() / ("lcd-sound-" + std::to_string(std::random_device{}()));
-    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "disk");
-    SDL_SetHint(SDL_HINT_AUDIO_DISK_OUTPUT_FILE, file.string().c_str());
+    const lcd::test::HeardInFile instead(file);
     // How much of it has passed when it is last heard
     double quietFrom = 0.0;
     // How loud the left and the right are at most
@@ -216,8 +214,6 @@ TEST_CASE("the drive's player plays the other cars and the spotter as it is told
             player.order({});
     });
     std::filesystem::remove(file);
-    SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
-    SDL_ResetHint(SDL_HINT_AUDIO_DISK_OUTPUT_FILE);
     MESSAGE("nothing " << nothing[0] << ", a car " << beside[0] << " and " << beside[1] << ", a call "
                        << called[0] << ", one cut " << cut[0]);
     CHECK(beside[1] > 1.5 * beside[0]);
