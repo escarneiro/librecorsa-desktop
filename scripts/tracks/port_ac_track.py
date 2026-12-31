@@ -3028,6 +3028,13 @@ def coloured_by_layers(layers):
     return total > 1e-3 and is_coloured(sum(w * c for _, c, w, _ in layers) / total)
 
 
+def ground_named_road(mat, tex_pool):
+    """Whether a material with a road's name is the mod's ground: its colour is its details' (sand, grass) and its
+    diffuse texture isn't named as a road's. Blender names materials after the first of them (Bridgehampton's dunes are
+    `ROAD_002__land-main*`), and the game would draw them as asphalt"""
+    return not re.search(r'asph|road|track|tarmac', mat['maps'].get('txDiffuse', ''), re.I) and coloured_by_layers(layer_colours(mat, tex_pool))
+
+
 def is_green(rgb):
     return is_coloured(rgb) and rgb[1] == max(rgb)
 
@@ -3647,6 +3654,12 @@ def _pack_small_material_atlases(merged_nodes, special_nodes, materials, tex_poo
 def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_meshes, out_path, clip=4000.0,
                  double_sided_re=None, bake_masks=False, skip_bake=None, cfg=None):
     """Build a glTF 2.0 binary (GLB) directly from the AC visual meshes and generated physics colliders."""
+    # Some mods have a mesh whose texture coordinates aren't numbers (Lusail's `1kerb_end_242_s1`): no viewer reads them
+    broken = [item for item in visual_items if not np.isfinite(item['uv']).all()]
+    for item in broken:
+        item['uv'] = np.nan_to_num(item['uv'], nan=0.0, posinf=0.0, neginf=0.0)
+    if broken:
+        log(f"  texture coordinates that aren't numbers put right: {', '.join(sorted({item['name'] for item in broken}))}")
     if cfg and '_auto' in cfg and not cfg.get('blendedCutouts'):
         for mat in materials:
             mat['faint'] = faint_overlay(mat, tex_pool)
@@ -5581,6 +5594,8 @@ def build_ac_track(tid, cfg, args):
     # (mod_lane_course)
     unlisted = ([], [])
     road_mat_names = set()
+    # Materials with a road's name: whether each is the mod's ground (ground_named_road)
+    ground_names = {}
     # `notRoadMaterials`: a mod's own materials kept off the asphalt shader, e.g. terrain drawn over ROAD physics meshes
     non_road_mat_re = re.compile(
         r'grass|gravel|sand|wall|fence|kerb|curb|rmbl|rumble|line|stripe|skid|groove|sign|glass|water'
@@ -5743,7 +5758,10 @@ def build_ac_track(tid, cfg, args):
                     and not non_road_mat_re.search(mat_name)
                     and not non_road_mat_re.search(road_key)
                 ):
-                    road_mat_names.add(mat_name)
+                    if '_auto' in cfg and mat_name not in ground_names:
+                        ground_names[mat_name] = ground_named_road(materials[m['mat'] + mat_offset], tex_pool)
+                    if not ground_names.get(mat_name):
+                        road_mat_names.add(mat_name)
                 visual_items.append({
                     'name': name,
                     'pos': pos_w.astype(np.float32),

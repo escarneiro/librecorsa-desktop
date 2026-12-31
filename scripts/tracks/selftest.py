@@ -1781,6 +1781,9 @@ def test_layered_ground_colour():
     assert not pat.coloured_by_layers(pat.layer_colours(paved, tex))
     earthy = {**mat, 'maps': {**mat['maps'], 'txDetailR': 'earth', 'txDetailG': 'grass'}}
     assert pat.coloured_by_layers(pat.layer_colours(earthy, tex)) and pat.layer_grain(pat.layer_colours(earthy, tex)) is None
+    # A road's name doesn't make ground a road, but its diffuse texture's does
+    edge = {**mat, 'maps': {**mat['maps'], 'txDiffuse': 'asphalt-edge.dds'}}
+    assert pat.ground_named_road(mat, tex) and not pat.ground_named_road(paved, tex) and not pat.ground_named_road(edge, tex)
     assert pat.layer_colours({**mat, 'shader': 'ksPerPixel'}, tex) == [] and pat.layer_grain([]) is None
 
 
@@ -1976,6 +1979,27 @@ def test_wide_meshes_keep_their_shape():
     assert abs(kinds['Wide']['max'][0] - kinds['Wide']['min'][0] - 6000.0) < 1e-3, kinds
 
 
+def test_texture_coordinates_that_arent_numbers():
+    """A mod's mesh with NaN texture coordinates gives a model that can be read, its other coordinates as they were"""
+    import port_ac_track as pat
+
+    pos = np.array([[0, 0, 0], [1, 0, 9], [5, 0, 0]], np.float32)
+    uv = np.array([[np.nan, np.nan], [0.25, 0.5], [np.inf, 0.75]], np.float32)
+    item = {'name': 'kerb', 'pos': pos, 'nrm': np.tile(np.float32([0, 1, 0]), (3, 1)), 'uv': uv, 'idx': np.array([0, 1, 2], np.uint32), 'mat': 0}
+    mats = [{'name': 'Kerb', 'shader': 'ksPerPixel', 'blend': 0, 'alpha_tested': False, 'props': {}, 'maps': {}}]
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, 'm.glb')
+        with contextlib.redirect_stdout(io.StringIO()):
+            pat.write_ac_glb([item], {}, mats, {}, 1.0, np.zeros(3), [], out, cfg={'_auto': {}})
+        b = open(out, 'rb').read()
+    n = struct.unpack('<I', b[12:16])[0]
+    g = json.loads(b[20:20 + n])
+    a = g['accessors'][g['meshes'][0]['primitives'][0]['attributes']['TEXCOORD_0']]
+    at = 28 + n + g['bufferViews'][a['bufferView']].get('byteOffset', 0) + a.get('byteOffset', 0)
+    got = np.frombuffer(b, np.float32, a['count'] * 2, at).reshape(-1, 2)
+    assert np.isfinite(got).all() and [0.25, 0.5] in got.tolist() and [0.0, 0.75] in got.tolist(), got
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
@@ -1990,7 +2014,8 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_only_the_road_beside_the_lap,
          test_crest_keeps_its_shape, test_banked_turn_eases,
          test_layered_ground_colour, test_layered_ground_in_a_mods_model, test_ground_coloured_by_its_detail,
-         test_cutout_alpha, test_faint_overlays_blend, test_wide_meshes_keep_their_shape]
+         test_cutout_alpha, test_faint_overlays_blend, test_wide_meshes_keep_their_shape,
+         test_texture_coordinates_that_arent_numbers]
 
 if __name__ == '__main__':
     failed = 0
