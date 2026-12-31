@@ -11,6 +11,7 @@ CarSoundPlayer::CarSoundPlayer(std::span<const ModelSound> sounds, std::size_t o
     car_ = std::make_unique<CarSound>(graph_, graph_.destination(), *sounds[own].files, sounds[own].source,
                                       seed);
     others_ = std::make_unique<OtherCarsSound>(graph_, car_->output(), outsidesOf(sounds), seed + 1);
+    spotter_ = std::make_unique<SpotterVoice>(graph_, car_->output(), spotterClips(), seed + 2);
     CarSoundInputs waiting;
     waiting.paused = true;
     latest_.next() = waiting;
@@ -35,7 +36,16 @@ void CarSoundPlayer::hear(const HeardCars& cars, double seconds) {
     pictures_.publish();
 }
 
+void CarSoundPlayer::order(const SpotterOrder& order) {
+    orders_.next() = {order, ++ordered_};
+    orders_.publish();
+}
+
 void CarSoundPlayer::beforeQuantum(double) noexcept {
+    if (const Ordered& newest = orders_.read(); newest.number != obeyed_) {
+        obeyed_ = newest.number;
+        spotter_->take(newest.order);
+    }
     if (const Picture& picture = pictures_.read(); picture.at > heardAt_) {
         others_->frame(picture.cars, picture.at - heardAt_);
         heardAt_ = picture.at;

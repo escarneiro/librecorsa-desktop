@@ -1463,10 +1463,25 @@ const char* SelfTest::replayStep(int k) {
             return "the replay's key didn't go back to the driver's own view";
         replayedFrom_ = scene.state().carPlace;
         break;
-    case 5:
-        if (hud == nullptr || scene.state().frozen || away(replayedFrom_) < 0.5)
+    case 5: {
+        if (hud == nullptr || scene.state().frozen || away(replayedFrom_) < 0.5 ||
+            std::abs(scene.liveState()->place.forwards) < 6.0)
             return nullptr;
+        // Somebody comes up beside it, and is gone again
+        const auto said = [&](std::optional<double> left) {
+            scene.pretendBeside(left);
+            scene.state();
+            return scene.spotterSaid();
+        };
+        const std::optional<SpotterCall> before = said(2.0);
+        scene.setSettings({{"audio.spotter", true}});
+        const std::optional<SpotterCall> came = said(2.0);
+        const std::optional<SpotterCall> went = said(std::nullopt);
+        scene.setSettings({{"audio.spotter", false}});
+        if (before || came != SpotterCall::CarLeft || went != SpotterCall::ClearLeft)
+            return "the spotter doesn't call a car beside the player's, or does while it is off";
         break;
+    }
     case 6: {
         // Drives on from a moment of it
         if (scene.live() && scene.replayLength() < 2.0)

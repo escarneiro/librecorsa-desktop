@@ -94,6 +94,8 @@ public:
     std::optional<RaceCue> update(const DriveState& car, const std::array<double, 2>& launchRevs,
                                   const PlayerSettings& settings, const RaceDrivers& drivers, double nowMs,
                                   bool waits);
+    /// The blue flag came up for a new car in that frame: the spotter's to say
+    bool blueCalled() const { return blueCalled_; }
     /// No car is driven
     void clear();
 
@@ -145,8 +147,8 @@ private:
     void showResults();
     void showCall(const PlayerSettings& settings);
     /// After showCall
-    /// @returns the blue flag chimes
-    bool showFlags(const PlayerSettings& settings, double nowMs);
+    /// @returns how the blue flag is heard
+    hud::BlueFlagCue::Heard showFlags(const PlayerSettings& settings, double nowMs);
     /// @param fresh the race has moved on since the last time
     /// @param own the player drives: only their own battles count
     void showFeed(bool fresh, bool cards, bool own, double nowMs);
@@ -168,6 +170,7 @@ private:
     QVariantMap safetyCar_;
     QVariantMap flag_;
     hud::BlueFlagCue blueCue_;
+    bool blueCalled_ = false;
     /// Whose blue flag it is, and since when (ms)
     std::optional<std::size_t> blueFor_;
     double blueSince_ = 0.0;

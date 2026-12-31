@@ -221,22 +221,23 @@ TEST_CASE("a place taken under a yellow is asked back, after what the track limi
     CHECK(theirs->passed == Yellow::None);
 }
 
-TEST_CASE("the blue flag chimes for a new car, not again soon, and at a warning") {
+TEST_CASE("the blue flag is called for a new car, not again soon, and chimes at a warning") {
     using Shown = BlueFlags::Shown;
+    using Heard = hud::BlueFlagCue::Heard;
     hud::BlueFlagCue cue;
-    CHECK(!cue.update(0.0, {}));
-    CHECK(cue.update(1.0, Shown{3, false}));
-    CHECK(!cue.update(1.1, Shown{3, false}));
-    CHECK(cue.update(2.0, Shown{3, true}));
-    CHECK(!cue.update(2.1, Shown{3, true}));
+    CHECK(cue.update(0.0, {}) == Heard::Nothing);
+    CHECK(cue.update(1.0, Shown{3, false}) == Heard::ChimeAndCall);
+    CHECK(cue.update(1.1, Shown{3, false}) == Heard::Nothing);
+    CHECK(cue.update(2.0, Shown{3, true}) == Heard::Chime);
+    CHECK(cue.update(2.1, Shown{3, true}) == Heard::Nothing);
     // It comes straight back
-    CHECK(!cue.update(3.0, {}));
-    CHECK(!cue.update(6.9, Shown{3, false}));
+    CHECK(cue.update(3.0, {}) == Heard::Nothing);
+    CHECK(cue.update(6.9, Shown{3, false}) == Heard::Nothing);
     // Warned at once with a new car: only the one, and that not soon after the last
-    CHECK(!cue.update(6.95, Shown{4, true}));
-    CHECK(!cue.update(6.97, Shown{4, true}));
-    CHECK(!cue.update(6.98, {}));
-    CHECK(cue.update(7.0, Shown{4, true}));
-    CHECK(!cue.update(7.1, Shown{4, true}));
-    CHECK(cue.update(13.0, Shown{5, false}));
+    CHECK(cue.update(6.95, Shown{4, true}) == Heard::Nothing);
+    CHECK(cue.update(6.97, Shown{4, true}) == Heard::Nothing);
+    CHECK(cue.update(6.98, {}) == Heard::Nothing);
+    CHECK(cue.update(7.0, Shown{4, true}) == Heard::ChimeAndCall);
+    CHECK(cue.update(7.1, Shown{4, true}) == Heard::Nothing);
+    CHECK(cue.update(13.0, Shown{5, false}) == Heard::ChimeAndCall);
 }

@@ -672,6 +672,10 @@ public:
     /// The other cars as they were last heard, and as which model the player's
     const HeardCars& heardCars() const { return heardField_.heard(); }
     std::size_t heardAs() const { return heardAs_; }
+    /// The spotter's last call
+    std::optional<SpotterCall> spotterSaid() const { return spotterSaid_; }
+    /// A made-up car so far to the player's left (m), for the spotter alone
+    void pretendBeside(std::optional<double> left) { beside_ = left; }
     /// How the simulation keeps time, while the car is driven
     std::optional<DriveStats> driveStats() const;
     /// Speed, gear and lap time of the driven car, or empty
@@ -709,6 +713,8 @@ public:
     std::size_t soundOfOther(std::size_t other) const;
     /// Anew, the player heard as one of them
     void startSound(std::size_t as);
+    /// What the spotter calls in this frame (s, by any clock)
+    void followSpotter(double now);
     /// Nothing of the drive is heard
     bool hushed() const;
     const HeardCars& hearField(const Camera& camera);
@@ -1166,6 +1172,11 @@ private:
     /// Which of them the player's car is heard as: the followed one's in a replay
     std::size_t heardAs_ = 0;
     HeardField heardField_;
+    Spotter spotter_;
+    bool spotterTalks_ = false;
+    std::optional<SpotterCall> spotterSaid_;
+    std::vector<Vector3> spotterCars_;
+    std::optional<double> beside_;
     std::unique_ptr<CarSoundPlayer> sound_;
     bool soundPlayed_ = false;
     /// Of the players gone

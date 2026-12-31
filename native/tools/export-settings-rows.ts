@@ -73,6 +73,10 @@ import {
   fpsCounter,
   sharpLow,
   speedUnit,
+  spotterOn,
+  spotterRadio,
+  spotterVoice,
+  spotterVolume,
   steerStick,
   temperatureUnit,
   throttleHelp,
@@ -369,7 +373,7 @@ add(roadDetailBlur);
 // What Auto stands for changes with the preset: SettingsScreen says it
 add(maxVisibleCars);
 for (const row of cameraFeelRows) add(row);
-for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
+for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume, spotterVolume, spotterOn, spotterVoice, spotterRadio]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
 const special = {
@@ -402,6 +406,8 @@ const texts = {
     sound: settingsText.audio.sound,
     interfaceSound: settingsText.audio.interfaceSound,
     interfaceSoundOff: settingsText.rows.uiSound.off,
+    cockpitCues: settingsText.audio.cockpitCues,
+    spotterOff: settingsText.rows.spotter.off,
   },
   // The port has no time trial yet
   maxVisibleCars: settingsText.rows.maxVisibleCars.options,

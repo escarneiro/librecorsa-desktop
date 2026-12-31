@@ -215,6 +215,10 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"audio", "uiSound"}, s.audio.uiSound);
     visit.choice({"audio", "uiSoundSet"}, s.audio.uiSoundSet, {"felt", "desk", "marimba"});
     visit.number({"audio", "uiSoundVolume"}, s.audio.uiSoundVolume, 0.0, 1.0);
+    visit.boolean({"audio", "spotter"}, s.audio.spotter);
+    visit.number({"audio", "spotterVolume"}, s.audio.spotterVolume, 0.0, 1.0);
+    visit.choice({"audio", "spotterVoice"}, s.audio.spotterVoice, {"jim", "clare", "geoffrey"});
+    visit.boolean({"audio", "spotterRadio"}, s.audio.spotterRadio);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.number({"hud", "scale"}, s.hudScale, 0.75, 1.5);
     visit.boolean({"hud", "radar"}, s.radar);

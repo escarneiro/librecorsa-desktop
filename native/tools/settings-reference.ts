@@ -150,6 +150,10 @@ const FIELDS: Field[] = [
   // Its fourth, "synth", the port has not: never in the made-up texts
   [["audio", "uiSoundSet"], "choice", ["felt", "desk", "marimba"]],
   [["audio", "uiSoundVolume"], "number", 0, 1],
+  [["audio", "spotter"], "boolean"],
+  [["audio", "spotterVolume"], "number", 0, 1],
+  [["audio", "spotterVoice"], "choice", ["jim", "clare", "geoffrey"]],
+  [["audio", "spotterRadio"], "boolean"],
   [["ui", "units", "speed"], "choice", ["kmh", "mph"]],
   [["hud", "scale"], "number", 0.75, 1.5],
   [["hud", "radar"], "boolean"],

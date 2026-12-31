@@ -59,13 +59,14 @@ std::optional<FlagChip> flagChip(Yellow yellow, const std::optional<BlueFlags::S
                                  RaceMessages shows,
                                  const std::function<std::string(std::size_t)>& nameOf);
 
-/// When the blue flag chimes: for each new car, but not again soon, and at race control's warning
+/// When the blue flag is heard: for each new car, but not again soon, and at race control's warning
 /// (the web's `flag-cues.ts`)
 class BlueFlagCue {
 public:
+    enum class Heard { Nothing, Chime, ChimeAndCall };
     /// In each frame
     /// @param now any clock's (s)
-    bool update(double now, const std::optional<BlueFlags::Shown>& blue);
+    Heard update(double now, const std::optional<BlueFlags::Shown>& blue);
 
 private:
     std::optional<BlueFlags::Shown> before_;

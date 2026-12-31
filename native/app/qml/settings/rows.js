@@ -6075,6 +6075,105 @@ var rows = {
    "95%",
    "100%"
   ]
+ },
+ "spotterVolume": {
+  "id": "spotterVolume",
+  "kind": "slider",
+  "label": "Spotter volume",
+  "hint": null,
+  "advanced": false,
+  "key": "audio.spotterVolume",
+  "def": 1,
+  "min": 0,
+  "max": 1,
+  "step": 0.05,
+  "values": [
+   0,
+   0.05,
+   0.1,
+   0.15,
+   0.2,
+   0.25,
+   0.3,
+   0.35,
+   0.4,
+   0.45,
+   0.5,
+   0.55,
+   0.6,
+   0.65,
+   0.7,
+   0.75,
+   0.8,
+   0.85,
+   0.9,
+   0.95,
+   1
+  ],
+  "labels": [
+   "Off",
+   "5%",
+   "10%",
+   "15%",
+   "20%",
+   "25%",
+   "30%",
+   "35%",
+   "40%",
+   "45%",
+   "50%",
+   "55%",
+   "60%",
+   "65%",
+   "70%",
+   "75%",
+   "80%",
+   "85%",
+   "90%",
+   "95%",
+   "100%"
+  ]
+ },
+ "spotter": {
+  "id": "spotter",
+  "kind": "toggle",
+  "label": "Spotter",
+  "hint": "Calls out nearby cars alongside you (car left, car right, three wide, clear)",
+  "advanced": false,
+  "key": "audio.spotter",
+  "def": false
+ },
+ "spotterVoice": {
+  "id": "spotterVoice",
+  "kind": "segmented",
+  "label": "Spotter voice",
+  "hint": null,
+  "advanced": false,
+  "key": "audio.spotterVoice",
+  "def": "jim",
+  "options": [
+   {
+    "id": "jim",
+    "label": "George"
+   },
+   {
+    "id": "clare",
+    "label": "Emma"
+   },
+   {
+    "id": "geoffrey",
+    "label": "Adam"
+   }
+  ]
+ },
+ "spotterRadio": {
+  "id": "spotterRadio",
+  "kind": "toggle",
+  "label": "Radio sound",
+  "hint": "Filters spotter audio like team radio, with a click before each call",
+  "advanced": false,
+  "key": "audio.spotterRadio",
+  "def": true
  }
 };
 
@@ -6314,7 +6413,9 @@ var texts = {
  "audio": {
   "sound": "Sound",
   "interfaceSound": "Interface sound",
-  "interfaceSoundOff": "Interface sound is off"
+  "interfaceSoundOff": "Interface sound is off",
+  "cockpitCues": "Cockpit cues",
+  "spotterOff": "Spotter is off"
  },
  "maxVisibleCars": {
   "autoAll": "Auto (all)",

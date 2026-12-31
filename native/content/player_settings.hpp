@@ -153,6 +153,12 @@ struct AudioSettings {
     /// "felt", "desk" or "marimba" (the web's fourth, "synth", is read as the default)
     std::string uiSoundSet = "felt";
     double uiSoundVolume = 0.6;
+    /// The voice that calls the cars alongside, its own volume and which of `kSpotterVoices`
+    bool spotter = false;
+    double spotterVolume = 1.0;
+    std::string spotterVoice = "jim";
+    /// As a team's radio sounds
+    bool spotterRadio = true;
 
     bool operator==(const AudioSettings&) const = default;
 };

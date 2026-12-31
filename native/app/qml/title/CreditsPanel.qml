@@ -26,6 +26,9 @@ Column {
         { title: "Physics data",
           lead: "Volkswagen Scirocco GTX 16V, the road car the Bonneville's physics build on: from the Assetto Corsa car by "
                 + link("https://www.gtplanet.net/forum/members/pfalzdriver.315633/", "Pfalzdriver") + ", used in LibreCorsa with the author's permission." },
+        { title: "Spotter",
+          lead: "Its three voices, by " + link("https://github.com/adamikoo", "adamikoo") + " with " + link("https://huggingface.co/hexgrad/Kokoro-82M", "Kokoro-82M")
+                + " · " + link("http://www.apache.org/licenses/LICENSE-2.0", "Apache 2.0") },
         { title: "Circuit",
           lead: "Test Pad, made for LibreCorsa from code · " + link("https://creativecommons.org/publicdomain/zero/1.0/", "CC0 1.0") }
     ]

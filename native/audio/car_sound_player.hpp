@@ -8,6 +8,7 @@
 #include "audio/other_cars_sound.hpp"
 #include "audio/output.hpp"
 #include "audio/sound_graph.hpp"
+#include "audio/spotter.hpp"
 #include "core/latest.hpp"
 
 #include <atomic>
@@ -38,6 +39,8 @@ public:
     void resync() { resync_.store(true, std::memory_order_relaxed); }
     /// A tone over the engine
     void play(RaceCue cue) { cue_.store(static_cast<int>(cue), std::memory_order_relaxed); }
+    /// The spotter's: the newest order counts, from the thread that calls `set`
+    void order(const SpotterOrder& order);
     int gaps() const { return output_ ? output_->gaps() : 0; }
     bool usesBank() const { return car_->usesBank(); }
 
@@ -50,16 +53,24 @@ private:
         /// Of all the pictures so far (s); 0 for none
         double at = 0.0;
     };
+    struct Ordered {
+        SpotterOrder order;
+        std::uint64_t number = 0;
+    };
     void beforeQuantum(double now) noexcept override;
 
     SoundGraph graph_;
     std::unique_ptr<CarSound> car_;
     std::unique_ptr<OtherCarsSound> others_;
+    std::unique_ptr<SpotterVoice> spotter_;
     Latest<CarSoundInputs> latest_;
     Latest<Picture> pictures_;
     /// Of the last picture handed over, and of the last one heard (s)
     double pictureAt_ = 0.0;
     double heardAt_ = 0.0;
+    Latest<Ordered> orders_;
+    std::uint64_t ordered_ = 0;
+    std::uint64_t obeyed_ = 0;
     std::atomic<bool> resync_ = false;
     /// A RaceCue, -1 for none
     std::atomic<int> cue_ = -1;

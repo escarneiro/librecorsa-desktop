@@ -285,8 +285,9 @@ FocusScope {
         ] },
         { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [
             { id: "main", label: texts.screen.tabs.audio.main, cards: [
-                { title: texts.audio.sound, rows: ["volume", "kerbs", "shiftBeep", "muted"] },
-                { title: texts.audio.interfaceSound, shown: () => UiSounds.available, rows: ["uiSound", "uiSoundSet", "uiSoundVolume"] }
+                { title: texts.audio.sound, rows: ["volume", "kerbs", "spotterVolume", "muted"] },
+                { title: texts.audio.interfaceSound, shown: () => UiSounds.available, rows: ["uiSound", "uiSoundSet", "uiSoundVolume"] },
+                { title: texts.audio.cockpitCues, rows: ["shiftBeep", "spotter", "spotterVoice", "spotterRadio"] }
             ] }
         ] },
         { id: "profile", label: texts.screen.tabs.profile.driver, icon: "profile", tabs: [
@@ -541,6 +542,8 @@ FocusScope {
             return texts.carForce.noneHint;
         if ((row.id === "uiSoundSet" || row.id === "uiSoundVolume") && !values["audio.uiSound"])
             return texts.audio.interfaceSoundOff;
+        if ((row.id === "spotterVolume" || row.id === "spotterVoice" || row.id === "spotterRadio") && !values["audio.spotter"])
+            return texts.audio.spotterOff;
         if (row.id === "sharpLow" && values["graphics.quality"] !== "low")
             return texts.sharpLowOff;
         if ((row.id === "helmetCam" || row.id === "helmetCamStrength") && values["hud.headMovement"] !== "natural")

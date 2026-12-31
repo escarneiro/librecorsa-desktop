@@ -212,7 +212,9 @@ and last of these have a switch for each part, shown under Instruments. Then the
 their authors, licences and sources: TinyPedal (many small tables, each with its switch), irDashies, RaceVision, Head to Head
 (the car before and the one behind), Retro UI (a round dial), Blocks and Grand Prix. In a drive's
 pause, Edit layout there moves, resizes and hides the groups of the one chosen, with the mouse, the keys or a pad, and
-Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point, and a spotter (off at
+first): a voice that calls the cars alongside and a blue flag, one of three, as on a team's radio (`audio/spotter`; its clips
+are in `public/audio/spotter`, Apache 2.0). The HUD's numbers are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
 driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › HUD › Race messages says so. (A warning of low fuel is there too, but as in the web version
 only races burn fuel, so it waits for them.) "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it

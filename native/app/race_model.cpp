@@ -70,6 +70,7 @@ std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array
                          ? std::optional(hud::launchCue(car.clutch, car.engineRpm, launchRevs))
                          : std::nullopt;
     std::optional<RaceCue> tone;
+    blueCalled_ = false;
     if (board && board->count && (!board_ || board_->count != board->count))
         tone = RaceCue::Count;
     else if (board_ && !board && state_ && before && before->formation && state_->phase == Phase::Racing)
@@ -92,7 +93,9 @@ std::optional<RaceCue> RaceModel::update(const DriveState& car, const std::array
     if (state_ != before)
         emit changed();
     showCall(settings);
-    if (showFlags(settings, nowMs) && !tone)
+    const hud::BlueFlagCue::Heard blue = showFlags(settings, nowMs);
+    blueCalled_ = blue == hud::BlueFlagCue::Heard::ChimeAndCall;
+    if (blue != hud::BlueFlagCue::Heard::Nothing && !tone)
         tone = RaceCue::Blue;
     if (!waits)
         showFeed(state_ != before, settings.raceCards, !car.autopilot && hud::playerDrives(*state_), nowMs);
@@ -249,7 +252,7 @@ void RaceModel::showCall(const PlayerSettings& settings) {
     emit callChanged();
 }
 
-bool RaceModel::showFlags(const PlayerSettings& settings, double nowMs) {
+hud::BlueFlagCue::Heard RaceModel::showFlags(const PlayerSettings& settings, double nowMs) {
     // So long a new blue flag is big
     constexpr double kFreshMs = 2000.0;
     const hud::RaceMessages shows =

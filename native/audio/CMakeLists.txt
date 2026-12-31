@@ -56,6 +56,9 @@ add_library(lcd_audio STATIC
     sound_random.hpp
     tone.cpp
     tone.hpp
+    spotter.cpp
+    spotter.hpp
+    spotter_clips.cpp
     ui_sound.cpp
     ui_sound.hpp
     ui_sound_player.cpp
@@ -72,5 +75,12 @@ lcd_embed(lcd_audio ../../public/audio/f1_real_mid_bark.wav kLoopMid)
 lcd_embed(lcd_audio ../../public/audio/f1_real_high_roar.wav kLoopHigh)
 lcd_embed(lcd_audio ../../public/audio/f1_real_top_scream.wav kLoopTop)
 lcd_embed(lcd_audio ../../public/audio/f1_real_overrun.wav kLoopOverrun)
+# The spotter's voices, made by adamikoo with Kokoro-82M (Apache-2.0: LICENSE.txt beside them)
+foreach(call car_left car_right three_wide clear_left clear_right clear still_there blue_flag)
+    lcd_embed(lcd_audio ../../public/audio/spotter/${call}.wav kSpotter_jim_${call})
+    foreach(voice clare geoffrey)
+        lcd_embed(lcd_audio ../../public/audio/spotter/${voice}/${call}.wav kSpotter_${voice}_${call})
+    endforeach()
+endforeach()
 # How a head hears from each side: Chromium's Composite.flac unpacked, 16 bits, two ears, 44.1 kHz (LICENSE.chromium)
 lcd_embed(lcd_audio head_responses.pcm kHeadResponses)

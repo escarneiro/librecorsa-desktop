@@ -147,18 +147,18 @@ std::optional<FlagChip> flagChip(Yellow yellow, const std::optional<BlueFlags::S
                     .urgent = blue->warned};
 }
 
-bool BlueFlagCue::update(double now, const std::optional<BlueFlags::Shown>& blue) {
+BlueFlagCue::Heard BlueFlagCue::update(double now, const std::optional<BlueFlags::Shown>& blue) {
     constexpr double kNotAgainFor = 6.0;
     const auto before = std::exchange(before_, blue);
     if (!blue)
-        return false;
+        return Heard::Nothing;
     if (!before || before->car != blue->car) {
         if (last_ && now - *last_ < kNotAgainFor)
-            return false;
+            return Heard::Nothing;
         last_ = now;
-        return true;
+        return Heard::ChimeAndCall;
     }
-    return blue->warned && !before->warned;
+    return blue->warned && !before->warned ? Heard::Chime : Heard::Nothing;
 }
 
 std::string limitsWord(LimitsCall::Kind kind) {

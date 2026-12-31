@@ -3131,6 +3131,43 @@ void SceneControls::steer() {
     sound_->set(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, hushed(), heard));
 }
 
+void SceneControls::followSpotter(double now) {
+    const AudioSettings& audio = settings_.audio;
+    const bool talks = audio.spotter && !waiting() && show_.cars() == nullptr;
+    if (!talks) {
+        spotter_.reset();
+        if (std::exchange(spotterTalks_, false) && sound_)
+            sound_->order({});
+        return;
+    }
+    spotterTalks_ = true;
+    const DriveState& mine = live_->state();
+    std::vector<Vector3>& about = spotterCars_;
+    about.clear();
+    for (const std::optional<DriveThread::Other>& other : live_->others(since_))
+        if (other)
+            about.push_back(other->state->pose.position);
+    if (beside_)
+        about.push_back(mine.pose.position + rotated({*beside_, 0.0, 0.0}, mine.pose.orientation));
+    const Spotter::Said said =
+        spotter_.update(now, mine.pose.position, mine.pose.orientation, mine.place.forwards, about);
+    const auto voice = std::ranges::find(kSpotterVoices, audio.spotterVoice);
+    SpotterOrder order{
+        .call = said.call,
+        .voice = voice == kSpotterVoices.end() ? 0 : static_cast<std::size_t>(voice - kSpotterVoices.begin()),
+        .volume = audio.spotterVolume,
+        .radio = audio.spotterRadio};
+    // After its chime
+    if (raceModel_.blueCalled()) {
+        order.call = SpotterCall::BlueFlag;
+        order.delay = 0.4;
+    }
+    if (order.call)
+        spotterSaid_ = order.call;
+    if (sound_ && (order.call || said.cut))
+        sound_->order(order);
+}
+
 bool SceneControls::hushed() const {
     return rerun_ ? livePaused_ || clip_.running() || !rerun_->player.sounds() : waiting();
 }
@@ -3293,6 +3330,7 @@ SceneState SceneControls::drawn() {
         const std::optional<RaceCue> asked = hud_.gameModel().cue();
         if (sound_ && (tone || asked || changeUp))
             sound_->play(asked ? *asked : tone.value_or(RaceCue::Shift));
+        followSpotter(nowMs / 1000.0);
         if (!waiting())
             resultShown_ = resultsOpen_;
         show_.update(
