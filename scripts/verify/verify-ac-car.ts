@@ -285,7 +285,19 @@ with tempfile.TemporaryDirectory() as d:
     clip(d + '/b', {'LEVER': [(0, 0, 0)] * 2, 'ELSEWHERE': [(0, 3, 0)] * 2})
     clip(d + '/c', {'COCKPIT': [(0, 0, 0)] * 3})
     plan = x.plan_ksanim_clips({'a': d + '/a', 'b': d + '/b', 'c': d + '/c'}, nodes)
-print(json.dumps({'needles': {n['node']: n.get('curve', n.get('placed')) for n in p.read_needles(data)}, 'odometers': fx['odometers'],
+# A txMaps alpha: chrome's, unless the car's settings call it coverage (0 or 1) or its file no metal; a graded one stays chrome's
+import io
+from PIL import Image
+def png(alpha):
+    im = Image.new('RGBA', (64, 64), (255, 255, 255, 255)); im.putalpha(Image.fromarray(alpha.astype(np.uint8))); f = io.BytesIO(); im.save(f, 'PNG'); return f.getvalue()
+half = np.zeros((64, 64)); half[:, 32:] = 255
+src = {'half.dds': png(half), 'graded.dds': png(np.tile(np.arange(64) * 4, (64, 1)))}
+def metal(preset):
+    ms = [{'shader': 'ksPerPixelMultiMap', 'maps': {'txMaps': t}} for t in src]
+    p.mark_maps_alpha_coverage(ms, preset)
+    return ''.join('n' if p.metal_mask(m, src) is None else 'y' for m in ms)
+chrome = [metal({}), metal({'maps_alpha_coverage': True}), metal({'maps_alpha_no_metal': ('Graded.dds',)})]
+print(json.dumps({'chrome': chrome, 'needles': {n['node']: n.get('curve', n.get('placed')) for n in p.read_needles(data)}, 'odometers': fx['odometers'],
                   'moved': sorted(nodes[i]['name'] for i in plan['animatedNodes']), 'meshes': sorted(nodes[i]['name'] for i in plan['animatedMeshes']),
                   'tracks': {c: sorted(t) for c, t in plan['clips'].items()}}))
 `;
@@ -297,6 +309,7 @@ print(json.dumps({'needles': {n['node']: n.get('curve', n.get('placed')) for n i
       JSON.stringify(dg?.needles) === '{"ARROW_RPM":[[1000,10],[12000,340]],"ARROW_KMH":[[0,0],[100,80],[200,120]],"ARROW_T":[[1,0],[2.5,90]],"ARROW_CLOCK":45}',
       why,
     );
+    check('a txMaps alpha marks chrome, but for one the car calls coverage (0 or 1) or names', JSON.stringify(dg?.chrome) === '["yy","ny","yn"]', why);
     check("an odometer's window as shares of its dial's picture; none without a picture", JSON.stringify(dg?.odometers) === '[{"node":"DIAL","window":[0.1,0.1,0.2,0.05]}]', why);
     check(
       'a clip takes what it moves or puts elsewhere, and not a cockpit it only lists, nor a wheel, which the physics places, nor the whole car',

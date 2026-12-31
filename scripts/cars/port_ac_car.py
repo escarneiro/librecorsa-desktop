@@ -801,8 +801,8 @@ PRESETS = {
 # A body standing further than this from its place in the model at rest (m) is a mistake in its data
 BODY_REST_MAX = 0.15
 
-# What an automatic preset can't find in a car's data, by car folder: shift lights a script drives rather than
-# digital_instruments.ini (`rev_leds`, as read_rev_leds gives them, on the body nodes `led_nodes`)
+# What an automatic preset can't find in a car's data, by car folder: parts to leave out or to pose, a txMaps alpha that
+# marks no chrome (mark_maps_alpha_coverage), shift lights a script drives rather than digital_instruments.ini (`rev_leds`, as read_rev_leds gives them, on the body nodes `led_nodes`)
 AUTO_EXTRAS = {
     # vityaz's BMW M6 GT3: the dash's eight lights as its extension/Display/leds.lua lights them, all flashing at 4 Hz
     # from 6500 rpm
@@ -813,6 +813,64 @@ AUTO_EXTRAS = {
                            for i in range(8)],
                   'blinkRpm': 6500, 'blinkHz': 4},
     ),
+    # iballobar13's Mazda MX-5 NE GT4: the rear wing (and its moving bolts) at the setup's default angle, 40 of 0-70,
+    # where the kn5 has it at 0 (setup.ini WING_2, aero.ini WING_2 ANGLE, wing_animations.ini ANIMATION_0). Its txMaps
+    # alphas are UV coverage, 0 or 1 and nothing between, as on the Copa Montana and the JS P4: read as chrome they
+    # baked the body's 16 px paint at 1292x2048 and turned parts of the seat, belts and interior trim to chrome
+    'ib13_mazda_mx5_ne_gt4': dict(
+        part_poses={'REAR_WING': ('Rear_Wing.ksanim', 57), 'GEO_Bolts_RW_Move': ('Rear_Wing.ksanim', 57)},
+        maps_alpha_coverage=True,
+    ),
+    'ib13_copa_montana': dict(maps_alpha_coverage=True),
+    # Pessio Garage's Euro NASCAR: four bodies on one chassis, each a folder of its own whose liveries go into one
+    # entry's skins folder (`euronascar`), so each livery's id names its body
+    **{folder: dict(skin_ids={n: f'{body}-{n}' for n in numbers})
+       for folder, body, numbers in (('pg_euronascar', 'chevrolet', ('48', '54', '8', '88', '89')),
+                                     ('pg_euronascarford', 'ford', ('18', '23', '4', '56', '64', '69')),
+                                     ('pg_euronascarfj', 'fj', ('2', '3', '5')),
+                                     ('pg_euronascarshadow', 'shadow', ('17', '42')))},
+    'ib13_ligier_jsp4': dict(maps_alpha_coverage=True),
+    # iballobar13's Audi R8 Hypercar in the High Downforce kit its physics runs (setup.ini WING_0 at 0, aero.ini
+    # MAP_0): the rear element at its default 42 of 0-60 (aero.ini WING_5 ANGLE, wing_animations.ini ANIMATION_2),
+    # where the kn5 has it at 0. The Low Drag kit's wing and the brake-duct blanks its kit and duct animations show only
+    # away from their defaults (scale 0 at frame 0) are left out; the kn5 has them all in place. The front element has no
+    # animation bound and stays as the kn5 has it
+    'audi_r8_hit': dict(
+        part_poses={'GEO_REGULAR_REAR_WING_ADJ': ('rear_element.ksanim', 69),
+                    'GEO_REGULAR_DRS_MECH_MOVILE': ('rear_element.ksanim', 69)},
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'GEO_LM_REAR_WING',
+                    'GEO_DUCTS_B_FL', 'GEO_DUCTS_B_RF', 'GEO_DUCTS_B_LR', 'GEO_DUCTS_B_RR'),
+        maps_alpha_coverage=True,
+    ),
+    # Yezhrod's Aston Martin V8 Vantage GTE in its 2017 #97 livery. The extension's inner windscreen layer
+    # (window_int.kn5, inserted as LOD_A_GLASS_INTERIOR) is only a scratched film on the inside of the glass the main kn5
+    # already draws, so it is left out with the low-detail cockpit and the belts-on node
+    'Yzd_Aston_Martin_V8_Vantage_GTE': dict(
+        default_skin='97_AMR_2017',
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'LOD_A_GLASS_INTERIOR'),
+    ),
+    # Yezhrod's Nissan GT-R NISMO GT1: the two Sumo Power liveries bring a txMaps of their own (Car_Body_Map.dds, 512
+    # px) whose alpha comes in three steps, 0.15, 0.5 and 0.76, lowest over the black rear. It marks no chrome: the
+    # mod's previews show that rear black. Read as chrome it baked the rear pale lilac, the reflection mask in the
+    # black's hue. The kn5's own specular maps (the cockpit's, the small parts') still mark their metal
+    'Yzd_Nissan_GTR_R35_GT1': dict(maps_alpha_no_metal=('Car_Body_Map.dds',)),
+    # iballobar13's CAT04: its Skin_MAP's alpha is 1 on the UV islands and 0 off them, which marks no chrome
+    'etseibmotorsport_cat04': dict(maps_alpha_coverage=True),
+    # PedroW.C's Global Mazda MX-5 Cup: the number plate (EXT_PLATE) is left out with the broken glass; a cup car
+    # races without one
+    'ks_mazda_mx5_cup_pwc': dict(skip_materials={'DAMAGE_GLASS', 'EXT_PLATE'}),
+    # David125_ITA's Legends '34 Ford coupe
+    'legends_cars_2026': dict(default_skin='82_Kumpula', paint=('maali',)),
+    # Yezhrod's Oreca 07 (2022): the one livery folder whose name is not ASCII keeps its umlaut in its id
+    'yzd_oreca_07_2022': dict(skin_ids={'2022 #21 M\u00fchlner Motorsport ELMS': '2022_21_muehlner_motorsport_elms'}),
+    # Virtua Simulazioni's McLaren MP4-13: the display plaque and the shadow it casts, on the ground beside the car, sit
+    # under the belts-off node and are left out (with the automatic preset's own two)
+    'vsf1_mclaren-mp413': dict(
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'CINTURE_OFF_SUB5', 'CINTURE_OFF_SUB6', 'CINTURE_OFF_SUB7', 'CINTURE_OFF_SUB8'),
+    ),
+    # A3DR's Lamborghini Diablo SE30 Jota: its rear number plate (the License node) is left out; every livery's plate
+    # carries a stock registration
+    'a3dr_lambo_diablo_se30_jota': dict(skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'License')),
 }
 # The car folders the presets were written for
 PRESET_BY_FOLDER = {'suzuki_liana': 'liana', 'mt_mtr_496r': 'mtr-496r',
@@ -1114,6 +1172,9 @@ def diffuse_dimming(props):
 
 # A txMaps alpha varying this much carries a mask (`metal_mask`)
 METAL_MASK_STD = 0.05
+# A coverage mask is 0 or 1: past this share of its pixels between 0.05 and 0.95 (island edges come to a few %), an
+# alpha is graded and still marks chrome under `maps_alpha_coverage`
+COVERAGE_GRADED_SHARE = 0.10
 
 
 def metal_mask(m, src, size=None):
@@ -1121,17 +1182,36 @@ def metal_mask(m, src, size=None):
     txMaps carry an alpha of 1 all over; a modder who paints one in (the F1 2007 McLaren's skins: about 0.27 on the
     chrome silver, 0.95 on the red and black) marks chrome with its low values: in the mod's renders those pixels
     mirror their surroundings tinted by their own colour, as a metal does (inferred from the renders). A flat alpha,
-    1, or a 0 the exporter never wrote, marks nothing"""
+    1, or a 0 the exporter never wrote, marks nothing. Nor does one a car's `maps_alpha_coverage` names a coverage mask
+    (mark_maps_alpha_coverage): 1 on the UV islands and 0 between them, which a small bake would smear onto the body. A
+    graded alpha on such a car is still read as chrome (the Copa Montana's grille badge, whose txMaps is its icon at
+    0.55: its gold). Nor does the alpha of a txMaps a car's `maps_alpha_no_metal` names, graded or not"""
     t = m['maps'].get('txMaps')
-    if 'MultiMap' not in m['shader'] or t not in src:
+    if 'MultiMap' not in m['shader'] or t not in src or m.get('maps_alpha_no_metal'):
         return None
     a = decode(src[t]).getchannel('A')
+    if m.get('maps_alpha_coverage'):
+        full = np.asarray(a, np.float32) / 255.0
+        if np.mean((full > 0.05) & (full < 0.95)) < COVERAGE_GRADED_SHARE:
+            return None
     if size is not None and a.size != tuple(size):
         a = a.resize(tuple(size), Image.BILINEAR)
     a = np.asarray(a, np.float32) / 255.0
     if a.std() < METAL_MASK_STD:
         return None
     return 1.0 - a
+
+
+def mark_maps_alpha_coverage(materials, preset):
+    """With `maps_alpha_coverage` (a car's AUTO_EXTRAS), every material's txMaps alpha that is 0 or 1 is read as where
+    the exporter drew the UV islands, not as chrome (metal_mask); the materials on a txMaps `maps_alpha_no_metal` names
+    (any case) read none from its alpha"""
+    no_metal = {t.lower() for t in preset.get('maps_alpha_no_metal', ())}
+    for m in materials:
+        if preset.get('maps_alpha_coverage'):
+            m['maps_alpha_coverage'] = True
+        if (m['maps'].get('txMaps') or '').lower() in no_metal:
+            m['maps_alpha_no_metal'] = True
 
 
 def baked_image(key, src, mats, limit):
@@ -3957,6 +4037,7 @@ def main():
         title = str(ui.get('name') or '').strip() or None
         preset = auto_preset(a.car_dir, loaded, data, kn5_name, title=title)
         preset.update(AUTO_EXTRAS.get(os.path.basename(os.path.normpath(a.car_dir)), {}))
+        mark_maps_alpha_coverage(loaded[1], preset)
         # Material/shader replacements from both extension/ext_config.ini and the selected skin's ext_config.ini
         target_skin = a.skin or preset['default_skin']
         full_cfg = ac_ext_config.load_car_ext_config(a.car_dir, target_skin)
@@ -3998,6 +4079,7 @@ def main():
             # The model read afresh for the skins: the first copy let go before, so a large one isn't held twice
             loaded = None
             textures, materials, kn5_nodes = read_kn5(kn5)
+            mark_maps_alpha_coverage(materials, preset)
             if preset.get('part_nodes'):
                 add_model_replacements(a.car_dir, os.path.basename(kn5), textures, materials, kn5_nodes,
                                        mirror_names={n for _, n in read_mirrors(read_car_data(a.car_dir))})
