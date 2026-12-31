@@ -5,7 +5,7 @@ FROM almalinux:9
 RUN dnf -y install epel-release dnf-plugins-core && dnf config-manager --set-enabled crb && dnf -y install \
         gcc-toolset-15-gcc-c++ cmake ninja-build git patchelf file python3-pip pkgconf-pkg-config \
         vulkan-headers vulkan-loader-devel glslang glslang-devel spirv-tools \
-        libicu-devel libwebp-devel libzstd-devel zlib-devel libvorbis-devel opusfile-devel \
+        libva libicu-devel libwebp-devel libzstd-devel zlib-devel libvorbis-devel opusfile-devel \
         libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel libXi-devel libXScrnSaver-devel \
         libXtst-devel libxkbcommon-devel libxkbcommon-x11-devel wayland-devel wayland-protocols-devel libdecor-devel \
         mesa-libEGL-devel mesa-libGL-devel mesa-libgbm-devel libdrm-devel alsa-lib-devel pulseaudio-libs-devel \

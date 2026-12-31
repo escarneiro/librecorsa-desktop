@@ -42,9 +42,12 @@ while IFS= read -r f; do libs+=(--deploy-deps-only "$f"); done < <(find "$DIR/us
 NO_STRIP=1 /opt/tools/linuxdeploy --appdir "$DIR" --executable "$DIR/usr/bin/librecorsa-desktop" \
     --desktop-file "$DIR/usr/share/applications/$APP.desktop" \
     --icon-file "$DIR/usr/share/icons/hicolor/512x512/apps/$APP.png" "${libs[@]}"
-# linuxdeploy breaks SDL as it writes the search path into it, which SDL doesn't need: the one that was built
-cp --remove-destination "$(realpath /usr/local/lib64/libSDL3.so.0)" "$DIR/usr/lib/libSDL3.so.0"
-strip --strip-unneeded "$DIR/usr/lib/libSDL3.so.0"
+# linuxdeploy breaks SDL and SDL_sound as it writes the search path into them, which they don't need (the program has
+# loaded SDL by its own): those that were built
+for l in libSDL3.so.0 libSDL3_sound.so.0; do
+    cp --remove-destination "$(realpath "/usr/local/lib64/$l")" "$DIR/usr/lib/$l"
+    strip --strip-unneeded "$DIR/usr/lib/$l"
+done
 printf '[Paths]\nPrefix = ..\nPlugins = plugins\nQmlImports = qml\n' > "$DIR/usr/bin/qt.conf"
 
 # The licences of the libraries packed along, as their packages have them
