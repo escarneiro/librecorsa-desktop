@@ -270,6 +270,8 @@ off. What is left out for a reason that may pass is in the table after this list
 - [x] **7.7** Live reflections. A broken pixel is made black before the blurring, or the whole car would go black
 - [x] **7.8** Wheels, tyres, stand-in driver and cameras. Other than in the web: a rim made of several parts on a straightened
   wheel still blurs; the port starts behind the car, not in the T-cam
+  Since 2026-12-30 the views behind the car no longer bob on kerbs (the web's: 18 mm at 15 Hz at any speed, so that even a
+  car standing on a kerb seemed to shake); the Camera shake setting's own rattle on kerbs, which grows with the speed, stays.
 - [x] **7.9** Mirrors, the car's and the HUD's. The player's own car is in neither, as in the web
 - [x] **7.10** Time of day and the physical sky. Drives start at midday, as in the web. Other than in the web: the sky's tables
   come with the program (`render/atmosphere.bin`), and haze goes on under a circuit's start height

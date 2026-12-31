@@ -56,8 +56,7 @@ DrivingCamera::View DrivingCamera::update(double seconds, DrivingView view, cons
         const TracksideCameras::View from = trackside_->update(seconds, car, road.s, road.kerbs.any());
         return {shaken(from.position, from.lookAt, {0.0, 1.0, 0.0}, carUp, {}), from.fieldOfViewDeg};
     }
-    const ChaseCamera::View from =
-        chase_.update(seconds, car, shape, chasePlace(view), road.kerbs.any() ? kerbLift(time_) : 0.0);
+    const ChaseCamera::View from = chase_.update(seconds, car, shape, chasePlace(view));
     return {shaken(from.position, from.lookAt, from.up, carUp, air), from.fieldOfViewDeg + feel.widerDeg};
 }
 

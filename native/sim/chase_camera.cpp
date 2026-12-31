@@ -66,7 +66,7 @@ void ChaseCamera::start(const CarPose& car, const Vector3& forward, const Vector
 }
 
 ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const CarShape& shape,
-                                      const ChasePlace& place, double kerb) {
+                                      const ChasePlace& place) {
     const double h = seconds > 0.0 ? std::min(seconds, 0.05) : 0.0;
     const double speed = length(car.velocity);
 
@@ -140,7 +140,7 @@ ChaseCamera::View ChaseCamera::update(double seconds, const CarPose& car, const 
 
     View out;
     out.position = car.position + looking * -boom + cameraUp * (height + shape.gravityHeight) +
-                   up * (roll_ + heave + kerb) + right * sway;
+                   up * (roll_ + heave) + right * sway;
     const double heavePitch = -js::atan(heave / js::max(0.5, boom + halfWheelbase));
     looking = normalized(rotated(looking, aroundAxis(cameraRight, heavePitch + lookDown_)));
     out.lookAt = out.position + looking * 15.0;

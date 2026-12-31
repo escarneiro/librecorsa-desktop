@@ -168,10 +168,6 @@ Shake onCarShake(const Shake& road, const Shake& air, bool still, double amount)
     return road * ((still ? 0.0 : 1.0) + js::max(0.0, amount) * kMoreRoad) + air;
 }
 
-double kerbLift(double time) {
-    return js::sin(time * 95.0) * 0.018;
-}
-
 CameraPlace cameraOnCar(const Vector3& at, double pitch, const CarPose& car, const Shake& shake) {
     const Vector3 up = rotated({0.0, 1.0, 0.0}, car.orientation);
     return turned(car.position + rotated(at, car.orientation) + up * shake.heave,
