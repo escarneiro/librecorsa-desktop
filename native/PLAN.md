@@ -291,7 +291,7 @@ None of it is a step yet; the last column says where it fits best.
 
 | What | From | When |
 | :-- | :-- | :-- |
-| The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
+| The importer's guess at wipers names the Scirocco's rear one. In the web too | 7.13 | With the importer; the car must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
 | Automatic quality | 7.3 | If a weaker card asks for it |
