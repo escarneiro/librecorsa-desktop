@@ -352,6 +352,8 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     windGain_->connect(*compressor_);
     wind.startAt(0.0);
 
+    rig_ = std::make_unique<ContactRig>(graph, *compressor_, noise_);
+
     // loadEngineSounds: the bank if there is one, else the bundled loops, else the synthesised voices alone
     setVoice(Voice::Loading);
     if (files.bank) {
@@ -431,6 +433,7 @@ void CarSound::resync() noexcept {
     shiftCutTimer_ = 0.0;
     if (bank_)
         bank_->resync();
+    rig_->reset();
     resetKerbRoar();
 }
 
@@ -684,6 +687,9 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         speedMs > 3.0;
     const double gravelAmp = offTrack ? clamp((0.05 * speedMs + maxSquealA) * 0.028, 0.0, 0.075) : 0.0;
     gravelGain_->gain.setTarget(static_cast<float>(gravelAmp), now, 0.025);
+
+    // Under a bank's own rolling tyres the road's roar is half as loud
+    rig_->update(in, source_.closed, bank && bank->hasTyreRolling() ? 0.5 : 1.0, dt);
 }
 
 } // namespace lcd

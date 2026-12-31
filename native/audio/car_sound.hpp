@@ -2,12 +2,12 @@
 
 // The player's car as it sounds (the web's `CarAudio.ts`, `CarAudioEngine`): its engine from the car's sound
 // bank, or else the bundled engine loops with synthesised voices under them (or those voices alone), and the
-// wind, the tyres' squeal and scrub, the kerbs' roar and rumble and the grass and gravel, through the same
-// compressor and levels as the web's.
+// wind, the tyres' squeal and scrub, the kerbs' roar and rumble, the grass and gravel and what `ContactRig`
+// has, through the same compressor and levels as the web's.
 //
-// Not here yet (milestone 10): the contact rig's road roar, dampers, rattle, brake squeal and debris, and a
-// bank's granular engine (its loops play instead).
+// Not here yet (milestone 10): a bank's granular engine (its loops play instead).
 
+#include "audio/contact_rig.hpp"
 #include "audio/nodes.hpp"
 #include "audio/sound_bank.hpp"
 #include "audio/sound_buffer.hpp"
@@ -50,6 +50,8 @@ struct CarSoundInputs {
     /// Front left, front right, rear left, rear right
     std::array<double, 4> slipRatios{};
     std::array<double, 4> slipAnglesDeg{};
+    /// Both together: 1 where the tyre gives the most force
+    std::array<double, 4> combinedSlips{};
     std::array<double, 4> loadsN{3200.0, 3200.0, 3800.0, 3800.0};
     /// How fast the suspension moves (m/s)
     std::array<double, 4> suspensionMs{};
@@ -59,6 +61,13 @@ struct CarSoundInputs {
     std::array<Surface, 4> wheelSurfaces{};
     /// How far apart the circuit's kerbs have their ridges (m)
     double kerbRidgeM = 0.65;
+    /// The discs' (°C), and the front's share of the braking (percent)
+    std::array<double, 4> brakeTempsC{};
+    double brakeBiasPct = 56.0;
+    /// How much of the ground each tyre carries, 0 to 1
+    std::array<double, 4> tyreDirt{};
+    /// Where on the lap it is (m)
+    double along = 0.0;
     /// Heard from the cockpit
     bool inside = false;
     bool paused = false;
@@ -82,6 +91,8 @@ struct CarSoundFiles {
 struct CarSoundSource {
     double limiterRpm = 7000.0;
     std::optional<double> physicsLimiterRpm;
+    /// Closed wheels, a shell around the driver and steel discs (the web's `GT_MODELS`): all of ours so far
+    bool closed = true;
 };
 
 /// Tones over the engine: as a rolling start comes near, at its green flag, for a blue one, and to change up;
@@ -197,6 +208,7 @@ private:
     BufferSourceNode* cue_ = nullptr;
     std::vector<SampleLayer> samples_;
     std::unique_ptr<SoundBank> bank_;
+    std::unique_ptr<ContactRig> rig_;
     Voice voice_ = Voice::Loading;
 
     bool inside_ = false;

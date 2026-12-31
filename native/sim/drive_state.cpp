@@ -108,6 +108,7 @@ DriveState stateOf(const DrivenCar& car) {
     out.boostBar = vehicle.boostBar();
     out.pose.steering = car.steering();
     out.steeringLock = car.vehicle().lock() * kDegrees;
+    out.brakeBias = car.tuner()[static_cast<std::size_t>(TunerDial::BrakeBiasPct)].value_or(56.0);
     out.pose.longitudinalG = from.longitudinalG;
     // The vehicle's is + to the left
     out.pose.lateralG = -from.lateralG;

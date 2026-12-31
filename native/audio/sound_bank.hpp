@@ -390,6 +390,7 @@ public:
     /// It has its own skid (the synthesised squeal and scrub are then silent), wind (the synthesised wind too)
     bool hasSkid() const;
     bool hasWind() const;
+    bool hasTyreRolling() const;
     /// The car has no wind at all
     bool silencesWind() const { return manifest_.noWind; }
 

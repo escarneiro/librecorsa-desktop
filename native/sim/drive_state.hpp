@@ -107,6 +107,8 @@ struct DriveState {
     std::optional<double> steerInput;
     /// The front wheels' angle at full lock (degrees)
     double steeringLock = 0.0;
+    /// The front brakes' share as the player set it (percent, to 1 place)
+    double brakeBias = 56.0;
     /// Of the steering wheel's force, while the player feels it
     std::optional<ForceReading> force;
     bool stalled = false;

@@ -601,7 +601,10 @@ CarSoundInputs soundOf(const DriveState& car, const Track* track, bool inside, b
         in.slipRatios[i] = car.slips[i].ratio;
         in.slipAnglesDeg[i] = car.slips[i].angle * (180.0 / std::numbers::pi);
         in.loadsN[i] = car.slips[i].load;
+        in.combinedSlips[i] = car.slips[i].combined;
         in.suspensionMs[i] = car.travelSpeeds[i];
+        in.brakeTempsC[i] = car.tyres[i].brake;
+        in.tyreDirt[i] = car.tyres[i].dirt;
         const Surface on = car.surfaces[i];
         in.wheelSurfaces[i] = on == Surface::Kerb || on == Surface::Sausage ? CarSoundInputs::Surface::Kerb
                               : on == Surface::Grass                        ? CarSoundInputs::Surface::Grass
@@ -617,6 +620,8 @@ CarSoundInputs soundOf(const DriveState& car, const Track* track, bool inside, b
                  : front(Surface::Grass)                    ? CarSoundInputs::Surface::Grass
                  : front(Surface::Runoff, Surface::Gravel) ? CarSoundInputs::Surface::Runoff
                                                             : CarSoundInputs::Surface::Asphalt;
+    in.brakeBiasPct = car.brakeBias;
+    in.along = car.place.s;
     in.inside = inside;
     in.paused = paused;
     return in;

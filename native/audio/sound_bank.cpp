@@ -1262,6 +1262,10 @@ bool SoundBank::hasSkid() const {
 
 bool SoundBank::hasWind() const { return windVoice_ && windVoice_->buffer; }
 
+bool SoundBank::hasTyreRolling() const {
+    return rollingVoice_ && rollingVoice_->buffer;
+}
+
 double SoundBank::perView(const std::array<double, 2>& levels) const {
     return levels[kOutside] * js::cos(viewMix_ * kPi * 0.5) + levels[kInside] * js::sin(viewMix_ * kPi * 0.5);
 }

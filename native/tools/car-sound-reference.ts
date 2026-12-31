@@ -5,7 +5,7 @@
  * The web's own code is bundled as it is and played in an OfflineAudioContext that stops every 768 frames (16 ms at
  * 48 kHz) for the next frame of telemetry, as a browser's frame loop would hand it. Math.random is replaced by
  * mulberry32 from a fixed seed (audio/sound_random.hpp has the same), so the noise and the loops' starting points are
- * the same on both sides. Left out on both: the contact rig (road roar, dampers, rattle, debris).
+ * the same on both sides.
  * The bundled engine loops are served as made-up loops at 48 kHz (`madeUpLoop`, the test makes the same): the real
  * ones are at 44.1 kHz, and SDL converts a rate as Chromium doesn't, which tests/sound_graph_test.cpp checks apart.
  *
@@ -61,6 +61,13 @@ interface Frame {
   slipRatios: number[];
   slipAnglesDeg: number[];
   loadsN: number[];
+  /** What the contact rig hears: both slips together, the discs' heat, the dirt on the tyres, the place on the lap */
+  combinedSlips: number[];
+  brakeTempsC: number[];
+  tyreDirt: number[];
+  along: number;
+  /** The front's share of the braking (percent), 56 if not given */
+  brakeBiasPct?: number;
   suspensionMs: number[];
   surface: Surface;
   /** What each wheel is on, where they differ, and the kerbs' level where it isn't 1 */
@@ -93,6 +100,8 @@ interface Drive {
   bank?: { manifest: Record<string, unknown>; files: BankFile[] };
   limiterRpm: number;
   physicsLimiterRpm?: number;
+  /** An open car with open wheels, not a closed one */
+  open?: boolean;
   /** It sounds different left and right */
   stereo?: boolean;
   /** Between the ridges of the circuit's kerbs (m), 0.65 if not given */
@@ -185,6 +194,7 @@ function drive(
 ): Drive {
   const frames: Frame[] = [];
   const count = Math.round((seconds * SAMPLE_RATE) / STEP);
+  let along = 0;
   for (let k = 0; k < count; k++) {
     const t = (k * STEP) / SAMPLE_RATE;
     const f = at(t);
@@ -203,6 +213,11 @@ function drive(
       boostBar: round(f.boostBar ?? 1, 2),
       slipRatios: slip.map((s) => round(s)),
       slipAnglesDeg: (f.slipAnglesDeg ?? [1.5 * Math.sin(t), 1.5 * Math.sin(t), Math.sin(t), Math.sin(t)]).map((s) => round(s)),
+      combinedSlips: (f.combinedSlips ?? slip.map((s, i) => Math.hypot(s / 0.1, (f.slipAnglesDeg?.[i] ?? 1) / 8))).map((s) => round(s)),
+      brakeTempsC: (f.brakeTempsC ?? [380, 380, 340, 340]).map(Math.round),
+      tyreDirt: (f.tyreDirt ?? [0, 0, 0, 0]).map((s) => round(s, 3)),
+      along: round(f.along ?? along, 3),
+      brakeBiasPct: f.brakeBiasPct,
       loadsN: (f.loadsN ?? [3600 + 400 * Math.sin(2 * t), 3600 - 400 * Math.sin(2 * t), 3000, 3000]).map(Math.round),
       suspensionMs: (f.suspensionMs ?? [0.1, -0.08, 0.06, -0.05].map((a, i) => a * Math.sin(7 * t + i))).map((s) => round(s)),
       surface: f.surface ?? (f.wheelSurfaces?.includes("kerb") ? "kerb" : "asphalt"),
@@ -212,6 +227,7 @@ function drive(
       paused: f.paused ?? false,
       muted: f.muted ?? false,
     });
+    along += ((f.speedKmh / 3.6) * STEP) / SAMPLE_RATE;
   }
   return { name, car, bank, limiterRpm, physicsLimiterRpm, frames };
 }
@@ -910,6 +926,34 @@ function drives(): Drive[] {
   wide.kerbRidgeM = 1.3;
   list.push(wide);
 
+  // What the contact rig plays: bumps and hard knocks, dirty tyres, light and hard braking on cool, warm and burning
+  // discs, wheels locked and spinning, a jump along the lap, a pause, inside and outside, in a closed car and an open one
+  for (const open of [false, true]) {
+    const rig = drive(open ? "bumps, stones and brakes in an open car" : "bumps, stones and brakes", "synth", 6800, 9, (t) => {
+      const speed = t < 0.5 ? 0 : t < 3 ? 80 * (t - 0.5) : Math.max(2, 200 - 33 * (t - 3));
+      const knock = t % 1.3 < 0.05 ? 3 : 0.25;
+      return {
+        speedKmh: speed,
+        rpm: revs(speed, 3, scirocco, 900),
+        throttle: t < 3 ? 0.7 : 0,
+        brake: t < 3 ? 0 : t < 4 ? 0.12 : t < 5 ? 0.3 : t < 5.5 ? 0.9 : t < 7.5 ? 0.18 : 0.02,
+        gear: 3,
+        wheelSurfaces: t > 1.6 && t < 1.9 ? ["grass", "asphalt", "runoff", "asphalt"] : undefined,
+        slipRatios: t > 5 && t < 5.5 ? [-1, -0.6, -0.1, -0.1] : t > 1 && t < 1.4 ? [0, 0, 0.8, 0.7] : [0.01, 0.01, 0.03, 0.03],
+        combinedSlips: t > 5 && t < 5.5 ? [6, 4, 1, 1] : undefined,
+        suspensionMs: [1, -0.8, 1.4, -0.6].map((a, i) => a * knock * Math.sin(40 * t + 1.7 * i)),
+        brakeTempsC: [150, 160, 120, 130].map((c, i) => c + Math.max(0, t - 3) * (i < 2 ? 130 : 95)),
+        tyreDirt: t < 2 ? [0, 0, 0.3 * t, 0.02] : [0.9 - 0.12 * t, 0.4, 0.7 - 0.1 * t, 1.2 - 0.2 * t].map((d) => clamp(d, 0, 1)),
+        along: t < 6.4 ? 1000 + 20 * t : 3000 + 10 * t,
+        brakeBiasPct: t < 4.5 ? undefined : open ? 90 : 48,
+        interior: t > 2.4 && t < 4.4,
+        paused: t > 7 && t < 7.2,
+      };
+    });
+    rig.open = open || undefined;
+    list.push(rig);
+  }
+
   // BANK=folder (with OUT, LIMITER): a bank of one's own, through the gears and down again, lifts, the limiter,
   // a skid and the cockpit
   if (process.env.BANK) {
@@ -942,11 +986,10 @@ function drives(): Drive[] {
   return list;
 }
 
-/** The web's CarAudio for the page, with the parts left out stubbed */
+/** The web's CarAudio for the page, its circuit's surfaces stubbed */
 async function bundle(): Promise<string> {
   const root = process.cwd();
   const stubs: Record<string, string> = {
-    "contact-acoustics": "export class ContactAcousticsRig { roarScale = 1; constructor() {} reset() {} update() {} }",
     "track-data": "export const getActiveSurfaceTable = () => ({ kerb: { bumpLengthM: (window as any).__ridge ?? 0.65 } });",
   };
   const result = await build({
@@ -966,7 +1009,7 @@ async function bundle(): Promise<string> {
       {
         name: "stubs",
         setup(b) {
-          b.onResolve({ filter: /(contact-acoustics|track-data)$/ }, (args) => ({
+          b.onResolve({ filter: /track-data$/ }, (args) => ({
             path: args.path.replace(/.*\//, ""),
             namespace: "stub",
           }));
@@ -1061,8 +1104,12 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
         iceOff: false,
         turboBoostBar: f.boostBar,
         mgukPowerKw: 0,
-        liveTuner: { tcCutFraction: f.tcCut },
-        f12026: { tcActive: f.tcActive },
+        liveTuner: { tcCutFraction: f.tcCut, brakeBiasPct: f.brakeBiasPct },
+        f12026: { tcActive: f.tcActive, carId: d.open ? "f12026-car" : "vw-scirocco-gtx" },
+        tireSlipRatio: f.combinedSlips,
+        brakeTempsC: f.brakeTempsC,
+        tireDirtyLevel: f.tyreDirt,
+        trackDistanceM: f.along,
         driveshaftRadS: f.shaftRadS,
         driveshaftTorqueNm: f.shaftNm,
         wheelSlipRatios: f.slipRatios,

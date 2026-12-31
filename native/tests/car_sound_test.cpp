@@ -54,6 +54,9 @@ lcd::CarSoundInputs inputsOf(const Json& f) {
         in.slipRatios[i] = f.at("slipRatios")[i];
         in.slipAnglesDeg[i] = f.at("slipAnglesDeg")[i];
         in.loadsN[i] = f.at("loadsN")[i];
+        in.combinedSlips[i] = f.at("combinedSlips")[i];
+        in.brakeTempsC[i] = f.at("brakeTempsC")[i];
+        in.tyreDirt[i] = f.at("tyreDirt")[i];
         in.suspensionMs[i] = f.at("suspensionMs")[i];
     }
     const std::string surface = f.at("surface");
@@ -67,6 +70,8 @@ lcd::CarSoundInputs inputsOf(const Json& f) {
     for (std::size_t i = 0; i < 4; i++)
         in.wheelSurfaces[i] = f.contains("wheelSurfaces") ? named(f.at("wheelSurfaces")[i]) : in.surface;
     in.kerbVolume = f.value("kerbVolume", 1.0);
+    in.along = f.at("along");
+    in.brakeBiasPct = f.value("brakeBiasPct", 56.0);
     in.inside = f.at("interior");
     in.paused = f.at("paused");
     in.muted = f.at("muted");
@@ -181,6 +186,7 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
         }
         lcd::CarSoundSource source;
         source.limiterRpm = drive.at("limiterRpm");
+        source.closed = !drive.value("open", false);
         if (drive.contains("physicsLimiterRpm"))
             source.physicsLimiterRpm = drive.at("physicsLimiterRpm").get<double>();
         std::vector<lcd::CarSoundInputs> frames;

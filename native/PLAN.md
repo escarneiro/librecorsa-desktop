@@ -511,7 +511,7 @@ librecorsa.org is fetched.
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [x] | **10.1** The kerbs (`CarAudio.ts`): roar on the side that is on them and rumble, and what the graph lacks for it: a stereo panner, waves by their harmonics, a node that moves a value. "Kerbs" row | M | The samples are Chromium's; two drives over kerbs, left, right and both, within 1e-6 of it. Not heard by a person yet |
-| [ ] | **10.2** The rig (`contact-acoustics.ts`): the road's roar, dampers, rattle, brakes that squeal, stones in the wheel arches | M | The same |
+| [x] | **10.2** The rig (`contact-acoustics.ts`): the road's roar, dampers, rattle, brakes that squeal, stones in the wheel arches | M | Two drives over bumps, stones and hard braking, in a closed car and an open one, within 4e-7 of Chromium's. A replay's car is heard with the slips worked out for its tyres, where the web hears none. Not heard by a person yet |
 | [ ] | **10.3** Sound with a place: Chromium's panner (equal power and by the ears' own responses), distance, air | L | Voices placed all round the head equal Chromium's |
 | [ ] | **10.4** The other cars (`opponent-audio.ts`): the nearest eight by their own banks, Doppler, skids, touches; in the replay and in clips too | L | A made-up field sounds as the web's; its cost with 20 cars |
 | [ ] | **10.5** The spotter (`spotter.ts`, `flag-cues.ts`): three voices, the radio, the blue flag's call. Its rows | S | Calls at the web's times; samples as Chromium's |

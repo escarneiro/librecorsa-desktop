@@ -28,6 +28,8 @@ add_library(lcd_audio STATIC
     clip_sound.hpp
     compressor.cpp
     compressor.hpp
+    contact_rig.cpp
+    contact_rig.hpp
     gap_counter.hpp
     nodes.cpp
     nodes.hpp
