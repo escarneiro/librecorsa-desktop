@@ -31,9 +31,6 @@ QString converterFolder();
 /// empty where there are none
 QString shippedFolder();
 
-/// While running from the repository the web version's `public/mods`, if there is one; empty otherwise
-QString repositoryModFolder();
-
 /// The recorded lap the panel plays, made by the trace recorder and kept out of packages: empty when this
 /// computer has none.
 QString builtInRecording();

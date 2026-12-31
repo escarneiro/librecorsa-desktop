@@ -146,8 +146,6 @@ struct ContentPlaces {
     /// The player's own folder, after those: every package in it is one, whatever a list there says, as
     /// imports go there. It needn't exist.
     std::optional<std::filesystem::path> own{};
-    /// More folders as `modFolders`, after the player's own
-    std::vector<std::filesystem::path> laterFolders{};
     /// The built-in content (`test-content` in the repository): mod packages up to three folders down, after the
     /// mod folders', and the Test Pad
     std::optional<std::filesystem::path> builtIn{};

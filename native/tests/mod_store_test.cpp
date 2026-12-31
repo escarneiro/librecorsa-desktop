@@ -242,9 +242,6 @@ TEST_CASE("a package is installed, updated and found again") {
         content = lcd::readGameContent(places);
         REQUIRE(content.packages.size() == 1);
         CHECK(content.packages[0].source == lcd::ContentPackage::Source::Folder);
-        places.modFolders.clear();
-        places.laterFolders = {from.path};
-        CHECK(lcd::readGameContent(places).packages[0].source == lcd::ContentPackage::Source::Own);
     }
 }
 

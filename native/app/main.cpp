@@ -375,11 +375,8 @@ int main(int argc, char** argv) {
     }
     for (const QString& folder : options.values(modFolder))
         places.modFolders.emplace_back(folder.toStdString());
-    if (!options.isSet(selfTest)) {
+    if (!options.isSet(selfTest))
         places.own = keptChoice.modFolder ? pathOfText(*keptChoice.modFolder) : usualOwn;
-        if (const QString folder = lcd::repositoryModFolder(); !folder.isEmpty())
-            places.laterFolders.emplace_back(folder.toStdString());
-    }
     places.off.insert(keptChoice.modsOff.begin(), keptChoice.modsOff.end());
     places.builtIn = lcd::builtInFolder().toStdString();
     // Not in the self-test, which is to find the same everywhere

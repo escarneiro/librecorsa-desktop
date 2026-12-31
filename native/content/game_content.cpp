@@ -319,8 +319,6 @@ GameContent readGameContent(const ContentPlaces& places) {
         add(packagesIn(folder), ContentPackage::Source::Folder);
     if (places.own)
         add(discoverPackages(*places.own), ContentPackage::Source::Own);
-    for (const fs::path& folder : places.laterFolders)
-        add(packagesIn(folder), ContentPackage::Source::Folder);
     if (places.builtIn)
         add(discoverPackages(*places.builtIn), ContentPackage::Source::BuiltIn);
     if (places.shipped)

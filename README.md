@@ -206,8 +206,9 @@ or a handbrake lever. With no pedal on the right stick, it looks around from the
 | `test-content/` | The only car and circuit in the repository: a 1958 Pontiac Bonneville (CC BY-NC-SA 4.0) and the Test Pad (CC0) |
 
 LibreCorsa's own cars and circuits are hosted on librecorsa.org and are not part of this repository; the port does
-not use them. Mods converted into `public/mods/` are listed while running from the repository (and `--mods FOLDER`
-lists another folder's); content converted from a game you own is for your own use, so don't commit or share it.
+not use them. Cars and circuits converted with the web's tools go into `public/mods/`, which the native program
+doesn't read: give the folder with `--mods FOLDER`, or import the package in the Mods panel. Content converted from a
+game you own is for your own use, so don't commit or share it.
 
 For the web game itself (running it, its scripts, its features) see
 [LibreCorsa's README](https://github.com/librecorsa/librecorsa#readme).

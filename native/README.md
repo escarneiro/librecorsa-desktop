@@ -116,8 +116,8 @@ panel, for pictures to compare, and `--braking` lights the car's brake lamps, `-
 four on `gravel`, `grass` or `paved` run-off, or its exhausts spit `flames`, where its mod has any. "Fly round the lap" in the panel follows the road.
 
 The cars and circuits listed are those of the built-in content, of `mods` in the program's data folder
-(`~/.local/share/librecorsa-desktop/mods/` on Linux), of the web version's `public/mods/` while running from the
-repository, and of any folder given with `--mods FOLDER`. A car or circuit chosen is loaded on another thread while
+(`~/.local/share/librecorsa-desktop/mods/` on Linux, or the folder chosen in the Mods panel), and of any folder given with
+`--mods FOLDER`. The web version's `public/mods/` isn't read. A car or circuit chosen is loaded on another thread while
 the scene goes on, then swapped in between two frames, on the grid; the choice is kept in the settings
 (`desktop.car`, `desktop.track`), and the next start drives it, or the defaults if it is gone. They are chosen in the
 title screen's browsers (below); "Car: … — next" and "Circuit: … — next" in the test panel (`--dev`) go through them
