@@ -124,7 +124,7 @@ maintainer sets up. 42 cars and 31 circuits are converted and wait for it.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **P.4** The next release: the checks skipped for .7z and .rar (whole suites, self-test, planted mistakes), the packages with libarchive and the shipped circuits, a new version number, credits on the release page | M | AppImage and zip drive a shipped circuit on a bare system |
+| [ ] | **P.4** The next release: the planted mistakes skipped for .7z and .rar, the packages with libarchive and the shipped circuits, a new version number, credits on the release page | M | AppImage and zip drive a shipped circuit on a bare system |
 | [ ] | **P.2** Built in CI on every tag; then Flathub. The shipped content isn't in git, so CI needs a place to take it from | M | A player installs it from the release page |
 | [ ] | **P.3** Windows and macOS builds in CI, so portability doesn't rot; both tried on real computers | M | Both build and pass the tests |
 
