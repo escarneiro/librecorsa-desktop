@@ -30,7 +30,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
-import { filesOf, loop, madeUpBank, madeUpSound, SAMPLE_RATE, shot, wav, type BankFile } from "./made-up-bank";
+import { filesOf, loop, madeUpBank, madeUpSound, SAMPLE_RATE, shot, sweep, wav, type BankFile } from "./made-up-bank";
 
 /** Frames of sound between two frames of telemetry */
 const STEP = 768;
@@ -263,6 +263,32 @@ function raceBank(manual: boolean): Record<string, unknown> {
           viewTone: { int: { peakHz: 220, peakDb: 5, peakQ: 1.4, shelfHz: 2500, shelfDb: -4 } },
           loadFilter: { coastHz: 700, loadHz: 7000, tauS: 0.04 },
         }),
+  };
+}
+
+/** The race car's with its engine from recorded sweeps: only the files the web fetches then, without its loops' */
+function sweptBank(more: Record<string, unknown>): Drive["bank"] {
+  const lengths = { ext_on: 150000, ext_off: 130000, exhaust_on: 140000, exhaust_off: 120000 };
+  const manifest = {
+    ...raceBank(false),
+    granular: {
+      tracks: [
+        sweep("sweep_ext_on.wav", "on", "engine", 3500, 12800, lengths.ext_on, 7),
+        sweep("sweep_ext_off.wav", "off", "engine", 12800, 3200, lengths.ext_off, 11),
+        sweep("sweep_exhaust_on.wav", "on", "exhaust", 3500, 12800, lengths.exhaust_on, 13),
+        sweep("sweep_exhaust_off.wav", "off", "exhaust", 12800, 3200, lengths.exhaust_off, 17),
+      ],
+      mix: { ext: { engine: 0.4, exhaust: 0.8 }, int: { engine: 0.9 } },
+      ...more,
+    },
+  };
+  const made = madeUpBank(manifest);
+  const loops = new Set(["ext", "int"].flatMap((v) => (manifest as any).engine[v].map((e: { file: string }) => e.file)));
+  return {
+    manifest,
+    files: made.files
+      .filter((f) => !loops.has(f.name))
+      .map((f) => ({ ...f, frames: (lengths as Record<string, number>)[f.name.replace(/^sweep_|\.wav$/g, "")] ?? f.frames })),
   };
 }
 
@@ -699,6 +725,34 @@ function drives(): Drive[] {
     ),
   );
 
+  // An engine from its recorded sweeps, its silent ones waiting or turning with the crank: up the gears, held revs,
+  // lifts, in the cockpit and out, revs below and above any recorded, a stall
+  for (const lockstep of [false, true])
+    list.push(
+      drive(
+        `an engine from its recorded sweeps${lockstep ? ", all in step" : ""}`,
+        "madeup",
+        12500,
+        8,
+        (t) => {
+          const gear = t < 3.2 ? Math.min(4, 1 + Math.floor(t / 0.8)) : t < 4.0 ? 4 : 3;
+          const speed = t < 3.2 ? 40 + 55 * t : 216 - 18 * (t - 3.2);
+          const stalled = t > 7.5;
+          return {
+            speedKmh: speed,
+            rpm: stalled ? 0 : t < 0.3 ? 2500 : t > 4.4 && t < 5.4 ? 8000 : t > 6.4 && t < 7 ? 13400 : Math.min(12520, revs(speed, gear, [3.0, 2.3, 1.85, 1.55], 1500)),
+            throttle: (t > 1.5 && t < 1.75) || (t > 3.4 && t < 4.2) ? 0 : t > 5 && t < 5.4 ? 0.4 : 1,
+            gear,
+            boostBar: 1 + 1.3 * smooth(t / 1.2),
+            interior: (t > 2 && t < 3.6) || (t > 5.2 && t < 6),
+            stalled,
+          };
+        },
+        undefined,
+        sweptBank(lockstep ? { lockstep, trigger: 0.05, window: 0.02 } : {}),
+      ),
+    );
+
   // A road car's bank on the defaults: up the gears, a long time on the limiter (it sounds again by the default
   // retrigger), a lift past the default pop and crackle revs, a down-shift that pops at those revs, a pause just
   // after, a down-shift on the throttle, neutral, a lifted down-shift too low to pop, the traction control and the
@@ -1047,7 +1101,11 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
 
 async function main() {
   const code = await bundle();
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" });
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
+    // Worklets (the recorded sweeps') are for safe pages only
+    args: ["--unsafely-treat-insecure-origin-as-secure=http://lc.test"],
+  });
   const list = drives().filter((d) => !process.env.ONLY || d.name.includes(process.env.ONLY));
   const parts: Float32Array[] = [];
   const record = async (d: Drive, index: number) => {

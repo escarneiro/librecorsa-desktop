@@ -341,33 +341,6 @@ TEST_CASE("the music plays as the web version's does in Chromium") {
 
 namespace {
 
-/// A sound file of one tone, 24 kHz, one channel
-void writeTone(const std::filesystem::path& file, double seconds, double hertz, double level) {
-    const auto frames = static_cast<std::uint32_t>(seconds * 24000.0);
-    std::ofstream out(file, std::ios::binary);
-    const auto number = [&](std::uint32_t value, int bytes) {
-        for (int i = 0; i < bytes; i++)
-            out.put(static_cast<char>(value >> (8 * i)));
-    };
-    out << "RIFF";
-    number(36 + 2 * frames, 4);
-    out << "WAVEfmt ";
-    number(16, 4);
-    number(1, 2);
-    number(1, 2);
-    number(24000, 4);
-    number(48000, 4);
-    number(2, 2);
-    number(16, 2);
-    out << "data";
-    number(2 * frames, 4);
-    for (std::uint32_t i = 0; i < frames; i++)
-        number(static_cast<std::uint32_t>(static_cast<std::int32_t>(
-                   32767.0 * level * std::sin(2.0 * std::numbers::pi * hertz * i / 24000.0))) &
-                   0xffff,
-               2);
-}
-
 struct TrialFolder {
     TrialFolder()
         : path(std::filesystem::temp_directory_path() /
@@ -406,7 +379,7 @@ TEST_CASE("a piece of music is read as it plays") {
         return;
     const TrialFolder folder;
     const lcd::test::HeardInFile instead(folder.path / "heard");
-    writeTone(folder.path / "tone.wav", 12.0, 440.0, 0.5);
+    lcd::test::writeTone(folder.path / "tone.wav", 12.0, 440.0, 0.5);
     std::ofstream(folder.path / "broken.mp3") << "not music";
     const auto waitFor = [](const auto& what) {
         for (int i = 0; i < 1000; i++) {
@@ -460,7 +433,7 @@ TEST_CASE("a piece of music is read as it plays") {
         CHECK(!stream->read(left, right));
     }
     // Its last stretch is shorter than what is asked for: silence after it
-    writeTone(folder.path / "short.wav", 0.5, 440.0, 0.5);
+    lcd::test::writeTone(folder.path / "short.wav", 0.5, 440.0, 0.5);
     const auto brief = reader.open(folder.path / "short.wav", 0.0);
     REQUIRE(waitFor([&] { return brief->ready(); }));
     std::array<float, 40'000> one{};
@@ -473,7 +446,7 @@ TEST_CASE("a piece of music is read as it plays") {
     CHECK(std::ranges::all_of(two.begin() + 24'200, two.end(), [](float v) { return v == 0.0f; }));
     CHECK(std::ranges::max(one) > 0.49f);
     // Nothing in it
-    writeTone(folder.path / "empty.wav", 0.0, 440.0, 0.5);
+    lcd::test::writeTone(folder.path / "empty.wav", 0.0, 440.0, 0.5);
     const auto empty = reader.open(folder.path / "empty.wav", 0.0);
     CHECK(waitFor([&] { return empty->failed(); }));
     CHECK(!empty->ready());
@@ -486,8 +459,8 @@ TEST_CASE("the music is heard on the device, and the device rests without it") {
     if (!lcd::readsMusic())
         return;
     const TrialFolder folder;
-    writeTone(folder.path / "menu/one.wav", 30.0, 440.0, 0.5);
-    writeTone(folder.path / "race/two.wav", 30.0, 1760.0, 0.5);
+    lcd::test::writeTone(folder.path / "menu/one.wav", 30.0, 440.0, 0.5);
+    lcd::test::writeTone(folder.path / "race/two.wav", 30.0, 1760.0, 0.5);
     const std::filesystem::path sound = folder.path / "heard";
     const lcd::test::HeardInFile instead(sound);
     std::vector<std::string> problems;
@@ -560,9 +533,9 @@ TEST_CASE("the music goes on to the next piece, past one that can't be played") 
         return;
     const TrialFolder folder;
     std::ofstream(folder.path / "menu/broken.wav") << "not music";
-    writeTone(folder.path / "menu/one.wav", 2.5, 440.0, 0.5);
-    writeTone(folder.path / "menu/two.wav", 2.5, 880.0, 0.5);
-    writeTone(folder.path / "race/long.wav", 60.0, 440.0, 0.5);
+    lcd::test::writeTone(folder.path / "menu/one.wav", 2.5, 440.0, 0.5);
+    lcd::test::writeTone(folder.path / "menu/two.wav", 2.5, 880.0, 0.5);
+    lcd::test::writeTone(folder.path / "race/long.wav", 60.0, 440.0, 0.5);
     const lcd::test::HeardInFile instead(folder.path / "heard");
     lcd::MusicPlayer player([](const std::string&) {});
     double now = 0.0;
@@ -598,7 +571,7 @@ TEST_CASE("the show's piece goes where the show does") {
     if (!lcd::readsMusic())
         return;
     const TrialFolder folder;
-    writeTone(folder.path / "show-new-world.wav", 60.0, 440.0, 0.5);
+    lcd::test::writeTone(folder.path / "show-new-world.wav", 60.0, 440.0, 0.5);
     const lcd::test::HeardInFile instead(folder.path / "heard");
     lcd::MusicPlayer player([](const std::string&) {});
     player.setFiles(lcd::musicIn(folder.path));
@@ -630,7 +603,7 @@ TEST_CASE("without a device the music says so once, and is off") {
     if (!lcd::readsMusic())
         return;
     const TrialFolder folder;
-    writeTone(folder.path / "menu/one.wav", 5.0, 440.0, 0.5);
+    lcd::test::writeTone(folder.path / "menu/one.wav", 5.0, 440.0, 0.5);
     // What other tests began keeps its device
     while (SDL_WasInit(SDL_INIT_AUDIO) != 0)
         SDL_QuitSubSystem(SDL_INIT_AUDIO);

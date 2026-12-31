@@ -48,12 +48,21 @@ CarSoundFiles bankFiles(const std::filesystem::path& folder) {
     CarSoundFiles files;
     files.bank = readBankManifest(std::string_view(manifest.data(), manifest.size()));
     const std::vector<std::string> engine = files.bank->engineFiles();
-    for (const std::string& name : files.bank->files()) {
+    // The sweeps before the loops, which can be missing where those are whole
+    std::vector<std::string> names = files.bank->files();
+    const auto isSweep = [&](const std::string& name) {
+        return files.bank->granular &&
+               std::ranges::any_of(files.bank->granular->tracks, [&](const auto& track) { return track.file == name; });
+    };
+    std::ranges::stable_partition(names, isSweep);
+    for (const std::string& name : names) {
         // The engine's loops are needed; any other file missing or damaged stays silent, as in the web version
-        const bool needed = std::find(engine.begin(), engine.end(), name) != engine.end();
+        const bool needed = std::find(engine.begin(), engine.end(), name) != engine.end() &&
+                            !files.bank->sweepsIn(files.bankFiles);
+        const char* const without = isSweep(name) ? "so the engine's loops play" : "so it stays silent";
         std::error_code missing;
         if (!needed && !std::filesystem::is_regular_file(folder / name, missing)) {
-            files.bank->notes.push_back(name + " is missing, so it stays silent");
+            files.bank->notes.push_back(name + " is missing, " + without);
             continue;
         }
         const std::vector<char> bytes = contentsOf(folder / name);
@@ -62,7 +71,7 @@ CarSoundFiles bankFiles(const std::filesystem::path& folder) {
         } catch (const std::exception& error) {
             if (needed)
                 throw std::runtime_error("Sound bank: " + name + ": " + error.what());
-            files.bank->notes.push_back(name + " can't be played, so it stays silent: " + error.what());
+            files.bank->notes.push_back(name + " can't be played, " + without + ": " + error.what());
         }
     }
     return files;

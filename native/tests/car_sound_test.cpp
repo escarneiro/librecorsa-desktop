@@ -18,8 +18,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <numbers>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -311,10 +313,38 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     CHECK(read.blip->end == 0.1);
     CHECK(read.viewTone[lcd::kInside]->shelfDb == -6.0);
     CHECK(read.limiterRetrigger == 0.7);
-    CHECK(read.notes == std::vector<std::string>{"its engine's recorded sweeps (granular) aren't played here: its loops are"});
+    CHECK(read.notes.empty());
+    // Sweeps without one are none
+    CHECK(!read.granular);
     CHECK(read.files() ==
           std::vector<std::string>{"a.ogg", "b.ogg", "c.ogg", "g.ogg", "p.ogg", "r.ogg", "s.ogg", "t.ogg", "w.ogg"});
     CHECK(read.engineFiles() == std::vector<std::string>{"a.ogg", "a.ogg"});
+
+    const lcd::SoundBankManifest swept = lcd::readBankManifest("{" + engine + R"(, "granular": {
+        "tracks": [{"file": "on.ogg", "layer": "on", "source": "near", "samples": 900, "grains": [0, 400, 800.5]},
+                   {"file": "off.ogg", "layer": "off", "source": "far", "samples": 500, "grains": [3, 450]}],
+        "mix": {"ext": {"near": 0.25, "far": 1.5}, "int": {"near": 2}}, "window": 0.02, "lockstep": true}})");
+    REQUIRE(swept.granular);
+    REQUIRE(swept.granular->tracks.size() == 2);
+    CHECK(swept.granular->tracks[0].on);
+    CHECK(!swept.granular->tracks[1].on);
+    CHECK(swept.granular->tracks[0].levels == std::array<double, 2>{0.25, 2.0});
+    CHECK(swept.granular->tracks[1].levels == std::array<double, 2>{1.5, 0.0});
+    CHECK(swept.granular->tracks[0].samples == 900.0);
+    CHECK(swept.granular->tracks[0].grains == std::vector<double>{0.0, 400.0, 800.5});
+    CHECK(swept.granular->options.trigger == 0.03);
+    CHECK(swept.granular->options.window == 0.02);
+    CHECK(swept.granular->options.lockstep);
+    CHECK(swept.files() == std::vector<std::string>{"a.ogg", "off.ogg", "on.ogg"});
+    CHECK(refusal("{" + engine + R"(, "granular": {"tracks": [{"file": "on.ogg", "layer": "up", "samples": 9, "grains": [1]}],
+              "lockstep": 1, "pace": 2}})")
+              .ends_with("granular.pace: not a part of it\n  granular.lockstep: neither true nor false\n  "
+                         "granular.tracks[0].layer: neither \"on\" nor \"off\"\n  granular.tracks[0].source: missing\n  "
+                         "granular.tracks[0].grains: not two places in it at least"));
+    CHECK(refusal("{" + engine + R"(, "granular": {"tracks": [{"file": "on.ogg", "layer": "on", "source": "near",
+              "samples": 9, "grains": [1, 5]}], "mix": {"ext": {"near": "loud"}}}})")
+              .ends_with("granular.mix.ext: not a level for each microphone"));
+    CHECK(refusal("{" + engine + R"(, "granular": {"tracks": {}}})").ends_with("granular.tracks: not a list"));
 
     CHECK(refusal("{" + engine + R"(, "sirens": []})").ends_with("sirens: not a part of a sound bank"));
     CHECK(refusal("{" + engine + R"(, "oneshots": [{"file": "pop.ogg"}]})").ends_with("oneshots[0].role: missing"));
@@ -694,4 +724,163 @@ TEST_CASE("the tones of a rolling start are heard over the car, but not paused o
     CHECK(added({lcd::RaceCue::Count, lcd::RaceCue::Green}, false, false) == green);
     CHECK(loudest(added({lcd::RaceCue::Count}, true, false), 0.0, 0.55) == 0.0);
     CHECK(loudest(added({lcd::RaceCue::Green}, false, true), 0.0, 0.55) == 0.0);
+}
+
+TEST_CASE("a bank's sweeps play only when all of them are there, and its loops else") {
+    const lcd::SoundBankManifest bank = lcd::readBankManifest(R"({
+        "engine": {"ext": [{"file": "a.ogg", "layer": "on", "rpm": 5000}], "int": [{"file": "a.ogg", "layer": "on", "rpm": 5000}]},
+        "granular": {"tracks": [{"file": "on.ogg", "layer": "on", "source": "s", "samples": 24000, "grains": [0, 1000, 2000]},
+                                {"file": "off.ogg", "layer": "off", "source": "s", "samples": 24000, "grains": [0, 1000, 2000]}],
+                     "mix": {"ext": {"s": 1}, "int": {"s": 1}}}})");
+    const auto tone = [](std::size_t frames) {
+        auto buffer = std::make_shared<lcd::SoundBuffer>();
+        buffer->channels.assign(1, std::vector<float>(frames));
+        for (std::size_t i = 0; i < frames; i++)
+            buffer->channels[0][i] = static_cast<float>(std::sin(static_cast<double>(i) * 0.05));
+        return buffer;
+    };
+    std::map<std::string, std::shared_ptr<const lcd::SoundBuffer>> files;
+    const auto sweeps = [&] {
+        lcd::SoundGraph graph;
+        lcd::SoundRandom random(1);
+        const lcd::SoundBank made(graph, graph.destination(), bank, files, random);
+        return made.usesSweeps();
+    };
+    // Neither
+    CHECK_THROWS(sweeps());
+    files["on.ogg"] = tone(24'000);
+    CHECK_THROWS(sweeps());
+    files["a.ogg"] = tone(24'000);
+    CHECK(!sweeps());
+    files["off.ogg"] = tone(0);
+    CHECK(!sweeps());
+    files["off.ogg"] = tone(24'000);
+    CHECK(sweeps());
+    // The loops aren't needed then
+    files.erase("a.ogg");
+    CHECK(sweeps());
+}
+
+TEST_CASE("a bank in a folder with whole sweeps needs no loops there") {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / ("lcd-bank-" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(folder);
+    std::ofstream(folder / "manifest.json") << R"({
+        "engine": {"ext": [{"file": "a.wav", "layer": "on", "rpm": 5000}], "int": [{"file": "a.wav", "layer": "on", "rpm": 5000}]},
+        "granular": {"tracks": [{"file": "sweep.wav", "layer": "on", "source": "s", "samples": 24000, "grains": [0, 1000, 2000]}],
+                     "mix": {"ext": {"s": 1}, "int": {"s": 1}}}})";
+    CHECK_THROWS(lcd::bankFiles(folder));
+    lcd::test::writeTone(folder / "a.wav", 0.5, 200.0, 0.5);
+    lcd::CarSoundFiles files = lcd::bankFiles(folder);
+    CHECK(files.bank->notes == std::vector<std::string>{"sweep.wav is missing, so the engine's loops play"});
+    CHECK(files.bankFiles.size() == 1);
+    CHECK(!files.bank->sweepsIn(files.bankFiles));
+    std::ofstream(folder / "sweep.wav") << "not sound";
+    files = lcd::bankFiles(folder);
+    REQUIRE(files.bank->notes.size() == 1);
+    CHECK(files.bank->notes[0].starts_with("sweep.wav can't be played, so the engine's loops play: "));
+    lcd::test::writeTone(folder / "sweep.wav", 1.0, 200.0, 0.5);
+    files = lcd::bankFiles(folder);
+    CHECK(files.bank->sweepsIn(files.bankFiles));
+    CHECK(files.bankFiles.size() == 2);
+    std::filesystem::remove(folder / "a.wav");
+    files = lcd::bankFiles(folder);
+    CHECK(files.bank->sweepsIn(files.bankFiles));
+    CHECK(files.bank->notes == std::vector<std::string>{"a.wav is missing, so it stays silent"});
+    std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("a sweep is played at the revs asked for, from cycles recorded near them") {
+    // Its cycles from 3,000 to 9,000 rpm, each a whole turn of a sine whose size says its revs
+    auto sweep = std::make_shared<lcd::SoundBuffer>();
+    std::vector<double> grains{0.0};
+    std::vector<float> sound;
+    while (grains.back() < 200'000.0) {
+        const double rpm = 3000.0 + 6000.0 * grains.back() / 200'000.0;
+        const double length = std::round(120.0 * 48'000.0 / rpm);
+        for (int i = 0; i < static_cast<int>(length); i++)
+            sound.push_back(static_cast<float>(rpm / 10'000.0 * std::sin(2.0 * std::numbers::pi * i / length)));
+        grains.push_back(grains.back() + length);
+    }
+    sweep->channels = {sound};
+    for (const double rpm : {4000.0, 7300.0, 8800.0}) {
+        CAPTURE(rpm);
+        // At half the rate each cycle still lasts as long as the revs say
+        for (const double rate : {48'000.0, 24'000.0}) {
+            lcd::SweepPlayer player(sweep, grains, rate, {}, 7);
+            int ups = 0;
+            double before = 0.0;
+            double loudest = 0.0;
+            const int frames = static_cast<int>(rate) * 2;
+            for (int i = 0; i < frames; i++) {
+                const double now = player.sample(rpm);
+                ups += before < 0.0 && now >= 0.0 ? 1 : 0;
+                before = now;
+                loudest = std::max(loudest, std::abs(now));
+            }
+            CHECK(std::abs(ups - rpm / 60.0) <= 1.0);
+            CHECK(loudest == doctest::Approx(rpm / 10'000.0).epsilon(0.02));
+        }
+    }
+    // Far from any it recorded: the nearest, and never a number that isn't one
+    for (const double rpm : {100.0, 30'000.0}) {
+        lcd::SweepPlayer player(sweep, grains, 48'000.0, {}, 0);
+        double loudest = 0.0;
+        for (int i = 0; i < 96'000; i++) {
+            const double now = player.sample(rpm);
+            REQUIRE(std::isfinite(now));
+            loudest = std::max(loudest, std::abs(now));
+        }
+        CHECK(loudest == doctest::Approx(rpm < 1000.0 ? 0.3 : 0.9).epsilon(0.03));
+    }
+    // One cycle only, and unheard as far on as heard
+    lcd::SweepPlayer one(sweep, {0.0, 1920.0}, 48'000.0, {}, 3);
+    lcd::SweepPlayer other(sweep, {0.0, 1920.0}, 48'000.0, {}, 3);
+    for (int i = 0; i < 5000; i++) {
+        other.advance(3000.0);
+        CHECK(std::abs(one.sample(3000.0)) <= 0.31);
+    }
+    CHECK(one.sample(3000.0) == other.sample(3000.0));
+    lcd::SweepPlayer heard(sweep, grains, 48'000.0, {}, 5);
+    lcd::SweepPlayer unheard(sweep, grains, 48'000.0, {}, 5);
+    for (int i = 0; i < 20'000; i++) {
+        unheard.advance(6000.0);
+        heard.sample(6000.0);
+    }
+    CHECK(heard.sample(6000.0) == unheard.sample(6000.0));
+}
+
+TEST_CASE("a sweep decoded to another length keeps its cycles") {
+    const auto played = [](double samples, double part) {
+        nlohmann::json grains = nlohmann::json::array();
+        for (int i = 0; i <= 20; i++)
+            grains.push_back(part * (1000.0 * i + 10.0 * i * i));
+        nlohmann::json track{{"file", "s.ogg"}, {"layer", "on"}, {"source", "s"}, {"samples", samples}, {"grains", grains}};
+        const nlohmann::json loop{{"file", "a.ogg"}, {"layer", "on"}, {"rpm", 5000}};
+        const nlohmann::json manifest{
+            {"engine", {{"ext", nlohmann::json::array({loop})}, {"int", nlohmann::json::array({loop})}}},
+            {"granular", {{"tracks", nlohmann::json::array({track})}, {"mix", {{"ext", {{"s", 1}}}}}}}};
+        std::map<std::string, std::shared_ptr<const lcd::SoundBuffer>> files;
+        auto sweep = std::make_shared<lcd::SoundBuffer>();
+        sweep->channels.assign(1, std::vector<float>(24'000));
+        for (std::size_t i = 0; i < 24'000; i++)
+            sweep->channels[0][i] = static_cast<float>(std::sin(static_cast<double>(i * i) * 1e-5));
+        files["s.ogg"] = sweep;
+        lcd::SoundGraph graph;
+        lcd::SoundRandom random(1);
+        lcd::SoundBank bank(graph, graph.destination(), lcd::readBankManifest(manifest.dump()), files, random);
+        graph.start();
+        lcd::BankInputs in;
+        in.rpm = 5000.0;
+        in.throttle = in.pedal = 1.0;
+        in.gear = 3;
+        in.limiterRpm = 8000.0;
+        std::vector<float> out(2 * 9600);
+        bank.update(in, 0.016);
+        graph.render(out);
+        return out;
+    };
+    const std::vector<float> whole = played(24'000.0, 1.0);
+    CHECK(std::ranges::max(whole) > 0.01f);
+    CHECK(played(12'000.0, 0.5) == whole);
 }

@@ -184,7 +184,7 @@ Unless a step says otherwise, what is only arithmetic was compared with the web'
   on autopilot and on exit. Left out: the web's kerb fallback by surface, the hardware damper. With the car still, a
   centred wheel keeps pulling while the tyres stay twisted: the web's behaviour, kept
 - [x] **4.4** Sound: a small Web Audio of our own, ported from Chromium 157 (`audio/`). Not played, as for the web's player car:
-  the engine heard from ahead, the driveline's and electric machine's loops; a granular bank plays its loops. Left for
+  the engine heard from ahead, the driveline's and electric machine's loops. Left for
   milestone 10: kerb roar and rumble, the stereo panner
 - [x] **4.5** Basic HUD (Blade)
 - [x] **4.6** Pause, restart, quit, saved settings: the web's `bugesera.settings.v1` in `settings.json`, the rest of the file kept
@@ -516,7 +516,7 @@ librecorsa.org is fetched.
 | [x] | **10.4** The other cars (`opponent-audio.ts`): the nearest eight by their own banks, Doppler, skids, touches; in the replay and in clips too | L | Five made-up fields within 2e-6 of Chromium's; with 20 cars the sound thread takes 10 % of a core, 6 % without them. Ours: a car without a bank (the Scirocco) is heard by the built-in loops, where the web leaves it silent, and a car followed in the replay by its own sounds. Left out as in the web: touches in a replay. Not heard by a person yet |
 | [x] | **10.5** The spotter (`spotter.ts`, `flag-cues.ts`): three voices, the radio, the blue flag's call. Its rows | S | In a made-up minute and a half of traffic it calls what the web's does, frame by frame, and sounds within 3e-8 of Chromium. Not heard by a person yet, and its call of a blue flag not seen in a real race |
 | [x] | **10.6** Music (`music-director.ts`, `bgm-controller.ts`): `audio/music_director` (what plays when), `audio/music` (the bags, crossfades, held places, the duck in a pause and under the engine, the show's cue), `audio/music_mix` (its sound, node by node), `audio/music_file` (files read as they play, by SDL_sound) and `audio/music_player`; `app/soundtrack` with the title screen's player, the notice of each piece, Settings › Audio › Music and each piece's switch, Quick settings, K. The files are the player's own, in `music/`: the soundtrack's by their ids, any others in its `menu`, `race` and `results`. The web's volume and pause ramps jump in Chrome where its comments mean them to ease (`cancelAndHoldAtTime` adds nothing once a ramp has ended): here they ease. Left out: the broadcast feed's rule (there is none) | L | Each decision of six made-up minutes equals the web's; the sound within 3e-7 of Chromium's, but for three moments of 3 ms where one fade cuts another short (2e-4); the files, the device's rest and the screens by tests of their own |
-| [ ] | **10.7** Engines from recorded sweeps (a bank's `granular` part, `granular-engine.ts`) | M | A made-up bank plays as in Chromium |
+| [x] | **10.7** Engines from recorded sweeps (a bank's `granular` part, `granular-engine.ts`): `audio/granular`, the player's car only, as on the web; the others, and a bank with a sweep missing, play its loops. No bank here has sweeps: tried with a made-up one | M | A made-up bank plays as in Chromium |
 | [ ] | **10.8** The whole milestone's check: the sound thread's cost, gaps, memory, sanitizers | S | No gaps with 20 cars, music and spotter |
 
 ### Later milestones

@@ -272,8 +272,60 @@ SoundBankManifest readBankManifest(std::string_view text) {
                    "", "not a part of a sound bank");
     if (const auto rate = read.number(json, "sampleRate", ""))
         out.sampleRate = *rate;
-    if (json.contains("granular"))
-        out.notes.push_back("its engine's recorded sweeps (granular) aren't played here: its loops are");
+    if (json.contains("granular") && read.object(json.at("granular"), "granular")) {
+        const Json& from = json.at("granular");
+        read.onlyKnown(from, {"tracks", "mix", "trigger", "window", "lockstep"}, "granular", "not a part of it");
+        SoundBankManifest::Granular granular;
+        granular.options.trigger = read.number(from, "trigger", "granular").value_or(granular.options.trigger);
+        granular.options.window = read.number(from, "window", "granular").value_or(granular.options.window);
+        const Json lockstep = from.value("lockstep", Json(false));
+        if (!lockstep.is_boolean())
+            read.problem("granular.lockstep", "neither true nor false");
+        granular.options.lockstep = lockstep == true;
+        // A microphone without a level isn't heard
+        const auto level = [&](const char* view, const std::string& microphone) {
+            const Json mix = from.value("mix", Json::object());
+            const Json levels = mix.is_object() ? mix.value(view, Json::object()) : Json();
+            if (!levels.is_object() || !levels.value(microphone, Json(0.0)).is_number()) {
+                read.problem(std::string("granular.mix.") + view, "not a level for each microphone");
+                return 0.0;
+            }
+            return levels.value(microphone, 0.0);
+        };
+        const Json tracks = from.value("tracks", Json());
+        if (!tracks.is_array())
+            read.problem("granular.tracks", "not a list");
+        for (std::size_t i = 0; tracks.is_array() && i < tracks.size(); i++) {
+            const Json& entry = tracks[i];
+            const std::string at = "granular.tracks[" + std::to_string(i) + "]";
+            if (!read.object(entry, at))
+                continue;
+            read.onlyKnown(entry, {"file", "layer", "source", "samples", "grains", "channels", "rms", "seconds"}, at,
+                           "not a part of a sweep");
+            SoundBankManifest::Granular::Track track;
+            track.file = read.file(entry, at);
+            const Json layer = entry.value("layer", Json());
+            if (layer != "on" && layer != "off")
+                read.problem(at + ".layer", "neither \"on\" nor \"off\"");
+            track.on = layer == "on";
+            const Json source = entry.value("source", Json());
+            if (!source.is_string())
+                read.problem(at + ".source", "missing");
+            else
+                track.levels = {level("ext", source.get<std::string>()), level("int", source.get<std::string>())};
+            track.samples = read.needed(entry, "samples", at);
+            const Json grains = entry.value("grains", Json());
+            if (!grains.is_array() || grains.size() < 2 ||
+                !std::ranges::all_of(grains, [](const Json& n) { return n.is_number() && std::isfinite(n.get<double>()); }))
+                read.problem(at + ".grains", "not two places in it at least");
+            else
+                track.grains = grains.get<std::vector<double>>();
+            granular.tracks.push_back(std::move(track));
+        }
+        // Without any, its loops play
+        if (!granular.tracks.empty())
+            out.granular = std::move(granular);
+    }
 
     const std::array<const char*, 2> views{"ext", "int"};
     // A loop of a grid. `axis` is its key's name; `own`, the tables it may have of its own
@@ -812,8 +864,18 @@ std::vector<std::string> SoundBankManifest::engineFiles() const {
     return out;
 }
 
+bool SoundBankManifest::sweepsIn(const std::map<std::string, std::shared_ptr<const SoundBuffer>>& files) const {
+    return granular && std::ranges::all_of(granular->tracks, [&](const Granular::Track& track) {
+               const auto file = files.find(track.file);
+               return file != files.end() && file->second && file->second->frames() > 0;
+           });
+}
+
 std::vector<std::string> SoundBankManifest::files() const {
     std::vector<std::string> out = engineFiles();
+    if (granular)
+        for (const auto& track : granular->tracks)
+            out.push_back(track.file);
     for (const auto* list : {&turbo, &transmission})
         for (const auto& loop : *list)
             out.push_back(loop.file);
@@ -1184,7 +1246,21 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
     backfiresPlaying_.reserve(kShotVoices);
 
     // The files: the engine's are needed, the rest stay silent without theirs (as the web version's do)
-    for (std::size_t v = 0; v < 2; v++) {
+    if (m.sweepsIn(files)) {
+        std::vector<GranularNode::Track> tracks;
+        for (const auto& track : m.granular->tracks) {
+            auto sweep = buffer(track.file);
+            // Of another length once decoded (at another rate): the places in it move along
+            const double scale = static_cast<double>(sweep->frames()) / js::max(1.0, track.samples);
+            std::vector<double> grains = track.grains;
+            for (double& place : grains)
+                place *= scale;
+            tracks.push_back({std::move(sweep), std::move(grains), track.on, track.levels});
+        }
+        granular_ = &graph.add<GranularNode>(std::move(tracks), m.granular->options, *viewBus_[kOutside],
+                                             *viewBus_[kInside]);
+    }
+    for (std::size_t v = 0; v < 2 && granular_ == nullptr; v++) {
         for (const auto& loop : m.engine[v]) {
             auto b = buffer(loop.file);
             if (!b)
@@ -1571,6 +1647,7 @@ void SoundBank::update(const BankInputs& in, double dt) {
     const double engineAlive = in.stalled ? 0.0 : 1.0;
     // A `throttleCut` bank's loops follow their gains within a mix block, as the source's event does
     const double engineTau = direct ? 0.006 : shifting ? 0.012 : tau;
+    GranularNode::Weights weights;
     for (std::size_t view = 0; view < 2; view++) {
         const double onness = lerpTable(m.throttleCurve[view], effThrottle);
         const auto& gains = m.throttleGain[view];
@@ -1580,9 +1657,16 @@ void SoundBank::update(const BankInputs& in, double dt) {
                             shiftOffScale * engineAlive;
         const double viewLevel = view == kInside ? viewMix_ : 1.0 - viewMix_;
         const bool active = viewLevel > 0.002 && engineAlive > 0.0;
+        if (granular_ != nullptr) {
+            weights.on[view] = active ? wOn : 0.0;
+            weights.off[view] = active ? wOff : 0.0;
+            continue;
+        }
         on_[view]->update(rpm, active ? wOn : 0.0, true, now, dt, engineTau, pitchTau, 1.0, effThrottle);
         off_[view]->update(rpm, active ? wOff : 0.0, true, now, dt, engineTau, pitchTau, 1.0, effThrottle);
     }
+    if (granular_ != nullptr)
+        granular_->set(rpm, weights, now, pitchTau, engineTau);
     if (!m.rpmShots[0].empty() || !m.rpmShots[1].empty())
         updateRpmShots(engineAlive > 0.0 ? rpm : -1.0, effThrottle, now);
 

@@ -8,10 +8,11 @@
 // transmission's, the one-shots (gears, limiter, blow-off, pops and backfires, the rpm sheet's), the skid,
 // the traction control, the wind, the tyres rolling, the bodywork, and the gearbox: its whine by the
 // driveshafts, and each pair of gears. The engine heard from ahead is only the other cars'
-// (other_cars_sound.hpp). Not played: the electric machine's loop (no car here has one). A `granular` bank's
-// recorded sweeps aren't played: its loops are, as the web version does where it can't run them
-// (`SoundBankManifest::notes` says so).
+// (other_cars_sound.hpp), and a `granular` bank's recorded sweeps are only the player's (granular.hpp): the
+// others play its loops, and so does the player's where a sweep is missing. Not played: the electric machine's
+// loop (no car here has one).
 
+#include "audio/granular.hpp"
 #include "audio/nodes.hpp"
 #include "audio/sound_buffer.hpp"
 #include "audio/sound_graph.hpp"
@@ -203,6 +204,20 @@ struct SoundBankManifest {
         SoundTable frontGain;
         SoundTable lowpass;
     };
+    /// The engine as recorded sweeps of its revs
+    struct Granular {
+        struct Track {
+            std::string file;
+            bool on = true;
+            /// Its microphone's level per view
+            std::array<double, 2> levels{};
+            /// How long it is, and where each cycle begins and the last one ends, in the same frames
+            double samples = 0.0;
+            std::vector<double> grains;
+        };
+        std::vector<Track> tracks;
+        GranularOptions options;
+    };
     struct LoadFilter {
         double coastHz = 0.0;
         double loadHz = 0.0;
@@ -219,6 +234,7 @@ struct SoundBankManifest {
     double sampleRate = 48'000.0;
     /// Per view
     std::array<std::vector<Loop>, 2> engine;
+    std::optional<Granular> granular;
     std::vector<Loop> turbo;
     std::optional<TurboMix> turboMix;
     std::vector<Loop> transmission;
@@ -261,9 +277,12 @@ struct SoundBankManifest {
     /// What it has that plays otherwise here than in the web version, one line each (none for the banks at hand)
     std::vector<std::string> notes;
 
-    /// Every file it names; the engine's are needed, the others stay silent when missing (as in the web version)
+    /// Every file it names; the engine's are needed, unless its sweeps are whole, and the others stay silent when
+    /// missing (as in the web version)
     std::vector<std::string> files() const;
     std::vector<std::string> engineFiles() const;
+    /// It has sweeps, and all of them are among these files
+    bool sweepsIn(const std::map<std::string, std::shared_ptr<const SoundBuffer>>& files) const;
 };
 
 /// How far the throttle opens `t` seconds into a down-shift's blip (the web's `shiftBlipLevel`); below 0: not
@@ -413,6 +432,9 @@ public:
     /// The car has no wind at all
     bool silencesWind() const { return manifest_.noWind; }
 
+    /// Its engine is played from its recorded sweeps
+    bool usesSweeps() const { return granular_ != nullptr; }
+
     /// One-shots that couldn't be played for want of a free voice (none, so far)
     std::size_t oneshotsDropped() const { return dropped_; }
 
@@ -463,6 +485,8 @@ private:
     BiquadNode& engineFilter_;
     BiquadNode& engineShelf_;
     std::array<GainNode*, 2> viewBus_{};
+    /// The engine's recorded sweeps, in place of its loops
+    GranularNode* granular_ = nullptr;
     /// Per view: the on-load and overrun loops
     std::array<std::unique_ptr<LoopGrid>, 2> on_;
     std::array<std::unique_ptr<LoopGrid>, 2> off_;

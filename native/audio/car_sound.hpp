@@ -4,8 +4,6 @@
 // bank, or else the bundled engine loops with synthesised voices under them (or those voices alone), and the
 // wind, the tyres' squeal and scrub, the kerbs' roar and rumble, the grass and gravel and what `ContactRig`
 // has, through the same compressor and levels as the web's.
-//
-// Not here yet (milestone 10): a bank's granular engine (its loops play instead).
 
 #include "audio/bundled_loops.hpp"
 #include "audio/contact_rig.hpp"

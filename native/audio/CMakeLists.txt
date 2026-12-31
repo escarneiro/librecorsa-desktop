@@ -38,6 +38,8 @@ add_library(lcd_audio STATIC
     contact_rig.cpp
     contact_rig.hpp
     gap_counter.hpp
+    granular.cpp
+    granular.hpp
     head_responses.cpp
     head_responses.hpp
     music.cpp

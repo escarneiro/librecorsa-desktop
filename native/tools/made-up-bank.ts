@@ -54,6 +54,7 @@ export function wav(samples: Float32Array, channels = 1): Buffer {
 export function filesOf(m: Record<string, any>): string[] {
   const names: string[] = [];
   for (const view of ["ext", "int"]) for (const e of m.engine?.[view] ?? []) names.push(e.file);
+  for (const e of m.granular?.tracks ?? []) names.push(e.file);
   for (const key of ["turbo", "transmission", "engineFront", "oneshots"]) for (const e of m[key] ?? []) names.push(e.file);
   for (const view of ["ext", "int"]) for (const e of m.rpmShots?.[view] ?? []) names.push(e.file);
   for (const view of ["ext", "int"]) if (m.skid?.[view]) names.push(m.skid[view].file);
@@ -78,6 +79,21 @@ export function madeUpBank(manifest: Record<string, any>): { manifest: Record<st
     present: !name.includes("missing"),
   }));
   return { manifest, files };
+}
+
+/** A sweep of a `granular` bank: its cycles' places, from revs to revs and a little uneven, in a file of `frames` */
+export function sweep(file: string, layer: "on" | "off", source: string, from: number, to: number, frames: number, seed: number) {
+  const grains = [40];
+  let s = seed;
+  for (;;) {
+    const at = grains[grains.length - 1];
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    const rpm = (from + ((to - from) * at) / frames) * (1 + 0.012 * ((s >>> 16) / 65536 - 0.5));
+    const next = at + (120 * SAMPLE_RATE) / rpm;
+    if (next > frames - 8) break;
+    grains.push(Math.round(next * 100) / 100);
+  }
+  return { file, layer, source, samples: frames, grains };
 }
 
 export const loop = (file: string, layer: "on" | "off", key: string, at: number, more: Record<string, unknown> = {}) => ({
