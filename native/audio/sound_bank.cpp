@@ -41,17 +41,6 @@ constexpr std::size_t kShotVoices = 24;
 
 double clamp01(double x) { return js::min(1.0, js::max(0.0, x)); }
 
-/// The web's `shiftBlipLevel`: the throttle `t` s into a down-shift's blip
-double shiftBlipLevel(const std::optional<SoundBankManifest::Blip>& blip, double t) {
-    if (!blip || t < 0.0 || t >= blip->end)
-        return 0.0;
-    if (t < blip->rise)
-        return (blip->level * t) / js::max(1e-6, blip->rise);
-    if (t < blip->hold)
-        return blip->level;
-    return blip->level * (1.0 - (t - blip->hold) / js::max(1e-6, blip->end - blip->hold));
-}
-
 /// The web's `loadFilterHz`
 double loadFilterHz(const SoundBankManifest::LoadFilter& spec, double load) {
     return spec.coastHz * js::pow(spec.loadHz / spec.coastHz, clamp01(load));
@@ -226,13 +215,23 @@ double lerpTable(const SoundTable& table, double x) {
     return table.back()[1];
 }
 
+double shiftBlipLevel(const std::optional<SoundBankManifest::Blip>& blip, double t) {
+    if (!blip || t < 0.0 || t >= blip->end)
+        return 0.0;
+    if (t < blip->rise)
+        return (blip->level * t) / js::max(1e-6, blip->rise);
+    if (t < blip->hold)
+        return blip->level;
+    return blip->level * (1.0 - (t - blip->hold) / js::max(1e-6, blip->end - blip->hold));
+}
+
 SoundBankManifest readBankManifest(std::string_view text) {
     const Json json = Json::parse(text, nullptr, false);
     if (json.is_discarded() || !json.is_object())
         throw std::runtime_error("Sound bank: manifest.json is not a JSON object");
     Reader read;
     SoundBankManifest out;
-    // Read by the web version for opponents only, or not at all for the player's car (see sound_bank.hpp)
+    // Some of it the web version doesn't read for the player's car either (see sound_bank.hpp)
     read.onlyKnown(json,
                    {"source",
                     "sampleRate",
@@ -699,6 +698,30 @@ SoundBankManifest readBankManifest(std::string_view text) {
             }
         }
     }
+    // Only with all of its parts, as in the web version
+    if (std::vector<SoundBankManifest::Loop> ahead =
+            loops("engineFront", "rpm", {"gain", "throttle", "rate"});
+        !ahead.empty() && json.contains("cone") && json.contains("throttleGainFront")) {
+        SoundBankManifest::Front front;
+        front.engine = std::move(ahead);
+        // (The web version plays them without their own)
+        for (SoundBankManifest::Loop& loop : front.engine) {
+            loop.throttle.clear();
+            loop.rate.clear();
+        }
+        if (const Json& gains = json.at("throttleGainFront"); read.object(gains, "throttleGainFront")) {
+            read.onlyKnown(gains, {"on", "off"}, "throttleGainFront", "not a layer");
+            front.throttle = {read.table(gains, "on", "throttleGainFront"),
+                              read.table(gains, "off", "throttleGainFront")};
+        }
+        if (const Json& cone = json.at("cone"); read.object(cone, "cone")) {
+            read.onlyKnown(cone, {"rear", "front", "lowpassHz"}, "cone", "not a part of it");
+            front.rearGain = read.table(cone, "rear", "cone");
+            front.frontGain = read.table(cone, "front", "cone");
+            front.lowpass = read.table(cone, "lowpassHz", "cone");
+        }
+        out.front = std::move(front);
+    }
     if (json.contains("flatEngine")) {
         if (!json.at("flatEngine").is_boolean())
             read.problem("flatEngine", "not true or false");
@@ -794,6 +817,9 @@ std::vector<std::string> SoundBankManifest::files() const {
     for (const auto* list : {&turbo, &transmission})
         for (const auto& loop : *list)
             out.push_back(loop.file);
+    if (front)
+        for (const auto& loop : front->engine)
+            out.push_back(loop.file);
     for (const auto& shot : oneshots)
         out.push_back(shot.file);
     for (const auto& view : rpmShots)
@@ -876,6 +902,12 @@ void LoopVoice::stop() {
     wasActive_ = false;
 }
 
+void LoopVoice::renew() {
+    stop();
+    gain_.gain.reset(0.0f);
+    silentFor_ = 0.0;
+}
+
 LoopGrid::LoopGrid(SoundGraph& graph, SoundNode& destination,
                    const std::vector<const SoundBankManifest::Loop*>& loops, SoundRandom& random,
                    const std::vector<SoundNode*>& destinations, bool own) {
@@ -907,6 +939,14 @@ std::optional<double> LoopGrid::firstKey() const {
     if (voices_.empty())
         return std::nullopt;
     return voices_.front()->key;
+}
+
+void LoopGrid::renew() {
+    for (auto& voice : voices_)
+        voice->renew();
+    glideX_ = glideTarget_ = 0.0;
+    glideTau_ = 0.02;
+    glideT_ = -1.0;
 }
 
 LoopVoice* LoopGrid::voiceFor(double key) {

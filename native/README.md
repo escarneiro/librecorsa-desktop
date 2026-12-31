@@ -181,7 +181,10 @@ mod car plays its own sound bank, from the folder its `mod.json` names: its engi
 converted Assetto Corsa car's, too). A file of the bank that is missing stays silent, as in the web version, and is
 named on the terminal; one of its engine loops missing, or a bank that can't be read, and the car plays the web
 version's own engine loops, built into the program, as the Scirocco does. The cockpit, hood and bumper views sound as
-from inside, and pausing stops it. The menus can sound too, as the web version's do: a soft sound for each move, choice,
+from inside, and pausing stops it. The nearest eight of the other cars are heard where they are round the head (best with
+headphones), by the outside of their own banks: their engines with the pitch of their speed as they pass, their skids and
+touches (`audio/other_cars_sound`). One without a bank is heard by the built-in loops, where the web version leaves it
+silent. The menus can sound too, as the web version's do: a soft sound for each move, choice,
 step back, switch or step of a slider, never while driving, in one of three recorded sets (a felt piano, a desk,
 a marimba: `audio/ui/`, with where they come from). They are off until Settings › Audio › Interface sound turns them on.
 The web version's fourth set, made in the browser for when its files don't load, is left out. Settings › Display ›
@@ -460,7 +463,7 @@ In the replay Space plays and stops, ← and → go 5 seconds back or on, comma 
 next car or the one before, C to the next view. Esc pauses over it and Resume comes back to it; T or Exit goes back to the
 drive, in the view it had. On a pad the D-pad moves along the bar and ✕ (A) presses. `app/replay_model` is what the bar
 (`qml/ReplayBar.qml`) and the followed car's panel (`qml/ReplayHud.qml`) show, `sim/replay_view` what is said of that car. The
-others are heard with the sound of the player's car, as only that one is loaded.
+followed car is heard as the player's own, by its own sounds, and the player's car then among the others.
 
 The bar marks what is worth another look: contacts, walls, overtakes, trips off the road, slides and the fastest lap, the 30 best at
 most (`sim/replay_highlights`). Highlights plays them one after another, N goes on to the next and Stop leaves them.

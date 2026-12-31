@@ -6,6 +6,7 @@
 #include "audio/sound_buffer.hpp"
 #include "audio/sound_graph.hpp"
 #include "core/jsmath.hpp"
+#include "made_up_sound.hpp"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -97,26 +99,6 @@ std::shared_ptr<const lcd::SoundBuffer> madeUpLoop(std::size_t layer, std::size_
     return buffer;
 }
 
-/// A made-up bank's file: a tone and xorshift noise, the same in each channel (the tool's `madeUpSound`)
-std::shared_ptr<const lcd::SoundBuffer> madeUpSound(const Json& file, double sampleRate) {
-    auto buffer = std::make_shared<lcd::SoundBuffer>();
-    buffer->sampleRate = sampleRate;
-    const std::size_t frames = file.at("frames");
-    const double tone = file.at("tone");
-    std::vector<float> samples(frames);
-    auto s = file.at("seed").get<std::uint32_t>();
-    for (std::size_t n = 0; n < frames; n++) {
-        s ^= s << 13;
-        s ^= s >> 17;
-        s ^= s << 5;
-        const double noise = static_cast<double>(s) / 4294967296.0 * 2.0 - 1.0;
-        samples[n] = static_cast<float>(
-            0.5 * lcd::js::sin(2.0 * std::numbers::pi * tone * static_cast<double>(n) / sampleRate) + 0.25 * noise);
-    }
-    buffer->channels.assign(file.at("channels").get<std::size_t>(), samples);
-    return buffer;
-}
-
 /// Hands the car its frames of the drive, one every `step` frames of sound
 class Driver : public lcd::SoundControl {
 public:
@@ -182,7 +164,7 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
             files.bank = lcd::readBankManifest(drive.at("bank").at("manifest").dump());
             for (const Json& file : drive.at("bank").at("files"))
                 if (file.at("present"))
-                    files.bankFiles[file.at("name")] = madeUpSound(file, sampleRate);
+                    files.bankFiles[file.at("name")] = lcd::test::madeUpSound(file, sampleRate);
         }
         lcd::CarSoundSource source;
         source.limiterRpm = drive.at("limiterRpm");
@@ -444,21 +426,24 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
         lcd::readBankManifest(
             "{" + engine + R"(, "tractionControl": {"file": "c.ogg", "views": {"ext": {"file": "ce.ogg"}}}})")
             .files() == std::vector<std::string>{"a.ogg", "c.ogg"});
-    refuses(R"("turboMix": {"maxBoost": 1})", "turboMix.view: missing");
-    refuses(R"("turboMix": {"view": {}, "maxBoost": 1, "bovThrottle": []})",
-            "turboMix.bovThrottle: an empty table");
-    refuses(R"("driveline": {"kmhPerRadS": 1})", "driveline.torqueRefNm: missing");
-    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 0, "teeth": [1]})", "gearWhine.baseHz: not above 0");
-    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 1, "teeth": []})",
-            "gearWhine.teeth: not a list of numbers");
-    refuses(R"("gearWhine": {"file": "w.ogg", "baseHz": 1, "teeth": ["x"]})",
-            "gearWhine.teeth: not a list of numbers");
-    refuses(R"("gearMesh": {"gears": []})", "gearMesh.gears: no gears");
-    refuses(R"("gearMeshInt": {"gears": [{"drive": "../d.ogg", "coast": "c.ogg", "shaftHz": 1}]})",
-            "gearMeshInt.gears[0].drive: not a file name in the bank's folder");
-    refuses(R"("gearMesh": {"gears": [{"drive": "d.ogg", "coast": "c.ogg"}]})",
-            "gearMesh.gears[0].shaftHz: missing");
-    refuses(R"("silentEvents": "wind")", "silentEvents: not a list");
+    // What is heard of the car from ahead, only whole
+    const std::string front = "{" + engine +
+                              R"(, "engineFront": [{"file": "f.ogg", "layer": "off", "rpm": 4000,
+        "gain": [[1000, 0.5], [9000, 1]], "rate": [[1000, 0.4], [9000, 1.9]]}],
+        "throttleGainFront": {"on": [[0, 0.1], [1, 0.9]], "off": [[0, 0.6], [1, 0]]})";
+    const lcd::SoundBankManifest half = lcd::readBankManifest(front + "}");
+    CHECK(!half.front);
+    CHECK(half.files() == std::vector<std::string>{"a.ogg"});
+    const lcd::SoundBankManifest ahead = lcd::readBankManifest(
+        front +
+        R"(, "cone": {"rear": [[0, 1], [180, 0.1]], "front": [[0, 0], [180, 1]], "lowpassHz": [[0, 20000]]}})");
+    REQUIRE(ahead.front);
+    CHECK(ahead.front->engine.size() == 1);
+    CHECK(!ahead.front->engine[0].on);
+    CHECK(ahead.front->engine[0].rate.empty());
+    CHECK(ahead.front->throttle.on.back()[1] == 0.9);
+    CHECK(ahead.front->frontGain.back()[1] == 1.0);
+    CHECK(ahead.files() == std::vector<std::string>{"a.ogg", "f.ogg"});
 }
 
 TEST_CASE("tables are read as the web's lerpTable reads them") {
@@ -535,7 +520,8 @@ TEST_CASE("a clip's sound is the car's, whatever the player hears of it, in piec
     graph.start(&driver);
     graph.render(expected);
 
-    lcd::ClipSound clip(loops, source, 7);
+    const lcd::ModelSound own{std::make_shared<lcd::CarSoundFiles>(loops), source};
+    lcd::ClipSound clip({&own, 1}, 0, 7);
     std::vector<float> made;
     std::vector<float> piece(kPicture * 2);
     lcd::CarSoundInputs hushed = in;

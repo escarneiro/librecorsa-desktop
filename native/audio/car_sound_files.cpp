@@ -1,5 +1,6 @@
 #include "audio/car_sound_files.hpp"
 
+#include "audio/bundled_loops.hpp"
 #include "audio/sound_file.hpp"
 
 #include "embedded/kLoopHigh.hpp"
@@ -10,10 +11,12 @@
 
 #include <algorithm>
 #include <fstream>
-#include <system_error>
 #include <iterator>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace lcd {
@@ -63,6 +66,45 @@ CarSoundFiles bankFiles(const std::filesystem::path& folder) {
         }
     }
     return files;
+}
+
+namespace {
+
+/// The bundled loops as a bank's
+CarSoundFiles bankOf(const CarSoundFiles& bundled) {
+    CarSoundFiles out;
+    SoundBankManifest bank;
+    auto& outside = bank.engine[kOutside];
+    for (std::size_t i = 0; i < bundled.loops.size(); i++) {
+        if (!bundled.loops[i])
+            continue;
+        const BundledLoop& of = kBundledLoops[i];
+        SoundBankManifest::Loop loop;
+        loop.file = std::to_string(i);
+        loop.on = !of.overrun;
+        loop.key = of.baseRpm;
+        for (double rpm = kBundledLowest; rpm <= kBundledHighest; rpm += 100.0)
+            loop.gain.push_back({rpm, bundledShare(of, rpm) *
+                                          (of.overrun ? kOverrunLevel * overrunShare(rpm) : kBundledLevel)});
+        outside.push_back(std::move(loop));
+        out.bankFiles[std::to_string(i)] = bundled.loops[i];
+    }
+    if (outside.empty())
+        return out;
+    bank.throttleGain[kOutside] = {{{0.0, 0.35}, {1.0, 1.0}}, {{0.0, 1.0}, {1.0, 0.0}}};
+    bank.rpmFloor = kBundledLowest;
+    out.bank = std::move(bank);
+    return out;
+}
+
+} // namespace
+
+std::vector<ModelSound> outsidesOf(std::span<const ModelSound> sounds) {
+    std::vector<ModelSound> out(sounds.begin(), sounds.end());
+    for (ModelSound& sound : out)
+        if (!sound.files->bank)
+            sound.files = std::make_shared<CarSoundFiles>(bankOf(*sound.files));
+    return out;
 }
 
 } // namespace lcd

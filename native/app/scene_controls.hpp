@@ -7,6 +7,7 @@
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
 #include "app/ghost_car.hpp"
+#include "app/heard_field.hpp"
 #include "app/hud_editor_model.hpp"
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
@@ -668,6 +669,9 @@ public:
     /// Whether it has played since the program started, and the gaps in it so far
     bool carSoundPlayed() const { return soundPlayed_; }
     int carSoundGaps() const { return soundGaps_ + (sound_ ? sound_->gaps() : 0); }
+    /// The other cars as they were last heard, and as which model the player's
+    const HeardCars& heardCars() const { return heardField_.heard(); }
+    std::size_t heardAs() const { return heardAs_; }
     /// How the simulation keeps time, while the car is driven
     std::optional<DriveStats> driveStats() const;
     /// Speed, gear and lap time of the driven car, or empty
@@ -700,6 +704,14 @@ public:
     /// The player's hands on the car, and its sound: each frame, one that isn't drawn too (the frame rate's
     /// cap)
     void steer();
+    /// `sounds_`, from the player's car and the others about it
+    void gatherSounds();
+    std::size_t soundOfOther(std::size_t other) const;
+    /// Anew, the player heard as one of them
+    void startSound(std::size_t as);
+    /// Nothing of the drive is heard
+    bool hushed() const;
+    const HeardCars& hearField(const Camera& camera);
     /// The scene now, steered as well. Moves by the clock, whatever the frame rate.
     SceneState state();
     /// The car's screens to be painted anew since it was last asked
@@ -1149,6 +1161,11 @@ private:
     MenuButtons menuBefore_{};
     std::shared_ptr<const CarSoundFiles> soundFiles_;
     CarSoundSource soundSource_;
+    /// Of the models that drive, the player's first; none before the drive
+    std::vector<ModelSound> sounds_;
+    /// Which of them the player's car is heard as: the followed one's in a replay
+    std::size_t heardAs_ = 0;
+    HeardField heardField_;
     std::unique_ptr<CarSoundPlayer> sound_;
     bool soundPlayed_ = false;
     /// Of the players gone
@@ -1227,6 +1244,7 @@ private:
     void showGhost(double seconds, Clock::time_point now, const CarPose& car, SceneState& state);
     /// Where the camera was in the last frame
     Vector3 lastEye_;
+    Camera listener_{};
     LineGuide lineGuide_;
     /// What it paints in the pits, the start's lamps and the marshals' panels
     std::vector<LinePiece> marks_;

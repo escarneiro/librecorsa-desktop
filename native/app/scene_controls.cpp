@@ -569,7 +569,40 @@ void SceneControls::watch(bool driven) {
 void SceneControls::setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source) {
     soundFiles_ = std::move(files);
     soundSource_ = source;
-    clip_.useSound(soundFiles_, soundSource_);
+}
+
+void SceneControls::gatherSounds() {
+    sounds_.clear();
+    if (soundFiles_) {
+        sounds_.push_back({soundFiles_, soundSource_});
+        for (std::size_t i = 0; i < others_.count(); i++) {
+            const LoadedCar& car = others_.seated(i).car;
+            if (soundOfOther(i) == 0 && car.sound && car.sound != soundFiles_)
+                sounds_.push_back({car.sound, car.soundSource});
+        }
+    }
+    clip_.useSound(sounds_);
+}
+
+std::size_t SceneControls::soundOfOther(std::size_t other) const {
+    const auto found = std::ranges::find(sounds_, others_.seated(other).car.sound, &ModelSound::files);
+    return found == sounds_.end() ? 0 : static_cast<std::size_t>(found - sounds_.begin());
+}
+
+void SceneControls::startSound(std::size_t as) {
+    if (sound_)
+        soundGaps_ += sound_->gaps();
+    sound_.reset();
+    heardAs_ = as;
+    if (sounds_.empty())
+        return;
+    try {
+        sound_ = std::make_unique<CarSoundPlayer>(sounds_, as, std::random_device{}());
+        soundPlayed_ = true;
+    } catch (const std::exception& e) {
+        problem_ = QString::fromUtf8(e.what());
+        emit problemChanged();
+    }
 }
 
 namespace {
@@ -671,15 +704,8 @@ void SceneControls::setLive(bool live) {
             startOthers();
         stopsSeen_ = 0;
         restartHeld_ = false;
-        if (soundFiles_) {
-            try {
-                sound_ = std::make_unique<CarSoundPlayer>(*soundFiles_, soundSource_, std::random_device{}());
-                soundPlayed_ = true;
-            } catch (const std::exception& e) {
-                problem_ = QString::fromUtf8(e.what());
-                emit problemChanged();
-            }
-        }
+        gatherSounds();
+        startSound(0);
     } else {
         leaveCareer();
         if (sound_)
@@ -3090,18 +3116,44 @@ void SceneControls::steer() {
     }
     pressed_ = {};
     feel();
+    const std::optional<std::size_t> other = followedOther();
+    const std::size_t as = other ? soundOfOther(*other) : 0;
+    clip_.hearAs(as);
+    if (!sound_)
+        return;
+    if (as != heardAs_)
+        startSound(as);
     if (!sound_)
         return;
     AudioSettings heard = settings_.audio;
     // The hush of the race's result isn't the replay's
     heard.volume *= rerun_ ? 1.0 : show_.volume();
-    const bool silent = rerun_ ? livePaused_ || clip_.running() || !rerun_->player.sounds() : waiting();
-    sound_->set(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, silent, heard));
+    sound_->set(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, hushed(), heard));
+}
+
+bool SceneControls::hushed() const {
+    return rerun_ ? livePaused_ || clip_.running() || !rerun_->player.sounds() : waiting();
+}
+
+const HeardCars& SceneControls::hearField(const Camera& camera) {
+    const HeardField::Listener by{.camera = camera,
+                                  .inside = traitsOf(shownSeat()).onCar,
+                                  .plain = picture_.quality == GraphicsChoice::Quality::Low};
+    // On the podium they only stand
+    if (show_.cars() != nullptr)
+        return heardField_.silence(by);
+    const std::optional<std::size_t> followed = followedOther();
+    // Before the others: what they point to is gone when the drive is next asked for anything
+    const DriveState* mine = followed ? &rerun_->car() : nullptr;
+    return heardField_.hear(
+        rerun_ ? rerun_->others() : live_->others(since_), [this](std::size_t i) { return soundOfOther(i); },
+        followed, mine, by, std::chrono::duration<double>(since_.time_since_epoch()).count(), !rerun_);
 }
 
 void SceneControls::keepClipSound() {
     if (clip_.running())
-        clip_.wasDrawn(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, false, settings_.audio));
+        clip_.wasDrawn(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, false, settings_.audio),
+                       hearField(listener_));
 }
 
 namespace {
@@ -3416,6 +3468,9 @@ SceneState SceneControls::drawn() {
     giveOff(state.frozen ? 0.0 : seconds, car, shape, readings.car, state);
     placeMirrors(car, shape, std::chrono::duration<double, std::milli>(now.time_since_epoch()).count(),
                  state);
+    listener_ = state.camera;
+    if (sound_ && !hushed())
+        sound_->hear(hearField(listener_), seconds);
     return state;
 }
 

@@ -7,6 +7,7 @@
 //
 // Not here yet (milestone 10): a bank's granular engine (its loops play instead).
 
+#include "audio/bundled_loops.hpp"
 #include "audio/contact_rig.hpp"
 #include "audio/nodes.hpp"
 #include "audio/sound_bank.hpp"
@@ -131,6 +132,10 @@ public:
     /// Heard at once, but not while paused or muted (on the sound thread, between quanta)
     void play(RaceCue cue) noexcept;
 
+    /// Where other sounds join it, so that the pause, the mute and the volume count for them too. Before the
+    /// graph starts
+    SoundNode& output() { return *master_; }
+
     /// The bank plays the engine (else the bundled loops, or the synthesised voices)
     bool usesBank() const { return voice_ == Voice::Bank; }
 
@@ -141,10 +146,7 @@ private:
         double pitch = 0.85;
     };
     struct SampleLayer {
-        double baseRpm;
-        double centerRpm;
-        double widthRpm;
-        bool overrun;
+        BundledLoop loop;
         BufferSourceNode* source;
         GainNode* gain;
     };

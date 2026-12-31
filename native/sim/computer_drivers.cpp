@@ -559,6 +559,7 @@ bool ComputerDriver::stuck(double seconds) {
 std::optional<double> ComputerDriver::touched(const CarTouch::Side& how, double speed,
                                               const ComputerDriver& held) {
     touched_ = true;
+    touches_++;
     const auto more = [&how, speed](double times, double hit) {
         return std::abs(how.turned) > times * kKnockTurn || how.sideways > times * kKnockSideways ||
                speed > hit;

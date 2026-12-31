@@ -17,6 +17,8 @@ add_executable(librecorsa-desktop
     force_test.cpp
     force_test.hpp
     frame_limiter.hpp
+    heard_field.cpp
+    heard_field.hpp
     hud_editor_model.cpp
     hud_editor_model.hpp
     hud_games.cpp

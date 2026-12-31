@@ -27,6 +27,11 @@ public:
     /// dB, for the shelves and the peak
     Param gain;
 
+    /// Between quanta. Another one starts afresh
+    void setType(Type type);
+    /// As a new one: nothing of what it heard rings on
+    void renew();
+
 private:
     struct Coefficients {
         double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
@@ -100,6 +105,9 @@ public:
     /// Hz
     Param frequency;
 
+    /// Ready to be started again, as a new one of the same shape: at 440 Hz
+    void renew();
+
 private:
     void process() override;
     bool silenceCarriesOn() const override { return !playing() || finished(); }
@@ -121,8 +129,8 @@ public:
 
     /// `start(when, offset)`: from `offset` seconds into the buffer
     void startAt(double time, double offset = 0.0);
-    /// Ready to be started again with another buffer of as many channels, as the new source the web version
-    /// would make (a new one's playbackRate is 1 and its loop off)
+    /// Ready to be started again with another buffer, as the new source the web version would make (a new
+    /// one's playbackRate is 1 and its loop off)
     void renew(std::shared_ptr<const SoundBuffer> buffer);
 
 private:

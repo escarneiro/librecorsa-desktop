@@ -473,6 +473,8 @@ const char* SelfTest::graphicsStep(int k) {
             return "the HUD's mirror wasn't drawn";
         if (window_.scene().live() && window_.scene().othersMoving() == 0)
             return "the computer's cars don't drive";
+        if (window_.scene().live() && window_.scene().hasCarSound() && window_.scene().heardCars().count == 0)
+            return "the computer's cars aren't heard";
         if (window_.scene().live() && !window_.renderer()->wetsGlass())
             return "no rain was drawn on the windscreen";
         if (window_.scene().live() &&
@@ -1121,6 +1123,27 @@ const char* SelfTest::tryReplayBar() {
         return "Tab didn't follow another car";
     if (model->view() == does)
         return "the followed car's HUD shows the player's car";
+    // It is heard as the player's own while the replay plays, and the player's among the others
+    const std::size_t about = scene.heardCars().count;
+    const double heardAt = player.time();
+    const double heardSpeed = player.speed();
+    player.setSpeed(1.0);
+    if (!player.playing())
+        player.toggle();
+    const std::array<double, 3> listened = draw();
+    player.toggle();
+    player.setSpeed(heardSpeed);
+    player.seek(heardAt);
+    if (player.playing())
+        player.toggle();
+    const HeardCars& heard = scene.heardCars();
+    const auto last = std::span(heard.cars).first(heard.count);
+    if (heard.count != about || !heard.on ||
+        std::ranges::count(last, HeardField::kPlayerId, &HeardCar::id) != 1 ||
+        std::ranges::any_of(last, [&](const HeardCar& car) {
+            return std::hypot(car.position.x - listened[0], car.position.z - listened[2]) < 1.0;
+        }))
+        return "the followed car is still heard beside itself, or the player's isn't heard";
     const Vector3 waiting = scene.liveState()->pose.position;
     if (std::hypot(theirs[0] - waiting.x, theirs[2] - waiting.z) < 0.01)
         return "the picture is at the car that waits, not at the followed one";
@@ -1344,6 +1367,8 @@ const char* SelfTest::replayStep(int k) {
         const auto [whole, plainer, far] = window_.renderer()->othersShown();
         if (whole + plainer + far == 0)
             return "the other cars weren't drawn in the replay";
+        if (scene.heardCars().count != 3 || !scene.heardCars().on)
+            return "the other cars aren't heard in the replay";
         if (hud != nullptr)
             return "the HUD of the car that waits showed over the replay";
         player->setSpeed(-2.0);

@@ -114,6 +114,8 @@ struct DriveState {
     bool stalled = false;
     /// Against barriers, since the car was last put somewhere (DrivenCar::hardWallHits)
     std::uint64_t hardHits = 0;
+    /// And other cars, of the computer's only: once a step in which they touch
+    std::uint64_t touches = 0;
     ChassisReading chassis;
     /// The driven wheels': their mean speed (rad/s; NaN if nobody knows), and the torque of both (Nm,
     /// negative on the overrun)

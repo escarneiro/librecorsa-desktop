@@ -22,9 +22,8 @@ static_assert(kSampleRate % clip::kFps == 0, "each picture has as much sound");
 
 ClipModel::~ClipModel() = default;
 
-void ClipModel::useSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source) {
-    soundFiles_ = std::move(files);
-    soundSource_ = source;
+void ClipModel::useSound(std::vector<ModelSound> sounds) {
+    sounds_ = std::move(sounds);
     emit offered();
 }
 
@@ -147,8 +146,7 @@ void ClipModel::begin(int seconds) {
         again++;
     file_ = named(again);
     try {
-        sound_ =
-            heard ? std::make_unique<ClipSound>(*soundFiles_, soundSource_, std::random_device{}()) : nullptr;
+        sound_ = heard ? std::make_unique<ClipSound>(sounds_, heardAs_, std::random_device{}()) : nullptr;
     } catch (const std::exception& e) {
         qWarning("The clip has no sound: %s", e.what());
         finish(Stage::Failed);
@@ -176,13 +174,14 @@ std::optional<clip::Size> ClipModel::wanted() const {
     return running() && drawn_ >= before_ && drawn_ < total() ? std::optional(size_) : std::nullopt;
 }
 
-void ClipModel::wasDrawn(const CarSoundInputs& car) {
+void ClipModel::wasDrawn(const CarSoundInputs& car, const HeardCars& others) {
     if (!running())
         return;
     if (sound_) {
         constexpr std::size_t kFloats = 2 * std::size_t{kSampleRate / clip::kFps};
         stereo_.resize(kFloats);
         sound_->set(car);
+        sound_->hear(others, 1.0 / clip::kFps);
         sound_->render(stereo_);
         if (drawn_ >= before_)
             writer_->sound(stereo_);

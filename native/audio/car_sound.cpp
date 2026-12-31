@@ -1,5 +1,6 @@
 #include "audio/car_sound.hpp"
 
+#include "audio/bundled_loops.hpp"
 #include "core/jsmath.hpp"
 
 #include <algorithm>
@@ -17,21 +18,6 @@ namespace lcd {
 namespace {
 
 constexpr double kPi = std::numbers::pi;
-
-/// The bundled engine loops' revs: recorded at, loudest at, and how far either side they are heard
-struct LayerDef {
-    double baseRpm;
-    double centerRpm;
-    double widthRpm;
-    bool overrun;
-};
-constexpr std::array<LayerDef, 5> kLayers{{
-    {7080.0, 5600.0, 3400.0, false},
-    {9000.0, 8600.0, 3200.0, false},
-    {10920.0, 11000.0, 2800.0, false},
-    {12600.0, 13200.0, 3000.0, false},
-    {8760.0, 9500.0, 5500.0, true},
-}};
 
 /// Between a kerb's ridges where the circuit doesn't say (m), and the fastest they come (a second)
 constexpr double kRidgeFallbackM = 0.65;
@@ -362,7 +348,7 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
         return;
     }
     setVoice(Voice::Synth);
-    for (std::size_t i = 0; i < kLayers.size(); i++) {
+    for (std::size_t i = 0; i < kBundledLoops.size(); i++) {
         if (!files.loops[i])
             continue;
         auto& node = graph.add<BufferSourceNode>(files.loops[i]);
@@ -371,8 +357,7 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
         node.connect(level);
         level.connect(*sampleBus_);
         node.startAt(0.0, 0.0);
-        samples_.push_back({kLayers[i].baseRpm, kLayers[i].centerRpm, kLayers[i].widthRpm, kLayers[i].overrun, &node,
-                            &level});
+        samples_.push_back({kBundledLoops[i], &node, &level});
     }
     if (!samples_.empty())
         setVoice(Voice::Samples);
@@ -579,7 +564,7 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
 
     // The smoothing constants were tuned per 60 Hz frame: scaled to the frame's time
     const auto per60 = [dt](double k) { return 1.0 - js::pow(1.0 - k, dt * 60.0); };
-    const double rawRpm = clamp(in.rpm, 4000.0, 15000.0);
+    const double rawRpm = clamp(in.rpm, kBundledLowest, kBundledHighest);
     smoothedRpm_ += (rawRpm - smoothedRpm_) * per60(0.28);
     const double rpm = smoothedRpm_;
     const double redlineRpm = 13200.0;
@@ -610,16 +595,13 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
     // The bundled loops crossfaded by the revs
     if (voice_ == Voice::Samples) {
         const double onThrottleWeight = (0.35 + 0.65 * smoothAccel_) * engineAlive;
-        const double overrunWeight =
-            (1.0 - smoothAccel_) * clamp((rpm - 5000.0) / 7000.0, 0.15, 1.0) * engineAlive;
+        const double overrunWeight = (1.0 - smoothAccel_) * overrunShare(rpm) * engineAlive;
         for (auto& layer : samples_) {
-            const double rate = clamp(rpm / layer.baseRpm, 0.30, 2.50);
+            const double rate = clamp(rpm / layer.loop.baseRpm, 0.30, 2.50);
             layer.source->playbackRate.setTarget(static_cast<float>(rate), now, 0.018);
-            const double normDist = std::abs(rpm - layer.centerRpm) / layer.widthRpm;
-            // A raised-cosine window, equal power
-            const double window = normDist < 1.0 ? js::pow(js::cos(normDist * kPi * 0.5), 1.35) : 0.0;
-            const double target = layer.overrun ? window * overrunWeight * 0.34
-                                                : window * onThrottleWeight * 0.42 * shiftDip;
+            const double window = bundledShare(layer.loop, rpm);
+            const double target = layer.loop.overrun ? window * overrunWeight * kOverrunLevel
+                                                     : window * onThrottleWeight * kBundledLevel * shiftDip;
             layer.gain->gain.setTarget(static_cast<float>(target), now, tau);
         }
     }

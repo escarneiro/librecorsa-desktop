@@ -7,8 +7,8 @@
 // All of a bank the web version plays for the player's car: the engine's loops, the turbo's and the
 // transmission's, the one-shots (gears, limiter, blow-off, pops and backfires, the rpm sheet's), the skid,
 // the traction control, the wind, the tyres rolling, the bodywork, and the gearbox: its whine by the
-// driveshafts, and each pair of gears. Not played, as in the web version for the player's car: the engine
-// heard from ahead (an opponent's) and the electric machine's loop (no car here has one). A `granular` bank's
+// driveshafts, and each pair of gears. The engine heard from ahead is only the other cars'
+// (other_cars_sound.hpp). Not played: the electric machine's loop (no car here has one). A `granular` bank's
 // recorded sweeps aren't played: its loops are, as the web version does where it can't run them
 // (`SoundBankManifest::notes` says so).
 
@@ -193,6 +193,16 @@ struct SoundBankManifest {
         std::vector<Resonance> resonances;
         std::optional<double> lowpassHz;
     };
+    /// The outside heard from ahead of the car: loops of its own, with their gains by the throttle; how much
+    /// of them and of the others is heard by the angle from the car's tail (0 behind it, 180 ahead, degrees),
+    /// and up to which frequency (Hz; empty: all of it). Only for the other cars, as in the web version
+    struct Front {
+        std::vector<Loop> engine;
+        LayerGains throttle;
+        SoundTable rearGain;
+        SoundTable frontGain;
+        SoundTable lowpass;
+    };
     struct LoadFilter {
         double coastHz = 0.0;
         double loadHz = 0.0;
@@ -242,6 +252,7 @@ struct SoundBankManifest {
     bool throttleCut = false;
     std::optional<Blip> blip;
     std::optional<LoadFilter> loadFilter;
+    std::optional<Front> front;
     std::array<std::optional<ViewTone>, 2> viewTone;
     /// `lift`: the revs above which a lift pops and crackles, and the chance of a pop on a down-shift's blip
     std::optional<double> popMinRpm;
@@ -254,6 +265,10 @@ struct SoundBankManifest {
     std::vector<std::string> files() const;
     std::vector<std::string> engineFiles() const;
 };
+
+/// How far the throttle opens `t` seconds into a down-shift's blip (the web's `shiftBlipLevel`); below 0: not
+/// in one
+double shiftBlipLevel(const std::optional<SoundBankManifest::Blip>& blip, double t);
 
 /// Reads a manifest.
 /// @throws std::runtime_error listing every problem: a value of the wrong kind, or one not played here
@@ -274,6 +289,8 @@ public:
     void set(double target, double rate, double now, double dt, double tau, double pitchTau = 0.02,
              double wakeRate = -1.0);
     void stop();
+    /// As a new one, for another car: stopped at once
+    void renew();
 
 private:
     BufferSourceNode& source_;
@@ -298,6 +315,8 @@ public:
     /// @param rpm where their own gains over the revs are read; < 0: not applied
     void update(double x, double level, bool pitched, double now, double dt, double tau, double pitchTau = 0.02,
                 double rateScale = 1.0, double throttle = -1.0, double rpm = -1.0);
+    /// `LoopVoice::renew`, all of them
+    void renew();
     /// The lowest key, if it has any loops
     std::optional<double> firstKey() const;
 

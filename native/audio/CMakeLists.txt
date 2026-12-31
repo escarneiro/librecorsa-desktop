@@ -18,6 +18,7 @@ endif()
 # audio: sound out through SDL3, and the small Web Audio the car's sound is played by. No Qt here, and SDL opens
 # no window.
 add_library(lcd_audio STATIC
+    bundled_loops.hpp
     car_sound.cpp
     car_sound.hpp
     car_sound_files.cpp
@@ -35,6 +36,8 @@ add_library(lcd_audio STATIC
     head_responses.hpp
     nodes.cpp
     nodes.hpp
+    other_cars_sound.cpp
+    other_cars_sound.hpp
     output.cpp
     output.hpp
     panner.cpp

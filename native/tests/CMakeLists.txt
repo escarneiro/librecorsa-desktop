@@ -26,6 +26,8 @@ if(LCD_BUILD_APP)
         audio_test.cpp
         main.cpp
         car_sound_test.cpp
+        made_up_sound.hpp
+        other_cars_sound_test.cpp
         clip_plan_test.cpp
         sound_graph_test.cpp
         ui_sound_test.cpp)

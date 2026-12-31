@@ -48,8 +48,10 @@ public:
     ClipModel() = default;
     ~ClipModel() override;
 
-    /// What the player's car is heard with; none without sound
-    void useSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source);
+    /// What the cars are heard with, as CarSoundPlayer takes it; none without sound
+    void useSound(std::vector<ModelSound> sounds);
+    /// Which of them the watched car has
+    void hearAs(std::size_t sound) { heardAs_ = sound; }
     /// Where the files go, in place of the player's folder for videos
     void useFolder(const QString& folder) { ownFolder_ = folder; }
     /// @param rerun has to last until `close`
@@ -61,7 +63,7 @@ public:
     /// The dialog has the keys
     bool opened() const { return open_; }
     QVariantList lengths() const;
-    bool canSound() const { return format_ && format_->sound && soundFiles_; }
+    bool canSound() const { return format_ && format_->sound && !sounds_.empty(); }
     int height() const { return size_.height; }
     int fps() const { return clip::kFps; }
     QString container() const { return format_ ? format_->extension.toUpper() : QString(); }
@@ -92,8 +94,8 @@ public:
     double step() const { return drawn_ == 0 ? 0.0 : 1.0 / clip::kFps; }
     /// The next one is to be kept, this large
     std::optional<clip::Size> wanted() const;
-    /// It was drawn, with the car like this
-    void wasDrawn(const CarSoundInputs& car);
+    /// It was drawn, with the car and the others like this
+    void wasDrawn(const CarSoundInputs& car, const HeardCars& others);
     /// It wasn't, though the replay went on for it
     void wasLost();
     /// All are drawn, and some may still be on the card
@@ -121,8 +123,8 @@ private:
     void putBack();
     QString place() const;
 
-    std::shared_ptr<const CarSoundFiles> soundFiles_;
-    CarSoundSource soundSource_;
+    std::vector<ModelSound> sounds_;
+    std::size_t heardAs_ = 0;
     QString ownFolder_;
     std::string circuit_;
     std::optional<ClipWriter::Format> format_;

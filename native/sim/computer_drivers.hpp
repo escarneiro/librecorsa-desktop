@@ -132,6 +132,8 @@ public:
     /// @param held whose wheel and pedals a startled driver holds on to
     /// @returns what that broke, as `CarDamage::Report::severity`
     std::optional<double> touched(const CarTouch::Side& how, double speed, const ComputerDriver& held);
+    /// How often another car did, once a step
+    std::uint64_t touches() const { return touches_; }
     /// What became of it so far
     struct Fate {
         CarDamage::Parts damage;
@@ -261,6 +263,7 @@ private:
     double calmUntil_ = 0.0;
     /// Another car touched it in this frame
     bool touched_ = false;
+    std::uint64_t touches_ = 0;
     std::optional<TyreCall> tyres_;
     RaceStops* race_ = nullptr;
     Stops stops_;

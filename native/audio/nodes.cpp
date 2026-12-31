@@ -273,6 +273,21 @@ BiquadNode::Coefficients BiquadNode::coefficients(float hz, float resonance, flo
     return one;
 }
 
+void BiquadNode::setType(Type type) {
+    if (type == type_)
+        return;
+    type_ = type;
+    state_ = {};
+    justReset_ = true;
+}
+
+void BiquadNode::renew() {
+    channels_ = 0;
+    state_ = {};
+    justReset_ = true;
+    tail_ = 0.0;
+}
+
 double BiquadNode::tailOf(const Coefficients& k) const {
     constexpr double kMaxTailAmplitude = 1 / 32768.0;
     const double sampleRate = graph_.sampleRate();
@@ -577,6 +592,13 @@ void OscillatorNode::process() {
     readIndex_ = readIndex;
 }
 
+void OscillatorNode::renew() {
+    state_ = State::Unscheduled;
+    stopTime_ = -1.0;
+    readIndex_ = 0.0;
+    frequency.reset(440.0f);
+}
+
 // Buffer source
 
 BufferSourceNode::BufferSourceNode(SoundGraph& graph, std::shared_ptr<const SoundBuffer> buffer)
@@ -586,6 +608,8 @@ BufferSourceNode::BufferSourceNode(SoundGraph& graph, std::shared_ptr<const Soun
 
 void BufferSourceNode::renew(std::shared_ptr<const SoundBuffer> buffer) {
     buffer_ = std::move(buffer);
+    if (buffer_)
+        out_.channels = buffer_->channels.size() > 1 ? 2 : 1;
     state_ = State::Unscheduled;
     stopTime_ = -1.0;
     readIndex_ = 0.0;

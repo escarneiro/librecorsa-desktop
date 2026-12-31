@@ -641,10 +641,12 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     next.others.resize(othersOut_ ? others_.drivers().size() : 0);
     for (std::size_t i = 0; i < next.others.size(); i++) {
         const ComputerDriver& driver = *others_.drivers()[i];
-        if (driver.removed())
+        if (driver.removed()) {
             next.others[i].reset();
-        else
-            next.others[i] = stateOf(driver.car());
+            continue;
+        }
+        next.others[i] = stateOf(driver.car());
+        next.others[i]->touches = driver.touches();
     }
     next.moment = moment;
     next.waits = waits;
