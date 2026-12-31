@@ -16,6 +16,7 @@
 #include "content/track_file.hpp"
 #include "content/track_scenery.hpp"
 #include "content/visual_road.hpp"
+#include "net/car_sign.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -100,7 +101,7 @@ std::vector<LoadedFieldCar> loadField(const FieldWish& wish, const GameContent& 
                 throw std::runtime_error("No car is listed as " + wish.ids[i]);
             if (listed->notDrivable)
                 throw std::runtime_error(wish.ids[i] + ": " + *listed->notDrivable);
-            kind.own = std::make_unique<LoadedCar>(loadCar(listed->model, listed->id));
+            kind.own = std::make_shared<const LoadedCar>(loadCar(listed->model, listed->id));
         }
         const LoadedCar& car = kind.own ? *kind.own : player;
         kind.levels = carLevels(car.model);
@@ -110,6 +111,71 @@ std::vector<LoadedFieldCar> loadField(const FieldWish& wish, const GameContent& 
             kind.paints.push_back(readLivery(car.liverySlots, liveryOf(*listed, listed->skins[s])));
         if (kind.paints.empty())
             kind.paints.push_back(readLivery(car.liverySlots, std::nullopt));
+    }
+    return out;
+}
+
+namespace {
+
+/// The listed car that somebody drives, and which of its liveries it wears. In place of one that isn't here
+/// another on the same physics; none for the player's own
+struct Chosen {
+    const ContentCar* car = nullptr;
+    std::size_t skin = 0;
+    bool theirs = false;
+};
+Chosen chosenFor(const net::SharedRoad::Look& look, const GameContent& game, const LoadedCar& player) {
+    const auto drives = [](const ContentCar& car) { return !car.notDrivable; };
+    if (const std::optional<net::CarSign> sign = net::signIn(look.livery))
+        for (const ContentCar& car : game.cars)
+            if (drives(car) && net::signOf(car.id) == sign->car)
+                return {&car, sign->skin, true};
+    if (player.data && player.data->model == look.vehicle)
+        return {game.car(player.id), 0, false};
+    for (const ContentCar& car : game.cars)
+        if (drives(car) && car.physics == look.vehicle)
+            return {&car, 0, false};
+    return {game.car(player.id), 0, false};
+}
+
+} // namespace
+
+LoadedOnline loadOnline(const std::vector<net::SharedRoad::Look>& looks, const GameContent& game,
+                        const LoadedCar& player,
+                        const std::vector<std::shared_ptr<const LoadedCar>>& before) {
+    LoadedOnline out;
+    std::vector<std::string> ids;
+    std::vector<std::vector<std::size_t>> skins;
+    for (const net::SharedRoad::Look& look : looks) {
+        const Chosen chosen = chosenFor(look, game, player);
+        const std::string id = chosen.car != nullptr ? chosen.car->id : player.id;
+        const auto at = static_cast<std::size_t>(std::ranges::find(ids, id) - ids.begin());
+        if (at == ids.size()) {
+            ids.push_back(id);
+            skins.emplace_back();
+            LoadedFieldCar& kind = out.field.emplace_back();
+            if (id != player.id) {
+                const auto there =
+                    std::ranges::find_if(before, [&](const auto& car) { return car && car->id == id; });
+                kind.own = there != before.end()
+                               ? *there
+                               : std::make_shared<const LoadedCar>(loadCar(chosen.car->model, id));
+            }
+            kind.levels = carLevels((kind.own ? *kind.own : player).model);
+        }
+        LoadedFieldCar& kind = out.field[at];
+        const bool painted = chosen.car != nullptr && chosen.skin < chosen.car->skins.size();
+        // The one it comes with, where there is no such livery
+        const std::size_t skin = painted ? chosen.skin : 0;
+        auto paint = static_cast<std::size_t>(std::ranges::find(skins[at], skin) - skins[at].begin());
+        if (paint == skins[at].size()) {
+            skins[at].push_back(skin);
+            kind.paints.push_back(
+                readLivery((kind.own ? *kind.own : player).liverySlots,
+                           painted ? liveryOf(*chosen.car, chosen.car->skins[skin]) : std::nullopt));
+        }
+        out.worn.emplace_back(at, paint);
+        out.theirs.push_back(chosen.theirs);
     }
     return out;
 }

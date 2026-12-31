@@ -604,12 +604,7 @@ void DrivenCar::setWake(const Wake& wake) {
 }
 
 ContactBody DrivenCar::contactBody() const {
-    const Quaternion& q = vehicle_.state().orientation;
-    double x = 2.0 * (q.x * q.z + q.w * q.y);
-    double z = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
-    const double size = orElse(js::hypot(x, z), 1.0);
-    x /= size;
-    z /= size;
+    const auto [x, z] = noseOf(vehicle_.state().orientation);
     const ChassisData& chassis = vehicle_.car().chassis;
     return {.at = {place_.position.x, place_.position.z},
             .height = place_.position.y,

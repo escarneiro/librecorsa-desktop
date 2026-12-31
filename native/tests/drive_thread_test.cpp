@@ -273,6 +273,41 @@ TEST_CASE("the car waits when it is paused, and when nobody drives") {
     CHECK(drive.stats().missed == 0);
 }
 
+TEST_CASE("another player's car is felt, counted and recorded") {
+    DriveThread drive(bonneville(), testPad());
+    REQUIRE(until(drive, [&] { return drive.state().steps > 100; }));
+    const std::uint64_t placements = drive.state().placements;
+    lcd::OnlineCar other;
+    other.seen.id = 2;
+    other.solid = true;
+    other.body.mass = 1000.0;
+    other.body.yawInertia = 1500.0;
+    // Somewhat into it from behind
+    const auto about = [&] {
+        const lcd::CarPose pose = drive.pose();
+        const lcd::Vector3 nose = rotated({0.0, 0.0, 1.0}, pose.orientation);
+        other.seen.position = {pose.position.x - nose.x * 4.8, pose.position.y,
+                               pose.position.z - nose.z * 4.8};
+        other.body.at = {other.seen.position.x, other.seen.position.z};
+        other.body.height = pose.position.y;
+        other.body.forward = {nose.x, nose.z};
+        other.body.velocity = {nose.x * 4.0, nose.z * 4.0};
+        drive.setOnline({other}, DriveThread::Clock::now());
+        return drive.state().touched.times > 0;
+    };
+    REQUIRE(until(drive, about));
+    CHECK(drive.state().touched.car == 2);
+    CHECK(drive.state().touched.speed > 1.0);
+    // Pushed on by it
+    CHECK(until(drive, [&] { return about() && drive.state().place.forwards > 0.2; }));
+    drive.setOnline({}, DriveThread::Clock::now());
+    sleepMs(20);
+    const std::uint64_t touches = drive.state().touched.times;
+    REQUIRE(until(drive, [&, n = 0]() mutable { return n++ > 60; }));
+    CHECK(drive.state().touched.times == touches);
+    CHECK(drive.state().placements == placements);
+}
+
 TEST_CASE("each gear change is made once") {
     DriveThread drive(bonneville(), testPad());
     drive.ask([](lcd::DrivenCar& car) { car.automaticGearbox = false; });

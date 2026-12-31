@@ -238,12 +238,17 @@ SceneControls::Content RenderWindow::content() const {
 }
 
 std::vector<OtherCars::Kind> RenderWindow::others() const {
+    return kindsOf(field_, fieldRigs_);
+}
+
+std::vector<OtherCars::Kind> RenderWindow::kindsOf(const std::vector<LoadedFieldCar>& field,
+                                                   const std::vector<std::unique_ptr<CarRig>>& rigs) const {
     std::vector<OtherCars::Kind> out;
-    for (std::size_t i = 0; i < field_.size(); i++) {
-        const LoadedFieldCar& kind = field_[i];
-        OtherCars::Kind& other = out.emplace_back(kind.own ? kind.own.get() : car_.get(),
-                                                  kind.own ? fieldRigs_[i].get() : rig_.get(),
-                                                  std::vector<std::vector<std::size_t>>());
+    for (std::size_t i = 0; i < field.size(); i++) {
+        const LoadedFieldCar& kind = field[i];
+        OtherCars::Kind& other =
+            out.emplace_back(kind.own ? kind.own.get() : car_.get(), kind.own ? rigs[i].get() : rig_.get(),
+                             std::vector<std::vector<std::size_t>>());
         for (const LiveryPaint& paint : kind.paints)
             other.hidden.push_back(paint.hidden);
     }
@@ -314,6 +319,59 @@ void RenderWindow::finishGhost() {
     } else if (ghostWanted_.empty() && ghost_.car) {
         show(nullptr);
     }
+}
+
+void RenderWindow::followOnline() {
+    using namespace std::chrono_literals;
+    const std::vector<net::SharedRoad::Look> wanted = scene_.onlineLooks();
+    if (onlineLoading_.valid()) {
+        if (onlineLoading_.wait_for(0s) != std::future_status::ready)
+            return;
+        std::optional<LoadedOnline> loaded = onlineLoading_.get();
+        onlineLooks_ = std::move(onlineReading_);
+        onlineBeside_ = onlineReadingBeside_;
+        // Unless the player changed cars or left the room meanwhile
+        if (loaded && onlineBeside_ == car_->id && !wanted.empty()) {
+            std::vector<std::unique_ptr<CarRig>> rigs = rigsOf(loaded->field);
+            try {
+                if (renderer_)
+                    renderer_->setModels(shownCar(*car_), shownCircuit(*track_),
+                                         shownCars(loaded->field, ghostPaint_, ghost_.car.get()));
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "Another player's car can't be shown: %s\n", e.what());
+                return;
+            }
+            std::vector<OtherCars::Worn> worn;
+            for (const auto& [kind, paint] : loaded->worn)
+                worn.push_back({kind, paint});
+            // The scene lets go of the last ones first
+            scene_.setOnlineCars(kindsOf(loaded->field, rigs), worn, loaded->theirs);
+            std::swap(field_, loaded->field);
+            std::swap(fieldRigs_, rigs);
+            // Not a race's or practice's any more
+            fieldWish_ = {};
+            scene_.setGhostBody(ghostBody());
+            return;
+        }
+    }
+    if (wanted.empty())
+        onlineLooks_.clear();
+    if (wanted.empty() || loading_.valid() || (wanted == onlineLooks_ && onlineBeside_ == car_->id))
+        return;
+    onlineReading_ = wanted;
+    onlineReadingBeside_ = car_->id;
+    std::vector<std::shared_ptr<const LoadedCar>> before;
+    for (const LoadedFieldCar& kind : field_)
+        before.push_back(kind.own);
+    // The car shown stays while this reads: `finishLoading` waits for it
+    onlineLoading_ = std::async(std::launch::async, [wanted, before, game = game_, shown = car_.get()] {
+        try {
+            return std::optional(loadOnline(wanted, *game, *shown, before));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "Another player's car can't be read: %s\n", e.what());
+            return std::optional<LoadedOnline>();
+        }
+    });
 }
 
 void RenderWindow::setField(FieldWish wish) {
@@ -395,7 +453,7 @@ void RenderWindow::startLoading() {
 
 void RenderWindow::finishLoading() {
     using namespace std::chrono_literals;
-    if (!loading_.valid() || loading_.wait_for(0s) != std::future_status::ready)
+    if (!loading_.valid() || loading_.wait_for(0s) != std::future_status::ready || onlineLoading_.valid())
         return;
     Loaded loaded = loading_.get();
     if (!loaded.problem.empty()) {
@@ -639,6 +697,7 @@ bool RenderWindow::tryDrawFrame() {
     finishLoading();
     finishLivery();
     finishGhost();
+    followOnline();
     if (!overlay_) {
         overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, page_, pageProperties_, scene_, input_,
                                                 sound_, force_);

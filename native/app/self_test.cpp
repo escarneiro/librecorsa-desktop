@@ -8,6 +8,7 @@
 #include "app/ui_cues.hpp"
 #include "content/setup_share.hpp"
 #include "core/js_text.hpp"
+#include "net/car_sign.hpp"
 #include "sim/setup_sheet.hpp"
 
 #include <QClipboard>
@@ -1752,7 +1753,19 @@ const char* SelfTest::contentStep(int k) {
         static_cast<BrowserModel*>(scene.carBrowser())->wear(kCopiedCar, kCopiedCarSkin);
         next();
         return nullptr;
-    case 2:
+    case 2: {
+        if (onlineStep_ > 0) {
+            bool done = false;
+            if (const char* problem = tryOnline(done))
+                return problem;
+            if (!done)
+                return nullptr;
+            scene.setLive(false);
+            if (!scene.chooseCar(kDefaultCarId))
+                return "the first car couldn't be chosen again";
+            next();
+            return nullptr;
+        }
         if (since < 10)
             return nullptr;
         if (const auto stats = scene.driveStats(); !stats || stats->steps == 0)
@@ -1810,11 +1823,10 @@ const char* SelfTest::contentStep(int k) {
         if (pitFrames_++ < 10)
             return nullptr;
         scene.setShownFlag({});
-        scene.setLive(false);
-        if (!scene.chooseCar(kDefaultCarId))
-            return "the first car couldn't be chosen again";
-        next();
-        return nullptr;
+        // Then the other players: above, from the next picture on
+        bool done = false;
+        return tryOnline(done);
+    }
     case 3:
         if (!scene.loadProblem().isEmpty())
             return "the first car couldn't be loaded again";
@@ -5338,6 +5350,111 @@ const char* SelfTest::tryCarsAbout() {
     if (hud->radarOpacity() != 1.0 || !hud->radar().right)
         return "the radar doesn't show a car beside";
     return nullptr;
+}
+
+const char* SelfTest::tryOnline(bool& done) {
+    SceneControls& scene = window_.scene();
+    const auto live = scene.liveState();
+    if (!live)
+        return "nobody drives as the other players come";
+    const auto next = [&] {
+        onlineStep_++;
+        onlineFrames_ = 0;
+        return nullptr;
+    };
+    constexpr int kLoads = 1500;
+    const auto late = [&](const char* problem) { return onlineFrames_ > kLoads ? problem : nullptr; };
+    onlineFrames_++;
+    if (onlineStep_ == 0) {
+        // Out of the box, where everybody is let through, and driven: so they are by a car nobody drives
+        scene.setLive(false);
+        scene.setLive(true);
+        scene.setAutopilot(true);
+        scene.enterRoom(std::make_unique<OnlineSession>());
+        if (!scene.live() || !scene.autopilot())
+            return "the drive ended on the way into a room, or lost its autopilot";
+        return next();
+    }
+    if (onlineStep_ == 5) {
+        scene.setAutopilot(false);
+        done = true;
+        return nullptr;
+    }
+    // One drives the other listed car and is raced against, the other a car that isn't here and is let
+    // through
+    const auto beside = [&](double ahead, double right) {
+        const Vector3 off = rotated({-right, 0.0, ahead}, live->pose.orientation);
+        return Vector3{live->pose.position.x + off.x, live->pose.position.y, live->pose.position.z + off.z};
+    };
+    std::vector<net::RemoteCar> cars(2);
+    cars[0].peer = "one";
+    cars[0].info.code = "ONE";
+    cars[0].info.colour = "#12AB34";
+    cars[0].info.livery = net::liveryWord({net::signOf(kDefaultCarId), 0});
+    cars[0].position = onlineStep_ == 2 ? beside(3.0, 0.3) : beside(14.0, 0.0);
+    cars[1].peer = "two";
+    cars[1].info.code = "TWO";
+    cars[1].info.vehicle = "a-car-from-later";
+    cars[1].position = beside(12.0, -4.0);
+    cars[1].hazard = true;
+    for (net::RemoteCar& car : cars) {
+        car.turn = live->pose.orientation;
+        car.along = live->place.s;
+        car.velocity = live->pose.velocity;
+        car.speedKmh = live->place.forwards * 3.6;
+        car.solid = true;
+    }
+    if (onlineStep_ < 4)
+        scene.online()->pretend(cars);
+    const SceneState seen = scene.state();
+    const auto ghosts =
+        std::ranges::count_if(seen.others, [](const FieldCar& car) { return car.ghost.has_value(); });
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
+    switch (onlineStep_) {
+    case 1: {
+        if (seen.others.size() != 2)
+            return late("the other players' cars aren't drawn");
+        if (ghosts != 1 || seen.others[1].ghost.value_or(1.0F) > 0.31F)
+            return late("a car that is let through isn't drawn see-through, or another is");
+        if (seen.others[0].kind == seen.others[1].kind)
+            return "another player's mod car isn't drawn as itself";
+        if (std::ranges::none_of(hud->names(), [](const QVariant& name) {
+                return name.toMap()["label"].toString().contains("ONE");
+            }))
+            return late("another player's name isn't over their car");
+        if (live->touched.times != 0)
+            return "another player's car was touched from afar";
+        return next();
+    }
+    case 2:
+        if (live->touched.times == 0)
+            return late("another player's car isn't felt");
+        if (live->touched.car != 1)
+            return "a car that is let through was felt";
+        return onlineFrames_ < 30 ? nullptr : next();
+    case 3:
+        // They are in the replay too, where nobody sends anything
+        if (!scene.openReplay(false, false))
+            return late("there is no replay of a drive in a room");
+        // It opens some seconds back, before they came
+        scene.replay()->seek(1e9);
+        if (scene.state().others.empty())
+            return "the other players aren't in the replay";
+        // Left open: leaving the room closes it
+        return next();
+    case 4:
+        if (onlineFrames_ == 1)
+            scene.leaveRoom();
+        if (scene.replaying())
+            return "a replay stays open after its room is left";
+        if (scene.online() != nullptr || !scene.state().others.empty())
+            return "the other players stay after the room is left";
+        if (!scene.live())
+            return "leaving the room ended the drive";
+        return onlineFrames_ < 10 ? nullptr : next();
+    default:
+        return nullptr;
+    }
 }
 
 const char* SelfTest::tryDamage() {

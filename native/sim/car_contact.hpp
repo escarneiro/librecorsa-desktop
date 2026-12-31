@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/quaternion.hpp"
 #include "sim/car_data.hpp"
 #include "sim/ground.hpp"
 
@@ -28,6 +29,9 @@ ContactBox boxAround(std::span<const GroundPoint> outline);
 /// As the car's data has it: around its body and wheels, or of unknown size without the body's plan
 /// @param tyres those it is built on
 ContactBox contactBoxOf(const CarData& car, const Compound& tyres);
+
+/// Where a car points on the ground, one long
+GroundPoint noseOf(const Quaternion& turn);
 
 struct ContactBody {
     // Of the centre of mass on the ground plane, and how high (m)

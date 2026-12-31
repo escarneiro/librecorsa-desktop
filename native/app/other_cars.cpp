@@ -4,6 +4,7 @@
 #include "content/standing_car.hpp"
 #include "core/matrix.hpp"
 #include "render/wet_road.hpp"
+#include "sim/lap_ghost.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,8 @@ constexpr double kUsualRadius = 0.33;
 constexpr double kPressed = 0.006;
 /// Over the middle of the road, to look for it from (m)
 constexpr double kAbove = 2.0;
+/// Of a ghost near the player's car: not worth drawing under it
+constexpr double kLeastSeen = 0.01;
 /// Farther than any car on a circuit (m)
 constexpr double kNowhere = 1e9;
 
@@ -53,14 +56,14 @@ Grime grimeOn(const Matrix& road, const CarGrime& grime, double speed) {
             static_cast<float>(std::min(1.0, std::abs(speed) / kSheetSpeed))};
 }
 
-void OtherCars::setContent(std::vector<Kind> kinds, std::size_t cars, const Track& track,
-                           std::optional<double> apart) {
+void OtherCars::setKinds(std::vector<Kind> kinds, const Track& track) {
     cars_.clear();
+    ghosts_.clear();
     models_.clear();
     shapes_.clear();
     kinds_ = std::move(kinds);
     track_ = &track;
-    apart_ = apart;
+    apart_.reset();
     s_.reset();
     for (const Kind& kind : kinds_) {
         const LoadedCar& car = *kind.car;
@@ -78,6 +81,31 @@ void OtherCars::setContent(std::vector<Kind> kinds, std::size_t cars, const Trac
         // Below it is where the model's origin is
         shape.middle -= kind.rig->axlesAhead();
     }
+}
+
+void OtherCars::add(const Worn& worn, double ahead, double lane) {
+    cars_.push_back({.kind = worn.kind,
+                     .paint = worn.paint,
+                     .moves = OtherCar(models_[worn.kind]),
+                     .ahead = ahead,
+                     .lane = lane,
+                     .now = {},
+                     .around = {},
+                     .spray = {},
+                     .drawn = {}});
+    seen_.assign(cars_.size(), {});
+}
+
+void OtherCars::setContent(std::vector<Kind> kinds, const std::vector<Worn>& cars, const Track& track) {
+    setKinds(std::move(kinds), track);
+    for (const Worn& worn : cars)
+        add(worn, 0.0, 0.0);
+}
+
+void OtherCars::setContent(std::vector<Kind> kinds, std::size_t cars, const Track& track,
+                           std::optional<double> apart) {
+    setKinds(std::move(kinds), track);
+    apart_ = apart;
     if (kinds_.empty())
         return;
     int ahead = 0;
@@ -87,18 +115,9 @@ void OtherCars::setContent(std::vector<Kind> kinds, std::size_t cars, const Trac
         const std::size_t paint = i / kinds_.size() % kinds_[kind].hidden.size();
         int& place = i % 3 == 2 ? behind : ahead;
         const double away = kNearestRow + kRows / 2.0 * place;
-        cars_.push_back({.kind = kind,
-                         .paint = paint,
-                         .moves = OtherCar(models_[kind]),
-                         .ahead = i % 3 == 2 ? -away : away,
-                         .lane = place % 2 == 0 ? kLane : -kLane,
-                         .now = {},
-                         .around = {},
-                         .spray = {},
-                         .drawn = {}});
+        add({kind, paint}, i % 3 == 2 ? -away : away, place % 2 == 0 ? kLane : -kLane);
         place++;
     }
-    seen_.assign(cars_.size(), {});
 }
 
 Traffic::Wish OtherCars::wish() const {
@@ -258,6 +277,8 @@ void OtherCars::advance(const Player& player, std::span<const std::optional<Driv
         if (!seen_[i].drawn || !car.there)
             continue;
         car.drawn = car.moves.draw(car.now, car.around, seconds);
+        if (isGhost(i))
+            continue;
         if (const auto water = car.moves.sprays(car.now, car.around, sprayReach(around.quality)))
             spray.throwUp(seconds, *water, around.water, car.spray);
     }
@@ -275,8 +296,12 @@ void OtherCars::show(SceneState& state, double seconds) {
     const Vec3& at = state.camera.position;
     const Vector3 eye{at[0], at[1], at[2]};
     const bool mirrors = WetRoad(state.water).mirrorsLamps();
-    for (Car& car : cars_) {
+    for (std::size_t i = 0; i < cars_.size(); i++) {
+        Car& car = cars_[i];
         if (!car.drawn)
+            continue;
+        const double shows = isGhost(i) ? ghostFade(seen_[i].toPlayer) : 1.0;
+        if (shows <= kLeastSeen)
             continue;
         OtherCar::Drawn& drawn = *car.drawn;
         const OtherCarModel& model = models_[car.kind];
@@ -310,6 +335,10 @@ void OtherCars::show(SceneState& state, double seconds) {
         out.tyres = std::move(drawn.tyres);
         out.grime = grimeOn(drawn.road, drawn.grime, car.now.speed);
         out.plainer = car.plainer;
+        if (isGhost(i)) {
+            out.ghost = static_cast<float>(kGhostOpacity * shows);
+            continue;
+        }
         state.othersFootprints.push_back(
             {single(drawn.road),
              {static_cast<float>(model.footprint[0]), static_cast<float>(model.footprint[1])}});

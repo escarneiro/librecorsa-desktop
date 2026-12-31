@@ -48,7 +48,7 @@ DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Gr
             [chance = std::mt19937(std::random_device{}())]() mutable {
                 return std::uniform_real_distribution<>(0.0, 1.0)(chance);
             }),
-      others_(others, track, ground, walls, car_.edges()), limits_(car_, track) {
+      others_(others, track, ground, walls, car_.edges()), online_(track.length()), limits_(car_, track) {
     others_.setPlayerDamage(crew_.damage());
     publish(Clock::now(), true);
     thread_ = std::thread([this] { run(); });
@@ -193,6 +193,11 @@ void DriveThread::finishQualifying() {
     beginRace(session_->seed, RaceSetup(session_->setup), made);
 }
 
+void DriveThread::setOnline(std::vector<OnlineCar> cars, Clock::time_point moment) {
+    const std::lock_guard lock(orders_);
+    onlineGiven_.emplace(std::move(cars), seconds(moment - began_));
+}
+
 void DriveThread::setPaused(bool paused) {
     paused_ = paused;
 }
@@ -245,10 +250,12 @@ DriveStats DriveThread::stats() const {
 
 bool DriveThread::takeOrders() {
     std::vector<std::function<void()>> asked;
+    std::optional<std::pair<std::vector<OnlineCar>, double>> online;
     bool driven = false;
     {
         const std::lock_guard lock(orders_);
         asked.swap(asked_);
+        online = std::exchange(onlineGiven_, std::nullopt);
         input_ = following(input_, given_);
         clearShifts(given_);
         driven = givenAt_ && seconds(Clock::now() - *givenAt_) < kQuietSeconds;
@@ -257,6 +264,8 @@ bool DriveThread::takeOrders() {
         else if (givenAt_)
             rim_.add(*givenRim_, seconds(*givenAt_ - began_));
     }
+    if (online)
+        online_.give(std::move(online->first), online->second);
     for (const auto& change : asked)
         change();
     return driven;
@@ -279,15 +288,20 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
             race->pedals = {.throttle = input_.throttle, .clutch = input_.clutch};
         rollUp(race);
         crew_.stops().inRace(stopsAskedBy(race));
+        online_.drive(car_, moment(i));
+        for (const OnlineCars::Touch& touch : online_.touches())
+            touched_ = {.times = touched_.times + 1, .speed = touch.speed, .car = touch.car};
         if (coolDown_.active())
             crew_.drive(kVehicleStep, coolDown_.input());
         else if (!held || car_.heldOnGrid)
             crew_.drive(kVehicleStep, input_, towHeld_);
+        if (crew_.placed())
+            placements_++;
         others_.drive(kVehicleStep, held ? std::nullopt : crew_.wallBroke());
         judge();
         qualify();
         steps_++;
-        record();
+        record(moment(i));
         feel(moment(i));
         clearShifts(input_);
     }
@@ -385,7 +399,7 @@ void DriveThread::goBackTo(double time) {
     feel(std::nullopt);
 }
 
-void DriveThread::record() {
+void DriveThread::record(double moment) {
     // Slower than that nobody feels another car (m/s)
     constexpr double kFelt = 1.5;
     // Steps
@@ -407,6 +421,13 @@ void DriveThread::record() {
                 }
             }
         }
+    for (const OnlineCars::Touch& touch : online_.touches()) {
+        moments_.touched(touch.car);
+        if (touch.speed > kFelt) {
+            touchedSoFar_.contacts++;
+            touchedSoFar_.contactSpeed = touch.speed;
+        }
+    }
     if (others_.race() == nullptr &&
         (brokenSince_.empty() || brokenSince_.back().second != crew_.damage().parts()))
         brokenSince_.emplace_back(static_cast<double>(recorded_) * kVehicleStep, crew_.damage().parts());
@@ -441,6 +462,10 @@ void DriveThread::record() {
             car.pit = its->inPits;
         }
         recordedCars_.push_back(car);
+    }
+    for (const ReplayCar& car : online_.seen(moment)) {
+        recordedCars_.push_back(car);
+        bests_.push_back(std::nullopt);
     }
     touchedSoFar_.walls = car_.wallImpacts();
     touchedSoFar_.wallSpeed = car_.lastImpact() ? car_.lastImpact()->speed : 0.0;
@@ -616,6 +641,8 @@ void DriveThread::publish(Clock::time_point moment, bool waits) {
     next.drive = stateOf(car_);
     next.drive.steps = steps_;
     next.drive.clutch = input_.clutch;
+    next.drive.touched = touched_;
+    next.drive.placements = placements_;
     next.drive.steerInput = steerInput();
     {
         const std::lock_guard lock(forceLock_);

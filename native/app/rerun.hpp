@@ -17,8 +17,10 @@ namespace lcd {
 /// meanwhile
 class Rerun {
 public:
+    /// @param others other players' cars, where the drive has none of its own
     /// @param drive with at least a second recorded (`canOpen`), paused. Has to live as long
-    Rerun(DriveThread& drive, bool fromStart, bool plays);
+    Rerun(DriveThread& drive, bool fromStart, bool plays,
+          const std::vector<std::optional<DriveThread::Other>>& others);
     static bool canOpen(const DriveThread& drive);
     /// How much there is (s)
     static double recorded(const DriveThread& drive);

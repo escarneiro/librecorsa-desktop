@@ -31,9 +31,10 @@ double Rerun::recorded(const DriveThread& drive) {
     return out;
 }
 
-Rerun::Rerun(DriveThread& drive, bool fromStart, bool plays)
+Rerun::Rerun(DriveThread& drive, bool fromStart, bool plays,
+             const std::vector<std::optional<DriveThread::Other>>& others)
     : player(playerOf(drive, fromStart, plays)), drive_(drive), myself_(drive.state()), car_(myself_) {
-    for (const std::optional<DriveThread::Other>& other : drive.others())
+    for (const std::optional<DriveThread::Other>& other : others)
         themselves_.push_back(other ? *other->state : DriveState{});
     drive_.lookAtReplay([this](const Replay& replay) { highlights_ = findHighlights(replay); });
 }

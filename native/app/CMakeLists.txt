@@ -63,6 +63,8 @@ add_executable(librecorsa-desktop
     mods_model.hpp
     soundtrack.cpp
     soundtrack.hpp
+    online_session.cpp
+    online_session.hpp
     program_restart.cpp
     program_restart.hpp
     qml_overlay.cpp
@@ -111,7 +113,11 @@ add_executable(librecorsa-desktop
     usage_monitor.cpp
     usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_career lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_career lcd_content lcd_core lcd_hud lcd_input lcd_net lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+if(TARGET lcd_online)
+    target_link_libraries(librecorsa-desktop PRIVATE lcd_online)
+    target_compile_definitions(librecorsa-desktop PRIVATE LCD_ONLINE)
+endif()
 # Videos of the replay
 find_package(Qt6 QUIET OPTIONAL_COMPONENTS Multimedia)
 if(TARGET Qt6::Multimedia)

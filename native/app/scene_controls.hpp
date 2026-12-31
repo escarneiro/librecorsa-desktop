@@ -13,6 +13,7 @@
 #include "app/line_guide.hpp"
 #include "app/mfd_model.hpp"
 #include "app/mods_model.hpp"
+#include "app/online_session.hpp"
 #include "app/other_cars.hpp"
 #include "app/race_model.hpp"
 #include "app/race_show.hpp"
@@ -74,6 +75,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QRectF>
+#include <QTimer>
 #include <QVariantMap>
 
 #include <chrono>
@@ -615,6 +617,18 @@ public:
     /// As `raceGhost` was asked; "" for the best
     QString ghostChoice() const { return ghostChoice_; }
     void setGhostFolders(GarageModel::Folders folders) { ghostFolders_ = std::move(folders); }
+    /// Into a room, with the car and circuit that are shown, or out of it
+    /// @throws std::runtime_error when this program was built without that
+    void enterRoom(const OnlineSession::Wish& wish) { enterRoom(std::make_unique<OnlineSession>(wish)); }
+    void enterRoom(std::unique_ptr<OnlineSession> room);
+    void leaveRoom();
+    OnlineSession* online() const { return online_.get(); }
+    /// What the other players in it drive, by their places; none outside a room
+    std::vector<net::SharedRoad::Look> onlineLooks() const;
+    /// They are read: how each of them is drawn
+    /// @param theirs whether it is that very car
+    void setOnlineCars(std::vector<OtherCars::Kind> kinds, const std::vector<OtherCars::Worn>& cars,
+                       std::vector<bool> theirs);
     void setGhostBody(const GhostCar::Body& body) { ghost_.setBody(body); }
     const GhostCar& ghostCar() const { return ghost_; }
     /// What a lap would be kept as now; for its class, and the car that it would be kept for
@@ -950,6 +964,13 @@ private:
                  SceneState& state);
     /// The smoke, the dust and the rest that the tyres leave
     void moveOthers(double seconds, const CarPose& car);
+    /// The other cars about the player's where they are now: another player's, the computer's or a replay's.
+    /// They point to what is gone when the drive is next asked for anything
+    std::vector<std::optional<DriveThread::Other>> othersNow();
+    /// The room goes on, once a picture, or often enough without one
+    void followRoom(double seconds);
+    /// The road that is shared with the others in the room is this circuit, for this car
+    void joinRoad();
     /// What the marshals show at their posts
     void judgePosts(double seconds, const CarPose& car);
     void throwUp(double seconds, const CarPose& car, SceneState& state);
@@ -1247,6 +1268,10 @@ private:
     CarParticles particles_{chance()};
     TyreSpray spray_{chance()};
     OtherCars others_;
+    std::unique_ptr<OnlineSession> online_;
+    std::vector<bool> onlineTheirs_;
+    QTimer roomTimer_;
+    DriveThread::Clock::time_point roomSeen_{};
     GhostCar ghost_;
     /// The lap it drives was chosen, and stays when a better one is driven; else it is the best (the web's
     /// `ghostSourceRef`)

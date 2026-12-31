@@ -18,6 +18,7 @@
 #include "content/model.hpp"
 #include "content/stand_in_driver.hpp"
 #include "content/windscreen.hpp"
+#include "net/shared_road.hpp"
 #include "render/flag_panels_look.hpp"
 #include "render/road_surface.hpp"
 #include "render/start_lamps_look.hpp"
@@ -31,6 +32,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lcd {
@@ -101,7 +103,7 @@ struct FieldWish {
 /// One of their models
 struct LoadedFieldCar {
     /// None: the player's car
-    std::unique_ptr<LoadedCar> own;
+    std::shared_ptr<const LoadedCar> own;
     /// As drawn from farther away
     CarLevels levels;
     /// The liveries they wear: one at least
@@ -110,6 +112,20 @@ struct LoadedFieldCar {
 
 /// @throws std::exception as loadCar does, or for an id that isn't listed or that can't be driven
 std::vector<LoadedFieldCar> loadField(const FieldWish& wish, const GameContent& game, const LoadedCar& player);
+
+/// The cars of the other players in a room, as each says what it is
+struct LoadedOnline {
+    std::vector<LoadedFieldCar> field;
+    /// Of each of them: its place in `field` and among that one's liveries
+    std::vector<std::pair<std::size_t, std::size_t>> worn;
+    /// Whether the model is that very car, not only one that stands in for it
+    std::vector<bool> theirs;
+};
+/// @param player the shown car: listed id and vehicle model
+/// @param before models that are there already
+/// @throws std::exception as loadCar does
+LoadedOnline loadOnline(const std::vector<net::SharedRoad::Look>& looks, const GameContent& game,
+                        const LoadedCar& player, const std::vector<std::shared_ptr<const LoadedCar>>& before);
 
 struct LoadedTrack {
     /// Its `track_data.json`

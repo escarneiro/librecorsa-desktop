@@ -2,6 +2,7 @@
 
 #include "core/jsmath.hpp"
 #include "sim/car_outline.hpp"
+#include "sim/vehicle_parts.hpp"
 
 #include <cmath>
 #include <limits>
@@ -66,6 +67,13 @@ ContactBox boxAround(std::span<const GroundPoint> outline) {
 
 ContactBox contactBoxOf(const CarData& car, const Compound& tyres) {
     return car.chassis.plan.empty() ? ContactBox{} : boxAround(carOutline(car, tyres));
+}
+
+GroundPoint noseOf(const Quaternion& q) {
+    const double x = 2.0 * (q.x * q.z + q.w * q.y);
+    const double z = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
+    const double size = orElse(js::hypot(x, z), 1.0);
+    return {x / size, z / size};
 }
 
 std::optional<CarContact> contactOf(const ContactBody& a, const ContactBody& b, double bounce,

@@ -121,6 +121,11 @@ private:
     /// The ghost is to look like this listed car; "" for the player's (SceneControls::ghostCarAsked)
     void askGhost(const std::string& carId);
     void finishGhost();
+    /// The other players' cars in a room: read as they come, and shown once they are ready
+    void followOnline();
+    /// The field's models as OtherCars takes them
+    std::vector<OtherCars::Kind> kindsOf(const std::vector<LoadedFieldCar>& field,
+                                         const std::vector<std::unique_ptr<CarRig>>& rigs) const;
 
     /// What a loading gives
     struct Loaded {
@@ -154,6 +159,12 @@ private:
     std::string ghostWanted_;
     std::string ghostReading_;
     std::future<std::unique_ptr<LoadedCar>> ghostLoading_;
+    /// The room's cars as they were last read, for which car of the player's, and those being read
+    std::vector<net::SharedRoad::Look> onlineLooks_;
+    std::string onlineBeside_;
+    std::vector<net::SharedRoad::Look> onlineReading_;
+    std::string onlineReadingBeside_;
+    std::future<std::optional<LoadedOnline>> onlineLoading_;
     Recording recording_;
     /// Asked for and not loading yet ("" for none)
     std::string wantCar_;

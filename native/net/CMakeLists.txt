@@ -3,6 +3,8 @@ find_package(ICU REQUIRED COMPONENTS uc)
 add_library(lcd_net STATIC
     car_packet.cpp
     car_packet.hpp
+    car_sign.cpp
+    car_sign.hpp
     checks.cpp
     checks.hpp
     driver_code.cpp
@@ -21,6 +23,8 @@ add_library(lcd_net STATIC
     room_code.hpp
     room_connection.cpp
     room_connection.hpp
+    shared_road.cpp
+    shared_road.hpp
     state_relay.cpp
     state_relay.hpp
     wire.hpp)

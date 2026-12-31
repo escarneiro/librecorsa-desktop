@@ -149,6 +149,10 @@ add_library(lcd_sim STATIC
     trackside_cameras.cpp
     trackside_cameras.hpp
     show_cameras.hpp
+    online_cars.cpp
+    online_cars.hpp
+    online_contact.cpp
+    online_contact.hpp
     own_line.cpp
     own_line.hpp
     own_pace.cpp

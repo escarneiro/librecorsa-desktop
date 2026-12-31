@@ -4,6 +4,7 @@
 #include "sim/cool_down.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
+#include "sim/online_cars.hpp"
 #include "sim/pit_crew.hpp"
 #include "sim/player_limits.hpp"
 #include "sim/replay.hpp"
@@ -105,6 +106,10 @@ public:
     /// @param time as `Replay::record`'s
     void flashback(double time);
 
+    /// The other players' cars, in a room: each picture anew, where they are at its moment. No computer's
+    /// cars then
+    void setOnline(std::vector<OnlineCar> cars, Clock::time_point moment);
+
     /// How one of the other cars is driven, by `DriveState::others`' place: always the same
     const DriverProfile& driverOf(std::size_t other) const { return others_.drivers().at(other)->profile(); }
 
@@ -167,7 +172,8 @@ private:
     /// They count from the start in a new run
     void followRun();
     /// After each step, for the replay
-    void record();
+    /// @param moment of the step (seconds since the thread began)
+    void record(double moment);
     void forgetReplay();
     void goBackTo(double time);
     /// From the state to a moment (s)
@@ -181,6 +187,9 @@ private:
     Traffic others_;
     /// They are on the circuit
     bool othersOut_ = false;
+    OnlineCars online_;
+    DriveState::Touched touched_;
+    std::uint64_t placements_ = 0;
     CoolDown coolDown_;
     struct Session {
         QualifyingClock clock;
@@ -222,6 +231,7 @@ private:
     std::optional<Clock::time_point> givenAt_;
     std::optional<double> givenRim_;
     std::vector<std::function<void()>> asked_;
+    std::optional<std::pair<std::vector<OnlineCar>, double>> onlineGiven_;
     std::atomic<bool> towHeld_ = false;
 
     std::atomic<bool> paused_ = false;

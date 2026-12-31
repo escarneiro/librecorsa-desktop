@@ -60,6 +60,9 @@ private:
     const char* tryMfd();
     /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them
     const char* tryPits();
+    /// Other players on the road, over many frames
+    /// @param done set at its end
+    const char* tryOnline(bool& done);
     const char* tryDamage();
     /// The HUD's tyres, fuel and electronics against the car's own
     const char* tryBlade();
@@ -153,6 +156,9 @@ private:
     int frames_ = 0;
     /// Whether the pit lane was tried, and how many frames it was then drawn for
     int pitFrames_ = 0;
+    /// Which part of the room with made-up players it is at, and since how many frames
+    int onlineStep_ = 0;
+    int onlineFrames_ = 0;
     FrameTimings timings_;
     const char* inputProblem_ = "the interface was never tried";
     /// Of the drive, before the car was left

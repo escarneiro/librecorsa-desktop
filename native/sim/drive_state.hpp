@@ -116,6 +116,15 @@ struct DriveState {
     std::uint64_t hardHits = 0;
     /// And other cars, of the computer's only: once a step in which they touch
     std::uint64_t touches = 0;
+    /// The player's, by another player's (OnlineCars): how many, and how fast they closed the last time
+    /// (m/s), and on whom (as ReplayCar::id)
+    struct Touched {
+        std::uint64_t times = 0;
+        double speed = 0.0;
+        int car = 0;
+    } touched;
+    /// The player's car was put somewhere, not driven there: how many times
+    std::uint64_t placements = 0;
     ChassisReading chassis;
     /// The driven wheels': their mean speed (rad/s; NaN if nobody knows), and the torque of both (Nm,
     /// negative on the overrun)

@@ -158,6 +158,7 @@ add_executable(lcd_content_tests
     flying_start_test.cpp
     pit_visit_test.cpp
     cars_together_test.cpp
+    online_contact_test.cpp
     probe_slope_test.cpp
     drive_probe_test.cpp
     survey_probe_test.cpp
@@ -229,7 +230,8 @@ add_executable(lcd_net_tests
     remote_cars_test.cpp
     room_connection_test.cpp
     room_messages_test.cpp
-    room_test.cpp)
+    room_test.cpp
+    shared_road_test.cpp)
 target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 target_link_libraries(lcd_net_tests PRIVATE lcd_net nlohmann_json::nlohmann_json)
 target_compile_definitions(lcd_net_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")

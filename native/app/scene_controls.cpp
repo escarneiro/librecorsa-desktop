@@ -396,6 +396,7 @@ void SceneControls::setContent(Content content) {
     trackId_ = std::move(content.trackId);
     shown_ = std::move(content.shown);
     showWornLivery();
+    joinRoad();
     startDay();
     if (carId_ == ownCar_ && !careerAsked_) {
         ownCar_.clear();
@@ -674,7 +675,8 @@ void SceneControls::setLive(bool live) {
         setFlying(false);
         setDriving(false);
         setTitle(false);
-        Traffic::Wish others = others_.wish();
+        // In a room all the others are people
+        Traffic::Wish others = online_ ? Traffic::Wish() : others_.wish();
         if (careerDrive_)
             others.drivers = careerDrive_->drivers();
         live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_, walls_, others);
@@ -796,7 +798,7 @@ void SceneControls::restart() {
 }
 
 void SceneControls::startOthers() {
-    if (others_.about())
+    if (others_.about() && !online_)
         live_->startOthers(std::random_device{}(), damageLevelNamed(settings_.practiceDamage));
 }
 
@@ -1002,7 +1004,7 @@ bool SceneControls::openReplay(bool fromStart, bool plays) {
     live_->setPaused(true);
     if (std::exchange(livePaused_, false))
         emit pausedChanged();
-    rerun_ = std::make_unique<Rerun>(*live_, fromStart, plays);
+    rerun_ = std::make_unique<Rerun>(*live_, fromStart, plays, othersNow());
     replayModel_.open(*rerun_, raceDrivers());
     // A mod's by its own name
     clip_.open(*rerun_, trackId_.substr(trackId_.rfind('/') + 1));
@@ -1802,6 +1804,15 @@ double SceneControls::qualifyingWanted() const {
 }
 
 RaceDrivers SceneControls::raceDrivers() const {
+    if (online_ && online_->road() != nullptr) {
+        RaceDrivers out{.codes = {}, .playerColour = settings_.driverColour};
+        for (const net::SharedRoad::Seat& seat : online_->road()->seats()) {
+            out.codes.push_back(seat.info.code);
+            out.colours.push_back(QColor(QString::fromStdString(seat.info.colour)).rgb() & 0xFFFFFFU);
+        }
+        out.codes.push_back(settings_.driverCode);
+        return out;
+    }
     if (!careerDrive_ || !careerDrive_->races())
         return RaceDrivers::of(settings_, others_.count() + 1);
     RaceDrivers out = RaceDrivers::of(settings_, careerDrive_->drivers());
@@ -2164,7 +2175,7 @@ LapConditions SceneControls::lapConditions() const {
     out.realism = settings_.realism;
     out.revision = lapRevision(data_->model);
     out.compound = kCompoundSlotNames[static_cast<std::size_t>(compound_)];
-    out.damage = !race_ && others_.count() == 0 && settings_.practiceDamage != "off";
+    out.damage = !race_ && !online_ && others_.count() == 0 && settings_.practiceDamage != "off";
     if (live_) {
         const DriveState& car = live_->state();
         out.assists =
@@ -3152,9 +3163,11 @@ void SceneControls::followSpotter(double now) {
     const DriveState& mine = live_->state();
     std::vector<Vector3>& about = spotterCars_;
     about.clear();
-    for (const std::optional<DriveThread::Other>& other : live_->others(since_))
-        if (other)
-            about.push_back(other->state->pose.position);
+    const std::vector<std::optional<DriveThread::Other>> others = othersNow();
+    const std::vector<bool> ghosts = online_ ? online_->ghosts() : std::vector<bool>();
+    for (std::size_t i = 0; i < others.size(); i++)
+        if (others[i] && !(i < ghosts.size() && ghosts[i]))
+            about.push_back(others[i]->state->pose.position);
     if (beside_)
         about.push_back(mine.pose.position + rotated({*beside_, 0.0, 0.0}, mine.pose.orientation));
     const Spotter::Said said =
@@ -3212,8 +3225,8 @@ const HeardCars& SceneControls::hearField(const Camera& camera) {
     // Before the others: what they point to is gone when the drive is next asked for anything
     const DriveState* mine = followed ? &rerun_->car() : nullptr;
     return heardField_.hear(
-        rerun_ ? rerun_->others() : live_->others(since_), [this](std::size_t i) { return soundOfOther(i); },
-        followed, mine, by, std::chrono::duration<double>(since_.time_since_epoch()).count(), !rerun_);
+        othersNow(), [this](std::size_t i) { return soundOfOther(i); }, followed, mine, by,
+        std::chrono::duration<double>(since_.time_since_epoch()).count(), !rerun_);
 }
 
 void SceneControls::keepClipSound() {
@@ -3320,6 +3333,7 @@ SceneState SceneControls::drawn() {
 
     followReplay(seconds);
     steer();
+    followRoom(seconds);
     followLaps();
     const bool driven = driving_ || live_;
     CarPose car = parked_;
@@ -3591,7 +3605,8 @@ void SceneControls::moveOthers(double seconds, const CarPose& car) {
     // Last: what they point to is gone when the drive is next asked for anything
     std::vector<std::optional<DriveThread::Other>> driven;
     if (live_)
-        driven = rerun_ ? rerun_->others() : live_->others(since_);
+        driven = othersNow();
+    others_.setGhosts(online_ && !rerun_ ? online_->ghosts() : std::vector<bool>());
     others_.advance(
         player, driven, podium,
         {.lamps = lamps,
@@ -3603,6 +3618,112 @@ void SceneControls::moveOthers(double seconds, const CarPose& car) {
          .camera = lastEye_,
          .now = std::chrono::duration<double>(since_.time_since_epoch()).count()},
         groundShown(), spray_, seconds);
+}
+
+std::vector<std::optional<DriveThread::Other>> SceneControls::othersNow() {
+    return rerun_ ? rerun_->others() : online_ ? online_->others() : live_->others(since_);
+}
+
+void SceneControls::enterRoom(std::unique_ptr<OnlineSession> room) {
+    leaveRoom();
+    // The computer's cars of the drive so far aren't in the room
+    const bool again = live_ && others_.about();
+    const bool drivesItself = autopilot();
+    if (again)
+        setLive(false);
+    online_ = std::move(room);
+    if (again) {
+        setLive(true);
+        setAutopilot(drivesItself);
+    }
+    online_->setDriver(settings_);
+    joinRoad();
+    // Behind other windows no picture is drawn, and the others would lose this car
+    roomTimer_.setInterval(20);
+    connect(&roomTimer_, &QTimer::timeout, this, [this] {
+        const auto now = Clock::now();
+        constexpr auto kNoPicture = std::chrono::milliseconds(100);
+        if (!online_ || now - since_ < kNoPicture)
+            return;
+        followRoom(std::chrono::duration<double>(now - roomSeen_).count());
+    });
+    roomTimer_.start();
+}
+
+void SceneControls::leaveRoom() {
+    if (!online_)
+        return;
+    // Its cars are no longer drawn
+    closeReplay();
+    roomTimer_.stop();
+    disconnect(&roomTimer_, nullptr, this, nullptr);
+    online_.reset();
+    if (live_)
+        live_->setOnline({}, Clock::now());
+    others_.setContent({}, 0, *track_);
+    gatherSounds();
+}
+
+void SceneControls::joinRoad() {
+    if (!online_)
+        return;
+    onlineTheirs_.clear();
+    if (!data_) {
+        online_->setRoad(std::nullopt);
+        return;
+    }
+    const ContentCar* listed = game_ ? game_->car(carId_) : nullptr;
+    std::size_t skin = 0;
+    if (listed != nullptr)
+        if (const ManifestSkin* worn = wornSkin(*listed, settings_.carSkins))
+            skin = static_cast<std::size_t>(worn - listed->skins.data());
+    online_->setRoad(OnlineSession::Driven{
+        .track = *track_, .car = *data_, .trackId = trackId_, .carId = carId_, .skin = skin});
+}
+
+std::vector<net::SharedRoad::Look> SceneControls::onlineLooks() const {
+    std::vector<net::SharedRoad::Look> out;
+    if (online_ && online_->road() != nullptr)
+        for (const net::SharedRoad::Seat& seat : online_->road()->seats())
+            out.push_back(seat.look);
+    return out;
+}
+
+void SceneControls::setOnlineCars(std::vector<OtherCars::Kind> kinds,
+                                  const std::vector<OtherCars::Worn>& cars, std::vector<bool> theirs) {
+    others_.setContent(std::move(kinds), cars, *track_);
+    onlineTheirs_ = std::move(theirs);
+    const std::size_t before = sounds_.size();
+    gatherSounds();
+    // It knows only the sounds it began with
+    if (live_ && sound_ && sounds_.size() != before)
+        startSound(heardAs_);
+}
+
+void SceneControls::followRoom(double seconds) {
+    if (!online_)
+        return;
+    const auto now = Clock::now();
+    roomSeen_ = now;
+    online_->setDriver(settings_);
+    std::optional<OnlineSession::Own> own;
+    if (live_)
+        own.emplace(
+            OnlineSession::Own{.car = live_->state(), .pose = {}, .seconds = seconds, .parked = waiting()});
+    if (own)
+        own->pose = live_->pose(now);
+    online_->advance(
+        now, own,
+        [this](std::size_t seat) -> std::optional<net::SharedRoad::Built> {
+            if (seat >= others_.count() || seat >= onlineTheirs_.size())
+                return std::nullopt;
+            const std::optional<CarData>& data = others_.seated(seat).car.data;
+            return net::SharedRoad::Built{others_.model(seat),
+                                          onlineTheirs_[seat] && data ? &*data : nullptr};
+        },
+        groundShown());
+    if (live_ && online_->road() != nullptr)
+        live_->setOnline(online_->road()->forDrive(), now);
 }
 
 void SceneControls::judgePosts(double seconds, const CarPose& car) {
@@ -3627,7 +3748,7 @@ void SceneControls::judgePosts(double seconds, const CarPose& car) {
                                       .velocity = car.velocity,
                                       .s = mine.place.s,
                                       .racing = race.racing}};
-    const std::vector<std::optional<DriveThread::Other>> others = live_->others(since_);
+    const std::vector<std::optional<DriveThread::Other>> others = othersNow();
     for (std::size_t i = 0; i < others.size(); i++)
         if (others[i])
             cars.push_back({.id = i + 1,

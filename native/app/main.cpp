@@ -219,6 +219,14 @@ int main(int argc, char** argv) {
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
+    const QCommandLineOption roomServer(
+        "room-server",
+        "A room server's address, ws://127.0.0.1:8787/api say, for --room-host and --room-join.", "address");
+    const QCommandLineOption roomHost(
+        "room-host",
+        "With --player or --autopilot: opens a room of that code there, or of a new one for \"-\".", "code");
+    const QCommandLineOption roomJoin("room-join", "The same, but goes into somebody's room.", "code");
+    options.addOptions({roomServer, roomHost, roomJoin});
     options.addOptions({effects, weather,    time,      graphics,       validate,     shadows,    selfTest,
                         timings, tone,       carFile,   trackFile,      modFolder,    view,       at,
                         braking, dirt,       recording, drive,          autopilot,    player,     feedback,
@@ -613,6 +621,20 @@ int main(int argc, char** argv) {
                 window.scene().setLive(true);
             if (!window.scene().live())
                 return fail("This car has no physics to drive it with");
+            if (options.isSet(roomHost) || options.isSet(roomJoin)) {
+                const bool hosts = options.isSet(roomHost);
+                const QString code = options.value(hosts ? roomHost : roomJoin);
+                if (!options.isSet(roomServer))
+                    return fail("A room needs --room-server");
+                try {
+                    window.scene().enterRoom({.server = options.value(roomServer).toStdString(),
+                                              .code = code == "-" ? std::string() : code.toStdString(),
+                                              .password = {},
+                                              .hosts = hosts});
+                } catch (const std::exception& e) {
+                    return fail(QString::fromUtf8(e.what()));
+                }
+            }
             if (options.isSet(replay)) {
                 const QStringList when = options.value(replay).split(',');
                 const double speed = when.size() > 1 ? when[1].toDouble() : 1.0;

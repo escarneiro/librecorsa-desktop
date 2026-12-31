@@ -31,8 +31,7 @@ struct FieldCar {
     Grime grime;
     /// It is far enough from the player's car to be drawn plainer (CarLevels::Part::middle)
     bool plainer = false;
-    /// How much is seen of one that is only a ghost: whole, clean and without a shadow. One at most in a
-    /// frame
+    /// How much is seen of one that is only a ghost: whole, clean and without a shadow
     std::optional<float> ghost{};
 };
 
@@ -74,16 +73,17 @@ public:
 
     /// How many cars the scene showed in the last frame, by how plain they were
     const std::array<std::size_t, ModelParts::kLevels>& shown() const { return shown_; }
-    /// Whether it showed the ghost
-    bool ghostShown() const { return pictures_[kScene].ghost; }
+    /// Whether it showed a ghost
+    bool ghostShown() const { return !pictures_[kScene].ghosts.empty(); }
 
 private:
     // The pictures of a frame: the sun's maps, the scene, and those aside
     static constexpr std::size_t kScene = kSunCascades;
     static constexpr std::size_t kFirstAside = kScene + 1;
     static constexpr std::size_t kPictures = kFirstAside + ModelView::kAside;
-    /// In `Frame::seen` for each: the cars twice (Group), and the ghost
-    static constexpr std::size_t kSeenEach = 2 * kMostCars + 1;
+    /// In `Frame::seen` for each: the cars twice (Group), and the ghosts
+    static constexpr std::size_t kGhosts = 2 * kMostCars;
+    static constexpr std::size_t kSeenEach = 3 * kMostCars;
 
     /// Cars of one kind in a picture, in the same paint and as plain
     struct Group {
@@ -98,7 +98,8 @@ private:
         /// By kind
         std::vector<std::vector<Group>> groups;
         bool turned = false;
-        bool ghost = false;
+        /// In `cars_`, the farthest first
+        std::vector<std::uint32_t> ghosts;
         Vec3 eye{};
     };
     struct Model {
@@ -141,7 +142,10 @@ private:
     /// @param level of each of cars_, or none where the picture doesn't show it
     void group(std::size_t picture, std::span<const std::optional<std::size_t>> levels, const Vec3& eye);
     void draw(VkCommandBuffer commands, std::size_t picture, const Both& pipelines, bool seeThrough) const;
-    void drawGhost(VkCommandBuffer commands, std::size_t picture, const Both& pipelines) const;
+    void drawGhosts(VkCommandBuffer commands, std::size_t picture, const Both& pipelines) const;
+    /// @param ghost by its place in `Picture::ghosts`
+    void drawGhost(VkCommandBuffer commands, std::size_t picture, const Both& pipelines,
+                   std::size_t ghost) const;
     /// What of a part's look isn't in the pipeline, and which part it is
     static void setPart(VkCommandBuffer commands, const Pipeline& pipeline, const ModelParts& parts,
                         const ModelParts::Part& part, bool turned);
@@ -173,8 +177,8 @@ private:
     double farPixels_ = 0.0;
     bool wet_ = false;
     /// In cars_, and where its nodes are, for the order of its parts
-    std::optional<std::uint32_t> ghost_;
-    std::vector<Mat4> ghostNodes_;
+    /// Of the ghosts, by their place in `cars_`
+    std::map<std::uint32_t, std::vector<Mat4>> ghostNodes_;
     std::array<Picture, kPictures> pictures_;
     std::array<std::size_t, ModelParts::kLevels> shown_{};
 };
