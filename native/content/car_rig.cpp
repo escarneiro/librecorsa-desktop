@@ -104,14 +104,16 @@ void CarRig::placeEyes(const Model& model) {
         }
     }
     for (std::optional<CarEye>& eye : eyes_)
-        if (eye)
-            eye->position.y -= bodyDrop_;
+        if (eye) {
+            eye->position = transformed(eye->position, bodyPlace_);
+            eye->pitch += seat_.tilt;
+        }
 }
 
 // The steering wheel on the screen turns like the player's own, as far as the car's turns
-CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double middle)
+CarRig::CarRig(const Model& model, const BodySeat& seat, double wheelLock, double middle)
     : driver_(CarDriver::in(model)), lamps_(model, middle),
-      fumes_(effectsIn(carNotes(model, threeTree(model, "")))), bodyDrop_(bodyDrop),
+      fumes_(effectsIn(carNotes(model, threeTree(model, "")))), seat_(seat), bodyPlace_(seat.place()),
       steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
@@ -174,7 +176,7 @@ Matrix CarRig::axes(const CarPose& car, const CarShape& shape) {
 }
 
 Matrix CarRig::body(const CarPose& car, const CarShape& shape) const {
-    return multiply(axes(car, shape), moved({0.0, -bodyDrop_, 0.0}));
+    return multiply(axes(car, shape), bodyPlace_);
 }
 
 Matrix CarRig::onRoad(const CarPose& car, const CarShape& shape) const {
@@ -221,8 +223,8 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
         local = multiply(local, turnedZ(car.steering * steeringLock_));
     }
     const Matrix place = axes(car, shape);
-    const Matrix bodyPlace = lean != nullptr ? multiply(multiply(place, *lean), moved({0.0, -bodyDrop_, 0.0}))
-                                             : body(car, shape);
+    const Matrix bodyPlace =
+        lean != nullptr ? multiply(multiply(place, *lean), bodyPlace_) : body(car, shape);
     std::vector<Matrix> out = posed.worldMatrices();
     for (std::size_t i = 0; i < out.size(); i++)
         out[i] = multiply(onWheel_[i] ? place : bodyPlace, out[i]);

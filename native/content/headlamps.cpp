@@ -198,7 +198,7 @@ void Headlamps::placeRear(const std::vector<Place>& lamps) {
 }
 
 Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::string& classId, double middle,
-                     double bodyDrop) {
+                     const BodySeat& seat) {
     const Usual& usual = usualOf(classId);
     any_ = usual.front;
     colour_ = linearOf(usual.colour);
@@ -230,8 +230,9 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             notes.contains("wheelCentres") ? threeIn(notes["wheelCentres"], wheel) : std::nullopt;
         return centre ? std::optional((*centre)[2]) : std::nullopt;
     };
+    const Matrix bodyPlace = seat.place();
     const Vector3 toChassis{
-        0.0, -bodyDrop, middle - 0.5 * (axle("WHEEL_LF").value_or(1.5) + axle("WHEEL_LR").value_or(-1.5))};
+        0.0, 0.0, middle - 0.5 * (axle("WHEEL_LF").value_or(1.5) + axle("WHEEL_LR").value_or(-1.5))};
 
     // Those the mod places itself
     std::vector<Place> frontLights;
@@ -245,7 +246,7 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             continue;
         const bool front = kind == "headlight";
         const auto [x, y, z] = *position;
-        const Vector3 at = Vector3{x, y, z} + toChassis;
+        const Vector3 at = transformed({x, y, z}, bodyPlace) + toChassis;
         // The converter puts a lamp whose part it doesn't find in the middle of the car
         if (front ? at.z <= kEnds : at.z >= -kEnds)
             continue;
@@ -346,8 +347,8 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
         LampBox box = boxOf(model, mesh);
         if (box.empty())
             continue;
-        box.low = box.low + toChassis;
-        box.high = box.high + toChassis;
+        box.low = transformed(box.low, bodyPlace) + toChassis;
+        box.high = transformed(box.high, bodyPlace) + toChassis;
         const auto across = [&](double height) {
             return box.high.y >= height - 0.16 && box.low.y <= height + 0.16;
         };

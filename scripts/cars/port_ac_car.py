@@ -772,6 +772,9 @@ PRESETS = {
         skin_variants={'5_sebring_1967': 'sebring'},
     ),
 }
+# A body standing further than this from its place in the model at rest (m) is a mistake in its data
+BODY_REST_MAX = 0.15
+
 # What an automatic preset can't find in a car's data, by car folder: shift lights a script drives rather than
 # digital_instruments.ini (`rev_leds`, as read_rev_leds gives them, on the body nodes `led_nodes`)
 AUTO_EXTRAS = {
@@ -3057,8 +3060,24 @@ def synthetic_model(spec):
     return materials, nodes
 
 
+def body_rest(stance, shift, front_wheel, rear_wheel):
+    """How much higher (m) than in the model the body stands over each axle at rest, for the CAR node's `bodyRest`.
+    `stance` (--stance): the height of the kn5's origin over the road at the front and rear axle and its pitch about that
+    origin (degrees, + nose down). `shift` put the model's tyres on the road. None without one, or with one no car has"""
+    if not stance:
+        return None
+    front, rear, pitch = stance
+    slope = math.tan(math.radians(pitch))
+    rise = {'front': front - shift[1] - slope * front_wheel[2], 'rear': rear - shift[1] - slope * rear_wheel[2]}
+    if not all(math.isfinite(v) and abs(v) <= BODY_REST_MAX for v in rise.values()):
+        print(f'  body at rest: {rise} is no place for it, left as modelled')
+        return None
+    print(f"  body at rest: {rise['front'] * 1000:+.1f} mm at the front axle, {rise['rear'] * 1000:+.1f} mm at the rear")
+    return {k: round(float(v), 4) for k, v in rise.items()}
+
+
 def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_tex, jpeg_quality, loaded=None,
-         ext_state=None):
+         ext_state=None, stance=None):
     MATERIALS = preset['materials']
     kn5_path = os.path.join(car_dir, kn5_name or preset.get('kn5') or f'{os.path.basename(os.path.normpath(car_dir))}.kn5')
     textures, materials, nodes = loaded if loaded is not None else read_kn5(kn5_path)
@@ -3771,6 +3790,7 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
         'wheelCentres': wheel_centres,
         'tyreRadius': tyre_radius,
         'tyreHalfWidth': tyre_half_width,
+        **({'bodyRest': rest} if (rest := body_rest(stance, shift, lf, lr)) else {}),
         'wheelbaseM': round(lf[2] - lr[2], 5),
         'trackWidthM': {'front': round(lf[0] - rf[0], 5), 'rear': round(lr[0] - rr[0], 5)},
         'steer': {'pivot': r3(pivot), 'columnAxis': [round(float(v), 5) for v in column]},
@@ -3855,6 +3875,9 @@ def main():
     ap.add_argument('--report', default=None,
                     help='also write what was made as JSON: the preset (and what an automatic one found), the rig '
                          'measurements and the skins')
+    ap.add_argument('--stance', default=None, metavar='FRONT,REAR,PITCH',
+                    help="the height (m) of the model's origin over the road at each axle at rest in Assetto Corsa, and "
+                         "its pitch about it (degrees, + nose down): ac-physics-patch.ts `acBodyStance`")
     ap.add_argument('--detect', default=None, metavar='MODEL.json|CAR',
                     help="run an automatic preset's detection on a model described in JSON (`synthetic_model`), or on a "
                          "car folder (beside its own preset's choices, when it has one), and print what it finds")
@@ -3941,7 +3964,8 @@ def main():
     skins_left_out = []
     with np.errstate(all='ignore'):
         extras, skin_files = port(a.car_dir, a.out, preset, a.skin or preset['default_skin'], a.kn5, a.max_tex,
-                                  a.small_tex, a.normal_tex, a.jpeg_quality, loaded=loaded, ext_state=ext_state)
+                                  a.small_tex, a.normal_tex, a.jpeg_quality, loaded=loaded, ext_state=ext_state,
+                                  stance=[float(v) for v in a.stance.split(',')] if a.stance else None)
         if a.skins_out:
             kn5 = os.path.join(a.car_dir, a.kn5 or preset.get('kn5') or
                                f'{os.path.basename(os.path.normpath(a.car_dir))}.kn5')

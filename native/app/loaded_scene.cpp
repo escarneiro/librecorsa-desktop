@@ -46,10 +46,10 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.data = carOfModel(model);
     out.mod = modCarOf(model);
     if (out.data)
-        out.bodyDrop = floorGap(out.model, *out.data).value_or(0.0);
+        out.seat = bodySeatOf(out.model, *out.data);
     const double middle = shapeOf(out.data.value_or(CarData{})).middle;
     out.headlamps = Headlamps(out.model, CarLamps(out.model, middle), out.mod ? out.mod->classId : "road",
-                              middle, out.bodyDrop);
+                              middle, out.seat);
     for (const std::size_t cover : out.headlamps.covers())
         out.model.materials[cover].baseColor[3] = kClearCover;
     out.extras = CarExtras(out.model);

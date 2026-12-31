@@ -1,3 +1,4 @@
+#include "content/body_floor.hpp"
 #include "content/car_rig.hpp"
 #include "content/recorded_drive.hpp"
 #include "content/shadow_casters.hpp"
@@ -201,6 +202,49 @@ TEST_CASE("a body is lowered on its wheels, with the driver") {
         CHECK(lowered(name) == about(0.1));
     REQUIRE(rig.eye(lcd::DrivingView::Cockpit));
     CHECK(rig.eye(lcd::DrivingView::Cockpit)->position.y == about(1.055));
+}
+
+TEST_CASE("a body stands at each axle as the converter noted, on wheels that stay") {
+    lcd::Model model = lcd::loadModel(kCar);
+    const auto still = model.worldMatrices();
+    const auto noted = [&](const std::string& rest) {
+        lcd::Model car = model;
+        car.nodes[nodeOf(car, "CAR")].extras = R"({"wheelbaseM": 3.0)" + rest + "}";
+        return lcd::bodySeatOf(car, {});
+    };
+    const lcd::BodySeat seat = noted(R"(, "bodyRest": {"front": -0.05, "rear": 0.01})");
+    const lcd::CarRig level(model);
+    const lcd::CarRig rig(model, seat);
+    const auto posed = rig.pose(rig.atRest({}, 0.0), {});
+    const auto plain = level.pose(level.atRest({}, 0.0), {});
+    // What of the body is over each axle rises by what was noted for it
+    const lcd::Matrix body =
+        lcd::multiply(posed[nodeOf(model, "BODY")], lcd::inverted(plain[nodeOf(model, "BODY")]));
+    for (const auto& [wheel, rise] : {std::pair{"WHEEL_LF", -0.05}, std::pair{"WHEEL_LR", 0.01}}) {
+        const lcd::Vector3 over = lcd::column(plain[nodeOf(model, wheel)], 3);
+        const lcd::Vector3 low{0.0, 0.0, over.z};
+        CHECK(lcd::transformed(low, body).y == about(rise).epsilon(2e-3).scale(0.0));
+    }
+    for (const char* name : {"WHEEL_LF", "WHEEL_RR", "HUB_LR"})
+        CHECK(posed[nodeOf(model, name)] == plain[nodeOf(model, name)]);
+    // The nose is down, and so is the look from the seat
+    const auto cockpit = lcd::DrivingView::Cockpit;
+    REQUIRE(rig.eye(cockpit));
+    CHECK(rig.eye(cockpit)->pitch - level.eye(cockpit)->pitch ==
+          about(std::atan(-0.06 /
+                          (still[nodeOf(model, "WHEEL_LF")][14] - still[nodeOf(model, "WHEEL_LR")][14]))));
+    CHECK(rig.eye(cockpit)->position.y < level.eye(cockpit)->position.y);
+
+    // None, half of one or one that no car has: by the floor, as without
+    const double byFloor = noted("").drop;
+    CHECK(byFloor == lcd::floorGap(model, {}).value_or(0.0));
+    for (const char* rest :
+         {R"(, "bodyRest": {"front": -0.05})", R"(, "bodyRest": {"front": -0.05, "rear": 0.3})",
+          R"(, "bodyRest": {"front": "low", "rear": 0.0})", R"(, "bodyRest": 3)"}) {
+        CAPTURE(rest);
+        CHECK(noted(rest).drop == byFloor);
+        CHECK(noted(rest).tilt == 0.0);
+    }
 }
 
 TEST_CASE("a car of which only the place is known has its wheels as the model does") {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/body_floor.hpp"
 #include "content/car_driver.hpp"
 #include "content/car_fumes.hpp"
 #include "content/car_lamps.hpp"
@@ -21,10 +22,11 @@ std::optional<CarEye> eyeOf(const Model& model, const char* name);
 /// of them, or with none, is drawn with those parts still.
 class CarRig {
 public:
-    /// @param bodyDrop how far the body, and all on it but the wheels, sits lower than in the model
+    /// @param seat how the body, and all on it but the wheels, stands against the model's
     /// @param wheelLock how far the steering wheel turns lock to lock (degrees), as CarData::wheelLock
     /// @param middle CarShape::middle
-    explicit CarRig(const Model& model, double bodyDrop = 0.0, double wheelLock = 360.0, double middle = 0.0);
+    explicit CarRig(const Model& model, const BodySeat& seat = {}, double wheelLock = 360.0,
+                    double middle = 0.0);
 
     /// From each node's space to the world
     /// @param shape has the place of the axles
@@ -83,7 +85,9 @@ private:
     std::optional<CarDriver> driver_;
     CarLamps lamps_;
     CarFumes fumes_;
-    double bodyDrop_ = 0.0;
+    BodySeat seat_;
+    /// seat_'s
+    Matrix bodyPlace_;
     double axlesAhead_ = 0.0;
     /// Each way
     double steeringLock_ = 0.0;

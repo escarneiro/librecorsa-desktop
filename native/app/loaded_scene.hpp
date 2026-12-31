@@ -2,6 +2,7 @@
 
 #include "audio/car_sound_files.hpp"
 #include "audio/car_sound_player.hpp"
+#include "content/body_floor.hpp"
 #include "content/car_dash.hpp"
 #include "content/car_dents.hpp"
 #include "content/car_extras.hpp"
@@ -67,7 +68,7 @@ struct LoadedCar {
     CarDents dents;
     Headlamps headlamps;
     /// As CarRig takes it
-    double bodyDrop = 0.0;
+    BodySeat seat;
     /// Its physics; none for a model on its own, which can be shown but not driven
     std::optional<CarData> data;
     /// What its liveries change, the one it wears, and that read from its files

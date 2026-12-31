@@ -68,7 +68,7 @@ TEST_CASE("the views on a car are where the web version has them") {
     int own = 0;
     int without = 0;
     for (const Json& car : reference().at("cars")) {
-        const CarRig rig(carWith(car["cameras"], car["driver"]), car["drop"]);
+        const CarRig rig(carWith(car["cameras"], car["driver"]), car["drop"].get<double>());
         own += car["cameras"].contains("shoulder") && car["driver"];
         without += !car["driver"].get<bool>();
         const CarSeat seat{shiftIn(car["seat"]["cockpit"]), shiftIn(car["seat"]["dash"])};

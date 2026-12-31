@@ -21,8 +21,8 @@ import { lutPeakPowerW, turboSteadyBoost } from '../../src/lib/sim/f12026-car/F1
 import type { VehicleModelId } from '../../src/types/f1';
 import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiCar, readLicence } from '../cars/ac-car-info';
 import { creditLicence, isShareable, licenceTextFiles, PERSONAL_USE_NOTE } from '../mods/lib/licences';
-import { acPhysicsPatch, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
-import { lutAt, modDir } from '../lib/mod-data';
+import { acBodyStance, acPhysicsPatch, acShiftSound, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
+import { lutAt, modDir, ModData } from '../lib/mod-data';
 import importer from '../mods/importers/ac-car';
 
 let failed = 0;
@@ -690,6 +690,40 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     check('the rear wing in the base\'s rear wing, with its tables; the body as constants', v('config.aero.wings[1].area') === 0.64 && v('config.aero.wings[1].angleDeg') === 8 && v('config.aero.wings[0].area') === 0 && near(v('config.aero.drag'), 1.4 * 0.32, 1e-5));
     check("the garage's pressures and front camber from setup.ini", JSON.stringify(v('coldPsiRange')) === '[20,34]' && JSON.stringify(v('frontCamberRange')) === '[-3,0]');
     check('the plank under the colliders', JSON.stringify(v('config.aero.plank')) === JSON.stringify({ y: -0.3, frontZ: 2, rearZ: -1.8 }), JSON.stringify(v('config.aero.plank')));
+    {
+      // How the game stands the body: the loaded tyre less BASEY and the spring's travel, and the droop stop holding it down
+      const stood = (id: string, change: (f: string, text: string) => string) => {
+        const dir = join(tmp, id, 'data');
+        for (const [f, text] of Object.entries(INI)) write(join(dir, f), change(f, text));
+        return { dir, mod: new ModData(dir) };
+      };
+      const offset = (f: string, text: string) => (f === 'car.ini' ? text.replace('[BASIC]\n', '[BASIC]\nGRAPHICS_OFFSET=0,-0.35,0.1\nGRAPHICS_PITCH_ROTATION=0.5\n') : text);
+      const G = 9.81;
+      // (its rate at its ideal pressure: 4000 N/m a psi over PRESSURE_STATIC)
+      const tyreAt = (sprungN: number) => 0.31 - (sprungN + 40 * G) / (280000 + 4000 * 6);
+      const [loadF, loadR] = [0.45, 0.55].map((share) => ((1100 - 160) * G * share) / 2);
+      const free = acBodyStance(stood('stance', offset).mod);
+      const wantF = tyreAt(loadF) + 0.12 - (loadF / 120000 - 0.02) - 0.35;
+      const wantR = tyreAt(loadR) + 0.12 - (loadR / 100000 - 0.02) - 0.35;
+      check("the body's height at rest over each axle, with GRAPHICS_OFFSET and its pitch", near(free?.front, wantF, 1e-4) && near(free?.rear, wantR, 1e-4) && free?.pitchDeg === 0.5, JSON.stringify(free));
+      const held = stood('stance-held', (f, text) => (f === 'suspensions.ini' ? text.replace(/BUMPSTOP_DN=0.08(?![\s\S]*BUMPSTOP_DN)/, 'BUMPSTOP_DN=-0.05') : offset(f, text)));
+      const down = acBodyStance(held.mod);
+      check('... and a droop stop engaged at rest holds that axle down at it, not the other', near(down?.front, wantF, 1e-4) && near(down?.rear, tyreAt(loadR) + 0.12 - 0.05 - 0.35, 1e-4), JSON.stringify(down));
+      const cg = (dir: string) => valueAt(acPhysicsPatch(dir, { base: 'bmw-m1-procar' }).file.profile, 'config.chassis.cgHeight') as number;
+      check('... the centre of gravity with it', near(cg(held.dir) - cg(dataDir), 0.55 * ((down?.rear ?? 0) - wantR), 1e-2), `${cg(held.dir)} ${cg(dataDir)}`);
+      check('no offset in the data: no height told', acBodyStance(new ModData(dataDir)) === null);
+      const shift = (text: string) => JSON.stringify(acShiftSound(stood('shift-' + text.length, (f, t) => (f === 'drivetrain.ini' ? text : t)).mod));
+      check(
+        "the gear change's cut and blip for the sound, its points in order; none without them",
+        shift('[GEARBOX]\nAUTO_CUTOFF_TIME=130\n[AUTOBLIP]\nPOINT_0=10\nPOINT_1=160\nPOINT_2=80\nLEVEL=0.5\n') === '{"cutS":0.13,"blip":{"level":0.5,"riseS":0.01,"holdS":0.16,"endS":0.16}}' && shift('[GEARBOX]\nX=1\n') === '{}',
+      );
+      if (uv) {
+        const r = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'pillow', 'python', '-P', '-c',
+          "import sys; sys.path.insert(0, 'scripts/cars'); import port_ac_car as p; f, r = (0.7, 0.3, 1.2), (0.7, 0.3, -1.3); print(p.body_rest([-0.05, -0.03, 1.0], (0, -0.02, 0), f, r), p.body_rest(None, (0, 0, 0), f, r), p.body_rest([0.4, 0.4, 0.0], (0, 0, 0), f, r))"], { encoding: 'utf8' });
+        // 1 degree nose down: 20.9 mm lower at 1.2 m ahead, 22.7 mm higher at 1.3 m behind
+        check("the note on the model: against the shifted model, pitched; none for a height no car has", r.stdout.trim().split('\n').at(-1) === "{'front': -0.0509, 'rear': 0.0127} None None", r.stdout + r.stderr.slice(-300));
+      }
+    }
     const fwd = join(tmp, 'synthetic-fwd', 'data');
     for (const [f, text] of Object.entries(INI)) write(join(fwd, f), f === 'drivetrain.ini' ? text.replace('TYPE=RWD', 'TYPE=FWD') : text);
     const liana = acPhysicsPatch(fwd, { base: 'liana' });

@@ -17,7 +17,7 @@ import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
 import type { ModCarClass, ModSkin } from '../../../src/lib/mods/mod-manifest';
 import type { VehicleModelId } from '../../../src/types/f1';
 import { carModelPath, findKn5, kn5IsPlain, kunosContent, kunosSound, readLicence, readUiCar } from '../../cars/ac-car-info';
-import { acCarFacts, BASE_MODELS, chooseBaseModel, drivablePhysics, notCarriedLines, uiCarFacts, type AcPhysicsPatch } from '../../cars/ac-physics-patch';
+import { acBodyStance, acShiftSound, acCarFacts, BASE_MODELS, chooseBaseModel, drivablePhysics, notCarriedLines, uiCarFacts, type AcPhysicsPatch } from '../../cars/ac-physics-patch';
 import { ModData } from '../../lib/mod-data';
 import { packageCar, type CarSkinSource } from '../lib/car-package';
 import { importTarget, PACKAGE_USAGE, parseImportArgs, type Importer } from '../lib/importer';
@@ -366,12 +366,14 @@ ${PACKAGE_USAGE}`,
       const glb = join(work, `${localId}.glb`);
       const skinsOut = join(work, 'skins');
       const reportPath = join(work, 'report.json');
+      // How high Assetto Corsa stands it on its wheels, as its physics data say
+      const stance = acBodyStance(mod);
       const only = values.skins && values.skins !== 'all' ? values.skins.split(',').map((s) => s.trim()).filter(Boolean) : null;
       try {
         runStep(
           'scripts/cars/port_ac_car.py',
           // The model checked above, named: the porter reads that one and no other
-          [carDir, glb, '--kn5', kn5, '--skins-out', skinsOut, '--report', reportPath, '--max-skins', String(MAX_LIVERIES), ...(only ? ['--skin', only[0], '--skins-only', only.join(',')] : [])],
+          [carDir, glb, '--kn5', kn5, '--skins-out', skinsOut, '--report', reportPath, '--max-skins', String(MAX_LIVERIES), ...(stance ? ['--stance', `${stance.front},${stance.rear},${stance.pitchDeg}`] : []), ...(only ? ['--skin', only[0], '--skins-only', only.join(',')] : [])],
           ['numpy==2.4.3', 'pillow==13.0.0'],
           work,
         );
@@ -414,7 +416,7 @@ ${PACKAGE_USAGE}`,
         try {
           runStep(
             'scripts/audio/port_ac_bank.py',
-            ['--auto', ...banks, '--out', audio, '--limiter', String(topRpm), '--idle', String(idle > 0 ? idle : 1000), '--boost', String(facts.turbo ? 1 : 0), '--source', `${name} (${soundFolder}/sfx)`, '--ffmpeg', 'none'],
+            ['--auto', ...banks, '--out', audio, '--limiter', String(topRpm), '--idle', String(idle > 0 ? idle : 1000), '--boost', String(facts.turbo ? 1 : 0), '--shift', JSON.stringify(acShiftSound(mod)), '--source', `${name} (${soundFolder}/sfx)`, '--ffmpeg', 'none'],
             ['numpy==2.4.3', 'scipy==1.18.1', 'fsb5==1.0', 'soundfile==0.14.0'],
             work,
           );

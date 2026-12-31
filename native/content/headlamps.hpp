@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/body_floor.hpp"
 #include "content/car_lamps.hpp"
 #include "content/model.hpp"
 #include "core/matrix.hpp"
@@ -64,9 +65,9 @@ public:
     /// @param lamps the model's
     /// @param classId ModCar::classId
     /// @param middle CarShape::middle
-    /// @param bodyDrop as CarRig takes it
+    /// @param seat as CarRig takes it
     Headlamps(const Model& model, const CarLamps& lamps, const std::string& classId, double middle,
-              double bodyDrop);
+              const BodySeat& seat);
 
     /// Whether the car has headlamps: a formula car doesn't
     bool any() const { return any_; }
