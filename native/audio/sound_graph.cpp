@@ -80,6 +80,13 @@ void SoundNode::connect(SoundNode& to) {
     to.inputs_.push_back(this);
 }
 
+void SoundNode::connect(SoundNode& to, Param& value) {
+    if (&to.graph_ != &graph_)
+        throw std::logic_error("Sound nodes of two graphs can't be joined");
+    to.movers_.push_back(this);
+    value.inputs_.push_back(this);
+}
+
 const SoundClock& SoundNode::clock() const {
     return graph_.clock();
 }
@@ -135,6 +142,8 @@ void SoundGraph::start(SoundControl* control) {
         state[i] = 1;
         for (SoundNode* input : node->inputs_)
             self(self, input);
+        for (SoundNode* mover : node->movers_)
+            self(self, mover);
         state[i] = 2;
         order_.push_back(node);
     };

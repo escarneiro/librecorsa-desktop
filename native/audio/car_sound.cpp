@@ -8,7 +8,8 @@
 #include <span>
 
 // Ported from the web version's src/lib/sim/CarAudio.ts (CarAudioEngine: buildGraph, loadEngineSounds,
-// loadRealSamples, setEngineVoice, setPaused, setMuted, update, tyreSqueal, bodyworkLevel), in the same order of
+// loadRealSamples, setEngineVoice, setPaused, setMuted, update, kerbSides, updateKerbRoar, resetKerbRoar,
+// kerbRidgeWave, tyreSqueal, bodyworkLevel), in the same order of
 // operations: each parameter gets the same events, and the chance is drawn on in the same order
 
 namespace lcd {
@@ -31,6 +32,54 @@ constexpr std::array<LayerDef, 5> kLayers{{
     {12600.0, 13200.0, 3000.0, false},
     {8760.0, 9500.0, 5500.0, true},
 }};
+
+/// Between a kerb's ridges where the circuit doesn't say (m), and the fastest they come (a second)
+constexpr double kRidgeFallbackM = 0.65;
+constexpr double kMostRidgesHz = 140.0;
+/// A wheel that carries less is in the air (N)
+constexpr double kKerbLeastLoad = 150.0;
+/// Back on the kerbs within this, a side carries straight on (s); and how long its first strike lasts
+constexpr double kKerbReentry = 0.12;
+constexpr double kKerbEdge = 0.05;
+/// The roar's level, and how much of it swells with each ridge
+constexpr double kRoarLevel = 0.57;
+constexpr double kRidgeDepth = 0.4;
+/// Its tone: voiced at this speed (m/s), and how it follows another
+constexpr double kRoarToneSpeed = 120.0 / 3.6;
+constexpr double kRoarLowpassHz = 700.0;
+constexpr double kRoarRattleHz = 1600.0;
+
+/// How far the roar swells with each ridge, so many a second: less as they blur
+double ridgeDepth(double ridgeHz) {
+    return kRidgeDepth - 0.08 * clamp((ridgeHz - 51.0) / 49.0, 0.0, 1.0);
+}
+
+/// The roar's loudness at a speed (m/s)
+double kerbSpeedLevel(double speedMs) {
+    return (0.7 + 0.3 * clamp((speedMs - 4.0) / 36.0, 0.0, 1.0)) *
+           (1.0 + 0.5 * clamp((speedMs - 40.0) / 30.0, 0.0, 1.0));
+}
+
+/// One ridge's swell by its partials: a strike, then dying away
+std::shared_ptr<const WaveTables> ridgeWave(SoundGraph& graph) {
+    constexpr double kDecay = 0.18;
+    constexpr double kRise = 0.02;
+    std::array<float, 24> cosines{};
+    std::array<float, 24> sines{};
+    const double k = 1.0 - js::exp(-1.0 / kDecay);
+    for (std::size_t h = 1; h <= cosines.size(); h++) {
+        const double w = 2.0 * kPi * static_cast<double>(h);
+        const double den = 1.0 / (kDecay * kDecay) + w * w;
+        const double dr = k / kDecay / den;
+        const double di = (-k * w) / den;
+        const double rden = 1.0 + (w * kRise) * (w * kRise);
+        const double lr = 1.0 / rden;
+        const double li = (-w * kRise) / rden;
+        cosines[h - 1] = static_cast<float>(2.0 * (dr * lr - di * li));
+        sines[h - 1] = static_cast<float>(-2.0 * (dr * li + di * lr));
+    }
+    return wavesOf(graph, cosines, sines);
+}
 
 /// The mix's level at full volume (the web's `gateLevel`), 0 while paused
 float gateLevel(bool paused) {
@@ -243,7 +292,47 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     scrubGain_->connect(*compressor_);
     scrub.startAt(0.0);
 
-    // (The kerbs' rumble and roar come here in the web's graph: not yet)
+    // The kerbs' rumble: a low triangle as fast as the ridges come
+    kerbOsc_ = &graph.add<OscillatorNode>(440.0f, OscillatorNode::Shape::Triangle);
+    kerbOsc_->frequency.set(58.0f);
+    kerbFilter_ = &filter(graph, BiquadNode::Type::Lowpass, 155.0f);
+    kerbGain_ = &gain(graph, 0.0f);
+    kerbOsc_->connect(*kerbFilter_);
+    kerbFilter_->connect(*kerbGain_);
+    kerbGain_->connect(*compressor_);
+    kerbOsc_->start(0.0);
+
+    // Their roar: low noise with a little rattle, on each side swelling with each ridge crossed there
+    auto& roar = loop(graph, noise_);
+    kerbRoarLow_ = &filter(graph, BiquadNode::Type::Lowpass, static_cast<float>(kRoarLowpassHz), 0.7f);
+    kerbRoarRattle_ = &filter(graph, BiquadNode::Type::Bandpass, static_cast<float>(kRoarRattleHz), 1.2f);
+    auto& roarBed = gain(graph, 10.0f);
+    auto& rattleMix = gain(graph, 7.5f);
+    roar.connect(*kerbRoarLow_);
+    kerbRoarLow_->connect(roarBed);
+    roar.connect(*kerbRoarRattle_);
+    kerbRoarRattle_->connect(rattleMix);
+    const auto waves = ridgeWave(graph);
+    for (std::size_t i = 0; i < kerbSides_.size(); i++) {
+        KerbSide& side = kerbSides_[i];
+        side.swell = &gain(graph, static_cast<float>(1.0 - kRidgeDepth));
+        roarBed.connect(*side.swell);
+        rattleMix.connect(*side.swell);
+        side.ridges = &graph.add<OscillatorNode>(440.0f, waves);
+        side.ridges->frequency.set(40.0f);
+        side.depth = &gain(graph, static_cast<float>(kRidgeDepth));
+        side.ridges->connect(*side.depth);
+        side.depth->connect(*side.swell, side.swell->gain);
+        side.level = &gain(graph, 0.0f);
+        side.swell->connect(*side.level);
+        auto& panner = graph.add<StereoPannerNode>();
+        panner.pan.set(i == 0 ? -0.7f : 0.7f);
+        side.level->connect(panner);
+        panner.connect(*compressor_);
+        side.ridges->start(0.0);
+    }
+    // (Where no other loop of the same noise starts)
+    roar.startAt(0.0, 0.125 * noise_->seconds());
 
     // Grass and gravel off the road (`SURF_GRASS`, `SURF_SAND`)
     auto& gravel = loop(graph, noise_);
@@ -342,6 +431,67 @@ void CarSound::resync() noexcept {
     shiftCutTimer_ = 0.0;
     if (bank_)
         bank_->resync();
+    resetKerbRoar();
+}
+
+std::array<double, 2> CarSound::kerbSides(const CarSoundInputs& in) {
+    const auto on = [&in](std::size_t i) {
+        return in.wheelSurfaces[i] == CarSoundInputs::Surface::Kerb && !(in.loadsN[i] < kKerbLeastLoad);
+    };
+    const auto side = [&on](std::size_t front, std::size_t rear) {
+        const bool f = on(front);
+        const bool r = on(rear);
+        return f && r ? 1.0 : f || r ? 0.8 : 0.0;
+    };
+    return {side(0, 2), side(1, 3)};
+}
+
+double CarSound::updateKerbRoar(const CarSoundInputs& in, const std::array<double, 2>& sides, double speedMs,
+                                double dt) {
+    const double now = graph_.now();
+    const double rateHz = speedMs / (in.kerbRidgeM > 0.2 ? in.kerbRidgeM : kRidgeFallbackM);
+    const double ridgeHz = js::min(kMostRidgesHz, rateHz);
+    // Low and dull when slow, bright and rasping flat out
+    const double tone = clamp(js::pow(speedMs / kRoarToneSpeed, 0.75), 0.55, 2.2);
+    kerbRoarLow_->frequency.setTarget(static_cast<float>(kRoarLowpassHz * tone), now, 0.03);
+    kerbRoarRattle_->frequency.setTarget(static_cast<float>(kRoarRattleHz * tone), now, 0.03);
+    const double depth = ridgeDepth(rateHz);
+    const double strength = kRoarLevel * in.kerbVolume * kerbSpeedLevel(speedMs) * (in.inside ? 1.0 : 0.8);
+    for (std::size_t i = 0; i < kerbSides_.size(); i++) {
+        KerbSide& side = kerbSides_[i];
+        // A little apart, so that two sides on kerbs don't stack into one tone
+        side.ridges->frequency.setTarget(static_cast<float>(js::max(5.0, ridgeHz) * (i == 1 ? 1.015 : 1.0)),
+                                         now, 0.03);
+        side.swell->gain.setTarget(static_cast<float>(1.0 - depth), now, 0.03);
+        side.depth->gain.setTarget(static_cast<float>(depth), now, 0.03);
+        Param& level = side.level->gain;
+        if (sides[i] > 0.0) {
+            const double wanted = sides[i] * strength;
+            if (side.off > kKerbReentry) {
+                // It strikes the edge first
+                side.on = 0.0;
+                level.setTarget(static_cast<float>(js::min(wanted * 1.8, js::max(wanted, 1.0))), now, 0.003);
+            } else {
+                level.setTarget(static_cast<float>(wanted), now, side.on < kKerbEdge ? 0.025 : 0.012);
+            }
+            side.on += dt;
+            side.off = 0.0;
+        } else {
+            level.setTarget(0.0f, now, 0.03);
+            side.off += dt;
+        }
+    }
+    return ridgeHz;
+}
+
+void CarSound::resetKerbRoar() {
+    const double now = graph_.now();
+    for (KerbSide& side : kerbSides_) {
+        side.on = 0.0;
+        side.off = std::numeric_limits<double>::infinity();
+        side.level->gain.cancelFrom(now);
+        side.level->gain.setAt(0.0f, now);
+    }
 }
 
 double CarSound::bodyworkLevel(const CarSoundInputs& in, double dt) {
@@ -387,6 +537,7 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         shiftCutTimer_ = 0.0;
         if (bank_)
             bank_->resync();
+        resetKerbRoar();
     }
 
     const double now = graph_.now();
@@ -517,6 +668,15 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
     squealGain_->gain.setTarget(static_cast<float>(maxSquealA * 0.032), now, tau);
     scrubFilter_->frequency.setTarget(static_cast<float>(720.0 + maxSquealA * 480.0), now, tau);
     scrubGain_->gain.setTarget(static_cast<float>(maxSquealA * 0.065), now, tau);
+
+    // The kerbs
+    const std::array<double, 2> sides = speedMs > 4.0 ? kerbSides(in) : std::array<double, 2>{};
+    const double kerbHz = clamp(updateKerbRoar(in, sides, speedMs, dt), 30.0, 145.0);
+    const double kerbAmp =
+        sides[0] > 0.0 || sides[1] > 0.0 ? clamp(speedMs * 0.00227, 0.025, 0.107) * in.kerbVolume : 0.0;
+    kerbOsc_->frequency.setTarget(static_cast<float>(kerbHz), now, 0.015);
+    kerbFilter_->frequency.setTarget(static_cast<float>(kerbHz * 2.2), now, 0.015);
+    kerbGain_->gain.setTarget(static_cast<float>(kerbAmp), now, 0.015);
 
     // Grass and gravel
     const bool offTrack =

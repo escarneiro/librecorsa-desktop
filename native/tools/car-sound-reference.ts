@@ -5,8 +5,7 @@
  * The web's own code is bundled as it is and played in an OfflineAudioContext that stops every 768 frames (16 ms at
  * 48 kHz) for the next frame of telemetry, as a browser's frame loop would hand it. Math.random is replaced by
  * mulberry32 from a fixed seed (audio/sound_random.hpp has the same), so the noise and the loops' starting points are
- * the same on both sides. Left out on both: the kerb roar and rumble and the contact rig (road roar, dampers, rattle,
- * debris), which wait for the kerbs and the panner; no frame here is on a kerb, so the kerb voices stay silent.
+ * the same on both sides. Left out on both: the contact rig (road roar, dampers, rattle, debris).
  * The bundled engine loops are served as made-up loops at 48 kHz (`madeUpLoop`, the test makes the same): the real
  * ones are at 44.1 kHz, and SDL converts a rate as Chromium doesn't, which tests/sound_graph_test.cpp checks apart.
  *
@@ -23,8 +22,8 @@
  *   npx tsx native/tools/car-sound-reference.ts
  * ONLY="part of a name" plays those drives alone; OUT=folder writes there (both for trials).
  * Writes native/tests/car_sound_scenarios.json (the drives) and native/tests/car_sound_reference.f32: per drive, the
- * left channel (the right is the same, checked here) of the first 128 frames after each frame of telemetry, where its
- * changes come in.
+ * left channel of the first 128 frames after each frame of telemetry, where its changes come in; then, for a drive
+ * marked `stereo`, the right channel's. In the others the right is the same (checked here).
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -42,7 +41,7 @@ const SEED = 0x5eed1234;
 const RUNS = 6;
 const BANK = "test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/audio/";
 
-type Surface = "asphalt" | "grass" | "runoff";
+type Surface = "asphalt" | "kerb" | "grass" | "runoff";
 
 /** One frame of what CarAudioEngine reads, as the native CarSoundInputs has it */
 interface Frame {
@@ -64,6 +63,9 @@ interface Frame {
   loadsN: number[];
   suspensionMs: number[];
   surface: Surface;
+  /** What each wheel is on, where they differ, and the kerbs' level where it isn't 1 */
+  wheelSurfaces?: Surface[];
+  kerbVolume?: number;
   interior: boolean;
   paused: boolean;
   muted: boolean;
@@ -91,6 +93,10 @@ interface Drive {
   bank?: { manifest: Record<string, unknown>; files: BankFile[] };
   limiterRpm: number;
   physicsLimiterRpm?: number;
+  /** It sounds different left and right */
+  stereo?: boolean;
+  /** Between the ridges of the circuit's kerbs (m), 0.65 if not given */
+  kerbRidgeM?: number;
   frames: Frame[];
   /**
    * A bank's drive: Chromium plays it a little differently from run to run (see car_sound_test.cpp). Per step (of
@@ -199,7 +205,9 @@ function drive(
       slipAnglesDeg: (f.slipAnglesDeg ?? [1.5 * Math.sin(t), 1.5 * Math.sin(t), Math.sin(t), Math.sin(t)]).map((s) => round(s)),
       loadsN: (f.loadsN ?? [3600 + 400 * Math.sin(2 * t), 3600 - 400 * Math.sin(2 * t), 3000, 3000]).map(Math.round),
       suspensionMs: (f.suspensionMs ?? [0.1, -0.08, 0.06, -0.05].map((a, i) => a * Math.sin(7 * t + i))).map((s) => round(s)),
-      surface: f.surface ?? "asphalt",
+      surface: f.surface ?? (f.wheelSurfaces?.includes("kerb") ? "kerb" : "asphalt"),
+      wheelSurfaces: f.wheelSurfaces,
+      kerbVolume: f.kerbVolume,
       interior: f.interior ?? false,
       paused: f.paused ?? false,
       muted: f.muted ?? false,
@@ -855,6 +863,53 @@ function drives(): Drive[] {
       ),
     );
 
+  // The kerbs, left, right and both, a wheel or two of a side; quick returns and slow ones, in the air, from outside
+  // and inside, a pause, and faster and faster over them
+  const K: Surface = "kerb";
+  const A: Surface = "asphalt";
+  const kerbs = drive("the kerbs on either side", "synth", 6800, 9, (t) => {
+    const speed = t < 0.3 ? 10 : t < 5 ? 60 + 25 * t : 185 + 40 * (t - 5);
+    const on: Surface[] =
+      t < 0.3 ? [K, K, K, K]
+      : t < 0.6 ? [A, A, A, A]
+      : t < 1.0 ? [K, A, A, A]
+      : t < 1.3 ? [K, A, K, A]
+      : t < 1.36 ? [A, A, A, A]
+      : t < 1.7 ? [K, A, K, A]
+      : t < 2.0 ? [A, A, A, A]
+      : t < 2.6 ? [A, K, A, K]
+      : t < 2.9 ? [A, A, A, K]
+      : t < 3.2 ? [A, "grass", A, "grass"]
+      : t < 4.6 ? [K, K, K, K]
+      : t < 5.0 ? [A, A, A, A]
+      : t % 1 < 0.6 ? [A, K, A, K]
+      : [A, A, A, A];
+    return {
+      speedKmh: speed,
+      rpm: revs(speed, 3, scirocco, 900),
+      throttle: 0.6,
+      gear: 3,
+      wheelSurfaces: on,
+      loadsN: t > 2.2 && t < 2.35 ? [3000, 100, 3000, 100] : [3000, 3000, 3000, 3000],
+      interior: t > 3.6 && t < 6.5,
+      paused: t > 4.0 && t < 4.2,
+      kerbVolume: t < 7 ? 1 : 1.45,
+    };
+  });
+  kerbs.stereo = true;
+  list.push(kerbs);
+  const wide = drive("kerbs of wider ridges, quieter", "scirocco", 6800, 3, (t) => ({
+    speedKmh: 100 + 45 * t,
+    rpm: revs(100 + 45 * t, 4, scirocco, 900),
+    throttle: 1,
+    gear: 4,
+    wheelSurfaces: t % 0.7 < 0.4 ? [K, A, K, A] : [A, A, A, K],
+    kerbVolume: 0.35,
+  }));
+  wide.stereo = true;
+  wide.kerbRidgeM = 1.3;
+  list.push(wide);
+
   // BANK=folder (with OUT, LIMITER): a bank of one's own, through the gears and down again, lifts, the limiter,
   // a skid and the cockpit
   if (process.env.BANK) {
@@ -892,7 +947,7 @@ async function bundle(): Promise<string> {
   const root = process.cwd();
   const stubs: Record<string, string> = {
     "contact-acoustics": "export class ContactAcousticsRig { roarScale = 1; constructor() {} reset() {} update() {} }",
-    "track-data": "export const getActiveSurfaceTable = () => ({ kerb: { bumpLengthM: 0.65 } });",
+    "track-data": "export const getActiveSurfaceTable = () => ({ kerb: { bumpLengthM: (window as any).__ridge ?? 0.65 } });",
   };
   const result = await build({
     stdin: {
@@ -933,6 +988,7 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  (window as any).__ridge = d.kerbRidgeM;
   const length = d.frames.length * step;
   const ctx = new OfflineAudioContext(2, length, sampleRate);
   // The engine checks it plays only while its context runs: an offline one stopped for the next frame counts
@@ -947,7 +1003,7 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
   // made is kept, and `onended` is not run: an ended source and a gain with nothing playing into it are silent
   // either way
   const alive: AudioNode[] = [];
-  for (const make of ["createBufferSource", "createGain", "createBiquadFilter", "createOscillator", "createConstantSource"] as const) {
+  for (const make of ["createBufferSource", "createGain", "createBiquadFilter", "createOscillator", "createConstantSource", "createStereoPanner"] as const) {
     const original = (ctx as any)[make].bind(ctx);
     (ctx as any)[make] = (...args: unknown[]) => {
       const node = original(...args);
@@ -993,6 +1049,7 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
     engine.setCameraMode(f.interior ? "cockpit" : "chase");
     engine.setPaused(f.paused);
     engine.setMuted(f.muted);
+    engine.setKerbVolume(f.kerbVolume ?? 1);
     engine.update(
       {
         speedKmh: f.speedKmh,
@@ -1013,7 +1070,7 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
         wheelLoadsN: f.loadsN,
         suspensionVelocityMs: f.suspensionMs,
         surface: f.surface,
-        wheelSurfaces: [f.surface, f.surface, f.surface, f.surface],
+        wheelSurfaces: f.wheelSurfaces ?? [f.surface, f.surface, f.surface, f.surface],
       },
       step / sampleRate,
     );
@@ -1028,9 +1085,10 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
   const rendered = await ctx.startRendering();
   const left = rendered.getChannelData(0);
   const right = rendered.getChannelData(1);
-  for (let i = 0; i < length; i++) if (left[i] !== right[i]) throw new Error(`${d.name}: the channels differ at ${i}`);
+  if (!d.stereo) for (let i = 0; i < length; i++) if (left[i] !== right[i]) throw new Error(`${d.name}: the channels differ at ${i}`);
   const out: number[] = [];
   for (let k = 0; k < d.frames.length; k++) for (let i = 0; i < kept; i++) out.push(left[k * step + i]);
+  if (d.stereo) for (let k = 0; k < d.frames.length; k++) for (let i = 0; i < kept; i++) out.push(right[k * step + i]);
   return out;
 }
 

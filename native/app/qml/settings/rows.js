@@ -5901,7 +5901,6 @@ var rows = {
   "label": "Kerbs",
   "hint": null,
   "advanced": false,
-  "off": "Kerb sounds come later",
   "key": "audio.kerbs",
   "def": 1,
   "min": 0,

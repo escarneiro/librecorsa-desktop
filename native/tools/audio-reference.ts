@@ -4,11 +4,12 @@
  * over time as the web version changes them, each rendered in an OfflineAudioContext of the Chromium in
  * /usr/bin/chromium (or CHROMIUM; the stored ones are from 157.0.8103.38). Writes the graphs to
  * tests/audio_scenarios.json and what Chromium made of them to tests/audio_reference.f32: float32, one scenario after
- * the other, left and right interleaved for those with a stereo buffer and the left channel alone for the others,
+ * the other, left and right interleaved for those with a stereo buffer or a panner and the left channel alone for the others,
  * whose two channels are the same. Also what decodeAudioData makes of an Ogg and a WAV file. From the repository's
  * root:
  *
  *   npx tsx native/tools/audio-reference.ts
+ * (OUT=folder writes there, for trials)
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -17,7 +18,9 @@ import { chromium } from "playwright-core";
 type Node =
   | { id: string; type: "gain"; gain?: number }
   | { id: string; type: "biquad"; filter: BiquadFilterType; frequency?: number; q?: number; gain?: number }
-  | { id: string; type: "osc"; frequency?: number }
+  /** `cosines` and `sines`: a wave of one's own, from its first partial on */
+  | { id: string; type: "osc"; frequency?: number; shape?: "triangle"; cosines?: number[]; sines?: number[] }
+  | { id: string; type: "stereo"; pan?: number }
   | {
       id: string;
       type: "noise";
@@ -48,7 +51,7 @@ interface Scenario {
   /** Set by main: both channels are stored */
   stereo?: boolean;
   nodes: Node[];
-  /** [from, to]; "out" is the destination */
+  /** [from, to]; "out" is the destination, "node.param" a value the sound is added to */
   connect: [string, string][];
   events: Event[];
   /** [source, when, offset] */
@@ -357,6 +360,89 @@ function scenarios(): Scenario[] {
     stops: [],
   });
 
+  // Every range of pitch, so every table of theirs
+  list.push({
+    name: "triangles and a wave of one's own at any pitch",
+    seconds: 0.5,
+    nodes: [
+      { id: "a", type: "osc", frequency: 1.1, shape: "triangle" },
+      { id: "b", type: "osc", frequency: 58, shape: "triangle" },
+      { id: "c", type: "osc", frequency: 20, shape: "triangle" },
+      { id: "d", type: "osc", frequency: 40, cosines: [0.1, 0, 0.3, -0.2, 0.05], sines: [0.9, 0.4, 0, 0.2, -0.3] },
+      { id: "e", type: "osc", frequency: 2.6, cosines: [0.5, 0.2], sines: [0, 0.7] },
+      { id: "g", type: "gain", gain: 0.2 },
+    ],
+    connect: [["a", "g"], ["b", "g"], ["c", "g"], ["d", "g"], ["e", "g"], ["g", "out"]],
+    events: [["c", "frequency", "target", 23000, 0.02, 0.1], ["d", "frequency", "target", 9000, 0.1, 0.2], ["b", "frequency", "set", -900, 0.3]],
+    starts: [["a", 0, 0], ["b", 0.0021, 0], ["c", 0, 0], ["d", 0, 0], ["e", 0, 0]],
+    stops: [],
+  });
+
+  for (const channels of [1, 2]) {
+    list.push({
+      name: `${channels === 1 ? "mono" : "stereo"} sound panned, standing and moving`,
+      seconds: 0.4,
+      nodes: [
+        noise("n", 41, { channels, frames: 1100 }),
+        noise("m", 42, { channels, frames: 900 }),
+        noise("k", 43, { channels, frames: 700, loop: false }),
+        { id: "p", type: "stereo", pan: -1 },
+        { id: "q", type: "stereo", pan: -0.7 },
+        { id: "r", type: "stereo", pan: 0.35 },
+        { id: "g", type: "gain", gain: 0.4 },
+      ],
+      connect: [["n", "p"], ["m", "q"], ["k", "r"], ["p", "g"], ["q", "g"], ["r", "g"], ["g", "out"]],
+      events: [
+        ["p", "pan", "target", 1, 0.02, 0.05],
+        ["p", "pan", "set", 0, 0.2],
+        ["p", "pan", "target", -0.4, 0.25, 0.03],
+        // (Past its limits, and while nothing sounds there)
+        ["r", "pan", "target", -3, 0.005, 0.02],
+      ],
+      starts: [["n", 0, 0], ["m", 0, 0], ["k", 0, 0]],
+      stops: [],
+    });
+  }
+
+  list.push({
+    name: "values moved by sound",
+    seconds: 0.3,
+    nodes: [
+      noise("n", 44),
+      { id: "o", type: "osc", frequency: 40, shape: "triangle" },
+      { id: "x", type: "gain", gain: 0.4 },
+      { id: "y", type: "gain", gain: 9000 },
+      { id: "g", type: "gain", gain: 0.6 },
+      { id: "f", type: "biquad", filter: "lowpass", frequency: 3000 },
+      { id: "p", type: "stereo", pan: 0.8 },
+      { id: "m", type: "gain", gain: 0.3 },
+    ],
+    connect: [
+      ["n", "g"], ["o", "x"], ["x", "g.gain"], ["g", "m"],
+      // Under 0 Hz and over the highest
+      ["o", "y"], ["y", "f.frequency"], ["n", "f"], ["f", "p"],
+      ["o", "p.pan"], ["p", "m"],
+      ["m", "out"],
+    ],
+    events: [["g", "gain", "target", 0.2, 0.1, 0.03], ["o", "frequency", "target", 300, 0.05, 0.1]],
+    starts: [["n", 0, 0], ["o", 0, 0]],
+    stops: [["o", 0.25]],
+  });
+  list.push({
+    name: "a value read once a quantum, moved by a stereo sound",
+    seconds: 0.2,
+    nodes: [
+      noise("l", 45, { frames: 1500 }),
+      noise("s", 46, { channels: 2, frames: 500 }),
+      { id: "z", type: "gain", gain: 0.3 },
+    ],
+    connect: [["s", "z"], ["z", "l.playbackRate"], ["l", "out"]],
+    events: [["l", "playbackRate", "target", 1.4, 0.05, 0.04]],
+    starts: [["l", 0, 0], ["s", 0, 0]],
+    stops: [],
+    exact: true,
+  });
+
   const carCompressor: Node = { id: "c", type: "compressor", threshold: -8, knee: 12, ratio: 3.5, attack: 0.005, release: 0.12 };
   list.push({
     name: "the car compressor on loud and quiet sound",
@@ -469,7 +555,11 @@ async function render(scenario: Scenario, sampleRate: number): Promise<number[]>
           gain: node.gain ?? 0,
         }),
       );
-    else if (node.type === "osc") made.set(node.id, new OscillatorNode(ctx, { frequency: node.frequency ?? 440 }));
+    else if (node.type === "osc") {
+      const osc = new OscillatorNode(ctx, { frequency: node.frequency ?? 440, type: node.shape ?? "sine" });
+      if (node.sines) osc.setPeriodicWave(new PeriodicWave(ctx, { real: [0, ...node.cosines!], imag: [0, ...node.sines] }));
+      made.set(node.id, osc);
+    } else if (node.type === "stereo") made.set(node.id, new StereoPannerNode(ctx, { pan: node.pan ?? 0 }));
     else if (node.type === "compressor")
       made.set(
         node.id,
@@ -493,7 +583,11 @@ async function render(scenario: Scenario, sampleRate: number): Promise<number[]>
       made.set(node.id, source);
     }
   }
-  for (const [from, to] of scenario.connect) made.get(from)!.connect(to === "out" ? ctx.destination : made.get(to)!);
+  for (const [from, to] of scenario.connect) {
+    const [node, param] = to.split(".");
+    if (param) made.get(from)!.connect((made.get(node) as unknown as Record<string, AudioParam>)[param]);
+    else made.get(from)!.connect(to === "out" ? ctx.destination : made.get(to)!);
+  }
   const give = (event: Event) => {
     const param = (made.get(event[0]) as unknown as Record<string, AudioParam>)[event[1] === "q" ? "Q" : event[1]];
     if (event[2] === "set") param.setValueAtTime(event[3], event[4]);
@@ -554,7 +648,7 @@ async function main() {
       `var __name = (f) => f; (${render.toString()})(${JSON.stringify(scenario)}, ${SAMPLE_RATE})`,
     );
     const both = samples as number[];
-    scenario.stereo = scenario.nodes.some((node) => node.type === "noise" && node.channels === 2);
+    scenario.stereo = scenario.nodes.some((node) => (node.type === "noise" && node.channels === 2) || node.type === "stereo");
     if (!scenario.stereo && both.some((v, i) => i % 2 === 0 && v !== both[i + 1]))
       throw new Error(`${scenario.name}: a mono graph whose channels differ`);
     parts.push(Float32Array.from(scenario.stereo ? both : both.filter((_, i) => i % 2 === 0)));
@@ -574,11 +668,12 @@ async function main() {
     all.set(part, at);
     at += part.length;
   }
+  const folder = process.env.OUT ?? "native/tests";
   writeFileSync(
-    "native/tests/audio_scenarios.json",
+    `${folder}/audio_scenarios.json`,
     `${JSON.stringify({ chromium: version, sampleRate: SAMPLE_RATE, scenarios: list, decoded }, null, 1)}\n`,
   );
-  writeFileSync("native/tests/audio_reference.f32", Buffer.from(all.buffer));
+  writeFileSync(`${folder}/audio_reference.f32`, Buffer.from(all.buffer));
   console.error(`${list.length} scenarios, ${total} samples, Chromium ${version}`);
 }
 

@@ -39,6 +39,8 @@ public:
 
     /// Feeds this node's sound into `to`. Only before the graph starts.
     void connect(SoundNode& to);
+    /// Adds this node's sound to a value of `to`'s, frame by frame. Only before the graph starts.
+    void connect(SoundNode& to, Param& value);
     const Bus& output() const { return out_; }
 
 protected:
@@ -64,6 +66,8 @@ protected:
     Bus in_;
     Bus out_;
     std::vector<SoundNode*> inputs_;
+    /// Those that move its values: worked out before it
+    std::vector<SoundNode*> movers_;
 
 private:
     /// ProcessIfNecessary

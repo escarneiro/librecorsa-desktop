@@ -11,8 +11,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace lcd {
+
+struct Bus;
+class SoundNode;
 
 /// Frames a sound graph works out at once, as Web Audio's render quantum
 constexpr int kQuantum = 128;
@@ -52,6 +56,8 @@ public:
 
     // For the nodes, during a quantum
 
+    /// The nodes whose sound is added to its value (SoundNode::connect)
+    std::span<SoundNode* const> inputs() const { return inputs_; }
     /// It changes within this quantum, or might (HasSampleAccurateValues)
     bool changing() const;
     bool audioRate() const { return rate_ == Rate::Audio; }
@@ -61,6 +67,7 @@ public:
     float finalValue();
 
 private:
+    friend class SoundNode;
     enum class Kind : std::uint8_t { Set, Target };
     struct Event {
         Kind kind = Kind::Set;
@@ -80,6 +87,8 @@ private:
     float valuesFor(std::int64_t start, std::int64_t end, float fallback, std::span<float> values, double controlRate);
     void valuesImpl(std::int64_t start, std::int64_t end, float fallback, std::span<float> values,
                     double controlRate);
+    /// The inputs' sound added to the first values, all in one channel, and kept in its limits
+    void addInputs(std::span<float> values) const;
     bool allInThePast(double now, float& fallback, std::span<float> values);
 
     const SoundClock& clock_;
@@ -89,6 +98,7 @@ private:
     Rate rate_;
     std::array<Event, kMostEvents> events_{};
     std::size_t count_ = 0;
+    std::vector<SoundNode*> inputs_;
 };
 
 } // namespace lcd

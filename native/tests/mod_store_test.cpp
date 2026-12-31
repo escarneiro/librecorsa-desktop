@@ -123,7 +123,7 @@ std::string zipOf(const std::vector<std::pair<std::string, std::string>>& files)
     const auto number = [](std::uint32_t v, int bytes) {
         std::string out;
         for (int i = 0; i < bytes; i++)
-            out.push_back(static_cast<char>(v >> (8 * i) & 0xff));
+            out.push_back(static_cast<char>(i < 4 ? v >> (8 * i) & 0xff : 0));
         return out;
     };
     const auto size = [](const std::string& s) { return static_cast<std::uint32_t>(s.size()); };

@@ -101,10 +101,21 @@ std::vector<float> render(const Json& scenario, double sampleRate) {
             nodes[id] = &made;
             params[id] = {{"frequency", &made.frequency}, {"q", &made.q}, {"gain", &made.gain}};
         } else if (type == "osc") {
-            auto& made = graph.add<lcd::OscillatorNode>(node.value("frequency", 440.0f));
+            using Shape = lcd::OscillatorNode::Shape;
+            const float hz = node.value("frequency", 440.0f);
+            auto& made = node.contains("sines")
+                             ? graph.add<lcd::OscillatorNode>(
+                                   hz, lcd::wavesOf(graph, node.at("cosines").get<std::vector<float>>(),
+                                                    node.at("sines").get<std::vector<float>>()))
+                             : graph.add<lcd::OscillatorNode>(hz, node.contains("shape") ? Shape::Triangle
+                                                                                         : Shape::Sine);
             nodes[id] = &made;
             sources[id] = &made;
             params[id]["frequency"] = &made.frequency;
+        } else if (type == "stereo") {
+            auto& made = graph.add<lcd::StereoPannerNode>(node.value("pan", 0.0f));
+            nodes[id] = &made;
+            params[id]["pan"] = &made.pan;
         } else if (type == "compressor") {
             auto& made = graph.add<lcd::CompressorNode>(lcd::CompressorNode::Settings{
                 .threshold = node.at("threshold"),
@@ -135,7 +146,13 @@ std::vector<float> render(const Json& scenario, double sampleRate) {
         }
     }
     for (const Json& pair : scenario.at("connect"))
-        nodes.at(pair[0])->connect(pair[1] == "out" ? graph.destination() : *nodes.at(pair[1]));
+        if (const std::string to = pair[1]; to == "out")
+            nodes.at(pair[0])->connect(graph.destination());
+        else if (const std::size_t dot = to.find('.'); dot != std::string::npos)
+            nodes.at(pair[0])->connect(*nodes.at(to.substr(0, dot)),
+                                       *params.at(to.substr(0, dot)).at(to.substr(dot + 1)));
+        else
+            nodes.at(pair[0])->connect(*nodes.at(to));
     const auto give = [&](const Json& event) {
         lcd::Param& param = *params.at(event[0]).at(event[1]);
         const std::string kind = event[2];

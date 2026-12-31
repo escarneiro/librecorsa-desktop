@@ -1,12 +1,12 @@
 #pragma once
 
-// The player's car as it sounds (the web's `CarAudio.ts`, `CarAudioEngine`): its engine from the car's sound bank,
-// or else the bundled engine loops with synthesised voices under them (or those voices alone), and the wind, the
-// tyres' squeal and scrub and the grass and gravel, through the same compressor and levels as the web's.
+// The player's car as it sounds (the web's `CarAudio.ts`, `CarAudioEngine`): its engine from the car's sound
+// bank, or else the bundled engine loops with synthesised voices under them (or those voices alone), and the
+// wind, the tyres' squeal and scrub, the kerbs' roar and rumble and the grass and gravel, through the same
+// compressor and levels as the web's.
 //
-// Not here yet: the kerbs' roar and rumble, and the contact rig's road roar, dampers, rattle, brake squeal and
-// debris (milestone 10, with the stereo panner they need), the cockpit's cues (DRS, flags, the HUD's), and a bank's
-// granular engine (its loops play instead).
+// Not here yet (milestone 10): the contact rig's road roar, dampers, rattle, brake squeal and debris, and a
+// bank's granular engine (its loops play instead).
 
 #include "audio/nodes.hpp"
 #include "audio/sound_bank.hpp"
@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -54,12 +55,18 @@ struct CarSoundInputs {
     std::array<double, 4> suspensionMs{};
     /// Where the front wheels are
     Surface surface = Surface::Asphalt;
+    /// What each wheel is on
+    std::array<Surface, 4> wheelSurfaces{};
+    /// How far apart the circuit's kerbs have their ridges (m)
+    double kerbRidgeM = 0.65;
     /// Heard from the cockpit
     bool inside = false;
     bool paused = false;
     bool muted = false;
     /// The player's volume, 0 to 1
     double volume = 1.0;
+    /// The kerbs' own level, 0 to 1.5
+    double kerbVolume = 1.0;
 };
 
 /// The sound files a car plays, decoded
@@ -137,6 +144,12 @@ private:
     /// 0 to 1; as the web, only a change is heard as one
     void setVolume(double volume);
     void update(const CarSoundInputs& in, double seconds);
+    /// How far each side is on the kerbs, 0 to 1
+    static std::array<double, 2> kerbSides(const CarSoundInputs& in);
+    /// One frame of their roar; gives the ridges crossed a second
+    double updateKerbRoar(const CarSoundInputs& in, const std::array<double, 2>& sides, double speedMs,
+                          double dt);
+    void resetKerbRoar();
     Squeal tyreSqueal(const CarSoundInputs& in) const;
     double bodyworkLevel(const CarSoundInputs& in, double dt);
 
@@ -161,6 +174,21 @@ private:
     GainNode* squealGain_ = nullptr;
     BiquadNode* scrubFilter_ = nullptr;
     GainNode* scrubGain_ = nullptr;
+    OscillatorNode* kerbOsc_ = nullptr;
+    BiquadNode* kerbFilter_ = nullptr;
+    GainNode* kerbGain_ = nullptr;
+    BiquadNode* kerbRoarLow_ = nullptr;
+    BiquadNode* kerbRoarRattle_ = nullptr;
+    /// The roar on each side, left and right: how long it has been on the kerbs, and off them (s)
+    struct KerbSide {
+        OscillatorNode* ridges = nullptr;
+        GainNode* swell = nullptr;
+        GainNode* depth = nullptr;
+        GainNode* level = nullptr;
+        double on = 0.0;
+        double off = std::numeric_limits<double>::infinity();
+    };
+    std::array<KerbSide, 2> kerbSides_;
     BiquadNode* gravelFilter_ = nullptr;
     GainNode* gravelGain_ = nullptr;
     BiquadNode* windFilter_ = nullptr;

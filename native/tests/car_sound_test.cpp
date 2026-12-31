@@ -57,9 +57,16 @@ lcd::CarSoundInputs inputsOf(const Json& f) {
         in.suspensionMs[i] = f.at("suspensionMs")[i];
     }
     const std::string surface = f.at("surface");
-    in.surface = surface == "grass"    ? lcd::CarSoundInputs::Surface::Grass
-                 : surface == "runoff" ? lcd::CarSoundInputs::Surface::Runoff
-                                       : lcd::CarSoundInputs::Surface::Asphalt;
+    const auto named = [](const std::string& name) {
+        return name == "grass"    ? lcd::CarSoundInputs::Surface::Grass
+               : name == "runoff" ? lcd::CarSoundInputs::Surface::Runoff
+               : name == "kerb"   ? lcd::CarSoundInputs::Surface::Kerb
+                                  : lcd::CarSoundInputs::Surface::Asphalt;
+    };
+    in.surface = named(surface);
+    for (std::size_t i = 0; i < 4; i++)
+        in.wheelSurfaces[i] = f.contains("wheelSurfaces") ? named(f.at("wheelSurfaces")[i]) : in.surface;
+    in.kerbVolume = f.value("kerbVolume", 1.0);
     in.inside = f.at("interior");
     in.paused = f.at("paused");
     in.muted = f.at("muted");
@@ -154,7 +161,9 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
         const std::size_t count = drive.at("frames").size();
         CAPTURE(name);
         const std::size_t from = at;
-        at += count * static_cast<std::size_t>(kept);
+        const bool stereoDrive = drive.value("stereo", false);
+        const std::size_t oneSide = count * static_cast<std::size_t>(kept);
+        at += oneSide * (stereoDrive ? 2 : 1);
         REQUIRE(at <= reference.size());
 
         lcd::CarSoundFiles files;
@@ -177,6 +186,8 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
         std::vector<lcd::CarSoundInputs> frames;
         for (const Json& f : drive.at("frames"))
             frames.push_back(inputsOf(f));
+        for (lcd::CarSoundInputs& f : frames)
+            f.kerbRidgeM = drive.value("kerbRidgeM", 0.65);
 
         lcd::SoundGraph graph(sampleRate);
         lcd::CarSound sound(graph, graph.destination(), files, source, seed);
@@ -191,6 +202,8 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
                 spread.at(std::stoul(index)) = off.get<double>();
         double worst = 0.0;
         double loudest = 0.0;
+        // Left from right, in the web's
+        double apart = 0.0;
         double squares = 0.0;
         std::size_t where = 0;
         // Samples more than 1e-6 off, and the steps they are in; steps more off than Chromium varies there
@@ -202,9 +215,21 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
             const std::size_t overBefore = over;
             double stepWorst = 0.0;
             for (std::size_t i = 0; i < static_cast<std::size_t>(kept); i++) {
-                const double ours = stereo[2 * i];
-                CHECK(stereo[2 * i] == stereo[2 * i + 1]);
-                const double theirs = reference[from + k * static_cast<std::size_t>(kept) + i];
+                double ours = stereo[2 * i];
+                double theirs = reference[from + k * static_cast<std::size_t>(kept) + i];
+                if (stereoDrive) {
+                    // The side that is more off
+                    const double right = stereo[2 * i + 1];
+                    const double theirRight =
+                        reference[from + oneSide + k * static_cast<std::size_t>(kept) + i];
+                    apart = std::max(apart, std::abs(theirs - theirRight));
+                    if (std::abs(right - theirRight) > std::abs(ours - theirs)) {
+                        ours = right;
+                        theirs = theirRight;
+                    }
+                } else {
+                    CHECK(stereo[2 * i] == stereo[2 * i + 1]);
+                }
                 loudest = std::max(loudest, std::abs(theirs));
                 squares += (ours - theirs) * (ours - theirs);
                 stepWorst = std::max(stepWorst, std::abs(ours - theirs));
@@ -228,6 +253,7 @@ TEST_CASE("the car sounds as the web version's does in Chromium") {
                      << " samples over 1e-6 in " << stepsOver << " steps, loudest " << loudest);
         // Every step within 1e-6 of what Chromium played, or within twice what Chromium itself varies by there
         CHECK(beyond == 0);
+        CHECK((apart > 0.01) == stereoDrive);
     }
     CHECK(at == reference.size());
 }

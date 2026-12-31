@@ -1,5 +1,6 @@
 #include "audio/param.hpp"
 
+#include "audio/sound_graph.hpp"
 #include "core/jsmath.hpp"
 
 #include <algorithm>
@@ -125,6 +126,8 @@ void Param::insert(const Event& event) {
 }
 
 bool Param::changing() const {
+    if (!inputs_.empty())
+        return true;
     if (count_ == 0)
         return false;
     const double sampleRate = clock_.sampleRate;
@@ -277,6 +280,27 @@ float Param::valuesFor(std::int64_t start, std::int64_t end, float fallback, std
     return values.back();
 }
 
+void Param::addInputs(std::span<float> values) const {
+    if (inputs_.empty())
+        return;
+    for (const SoundNode* input : inputs_) {
+        const Bus& from = input->output();
+        if (from.silent)
+            continue;
+        for (std::size_t i = 0; i < values.size(); i++) {
+            if (from.channels == 1) {
+                values[i] += from.data[0][i];
+            } else {
+                // One side after the other, as Chromium adds them
+                values[i] += 0.5f * from.data[0][i];
+                values[i] += 0.5f * from.data[1][i];
+            }
+        }
+    }
+    for (float& v : values)
+        v = std::clamp(v, lowest_, highest_);
+}
+
 void Param::compute(std::span<float> values) {
     if (values.empty())
         return;
@@ -289,6 +313,7 @@ void Param::compute(std::span<float> values) {
     intrinsic_ = std::clamp(
         valuesFor(start, start + static_cast<std::int64_t>(values.size()), intrinsic_, values, clock_.sampleRate),
         lowest_, highest_);
+    addInputs(values);
 }
 
 float Param::finalValue() {
@@ -300,6 +325,7 @@ float Param::finalValue() {
         value = valuesFor(start, start + 1, intrinsic_, one, clock_.sampleRate / kQuantum);
     }
     intrinsic_ = std::clamp(value, lowest_, highest_);
+    addInputs(std::span(&value, 1));
     return value;
 }
 

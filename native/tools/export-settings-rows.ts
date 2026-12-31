@@ -118,7 +118,6 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   // The port plays these through SDL's force feedback, as every other force
   ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
-  kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
   // SettingsScreen says what the chosen one does
   realism: { hint: null, why: "it changes with the choice, and rows are written once" },
   practiceDamage: { hint: null, why: "it changes with the choice, and rows are written once" },

@@ -502,13 +502,29 @@ as before.
 Left to milestone 11, as they need the online boards: time trials and the weekly challenge (`time-trial.ts`), the lap board and
 its row in the HUD, other drivers' laps as ghosts, the career's board, replays of online races.
 
+### Milestone 10: full sound (4)
+
+The reference is still upstream at `0c8c1a1db`. As with the car's own sound, each voice is played by the web's code in Chromium
+and by ours from the same chance, and the samples compared. Each step has its rows in Settings › Audio. Nothing of
+librecorsa.org is fetched.
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [x] | **10.1** The kerbs (`CarAudio.ts`): roar on the side that is on them and rumble, and what the graph lacks for it: a stereo panner, waves by their harmonics, a node that moves a value. "Kerbs" row | M | The samples are Chromium's; two drives over kerbs, left, right and both, within 1e-6 of it. Not heard by a person yet |
+| [ ] | **10.2** The rig (`contact-acoustics.ts`): the road's roar, dampers, rattle, brakes that squeal, stones in the wheel arches | M | The same |
+| [ ] | **10.3** Sound with a place: Chromium's panner (equal power and by the ears' own responses), distance, air | L | Voices placed all round the head equal Chromium's |
+| [ ] | **10.4** The other cars (`opponent-audio.ts`): the nearest eight by their own banks, Doppler, skids, touches; in the replay and in clips too | L | A made-up field sounds as the web's; its cost with 20 cars |
+| [ ] | **10.5** The spotter (`spotter.ts`, `flag-cues.ts`): three voices, the radio, the blue flag's call. Its rows | S | Calls at the web's times; samples as Chromium's |
+| [ ] | **10.6** Music (`music-director.ts`, `bgm-controller.ts`): what plays when, crossfades, the duck in a pause and under the engine, the show's cue in step with its scenes, the note of what plays, its rows. The files are the player's own to add, in `music/` | L | The director's choices equal the web's; the fades heard; the show follows its cue |
+| [ ] | **10.7** Engines from recorded sweeps (a bank's `granular` part, `granular-engine.ts`) | M | A made-up bank plays as in Chromium |
+| [ ] | **10.8** The whole milestone's check: the sound thread's cost, gaps, memory, sanitizers | S | No gaps with 20 cars, music and spotter |
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **10. Full sound** | Layered banks, other cars in 3D, contact noise, spotter, music | 4 |
 | **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards (the HUD's lap board and the career's too), time trials and the weekly challenge, accounts | 8, constraint 4 |
 | **12. Hardware** | Triple screens, HDR output, DualShock 4 and DualSense extras (rumble, light bar, gyro steering, touchpad, DualSense triggers), other wheel brands, OpenXR | 7 |
 | **Packaging** | Linux Flatpak done (P.1, above); releases, Windows and macOS builds in CI so portability doesn't rot | 4, constraint 2 |

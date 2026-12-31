@@ -145,7 +145,7 @@ struct RacingLineSettings {
 /// `audio`: what this program plays so far
 struct AudioSettings {
     double volume = 1.0;
-    /// The kerbs' roar and rumble, 0 to 1.5 (kept; their sounds come later)
+    /// The kerbs' roar and rumble, 0 to 1.5
     double kerbs = 1.0;
     bool muted = false;
     /// The menus' sounds: off unless turned on, as in the web version

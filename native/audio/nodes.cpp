@@ -12,48 +12,78 @@
 
 // Ported from Chromium 157.0.8103.38's biquad.cc (Copyright (C) 2010 Google Inc.), biquad_filter_handler.cc,
 // audio_scheduled_source_handler.cc, oscillator_handler.cc and audio_buffer_source_handler.cc
-// (Copyright 2022 The Chromium Authors) and periodic_wave_handler.cc (Copyright 2026 The Chromium Authors), all
-// BSD-style: the notices are in LICENSE.chromium. The names in comments are Chromium's.
+// (Copyright 2022 The Chromium Authors) and periodic_wave_handler.cc (Copyright 2026 The Chromium Authors)
+// and stereo_panner.cc, all BSD-style: the notices are in LICENSE.chromium. The names in comments are
+// Chromium's.
 
 namespace lcd {
 
-/// Chromium's sine wave table (periodic_wave_handler.cc) at one sample rate: 4096 entries up to 88.2 kHz, and the
-/// pitch ranges above which the table is empty
-struct SineTable {
+/// Chromium's wave tables (periodic_wave_handler.cc) for one shape at one sample rate: 4096 entries up
+/// to 88.2 kHz, with fewer partials the higher the pitch
+struct WaveTables {
     unsigned size = 4096;
     unsigned ranges = 36;
-    /// The first range whose table has no partial left
-    unsigned firstEmpty = 36;
     float lowestFundamental = 0.0f;
     float rateScale = 0.0f;
-    std::vector<float> wave;
-
     float sampleRate = 0.0f;
+    /// Those that differ, and which of them each range of pitch reads
+    std::vector<std::vector<float>> tables;
+    std::vector<std::size_t> ofRange;
 
-    explicit SineTable(float rate) : sampleRate(rate) {
-        size = sampleRate <= 24000.0f ? 2048 : sampleRate <= 88200.0f ? 4096 : 16384;
+    /// The shape's partials from the first on: how much of each cosine and sine
+    WaveTables(float rate, std::span<const float> cosines, std::span<const float> sines) : sampleRate(rate) {
+        size = sizeAt(rate);
         ranges = static_cast<unsigned>(std::lround(3.0f * std::log2(static_cast<float>(size))));
         lowestFundamental = sampleRate / static_cast<float>(size);
         rateScale = static_cast<float>(size) / sampleRate;
-        // Chromium makes it by an inverse FFT; this is that sine, to the last bit or one off
-        wave.resize(size);
-        for (unsigned k = 0; k < size; k++)
-            wave[k] = static_cast<float>(std::sin(2.0 * std::numbers::pi * k / size));
+        const auto given = std::min<unsigned>(static_cast<unsigned>(sines.size()), size / 2 - 1);
+        std::vector<unsigned> partials(ranges);
         for (unsigned r = 0; r < ranges; r++) {
             const float centsToCull = static_cast<float>(r) * 400.0f;
             const auto culling = static_cast<float>(std::pow(2.0, -centsToCull / 1200.0f));
-            const auto partials = static_cast<unsigned>(culling * static_cast<float>(size / 2));
-            if (partials == 0) {
-                firstEmpty = r;
-                break;
-            }
+            partials[r] = std::min(given, static_cast<unsigned>(culling * static_cast<float>(size / 2)));
         }
+        // Chromium makes each by an inverse FFT; this adds the partials up, from the range with the fewest on
+        std::vector<double> sine(size);
+        for (unsigned k = 0; k < size; k++)
+            sine[k] = std::sin(2.0 * std::numbers::pi * k / size);
+        std::vector<double> sum(size, 0.0);
+        ofRange.resize(ranges);
+        unsigned added = 0;
+        for (unsigned r = ranges; r-- > 0;) {
+            const bool more = tables.empty() || partials[r] > added;
+            for (; added < partials[r]; added++) {
+                const double a = cosines.empty() ? 0.0 : static_cast<double>(cosines[added]);
+                const double b = static_cast<double>(sines[added]);
+                if (a == 0.0 && b == 0.0)
+                    continue;
+                const unsigned n = added + 1;
+                for (unsigned k = 0; k < size; k++) {
+                    const unsigned at = (n * k) & (size - 1);
+                    sum[k] += b * sine[at] + a * sine[(at + size / 4) & (size - 1)];
+                }
+            }
+            if (more)
+                tables.emplace_back(sum.begin(), sum.end());
+            ofRange[r] = tables.size() - 1;
+        }
+        // As loud as the fullest at its loudest
+        double most = 0.0;
+        for (double v : sum)
+            most = std::max(most, std::abs(v));
+        const double scale = most > 0.0 ? 1.0 / most : 0.5;
+        for (auto& table : tables)
+            for (float& v : table)
+                v = static_cast<float>(v * scale);
     }
 
-    /// WaveDataForFundamentalFrequency: whether the two tables are the sine (or empty), and the share between them
+    static unsigned sizeAt(float rate) { return rate <= 24000.0f ? 2048 : rate <= 88200.0f ? 4096 : 16384; }
+
+    /// WaveDataForFundamentalFrequency: the table with fewer partials, that with more, and the share between
+    /// them
     struct Pick {
-        bool lowerSine = true;
-        bool higherSine = true;
+        const float* lower = nullptr;
+        const float* higher = nullptr;
         float factor = 0.0f;
     };
     Pick pick(float fundamental) const {
@@ -63,10 +93,11 @@ struct SineTable {
         const float pitchRange = std::clamp(1.0f + cents / 400.0f, 0.0f, static_cast<float>(ranges - 1));
         const auto index1 = static_cast<unsigned>(pitchRange);
         const unsigned index2 = index1 < ranges - 1 ? index1 + 1 : index1;
-        return {index2 < firstEmpty, index1 < firstEmpty, pitchRange - static_cast<float>(index1)};
+        return {tables[ofRange[index2]].data(), tables[ofRange[index1]].data(),
+                pitchRange - static_cast<float>(index1)};
     }
-    float at(bool sine, unsigned index) const { return sine ? wave[index] : 0.0f; }
 };
+
 namespace {
 
 constexpr double kPi = std::numbers::pi;
@@ -100,7 +131,7 @@ constexpr float kInterpolate2Point = 0.3f;
 constexpr float kInterpolate3Point = 0.16f;
 
 /// DoInterpolation
-float interpolate(const SineTable& table, double readIndex, float increment, const SineTable::Pick& pick) {
+float interpolate(const WaveTables& table, double readIndex, float increment, const WaveTables::Pick& pick) {
     const unsigned mask = table.size - 1;
     double lower = 0.0;
     double higher = 0.0;
@@ -109,15 +140,15 @@ float interpolate(const SineTable& table, double readIndex, float increment, con
         const double factor = static_cast<float>(readIndex) - static_cast<float>(index0);
         const unsigned index2 = (index0 + 1) & mask;
         index0 &= mask;
-        higher = (1 - factor) * table.at(pick.higherSine, index0) + factor * table.at(pick.higherSine, index2);
-        lower = (1 - factor) * table.at(pick.lowerSine, index0) + factor * table.at(pick.lowerSine, index2);
+        higher = (1 - factor) * pick.higher[index0] + factor * pick.higher[index2];
+        lower = (1 - factor) * pick.lower[index0] + factor * pick.lower[index2];
     } else if (increment >= kInterpolate3Point) {
         const double t = readIndex - index0;
         const std::array<double, 3> a{0.5 * t * (t - 1), 1 - t * t, 0.5 * t * (t + 1)};
         for (int k = -1; k <= 1; k++) {
             const unsigned i = (index0 + static_cast<unsigned>(k)) & mask;
-            lower += a[static_cast<std::size_t>(k + 1)] * table.at(pick.lowerSine, i);
-            higher += a[static_cast<std::size_t>(k + 1)] * table.at(pick.higherSine, i);
+            lower += a[static_cast<std::size_t>(k + 1)] * pick.lower[i];
+            higher += a[static_cast<std::size_t>(k + 1)] * pick.higher[i];
         }
     } else {
         const double t = readIndex - index0;
@@ -127,8 +158,8 @@ float interpolate(const SineTable& table, double readIndex, float increment, con
                                       t * (t2 - 1) * (t + 2) / 24};
         for (int k = -2; k <= 2; k++) {
             const unsigned i = (index0 + static_cast<unsigned>(k)) & mask;
-            lower += a[static_cast<std::size_t>(k + 2)] * table.at(pick.lowerSine, i);
-            higher += a[static_cast<std::size_t>(k + 2)] * table.at(pick.higherSine, i);
+            lower += a[static_cast<std::size_t>(k + 2)] * pick.lower[i];
+            higher += a[static_cast<std::size_t>(k + 2)] * pick.higher[i];
         }
     }
     return static_cast<float>((1 - pick.factor) * higher + pick.factor * lower);
@@ -421,24 +452,51 @@ ScheduledSource::Span ScheduledSource::scheduled() {
 
 // Oscillator
 
-std::shared_ptr<const SineTable> sineTableAt(double sampleRate) {
-    // One for each rate, shared by every oscillator; made with the graph, never on the sound thread
-    static std::mutex guard;
-    static std::vector<std::shared_ptr<const SineTable>> made;
-    const std::lock_guard lock(guard);
-    const auto rate = static_cast<float>(sampleRate);
-    for (const auto& table : made)
-        if (table->sampleRate == rate)
-            return table;
-    made.push_back(std::make_shared<const SineTable>(rate));
-    return made.back();
+namespace {
+
+/// GenerateBasicWaveform's partials
+std::vector<float> partialsOf(OscillatorNode::Shape shape, unsigned count) {
+    std::vector<float> out(count, 0.0f);
+    if (shape == OscillatorNode::Shape::Sine) {
+        out[0] = 1.0f;
+        return out;
+    }
+    for (unsigned n = 1; n <= count; n += 2) {
+        const float share = 2.0f / (static_cast<float>(n) * std::numbers::pi_v<float>);
+        out[n - 1] = 2.0f * (share * share) * ((((n - 1) >> 1) & 1) != 0 ? -1.0f : 1.0f);
+    }
+    return out;
 }
 
-OscillatorNode::OscillatorNode(SoundGraph& graph, float hz)
-    : ScheduledSource(graph), frequency(graph.clock(), hz, Param::Rate::Audio,
-                                        -static_cast<float>(graph.sampleRate() / 2),
-                                        static_cast<float>(graph.sampleRate() / 2)),
-      table_(sineTableAt(graph.sampleRate())) {
+/// One for each shape and rate, shared by every oscillator; made with the graph, never on the sound thread
+std::shared_ptr<const WaveTables> tablesOf(OscillatorNode::Shape shape, double sampleRate) {
+    static std::mutex guard;
+    static std::vector<std::pair<OscillatorNode::Shape, std::shared_ptr<const WaveTables>>> made;
+    const std::lock_guard lock(guard);
+    const auto rate = static_cast<float>(sampleRate);
+    for (const auto& [kind, tables] : made)
+        if (kind == shape && tables->sampleRate == rate)
+            return tables;
+    const std::vector<float> sines = partialsOf(shape, WaveTables::sizeAt(rate) / 2 - 1);
+    made.emplace_back(shape, std::make_shared<const WaveTables>(rate, std::span<const float>{}, sines));
+    return made.back().second;
+}
+
+} // namespace
+
+std::shared_ptr<const WaveTables> wavesOf(SoundGraph& graph, std::span<const float> cosines,
+                                          std::span<const float> sines) {
+    return std::make_shared<const WaveTables>(static_cast<float>(graph.sampleRate()), cosines, sines);
+}
+
+OscillatorNode::OscillatorNode(SoundGraph& graph, float hz, Shape shape)
+    : OscillatorNode(graph, hz, tablesOf(shape, graph.sampleRate())) {}
+
+OscillatorNode::OscillatorNode(SoundGraph& graph, float hz, std::shared_ptr<const WaveTables> waves)
+    : ScheduledSource(graph),
+      frequency(graph.clock(), hz, Param::Rate::Audio, -static_cast<float>(graph.sampleRate() / 2),
+                static_cast<float>(graph.sampleRate() / 2)),
+      table_(std::move(waves)) {
     out_.channels = 1;
 }
 
@@ -448,7 +506,7 @@ void OscillatorNode::process() {
         out_.zero(1);
         return;
     }
-    const SineTable& table = *table_;
+    const WaveTables& table = *table_;
     const auto nyquist = static_cast<float>(clock().sampleRate / 2);
     const double size = table.size;
     const double inverseSize = 1.0 / size;
@@ -477,7 +535,7 @@ void OscillatorNode::process() {
         // ProcessARate
         for (std::size_t k = 0; k < static_cast<std::size_t>(span.count); k++, at++) {
             const float increment = increments_[at];
-            const SineTable::Pick pick = table.pick(1 / rateScale * increment);
+            const WaveTables::Pick pick = table.pick(1 / rateScale * increment);
             data[at] = interpolate(table, readIndex, std::fabs(increment), pick);
             readIndex += increment;
             readIndex -= std::floor(readIndex * inverseSize) * size;
@@ -485,7 +543,7 @@ void OscillatorNode::process() {
     } else {
         // ProcessKRate, which reads the frequency once more
         float kHz = std::clamp(frequency.finalValue(), -nyquist, nyquist);
-        const SineTable::Pick pick = table.pick(kHz);
+        const WaveTables::Pick pick = table.pick(kHz);
         const float increment = kHz * rateScale;
         if (increment >= kInterpolate2Point) {
             const unsigned mask = table.size - 1;
@@ -495,10 +553,10 @@ void OscillatorNode::process() {
                 const float factor = static_cast<float>(index) - static_cast<float>(index0);
                 index0 &= mask;
                 const unsigned index1 = (index0 + 1) & mask;
-                const float lower0 = table.at(pick.lowerSine, index0);
-                const float lower1 = table.at(pick.lowerSine, index1);
-                const float higher0 = table.at(pick.higherSine, index0);
-                const float higher1 = table.at(pick.higherSine, index1);
+                const float lower0 = pick.lower[index0];
+                const float lower1 = pick.lower[index1];
+                const float higher0 = pick.higher[index0];
+                const float higher1 = pick.higher[index1];
                 const float higher = higher0 + factor * (higher1 - higher0);
                 const float lower = lower0 + factor * (lower1 - lower0);
                 data[at] = higher + pick.factor * (lower - higher);
@@ -736,6 +794,64 @@ void CompressorNode::process() {
     out_.data[0] = in_.data[0];
     out_.data[1] = in_.channels == 1 ? in_.data[0] : in_.data[1];
     kernel_->compressor.process(out_.data[0], out_.data[1]);
+}
+
+// Stereo panner
+
+StereoPannerNode::StereoPannerNode(SoundGraph& graph, float initial)
+    : SoundNode(graph), pan(graph.clock(), initial, Param::Rate::Audio, -1.0f, 1.0f) {
+    out_.channels = 2;
+}
+
+void StereoPannerNode::process() {
+    out_.channels = 2;
+    const bool stereo = in_.channels > 1;
+    const auto& left = in_.data[0];
+    const auto& right = in_.data[stereo ? 1 : 0];
+    // The turn from left to right a pan stands for, and what each side then gets
+    const auto turn = [stereo](double at) {
+        return (stereo ? (at <= 0.0 ? at + 1.0 : at) : at * 0.5 + 0.5) * (kPi / 2.0);
+    };
+    if (pan.changing() && pan.audioRate()) {
+        // PanWithSampleAccurateValues
+        pan.compute(values_);
+        for (std::size_t i = 0; i < static_cast<std::size_t>(kQuantum); i++) {
+            const double at = values_[i];
+            const double l = js::cos(turn(at));
+            const double r = js::sin(turn(at));
+            if (!stereo) {
+                out_.data[0][i] = static_cast<float>(left[i] * l);
+                out_.data[1][i] = static_cast<float>(left[i] * r);
+            } else if (at <= 0.0) {
+                out_.data[0][i] = static_cast<float>(left[i] + right[i] * l);
+                out_.data[1][i] = static_cast<float>(right[i] * r);
+            } else {
+                out_.data[0][i] = static_cast<float>(left[i] * l);
+                out_.data[1][i] = static_cast<float>(right[i] + left[i] * r);
+            }
+        }
+        return;
+    }
+    // PanToTargetValue
+    const double at = pan.finalValue();
+    const auto l = static_cast<float>(js::cos(turn(at)));
+    const auto r = static_cast<float>(js::sin(turn(at)));
+    for (std::size_t i = 0; i < static_cast<std::size_t>(kQuantum); i++) {
+        if (!stereo) {
+            out_.data[0][i] = left[i] * l;
+            out_.data[1][i] = left[i] * r;
+        } else if (at <= 0.0) {
+            out_.data[0][i] = left[i] + right[i] * l;
+            out_.data[1][i] = right[i] * r;
+        } else {
+            out_.data[0][i] = left[i] * l;
+            out_.data[1][i] = right[i] + left[i] * r;
+        }
+    }
+}
+
+void StereoPannerNode::processParamsOnly() {
+    pan.compute(values_);
 }
 
 } // namespace lcd

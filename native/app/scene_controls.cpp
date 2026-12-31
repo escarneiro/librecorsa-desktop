@@ -575,8 +575,12 @@ void SceneControls::setCarSound(std::shared_ptr<const CarSoundFiles> files, CarS
 namespace {
 
 /// What the car's sound hears of the live car, as the web's telemetry gives it
-CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused, const AudioSettings& audio) {
+CarSoundInputs soundOf(const DriveState& car, const Track* track, bool inside, bool paused,
+                       const AudioSettings& audio) {
     CarSoundInputs in;
+    if (track != nullptr)
+        in.kerbRidgeM = track->data().surfaces[Surface::Kerb].bumpLength;
+    in.kerbVolume = audio.kerbs;
     in.muted = audio.muted;
     in.volume = audio.volume;
     in.speedKmh = js::max(0.0, car.place.forwards * 3.6);
@@ -598,7 +602,13 @@ CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused, const Au
         in.slipAnglesDeg[i] = car.slips[i].angle * (180.0 / std::numbers::pi);
         in.loadsN[i] = car.slips[i].load;
         in.suspensionMs[i] = car.travelSpeeds[i];
-        kerb = kerb || car.surfaces[i] == Surface::Kerb || car.surfaces[i] == Surface::Sausage;
+        const Surface on = car.surfaces[i];
+        in.wheelSurfaces[i] = on == Surface::Kerb || on == Surface::Sausage ? CarSoundInputs::Surface::Kerb
+                              : on == Surface::Grass                        ? CarSoundInputs::Surface::Grass
+                              : on == Surface::Runoff || on == Surface::Gravel
+                                  ? CarSoundInputs::Surface::Runoff
+                                  : CarSoundInputs::Surface::Asphalt;
+        kerb = kerb || in.wheelSurfaces[i] == CarSoundInputs::Surface::Kerb;
     }
     const auto front = [&](auto... kinds) {
         return ((car.surfaces[0] == kinds || car.surfaces[1] == kinds) || ...);
@@ -3081,12 +3091,12 @@ void SceneControls::steer() {
     // The hush of the race's result isn't the replay's
     heard.volume *= rerun_ ? 1.0 : show_.volume();
     const bool silent = rerun_ ? livePaused_ || clip_.running() || !rerun_->player.sounds() : waiting();
-    sound_->set(soundOf(watchedCar(), traitsOf(shownSeat()).onCar, silent, heard));
+    sound_->set(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, silent, heard));
 }
 
 void SceneControls::keepClipSound() {
     if (clip_.running())
-        clip_.wasDrawn(soundOf(watchedCar(), traitsOf(shownSeat()).onCar, false, settings_.audio));
+        clip_.wasDrawn(soundOf(watchedCar(), track_, traitsOf(shownSeat()).onCar, false, settings_.audio));
 }
 
 namespace {

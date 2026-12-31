@@ -7076,6 +7076,620 @@
    "stereo": true
   },
   {
+   "name": "triangles and a wave of one's own at any pitch",
+   "seconds": 0.5,
+   "nodes": [
+    {
+     "id": "a",
+     "type": "osc",
+     "frequency": 1.1,
+     "shape": "triangle"
+    },
+    {
+     "id": "b",
+     "type": "osc",
+     "frequency": 58,
+     "shape": "triangle"
+    },
+    {
+     "id": "c",
+     "type": "osc",
+     "frequency": 20,
+     "shape": "triangle"
+    },
+    {
+     "id": "d",
+     "type": "osc",
+     "frequency": 40,
+     "cosines": [
+      0.1,
+      0,
+      0.3,
+      -0.2,
+      0.05
+     ],
+     "sines": [
+      0.9,
+      0.4,
+      0,
+      0.2,
+      -0.3
+     ]
+    },
+    {
+     "id": "e",
+     "type": "osc",
+     "frequency": 2.6,
+     "cosines": [
+      0.5,
+      0.2
+     ],
+     "sines": [
+      0,
+      0.7
+     ]
+    },
+    {
+     "id": "g",
+     "type": "gain",
+     "gain": 0.2
+    }
+   ],
+   "connect": [
+    [
+     "a",
+     "g"
+    ],
+    [
+     "b",
+     "g"
+    ],
+    [
+     "c",
+     "g"
+    ],
+    [
+     "d",
+     "g"
+    ],
+    [
+     "e",
+     "g"
+    ],
+    [
+     "g",
+     "out"
+    ]
+   ],
+   "events": [
+    [
+     "c",
+     "frequency",
+     "target",
+     23000,
+     0.02,
+     0.1
+    ],
+    [
+     "d",
+     "frequency",
+     "target",
+     9000,
+     0.1,
+     0.2
+    ],
+    [
+     "b",
+     "frequency",
+     "set",
+     -900,
+     0.3
+    ]
+   ],
+   "starts": [
+    [
+     "a",
+     0,
+     0
+    ],
+    [
+     "b",
+     0.0021,
+     0
+    ],
+    [
+     "c",
+     0,
+     0
+    ],
+    [
+     "d",
+     0,
+     0
+    ],
+    [
+     "e",
+     0,
+     0
+    ]
+   ],
+   "stops": [],
+   "stereo": false
+  },
+  {
+   "name": "mono sound panned, standing and moving",
+   "seconds": 0.4,
+   "nodes": [
+    {
+     "id": "n",
+     "type": "noise",
+     "seed": 41,
+     "frames": 1100,
+     "rate": 48000,
+     "channels": 1,
+     "loop": true
+    },
+    {
+     "id": "m",
+     "type": "noise",
+     "seed": 42,
+     "frames": 900,
+     "rate": 48000,
+     "channels": 1,
+     "loop": true
+    },
+    {
+     "id": "k",
+     "type": "noise",
+     "seed": 43,
+     "frames": 700,
+     "rate": 48000,
+     "channels": 1,
+     "loop": false
+    },
+    {
+     "id": "p",
+     "type": "stereo",
+     "pan": -1
+    },
+    {
+     "id": "q",
+     "type": "stereo",
+     "pan": -0.7
+    },
+    {
+     "id": "r",
+     "type": "stereo",
+     "pan": 0.35
+    },
+    {
+     "id": "g",
+     "type": "gain",
+     "gain": 0.4
+    }
+   ],
+   "connect": [
+    [
+     "n",
+     "p"
+    ],
+    [
+     "m",
+     "q"
+    ],
+    [
+     "k",
+     "r"
+    ],
+    [
+     "p",
+     "g"
+    ],
+    [
+     "q",
+     "g"
+    ],
+    [
+     "r",
+     "g"
+    ],
+    [
+     "g",
+     "out"
+    ]
+   ],
+   "events": [
+    [
+     "p",
+     "pan",
+     "target",
+     1,
+     0.02,
+     0.05
+    ],
+    [
+     "p",
+     "pan",
+     "set",
+     0,
+     0.2
+    ],
+    [
+     "p",
+     "pan",
+     "target",
+     -0.4,
+     0.25,
+     0.03
+    ],
+    [
+     "r",
+     "pan",
+     "target",
+     -3,
+     0.005,
+     0.02
+    ]
+   ],
+   "starts": [
+    [
+     "n",
+     0,
+     0
+    ],
+    [
+     "m",
+     0,
+     0
+    ],
+    [
+     "k",
+     0,
+     0
+    ]
+   ],
+   "stops": [],
+   "stereo": true
+  },
+  {
+   "name": "stereo sound panned, standing and moving",
+   "seconds": 0.4,
+   "nodes": [
+    {
+     "id": "n",
+     "type": "noise",
+     "seed": 41,
+     "frames": 1100,
+     "rate": 48000,
+     "channels": 2,
+     "loop": true
+    },
+    {
+     "id": "m",
+     "type": "noise",
+     "seed": 42,
+     "frames": 900,
+     "rate": 48000,
+     "channels": 2,
+     "loop": true
+    },
+    {
+     "id": "k",
+     "type": "noise",
+     "seed": 43,
+     "frames": 700,
+     "rate": 48000,
+     "channels": 2,
+     "loop": false
+    },
+    {
+     "id": "p",
+     "type": "stereo",
+     "pan": -1
+    },
+    {
+     "id": "q",
+     "type": "stereo",
+     "pan": -0.7
+    },
+    {
+     "id": "r",
+     "type": "stereo",
+     "pan": 0.35
+    },
+    {
+     "id": "g",
+     "type": "gain",
+     "gain": 0.4
+    }
+   ],
+   "connect": [
+    [
+     "n",
+     "p"
+    ],
+    [
+     "m",
+     "q"
+    ],
+    [
+     "k",
+     "r"
+    ],
+    [
+     "p",
+     "g"
+    ],
+    [
+     "q",
+     "g"
+    ],
+    [
+     "r",
+     "g"
+    ],
+    [
+     "g",
+     "out"
+    ]
+   ],
+   "events": [
+    [
+     "p",
+     "pan",
+     "target",
+     1,
+     0.02,
+     0.05
+    ],
+    [
+     "p",
+     "pan",
+     "set",
+     0,
+     0.2
+    ],
+    [
+     "p",
+     "pan",
+     "target",
+     -0.4,
+     0.25,
+     0.03
+    ],
+    [
+     "r",
+     "pan",
+     "target",
+     -3,
+     0.005,
+     0.02
+    ]
+   ],
+   "starts": [
+    [
+     "n",
+     0,
+     0
+    ],
+    [
+     "m",
+     0,
+     0
+    ],
+    [
+     "k",
+     0,
+     0
+    ]
+   ],
+   "stops": [],
+   "stereo": true
+  },
+  {
+   "name": "values moved by sound",
+   "seconds": 0.3,
+   "nodes": [
+    {
+     "id": "n",
+     "type": "noise",
+     "seed": 44,
+     "frames": 4800,
+     "rate": 48000,
+     "channels": 1,
+     "loop": true
+    },
+    {
+     "id": "o",
+     "type": "osc",
+     "frequency": 40,
+     "shape": "triangle"
+    },
+    {
+     "id": "x",
+     "type": "gain",
+     "gain": 0.4
+    },
+    {
+     "id": "y",
+     "type": "gain",
+     "gain": 9000
+    },
+    {
+     "id": "g",
+     "type": "gain",
+     "gain": 0.6
+    },
+    {
+     "id": "f",
+     "type": "biquad",
+     "filter": "lowpass",
+     "frequency": 3000
+    },
+    {
+     "id": "p",
+     "type": "stereo",
+     "pan": 0.8
+    },
+    {
+     "id": "m",
+     "type": "gain",
+     "gain": 0.3
+    }
+   ],
+   "connect": [
+    [
+     "n",
+     "g"
+    ],
+    [
+     "o",
+     "x"
+    ],
+    [
+     "x",
+     "g.gain"
+    ],
+    [
+     "g",
+     "m"
+    ],
+    [
+     "o",
+     "y"
+    ],
+    [
+     "y",
+     "f.frequency"
+    ],
+    [
+     "n",
+     "f"
+    ],
+    [
+     "f",
+     "p"
+    ],
+    [
+     "o",
+     "p.pan"
+    ],
+    [
+     "p",
+     "m"
+    ],
+    [
+     "m",
+     "out"
+    ]
+   ],
+   "events": [
+    [
+     "g",
+     "gain",
+     "target",
+     0.2,
+     0.1,
+     0.03
+    ],
+    [
+     "o",
+     "frequency",
+     "target",
+     300,
+     0.05,
+     0.1
+    ]
+   ],
+   "starts": [
+    [
+     "n",
+     0,
+     0
+    ],
+    [
+     "o",
+     0,
+     0
+    ]
+   ],
+   "stops": [
+    [
+     "o",
+     0.25
+    ]
+   ],
+   "stereo": true
+  },
+  {
+   "name": "a value read once a quantum, moved by a stereo sound",
+   "seconds": 0.2,
+   "nodes": [
+    {
+     "id": "l",
+     "type": "noise",
+     "seed": 45,
+     "frames": 1500,
+     "rate": 48000,
+     "channels": 1,
+     "loop": true
+    },
+    {
+     "id": "s",
+     "type": "noise",
+     "seed": 46,
+     "frames": 500,
+     "rate": 48000,
+     "channels": 2,
+     "loop": true
+    },
+    {
+     "id": "z",
+     "type": "gain",
+     "gain": 0.3
+    }
+   ],
+   "connect": [
+    [
+     "s",
+     "z"
+    ],
+    [
+     "z",
+     "l.playbackRate"
+    ],
+    [
+     "l",
+     "out"
+    ]
+   ],
+   "events": [
+    [
+     "l",
+     "playbackRate",
+     "target",
+     1.4,
+     0.05,
+     0.04
+    ]
+   ],
+   "starts": [
+    [
+     "l",
+     0,
+     0
+    ],
+    [
+     "s",
+     0,
+     0
+    ]
+   ],
+   "stops": [],
+   "exact": true,
+   "stereo": true
+  },
+  {
    "name": "the car compressor on loud and quiet sound",
    "seconds": 0.7,
    "nodes": [
