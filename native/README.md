@@ -22,6 +22,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [zlib](https://zlib.net) | Unpacking the .zip packages of mods | zlib | `zlib-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 | [opusfile](https://opus-codec.org) | Reading the menus' sounds (Ogg Opus). Optional: without it Settings has no "Interface sound", and the tests that need it are skipped | BSD 3-Clause | `opusfile-devel` |
+| [libdatachannel](https://libdatachannel.org) 0.25.1, with its libjuice, usrsctp and plog | Racing against other people: WebRTC and WebSocket. Not the system's: the build fetches it (`-DLCD_ONLINE=OFF` leaves it out). With openSUSE's, made to use libnice, the program ends now and then as somebody leaves | MPL 2.0; BSD 3-Clause (usrsctp), MIT (plog) | none, but `libopenssl-devel` for it |
 | [SDL_sound](https://github.com/icculus/SDL_sound) 3 | Reading the player's own music (MP3, FLAC, Ogg Vorbis, WAV). Optional: without it there is no music | zlib | `SDL3_sound-devel` |
 
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
@@ -30,7 +31,7 @@ On openSUSE, all of it at once, with the layer that `--validate` and `--self-tes
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel qt6-multimedia-devel \
     SDL3-devel SDL3_sound-devel vulkan-devel glslang-devel vulkan-validationlayers \
     meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
-    libwebp-devel libzstd-devel zlib-devel
+    libwebp-devel libzstd-devel zlib-devel libopenssl-devel git
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -488,8 +489,12 @@ preceded by a short trial that finds this out (`clip::RateTrial`).
 
 "Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.
 
-Racing against other people is in `net/`, so far only what a car sends the others and the checks on what comes in, against the web's
-own code (`tools/car-packet-reference.ts`; with `WIDE=1` many more, read by `lcd_net_tests` with `LCD_CAR_PACKET_REFERENCE=FILE`).
+Racing against other people is in `net/` (what is said between the players, the checks on what comes in, the way into a room) and
+`online/` (the network, by libdatachannel, which the build fetches from GitHub at a fixed version; `-DLCD_ONLINE=OFF` builds without
+it). Nothing in the program uses it yet. The web's own code is the reference (`tools/car-packet-reference.ts`,
+`room-messages-reference.ts`; with `WIDE=1` many more, read by `lcd_net_tests` with `LCD_CAR_PACKET_REFERENCE=FILE` and
+`LCD_ROOM_MESSAGES_REFERENCE=FILE`). `lcd_online_tests` meets over the real network of this computer; with
+`LCD_ROOM_SERVER=ws://127.0.0.1:8787/api` at the web's own server, run here by `wrangler dev` in `cloudflare/`.
 
 The career's rules are in `career/`, checked against the web's careers played step by step (`tools/career-reference.ts`; with
 `WIDE=1` many more, read by `lcd_career_tests` with `LCD_CAREER_REFERENCE=FILE`). Career on the title screen shows them; the

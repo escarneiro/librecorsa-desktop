@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/js_json.hpp"
 #include "sim/forecast.hpp"
 
 #include <array>
@@ -442,6 +443,7 @@ std::string writeEnvelope(const Envelope& envelope);
 
 /// A room's settings from a file of the player's or another computer
 RoomSettings readSettings(std::string_view json, std::optional<RoomKind> kind);
+RoomSettings settingsFrom(const js::Value& from);
 std::string writeSettings(const RoomSettings& settings);
 
 /// A race director's words as they may be shown: on one line, at most 80 characters

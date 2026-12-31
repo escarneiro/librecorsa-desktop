@@ -105,6 +105,8 @@ modules:
     config-opts:
       - -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - -DBUILD_TESTING=OFF
+      # Until its libdatachannel is among the sources here: it can't be fetched while building
+      - -DLCD_ONLINE=OFF
       - -DLCD_LICENCE_DIR=share/licenses/io.github.escarneiro.LibreCorsaDesktop
       - -DLCD_CONVERTER=/run/build/librecorsa-desktop/converter-bundle
     sources:

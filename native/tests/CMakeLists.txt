@@ -225,8 +225,20 @@ add_test(NAME career COMMAND lcd_career_tests)
 add_executable(lcd_net_tests
     car_packet_test.cpp
     main.cpp
+    made_up_wire.hpp
+    room_connection_test.cpp
     room_messages_test.cpp)
 target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 target_link_libraries(lcd_net_tests PRIVATE lcd_net nlohmann_json::nlohmann_json)
 target_compile_definitions(lcd_net_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME net COMMAND lcd_net_tests)
+
+if(TARGET lcd_online)
+    add_executable(lcd_online_tests
+        main.cpp
+        room_server.hpp
+        rtc_wire_test.cpp)
+    target_include_directories(lcd_online_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+    target_link_libraries(lcd_online_tests PRIVATE lcd_online LibDataChannel::LibDataChannel)
+    add_test(NAME online COMMAND lcd_online_tests)
+endif()

@@ -1270,6 +1270,10 @@ RoomSettings readSettings(std::string_view json, std::optional<RoomKind> kind) {
     return settingsOf(from && isObject(*from) ? *from : js::object(), kind);
 }
 
+RoomSettings settingsFrom(const Value& from) {
+    return settingsOf(from, std::nullopt);
+}
+
 std::string writeSettings(const RoomSettings& settings) {
     Writer w(0);
     w.open();
