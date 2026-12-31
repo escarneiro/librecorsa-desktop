@@ -24,8 +24,10 @@ namespace lcd {
 
 namespace {
 
-/// Of the cars' physics: the web's `PHYSICS_VERSION` that they were ported from. A room is for one of them
-constexpr int kPhysics = 9;
+/// Of the cars' physics: what the web's rooms say of the one they were ported from, which is the LC26's
+/// number
+/// (`simVersion`: its `PHYSICS_VERSION` and that car's own 530). A room is for one of them
+constexpr int kPhysics = 9 + 530;
 
 std::function<double()> chance() {
     return [dice = std::mt19937_64(std::random_device{}())]() mutable {

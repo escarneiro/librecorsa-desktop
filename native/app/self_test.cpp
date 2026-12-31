@@ -5607,7 +5607,7 @@ const char* SelfTest::tryRoomPage() {
         hello.vehicle = "vw-scirocco-gtx";
         hello.track = scene.trackId().toStdString();
         hello.protocol = net::kProtocol;
-        hello.physics = 9;
+        hello.physics = 539;
         hello.knowsTimedRaces = hello.knowsComputerDrivers = true;
         wire->say(net::wire::PeerText{link, net::writeEnvelope({hello, peer, {}})});
         hear();
@@ -5724,7 +5724,7 @@ const char* SelfTest::tryRoomPage() {
     net::Lobby lobby;
     lobby.host = "peer_carl";
     lobby.protocol = net::kProtocol;
-    lobby.physics = 9;
+    lobby.physics = 539;
     lobby.settings.track = "a-circuit-from-later";
     lobby.settings.laps = 12;
     lobby.players.resize(2);
