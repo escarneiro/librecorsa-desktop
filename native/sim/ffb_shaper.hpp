@@ -55,6 +55,9 @@ struct FfbSettings {
     double abs = 0.2;
     double slip = 1.0;
     double shift = 0.0;
+    /// Every kerb under a front tyre shakes the rim, not only those whose shape hits it hard (the web's way):
+    /// many an imported circuit's are too smooth for that
+    bool everyKerb = false;
 };
 
 /// Steering torque to the rim's force: strength, curve, minimum force, then the knee above 100 %. With a speed
@@ -83,6 +86,8 @@ struct FfbTelemetry {
     /// How hard a kerb hits the front tyres, 0 to 1, and how often each side's tyres are hit (Hz)
     std::array<double, 2> frontKerbHits{};
     std::array<double, 2> kerbHitRates{};
+    /// A front tyre that carries load is on a kerb
+    bool frontOnKerb = false;
     bool frontOnGrass = false;
     bool absActive = false;
     bool tractionControlActive = false;

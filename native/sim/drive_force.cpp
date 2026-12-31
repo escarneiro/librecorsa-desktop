@@ -11,6 +11,13 @@
 
 namespace lcd {
 
+namespace {
+
+/// A tyre that carries less is over a kerb, not on it (N)
+constexpr double kOnKerbLoad = 150.0;
+
+} // namespace
+
 FfbTelemetry ffbTelemetry(const DrivenCar& car, double throttle) {
     const Vehicle& vehicle = car.vehicle();
     const VehicleState& state = vehicle.state();
@@ -42,6 +49,9 @@ FfbTelemetry ffbTelemetry(const DrivenCar& car, double throttle) {
         out.kerbHitRates[side] = js::max(out.kerbHitRates[side], wheel.kerb.rate);
         if (wheel.front) {
             out.frontKerbHits[side] = kerbFeel(wheel.kerb, frontRest);
+            out.frontOnKerb =
+                out.frontOnKerb || (wheel.load > kOnKerbLoad && (wheel.ground.surface == Surface::Kerb ||
+                                                                 wheel.ground.surface == Surface::Sausage));
             out.frontOnGrass = out.frontOnGrass || wheel.ground.surface == Surface::Grass;
         }
     }

@@ -69,6 +69,7 @@ TEST_CASE("the web's default settings are the drive's own defaults") {
     CHECK(wheel.smoothing == usualWheel.smoothing);
     CHECK(wheel.brakeGamma == usualWheel.brakeGamma);
     checkSame(ffbSettings(belt), FfbSettings{});
+    CHECK(ffbSettings(belt).everyKerb);
 }
 
 TEST_CASE("each setting reaches its place") {

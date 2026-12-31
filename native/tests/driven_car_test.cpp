@@ -857,3 +857,33 @@ TEST_CASE("the autopilot drives the recorded lap of the web version") {
     CHECK(different == 0);
     CHECK(car.times().last.has_value());
 }
+
+TEST_CASE("the wheel hears of a kerb under a front tyre, whatever its shape") {
+    lcd::TrackData data = lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json");
+    const lcd::Track track(std::move(data));
+    std::size_t on = 0;
+    std::size_t rearOnly = 0;
+    std::size_t off = 0;
+    for (double s = 10.0; s < track.length(); s += 60.0)
+        for (double lateral = -9.0; lateral <= 9.0; lateral += 0.5) {
+            lcd::DrivenCar car(lcd::ownCar("vw-scirocco-gtx"), track);
+            car.toPlace(s, 20.0, lateral);
+            for (int i = 0; i < 5; i++)
+                car.drive(lcd::kVehicleStep, {});
+            const lcd::VehicleState& state = car.vehicle().state();
+            bool front = false;
+            bool any = false;
+            for (const lcd::VehicleWheel& wheel : state.wheels) {
+                const bool kerb = wheel.ground.surface == lcd::Surface::Kerb && wheel.load > 150.0;
+                front = front || (wheel.front && kerb);
+                any = any || kerb;
+            }
+            CHECK(lcd::ffbTelemetry(car, 0.0).frontOnKerb == front);
+            on += front ? 1 : 0;
+            rearOnly += any && !front ? 1 : 0;
+            off += any ? 0 : 1;
+        }
+    MESSAGE(on << " on a kerb, " << rearOnly << " with the rear only, " << off << " off");
+    CHECK(on > 10);
+    CHECK(off > 10);
+}
