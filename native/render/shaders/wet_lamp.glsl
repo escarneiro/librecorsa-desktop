@@ -29,6 +29,10 @@ const vec3 POOL_LIGHT = vec3(0.92, 0.95, 1.0) * 0.12;
 /// Cosines of the angles where a beam ends, and of where its soft edge begins
 const float POOL_ENDS = 0.8365;
 const float POOL_WHOLE = 0.9187;
+/// And of a plain cone's
+const float CONE_WHOLE = 0.98684;
+/// The other cars' light
+const vec3 OTHERS_LIGHT = vec3(0.921582, 0.947307, 1.0);
 
 /// The axes of a highlight drawn out towards the eye
 struct Streak {
@@ -90,6 +94,31 @@ float plainBeam(float across, float up) {
     float fades = max(under - 0.8, 0.0) / 3.0;
     return edge / (1.0 + fades * fades) *
            (0.6 * bell((across - 1.5) / 9.0) + 0.4 * bell(across / (22.0 + 1.2 * max(under, 0.0))));
+}
+
+/// The light of another car's beam at `place`, spread there as if by matt paper: from src/lib/render/opponent-beams.ts
+/// @param shaped with a dipped beam's shape; without it a plain cone, which costs less
+float beamLight(WetBeam beam, vec3 n, vec3 place, bool shaped) {
+    vec3 toLamp = beam.at.xyz - place;
+    float way = length(toLamp);
+    float share = way / beam.aim.w;
+    if (share >= 1.0 || beam.at.w <= 0.0)
+        return 0.0;
+    toLamp /= max(way, 1e-3);
+    vec3 aim = beam.aim.xyz;
+    float ahead = -dot(toLamp, aim);
+    if (ahead <= POOL_ENDS)
+        return 0.0;
+    float lit;
+    if (shaped) {
+        vec3 toRight = vec3(-aim.z, 0.0, aim.x) * inversesqrt(max(aim.x * aim.x + aim.z * aim.z, 1e-6));
+        float degrees = 57.29578 / ahead;
+        lit = 2.6 * plainBeam(-dot(toLamp, toRight) * degrees, -dot(toLamp, cross(toRight, aim)) * degrees);
+    } else {
+        lit = smoothstep(POOL_ENDS, CONE_WHOLE, ahead);
+    }
+    float window = 1.0 - share * share * share * share;
+    return beam.at.w * lit * max(dot(n, toLamp), 0.0) * window * window / pow(max(way, 0.1), 0.8);
 }
 
 /// What the water's rough share sends to the eye of the light that a beam puts there. Its own mirror sends it onwards,

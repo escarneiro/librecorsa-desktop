@@ -418,6 +418,10 @@ const char* SelfTest::graphicsStep(int k) {
         const auto [whole, plainer, far] = window_.renderer()->othersShown();
         if (window_.scene().live() && (std::string_view(kChoices[n].quality) == "low" ? plainer : whole) == 0)
             return "the other cars weren't drawn, or not as plain as they should be";
+        // The rain has their headlamps on, and all three are near; the player's own beam isn't one of them
+        if (window_.scene().live() && window_.renderer()->othersBeamsShown() !=
+                                          (std::string_view(kChoices[n].quality) == "low" ? 2U : 3U))
+            return "the other cars' headlamps don't light the circuit";
         // Rain clouds, but for Low, whose sky has flat ones
         if (window_.scene().live() &&
             window_.renderer()->cloudsShown() != (std::string_view(kChoices[n].quality) != "low"))

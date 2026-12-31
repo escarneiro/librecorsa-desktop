@@ -358,6 +358,13 @@ finds a car's lamps, `shaders/headlamp.glsl` has the beam's shape. The check:
 npx tsx native/tools/headlamps-reference.ts > native/tests/headlamps_reference.json
 ```
 
+The other cars' headlamps light the circuit, but not the cars: `render/road_beams` picks the nearest (2, 4 or 8 by preset),
+checked against:
+
+```sh
+npx tsx native/tools/road-beams-reference.ts > native/tests/road_beams_reference.json
+```
+
 `--full-garage` offers in the Garage what the web version left out in December 2026 as well: springs, dampers, brakes,
 differential, ride height and more on the Scirocco and the cars made on it, and a few rows on the Skylines
 (`content/full-garage.json`, taken from the web's sheets before that change). Without the option a car leaves the

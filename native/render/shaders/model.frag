@@ -374,6 +374,10 @@ void main() {
     float shows = (finished ? m.shows.x : 1.0) * daylight.surroundings;
     around *= shows;
     vec3 fill = mix(daylight.fromBelow.rgb, daylight.fromAbove.rgb, 0.5 * n.y + 0.5);
+#ifndef FIELD
+    for (int i = 0; i < int(roadLamps.z); i++)
+        fill += OTHERS_LIGHT * beamLight(othersBeams[i], n, place, roadLamps.w > 0.0);
+#endif
     vec3 diffuse = matt * notReflected * (fill + around * PI);
     vec3 mirroring = n;
     if (brushed) {

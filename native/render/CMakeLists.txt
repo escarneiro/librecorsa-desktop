@@ -111,6 +111,8 @@ add_library(lcd_render STATIC
     renderer.hpp
     road_marks.cpp
     road_marks.hpp
+    road_beams.cpp
+    road_beams.hpp
     road_surface.cpp
     road_surface.hpp
     sampler.cpp

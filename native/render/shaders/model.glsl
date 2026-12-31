@@ -39,10 +39,12 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 roadRain;
     // Where `carSurroundings` were seen from, and 1 if there are any
     vec4 roadAround;
-    // The lamps that the wet road mirrors, and the beams that light it: how many there are of each in roadLamps.xy
+    // The lamps that the wet road mirrors, and the beams that light it: how many there are of each in roadLamps.xy. How
+    // many of the other cars' beams there are in z, and in w 1 if they have a dipped beam's shape
     vec4 roadLamps;
     WetLamp wetLamps[8];
     WetBeam wetBeams[4];
+    WetBeam othersBeams[8];
     // x: how dirty the car is, y: how wet, and z: how fast (SHEET_SPEED), each 0 to 1; w: 1 if a car's surfaces have their
     // detail (CarFinish)
     vec4 carGrime;

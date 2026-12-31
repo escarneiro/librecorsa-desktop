@@ -425,9 +425,9 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     rings_.advance(scene.seconds, water.rain);
     std::vector<RoadLamp> roadLamps;
     std::vector<RoadBeam> roadBeams;
+    const Vec3& at = scene.camera.position;
+    const Vector3 eye{at[0], at[1], at[2]};
     if (water.mirrorsLamps()) {
-        const Vec3& at = scene.camera.position;
-        const Vector3 eye{at[0], at[1], at[2]};
         roadLamps = pickRoadLamps(scene.roadLamps, eye, plan_.water);
         roadBeams = pickRoadBeams(scene.roadBeams, eye, plan_.water, nightShare(moment_.elevation));
     }
@@ -455,6 +455,12 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                   drawn);
     car_->parts()->renewPictures(commands, frame_);
     ModelView::Shown circuit;
+    const std::vector<RoadBeam> othersBeams =
+        nearestBeams(std::span(scene.roadBeams).subspan(std::min(scene.ownBeams, scene.roadBeams.size())),
+                     eye, plan_.othersBeams);
+    circuit.beams = othersBeams;
+    othersBeamsShown_ = othersBeams.size();
+    circuit.beamsShaped = plan_.othersBeamsShaped;
     if (reflects) {
         const Vec3 car{static_cast<float>(scene.carPlace[0]), static_cast<float>(scene.carPlace[1]),
                        static_cast<float>(scene.carPlace[2])};

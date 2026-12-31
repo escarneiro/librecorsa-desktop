@@ -104,6 +104,8 @@ struct SceneState {
     /// What a wet road shows of the lamps around: its lamps' streaks, and the pools of light before headlamps
     std::vector<RoadLamp> roadLamps;
     std::vector<RoadBeam> roadBeams;
+    /// How many of those are the car's own, the first ones: `headlamps` are its light
+    std::size_t ownBeams = 0;
     RoadWater water;
     /// On the road's racing line, 0 to 1
     double rubber = 0.65;
@@ -219,6 +221,8 @@ public:
     }
     /// It showed the ghost
     bool ghostShown() const { return field_ && field_->ghostShown(); }
+    /// How many of the other cars' beams lit the circuit in the last frame
+    std::size_t othersBeamsShown() const { return othersBeamsShown_; }
     /// People in the stands in the last frame
     std::size_t crowdShown() const { return crowd_->shown(); }
     /// The scene's
@@ -350,6 +354,7 @@ private:
     /// The window size the swapchain was made for
     VkExtent2D madeFor_{};
     bool stale_ = true;
+    std::size_t othersBeamsShown_ = 0;
 };
 
 } // namespace lcd

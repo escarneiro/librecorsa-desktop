@@ -3239,6 +3239,7 @@ void SceneControls::lightLamps(double seconds, const CarPose& car, const CarShap
     // It lights the wet road, and the falling rain
     if (const auto lit = headlamps_->roadBeam(beam, axes))
         state.roadBeams.push_back(*lit);
+    state.ownBeams = state.roadBeams.size();
     const Vec3& eye = state.camera.position;
     state.flares = headlamps_->flares(beam, on, readings.brake > kBraking, axes, {eye[0], eye[1], eye[2]},
                                       (driving_ || live_) && traitsOf(ownSeat()).onCar);

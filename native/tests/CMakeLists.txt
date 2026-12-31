@@ -77,6 +77,7 @@ if(LCD_BUILD_APP)
         road_marks_test.cpp
         spray_look_test.cpp
         tyre_spray_test.cpp
+        road_beams_test.cpp
         wet_road_test.cpp
         windscreen_look_test.cpp
         sun_cascades_test.cpp)

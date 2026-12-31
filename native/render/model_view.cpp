@@ -66,6 +66,7 @@ struct FrameConstants {
     std::array<float, 4> roadLamps;
     std::array<WetLampConstants, kMostRoadLamps> wetLamps;
     std::array<WetBeamConstants, kMostRoadBeams> wetBeams;
+    std::array<WetBeamConstants, kMostOthersBeams> othersBeams;
     /// How dirty the car is, how wet and how fast, and whether a car's surfaces have their detail
     std::array<float, 4> carGrime;
     std::array<float, 4> carGround;
@@ -331,6 +332,8 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
     };
     show(2, shown.reflects, reflects_[frame]);
     show(10, shown.mirrored ? std::optional(shown.mirrored->picture) : std::nullopt, mirrored_[frame]);
+    beams_.assign(shown.beams.begin(), shown.beams.end());
+    beamsShaped_ = shown.beamsShaped;
     mirroredFrom_ = shown.mirrored ? std::optional(shown.mirrored->from) : std::nullopt;
     aim(scene_, frame, scene);
 }
@@ -366,7 +369,9 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
         four(std::array{road.rain, scene.wet.rings, static_cast<double>(scene.wet.detail)},
              around_.road.drying() ? 1.0 : 0.0),
         {},
-        {static_cast<float>(scene.wet.lamps.size()), static_cast<float>(scene.wet.beams.size())},
+        {static_cast<float>(scene.wet.lamps.size()), static_cast<float>(scene.wet.beams.size()),
+         static_cast<float>(beams_.size()), beamsShaped_ ? 1.0F : 0.0F},
+        {},
         {},
         {},
         {scene.carFinishes ? scene.grime.dirt : 0.0F, carWet > kDryCar ? carWet : 0.0F, scene.grime.fast,
@@ -385,9 +390,11 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
         return WetLampConstants{four(lamp.at, std::max(kLeastLamp, lamp.radius)), four(lamp.light, 0.0),
                                 four(lamp.aim.value_or(Vector3{0.0, 0.0, 1.0}), lamp.aim ? lamp.edge : -2.0)};
     });
-    std::ranges::transform(scene.wet.beams, constants.wetBeams.begin(), [](const RoadBeam& beam) {
+    const auto lit = [](const RoadBeam& beam) {
         return WetBeamConstants{four(beam.at, beam.strength), four(beam.aim, std::max(1.0, beam.range))};
-    });
+    };
+    std::ranges::transform(scene.wet.beams, constants.wetBeams.begin(), lit);
+    std::ranges::transform(beams_, constants.othersBeams.begin(), lit);
     for (std::size_t i = 0; i < std::min(scene.headlamps.size(), kHeadlamps); i++) {
         const LampSpot& lamp = scene.headlamps[i];
         const auto three = [](const auto& a, const auto& b, const auto& c, double w) {

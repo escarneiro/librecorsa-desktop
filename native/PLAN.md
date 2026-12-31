@@ -275,6 +275,7 @@ off. What is left out for a reason that may pass is in the table after this list
   come with the program (`render/atmosphere.bin`), and haze goes on under a circuit's start height
 - [x] **7.11** Night: headlights and the lamps mods list. Other than in the web: lamps listed in the cabin or in the middle of the
   car are passed over, and a colour listed as dim doesn't dim the beam. Left out: masks of the glass (LibreCorsa's own cars)
+  Since 2026-12-30 the other cars' headlamps light the circuit too (`opponent-beams.ts`): the nearest 2, 4 or 8 by preset
 - [x] **7.12** Particles (`--effects`), exhaust flames and smoke. Other than in the web: marks beside the road darken with the day,
   flames thin out towards their tip, smoke is soft puffs
 - [x] **7.13** Rain: weather, wet road, falling rain, spray, windscreen. Other than in the web: wipers wipe where the car's own go,
@@ -292,7 +293,6 @@ None of it is a step yet; the last column says where it fits best.
 | What | From | When |
 | :-- | :-- | :-- |
 | The importer's guess at wipers names the Scirocco's rear one. In the web too | 7.13 | With the importer; the car must be imported again |
-| The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
 | Automatic quality | 7.3 | If a weaker card asks for it |
 | The gear shift paddles don't move | | Any time |
 | The driver's visor's coloured film, a screen in place of a mirror, sparks off a car's floor | 7.8, 7.9, 7.12 | With the first car that has them |
