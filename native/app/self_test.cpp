@@ -990,10 +990,10 @@ const char* SelfTest::tryMods() {
         return pages->property("value").toString() == name;
     };
 
-    if (item("modsImportZip") == nullptr || item("modsImportGame") == nullptr ||
+    if (item("modsImportArchive") == nullptr || item("modsImportGame") == nullptr ||
         item("package-lcd.self-test") != nullptr)
         return "the Mods panel doesn't open on its ways to import";
-    if (!page("installed") || item("modsImportZip") != nullptr)
+    if (!page("installed") || item("modsImportArchive") != nullptr)
         return "the Mods panel's second page doesn't open";
     if (mods.packages().size() != 1 || mods.on() != 1 || !has("lcd.self-test"))
         return "the Mods panel doesn't list the self-test's package";
@@ -1061,10 +1061,10 @@ const char* SelfTest::tryMods() {
             return "an imported package isn't the version chosen";
     }
     // Esc goes back from the shelf, not out of the panel
-    item("modsImportZip")->forceActiveFocus();
+    item("modsImportArchive")->forceActiveFocus();
     press(Qt::Key_Return);
     press(Qt::Key_Escape);
-    if (item("packageShelf") != nullptr || !item("modsImportZip")->hasActiveFocus())
+    if (item("packageShelf") != nullptr || !item("modsImportArchive")->hasActiveFocus())
         return "Esc on the shelf didn't go back to the packages";
     mods.importFrom(from.path());
     if (!finished() || mods.note().isEmpty() || item("modsNote") == nullptr)

@@ -52,6 +52,8 @@ The package is saved in `Documents/LibreCorsa/mods` (`public/mods` in a clone). 
 
 ### Archives and folders the launcher reads
 
+(librecorsa-desktop reads the same formats, with [limits of its own](../README.md#adding-cars-and-circuits).)
+
 - **Formats:** `.zip`, `.7z` and `.rar` (RAR 4 and 5). You don't need 7-Zip or WinRAR. The launcher looks at the file itself, so an archive with the wrong extension still works.
 - **Not supported:** other formats (`.tar.gz`, `.cab`) and archives split into parts (`.7z.001`, `.part1.rar`, `.r00`). Unpack these into a folder inside the import folder.
 - **Where it looks:** up to eight folders deep, and inside archives up to two levels down. The car or circuit doesn't have to be at the top.

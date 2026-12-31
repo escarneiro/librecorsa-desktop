@@ -446,7 +446,7 @@ the tools are written for, their packages, and Node.js, which comes as a Python 
 run here: `LIBRECORSA_PYTHON` (used as it is, in uv's place) and `LIBRECORSA_BASES` (cars are put only on the vehicle models
 this version drives, and a hybrid's electric motors are left out, with a warning).
 
-Left out: the catalogue (packages offered for download), .7z and .rar archives, "Test", and starting with every mod off
+Left out: the catalogue (packages offered for download), "Test", and starting with every mod off
 (`?mods=off`). When the game is killed or crashes, a conversion ends only after the step it is at.
 
 ### Taken from upstream's newer Settings

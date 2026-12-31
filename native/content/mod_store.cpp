@@ -1,6 +1,7 @@
 #include "content/mod_store.hpp"
 
 #include "content/json_numbers.hpp"
+#include "content/packed_archive.hpp"
 #include "content/whole_file.hpp"
 
 #include <nlohmann/json.hpp>
@@ -239,7 +240,9 @@ std::vector<std::string> PackageSource::paths() const {
     return out;
 }
 
-std::unique_ptr<PackageSource> zipSource(const fs::path& archive) {
+std::unique_ptr<PackageSource> archiveSource(const fs::path& archive) {
+    if (!packedKind(archive).empty())
+        return packedSource(archive);
     return std::make_unique<ZipSource>(archive);
 }
 std::unique_ptr<PackageSource> folderSource(const fs::path& folder) {
@@ -371,10 +374,8 @@ InstallResult installPackageFrom(const fs::path& from, const fs::path& folder) {
     try {
         std::error_code error;
         const std::unique_ptr<PackageSource> source =
-            fs::is_directory(from, error) ? folderSource(from) : zipSource(from);
+            fs::is_directory(from, error) ? folderSource(from) : archiveSource(from);
         return installPackage(*source, folder);
-    } catch (const ZipError& why) {
-        return refused({why.what()}, why.format);
     } catch (const std::exception& why) {
         return refused({why.what()});
     }

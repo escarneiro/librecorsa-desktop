@@ -20,6 +20,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Reading the WebP pictures of mod circuits | BSD 3-Clause | `libwebp-devel` |
 | [Zstandard](https://facebook.github.io/zstd/) | Unpacking KTX2 pictures, with Basis Universal's transcoder in [third_party/](third_party/README.md) (openSUSE has no package of it) | BSD 3-Clause | `libzstd-devel` |
 | [zlib](https://zlib.net) | Unpacking the .zip packages of mods | zlib | `zlib-devel` |
+| [libarchive](https://libarchive.org) 3.8 or newer | Unpacking .7z and .rar ones (older versions read few RAR 4 archives) | BSD 2-Clause | `libarchive-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 | [opusfile](https://opus-codec.org) | Reading the menus' sounds (Ogg Opus). Optional: without it Settings has no "Interface sound", and the tests that need it are skipped | BSD 3-Clause | `opusfile-devel` |
 | [libdatachannel](https://libdatachannel.org) 0.25.1, with its libjuice, usrsctp and plog | Racing against other people: WebRTC and WebSocket. Not the system's: the build fetches it (`-DLCD_ONLINE=OFF` leaves it out). With openSUSE's, made to use libnice, the program ends now and then as somebody leaves | MPL 2.0; BSD 3-Clause (usrsctp), MIT (plog) | none, but `libopenssl-devel` for it |
@@ -31,7 +32,7 @@ On openSUSE, all of it at once, with the layer that `--validate` and `--self-tes
 sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel qt6-multimedia-devel \
     SDL3-devel SDL3_sound-devel vulkan-devel glslang-devel vulkan-validationlayers \
     meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
-    libwebp-devel libzstd-devel zlib-devel libopenssl-devel git
+    libwebp-devel libzstd-devel zlib-devel libarchive-devel libopenssl-devel git
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and

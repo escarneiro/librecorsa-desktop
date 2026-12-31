@@ -4,7 +4,7 @@ import QtQuick
 import LibreCorsa.Native
 import "../ui"
 
-// The Mods panel, in two pages: bringing content in (a mod package from a .zip or a folder, or another game's cars and
+// The Mods panel, in two pages: bringing content in (a mod package from an archive or a folder, or another game's cars and
 // circuits, which are converted into packages) with the folder it goes to; and the installed packages, switched on and off
 // or removed. What a package adds joins the game's lists when it starts, so a change asks for a restart. Files are chosen on
 // the shelf (PackageShelf), which takes the page's place meanwhile.
@@ -15,7 +15,7 @@ Column {
     required property QtObject mods
     /// "import" or "installed"
     property string page: "import"
-    /// "zip", "folder", "game" or "place" while something is chosen
+    /// "archive", "folder", "game" or "place" while something is chosen
     property string choosing: ""
     property var removing: ({})
     property string filter: "all"
@@ -26,7 +26,7 @@ Column {
     function goBack() {
         if (choosing === "")
             return false;
-        const from = ({ zip: importZip, folder: importFolder, game: importGame, place: changeFolder })[choosing];
+        const from = ({ archive: importArchive, folder: importFolder, game: importGame, place: changeFolder })[choosing];
         choosing = "";
         from.forceActiveFocus();
         return true;
@@ -123,7 +123,7 @@ Column {
         width: parent.width
         visible: panel.choosing !== ""
         mods: panel.mods
-        what: panel.choosing || "zip"
+        what: panel.choosing || "archive"
         onChosen: path => {
             const place = panel.choosing === "place";
             panel.goBack();
@@ -204,7 +204,7 @@ Column {
 
             readonly property int across: width >= 720 ? 3 : 1
             readonly property real tileWidth: (width - (across - 1) * columnSpacing) / across
-            readonly property real tileHeight: Math.max(importZip.implicitHeight, importFolder.implicitHeight, importGame.implicitHeight)
+            readonly property real tileHeight: Math.max(importArchive.implicitHeight, importFolder.implicitHeight, importGame.implicitHeight)
 
             width: parent.width
             columns: across
@@ -212,16 +212,16 @@ Column {
             rowSpacing: 12
 
             SourceTile {
-                id: importZip
+                id: importArchive
 
-                objectName: "modsImportZip"
+                objectName: "modsImportArchive"
                 width: ways.tileWidth
                 height: ways.tileHeight
                 icon: "mods"
-                title: "Import .zip"
+                title: "Import .zip, .7z or .rar"
                 text: "A LibreCorsa mod package, as downloaded."
                 disabled: panel.mods.busy !== ""
-                onClicked: panel.choose("zip")
+                onClicked: panel.choose("archive")
             }
             SourceTile {
                 id: importFolder

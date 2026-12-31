@@ -299,9 +299,9 @@ TEST_CASE("an import that fails leaves the installed version, and nothing of its
         refused(next, "Not a mod package: it holds another game's circuit or car, or an archive of them",
                 "ac-car");
     }
-    SUBCASE("an archive of another kind") {
-        write(from.path / "a.zip", "Rar!\x1a\x07 and so on, longer than a zip's end");
-        refused(from.path / "a.zip", "this is a RAR archive named .zip, not a zip archive", "rar");
+    SUBCASE("a damaged archive") {
+        write(from.path / "a.zip", "no archive, and longer than the end of a zip");
+        refused(from.path / "a.zip", "not a zip archive");
     }
     SUBCASE("not there") {
         refused(from.path / "none.zip", "the file can't be read");

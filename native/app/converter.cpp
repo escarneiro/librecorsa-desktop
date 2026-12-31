@@ -423,7 +423,7 @@ void Converter::next() {
                     fs::copy_file(package / kImportedFrom, folder / "out" / id / kImportedFrom);
                 }
             if (item.archive) {
-                const std::unique_ptr<PackageSource> source = zipSource(item.from);
+                const std::unique_ptr<PackageSource> source = archiveSource(item.from);
                 Convertible what{item.inside, item.name.toStdString(), item.kind, item.file};
                 from = unpackConvertible(*source, what, folder / "in");
             }

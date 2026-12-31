@@ -70,9 +70,14 @@ it prints.
 
 "Mods" on the title screen has three ways in:
 
-- **Import .zip** and **Import folder** take LibreCorsa mod packages (a .zip, or a folder with a `mod.json`).
-- **From another game** converts cars and circuits of Assetto Corsa and Speed Dreams, unpacked or in a .zip. An installed
-  Assetto Corsa is found through Steam. (.7z and .rar files have to be unpacked first.)
+- **Import .zip, .7z or .rar** and **Import folder** take LibreCorsa mod packages (an archive, or a folder with a
+  `mod.json`).
+- **From another game** converts cars and circuits of Assetto Corsa and Speed Dreams, unpacked or in a .zip, .7z or .rar.
+  An installed Assetto Corsa is found through Steam.
+
+Archives are told by their contents, whatever their names. These have to be unpacked first: archives with a password or in
+several parts, those inside another archive, and a few unusual .rar files (solid RAR 4, or a dictionary over 64 MB). The
+game says so when it meets one.
 
 The converter needs [Python](https://www.python.org/downloads/), any version from 3.8, and says so if it finds none. At the
 first use it asks to download the rest (the Python version it is written for, Node.js and its packages: about 240 MB,

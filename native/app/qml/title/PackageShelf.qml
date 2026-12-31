@@ -4,15 +4,15 @@ import QtQuick
 import LibreCorsa.Native
 import "../ui"
 
-// Where something on the computer is chosen, in the place of a browser's file dialog: a zip, a package's folder, a folder
+// Where something on the computer is chosen, in the place of a browser's file dialog: an archive, a package's folder, a folder
 // to keep packages in, or another game's cars and circuits, of which several can be picked. By keys and pad as any list.
 Column {
     id: shelf
 
     /// ModsModel
     required property QtObject mods
-    /// "zip", "folder", "place" or "game"
-    property string what: "zip"
+    /// "archive", "folder", "place" or "game"
+    property string what: "archive"
     readonly property bool game: what === "game"
 
     signal chosen(string path)
@@ -39,7 +39,7 @@ Column {
         up.visible ? up.forceActiveFocus() : start();
     }
 
-    readonly property var titles: ({ zip: "Choose a .zip package", folder: "Choose a package's folder", place: "Choose your mods folder",
+    readonly property var titles: ({ archive: "Choose a .zip, .7z or .rar package", folder: "Choose a package's folder", place: "Choose your mods folder",
                                      game: "Import from another game" })
 
     spacing: 12
@@ -54,7 +54,7 @@ Column {
         visible: shelf.game || shelf.what === "place"
         role: "body"
         wrapMode: Text.Wrap
-        text: shelf.game ? "Pick cars and circuits of Assetto Corsa or Speed Dreams, unpacked or in a .zip, and they are converted into mod packages."
+        text: shelf.game ? "Pick cars and circuits of Assetto Corsa or Speed Dreams, unpacked or in a .zip, .7z or .rar, and they are converted into mod packages."
                          : "Packages are imported into this folder, and read from it. Those in the one used now stay where they are."
     }
     ToolsCheck {
@@ -222,18 +222,18 @@ Column {
                 // Names as they are written, not in capitals
                 size: "sm"
                 icon: isPicked ? "success" : modelData.kind.endsWith("-car") ? "car" : modelData.kind.endsWith("-track") || modelData.kind === "blender-track" ? "circuit"
-                      : modelData.kind === "folder" ? "browse" : modelData.kind === "closed" ? "locked" : "mods"
+                      : modelData.kind === "folder" ? "browse" : "mods"
                 chosen: isPicked
-                tone: modelData.kind === "folder" || modelData.kind === "closed" ? "slate" : "chalk"
+                tone: modelData.kind === "folder" ? "slate" : "chalk"
                 label: modelData.name
                 detail: modelData.detail
                 badge: modelData.imported === true ? "Imported" : ""
                 onClicked: {
                     if (taken)
                         shelf.mods.pick(modelData.key);
-                    else if (modelData.kind === "folder" || (shelf.game && modelData.kind === "zip"))
+                    else if (modelData.kind === "folder" || (shelf.game && modelData.kind === "archive"))
                         shelf.enter(modelData.path);
-                    else if (modelData.kind !== "closed")
+                    else
                         shelf.chosen(modelData.path);
                 }
             }
@@ -266,7 +266,7 @@ Column {
                 return shelf.at.hint || (shelf.entries.length === 0 ? "Nothing here is called that." : "");
             if (shelf.what === "place" || shelf.entries.some(e => e.kind !== "folder"))
                 return "";
-            return shelf.what === "folder" ? "No package in this folder. A package's folder has a mod.json in it." : "No .zip in this folder.";
+            return shelf.what === "folder" ? "No package in this folder. A package's folder has a mod.json in it." : "No .zip, .7z or .rar in this folder.";
         }
     }
     readonly property bool pickedCircuits: mods.pickedCircuits

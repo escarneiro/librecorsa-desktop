@@ -29,6 +29,8 @@ constexpr int kMostOnShelf = 300;
 constexpr int kMostForGame = 1500;
 /// The mark an import leaves in its package: the folder it came from
 constexpr const char* kImportedFrom = "imported-from.txt";
+/// The archives an import reads
+const QStringList kArchives{"*.zip", "*.7z", "*.rar"};
 
 fs::path pathOf(const QString& path) {
     return {path.toStdU16String()};
@@ -145,9 +147,6 @@ QString foreignTitle(const std::string& kind, const QString& name) {
         return name + " is an Assetto Corsa circuit, not a LibreCorsa mod package.";
     if (kind == "sd")
         return name + " is a Speed Dreams circuit or car, not a LibreCorsa mod package.";
-    if (kind == "7z" || kind == "rar")
-        return name + " is a ." + QString::fromStdString(kind) +
-               " archive. Unpack it first, then choose its folder.";
     return name + " contains another archive, not a mod package.";
 }
 
@@ -497,7 +496,7 @@ void ModsModel::look(const QString& path, const QString& what) {
         });
         return;
     }
-    const bool folders = what != "zip";
+    const bool folders = what != "archive";
     QDir dir(at);
     QVariantList entries;
     bool more = false;
@@ -513,8 +512,8 @@ void ModsModel::look(const QString& path, const QString& what) {
     };
     // The newest first: most likely the one just downloaded
     if (!folders)
-        for (const QFileInfo& file : dir.entryInfoList({"*.zip"}, QDir::Files | QDir::Readable, QDir::Time))
-            add(file, "zip",
+        for (const QFileInfo& file : dir.entryInfoList(kArchives, QDir::Files | QDir::Readable, QDir::Time))
+            add(file, "archive",
                 sizeText(static_cast<std::uintmax_t>(file.size())) + " · " +
                     QLocale(QLocale::English).toString(file.lastModified().date(), "d MMM yyyy"));
     for (const QFileInfo& sub :
@@ -564,7 +563,7 @@ QVariantMap ModsModel::lookForGame(const QString& path, const std::vector<QStrin
     try {
         const QFileInfo at(path);
         if (at.isFile()) {
-            const std::unique_ptr<PackageSource> source = zipSource(pathOf(path));
+            const std::unique_ptr<PackageSource> source = archiveSource(pathOf(path));
             const std::unique_ptr<FolderTree> tree = archiveTree(*source);
             for (const Convertible& item : convertiblesIn(*tree, at.completeBaseName().toStdString()))
                 add(convertible(*tree, item, path, true));
@@ -596,13 +595,11 @@ QVariantMap ModsModel::lookForGame(const QString& path, const std::vector<QStrin
                      {"detail", ""}});
         }
         for (const QFileInfo& file :
-             dir.entryInfoList({"*.zip", "*.7z", "*.rar"}, QDir::Files | QDir::Readable, QDir::Time)) {
-            const bool zip = file.suffix().toLower() == "zip";
+             dir.entryInfoList(kArchives, QDir::Files | QDir::Readable, QDir::Time)) {
             add({{"name", file.fileName()},
                  {"path", file.absoluteFilePath()},
-                 {"kind", zip ? "zip" : "closed"},
-                 {"detail", zip ? sizeText(static_cast<std::uintmax_t>(file.size()))
-                                : QString("Unpack it first, then choose its folder")}});
+                 {"kind", "archive"},
+                 {"detail", sizeText(static_cast<std::uintmax_t>(file.size()))}});
         }
     } catch (const std::exception& why) {
         hint = QString::fromUtf8(why.what());

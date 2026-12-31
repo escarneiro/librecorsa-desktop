@@ -189,6 +189,7 @@ add_executable(lcd_content_tests
     mod_manifest_test.cpp
     converter_test.cpp
     mod_store_test.cpp
+    packed_archive_test.cpp
     hud_parts_test.cpp
     settings_test.cpp
     setup_test.cpp
@@ -209,7 +210,8 @@ add_executable(lcd_content_tests
 target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
 find_package(ZLIB REQUIRED)
-target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB)
+find_package(LibArchive 3.8 REQUIRED)
+target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB LibArchive::LibArchive)
 target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME content COMMAND lcd_content_tests)
 
