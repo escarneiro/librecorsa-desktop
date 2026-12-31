@@ -104,7 +104,7 @@ Running `--car` automatically deletes any stale `.ogg` files in `outDir` not ref
 
 ### Making a car mod that converts cleanly
 
-`npm run mod -- import ac-car` does all of the above in one step with no preset ([Importing mods](importing-mods.md#cars)). It converted 637 of the 645 car folders in one player's Assetto Corsa library. Of the eight it didn't, six weren't cars, one had no model and one had its wheels modelled into its body ([Converter coverage](converter-coverage.md)). If you make car mods, this is what helps.
+`npm run mod -- import ac-car` does all of the above in one step with no preset ([Importing mods](importing-mods.md#assetto-corsa-cars)). It converted 637 of the 645 car folders in one player's Assetto Corsa library. Of the eight it didn't, six weren't cars, one had no model and one had its wheels modelled into its body ([Converter coverage](converter-coverage.md)). If you make car mods, this is what helps.
 
 To see what the importer will make of a folder, in seconds and without converting it, run:
 
