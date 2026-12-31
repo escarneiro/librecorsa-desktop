@@ -5,6 +5,7 @@
 #include "sim/car_recovery.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/force_meter.hpp"
+#include "sim/own_race.hpp"
 #include "sim/pit_stop.hpp"
 #include "sim/qualifying.hpp"
 #include "sim/surface.hpp"
@@ -169,6 +170,8 @@ struct DriveState {
 
     /// The race that it is in. Looked at some twenty times a second; the lights each time that they change
     std::shared_ptr<const RaceState> race;
+    /// The player's own part of a room's race
+    std::optional<OwnRace::Reading> ownRace;
     /// The qualifying before it, until the race lines up
     std::optional<QualifyingReading> qualifying;
     /// `DriveThread::measureUsualLap`'s (ms), once it is known

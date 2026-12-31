@@ -344,6 +344,10 @@ BannerLine bannerLine(const BannerItem& item, const BannerNews& news, SpeedUnit 
             out.icon = "penalty";
             out.tag = "Penalty";
             break;
+        case Said::Note:
+            out.icon = "info";
+            out.tag = "Race";
+            break;
         case Said::Warning:
             out.icon = "warning";
             out.tag = "Warning";

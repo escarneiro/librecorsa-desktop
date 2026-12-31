@@ -1,5 +1,6 @@
 #pragma once
 
+#include "net/race_desk.hpp"
 #include "net/room.hpp"
 #include "net/room_connection.hpp"
 #include "net/shared_road.hpp"
@@ -62,12 +63,40 @@ public:
         CarPose pose;
         double seconds = 0.0;
         bool parked = false;
+        bool autopilot = false;
     };
     /// @param own none while this player isn't on the road
     void advance(Clock::time_point now, const std::optional<Own>& own,
                  const net::SharedRoad::ModelOf& modelOf, Ground& ground);
 
     const net::Room& room() const { return room_; }
+    /// A room's race and its qualifying
+    net::RaceDesk& desk() { return desk_; }
+    const net::RaceDesk& desk() const { return desk_; }
+    /// The host's: another race from the grid, for everybody
+    void restartRace() { room_.restart(std::nullopt); }
+    /// The host's: no more qualifying
+    void endQualifying() { room_.startRace(); }
+    /// For trials: a room without a server, of one's own
+    void offerByHand() { room_.offerByHand(); }
+    /// For trials: as the host, this race begins once so many are in the room
+    void raceBetween(std::size_t players, net::RoomSettings settings) {
+        planned_ = {players, std::move(settings)};
+    }
+
+    /// A race numbers its cars up to this: the others' by their seats, those without one after them, and this
+    /// player's the last. So nobody's number changes as somebody else comes
+    static constexpr std::size_t kNumbers = 64;
+    /// By `RoomRace::drivers`' order
+    std::vector<std::size_t> numbers() const;
+    /// The race for the drive, whose order for it `follow` last gave
+    struct ForDrive {
+        OwnRace::Now now;
+        std::optional<Clock::time_point> lights;
+        std::optional<Clock::time_point> starts;
+    };
+    std::optional<ForDrive> raceForDrive();
+
     /// None while nobody drives here
     const net::SharedRoad* road() const { return road_.get(); }
     /// As DriveThread::others, good until the next `advance`
@@ -81,13 +110,29 @@ private:
         return std::chrono::duration<double, std::milli>(moment - began_).count();
     }
 
+    void hear();
+    /// Once, in the log
+    void tellResult();
+    std::optional<Clock::time_point> momentOf(std::optional<double> ms) const {
+        if (!ms)
+            return std::nullopt;
+        return began_ +
+               std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(*ms));
+    }
+
     const Clock::time_point began_ = Clock::now();
     std::unique_ptr<net::Wire> wire_;
     std::optional<std::vector<net::RemoteCar>> pretended_;
     net::RoomConnection connection_;
     net::Room room_;
     net::Room::Driver driver_;
+    net::RaceDesk desk_{room_};
     std::unique_ptr<net::SharedRoad> road_;
+    std::optional<std::pair<std::size_t, net::RoomSettings>> planned_;
+    /// The desk's race as it is numbered here
+    std::shared_ptr<const RaceState> numbered_;
+    std::shared_ptr<const RaceState> numberedFrom_;
+    bool told_ = false;
     std::string trackId_;
     std::string carId_;
     std::string vehicle_;

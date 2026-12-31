@@ -269,11 +269,11 @@ struct ResultRow {
     std::string peer;
     int position = 1;
     /// With the penalties (s); none for one that hasn't finished
-    std::optional<double> time;
+    std::optional<double> time{};
     double penalty = 0.0;
     int laps = 0;
     /// (ms)
-    std::optional<double> bestLap;
+    std::optional<double> bestLap{};
     bool notFinished = false;
     bool disqualified = false;
     int grid = 1;
@@ -371,7 +371,7 @@ struct Finished {
     double time = 0.0;
     double penalty = 0.0;
     int laps = 0;
-    std::optional<double> bestLap;
+    std::optional<double> bestLap{};
     bool disqualified = false;
     int trackLimits = 0;
 };

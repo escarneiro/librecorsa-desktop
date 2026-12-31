@@ -715,6 +715,9 @@ void SceneControls::setLive(bool live) {
         startSound(0);
     } else {
         leaveCareer();
+        roomStart_.reset();
+        if (online_)
+            online_->desk().leave();
         if (sound_)
             soundGaps_ += sound_->gaps();
         sound_.reset();
@@ -794,7 +797,21 @@ void SceneControls::restart() {
         }
         return;
     }
-    startRun(careerDrive_ && qualifying());
+    // Everybody's race isn't lost to one, either
+    if (roomRacing() && !livePaused_) {
+        if (canRestart()) {
+            setPaused(true);
+            emit restartAsked();
+        }
+        return;
+    }
+    startRun((careerDrive_ && qualifying()) || roomQualifies_);
+}
+
+bool SceneControls::canRestart() const {
+    if (roomRacing())
+        return online_->room().isHost();
+    return !careerDrive_ || careerDrive_->canRestart();
 }
 
 void SceneControls::startOthers() {
@@ -828,16 +845,31 @@ std::size_t SceneControls::othersMoving() const {
         others, [](const auto& car) { return car && car->state->place.forwards > 1.0; }));
 }
 
-void SceneControls::startRun(bool flying) {
-    if (!live_ || (careerDrive_ && racing() && !careerDrive_->restart()))
-        return;
-    // resetRun: a new run, without the autopilot, the keys' pedals let go; then the grid, as practice's grid start,
-    // or a flying lap
+void SceneControls::newRun() {
     closeSeatPanel();
     closeReplay();
     leaveCamera();
     runId_++;
     show_.restart();
+    restartHeld_ = false;
+    controls_.reset();
+    extraSwitches_.shut();
+    grime_ = {};
+    camera_.reset();
+}
+
+void SceneControls::startRun(bool flying) {
+    if (!live_ || (careerDrive_ && racing() && !careerDrive_->restart()))
+        return;
+    if (roomRacing()) {
+        if (canRestart())
+            online_->restartRace();
+        setPaused(false);
+        return;
+    }
+    // resetRun: a new run, without the autopilot, the keys' pedals let go; then the grid, as practice's grid
+    // start, or a flying lap
+    newRun();
     // Whoever restarts under the show wants to drive
     preRace_.start();
     leavePreRace();
@@ -860,11 +892,6 @@ void SceneControls::startRun(bool flying) {
         live_->startRace(race_->seed, race_->setup, race_->qualified);
     else if (!qualifying_)
         startOthers();
-    restartHeld_ = false;
-    controls_.reset();
-    extraSwitches_.shut();
-    grime_ = {};
-    camera_.reset();
     emit autopilotChanged();
     // restartAndResume
     setPaused(false);
@@ -1037,7 +1064,7 @@ bool SceneControls::canFlashback() const {
     // A round is raced again for a mulligan, not from a moment of it
     if (careerDrive_ && careerDrive_->races())
         return false;
-    return !now.qualifying && (!now.race || now.race->phase == RaceState::Phase::Racing);
+    return !now.qualifying && !now.ownRace && (!now.race || now.race->phase == RaceState::Phase::Racing);
 }
 
 void SceneControls::flashback() {
@@ -1375,6 +1402,16 @@ std::vector<SceneControls::MenuItem> SceneControls::menu() const {
         if (racing() && !careerDrive_->canRestart())
             std::erase(out, GridStart);
     }
+    if (roomRacing()) {
+        // The host's settings hold
+        std::erase(out, RaceSettings);
+        std::erase(out, Conditions);
+        if (!canRestart())
+            std::erase(out, GridStart);
+        out.insert(out.end() - 1, LeaveRace);
+    } else if (roomQualifies_ && online_->room().isHost()) {
+        out.insert(out.begin() + 2, EndQualifying);
+    }
     return out;
 }
 
@@ -1386,10 +1423,10 @@ QStringList SceneControls::menuItems() const {
             out.append(QStringLiteral("Resume"));
             break;
         case MenuItem::GridStart:
-            out.append(careerDrive_ && qualifying() ? QStringLiteral("Flying lap")
-                       : !racing()                  ? QStringLiteral("Grid start")
-                       : raceChanges()              ? QStringLiteral("Apply & restart race")
-                                                    : QStringLiteral("Restart race"));
+            out.append((careerDrive_ && qualifying()) || roomQualifies_ ? QStringLiteral("Flying lap")
+                       : !racing()                                      ? QStringLiteral("Grid start")
+                       : raceChanges() ? QStringLiteral("Apply & restart race")
+                                       : QStringLiteral("Restart race"));
             break;
         case MenuItem::EndQualifying:
             out.append(QStringLiteral("End qualifying"));
@@ -1412,6 +1449,9 @@ QStringList SceneControls::menuItems() const {
         case MenuItem::Settings:
             out.append(QStringLiteral("Settings"));
             break;
+        case MenuItem::LeaveRace:
+            out.append(QStringLiteral("Leave race"));
+            break;
         case MenuItem::MainMenu:
             out.append(careerDrive_ ? QStringLiteral("Back to career") : QStringLiteral("Main menu"));
             break;
@@ -1420,7 +1460,7 @@ QStringList SceneControls::menuItems() const {
 }
 
 bool SceneControls::raceChanges() const {
-    return racing() && !careerDrive_ && raceWanted() != race_->setup;
+    return racing() && race_ && !careerDrive_ && raceWanted() != race_->setup;
 }
 
 void SceneControls::restartRace() {
@@ -1478,7 +1518,10 @@ void SceneControls::choose(int item) {
         break;
     case MenuItem::EndQualifying:
         closeReplay();
-        live_->endQualifying();
+        if (roomQualifies_)
+            online_->endQualifying();
+        else
+            live_->endQualifying();
         setPaused(false);
         break;
     case MenuItem::RaceSettings:
@@ -1502,6 +1545,9 @@ void SceneControls::choose(int item) {
         break;
     case MenuItem::Settings:
         emit settingsAsked();
+        break;
+    case MenuItem::LeaveRace:
+        leaveRoomRace();
         break;
     case MenuItem::MainMenu:
         emit titleAsked();
@@ -1804,6 +1850,18 @@ double SceneControls::qualifyingWanted() const {
 }
 
 RaceDrivers SceneControls::raceDrivers() const {
+    if (roomRacing()) {
+        RaceDrivers out{.codes = std::vector<std::string>(OnlineSession::kNumbers),
+                        .colours = std::vector<std::uint32_t>(OnlineSession::kNumbers),
+                        .playerColour = settings_.driverColour};
+        const std::vector<net::RoomRace::Driver> drivers = online_->desk().race()->drivers();
+        const std::vector<std::size_t> numbers = online_->numbers();
+        for (std::size_t i = 0; i < drivers.size(); i++) {
+            out.codes[numbers[i]] = drivers[i].code;
+            out.colours[numbers[i]] = QColor(QString::fromStdString(drivers[i].colour)).rgb() & 0xFFFFFFU;
+        }
+        return out;
+    }
     if (online_ && online_->road() != nullptr) {
         RaceDrivers out{.codes = {}, .playerColour = settings_.driverColour};
         for (const net::SharedRoad::Seat& seat : online_->road()->seats()) {
@@ -2474,7 +2532,7 @@ void SceneControls::applySettings() {
     const RealismLevel level = realismOf(settings_.realism);
     live_->setRealism(level.physics, level.coldStarts);
     // A race has its own
-    if (!race_)
+    if (!race_ && !roomRacing())
         live_->askCrew([level = damageLevelNamed(settings_.practiceDamage)](PitCrew& crew) {
             crew.damage().level = level;
         });
@@ -3406,7 +3464,8 @@ SceneState SceneControls::drawn() {
     const CarPose onLap = car;
     const Podium* podium = show_.cars();
     if (podium != nullptr) {
-        if (const PodiumSet::Slot* slot = podium->slotOf(others_.count())) {
+        if (const PodiumSet::Slot* slot =
+                podium->slotOf(roomRacing() ? OnlineSession::kNumbers - 1 : others_.count())) {
             car = standingCar(*rig_, wheels_, slot->position, slot->turn, groundShown());
             shape.middle = 0.0;
         } else {
@@ -3708,8 +3767,11 @@ void SceneControls::followRoom(double seconds) {
     online_->setDriver(settings_);
     std::optional<OnlineSession::Own> own;
     if (live_)
-        own.emplace(
-            OnlineSession::Own{.car = live_->state(), .pose = {}, .seconds = seconds, .parked = waiting()});
+        own.emplace(OnlineSession::Own{.car = live_->state(),
+                                       .pose = {},
+                                       .seconds = seconds,
+                                       .parked = waiting(),
+                                       .autopilot = autopilot_});
     if (own)
         own->pose = live_->pose(now);
     online_->advance(
@@ -3724,6 +3786,88 @@ void SceneControls::followRoom(double seconds) {
         groundShown());
     if (live_ && online_->road() != nullptr)
         live_->setOnline(online_->road()->forDrive(), now);
+    takeRoomOrders();
+    if (!live_)
+        return;
+    if (const std::optional<OnlineSession::ForDrive> race = online_->raceForDrive())
+        live_->setOwnRace(race->now, race->lights, race->starts);
+    const std::optional<QualifyingReading> qualifies = online_->desk().qualifying();
+    if (qualifies || roomQualifies_)
+        live_->setQualifying(qualifies);
+    if (std::exchange(roomQualifies_, qualifies.has_value()) != roomQualifies_)
+        emit menuItemsChanged();
+}
+
+void SceneControls::takeRoomOrders() {
+    for (const net::RaceDesk::Order& order : online_->desk().orders()) {
+        if (const auto* begins = std::get_if<net::RaceDesk::Begins>(&order)) {
+            roomStart_ = *begins;
+        } else if (std::holds_alternative<net::RaceDesk::Leaves>(order)) {
+            roomStart_.reset();
+            if (!live_)
+                continue;
+            live_->endOwnRace();
+            startRun(false);
+            emit liveChanged();
+        } else if (live_) {
+            startRun(true);
+            if (roomPilot_)
+                setAutopilot(true);
+        } else if (title_) {
+            drive();
+        }
+    }
+    if (!roomStart_)
+        return;
+    // From a menu too: everybody else is on the grid
+    if (!live_ && title_ && !driveWaits_)
+        drive();
+    if (live_)
+        startRoomRace(*std::exchange(roomStart_, std::nullopt));
+}
+
+void SceneControls::startRoomRace(const net::RaceDesk::Begins& begins) {
+    newRun();
+    const net::RoomRules& rules = begins.rules;
+    live_->startOwnRace({.run = begins.run,
+                         .slot = begins.slot,
+                         .cars = begins.cars,
+                         .rolling = begins.rolling,
+                         .byHand = !begins.rolling && !settings_.autoGearbox &&
+                                   begins.manualStart.value_or(settings_.race.launch == "manual"),
+                         .penalties = rules.penalties,
+                         .limits = limitsRules(carClass_, rules.preset,
+                                               rules.trackLimits && rules.penalties ? "auto" : "off"),
+                         .damage = damageLevelNamed(rules.damage),
+                         .backAt = begins.backAt});
+    if (!roomPilot_)
+        autopilot_ = false;
+    live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
+    emit autopilotChanged();
+    setPaused(false);
+    // The menu is a race's now
+    emit liveChanged();
+}
+
+void SceneControls::leaveRoomRace() {
+    if (roomRacing())
+        online_->desk().leave();
+    setPaused(false);
+}
+
+void SceneControls::raceInRoom(std::size_t players, int laps, bool rolling, int qualifying) {
+    if (!online_)
+        return;
+    roomPilot_ = autopilot_;
+    if (players == 0)
+        return;
+    net::RoomSettings settings = online_->room().settings();
+    settings.track = trackId_;
+    settings.laps = laps;
+    settings.start = rolling ? net::StartKind::Rolling : net::StartKind::Standing;
+    if (qualifying > 0)
+        settings.qualifyingMinutes = qualifying;
+    online_->raceBetween(players, std::move(settings));
 }
 
 void SceneControls::judgePosts(double seconds, const CarPose& car) {

@@ -194,6 +194,7 @@ void RaceModel::showResults() {
                {"laps", text(sheet.laps)},
                {"state", text(sheet.state)},
                {"closed", state_->closed},
+               {"online", state_->online},
                {"mine", mine},
                {"detail", text(sheet.detail)},
                {"started", text(sheet.started)},
@@ -218,13 +219,16 @@ void RaceModel::showCall(const PlayerSettings& settings) {
             const char* tone;
             const char* icon;
         };
-        constexpr std::array<Look, 7> kLooks{{{"investigation", "Investigation", "warn", "search"},
-                                              {"penalty", "Penalty", "bad", "penalty"},
-                                              {"warning", "Warning", "warn", ""},
-                                              {"noAction", "No action", "neutral", "info"},
-                                              {"out", "Out", "bad", "damage"},
-                                              {"flag", "Yellow flag", "warn", ""},
-                                              {"green", "Green flag", "good", ""}}};
+        constexpr std::array<Look, static_cast<std::size_t>(RaceCall::Kind::Note) + 1> kLooks{
+            {{"investigation", "Investigation", "warn", "search"},
+             {"penalty", "Penalty", "bad", "penalty"},
+             {"warning", "Warning", "warn", ""},
+             {"noAction", "No action", "neutral", "info"},
+             {"out", "Out", "bad", "damage"},
+             {"flag", "Yellow flag", "warn", ""},
+             {"green", "Green flag", "good", ""},
+             {"note", "Race", "neutral", "info"}}};
+        static_assert(kLooks.back().kind != nullptr);
         const Look& look = kLooks[static_cast<std::size_t>(call->kind)];
         const hud::RaceCallText words =
             hud::raceCallText(*call, drivers_.isPlayer(call->car),

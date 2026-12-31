@@ -172,6 +172,7 @@ add_executable(lcd_content_tests
     driving_camera_test.cpp
     hood_view_test.cpp
     drive_thread_test.cpp
+    own_race_test.cpp
     driven_car_test.cpp
     ground_test.cpp
     live_guide_test.cpp
@@ -227,9 +228,11 @@ add_executable(lcd_net_tests
     car_packet_test.cpp
     main.cpp
     made_up_wire.hpp
+    race_desk_test.cpp
     remote_cars_test.cpp
     room_connection_test.cpp
     room_messages_test.cpp
+    room_race_test.cpp
     room_test.cpp
     shared_road_test.cpp)
 target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

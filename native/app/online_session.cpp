@@ -1,12 +1,14 @@
 #include "app/online_session.hpp"
 
 #include "content/player_settings.hpp"
+#include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 #include "net/car_sign.hpp"
 #ifdef LCD_ONLINE
 #include "online/rtc_wire.hpp"
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <random>
 #include <span>
@@ -86,6 +88,7 @@ OnlineSession::~OnlineSession() {
 
 void OnlineSession::setRoad(const std::optional<Driven>& driven) {
     road_.reset();
+    desk_.setRoad(driven ? &driven->track : nullptr, driven ? driven->trackId : std::string());
     if (!driven)
         return;
     trackId_ = driven->trackId;
@@ -106,43 +109,112 @@ void OnlineSession::setDriver(const PlayerSettings& settings) {
         room_.setDriver(driver_, vehicle_, trackId_, std::nullopt);
 }
 
+void OnlineSession::hear() {
+    for (const net::RoomNews& news : room_.news()) {
+        desk_.take(news);
+        if (std::holds_alternative<net::said::StatusChanged>(news))
+            std::fprintf(stderr, "Room: %s\n", net::wordsOf(room_.status()).c_str());
+    }
+    if (planned_ && room_.isHost() && room_.lobby() && room_.lobby()->players.size() >= planned_->first) {
+        room_.settle(planned_->second, true);
+        room_.start();
+        planned_.reset();
+    }
+}
+
+void OnlineSession::tellResult() {
+    const RaceState* const race = desk_.state().get();
+    const bool final = race != nullptr && race->closed && race->official;
+    if (std::exchange(told_, final) || !final)
+        return;
+    const std::vector<net::RoomRace::Driver> drivers = desk_.race()->drivers();
+    std::string told;
+    for (const RaceResult& result : race->results)
+        told += " " + drivers[result.car].code + " " + (result.time ? js::toFixed(*result.time, 3) : "-");
+    std::fprintf(stderr, "Room: official result%s\n", told.c_str());
+}
+
 void OnlineSession::advance(Clock::time_point moment, const std::optional<Own>& own,
                             const net::SharedRoad::ModelOf& modelOf, Ground& ground) {
     const double now = timeOf(moment);
+    room_.hear(now);
+    hear();
     if (!own || !road_) {
-        room_.frame(now, nullptr);
-    } else {
-        const net::SharedRoad::Own mine{.car = own->car,
-                                        .pose = own->pose,
-                                        .now = now,
-                                        .seconds = own->seconds,
-                                        .parked = own->parked,
-                                        .heldOnGrid = false};
-        road_->setRules({.collisions = room_.lobby() ? room_.settings().collisions : net::Collisions::On,
-                         .race = std::nullopt});
-        net::CarPacket packet = road_->tell(mine);
-        packet.info.code = driver_.code;
-        packet.info.colour = driver_.colour;
-        packet.info.name = driver_.name;
-        packet.info.vehicle = vehicle_;
-        packet.info.livery = net::liveryWord({net::signOf(carId_), skin_});
-        if (room_.lobby()) {
-            const LapTimes& times = own->car.times;
-            net::RaceProgress& at = packet.info.race.emplace();
-            at.race = "practice";
-            at.distance = js::round(own->car.place.s * 10.0) / 10.0;
-            at.best = times.best;
-            at.compound = kCompoundSlotNames[static_cast<std::size_t>(own->car.compound)];
-        }
-        std::vector<const net::RemoteCar*> cars = room_.frame(now, &packet);
-        if (pretended_)
-            for (const net::RemoteCar& car : *pretended_)
-                cars.push_back(&car);
-        road_->see(cars, mine, modelOf, ground);
+        desk_.follow(now, nullptr);
+        desk_.see(room_.frame(now, nullptr));
+        return;
     }
-    for (const net::RoomNews& news : room_.news())
-        if (std::holds_alternative<net::said::StatusChanged>(news))
-            std::fprintf(stderr, "Room: %s\n", net::wordsOf(room_.status()).c_str());
+    const net::RaceDesk::Own player{.car = own->car, .autopilot = own->autopilot};
+    desk_.follow(now, &player);
+    const net::SharedRoad::Own mine{.car = own->car,
+                                    .pose = own->pose,
+                                    .now = now,
+                                    .seconds = own->seconds,
+                                    .parked = own->parked,
+                                    .heldOnGrid = desk_.heldOnGrid()};
+    const net::Collisions touches = desk_.drives()  ? desk_.race()->start().collisions
+                                    : room_.lobby() ? room_.settings().collisions
+                                                    : net::Collisions::On;
+    road_->setRules({.collisions = touches, .race = desk_.rules()});
+    net::CarPacket packet = road_->tell(mine);
+    packet.info.code = driver_.code;
+    packet.info.colour = driver_.colour;
+    packet.info.name = driver_.name;
+    packet.info.vehicle = vehicle_;
+    packet.info.livery = net::liveryWord({net::signOf(carId_), skin_});
+    packet.info.race = desk_.progress(own->car);
+    if (room_.lobby() && !packet.info.race) {
+        const LapTimes& times = own->car.times;
+        net::RaceProgress& at = packet.info.race.emplace();
+        at.race = "practice";
+        at.distance = js::round(own->car.place.s * 10.0) / 10.0;
+        at.best = times.best;
+        at.compound = kCompoundSlotNames[static_cast<std::size_t>(own->car.compound)];
+    }
+    std::vector<const net::RemoteCar*> cars = room_.frame(now, desk_.hidden() ? nullptr : &packet);
+    if (pretended_)
+        for (const net::RemoteCar& car : *pretended_)
+            cars.push_back(&car);
+    desk_.see(cars);
+    tellResult();
+    road_->see(cars, mine, modelOf, ground);
+}
+
+std::vector<std::size_t> OnlineSession::numbers() const {
+    // As many seats as have a number of their own
+    constexpr std::size_t kSeats = kNumbers / 2;
+    std::vector<std::size_t> out;
+    if (desk_.race() == nullptr)
+        return out;
+    const std::vector<net::RoomRace::Driver> drivers = desk_.race()->drivers();
+    out.push_back(kNumbers - 1);
+    for (std::size_t i = 1; i < drivers.size(); i++) {
+        std::size_t number = std::min(kSeats + i - 1, kNumbers - 2);
+        for (std::size_t seat = 0; road_ && seat < std::min(road_->seats().size(), kSeats); seat++)
+            if (road_->seats()[seat].peer == drivers[i].peer)
+                number = seat;
+        out.push_back(number);
+    }
+    return out;
+}
+
+std::optional<OnlineSession::ForDrive> OnlineSession::raceForDrive() {
+    if (!desk_.drives())
+        return std::nullopt;
+    if (numberedFrom_ != desk_.state()) {
+        numberedFrom_ = desk_.state();
+        numbered_ = numberedFrom_ != nullptr
+                        ? std::make_shared<const RaceState>(net::renumbered(*numberedFrom_, numbers()))
+                        : nullptr;
+    }
+    const net::RoomRace& race = *desk_.race();
+    return ForDrive{.now = {.lights = std::nullopt,
+                            .starts = std::nullopt,
+                            .race = numbered_,
+                            .over = race.hasFinished(),
+                            .out = race.hasRetired()},
+                    .lights = momentOf(desk_.lightsAt()),
+                    .starts = momentOf(desk_.startsAt())};
 }
 
 std::vector<std::optional<DriveThread::Other>> OnlineSession::others() const {

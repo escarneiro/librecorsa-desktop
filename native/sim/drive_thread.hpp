@@ -5,6 +5,7 @@
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
 #include "sim/online_cars.hpp"
+#include "sim/own_race.hpp"
 #include "sim/pit_crew.hpp"
 #include "sim/player_limits.hpp"
 #include "sim/replay.hpp"
@@ -110,6 +111,18 @@ public:
     /// cars then
     void setOnline(std::vector<OnlineCar> cars, Clock::time_point moment);
 
+    /// To the grid of a room's race, or back into one. In one order with `ask`. Its `run` is in the state
+    /// once the car is there
+    void startOwnRace(const OwnRace::Start& start);
+    /// Of the race last begun by that. Each picture anew
+    /// @param lights, starts when the first red light comes on and when the race starts, as far as known
+    void setOwnRace(OwnRace::Now now, std::optional<Clock::time_point> lights,
+                    std::optional<Clock::time_point> starts);
+    /// The car isn't in it any more: it goes on where it is, without a race
+    void endOwnRace();
+    /// Of a room's qualifying, in which the player drives by the host's clock, for the screen
+    void setQualifying(const std::optional<QualifyingReading>& reading);
+
     /// How one of the other cars is driven, by `DriveState::others`' place: always the same
     const DriverProfile& driverOf(std::size_t other) const { return others_.drivers().at(other)->profile(); }
 
@@ -161,6 +174,9 @@ private:
     std::optional<double> steerInput() const;
     void publish(Clock::time_point moment, bool waits);
     void lookAtRace();
+    /// What only the drive knows of it, before it is shown
+    void finish(RaceState now);
+    void hitBy(const OnlineCars::Touch& touch);
     void beginRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified);
     /// After the player's step
     void qualify();
@@ -168,7 +184,10 @@ private:
     void finishQualifying();
     /// Track limits, and speeding in the pits
     void judge();
-    std::optional<PitStops::Asked> stopsAskedBy(const Race* race) const;
+    std::optional<PitStops::Asked> stopsAskedBy(const Race* race);
+    /// Of the race that the player is in, if it judges them
+    std::optional<LimitsRules> limitsRules();
+    void judgeOwnRace();
     /// They count from the start in a new run
     void followRun();
     /// After each step, for the replay
@@ -202,12 +221,16 @@ private:
     std::unique_ptr<Session> session_;
     /// `measureUsualLap`'s, also after it is done
     std::unique_ptr<UsualLap> measured_;
+    std::optional<OwnRace> own_;
+    std::optional<QualifyingReading> qualifying_;
     PlayerLimits limits_;
     /// The run they count in (`PitCrew::runs`)
     std::uint64_t run_ = 0;
     /// As last worked out, and when (in steps)
     std::shared_ptr<const RaceState> race_;
     std::uint64_t raceSeen_ = 0;
+    /// What `race_` was made of
+    std::shared_ptr<const RaceState> raceFrom_;
     PlayerInput input_;
     std::uint64_t steps_ = 0;
 
@@ -232,6 +255,7 @@ private:
     std::optional<double> givenRim_;
     std::vector<std::function<void()>> asked_;
     std::optional<std::pair<std::vector<OnlineCar>, double>> onlineGiven_;
+    std::optional<OwnRace::Now> ownGiven_;
     std::atomic<bool> towHeld_ = false;
 
     std::atomic<bool> paused_ = false;

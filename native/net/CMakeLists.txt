@@ -17,12 +17,18 @@ add_library(lcd_net STATIC
     race_grid.hpp
     remote_cars.cpp
     remote_cars.hpp
+    race_desk.cpp
+    race_desk.hpp
+    result_book.cpp
+    result_book.hpp
     room.cpp
     room.hpp
     room_code.cpp
     room_code.hpp
     room_connection.cpp
     room_connection.hpp
+    room_race.cpp
+    room_race.hpp
     shared_road.cpp
     shared_road.hpp
     state_relay.cpp

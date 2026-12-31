@@ -39,6 +39,8 @@ const char* nameOf(RaceCall::Kind kind) {
         return "yellow";
     case RaceCall::Kind::Green:
         return "green";
+    case RaceCall::Kind::Note:
+        return "note";
     }
     return "";
 }

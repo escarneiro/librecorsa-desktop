@@ -230,3 +230,18 @@ TEST_CASE("a name follows a picture that is moved aside") {
     CHECK(names.look(cars, view)[0].x == doctest::Approx(960.0));
     CHECK(names.look(cars, view)[0].y == doctest::Approx(270.0));
 }
+
+TEST_CASE("names: places of cars whose numbers are higher than there are cars") {
+    RaceState race;
+    race.order.resize(2);
+    race.order[0].car = 63;
+    race.order[0].best = 60'000.0;
+    race.order[1].car = 5;
+    const std::vector<NameRank> ranks = nameRanks(race);
+    REQUIRE(ranks.size() == 64);
+    CHECK(ranks[63].rank == 1);
+    CHECK(ranks[63].fastest);
+    CHECK(ranks[5].rank == 2);
+    CHECK_FALSE(ranks[5].fastest);
+    CHECK(ranks[1].rank == 0);
+}

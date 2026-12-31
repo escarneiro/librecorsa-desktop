@@ -155,6 +155,7 @@ class SceneControls : public QObject {
     /// Its items, as they are called now; the race's settings only in one
     Q_PROPERTY(QStringList menuItems READ menuItems NOTIFY menuItemsChanged)
     /// The race's settings aren't those that it was started with
+    Q_PROPERTY(bool canRestart READ canRestart NOTIFY menuItemsChanged)
     Q_PROPERTY(bool raceChanges READ raceChanges NOTIFY menuItemsChanged)
     /// Driven for a career: CareerDrive::panel with {driven: true, restarts, left: mulligans, for a round};
     /// empty otherwise
@@ -250,6 +251,7 @@ public:
         EndQualifying,
         Telemetry,
         Replay,
+        LeaveRace,
     };
 
     /// @param track, car have to last as long as this
@@ -328,7 +330,11 @@ public:
     /// What the marshals show
     const PostFlags& postFlags() const { return postFlags_; }
     /// Not while the player still qualifies for it
-    bool racing() const { return live_ != nullptr && race_.has_value() && !qualifying_; }
+    bool racing() const { return live_ != nullptr && ((race_.has_value() && !qualifying_) || roomRacing()); }
+    /// The same in a room's race
+    bool roomRacing() const { return online_ != nullptr && online_->desk().drives(); }
+    /// Its race can be started anew: in a room only by the host
+    bool canRestart() const;
     bool qualifying() const { return live_ != nullptr && qualifying_; }
     QObject* race() { return &raceModel_; }
     QObject* raceShow() { return &show_; }
@@ -622,6 +628,10 @@ public:
     void enterRoom(const OnlineSession::Wish& wish) { enterRoom(std::make_unique<OnlineSession>(wish)); }
     void enterRoom(std::unique_ptr<OnlineSession> room);
     void leaveRoom();
+    /// Out of the room's race, for a drive alone
+    void leaveRoomRace();
+    /// For trials: `OnlineSession::raceBetween`, with this start
+    void raceInRoom(std::size_t players, int laps, bool rolling, int qualifying);
     OnlineSession* online() const { return online_.get(); }
     /// What the other players in it drive, by their places; none outside a room
     std::vector<net::SharedRoad::Look> onlineLooks() const;
@@ -969,6 +979,11 @@ private:
     std::vector<std::optional<DriveThread::Other>> othersNow();
     /// The room goes on, once a picture, or often enough without one
     void followRoom(double seconds);
+    /// What the room's race asks of this car, once it can be done
+    void takeRoomOrders();
+    void startRoomRace(const net::RaceDesk::Begins& begins);
+    /// What every run begins with: nothing held, no page open
+    void newRun();
     /// The road that is shared with the others in the room is this circuit, for this car
     void joinRoad();
     /// What the marshals show at their posts
@@ -1271,6 +1286,12 @@ private:
     std::unique_ptr<OnlineSession> online_;
     std::vector<bool> onlineTheirs_;
     QTimer roomTimer_;
+    /// It waits until this player drives
+    std::optional<net::RaceDesk::Begins> roomStart_;
+    /// The room's qualifying is on the screen
+    bool roomQualifies_ = false;
+    /// For trials: the autopilot drives the room's races too
+    bool roomPilot_ = false;
     DriveThread::Clock::time_point roomSeen_{};
     GhostCar ghost_;
     /// The lap it drives was chosen, and stays when a better one is driven; else it is the best (the web's

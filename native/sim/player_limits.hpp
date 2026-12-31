@@ -34,6 +34,16 @@ public:
     /// After its step, and the others'. A lap that breaks the rules doesn't count
     /// @param race that it is in: it gets the penalties
     void judge(double seconds, Race* race = nullptr);
+    /// What a race knows of the car
+    struct InRace {
+        bool racing = false;
+        /// 1 for the leader
+        std::optional<std::size_t> position{};
+        int lap = 1;
+    };
+    /// The same in a race that is worked out elsewhere
+    /// @returns whether its lap doesn't count any more, by something it did just now
+    bool judge(double seconds, const InRace& race) { return watch(seconds, &race); }
 
     LimitsReading reading() const { return limits_.reading(); }
     const TrackLimits& limits() const { return limits_; }
@@ -41,6 +51,7 @@ public:
     const LapMarks& marks() const { return marks_; }
 
 private:
+    bool watch(double seconds, const InRace* race);
     std::optional<double> usualTime(double from, double to);
 
     DrivenCar& car_;

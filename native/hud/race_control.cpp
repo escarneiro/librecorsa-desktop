@@ -61,6 +61,28 @@ std::string whyOf(const RaceCall& call, const std::string& other) {
     return {};
 }
 
+RaceCallText noteText(const RaceCall& call) {
+    switch (call.note) {
+    case RaceCall::Note::Truce:
+        return {"Lap 1: no contact", call.limit > 0.0 ? "Cars pass through each other for the first " +
+                                                            js::toFixed(call.limit, 0) + " km"
+                                                      : "Cars pass through each other until lap 2"};
+    case RaceCall::Note::TruceEnds:
+        return {"Contact on in " + js::toFixed(call.limit, 0), "Cars stop passing through each other"};
+    case RaceCall::Note::TruceOver:
+        return {"Contact on", "Cars can touch each other from here"};
+    case RaceCall::Note::Back:
+        return {"Back in the race", "On lap " + js::toFixed(call.limit, 0)};
+    case RaceCall::Note::NewDriver:
+        return {"Ghosted for this race", "The first online races of a new driver are ghosted"};
+    case RaceCall::Note::LetThrough:
+        return {"Ghosted for this race", "Safety rating too low: clean races will restore it"};
+    case RaceCall::Note::None:
+        break;
+    }
+    return {};
+}
+
 } // namespace
 
 RaceCallText raceCallText(const RaceCall& call, bool player,
@@ -102,6 +124,8 @@ RaceCallText raceCallText(const RaceCall& call, bool player,
         if (call.flag == RaceCall::Flag::SafetyCar)
             return {"Green flag", "Track clear · racing resumes"};
         return {"Track clear", {}};
+    case RaceCall::Kind::Note:
+        return noteText(call);
     case RaceCall::Kind::Out:
         return {player ? "You are out of the race" : name() + " is out of the race", whyOf(call, other)};
     }
@@ -112,7 +136,7 @@ const RaceCall* firstCall(std::span<const RaceCall> calls, RaceMessages shows) {
     const auto it = std::ranges::find_if(calls, [shows](const RaceCall& call) {
         return shows == RaceMessages::All ||
                (call.kind != RaceCall::Kind::NoAction && call.kind != RaceCall::Kind::Flag &&
-                call.kind != RaceCall::Kind::Green);
+                call.kind != RaceCall::Kind::Green && call.kind != RaceCall::Kind::Note);
     });
     return it == calls.end() ? nullptr : &*it;
 }

@@ -160,8 +160,9 @@ static void judge(const char* drives, int count) {
             };
         TrackLimits limits(kLength, compare);
         if (made["race"].get<bool>())
-            limits.reset(
-                limitsRules("gt3", made["preset"].get<std::string>(), made["limits"].get<std::string>()));
+            limits.reset(limitsRules(
+                "gt3", drives == std::string_view("classic") ? "classic" : made["preset"].get<std::string>(),
+                made["limits"].get<std::string>()));
         else
             limits.reset();
         const double cornerFrom = made["cornerFrom"].get<double>();
@@ -265,6 +266,10 @@ static void judge(const char* drives, int count) {
     CHECK(readings > 3000);
 }
 
+TEST_CASE("race control judges a room's race by its older rules as the web's does") {
+    judge("classic", 200);
+}
+
 TEST_CASE("race control judges the player's driving as the web's does") {
     judge("drives", 260);
 }
@@ -281,6 +286,8 @@ TEST_CASE("a race's rules go by the car, unless the player picks them") {
     CHECK(limitsRules("gt3", "open_wheel", "auto") == LimitsRules{Scoring::Strikes, 4});
     CHECK(limitsRules("f1", "endurance_sprint", "auto") == LimitsRules{Scoring::Points, 5});
     CHECK(limitsRules("f1", "auto", "off").scoring == Scoring::Off);
+    CHECK(limitsRules("f1", "classic", "off").scoring == Scoring::Off);
+    CHECK(limitsRules("f1", "classic", "auto") == LimitsRules{Scoring::Classic, 3});
 }
 
 TEST_CASE("outside a race a lap is gone once the car is off, and the rest of it is one mistake") {

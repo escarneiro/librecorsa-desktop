@@ -25,7 +25,9 @@ FocusScope {
 
     /// SceneControls::careerRound
     property var career: ({})
-    readonly property bool restarts: career.driven !== true || career.restarts === true
+    /// In a room only its host starts it anew
+    property bool canRestart: true
+    readonly property bool restarts: canRestart && (career.driven !== true || career.restarts === true)
     signal restartAsked
     /// There is one to watch
     property bool replays: false
@@ -385,6 +387,8 @@ FocusScope {
                                 }
                                 Badge {
                                     anchors.verticalCenter: parent.verticalCenter
+                                    // Nobody in a room is the computer's
+                                    visible: line.row.player === true || page.sheet.online !== true
                                     size: "sm"
                                     tone: line.row.player ? "player" : "neutral"
                                     variant: line.row.player ? "solid" : "outline"

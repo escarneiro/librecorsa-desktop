@@ -5375,7 +5375,7 @@ const char* SelfTest::tryOnline(bool& done) {
             return "the drive ended on the way into a room, or lost its autopilot";
         return next();
     }
-    if (onlineStep_ == 5) {
+    if (onlineStep_ == 8) {
         scene.setAutopilot(false);
         done = true;
         return nullptr;
@@ -5452,6 +5452,50 @@ const char* SelfTest::tryOnline(bool& done) {
         if (!scene.live())
             return "leaving the room ended the drive";
         return onlineFrames_ < 10 ? nullptr : next();
+    case 5: {
+        // A race in a room of one's own, on the way to its lights
+        if (onlineFrames_ == 1) {
+            scene.setLive(false);
+            scene.setLive(true);
+            scene.setAutopilot(true);
+            scene.enterRoom(std::make_unique<OnlineSession>());
+            scene.online()->offerByHand();
+            scene.raceInRoom(1, 2, false, 0);
+        }
+        if (!scene.racing() || live->race == nullptr)
+            return late("a room's race doesn't begin");
+        if (!scene.autopilot() || !live->race->online || live->race->phase != RaceState::Phase::Lights ||
+            !live->ownRace || live->ownRace->started || live->race->order.size() != 1 ||
+            live->race->order[0].car != OnlineSession::kNumbers - 1)
+            return "a room's race begins otherwise than on its grid";
+        if (std::abs(live->place.forwards) > 0.1)
+            return "the car doesn't wait for a room's lights";
+        const QStringList menu = scene.menuItems();
+        if (!menu.contains("Leave race") || !menu.contains("Restart race") ||
+            menu.contains("Race settings") || !scene.canRestart())
+            return "the menu isn't that of a room's race";
+        if (scene.raceDrivers().codes.size() != OnlineSession::kNumbers ||
+            scene.raceDrivers().codes.back().empty())
+            return "a room's race doesn't know this player";
+        return onlineFrames_ < 20 ? nullptr : next();
+    }
+    case 6:
+        // Asked for anew, it is another one; then out of it
+        if (onlineFrames_ == 1) {
+            onlineRun_ = live->ownRace ? live->ownRace->run : 0;
+            scene.restartRace();
+        }
+        if (onlineFrames_ < 20 || !live->ownRace || live->ownRace->run == onlineRun_)
+            return late("a room's race can't be started again");
+        scene.leaveRoomRace();
+        return next();
+    case 7:
+        if (scene.racing() || live->ownRace || live->race)
+            return late("a room's race goes on without this player");
+        if (scene.online() == nullptr || !scene.live() || scene.menuItems().contains("Leave race"))
+            return "leaving a room's race left the room, or ended the drive";
+        scene.leaveRoom();
+        return next();
     default:
         return nullptr;
     }

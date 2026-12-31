@@ -158,6 +158,7 @@ private:
     int pitFrames_ = 0;
     /// Which part of the room with made-up players it is at, and since how many frames
     int onlineStep_ = 0;
+    std::uint64_t onlineRun_ = 0;
     int onlineFrames_ = 0;
     FrameTimings timings_;
     const char* inputProblem_ = "the interface was never tried";

@@ -226,7 +226,13 @@ int main(int argc, char** argv) {
         "room-host",
         "With --player or --autopilot: opens a room of that code there, or of a new one for \"-\".", "code");
     const QCommandLineOption roomJoin("room-join", "The same, but goes into somebody's room.", "code");
-    options.addOptions({roomServer, roomHost, roomJoin});
+    const QCommandLineOption roomRace(
+        "room-race",
+        "In a room: the autopilot, if it drives, drives its races too. As the host, one over so many laps "
+        "begins "
+        "once so many are in the room, as in 2,3 or 2,3,rolling or 2,3,standing,5 with minutes to qualify.",
+        "players,laps");
+    options.addOptions({roomServer, roomHost, roomJoin, roomRace});
     options.addOptions({effects, weather,    time,      graphics,       validate,     shadows,    selfTest,
                         timings, tone,       carFile,   trackFile,      modFolder,    view,       at,
                         braking, dirt,       recording, drive,          autopilot,    player,     feedback,
@@ -633,6 +639,11 @@ int main(int argc, char** argv) {
                                               .hosts = hosts});
                 } catch (const std::exception& e) {
                     return fail(QString::fromUtf8(e.what()));
+                }
+                if (options.isSet(roomRace)) {
+                    const QStringList race = options.value(roomRace).split(',');
+                    window.scene().raceInRoom(hosts ? race.value(0).toUInt() : 0, race.value(1, "3").toInt(),
+                                              race.value(2) == "rolling", race.value(3).toInt());
                 }
             }
             if (options.isSet(replay)) {

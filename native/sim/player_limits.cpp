@@ -46,6 +46,18 @@ void PlayerLimits::goBack(double seconds, const LapTimes& before) {
 }
 
 void PlayerLimits::judge(double seconds, Race* race) {
+    if (race == nullptr) {
+        watch(seconds, nullptr);
+        return;
+    }
+    const InRace its{.racing = race->phase() == RaceState::Phase::Racing,
+                     .position = race->playerPosition(),
+                     .lap = race->playerLap()};
+    watch(seconds, &its);
+    race->judgeLimits(limits_.penalty(), limits_.disqualified());
+}
+
+bool PlayerLimits::watch(double seconds, const InRace* race) {
     const CarPlace& at = car_.place();
     const LapTimes& times = car_.times();
     const TrackSample here = track_.sampleAt(at.s);
@@ -63,8 +75,7 @@ void PlayerLimits::judge(double seconds, Race* race) {
         walls = at.s > climb->finishS && at.s <= climb->endS ? WallRule::None : WallRule::Run;
     const auto verdict =
         limits_.watch({.seconds = seconds,
-                       .judged = !car_.autopilotDrives && !at.pit &&
-                                 (race == nullptr || race->phase() == RaceState::Phase::Racing),
+                       .judged = !car_.autopilotDrives && !at.pit && (race == nullptr || race->racing),
                        .lap = times.lap,
                        .lapTime = times.now,
                        .s = at.s,
@@ -76,14 +87,14 @@ void PlayerLimits::judge(double seconds, Race* race) {
                        .curvature = here.curvature,
                        .halfWidth = here.width / 2.0,
                        .behindBest = laps_.delta(at.s, times.now),
-                       .position = race != nullptr ? race->playerPosition() : std::nullopt,
+                       .position = race != nullptr ? race->position : std::nullopt,
                        .speed = at.forwards,
                        .x = at.position.x,
                        .z = at.position.z,
                        .wall = car_.wallContact(),
                        .wallRule = walls});
-    if (race != nullptr && race->phase() == RaceState::Phase::Racing) {
-        const int lap = race->playerLap();
+    if (race != nullptr && race->racing) {
+        const int lap = race->lap;
         if (verdict) {
             // By the race's laps: the car counts its own from its first time over the line
             const int its = std::max(1, verdict->lap + lap - times.lap);
@@ -94,11 +105,11 @@ void PlayerLimits::judge(double seconds, Race* race) {
         if (car_.autopilotDrives && (marks_.autopilot.empty() || marks_.autopilot.back() != lap))
             marks_.autopilot.push_back(lap);
     }
-    if (verdict && verdict->costsLap() && verdict->lap == times.lap)
+    const bool spoils = verdict && verdict->costsLap() && verdict->lap == times.lap;
+    if (spoils)
         car_.spoilLap();
     car_.undecided = limits_.undecided();
-    if (race != nullptr)
-        race->judgeLimits(limits_.penalty(), limits_.disqualified());
+    return spoils;
 }
 
 } // namespace lcd

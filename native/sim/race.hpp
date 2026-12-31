@@ -122,6 +122,9 @@ struct RaceState {
     std::vector<RaceResult> results;
     /// They don't change any more
     bool closed = false;
+    // In a room: it is one of its races, and the results are its host's, not this computer's own
+    bool online = false;
+    bool official = false;
 };
 
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is

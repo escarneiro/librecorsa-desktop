@@ -35,6 +35,15 @@ public:
     /// @param distance as `distance()` was then, if that is known; it is put right by `s`
     void goBack(double s, double now, std::optional<double> distance);
 
+    /// Back in a race after this program had ended: at this place, so far along the race. The lap being
+    /// driven began now and is never the best
+    /// @param laps the times of those done so far, as far as anybody knows them (ms)
+    void resume(double s, double distance, double now, const std::vector<std::optional<double>>& laps,
+                std::optional<double> best);
+    /// The race turns out to have ended after so many laps, which it has done already
+    /// @returns whether that was its finish
+    bool finishAfter(int laps);
+
     /// Metres since the line at the start
     double distance() const { return distance_; }
     double startedAt() const { return startedAt_; }
@@ -65,8 +74,8 @@ private:
     struct Crossing {
         int laps;
         double at;
-        /// ms
-        double lap;
+        /// ms; none for one that nobody timed
+        std::optional<double> lap;
         bool counts;
     };
     void note(const Crossing& crossing);

@@ -103,6 +103,7 @@ Item {
         replays: resultsShown && root.scene.hasReplay()
         onMenuAsked: root.scene.toTitle()
         career: root.scene.careerRound
+        canRestart: root.scene.canRestart
         onPauseAsked: root.scene.paused = true
         visible: root.scene.racing && !root.scene.preRaceShow.playing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
                  && (!root.scene.paused || (hudEditor.visible && root.scene.race.phase === "lights"))

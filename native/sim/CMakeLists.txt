@@ -157,6 +157,8 @@ add_library(lcd_sim STATIC
     own_line.hpp
     own_pace.cpp
     own_pace.hpp
+    own_race.cpp
+    own_race.hpp
     rev_range.cpp
     rev_range.hpp
     race.cpp

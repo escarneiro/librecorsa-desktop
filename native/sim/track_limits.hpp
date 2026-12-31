@@ -25,7 +25,10 @@ struct LimitsRules {
         /// One point each time
         Strikes,
         /// By what it gained, in quarter points
-        Points
+        Points,
+        /// Warnings: each third one is 3 s the first time and 5 s after that. A room's, unless its host chose
+        /// others
+        Classic
     };
     Scoring scoring = Scoring::Points;
     /// So many points are the first time penalty, twice as many the second, and three times as many the end
@@ -35,7 +38,7 @@ struct LimitsRules {
 };
 /// @param preset "open_wheel", "endurance_sprint", or "auto": by the car's class
 bool openWheelRules(std::string_view carClass, std::string_view preset);
-/// @param preset as above
+/// @param preset as above, or "classic"
 /// @param limits "auto" or "off"
 LimitsRules limitsRules(std::string_view carClass, std::string_view preset, std::string_view limits);
 
@@ -152,7 +155,7 @@ struct LimitsReading {
 /// once it is back: who gained by it has some seconds to give that back, or gets points. A barrier costs the
 /// lap, and in a race a point. A cut course costs more time than it saved.
 ///
-/// Left out: the web's rules of online races, and its frames that take too long.
+/// Left out: the web's frames that take too long.
 class TrackLimits {
 public:
     /// Time from one place of the lap forwards to another on a lap to compare with (s), if there is one
@@ -191,6 +194,7 @@ public:
     std::optional<Verdict> watch(const LimitsFrame& frame);
 
     bool inRace() const { return rules_.has_value(); }
+    bool classic() const { return rules_ && rules_->scoring == LimitsRules::Scoring::Classic; }
     /// Not decided yet: a lap that ends now doesn't count
     bool undecided() const { return away_.has_value(); }
     /// s to add to its race

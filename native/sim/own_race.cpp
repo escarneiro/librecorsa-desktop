@@ -1,0 +1,100 @@
+#include "sim/own_race.hpp"
+
+#include "sim/driven_car.hpp"
+#include "sim/pit_lane.hpp"
+#include "sim/pit_run.hpp"
+
+#include <cmath>
+#include <utility>
+
+namespace lcd {
+
+OwnRace::OwnRace(const Start& start) : start_(start) {
+    // Its race is on
+    if (start.backAt)
+        started_ = true;
+}
+
+void OwnRace::place(DrivenCar& car, const PitLane* lane) const {
+    car.autopilotDrives = false;
+    if (start_.backAt) {
+        // As new, and then to its box
+        car.toGrid(start_.slot, true);
+        if (lane != nullptr)
+            car.toPitBox(boxOf(*lane, start_.slot, start_.cars));
+        else
+            car.toPlace(*start_.backAt);
+    } else if (start_.rolling) {
+        car.toRollingStart(start_.slot, start_.cars);
+    } else {
+        car.toGrid(start_.slot, true);
+    }
+    car.vehicle().racing = true;
+}
+
+void OwnRace::step(double moment) {
+    if (!started_)
+        started_ = now_.starts && moment >= *now_.starts;
+    lit_ = !started_ && now_.lights && moment >= *now_.lights;
+}
+
+std::optional<double> OwnRace::formationPace() const {
+    return races() && now_.race != nullptr && now_.race->formation ? std::optional(now_.race->formation->pace)
+                                                                   : std::nullopt;
+}
+
+void OwnRace::costs(double seconds, RaceFault why, double limit) {
+    if (!start_.penalties || seconds == 0.0)
+        return;
+    penalty_ += seconds;
+    calls_.push_back({.kind = RaceCall::Kind::Penalty, .why = why, .seconds = seconds, .limit = limit});
+}
+
+void OwnRace::judge(double seconds, const DrivenCar& car, double lapLength, const LaunchPedals& pedals) {
+    if (start_.backAt || now_.over || now_.out)
+        return;
+    if (holds()) {
+        jumpWaits_ = true;
+        jump_.watch(car.place().s, lapLength,
+                    now_.race != nullptr && now_.race->position > 0 ? now_.race->position : start_.slot + 1);
+    } else if (started_ && std::exchange(jumpWaits_, false)) {
+        const double before = penalty_;
+        costs(jump_.penalty(), jump_.big() ? RaceFault::BigJumpStart : RaceFault::JumpStart);
+        startPenalty_ += penalty_ - before;
+    }
+    if (start_.rolling && !car.autopilotDrives) {
+        const double before = penalty_;
+        const double penalty = tooFast_.watch(seconds, formationPace(), std::abs(car.place().forwards) * 3.6);
+        costs(penalty, tooFast_.big() ? RaceFault::BigJumpStart : RaceFault::JumpStart);
+        startPenalty_ += penalty_ - before;
+    }
+    if (!start_.rolling && (lit_ || started_))
+        reaction_.watch(seconds, lit_, start_.byHand, pedals);
+}
+
+void OwnRace::speeding(double limit) {
+    constexpr double kSpeedingInPits = 5.0;
+    if (races())
+        costs(kSpeedingInPits, RaceFault::PitSpeeding, limit);
+}
+
+OwnRace::Reading OwnRace::reading(const LimitsReading& limits, double limitsPenalty,
+                                  bool disqualified) const {
+    return {.run = start_.run,
+            .started = started_,
+            .penalty = start_.penalties ? penalty_ + limitsPenalty : 0.0,
+            .disqualified = start_.penalties && disqualified,
+            .strikes = limits.strikes,
+            .spoilt = spoilt_,
+            .calls = calls_};
+}
+
+void OwnRace::complete(RaceState& race) const {
+    race.byHand = start_.byHand && !start_.rolling;
+    race.startPenalty = startPenalty_;
+    race.jumped = jump_.jumped();
+    race.bigPenalty = jump_.big() || tooFast_.big();
+    race.reaction = race.jumped ? std::nullopt : reaction_.time();
+}
+
+} // namespace lcd

@@ -43,9 +43,9 @@ bool LapClock::update(double s, double now, const Finish& finish) {
 }
 
 void LapClock::note(const Crossing& crossing) {
-    if (!(crossing.lap > kShortest))
+    if (!crossing.lap || !(*crossing.lap > kShortest))
         return;
-    last_ = js::round(crossing.lap);
+    last_ = js::round(*crossing.lap);
     if (crossing.counts && (!best_ || crossing.lap < *best_))
         best_ = last_;
 }
@@ -67,6 +67,49 @@ void LapClock::goBack(double s, double now, std::optional<double> distance) {
         lapFrom_ = crossings_.empty() ? 0.0 : crossings_.back().at;
     }
     lapFrom_ = std::min(lapFrom_, now);
+}
+
+void LapClock::resume(double s, double distance, double now, const std::vector<std::optional<double>>& laps,
+                      std::optional<double> best) {
+    const double startedAt = startedAt_;
+    *this = LapClock(length_);
+    s_ = s;
+    distance_ = distance;
+    startedAt_ = startedAt;
+    laps_ = std::max(0, static_cast<int>(std::floor(distance / length_)));
+    // One that nobody timed counts as long as the others
+    double all = 0.0;
+    int known = 0;
+    for (const std::optional<double>& lap : laps) {
+        if (lap && *lap > 0.0) {
+            all += *lap;
+            known++;
+        }
+    }
+    const double usual = known > 0 ? all / known : 0.0;
+    double end = 0.0;
+    for (int i = 0; i < laps_; i++) {
+        const auto at = static_cast<std::size_t>(i);
+        const std::optional<double> lap = at < laps.size() ? laps[at] : std::nullopt;
+        end = js::min(now, end + lap.value_or(usual) / 1000.0);
+        crossings_.push_back({.laps = i + 1, .at = end, .lap = lap, .counts = lap.has_value()});
+        if (lap && *lap > kShortest)
+            last_ = lap;
+    }
+    best_ = best;
+    lapFrom_ = now;
+    spoilt_ = true;
+}
+
+bool LapClock::finishAfter(int laps) {
+    if (finishedAt_ || laps_ < laps)
+        return false;
+    const auto crossing = std::ranges::find(crossings_, laps, &Crossing::laps);
+    if (crossing == crossings_.end())
+        return false;
+    finishedAt_ = crossing->at;
+    finishLaps_ = laps;
+    return true;
 }
 
 int LapClock::lapsBy(double now) const {

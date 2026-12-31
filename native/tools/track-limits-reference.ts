@@ -9,7 +9,7 @@ import type { FieldIncident } from "../../src/lib/sim/ai-opponents";
 import { stretchTimeS } from "../../src/lib/sim/course-limits";
 import { RaceIncidents } from "../../src/lib/sim/race-incidents";
 import { resolveRaceRules } from "../../src/lib/sim/race-rules";
-import { finalCornerZoneStartS, TrackLimitsMonitor, weightedCutPoints } from "../../src/lib/sim/track-limits";
+import { finalCornerZoneStartS, LEGACY_TRACK_LIMITS, TrackLimitsMonitor, weightedCutPoints } from "../../src/lib/sim/track-limits";
 
 // mulberry32
 let seed = 20261227;
@@ -137,7 +137,7 @@ const stretches = Array.from({ length: 300 }, () => {
 });
 
 /** @param goesBack after some of the pieces the car is put back to an earlier moment: `backs` */
-const driven = (goesBack: boolean) => (_: unknown, n: number) => {
+const driven = (goesBack: boolean, classic = false) => (_: unknown, n: number) => {
   const race = n % 4 !== 0;
   const preset = pick(["open_wheel", "endurance_sprint"] as const);
   const limits = race && chance(0.12) ? "off" : "auto";
@@ -147,7 +147,8 @@ const driven = (goesBack: boolean) => (_: unknown, n: number) => {
   const compared = chance(0.7);
   const pieces = drive(race, race && n % 8 === 3);
   const monitor = new TrackLimitsMonitor();
-  if (race) monitor.reset("race", { scoring: resolved.trackLimits, pointsAllowed: resolved.pointsAllowed });
+  if (race && classic && limits !== "off") monitor.reset("race", LEGACY_TRACK_LIMITS);
+  else if (race) monitor.reset("race", { scoring: resolved.trackLimits, pointsAllowed: resolved.pointsAllowed });
   else monitor.reset("practice");
   let s = round(within(0, LENGTH), 1);
   const start = s;
@@ -322,4 +323,6 @@ const races = Array.from({ length: 90 }, () => {
 });
 
 const back = Array.from({ length: 200 }, driven(true));
-process.stdout.write(JSON.stringify({ points, corners, speeds, stretches, drives, races, back }) + "\n");
+/** A room's races, whose rules are the older ones */
+const classic = Array.from({ length: 200 }, driven(true, true));
+process.stdout.write(JSON.stringify({ points, corners, speeds, stretches, drives, races, back, classic }) + "\n");

@@ -39,6 +39,7 @@ Item {
 
     /// SceneControls::careerRound
     property var career: ({})
+    property bool canRestart: true
     signal restartAsked
     /// The race can be watched again
     property bool replays: false
@@ -140,6 +141,7 @@ Item {
         circuit: board.circuit
         history: board.history
         career: board.career
+        canRestart: board.canRestart
         visible: board.resultsShown
         onRestartAsked: board.restartAsked()
         onReplayAsked: board.replayAsked()

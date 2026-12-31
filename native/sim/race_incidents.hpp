@@ -83,7 +83,22 @@ struct RaceCall {
         Out,
         // To the player: a flag comes out, or all is well again
         Flag,
-        Green
+        Green,
+        // In a room, to the player: `note` says what
+        Note
+    };
+    enum class Note {
+        None,
+        /// Nobody touches anybody on the first lap, or for the first so many km (`limit`)
+        Truce,
+        /// In so many seconds
+        TruceEnds,
+        TruceOver,
+        /// Back after this program had ended, on that lap (`limit`)
+        Back,
+        /// This driver is new, or drove so that the others go through the car all race long
+        NewDriver,
+        LetThrough
     };
     /// Which one, or under which
     enum class Flag { None, Yellow, DoubleYellow, SafetyCar, SafetyCarEnding };
@@ -99,6 +114,7 @@ struct RaceCall {
     double limit = 0.0;
     /// Seconds since the start
     double at = 0.0;
+    Note note = Note::None;
 
     bool operator==(const RaceCall&) const = default;
 };

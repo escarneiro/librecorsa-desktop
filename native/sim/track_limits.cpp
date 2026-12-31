@@ -29,6 +29,8 @@ constexpr double kGiveBack = 6.0;
 /// The same for a place, once the car has kept it for a moment (s)
 constexpr double kKeepsPlace = 3.0;
 constexpr double kPlaceBack = 15.0;
+/// By the older rules, from the start
+constexpr double kClassicPlaceBack = 10.0;
 /// More throttle than this, and no more brake, isn't lifting
 constexpr double kLiftedThrottle = 0.6;
 constexpr double kLiftedBrake = 0.15;
@@ -57,6 +59,10 @@ constexpr double kBigGain = 2.0;
 constexpr double kShorter = 1.5;
 /// s, at the points allowed and at twice as many
 constexpr std::array kPenalties{5, 10};
+constexpr int kClassicWarnings = 3;
+/// s, the first time and after that
+constexpr double kClassicFirst = 3.0;
+constexpr double kClassicNext = 5.0;
 constexpr double kPlacePenalty = 5.0;
 constexpr double kPlacesPenalty = 10.0;
 /// Braking hard at speed (m/s)
@@ -76,6 +82,8 @@ bool openWheelRules(std::string_view carClass, std::string_view preset) {
 LimitsRules limitsRules(std::string_view carClass, std::string_view preset, std::string_view limits) {
     const bool open = openWheelRules(carClass, preset);
     using Scoring = LimitsRules::Scoring;
+    if (preset == "classic" && limits != "off")
+        return {.scoring = Scoring::Classic, .allowed = kClassicWarnings};
     return {.scoring = limits == "off" ? Scoring::Off
                        : open          ? Scoring::Strikes
                                        : Scoring::Points,
@@ -428,7 +436,7 @@ std::optional<TrackLimits::Verdict> TrackLimits::judge(const LimitsFrame& f) {
         away.places = static_cast<int>(*away.position - *f.position);
         away.until.reset();
         away.stage = Stage::GiveBack;
-        away.left = kKeepsPlace + kPlaceBack;
+        away.left = classic() ? kClassicPlaceBack : kKeepsPlace + kPlaceBack;
         return {};
     }
 
@@ -441,7 +449,8 @@ std::optional<TrackLimits::Verdict> TrackLimits::judge(const LimitsFrame& f) {
                              .braked = away.braked,
                              .faster = away.backAt - away.leftAt,
                              .bends = away.bends});
-    if (away.points >= kBigPoints || away.shorter >= kBigCut || gained.value_or(0.0) >= kBigGain)
+    if (!classic() &&
+        (away.points >= kBigPoints || away.shorter >= kBigCut || gained.value_or(0.0) >= kBigGain))
         return big(away.points >= kHugePoints ? 10.0 : 5.0, away.shorter, gained);
     // A chicane that was cut is cut, however slowly
     const bool cut =
@@ -518,13 +527,32 @@ TrackLimits::Verdict TrackLimits::strike(Reason reason) {
 TrackLimits::Verdict TrackLimits::charge(Reason reason, int lap, double points, int places) {
     constexpr std::array kWhy{"Illegal overtake · position not returned", "Corner cut", "Did not lift",
                               "Touched a barrier · lap deleted", "Time gained"};
+    // Within a sentence
+    constexpr std::array kWhyInside{"illegal overtake · position not returned", "corner cut", "did not lift",
+                                    "touched a barrier", "time gained"};
     using Kind = LimitsCall::Kind;
     const std::string why = kWhy[static_cast<std::size_t>(reason)];
     strikes_++;
     if (reason == Reason::Overtook) {
-        const double cost = places > 1 ? kPlacesPenalty : kPlacePenalty;
+        const bool dear = places > 1 && !classic();
+        const double cost = dear ? kPlacesPenalty : kPlacePenalty;
         penalty_ += cost;
         say(Kind::Penalty, "+" + seconds(cost) + "s time penalty", why);
+        return {Verdict::Kind::Penalty, lap};
+    }
+    if (classic()) {
+        points_ += 1.0;
+        if (points_ < rules_->allowed) {
+            say(Kind::Warning,
+                "Track limits · warning " + js::toFixed(points_, 0) + "/" + std::to_string(rules_->allowed),
+                why);
+            return {Verdict::Kind::Warning, lap};
+        }
+        const double cost = steps_++ == 0 ? kClassicFirst : kClassicNext;
+        points_ = 0.0;
+        penalty_ += cost;
+        say(Kind::Penalty, "+" + seconds(cost) + "s time penalty",
+            std::string("Track limits · ") + kWhyInside[static_cast<std::size_t>(reason)]);
         return {Verdict::Kind::Penalty, lap};
     }
     const bool whole = rules_->scoring == LimitsRules::Scoring::Strikes;
@@ -570,16 +598,18 @@ LimitsReading TrackLimits::reading() const {
     } else if (rules_->scoring != Scoring::Off) {
         out.of = rules_->allowed;
         out.quarters = rules_->scoring == Scoring::Points;
-        out.points = clamp(points_ - std::min(steps_, 2) * rules_->allowed, 0.0, rules_->allowed);
+        out.points = classic() ? points_
+                               : clamp(points_ - std::min(steps_, 2) * rules_->allowed, 0.0, rules_->allowed);
     }
     if (away_ && judged_ && away_->off >= kTouch) {
         const Away& away = *away_;
         LimitsReading::Pending& pending = out.pending.emplace(
             LimitsReading::Pending{.stage = away.stage, .gained = away.gained, .place = away.giveBack});
         if (away.stage == Stage::GiveBack) {
+            const double placeBack = classic() ? kClassicPlaceBack : kPlaceBack;
             // The time for a place runs once the car has kept it for a moment
-            pending.left = clamp(away.left, 0.0, kPlaceBack);
-            const double share = away.giveBack ? away.left / kPlaceBack
+            pending.left = clamp(away.left, 0.0, placeBack);
+            const double share = away.giveBack ? away.left / placeBack
                                  : away.until  ? away.done
                                                : away.done / js::max(1e-3, away.owes);
             pending.progress = clamp(share, 0.0, 1.0);
