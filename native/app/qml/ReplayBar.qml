@@ -27,7 +27,11 @@ FocusScope {
     property bool small: false
 
     readonly property var speeds: [-4, -2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2, 4]
-    readonly property var viewOptions: Defs.rows.camera.options.filter(o => scene.views.includes(o.id))
+    readonly property var viewOptions: Defs.rows.camera.options
+        .concat([{ id: "free", label: "Free camera", detail: "Fly anywhere around the circuit" }])
+        .filter(o => scene.views.includes(o.id))
+    property string freeKey: ""
+    readonly property bool flown: scene.seat === "free"
 
     function clock(seconds) {
         const s = Math.max(0, seconds);
@@ -639,11 +643,12 @@ FocusScope {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 18
-        prompts: [
+        prompts: page.flown ? [{ key: page.freeKey, label: "Free cam · " + Defs.texts.display.camera.freeCameraHint }] : [
             { key: "Space", label: "Play / pause" },
             { key: "← →", label: "Seek 5 s" },
             { key: ", .", label: "Step" },
-            ...(page.model.cars > 1 ? [{ key: "Tab", label: "Switch car" }] : [])
+            ...(page.model.cars > 1 ? [{ key: "Tab", label: "Switch car" }] : []),
+            ...(page.freeKey !== "" ? [{ key: page.freeKey, label: "Free cam" }] : [])
         ]
     }
 }

@@ -90,6 +90,8 @@ add_library(lcd_sim STATIC
     glass_drops.cpp
     glass_drops.hpp
     flying_start.cpp
+    free_camera.cpp
+    free_camera.hpp
     flying_start.hpp
     ground.hpp
     helicopter_camera.cpp
@@ -134,6 +136,10 @@ add_library(lcd_sim STATIC
     podium.cpp
     podium.hpp
     show_cameras.cpp
+    sight_lines.cpp
+    sight_lines.hpp
+    trackside_cameras.cpp
+    trackside_cameras.hpp
     show_cameras.hpp
     own_line.cpp
     own_line.hpp

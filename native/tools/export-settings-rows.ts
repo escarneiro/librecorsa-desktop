@@ -113,10 +113,6 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   steerStick: { hint: "Stick pedals move to the other stick, and looking around is off while the right one steers", why: "the port's row says it once, whichever stick steers" },
   // SettingsScreen says the key the player chose
   muted: { hint: null, why: "the key may be another" },
-  driverBody: {
-    hint: "In the view from inside the car. From outside the driver always shows.",
-    why: "the port has no replays or Trackside TV yet",
-  },
   sharpLow: { hint: "Renders Low preset at Medium resolution", why: "the port has no automatic quality" },
   // The port plays these through SDL's force feedback, as every other force
   ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
@@ -163,14 +159,14 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
     hint: "Penalties only hides the off-track notice, and calls that end without one. Penalties, warnings and disqualifications always show.",
     why: "the port has no flags yet, which the web names",
   },
-  // The cameras beside the track come with replays (milestone 9); with none saved the port starts behind the car
+  // With none saved the port starts behind the car
   camera: {
-    options: DRIVING_CAMERA_MODES.filter((mode) => mode !== "tv_side"),
+    options: [...DRIVING_CAMERA_MODES],
     added: [{ id: "hood", label: "Hood", detail: "Ahead of the windscreen", before: "nose" }],
     labels: { nose: "Bumper" },
     details: { nose: "Low at the front of the car" },
     def: "chase",
-    why: "the port has no cameras beside the track yet, and a hood view of its own",
+    why: "the port has a hood view of its own",
   },
 };
 
@@ -426,7 +422,7 @@ const texts = {
     camera: {
       ...Object.fromEntries(
         (["title", "adjustSeat", "adjustSeatHint", "adjustSeatOff", "adjust", "resetSeats", "resetSeatsOff", "resetSeatsButton",
-          "resetSeatsTitle", "resetSeatsConfirm", "resetSeatsBody"] as const).map((k) => [k, settingsText.display.camera[k]]),
+          "resetSeatsTitle", "resetSeatsConfirm", "resetSeatsBody", "freeCamera", "freeCameraHint", "tvCamera"] as const).map((k) => [k, settingsText.display.camera[k]]),
       ),
       speedTitle: settingsText.display.camera.speedTitle,
       // No headset or three screens in the port

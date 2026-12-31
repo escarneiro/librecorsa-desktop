@@ -46,7 +46,7 @@ TEST_CASE("each view has the mirrors that it has in the web version") {
             compared++;
         }
     }
-    CHECK(compared == 264);
+    CHECK(compared == 312);
 }
 
 TEST_CASE("the HUD's mirror is where the web version has it") {

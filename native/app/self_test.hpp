@@ -54,6 +54,8 @@ private:
     const char* tryMirrors();
     /// The seat's panel, by the keys and by the mouse, over the car that waits
     const char* trySeat();
+    /// The free camera by the keys, the mouse and a gamepad, and the cameras beside the track
+    const char* tryFlight();
     /// The in-car menu by its keys, buttons and the mouse, while a car is driven
     const char* tryMfd();
     /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them

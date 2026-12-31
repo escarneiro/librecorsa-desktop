@@ -487,6 +487,16 @@ the player's own seat in `sim/driver_seat`, the driver's neck and the helmet cam
 npx tsx native/tools/driving-camera-reference.ts > native/tests/driving_camera_reference.json
 ```
 
+F8 films the car from beside the track and F7 flies a camera anywhere (drag to look, W A S D, Q and E for the height, the
+mouse wheel for its speed, R back to the car; a gamepad's sticks and triggers too); the car gets no steering and no pedals
+meanwhile. The same key goes back. The places beside the track are in `sim/trackside_cameras`, moved to where the circuit's
+walls and trees (`content/sight_blockers`, `sim/sight_lines`) leave them a view as it loads; the free camera is
+`sim/free_camera`:
+
+```sh
+npx tsx native/tools/trackside-camera-reference.ts > native/tests/trackside_camera_reference.json
+```
+
 `sim/day_clock` is the hour on the circuit: the sun's course, the air's and the road's temperature. `render/daylight` turns
 the sun's place into the light, the haze, the sky and the exposure, and `render/colour_look` into the small change of colours
 at dusk and at night. `--time 19:30`, or a name such as `dusk`, starts drives and pictures at that hour, whatever the

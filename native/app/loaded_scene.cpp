@@ -12,6 +12,7 @@
 #include "content/pit_road.hpp"
 #include "content/seam_fill.hpp"
 #include "content/shadow_casters.hpp"
+#include "content/sight_blockers.hpp"
 #include "content/track_file.hpp"
 #include "content/track_scenery.hpp"
 #include "content/visual_road.hpp"
@@ -113,6 +114,17 @@ std::vector<LoadedFieldCar> loadField(const FieldWish& wish, const GameContent& 
     return out;
 }
 
+namespace {
+
+/// Moved where the circuit's walls, trees and stands leave them a view
+TracksideStations stationsOf(const Track& track, const Model& scenery) {
+    TracksideStations out(track);
+    out.clearViews(track, SightLines(sightBlockers(scenery)));
+    return out;
+}
+
+} // namespace
+
 LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package) {
     LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}, {}, {}, {}};
     out.road = {paintRubberLine(out.track), roadTiles(out.track.samples())};
@@ -148,6 +160,7 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             out.crowd = placeCrowd(model, out.track, out.ground.get(), crowdSeed(out.id));
             out.startLamps = StartLamps(out.track, &model);
             out.flagPanels = FlagPanels(placeFlagPosts(model, out.track, out.ground.get()));
+            out.stations = stationsOf(out.track, model);
             out.scenery = std::move(model);
             out.model = file;
             return out;
@@ -158,6 +171,7 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
     }
     out.startLamps = StartLamps(out.track, nullptr);
     out.scenery = makeTrackScenery(out.track, paintTrackPictures());
+    out.stations = stationsOf(out.track, out.scenery);
     return out;
 }
 

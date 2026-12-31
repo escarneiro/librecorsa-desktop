@@ -263,6 +263,8 @@ void SceneControls::setContent(Content content) {
     walls_ = content.walls;
     startLamps_ = content.startLamps;
     flagPanels_ = content.flagPanels;
+    if (content.stations != nullptr)
+        camera_.setStations(*content.stations);
     postFlags_ = {};
     if (flagPanels_ != nullptr) {
         std::vector<double> posts;
@@ -612,6 +614,7 @@ void SceneControls::setLive(bool live) {
             soundGaps_ += sound_->gaps();
         sound_.reset();
         dropReplay();
+        leaveCamera();
         live_.reset();
         // Practice is alone on the circuit
         if (race_) {
@@ -698,6 +701,7 @@ void SceneControls::raceBegins(const RaceState& race) {
     grime_ = {};
     camera_.reset();
     emit autopilotChanged();
+    leaveCamera();
     // The menu is a race's now
     emit liveChanged();
 }
@@ -717,6 +721,7 @@ void SceneControls::startRun(bool flying) {
     // or a flying lap
     closeSeatPanel();
     closeReplay();
+    leaveCamera();
     runId_++;
     show_.restart();
     autopilot_ = false;
@@ -884,7 +889,8 @@ bool SceneControls::openReplay(bool fromStart, bool plays) {
         emit pausedChanged();
     rerun_ = std::make_unique<Rerun>(*live_, fromStart, plays);
     replayModel_.open(*rerun_, RaceDrivers::of(settings_, others_.count() + 1));
-    seatBefore_ = {seat_, settings_.camera};
+    // The free camera flies on in it, but not after it
+    seatBefore_ = {backTo_.value_or(seat_), settings_.camera};
     // What opened it is still down
     holdButtons();
     cutReplay();
@@ -911,6 +917,7 @@ void SceneControls::dropReplay() {
     const std::optional<SeatBefore> before = std::exchange(seatBefore_, std::nullopt);
     if (!before)
         return;
+    backTo_.reset();
     // Unless another was chosen in the settings meanwhile
     if (settings_.camera != before->kept) {
         seatAsKept();
@@ -1451,12 +1458,12 @@ void SceneControls::setSpeedUnit(const QString& unit) {
 }
 
 SceneControls::Seat SceneControls::keptSeat(const std::string& view) const {
-    // One it hasn't yet is the web's cameras beside the track ("tv_side")
     const Seat seat = drivingViewNamed(view).value_or(Seat::Chase);
     return hasView(seat) ? seat : Seat::Chase;
 }
 
 void SceneControls::seatAsKept() {
+    backTo_.reset();
     if (settings_.camera)
         seat_ = keptSeat(*settings_.camera);
     else if (!hasView(seat_))
@@ -2142,6 +2149,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     garage_->setSpeedUnit(settings_.speedUnit);
     if (settings_.camera != before.camera && settings_.camera) {
         const Seat seat = keptSeat(*settings_.camera);
+        backTo_.reset();
         if (seat != seat_) {
             seat_ = seat;
             emit seatChanged();
@@ -2426,9 +2434,17 @@ void SceneControls::setSeatName(const QString& name) {
     const std::optional<Seat> named = drivingViewNamed(name.toStdString());
     if (!named || *named == Seat::Around)
         return;
-    const Seat seat = hasView(*named) ? *named : Seat::Chase;
-    if (seat == seat_)
+    // Never kept
+    if (*named == Seat::Free) {
+        if (seat_ != Seat::Free)
+            toggleCamera(Seat::Free);
         return;
+    }
+    const Seat seat = hasView(*named) ? *named : Seat::Chase;
+    // One that a key brought is the player's own only once chosen here
+    if (seat == seat_ && !std::exchange(backTo_, std::nullopt))
+        return;
+    backTo_.reset();
     seat_ = seat;
     emit seatChanged();
     // In a replay it is only for that
@@ -2446,7 +2462,108 @@ QStringList SceneControls::views() const {
     return out;
 }
 
+void SceneControls::toggleCamera(Seat seat) {
+    if (!live_)
+        return;
+    if (seat_ == seat) {
+        leaveCamera();
+        return;
+    }
+    if (!backTo_)
+        backTo_ = seat_;
+    else if (*backTo_ == seat)
+        backTo_.reset();
+    seat_ = seat;
+    if (seat == Seat::Free)
+        freeCamera_.reset();
+    emit seatChanged();
+}
+
+void SceneControls::leaveCamera() {
+    if (!backTo_)
+        return;
+    seat_ = *std::exchange(backTo_, std::nullopt);
+    emit seatChanged();
+}
+
+bool SceneControls::fliesCamera() const {
+    return live_ && seat_ == Seat::Free && !livePaused_ && !seatPanel_ && !settingsOpen_ && !replayPicks_ &&
+           !show_.films();
+}
+
+bool SceneControls::flyKey(const QKeyEvent& press) {
+    if (!fliesCamera() || (press.modifiers() & (Qt::ControlModifier | Qt::MetaModifier)))
+        return false;
+    const std::string code = keyCodeOf(press);
+    if (const auto found = keyActions_.find(code);
+        found != keyActions_.end() && found->second == KeyAction::FreeCamera) {
+        if (!press.isAutoRepeat())
+            leaveCamera();
+        return true;
+    }
+    if (code == "KeyR") {
+        if (!press.isAutoRepeat())
+            freeCamera_.reset();
+        return true;
+    }
+    constexpr double kStep = 2.0;
+    if (code == "BracketLeft" || code == "BracketRight") {
+        freeCamera_.changeFieldOfView(code == "BracketLeft" ? -kStep : kStep);
+        return true;
+    }
+    // Read each frame while they are down
+    constexpr std::array kFly{"KeyW",       "KeyA",      "KeyS",       "KeyD",      "KeyQ",
+                              "KeyE",       "Space",     "ArrowUp",    "ArrowDown", "ArrowLeft",
+                              "ArrowRight", "ShiftLeft", "ShiftRight", "AltLeft",   "AltRight"};
+    // With Alt the others would move the driver's seat
+    return std::ranges::find(kFly, code) != kFly.end() || press.modifiers().testFlag(Qt::AltModifier);
+}
+
+FreeCamera::Stick SceneControls::flightStick() const {
+    FreeCamera::Stick out;
+    if (!fliesCamera())
+        return out;
+    const auto down = [this](auto... codes) { return (keys_.isDown(codes) || ...); };
+    const auto way = [](bool more, bool less) { return (more ? 1.0 : 0.0) - (less ? 1.0 : 0.0); };
+    out.forwards = way(down("KeyW", "ArrowUp"), down("KeyS", "ArrowDown"));
+    out.right = way(down("KeyD", "ArrowRight"), down("KeyA", "ArrowLeft"));
+    out.up = way(down("KeyE", "Space"), down("KeyQ"));
+    out.fast = down("ShiftLeft", "ShiftRight");
+    out.slow = down("AltLeft", "AltRight");
+    if (padDrives()) {
+        constexpr double kDeadZone = 0.14;
+        constexpr double kTrigger = 0.1;
+        const auto past = [](double value, double least) { return std::abs(value) > least ? value : 0.0; };
+        out.right += past(pad_->leftX, kDeadZone);
+        out.forwards -= past(pad_->leftY, kDeadZone);
+        out.up += past(pad_->rightTrigger, kTrigger) - past(pad_->leftTrigger, kTrigger);
+        // Radians a second at the stick's end
+        out.yaw = -past(pad_->rightX, kDeadZone) * 2.0;
+        out.pitch = -past(pad_->rightY, kDeadZone) * 1.5;
+    }
+    for (double* part : {&out.forwards, &out.right, &out.up})
+        *part = std::clamp(*part, -1.0, 1.0);
+    return out;
+}
+
+QVariantMap SceneControls::freeCameraKey() const {
+    const DrivingControls::Device device = controls_.drivenWith();
+    if (device == DrivingControls::Device::Pad)
+        if (const std::optional<int> button = buttonOf(settings_.padButtons, PadAction::FreeCamera))
+            return {{"button", *button}};
+    if (device == DrivingControls::Device::Wheel)
+        if (const auto& bound = settings_.wheel.buttons[static_cast<std::size_t>(PadAction::FreeCamera)];
+            bound && bound->button >= 0)
+            return {{"control", QStringLiteral("Button %1").arg(bound->button + 1)}};
+    const std::vector<std::string>& keys = keysOf(settings_.keys, KeyAction::FreeCamera);
+    return keys.empty() ? QVariantMap{} : QVariantMap{{"control", bindings_->nameOf(keys.front())}};
+}
+
 void SceneControls::changeSeat() {
+    if (backTo_) {
+        leaveCamera();
+        return;
+    }
     // On to the next that this car has
     do
         seat_ = viewAfter(seat_);
@@ -2515,7 +2632,8 @@ void SceneControls::placeCamera(double seconds, const CarPose& car, const CarSha
         const auto onKerb = [&](Wheel wheel) { return now.surfaces[wheel] == Surface::Kerb; };
         road = {now.travels,
                 {onKerb(kLeftFront) || onKerb(kLeftRear), onKerb(kRightFront) || onKerb(kRightRear)},
-                std::max(0.0, now.place.forwards) * 3.6};
+                std::max(0.0, now.place.forwards) * 3.6,
+                track_->project(car.position.x, car.position.z, now.place.s).s};
         if (view.onCar || view.chases)
             feel = cameraFeelNow(settings_.cameraFeel, view.onCar, road.kmh);
         head = {.free = settings_.headMovement == "natural",
@@ -2534,6 +2652,21 @@ void SceneControls::placeCamera(double seconds, const CarPose& car, const CarSha
     state.speedBlur = static_cast<float>(feel.blur);
     state.darkening = static_cast<float>(feel.darkening);
     state.exposure = static_cast<float>(cabinExposure(seat, closed));
+    if (seat == Seat::Free) {
+        // By the clock, even while a replay stands
+        if (!freeCamera_.started())
+            freeCamera_.update(0.0, car, {}, std::nullopt);
+        constexpr double kOverGround = 0.35;
+        const Vector3 at = freeCamera_.position();
+        GroundHit hit;
+        const bool over = groundShown().at({at.x, at.z}, at.y + 4.0, hit);
+        const FreeCamera::View seen = freeCamera_.update(
+            seconds, car, flightStick(), over ? std::optional(hit.height + kOverGround) : std::nullopt);
+        state.camera =
+            cameraAt(single(seen.position), single(seen.position + rotated({0.0, 0.0, -1.0}, seen.turn)),
+                     {0.0F, 1.0F, 0.0F}, static_cast<float>(seen.fieldOfViewDeg * kPerDegree));
+        return;
+    }
     const DrivingCamera::View from = camera_.update(state.frozen ? 0.0 : seconds, seat, eye ? &*eye : nullptr,
                                                     car, shape, road, feel, head);
     state.camera = cameraAt(single(from.place.position), single(from.place.position + from.place.looking),
@@ -2555,9 +2688,20 @@ void SceneControls::steer() {
     if (!waiting()) {
         if (waited)
             actions.pressed.reset();
-        const DrivingControls::Frame frame = controls_.frame(
-            keys_.held(keyActions_), pressed_, {actions, deviceButtons_.lever},
-            padDrives() ? pad_ : std::nullopt, wheel_, live_->state(), std::min(seconds, kLongestFrame));
+        const bool flown = fliesCamera();
+        HeldKeys held = keys_.held(keyActions_);
+        // W flies the camera and doesn't take the car over from the autopilot
+        if (flown)
+            held = {.clutch = held.clutch, .gearUp = held.gearUp};
+        DrivingControls::Frame frame = controls_.frame(held, pressed_, {actions, deviceButtons_.lever},
+                                                       padDrives() ? pad_ : std::nullopt, wheel_,
+                                                       live_->state(), std::min(seconds, kLongestFrame));
+        if (flown) {
+            frame.input.throttle = frame.input.brake = frame.input.handbrake = 0.0;
+            frame.input.steer = frame.input.stick = frame.input.keys = std::nullopt;
+            frame.input.steeringWheel = false;
+            frame.takesOver = false;
+        }
         live_->set(frame.input, frame.rim);
         live_->setTowHeld(towHeld(actions));
         if (frame.takesOver)
@@ -2685,6 +2829,7 @@ SceneState SceneControls::drawn() {
         const RaceDrivers drivers = RaceDrivers::of(settings_, others_.count() + 1);
         hud_.setForce(forceReading());
         hud_.gameModel().setDevice(kDeviceNames[static_cast<std::size_t>(controls_.drivenWith())]);
+        hud_.setFreeCamera(seat_ == Seat::Free && !rerun_ ? std::optional(freeCameraKey()) : std::nullopt);
         hud_.setTakeOverKey(controls_.onPedals() ? QString() : autopilotKey_);
         followLapClass();
         hud_.setDriving(lapConditions(), kDeviceNames[static_cast<std::size_t>(controls_.drivenWith())],
@@ -3255,8 +3400,11 @@ void SceneControls::handle(QEvent* event) {
     case QEvent::MouseMove:
         if (dragging_) {
             const QPointF at = static_cast<QMouseEvent*>(event)->position();
-            // The car follows the mouse, so the camera goes the other way
-            turn((dragFrom_.x() - at.x()) * kPerPixel, (at.y() - dragFrom_.y()) * kPerPixel);
+            constexpr double kFlown = 0.0042;
+            if (fliesCamera())
+                freeCamera_.look((dragFrom_.x() - at.x()) * kFlown, (dragFrom_.y() - at.y()) * kFlown);
+            else // The car follows the mouse, so the camera goes the other way
+                turn((dragFrom_.x() - at.x()) * kPerPixel, (at.y() - dragFrom_.y()) * kPerPixel);
             dragFrom_ = at;
         }
         break;
@@ -3264,7 +3412,22 @@ void SceneControls::handle(QEvent* event) {
         dragging_ = false;
         break;
     case QEvent::Wheel: {
-        const double clicks = static_cast<QWheelEvent*>(event)->angleDelta().y() / kWheelClick;
+        const auto* wheel = static_cast<QWheelEvent*>(event);
+        if (fliesCamera()) {
+            // With Alt some systems turn it sideways
+            const QPoint by = wheel->angleDelta();
+            const double turned = (by.y() != 0 ? by.y() : by.x()) / kWheelClick;
+            if (turned == 0.0)
+                break;
+            const double much = std::min(1.5, std::abs(turned));
+            const double towards = turned < 0.0 ? 1.0 : -1.0;
+            if (wheel->modifiers().testFlag(Qt::AltModifier))
+                freeCamera_.changeFieldOfView(towards * 2.0 * std::max(0.25, much));
+            else
+                freeCamera_.changeSpeed(std::pow(1.18, -towards * std::max(0.2, much)));
+            break;
+        }
+        const double clicks = wheel->angleDelta().y() / kWheelClick;
         view_.distance = std::clamp(view_.distance * std::pow(kZoom, -clicks), kNearest, kFarthest);
         break;
     }
@@ -3346,8 +3509,9 @@ void SceneControls::handle(QEvent* event) {
 void SceneControls::act(KeyAction action) {
     // The car's keys do nothing in a replay
     if (rerun_) {
-        constexpr std::array kThere{KeyAction::Camera, KeyAction::Replay, KeyAction::Mute,
-                                    KeyAction::Headlights, KeyAction::Usage};
+        constexpr std::array kThere{KeyAction::Camera,     KeyAction::Replay, KeyAction::Mute,
+                                    KeyAction::Headlights, KeyAction::Usage,  KeyAction::FreeCamera,
+                                    KeyAction::TvCamera};
         if (std::ranges::find(kThere, action) == kThere.end())
             return;
     }
@@ -3367,6 +3531,12 @@ void SceneControls::act(KeyAction action) {
             cameraKeyDown_ = Clock::now();
         else
             changeSeat();
+        break;
+    case KeyAction::FreeCamera:
+        toggleFreeCamera();
+        break;
+    case KeyAction::TvCamera:
+        toggleTvCamera();
         break;
     case KeyAction::Autopilot:
         setAutopilot(!autopilot());
@@ -3500,7 +3670,7 @@ bool SceneControls::padDrives() const {
 
 LookAngles SceneControls::looking() const {
     const PadSettings& pad = settings_.pad;
-    if (!padDrives() || waiting() || !pad.freeLook || pad.steerStick == "right" ||
+    if (!padDrives() || waiting() || fliesCamera() || !pad.freeLook || pad.steerStick == "right" ||
         pedalOnRightStick(pad.pedals))
         return {};
     return stickToLook(pad_->rightX, pad_->rightY,
@@ -3643,6 +3813,10 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
         // The rest are its bar's
         if (camera)
             changeSeat();
+        else if (has(actions.pressed, PadAction::FreeCamera))
+            toggleFreeCamera();
+        else if (has(actions.pressed, PadAction::TvCamera))
+            toggleTvCamera();
     } else if (resultsOpen_) {
         // Its own too
     } else {
@@ -3660,6 +3834,8 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
                 act(KeyAction::Restart);
         }
         for (const auto& [button, action] : {std::pair{PadAction::RacingLine, KeyAction::RacingLine},
+                                             {PadAction::FreeCamera, KeyAction::FreeCamera},
+                                             {PadAction::TvCamera, KeyAction::TvCamera},
                                              {PadAction::PitLimiter, KeyAction::PitLimiter},
                                              {PadAction::Hud, KeyAction::Hud},
                                              {PadAction::Mfd, KeyAction::Mfd},

@@ -7,6 +7,7 @@ import "ui" as Ui
 import "garage" as Garage
 import "race" as Race
 import "hud/layouts.js" as Layouts
+import "settings/rows.js" as Defs
 
 // The HUD: one of the layouts in hud/ (`hud.preset`), and what is the same over all of them (F1TelemetryHud.tsx): the names
 // and the radar over the road, the gaps in the race, the damage, the in-car menu, the notices. The layout says where it
@@ -28,6 +29,8 @@ Item {
     property bool paused: false
     /// The hour and the weather are SceneControls'
     required property QtObject day
+    /// The free camera's key, or ""
+    property string freeKey: ""
     /// The odometer, for testing (SceneControls::odometerShown)
     property bool odometerShown: false
     /// The strength that the force's meter suggests, for this car
@@ -88,7 +91,14 @@ Item {
 
     readonly property var viewNames: ({ cockpit: "Cockpit", dash: "Dash", tv_pod: "T-cam", hood: "Hood", nose: "Nose",
                                         chase_close: "Chase close", chase: "Chase", chase_far: "Chase far", around: "Around the car",
-                                        cockpit_shoulder: "Shoulder", chase_low: "Chase low", helicopter: "Helicopter" })
+                                        cockpit_shoulder: "Shoulder", chase_low: "Chase low", helicopter: "Helicopter",
+                                        tv_side: "Trackside TV", free: "Free camera" })
+
+    /// A text of the free camera's notice, with its gamepad button as printed there
+    function withButton(text) {
+        const n = model.inputOff.button ?? -1;
+        return (text ?? "").replace("{button}", Defs.texts.padButtonNames[Ui.Navigation.family]?.[n] || Defs.texts.padButtonLabels[n] || "");
+    }
 
     // A pedal: what the electronics let through, and above it, striped, what they took (PedalBars' Bar)
     component PedalBar: Column {
@@ -1189,8 +1199,8 @@ Item {
             tone: "warn"
             icon: "warning"
             title: hud.model.inputOff.title ?? ""
-            detail: hud.model.inputOff.detail ?? ""
-            slimDetail: hud.model.inputOff.how ?? ""
+            detail: hud.withButton(hud.model.inputOff.detail)
+            slimDetail: hud.withButton(hud.model.inputOff.how)
         }
         // The road asks for other tyres
         Item {
@@ -1293,8 +1303,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: told && !hud.paused
             width: viewRow.width + 28
-            height: 32
-            radius: height / 2
+            height: viewHint.visible ? 46 : 32
+            radius: 16
             color: Ui.Theme.alpha(Ui.Theme.carbon, 0.95)
             border.width: 1
             border.color: Ui.Theme.line
@@ -1307,7 +1317,7 @@ Item {
             Timer {
                 id: viewTold
 
-                interval: 2200
+                interval: viewNotice.view === "free" ? 4600 : 2200
                 onTriggered: viewNotice.told = false
             }
             Connections {
@@ -1330,12 +1340,25 @@ Item {
                     size: 16
                     colour: Ui.Theme.slate
                 }
-                Ui.UiText {
-                    objectName: "viewName"
+                Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    size: 13
-                    weight: 600
-                    text: hud.viewNames[viewNotice.view] ?? viewNotice.view
+
+                    Ui.UiText {
+                        objectName: "viewName"
+                        size: 13
+                        weight: 600
+                        text: hud.viewNames[viewNotice.view] ?? viewNotice.view
+                    }
+                    Ui.UiText {
+                        id: viewHint
+
+                        objectName: "viewHint"
+                        visible: viewNotice.view === "free"
+                        role: "data"
+                        size: 11
+                        color: Ui.Theme.fog
+                        text: Defs.texts.display.camera.freeCameraHint + (hud.freeKey !== "" ? ` · ${hud.freeKey} exit` : "")
+                    }
                 }
             }
         }

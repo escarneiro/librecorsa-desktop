@@ -6,11 +6,12 @@
 #include "sim/driver_head.hpp"
 #include "sim/driving_view.hpp"
 #include "sim/helicopter_camera.hpp"
+#include "sim/trackside_cameras.hpp"
 
 namespace lcd {
 
-/// The camera of every view but the one round the car, as the web's CameraRig (render/camera-rig.ts) places
-/// it
+/// The camera of every view but the two that the player moves (round the car, and the free one), as the web's
+/// CameraRig (render/camera-rig.ts) places it
 class DrivingCamera {
 public:
     struct Road {
@@ -18,6 +19,8 @@ public:
         std::array<double, kWheels> travels{};
         KerbSides kerbs;
         double kmh = 0.0;
+        /// The car's place on the lap, where it is drawn
+        double s = 0.0;
     };
     /// The driver's, in the views from it
     struct Head {
@@ -45,10 +48,13 @@ public:
                 const CarShape& shape, const Road& road, const CameraFeelNow& feel, const Head& head);
     /// Starts over from the car's pose, as when it has been put somewhere else
     void reset();
+    /// The circuit's cameras; without any that view is the usual one behind the car
+    void setStations(TracksideStations stations);
 
 private:
     ChaseCamera chase_;
     HelicopterCamera helicopter_;
+    std::optional<TracksideCameras> trackside_;
     RoadShake roadShake_;
     Neck neck_;
     HelmetCamera helmet_;

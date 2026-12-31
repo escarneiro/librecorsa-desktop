@@ -44,6 +44,8 @@ constexpr std::array<ViewTraits, kDrivingViews> kViews{{
      .hudMirror = HudMirror::Alone},
     {.name = "chase_low", .chases = true, .seesMirrors = true, .hudMirror = HudMirror::InRaces},
     {.name = "helicopter"},
+    {.name = "tv_side"},
+    {.name = "free", .seesMirrors = true},
 }};
 constexpr DrivingView kLastOfRound = DrivingView::Around;
 constexpr double kClosedCabinExposure = 1.6;

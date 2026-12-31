@@ -182,6 +182,7 @@ add_executable(lcd_content_tests
     setup_test.cpp
     share_test.cpp
     track_scenery_test.cpp
+    trackside_camera_test.cpp
     tuner_presets_test.cpp
     track_test.cpp
     stand_in_driver_test.cpp

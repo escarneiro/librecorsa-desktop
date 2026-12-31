@@ -133,6 +133,8 @@ compared with what the web version gives for the same inputs.
   web version does in Chrome. The menus have soft sounds too, if you turn them on.
 - **Replay**: the last 20 minutes of every car, watched from any of them, forwards, backwards and in slow motion: T, the
   pause menu or the race's result.
+- **Cameras**: from the cockpit to the helicopter, cameras beside the track (F8) and one you fly yourself (F7), in the
+  drive and in its replay.
 - **Cars and circuits**: browsers with search, filters and favourites, over the built-in car and circuit and your
   mods, with the cars' liveries, instruments and lamps. Cars converted in the game can be driven. Of those converted on the
   command line, the ones on the base of the Scirocco (`vw-scirocco-gtx`) or of the Skylines (`nissan-r33-jgtc`,
@@ -142,7 +144,7 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- The career, telemetry for dashboards and motion rigs, free and trackside cameras in the replay, saving it as a video, the other cars' sound, online play, triple screens and VR.
+- The career, telemetry for dashboards and motion rigs, saving the replay as a video, the other cars' sound, online play, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the

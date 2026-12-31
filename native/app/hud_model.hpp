@@ -305,6 +305,9 @@ public:
     void setOneTyre(bool one) { oneTyre_ = one; }
     /// What takes the car back from the autopilot: a key's name, or none for a pedal
     void setTakeOverKey(const QString& key) { takeOverKey_ = key; }
+    /// The free camera is up, and the control that leaves it: its `control`'s name, or a gamepad's `button`
+    /// by its number, or empty when none does
+    void setFreeCamera(std::optional<QVariantMap> leftBy) { freeCamera_ = std::move(leftBy); }
     /// The `hud.raceMessages` setting
     void setMessages(hud::RaceMessages shows) { messages_ = shows; }
     /// The `hud.noticeSize` setting's "compact"
@@ -516,6 +519,7 @@ private:
     std::optional<hud::SuspensionCard> suspensionCard_;
     QVariantMap suspension_;
     QString takeOverKey_;
+    std::optional<QVariantMap> freeCamera_;
     QVariantMap inputOff_;
     bool oneTyre_ = false;
     hud::TyreAdvice tyreAdvice_;

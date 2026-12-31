@@ -28,6 +28,8 @@ public:
     bool altDrives(const std::map<std::string, KeyAction>& lookup) const;
     /// One of an action's keys is down, to drive with
     bool down(const std::map<std::string, KeyAction>& lookup, KeyAction action) const;
+    /// Down at this moment, whatever it does
+    bool isDown(const std::string& code) const { return down_.contains(code); }
     /// The high beam's
     bool flash(const std::map<std::string, KeyAction>& lookup) const {
         return down(lookup, KeyAction::HeadlightFlash);

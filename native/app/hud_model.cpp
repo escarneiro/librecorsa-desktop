@@ -825,6 +825,15 @@ void HudModel::updateSuspension(const DriveState& car) {
 }
 
 QVariantMap HudModel::inputOffOf(const DriveState& car) const {
+    if (freeCamera_) {
+        const QString how = freeCamera_->isEmpty() ? QStringLiteral("Leave it from the pause menu")
+                                                   : freeCamera_->value("control", "{button}").toString() +
+                                                         QStringLiteral(" to return");
+        return {{"title", QStringLiteral("Free camera")},
+                {"detail", QStringLiteral("Steering and pedals are off · ") + how},
+                {"how", how},
+                {"button", freeCamera_->value("button", -1)}};
+    }
     // The lap after a race's flag is the game's to drive
     if (!car.autopilot || car.coolsDown || (car.race && car.race->phase == RaceState::Phase::Finished))
         return {};

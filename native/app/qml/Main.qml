@@ -31,7 +31,7 @@ Item {
     }
     readonly property var actionWords: ({
         throttle: "throttle", brake: "brake", steerLeft: "left", steerRight: "right", shiftUp: "gear up", shiftDown: "gear down",
-        neutral: "neutral", handbrake: "handbrake", camera: "view", restart: "grid start", autopilot: "autopilot", hud: "HUD",
+        neutral: "neutral", handbrake: "handbrake", camera: "view", freeCamera: "free camera", tvCamera: "trackside TV", restart: "grid start", autopilot: "autopilot", hud: "HUD",
         racingLine: "racing line", headlights: "headlights"
     })
     /// A page lies over the drive
@@ -42,6 +42,8 @@ Item {
     // The HUD while a car is driven, under the panel
     Hud {
         id: hud
+
+        freeKey: (root.scene.bindings.keys["freeCamera"] ?? [])[0] ?? ""
 
         objectName: "hud"
 
@@ -458,6 +460,7 @@ Item {
         model: root.scene.replay
         settings: root.scene.settingValues
         exitKey: (root.scene.bindings.keys["replay"] ?? [])[0] ?? ""
+        freeKey: (root.scene.bindings.keys["freeCamera"] ?? [])[0] ?? ""
         visible: root.scene.replaying && !root.scene.paused && !root.scene.forPictures
         opacity: root.pageOpen ? 0 : 1
     }

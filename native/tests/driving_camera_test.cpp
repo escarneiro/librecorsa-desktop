@@ -1,4 +1,5 @@
 #include "content/car_rig.hpp"
+#include "content/track_file.hpp"
 #include "sim/driver_seat.hpp"
 #include "sim/driving_camera.hpp"
 
@@ -120,6 +121,7 @@ TEST_CASE("a seat moves by the web version's steps, within its limits") {
 
 TEST_CASE("every view's camera goes where the web version's does, shaken as it is") {
     REQUIRE(reference().at("drives").size() == 12);
+    const Track track(loadTrack(LCD_REPOSITORY "/test-content/tracks/test_pad/track_data.json"));
     std::map<std::string, double> most;
     double mostMoved = 0.0;
     double worst = 0.0;
@@ -137,6 +139,8 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
         for (auto& [view, eye] : eyes)
             eye.position.z -= shape.middle;
         std::vector<DrivingCamera> cameras(modes.size() + 1);
+        for (DrivingCamera& camera : cameras)
+            camera.setStations(TracksideStations(track));
         for (const Json& f : drive["frames"]) {
             CarPose pose;
             pose.position = vector(f["position"]);
@@ -145,8 +149,10 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
             pose.longitudinalG = f["g"][0];
             pose.lateralG = f["g"][1];
             pose.verticalG = f["g"][2];
-            const DrivingCamera::Road road{
-                f["travels"].get<std::array<double, 4>>(), {f["kerb"][0], f["kerb"][1]}, f["kmh"]};
+            const DrivingCamera::Road road{f["travels"].get<std::array<double, 4>>(),
+                                           {f["kerb"][0], f["kerb"][1]},
+                                           f["kmh"],
+                                           track.project(pose.position.x, pose.position.z, 0.0).s};
             const DrivingCamera::Head head{
                 .free = drive["head"]["natural"],
                 .driving = f["driving"],
@@ -214,7 +220,7 @@ TEST_CASE("the camera key and a closed cabin's exposure are the web version's") 
         const auto view = static_cast<DrivingView>(i);
         CHECK(drivingViewNamed(traitsOf(view).name) == view);
     }
-    CHECK_FALSE(drivingViewNamed("tv_side"));
+    CHECK_FALSE(drivingViewNamed("orbit"));
 }
 
 TEST_CASE("a held camera stays still in a pause") {

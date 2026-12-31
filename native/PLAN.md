@@ -294,7 +294,6 @@ None of it is a step yet; the last column says where it fits best.
 | The importer leaves out a car's `GRAPHICS_OFFSET` (`ac_ext_config.py`, `_pos_to_glb`), so lamps, flames and smoke can sit half a metre off (fuel Bonneville); its guess at wipers names the Scirocco's rear one. In the web too | 7.11, 7.12, 7.13 | With the importer; the cars must be imported again |
 | Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
-| The views beside the track | 7.8 | Milestone 9 |
 | Automatic quality | 7.3 | If a weaker card asks for it |
 | The gear shift paddles don't move | | Any time |
 | The driver's visor's coloured film, a screen in place of a mirror, sparks off a car's floor | 7.8, 7.9, 7.12 | With the first car that has them |
@@ -449,6 +448,9 @@ as before.
 - [x] **9.3** Best laps, last races and the driver's totals. Other than in the web: another mod car's best lap is shown too
 - [x] **9.4** The lap telemetry page, also for the last 20 laps driven here, a race's too. Other than in the web: left and right on the
   keys or a pad go along the lap, and the lines take the whole width
+- [x] **9.6** The cameras beside the track (F8, and a view of its own in the settings) and the free camera (F7), in the drive and
+  the replay. Other than in the web: which trackside places a wall or a tree hides is found once, as the circuit loads, so
+  no camera changes its place in the first seconds
 - [x] **9.7** The replay: the last 20 minutes of every car (`--replay SECONDS[,SPEED]`). As in the web, the replayed car lays no marks and
   its tyres don't smoke
 - [x] **9.8** The replay on the screen (T, the pause, a race's result). Followed cars are heard with the player's own sound, and another
@@ -459,7 +461,6 @@ as before.
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [ ] | **9.5** Telemetry over UDP for dashboards, SimHub and motion rigs (`telemetry-out.ts`), 60 a second in the web's format, sent by the program itself without a bridge; off until switched on, to this computer or one in the home network | S | The packets equal the web's for the same drive; a small listener gets them |
-| [ ] | **9.6** The cameras beside the track (`TracksideBroadcastDirector` in `camera-rig.ts`) and the free camera (`free-camera.ts`, F7), left out of 7.8, with their keys and buttons | M | The same car is filmed by the same camera from the same place as in the web |
 | [ ] | **9.9** Flashback: driving on from a moment of the replay, in practice and in races against the computer (`flashbackReplay` in `drive-session.ts`), and what it costs a lap and the track limits | L | The car, the others and the race go on from there as in the web; no lap driven so counts as a best |
 | [ ] | **9.10** Highlights (`replay-highlights.ts`): contacts, overtakes, trips off the road, slides and the fastest lap, marked on the bar and played one after another | S | The same race gives the web's list |
 | [ ] | **9.11** A clip of the replay as a video file with sound (`replay-clip/`). The web uses the browser's encoders; here it needs a library (FFmpeg, from system packages), also in the AppImage, the Windows zip and the Flatpak. *To decide: whether we want it* | L | A minute of replay plays in an ordinary player, picture and sound together |

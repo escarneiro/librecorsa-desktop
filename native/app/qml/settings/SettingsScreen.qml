@@ -115,6 +115,9 @@ FocusScope {
                     options: [{ id: "", label: "Your best lap" }].concat(ghostFiles) },
         autopilot: { id: "autopilot", kind: "toggle", special: "autopilot", label: "Autopilot", def: false },
         adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust },
+        // With their keys, as in the web's page; in the pause they are its two buttons
+        freeCamera: { id: "freeCamera", kind: "action", label: texts.display.camera.freeCamera },
+        tvCamera: { id: "tvCamera", kind: "action", label: texts.display.camera.tvCamera },
         resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
                       action: texts.display.camera.resetSeatsButton },
         // A car's own strength, from the force's meter in the HUD (the web lists every such car)
@@ -127,13 +130,30 @@ FocusScope {
         const button = texts.padButtonNames[Navigation.family][bindings.padButtons.camera] || texts.padButtonLabels[bindings.padButtons.camera];
         return text.replace("{key}", bindings.keys.camera[0] || "the camera key").replace("{button}", button || "the camera button");
     }
+    /// What a row's button says
+    function actionOf(row) {
+        if (row.id === "freeCamera")
+            return scene.seat === "free" ? "Exit free cam" : "Fly";
+        if (row.id === "tvCamera")
+            return scene.seat === "tv_side" ? "Exit TV" : "Watch";
+        return row.action || "";
+    }
     /// A row's button
     function act(row) {
         if (row.id === "adjustSeat")
             seatPanelAsked();
         else if (row.id === "editLayout")
             layoutEditorAsked();
-        else if (row.id === "resetSeats")
+        else if (row.id === "freeCamera" || row.id === "tvCamera") {
+            // To be seen at once
+            const free = row.id === "freeCamera";
+            close();
+            if (free)
+                scene.toggleFreeCamera();
+            else
+                scene.toggleTvCamera();
+            scene.paused = false;
+        } else if (row.id === "resetSeats")
             resetSeats.open();
         else if (row.id === "carForce")
             scene.clearCarForce();
@@ -157,7 +177,7 @@ FocusScope {
     /// What a driver changes in a drive's pause, each card a step from its whole page (the web's QuickSettings.tsx)
     readonly property var quick: ({
         id: "quick", label: "Quick settings", icon: "settings", tabs: [{ id: "main", label: "Quick settings", cards: [
-            { title: texts.screen.tabs.display.camera, link: ["display", "camera"], rows: ["camera", "cockpitFovDeg"] },
+            { title: texts.screen.tabs.display.camera, link: ["display", "camera"], rows: ["camera", "freeCamera", "tvCamera", "cockpitFovDeg"] },
             { title: "View", link: ["hud", "layout"], rows: ["virtualMirror", "racingLine", "hudLayout", "autopilot"] },
             quickInput,
             { title: texts.screen.categories.audio, link: ["audio", "main"], rows: ["volume", "muted"] },
@@ -231,7 +251,7 @@ FocusScope {
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
             { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur", "maxVisibleCars"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
-                { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
+                { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats", "freeCamera", "tvCamera"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
                   rows: ["speedFov", "speedVignette", "radialBlur", "cameraShake", "cameraFeelOutside"] }
             ] },
@@ -529,6 +549,8 @@ FocusScope {
             return texts.helmetCam.off;
         if (row.id === "adjustSeat" && !scene.live)
             return seatKeysIn(texts.display.camera.adjustSeatOff);
+        if ((row.id === "freeCamera" || row.id === "tvCamera") && !scene.live)
+            return "Start a drive first";
         if (row.id === "editLayout" && !scene.live)
             return "Start a drive first: it is edited there, from the pause";
         if (row.id === "resetSeats" && !scene.seatsMoved)
@@ -578,6 +600,11 @@ FocusScope {
             return texts.practiceDamage[values.practiceDamage] ?? "";
         if (row.id === "autopilot")
             return bindings.keys.autopilot?.[0] ? "Key " + bindings.keys.autopilot[0] : "";
+        if (row.id === "freeCamera" || row.id === "tvCamera") {
+            const key = bindings.keys[row.id]?.[0];
+            const named = key ? "Key " + key : "No key";
+            return row.id === "freeCamera" ? `${named} · ${texts.display.camera.freeCameraHint}` : named;
+        }
         if (row.id === "muted")
             return bindings.keys.mute[0] ? "Key " + bindings.keys.mute[0] : "";
         return row.hint || "";
@@ -1237,7 +1264,7 @@ FocusScope {
             Button {
                 size: "sm"
                 variant: r.row.danger ? "danger" : "secondary"
-                text: r.row.action || ""
+                text: screen.actionOf(r.row)
                 reason: r.off || ""
                 onClicked: screen.act(r.row)
             }

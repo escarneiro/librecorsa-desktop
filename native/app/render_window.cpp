@@ -24,6 +24,15 @@ namespace lcd {
 
 namespace {
 
+/// The gamepads fly the camera with them, so they move no cursor
+std::vector<InputDevice> withoutSticks(std::vector<InputDevice> devices) {
+    for (InputDevice& device : devices)
+        if (device.gamepad)
+            for (InputAxis& axis : device.axes)
+                axis.value = 0.0;
+    return devices;
+}
+
 /// A little above the screen's rate, so that presenting sets the pace wherever it does its job
 constexpr double kOverScreenRate = 1.03;
 constexpr double kUsualScreenRate = 60.0;
@@ -200,6 +209,7 @@ SceneControls::Content RenderWindow::content() const {
             .walls = track_->walls.get(),
             .startLamps = &track_->startLamps,
             .flagPanels = &track_->flagPanels,
+            .stations = track_->stations ? &*track_->stations : nullptr,
             .car = rig_.get(),
             .dash = &car_->dash,
             .wheels = &car_->wheels,
@@ -537,6 +547,9 @@ bool RenderWindow::event(QEvent* event) {
     }
     if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
         scene_.noteKey(*static_cast<QKeyEvent*>(event));
+        // The free camera's before the replay's and the car's
+        if (event->type() == QEvent::KeyPress && scene_.flyKey(*static_cast<QKeyEvent*>(event)))
+            return true;
         // A replay's own keys, before a button of its bar that has the focus
         if (event->type() == QEvent::KeyPress && scene_.replayKey(*static_cast<QKeyEvent*>(event)))
             return true;
@@ -657,7 +670,7 @@ bool RenderWindow::tryDrawFrame() {
     scene_.bindings().update(input_.all(), nowMs);
     Navigation::instance().hold(scene_.bindings().holdsMenus());
     if (overlay_)
-        overlay_->menuPads(input_.all(), nowMs);
+        overlay_->menuPads(scene_.fliesCamera() ? withoutSticks(input_.all()) : input_.all(), nowMs);
     force_.update(bound.axes);
     scene_.setWheelBusy(force_.running());
     sound_.update();

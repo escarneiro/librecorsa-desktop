@@ -980,6 +980,29 @@ const char* SelfTest::tryReplayBar() {
     pressKey(Qt::Key_C);
     if (scene.seatName() == replaySeat_ || scene.settings().camera != kept)
         return "the view didn't change in the replay, or was kept";
+    // The free camera from its list: the arrows and Space are its own, and it flies while the replay stands
+    scene.setSeatName("free");
+    const double stands = player.time();
+    const Vec3 from = scene.state().camera.position;
+    for (const int fly : {Qt::Key_Space, Qt::Key_Right}) {
+        QKeyEvent down(QEvent::KeyPress, fly, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &down);
+    }
+    for (int i = 0; i < 10; i++) {
+        QThread::msleep(20);
+        draw();
+    }
+    for (const int fly : {Qt::Key_Space, Qt::Key_Right}) {
+        QKeyEvent up(QEvent::KeyRelease, fly, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &up);
+    }
+    const Vec3 to = scene.state().camera.position;
+    if (player.playing() || player.time() != stands || std::hypot(to[0] - from[0], to[2] - from[2]) < 0.2 ||
+        to[1] < from[1] + 0.2F)
+        return "the free camera doesn't fly in a replay that stands, or its keys moved the replay";
+    pressKey(Qt::Key_F7);
+    if (scene.seatName() == "free" || scene.settings().camera != kept)
+        return "the free camera wasn't left in the replay, or was kept";
     scene.setSeatName("cockpit");
     if (scene.settings().camera != kept)
         return "a view chosen in the replay was kept";
@@ -2238,6 +2261,8 @@ const char* SelfTest::tryInput() {
             return "clicking Drive didn't start the car";
         if (const char* problem = trySeat())
             return problem;
+        if (const char* problem = tryFlight())
+            return problem;
         if (const char* problem = tryMfd())
             return problem;
         if (!quitToTitle())
@@ -3173,6 +3198,181 @@ const char* SelfTest::trySeat() {
         if (!std::isfinite(at[0] + at[1] + at[2]))
             return "the helmet camera has no place";
     }
+    scene.setSeatName(first);
+    scene.changeSettings(before);
+    return nullptr;
+}
+
+const char* SelfTest::tryFlight() {
+    SceneControls& scene = window_.scene();
+    const auto key = [&](QEvent::Type type, int which, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        QKeyEvent event(type, which, with);
+        QCoreApplication::sendEvent(&window_, &event);
+        scene.state();
+    };
+    const auto press = [&](int which, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        key(QEvent::KeyPress, which, with);
+        key(QEvent::KeyRelease, which, with);
+    };
+    const auto away = [](const Vec3& a, const Vec3& b) {
+        return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    };
+    /// Some frames later
+    const auto fly = [&](int frames = 10) {
+        for (int i = 0; i < frames; i++) {
+            QThread::msleep(20);
+            scene.state();
+        }
+        return scene.state().camera.position;
+    };
+    const auto shows = [&](const char* name) {
+        return shownItem(window_.overlay()->root(), name) != nullptr;
+    };
+    const PlayerSettings before = scene.settings();
+    const QString first = scene.seatName();
+    scene.setAutopilot(false);
+    scene.setSeatName("chase");
+
+    const std::optional<std::string> kept = scene.settings().camera;
+    // Beside the track, and back, by its key and by the camera's; neither is kept
+    press(Qt::Key_F8);
+    const Vec3 post = scene.state().camera.position;
+    const std::array<double, 3> car = scene.state().carPlace;
+    if (scene.seatName() != "tv_side" || std::hypot(post[0] - car[0], post[2] - car[2]) < 6.0)
+        return "F8 didn't go to a camera beside the track";
+    press(Qt::Key_F8);
+    if (scene.seatName() != "chase")
+        return "F8 didn't go back to the view before";
+    press(Qt::Key_F8);
+    press(Qt::Key_C);
+    if (scene.seatName() != "chase" || scene.settings().camera != kept)
+        return "the camera key didn't go back from the trackside camera, or that was kept";
+
+    press(Qt::Key_F7);
+    if (scene.seatName() != "free" || !scene.fliesCamera() || scene.settings().camera != kept)
+        return "F7 didn't start the free camera, or it was kept";
+    if (!shows("viewHint"))
+        return "the free camera's keys aren't said";
+    const Vec3 start = fly(3);
+    // W flies it, and doesn't touch the car
+    key(QEvent::KeyPress, Qt::Key_W);
+    const Vec3 ahead = fly();
+    if (away(ahead, start) < 0.3 || scene.liveState()->throttle > 0.05)
+        return "W doesn't fly the free camera, or drives the car too";
+    key(QEvent::KeyRelease, Qt::Key_W);
+    fly(25);
+    const float low = scene.state().camera.position[1];
+    key(QEvent::KeyPress, Qt::Key_Space);
+    if (fly()[1] < low + 0.2F)
+        return "Space doesn't lift the free camera";
+    key(QEvent::KeyRelease, Qt::Key_Space);
+    const auto* hud = static_cast<HudModel*>(scene.hud());
+    if (hud->inputOff().value("title") != "Free camera" || hud->inputOff().value("how") != "F7 to return")
+        return "the HUD doesn't say that the free camera has the controls";
+    // Down as far as the ground
+    key(QEvent::KeyPress, Qt::Key_Q);
+    key(QEvent::KeyPress, Qt::Key_Shift);
+    fly(40);
+    key(QEvent::KeyRelease, Qt::Key_Shift);
+    key(QEvent::KeyRelease, Qt::Key_Q);
+    if (const Vec3 at = fly(25); at[1] < scene.state().carPlace[1] - 3.0)
+        return "the free camera went through the ground";
+    // The mouse: a drag turns it, the wheel its speed, with Alt how wide it sees
+    const auto mouse = [&](QEvent::Type type, QPointF at) {
+        QMouseEvent event(type, at, window_.mapToGlobal(at), Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        scene.handle(&event);
+    };
+    const Vec3 back = scene.state().camera.axes.back;
+    mouse(QEvent::MouseButtonPress, {100, 100});
+    mouse(QEvent::MouseMove, {200, 100});
+    mouse(QEvent::MouseButtonRelease, {200, 100});
+    const Vec3 turned = scene.state().camera.axes.back;
+    const double angle = std::acos(std::clamp(back[0] * turned[0] + back[2] * turned[2], -1.0F, 1.0F) /
+                                   (std::hypot(back[0], back[2]) * std::hypot(turned[0], turned[2])));
+    if (std::abs(angle - 0.42) > 0.02)
+        return "a drag doesn't turn the free camera";
+    const auto roll = [&](int by, Qt::KeyboardModifiers with) {
+        QWheelEvent event({100, 100}, window_.mapToGlobal(QPointF(100, 100)), {}, {0, by}, Qt::NoButton, with,
+                          Qt::NoScrollPhase, false);
+        scene.handle(&event);
+    };
+    const double speed = scene.freeCamera().speed();
+    roll(120, Qt::NoModifier);
+    if (std::abs(scene.freeCamera().speed() / speed - 1.18) > 1e-9)
+        return "the wheel doesn't change the free camera's speed";
+    const float wide = scene.state().camera.fieldOfView;
+    roll(-120, Qt::AltModifier);
+    press(Qt::Key_BracketRight);
+    if (std::abs(scene.state().camera.fieldOfView - wide - 4.0F * 3.14159F / 180.0F) > 1e-3F)
+        return "Alt and the wheel, or ], don't widen the free camera's view";
+    // A gamepad's sticks and triggers
+    PadReading pad;
+    pad.leftY = -1.0;
+    pad.rightTrigger = 1.0;
+    const Vec3 stood = fly(5);
+    scene.setGamepad(pad);
+    const Vec3 flown = fly();
+    if (std::hypot(flown[0] - stood[0], flown[2] - stood[2]) < 0.3 || flown[1] < stood[1] + 0.2F ||
+        scene.liveState()->throttle > 0.05)
+        return "the gamepad doesn't fly the free camera, or drives the car too";
+    pad = {};
+    // Up on this stick is the throttle otherwise
+    pad.rightX = 1.0;
+    pad.rightY = -1.0;
+    scene.setGamepad(pad);
+    const Vec3 before4 = scene.state().camera.axes.back;
+    fly();
+    const Vec3 after4 = scene.state().camera.axes.back;
+    scene.setGamepad(std::nullopt);
+    if (away(before4, after4) < 0.1 || scene.liveState()->throttle > 0.05)
+        return "the right stick doesn't turn the free camera, or drives the car too";
+    // R beside the car again; the pause menu has the keys; straight over to the trackside, and back at once
+    const Vec3 far = scene.state().camera.position;
+    press(Qt::Key_R);
+    if (away(far, start) < 1.0 || away(scene.state().camera.position, start) > 1.0)
+        return "R didn't bring the free camera back to the car";
+    scene.setPaused(true);
+    if (scene.fliesCamera())
+        return "the free camera flies on under the pause menu";
+    scene.setPaused(false);
+    press(Qt::Key_F8);
+    if (scene.seatName() != "tv_side")
+        return "F8 doesn't go from the free camera to the trackside";
+    press(Qt::Key_F7);
+    press(Qt::Key_F7);
+    if (scene.seatName() != "chase")
+        return "the view before both cameras didn't come back";
+    // Once left the keys are the car's again
+    key(QEvent::KeyPress, Qt::Key_W);
+    fly();
+    const bool drives = scene.liveState()->throttle > 0.05;
+    key(QEvent::KeyRelease, Qt::Key_W);
+    if (!drives || !hud->inputOff().isEmpty())
+        return "after the free camera W doesn't drive, or the HUD still speaks of it";
+    // Kept once chosen as the player's view; then its key has nowhere to go back to
+    scene.setSeatName("tv_side");
+    press(Qt::Key_F8);
+    if (scene.seatName() != "tv_side" || scene.settings().camera != "tv_side")
+        return "the trackside camera can't be the player's view";
+    press(Qt::Key_F7);
+    press(Qt::Key_F8);
+    press(Qt::Key_C);
+    if (scene.seatName() == "tv_side")
+        return "back at the player's own trackside view by its key, the camera key changes nothing";
+    scene.setSeatName("tv_side");
+    // It flies on in a replay, but not after it
+    press(Qt::Key_F7);
+    if (!scene.openReplay() || scene.seatName() != "free")
+        return "a replay doesn't open in the free camera";
+    scene.closeReplay();
+    if (scene.seatName() != "tv_side")
+        return "the free camera is still there after the replay";
+    // A new run starts in the player's own view
+    press(Qt::Key_F7);
+    scene.restart();
+    if (scene.seatName() != "tv_side")
+        return "a new run began in the free camera";
     scene.setSeatName(first);
     scene.changeSettings(before);
     return nullptr;

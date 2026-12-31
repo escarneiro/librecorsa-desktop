@@ -4159,6 +4159,10 @@ var rows = {
    {
     "id": "helicopter",
     "label": "Helicopter"
+   },
+   {
+    "id": "tv_side",
+    "label": "Trackside TV"
    }
   ]
  },
@@ -4417,7 +4421,7 @@ var rows = {
   "id": "driverBody",
   "kind": "toggle",
   "label": "Driver body",
-  "hint": "In the view from inside the car. From outside the driver always shows.",
+  "hint": "Applies to in-car views only. The driver is always shown in exterior, replay and Trackside TV views.",
   "advanced": false,
   "key": "graphics.driverBody",
   "def": false
@@ -6412,6 +6416,9 @@ var texts = {
    "resetSeatsTitle": "Reset seat positions?",
    "resetSeatsConfirm": "Reset all",
    "resetSeatsBody": "Resets cockpit and dash seat offsets for all cars.",
+   "freeCamera": "Free camera",
+   "freeCameraHint": "Drag look · WASD fly · Q/E height · Scroll speed · R reset",
+   "tvCamera": "Trackside TV",
    "speedTitle": "At speed",
    "speedDescription": "Camera effects for onboard views. Disabled at 0."
   },

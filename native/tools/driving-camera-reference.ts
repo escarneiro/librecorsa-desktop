@@ -32,7 +32,7 @@ function random(): number {
 const chance = (p: number) => random() < p;
 const between = (lo: number, hi: number) => lo + (hi - lo) * random();
 
-const MODES: CameraMode[] = ["cockpit", "dash", "tv_pod", "cockpit_shoulder", "nose", "chase_close", "chase", "chase_far", "chase_low", "helicopter"];
+const MODES: CameraMode[] = ["cockpit", "dash", "tv_pod", "cockpit_shoulder", "nose", "chase_close", "chase", "chase_far", "chase_low", "helicopter", "tv_side"];
 const ON_CAR = MODES.slice(0, 5);
 
 // ---- The places on a car
@@ -188,5 +188,5 @@ const drives = Array.from({ length: 12 }, (_, d) => {
 });
 
 const exposures = MODES.map((mode) => ({ mode, closed: cabinExposureFor(mode, true), open: cabinExposureFor(mode, false) }));
-const after = Object.fromEntries([...CAMERA_CYCLE, "chase_low" as const, "helicopter" as const].map((mode) => [mode, nextCameraMode(mode)]));
+const after = Object.fromEntries([...CAMERA_CYCLE, "chase_low" as const, "helicopter" as const, "tv_side" as const, "free" as const].map((mode) => [mode, nextCameraMode(mode)]));
 console.log(JSON.stringify({ modes: MODES, cars, moved, drives, exposures, after }, (_, v) => (typeof v === "number" ? Number(v.toPrecision(13)) : v)));

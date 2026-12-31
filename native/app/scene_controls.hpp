@@ -55,6 +55,7 @@
 #include "sim/driver_seat.hpp"
 #include "sim/driving_camera.hpp"
 #include "sim/driving_view.hpp"
+#include "sim/free_camera.hpp"
 #include "sim/post_flags.hpp"
 #include "sim/title_camera.hpp"
 #include "sim/track.hpp"
@@ -247,6 +248,7 @@ public:
         const Walls* walls;
         const StartLamps* startLamps;
         const FlagPanels* flagPanels;
+        const TracksideStations* stations;
         const CarRig* car;
         const CarDash* dash;
         const CarWheels* wheels;
@@ -415,6 +417,16 @@ public:
     QObject* replayModel() { return &replayModel_; }
     /// Whether it was one of the replay's keys
     bool replayKey(const QKeyEvent& press);
+    /// The free camera is flown now, in the drive or its replay: the keys that fly it, the mouse and the
+    /// sticks are its own, and the car gets no steering and no pedals
+    bool fliesCamera() const;
+    /// Whether it was one of its keys
+    bool flyKey(const QKeyEvent& press);
+    const FreeCamera& freeCamera() const { return freeCamera_; }
+    /// To the free camera or the cameras beside the track, or from them back to the view before. Kept
+    /// nowhere: the next drive starts in the player's own view
+    Q_INVOKABLE void toggleFreeCamera() { toggleCamera(Seat::Free); }
+    Q_INVOKABLE void toggleTvCamera() { toggleCamera(Seat::Trackside); }
     /// Of the open one; nullptr without. After a jump in it `cutReplay`
     ReplayPlayer* replay() { return rerun_ ? &rerun_->player : nullptr; }
     /// The cameras and the sound start over, as after a cut
@@ -863,6 +875,12 @@ private:
     /// Its wheels as they are drawn: how far round, how blurred, and on the road
     SceneState drawn();
     void drawWheels(CarPose& car, const CarShape& shape, double seconds, SceneState& state);
+    void toggleCamera(Seat seat);
+    /// Back from one of those two
+    void leaveCamera();
+    FreeCamera::Stick flightStick() const;
+    /// How the free camera is left, as its notice says it: {control}, or {button} for one of a gamepad's
+    QVariantMap freeCameraKey() const;
     /// The view the settings ask for, as far as this car has it
     void seatAsKept();
     /// The browsers' lists after a change of the content, the library, the loading or the units
@@ -1096,6 +1114,9 @@ private:
     double driven_ = 0.0;
     bool paused_ = false;
     Seat seat_ = Seat::Chase;
+    /// The view to go back to from the free camera or the trackside ones, when a key brought them
+    std::optional<Seat> backTo_;
+    FreeCamera freeCamera_;
     DrivingCamera camera_;
     /// What the car has gathered since it left the grid
     CarGrime grime_;

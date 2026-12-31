@@ -122,6 +122,8 @@ add_library(lcd_content STATIC
     visual_road.cpp
     seam_fill.cpp
     shadow_casters.cpp
+    sight_blockers.cpp
+    sight_blockers.hpp
     circuit_walls.cpp
     other_car.cpp
     other_car.hpp
