@@ -17,7 +17,7 @@ import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
 import type { ModCarClass, ModSkin } from '../../../src/lib/mods/mod-manifest';
 import type { VehicleModelId } from '../../../src/types/f1';
 import { carModelPath, findKn5, kn5IsPlain, kunosContent, kunosSound, readLicence, readUiCar } from '../../cars/ac-car-info';
-import { acBodyStance, acShiftSound, acCarFacts, BASE_MODELS, chooseBaseModel, drivablePhysics, notCarriedLines, uiCarFacts, type AcPhysicsPatch } from '../../cars/ac-physics-patch';
+import { acBodyStance, acShiftSound, acCarFacts, BASE_MODELS, chooseBaseModel, chooseCarClass, drivablePhysics, notCarriedLines, uiCarFacts, type AcPhysicsPatch } from '../../cars/ac-physics-patch';
 import { ModData } from '../../lib/mod-data';
 import { packageCar, type CarSkinSource } from '../lib/car-package';
 import { importTarget, PACKAGE_USAGE, parseImportArgs, type Importer } from '../lib/importer';
@@ -489,6 +489,8 @@ ${PACKAGE_USAGE}`,
       // An electric front axle (ers.ini [FRONT_MOTORS], carried as the simulation's) drives the wheels the engine doesn't
       const traction = physics?.profile.config.eAxle && facts.traction === 'RWD' ? 'hybrid all-wheel drive' : (DRIVE[facts.traction] ?? 'rear-wheel drive');
       const bhp = ui.specs.bhp ?? `${Math.round(facts.peakKw * 1.341)} bhp`;
+      const kind = chooseCarClass(facts, base);
+      console.log(`class: ${kind.classId} (${kind.why})`);
       const out = packageCar({
         packageDir,
         info,
@@ -497,7 +499,7 @@ ${PACKAGE_USAGE}`,
           title: name.slice(0, 80),
           sub: [ui.year, bhp, traction].filter(Boolean).join(' · ').slice(0, 120),
           badge: (ui.brand ?? name).slice(0, 16),
-          classId: VEHICLE_MODELS[base].classId as ModCarClass,
+          classId: kind.classId as ModCarClass,
           year: ui.year && ui.year >= 1890 && ui.year <= 2100 ? ui.year : new Date().getFullYear(),
           base,
           ...(physics ? { physicsPatch: physics.file.profile, desktopPhysics: physics.file.desktop } : {}),

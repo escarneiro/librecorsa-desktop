@@ -21,7 +21,7 @@ import { lutPeakPowerW, turboSteadyBoost } from '../../src/lib/sim/f12026-car/F1
 import type { VehicleModelId } from '../../src/types/f1';
 import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiCar, readLicence } from '../cars/ac-car-info';
 import { creditLicence, isShareable, licenceTextFiles, PERSONAL_USE_NOTE } from '../mods/lib/licences';
-import { acBodyStance, acPhysicsPatch, acShiftSound, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
+import { acBodyStance, acPhysicsPatch, acShiftSound, chooseBaseModel, chooseCarClass, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
 import { lutAt, modDir, ModData } from '../lib/mod-data';
 import importer from '../mods/importers/ac-car';
 
@@ -387,13 +387,20 @@ os.makedirs(os.path.join(other, 'data'))
 open(os.path.join(other, 'data', 'car.ini'), 'w').write('[BASIC]\n')
 open(os.path.join(other, 'data.acd'), 'wb').write(open(os.path.join(car, 'data.acd'), 'rb').read())
 out['data'] = [sorted(packed), packed.get('driver3d.ini'), sorted(p.read_car_data(car)), sorted(p.read_car_data(other))]
+out['former'] = []
+for i, f in enumerate(['Some_Car.kn5', 'some_car_lod_B.kn5', 'sfx/some_car.bank', 'sfx/GUIDs.txt', 'sfx/another.bank']):
+    there = os.path.join(os.path.dirname(car), str(i))
+    os.makedirs(os.path.join(there, 'sfx'))
+    open(os.path.join(there, 'data.acd'), 'wb').write(open(os.path.join(car, 'data.acd'), 'rb').read())
+    open(os.path.join(there, f), 'w').write('{0} event:/cars/Some_Car/engine_ext\n' if f.endswith('txt') else 'x')
+    out['former'].append(p.read_car_data(there).get('driver3d.ini') == '[MODEL]\nNAME=driver\n')
 di = '[RPM_SERIE_0]\nPREFIX=LED_\nSTART_INDEX=0\nEND_INDEX=2\nRPM_START=5250; 5750\nRPM_END=6250 // top\nBLINK_SWITCH=6400\n[LED_9]\nOBJECT_NAME=SHIFT\nRPM_SWITCH=6000;\nEMISSIVE=0,90,0 //133,255,128\n'
 leds = p.read_rev_leds({'digital_instruments.ini': di}, {'LED_0', 'LED_1', 'LED_2', 'SHIFT'})
 out['leds'] = [[l['node'], round(l['rpm'])] for l in leds['leds']] + [leds.get('blinkRpm')]
 print(json.dumps(out))
 `;
     const r = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'scipy', '--with', 'fsb5', '--with', 'pillow', 'python', '-P', '-c', code, drivers], { encoding: 'utf8' });
-    const got = r.status === 0 ? (JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as { fadpcm: [number, number, number, number]; drivers: (string | null)[]; dds: [number[][], number[][], number[][], number]; png: [number[][], number]; data: unknown[]; leds: unknown[] }) : null;
+    const got = r.status === 0 ? (JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as { fadpcm: [number, number, number, number]; drivers: (string | null)[]; dds: [number[][], number[][], number[][], number]; png: [number[][], number]; data: unknown[]; former: boolean[]; leds: unknown[] }) : null;
     check(
       "the shift lights' rpm as AC reads them, a value running on into a comment (dallara_f317's RPM_START=5250; 5750)",
       JSON.stringify(got?.leds) === '[["LED_0",5250],["LED_1",5750],["SHIFT",6000],["LED_2",6250],6400]',
@@ -422,6 +429,11 @@ print(json.dumps(out))
       "the body reads the data.acd, as Assetto Corsa and the physics do, beside a data folder of extension files (a mod's script.lua) or holding car.ini; the data folder only when the data.acd doesn't read (keyed for another folder's name)",
       JSON.stringify(got?.data) === '[["car.ini","driver3d.ini"],"[MODEL]\\nNAME=driver\\n",["car.ini","driver3d.ini"],["car.ini"]]',
       JSON.stringify(got?.data),
+    );
+    check(
+      "a renamed car folder: the data.acd reads by the name its models, sound bank or sounds' events still have, and by no other",
+      JSON.stringify(got?.former) === '[true,true,true,true,false]',
+      JSON.stringify(got?.former),
     );
 
     // A real FADPCM bank, where AC_CARS_DIR holds one: the decode against the encoder's own bookkeeping (each frame's
@@ -647,6 +659,19 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     for (const [label, f, want] of cases) {
       const got = chooseBaseModel(facts(f));
       check(`${label} → ${want}`, got.base === want, `${got.base}: ${got.why}`);
+    }
+    // The menus' class is the car's own kind, whatever base it was put on
+    const kinds: [string, Partial<AcCarFacts>, string][] = [
+      ['an F1 car of 1998', { name: 'McLaren-Mercedes MP4/13', className: 'race', tags: ['f1', 'singleseater', 'v10'] }, 'f1'],
+      ['a DTM car of 2002', { name: 'Audi TT-R', className: 'race', tags: ['dtm'], year: 2002 }, 'gt3'],
+      ['a JGTC car', { name: 'Skyline GT-R', className: 'race', tags: ['jgtc'], year: 1998 }, 'classic'],
+      ['an LMP1', { className: 'race', tags: ['lmp1', 'singleseater'], year: 2015 }, 'proto'],
+      ['a road car', { name: 'McLaren F1', className: 'street', tags: ['supercar'], year: 1994 }, 'road'],
+      ["one that doesn't say", { name: 'Something', className: 'race', tags: [], year: 2015 }, 'classic'],
+    ];
+    for (const [label, f, want] of kinds) {
+      const got = chooseCarClass(facts(f), 'nissan-r33-jgtc');
+      check(`class: ${label} → ${want}`, got.classId === want, `${got.classId}: ${got.why}`);
     }
   }
 

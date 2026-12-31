@@ -16,6 +16,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import type { VehicleClassId } from '../../src/lib/cars/vehicle-class';
 import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import { MOD_PHYSICS_FORMAT, modSimProfile } from '../../src/lib/mods/mod-physics';
 import {
@@ -2310,6 +2311,28 @@ function suitedBase(f: AcCarFacts): { base: VehicleModelId; why: string } {
   if (!race || ROAD.test(words)) return { base: roadBase(), why: `a road car of ${Math.round(f.peakKw)} kW` };
   if (f.clA / Math.max(1, f.massKg) > 0.0015) return { base: 'mtr-496r', why: 'a modern race car with real downforce for its weight' };
   return { base: 'amg-gt3', why: 'a modern race car' };
+}
+
+/**
+ * The class a car joins in the game's menus: its own kind, read from its class, tags and name as `suitedBase` reads them,
+ * not its base's: an open-wheeler on the R33, for want of a nearer base, is an open-wheeler still. A car whose kind its
+ * words don't say takes its base's class. (Upstream's `chooseCarClass`, without the classes this game hasn't.)
+ */
+export function chooseCarClass(f: AcCarFacts, base: VehicleModelId): { classId: VehicleClassId; why: string } {
+  const classTags = [f.className, ...f.tags].join(' ').toLowerCase();
+  const words = [f.className, ...f.tags, f.name].join(' ').toLowerCase();
+  if ((f.className === 'street' && !RACER_TAG.test(f.tags.join(' ').toLowerCase())) || /\btraffic\b/.test(classTags)) {
+    return { classId: 'road', why: 'a street car (its class or tags)' };
+  }
+  if (!PROTOTYPE.test(classTags) && (OPEN_WHEEL.test(classTags) || (OPEN_WHEEL.test(words) && !MODERN_GT.test(classTags) && !GT_WORD.test(words)))) {
+    return { classId: 'f1', why: 'an open-wheeler (its class, tags or name)' };
+  }
+  if (PROTOTYPE.test(words)) return { classId: 'proto', why: 'a prototype (its class, tags or name)' };
+  if (MODERN_GT.test(words)) {
+    const classic = (f.year !== undefined && f.year < 2000) || /\bjgtc\b|vintage|classic|historic/.test(words);
+    return classic ? { classId: 'classic', why: 'a GT racer from before 2000' } : { classId: 'gt3', why: 'a modern GT racer (GT3, GTE, GT2, GT4, GT500, DTM)' };
+  }
+  return { classId: VEHICLE_MODELS[base].classId, why: `its base's class (${base})` };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

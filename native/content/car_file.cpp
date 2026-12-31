@@ -1289,26 +1289,41 @@ std::optional<CarData> carOfModel(const std::filesystem::path& model) {
     const auto found = modEntryOf(model);
     if (!found)
         return std::nullopt;
-    return fromEntry(*found, [](const Json& entry, const std::filesystem::path& folder) -> std::optional<CarData> {
-        const Json& physics = entry.at("physics");
-        if (physics.is_string())
-            return std::nullopt;
-        BodyPlan plan;
-        for (const auto& point : entry.value("bodyPlan", std::vector<std::array<double, 2>>{}))
-            plan.push_back({point[0], point[1]});
-        const auto file = physics.at("file").get<std::string>();
-        if (!isInside(file))
-            throw std::runtime_error("its physics file isn't in the mod");
-        const auto base = physics.at("base").get<std::string>();
-        CarData car = changedCar(base, contentsOf(folder / file), std::move(plan));
-        if (fullGarageOffered())
-            car.garage.sheet = fullSheet(base, std::move(car.garage.sheet));
-        // A setup made for one car on this base isn't another's (the web shares them)
-        const Json mod = Json::parse(contentsOf(folder / "mod.json"));
-        if (mod.contains("id") && entry.contains("id"))
-            car.garageKey = "mod:" + mod.at("id").get<std::string>() + "/" + entry.at("id").get<std::string>();
-        return car;
-    });
+    return fromEntry(
+        *found, [](const Json& entry, const std::filesystem::path& folder) -> std::optional<CarData> {
+            const Json mod = Json::parse(contentsOf(folder / "mod.json"));
+            // A setup made for one car on this base isn't another's (the web shares them)
+            const auto keepsOwnGarage = [&](CarData& car) {
+                if (mod.contains("id") && entry.contains("id"))
+                    car.garageKey =
+                        "mod:" + mod.at("id").get<std::string>() + "/" + entry.at("id").get<std::string>();
+            };
+            const Json& physics = entry.at("physics");
+            if (physics.is_string()) {
+                // Another body on one of the game's cars: it drives as that one does, where this version has
+                // it
+                const auto base = physics.get<std::string>();
+                if (!hasOwnCar(base))
+                    return std::nullopt;
+                CarData car = ownCar(base);
+                if (fullGarageOffered())
+                    car.garage.sheet = fullSheet(base, std::move(car.garage.sheet));
+                keepsOwnGarage(car);
+                return car;
+            }
+            BodyPlan plan;
+            for (const auto& point : entry.value("bodyPlan", std::vector<std::array<double, 2>>{}))
+                plan.push_back({point[0], point[1]});
+            const auto file = physics.at("file").get<std::string>();
+            if (!isInside(file))
+                throw std::runtime_error("its physics file isn't in the mod");
+            const auto base = physics.at("base").get<std::string>();
+            CarData car = changedCar(base, contentsOf(folder / file), std::move(plan));
+            if (fullGarageOffered())
+                car.garage.sheet = fullSheet(base, std::move(car.garage.sheet));
+            keepsOwnGarage(car);
+            return car;
+        });
 }
 
 std::optional<ModSound> modSoundOf(const std::filesystem::path& model) {

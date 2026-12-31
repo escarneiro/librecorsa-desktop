@@ -351,19 +351,45 @@ def read_car_data(car_dir):
     acd = os.path.join(car_dir, 'data.acd')
     if not os.path.isfile(acd):
         return loose
-    packed = read_acd(acd, car_dir)
+    packed = read_acd(acd, os.path.basename(os.path.normpath(car_dir)))
+    if not has_ini(packed):
+        # A folder that was renamed: the name it had, as its other files still say it
+        packed = next((p for p in (read_acd(acd, n) for n in former_names(car_dir)) if has_ini(p)), packed)
     if acd_reads(packed) or not unpacked:
         return packed
     return loose
+
+
+def former_names(car_dir):
+    """The names a car folder may have had before it was renamed: its sound bank's, its sounds' events' and its models'
+    (mod-data.ts `formerNames`)"""
+    sfx = os.path.join(car_dir, 'sfx')
+    names = set()
+    for f in os.listdir(sfx) if os.path.isdir(sfx) else []:
+        if re.search(r'\.bank$', f, re.I) and not re.search(r'\.strings\.bank$', f, re.I):
+            names.add(f[:-5].lower())
+        elif f.lower() == 'guids.txt':
+            text = open(os.path.join(sfx, f), 'rb').read().decode('latin1')
+            names.update(n.lower() for n in re.findall(r'event:/cars/([^/\s]+)/', text, re.I))
+    for f in os.listdir(car_dir):
+        if re.search(r'\.kn5$', f, re.I):
+            names.add(re.sub(r'_lod_?[a-z0-9]$', '', f[:-4], flags=re.I).lower())
+    return sorted(names - {os.path.basename(os.path.normpath(car_dir)).lower(), 'collider', 'common', 'showroom'})
+
+
+def has_ini(files):
+    """Whether a data.acd was decoded with the right key: its car.ini has a section's head on a line of its own"""
+    car = next((v for k, v in files.items() if k.lower() == 'car.ini'), '')
+    return re.search(r'^[ \t]*\[[A-Z0-9_]+\][ \t]*\r?$', car, re.M) is not None
 
 
 def acd_reads(files):
     """Whether a decoded data.acd is the car's data, as mod-data.ts judges it: a car.ini that reads as an INI, and no
     file locked by Content Manager's or an extension's protection (one encoded line in place of its values)"""
     lower = {k.lower(): v for k, v in files.items()}
-    car = lower.get('car.ini')
-    if car is None or not re.search(r'^[ \t]*\[[A-Z0-9_]+\][ \t]*\r?$', car, re.M):
+    if not has_ini(files):
         return False
+    car = lower['car.ini']
 
     def sealed(text):
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -374,9 +400,9 @@ def acd_reads(files):
     return not (any(k.startswith('cm_decrypt_key') for k in lower) and not re.search(r'^\s*\[BASIC\]', car, re.M | re.I))
 
 
-def read_acd(acd, car_dir):
+def read_acd(acd, folder_name):
     """A data.acd's files, decoded with the key Assetto Corsa makes from the car folder's name"""
-    key = [ord(c) for c in acd_key(os.path.basename(os.path.normpath(car_dir)))]
+    key = [ord(c) for c in acd_key(folder_name)]
     d = open(acd, 'rb').read()
     out, o = {}, 0
     while o < len(d):

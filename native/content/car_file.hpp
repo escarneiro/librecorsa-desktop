@@ -65,7 +65,7 @@ struct ModCar {
 std::optional<ModCar> modCarOf(const std::filesystem::path& model);
 
 /// The car that a model in a mod's folder belongs to, found through the `mod.json` above it. Nothing for a
-/// model that isn't in a mod, or whose car is one of the game's unchanged.
+/// model that isn't in a mod, or that drives as a car of the game's this version doesn't have.
 /// @throws std::runtime_error when the mod's files can't be read
 std::optional<CarData> carOfModel(const std::filesystem::path& model);
 

@@ -676,6 +676,29 @@ TEST_CASE("a mod can't have files from elsewhere read") {
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("a mod without physics of its own drives as the game's car it names") {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "lcd-car-as-another";
+    const auto carOn = [&](const char* base) {
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / "mod.json")
+            << Json{{"id", "someone.thing"},
+                    {"cars", {{{"id", "one"}, {"model", "car.glb"}, {"physics", base}}}}}
+                   .dump();
+        return lcd::carOfModel(folder / "car.glb");
+    };
+    const auto car = carOn("nissan-r33-jgtc");
+    REQUIRE(car);
+    const lcd::CarData own = lcd::ownCar("nissan-r33-jgtc");
+    CHECK(car->chassis.mass == own.chassis.mass);
+    CHECK(car->autopilot.limits.has_value() == own.autopilot.limits.has_value());
+    CHECK(car->garage.sheet.size() == own.garage.sheet.size());
+    // Its setups are its own, though
+    CHECK(car->garageKey == "mod:someone.thing/one");
+    // One this version doesn't drive
+    CHECK_FALSE(carOn("liana"));
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("damaged files are refused and break nothing") {
     const std::string whole =
         contentsOf(kRepository / "test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/physics.json");
