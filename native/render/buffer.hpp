@@ -14,7 +14,9 @@ public:
         /// The card's own, filled through Upload
         Card,
         /// Written by the program directly, at any time
-        Shared
+        Shared,
+        /// Read by the program, once the card has written it
+        Read
     };
 
     /// @param size in bytes, more than 0
@@ -28,6 +30,8 @@ public:
     /// For Memory::Shared. The card must not be reading it. `data` has to fit.
     /// @param at from the buffer's start on (bytes)
     void write(std::span<const std::byte> data, VkDeviceSize at = 0);
+    /// For Memory::Read. The card must have finished with it
+    std::span<const std::byte> read() const;
 
 private:
     const Device& device_;

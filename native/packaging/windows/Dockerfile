@@ -1,5 +1,5 @@
 # Where the Windows build is made: Fedora, which packages GCC, Qt, SDL and the rest for Windows (MinGW-w64), beside the
-# same Qt's own tools for the build. meshoptimizer, which it lacks, and the headers are the Flatpak's versions
+# same Qt's own tools for the build. Its Qt Multimedia has no FFmpeg, without which the replay can't be saved as a video. meshoptimizer, which it lacks, and the headers are the Flatpak's versions
 FROM fedora:45
 
 RUN dnf -y install --setopt=install_weak_deps=False \

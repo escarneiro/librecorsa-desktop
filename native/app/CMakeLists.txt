@@ -71,6 +71,9 @@ add_executable(librecorsa-desktop
     rerun.cpp
     race_show.hpp
     rerun.hpp
+    clip_model.cpp
+    clip_model.hpp
+    clip_writer.hpp
     replay_model.cpp
     replay_model.hpp
     replay_trace_item.cpp
@@ -95,6 +98,15 @@ add_executable(librecorsa-desktop
     usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
 target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+# Videos of the replay
+find_package(Qt6 QUIET OPTIONAL_COMPONENTS Multimedia)
+if(TARGET Qt6::Multimedia)
+    target_sources(librecorsa-desktop PRIVATE clip_writer.cpp)
+    target_link_libraries(librecorsa-desktop PRIVATE Qt6::Multimedia)
+else()
+    message(WARNING "Qt Multimedia not found (qt6-multimedia-devel): the replay can't be saved as a video")
+    target_sources(librecorsa-desktop PRIVATE clip_writer_none.cpp)
+endif()
 if(WIN32)
     set(LCD_ICON ${PROJECT_SOURCE_DIR}/../launcher/icons/icon.ico)
     configure_file(windows.rc.in windows.rc @ONLY)
@@ -179,6 +191,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/Kit.qml
     qml/HudEditor.qml
     qml/SeatPanel.qml
+    qml/ClipDialog.qml
     qml/ReplayBar.qml
     qml/ReplayHud.qml
     qml/TelemetryScreen.qml

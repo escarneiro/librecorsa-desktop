@@ -14,8 +14,8 @@ RUN dnf -y install epel-release dnf-plugins-core && dnf config-manager --set-ena
     && dnf clean all
 
 RUN pip3 install aqtinstall==3.3.0 \
-    && python3 -m aqt install-qt linux desktop 6.12.1 linux_gcc_64 --outputdir /opt/qt -m qtshadertools qtimageformats \
-        --archives icu qtbase qtdeclarative qtwayland qtsvg qtshadertools qtimageformats
+    && python3 -m aqt install-qt linux desktop 6.12.1 linux_gcc_64 --outputdir /opt/qt -m qtshadertools qtimageformats qtmultimedia \
+        --archives icu qtbase qtdeclarative qtwayland qtsvg qtshadertools qtimageformats qtmultimedia
 
 RUN source /opt/rh/gcc-toolset-15/enable && mkdir /src && cd /src \
     && fetch() { git init -q "$1" && git -C "$1" fetch -q --depth 1 "$2" "$3" && git -C "$1" checkout -q FETCH_HEAD; } \

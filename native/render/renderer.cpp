@@ -85,7 +85,9 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& ca
                  VK_IMAGE_ASPECT_DEPTH_BIT),
       scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
              VK_IMAGE_ASPECT_COLOR_BIT),
-      graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+      graded_(device_, kGradedFormat,
+              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
               VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(skyLight(moment_)), atmosphere_(device_), environment_(device_, atmosphere_),
       shadow_(device_), sky_(device_, atmosphere_, samples_.samples()),
@@ -319,6 +321,15 @@ bool Renderer::drawFrame(const SceneState& scene) {
     GpuTimer& timer = timers_[frame_];
     if (const auto ms = timer.milliseconds())
         gpuMs_ = ms;
+    if (pictures_)
+        pictures_->give(frame_, onPicture);
+    if (scene.keep && (!pictures_ || pictures_->size().width != scene.keep->width ||
+                       pictures_->size().height != scene.keep->height)) {
+        finishPictures();
+        if (!pictures_)
+            pictures_ = std::make_unique<PictureTaker>(device_, kFramesInFlight);
+        pictures_->resize(*scene.keep);
+    }
     std::uint32_t index = 0;
     const VkResult acquired = vkAcquireNextImageKHR(device_.handle(), swapchain_->handle(), kForever,
                                                     frame.acquired, VK_NULL_HANDLE, &index);
@@ -348,6 +359,7 @@ bool Renderer::drawFrame(const SceneState& scene) {
     submit.pSignalSemaphoreInfos = &signal;
     check(vkQueueSubmit2(device_.queue(), 1, &submit, frame.done), "vkQueueSubmit2");
     frame_ = (frame_ + 1) % kFramesInFlight;
+    framesDrawn_++;
 
     const VkSwapchainKHR swapchain = swapchain_->handle();
     VkPresentInfoKHR present{};
@@ -364,6 +376,13 @@ bool Renderer::drawFrame(const SceneState& scene) {
         return false;
     check(presented, "vkQueuePresentKHR");
     return true;
+}
+
+void Renderer::finishPictures() {
+    device_.waitIdle();
+    // The next frame's place is the oldest's
+    for (std::size_t i = 0; pictures_ && i < kFramesInFlight; i++)
+        pictures_->give((frame_ + i) % kFramesInFlight, onPicture);
 }
 
 void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
@@ -389,6 +408,8 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     drawScene(commands, scene);
     drawEffects(commands, scene);
     drawGraded(commands, scene);
+    if (scene.keep)
+        pictures_->take(commands, frame_, graded_);
     glass_.prepare(frame_, panes_, static_cast<float>(blur_ * plan_.scale));
     glass_.draw(commands, frame_);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, kColourTarget);

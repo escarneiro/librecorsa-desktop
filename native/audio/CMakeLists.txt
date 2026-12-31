@@ -24,6 +24,8 @@ add_library(lcd_audio STATIC
     car_sound_files.hpp
     car_sound_player.cpp
     car_sound_player.hpp
+    clip_sound.cpp
+    clip_sound.hpp
     compressor.cpp
     compressor.hpp
     gap_counter.hpp

@@ -1,5 +1,7 @@
 #include "audio/car_sound.hpp"
 #include "audio/car_sound_files.hpp"
+#include "audio/car_sound_player.hpp"
+#include "audio/clip_sound.hpp"
 #include "audio/sound_bank.hpp"
 #include "audio/sound_buffer.hpp"
 #include "audio/sound_graph.hpp"
@@ -8,6 +10,7 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -479,6 +482,42 @@ TEST_CASE("the player's volume scales the car's sound, and changes only when it 
     // The compressor after the player's gain hears a quieter car: a little off half, never much
     CHECK(worst < 0.05 * loud);
     CHECK(heard(1.0, false) == full);
+}
+
+TEST_CASE("a clip's sound is the car's, whatever the player hears of it, in pieces of a picture's length") {
+    constexpr double kRate = 48000.0;
+    constexpr std::size_t kPicture = 800;
+    lcd::CarSoundFiles loops;
+    for (std::size_t i = 0; i < loops.loops.size(); i++)
+        loops.loops[i] = madeUpLoop(i, 48000, kRate);
+    lcd::CarSoundSource source;
+    source.limiterRpm = 7000.0;
+    lcd::CarSoundInputs in;
+    in.rpm = 4000.0;
+    in.throttle = 0.6;
+    in.speedKmh = 80.0;
+    std::vector<float> expected(kPicture * 2 * 60);
+    lcd::SoundGraph graph(kRate);
+    lcd::CarSound sound(graph, graph.destination(), loops, source, 7);
+    Driver driver(sound, std::vector<lcd::CarSoundInputs>(63, in), lcd::CarSoundPlayer::kStep, kRate);
+    graph.start(&driver);
+    graph.render(expected);
+
+    lcd::ClipSound clip(loops, source, 7);
+    std::vector<float> made;
+    std::vector<float> piece(kPicture * 2);
+    lcd::CarSoundInputs hushed = in;
+    hushed.muted = hushed.paused = true;
+    hushed.volume = 0.2;
+    for (int i = 0; i < 60; i++) {
+        clip.set(hushed);
+        clip.render(piece);
+        made.insert(made.end(), piece.begin(), piece.end());
+    }
+    // (not CHECK(made == expected), which would print all of both)
+    const auto [first, other] = std::ranges::mismatch(made, expected);
+    CHECK(first - made.begin() == static_cast<std::ptrdiff_t>(expected.size()));
+    CHECK(*std::ranges::max_element(made) > 0.01F);
 }
 
 TEST_CASE("the tones of a rolling start are heard over the car, but not paused or muted") {

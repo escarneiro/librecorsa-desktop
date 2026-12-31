@@ -2,6 +2,7 @@
 
 #include "render/vulkan.hpp"
 
+#include <optional>
 #include <string>
 
 namespace lcd {
@@ -36,6 +37,9 @@ public:
     /// A kind of memory out of `allowed` (VkMemoryRequirements::memoryTypeBits) with these properties.
     /// @throws std::runtime_error when there is none
     std::uint32_t memoryType(std::uint32_t allowed, VkMemoryPropertyFlags properties) const;
+    /// The same, or nothing if the card has none
+    std::optional<std::uint32_t> findMemoryType(std::uint32_t allowed,
+                                                VkMemoryPropertyFlags properties) const;
 
     /// Returns when the card has finished everything it was given
     void waitIdle() const;

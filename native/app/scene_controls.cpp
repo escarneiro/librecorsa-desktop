@@ -113,6 +113,7 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
             camera_.reset();
     });
     connect(&replayModel_, &ReplayModel::cut, this, &SceneControls::cutReplay);
+    connect(&clip_, &ClipModel::cut, this, &SceneControls::cutReplay);
     connect(&replayModel_, &ReplayModel::jumped, this, [this] {
         if (sound_)
             sound_->resync();
@@ -517,6 +518,7 @@ void SceneControls::watch(bool driven) {
 void SceneControls::setCarSound(std::shared_ptr<const CarSoundFiles> files, CarSoundSource source) {
     soundFiles_ = std::move(files);
     soundSource_ = source;
+    clip_.useSound(soundFiles_, soundSource_);
 }
 
 namespace {
@@ -889,6 +891,8 @@ bool SceneControls::openReplay(bool fromStart, bool plays) {
         emit pausedChanged();
     rerun_ = std::make_unique<Rerun>(*live_, fromStart, plays);
     replayModel_.open(*rerun_, RaceDrivers::of(settings_, others_.count() + 1));
+    // A mod's by its own name
+    clip_.open(*rerun_, trackId_.substr(trackId_.rfind('/') + 1));
     // The free camera flies on in it, but not after it
     seatBefore_ = {backTo_.value_or(seat_), settings_.camera};
     // What opened it is still down
@@ -931,6 +935,7 @@ void SceneControls::flashback() {
 }
 
 void SceneControls::dropReplay() {
+    clip_.close();
     rerun_.reset();
     replayModel_.close();
     const std::optional<SeatBefore> before = std::exchange(seatBefore_, std::nullopt);
@@ -2747,8 +2752,13 @@ void SceneControls::steer() {
     AudioSettings heard = settings_.audio;
     // The hush of the race's result isn't the replay's
     heard.volume *= rerun_ ? 1.0 : show_.volume();
-    const bool silent = rerun_ ? livePaused_ || !rerun_->player.sounds() : waiting();
+    const bool silent = rerun_ ? livePaused_ || clip_.running() || !rerun_->player.sounds() : waiting();
     sound_->set(soundOf(watchedCar(), traitsOf(shownSeat()).onCar, silent, heard));
+}
+
+void SceneControls::keepClipSound() {
+    if (clip_.running())
+        clip_.wasDrawn(soundOf(watchedCar(), traitsOf(shownSeat()).onCar, false, settings_.audio));
 }
 
 namespace {
@@ -2835,7 +2845,9 @@ SceneState SceneControls::state() {
 
 SceneState SceneControls::drawn() {
     const auto now = Clock::now();
-    const double seconds = std::chrono::duration<double>(now - since_).count();
+    const double passed = std::chrono::duration<double>(now - since_).count();
+    // A clip's pictures are all as far apart, however long each takes
+    const double seconds = clip_.running() ? clip_.step() : passed;
     since_ = now;
     if (spinning_)
         view_.yaw += kSpinPerSecond * seconds;
@@ -3841,6 +3853,8 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
             stepMenu(1);
         else if (pressed(MenuButton::Accept))
             chooseAt(menuChoice_);
+    } else if (clip_.opened()) {
+        // Its dialog's
     } else if (pause) {
         setPaused(true);
     } else if (rerun_) {

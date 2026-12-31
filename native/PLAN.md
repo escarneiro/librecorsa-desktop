@@ -458,19 +458,22 @@ as before.
 - [x] **9.7** The replay: the last 20 minutes of every car (`--replay SECONDS[,SPEED]`). As in the web, the replayed car lays no marks and
   its tyres don't smoke
 - [x] **9.8** The replay on the screen (T, the pause, a race's result). Followed cars are heard with the player's own sound, and another
-  model's windscreen shows no drops. Its video button comes with 9.11
+  model's windscreen shows no drops
 - [x] **9.9** Flashback (F in the replay): driving on from its moment, in practice and in a race that is on. The car, the others, the race,
   the damage and the track limits go back as in the web (10 whole races with flashbacks equal it to the last bit), and the lap
   no longer counts
 - [x] **9.10** Highlights: contacts, walls, overtakes, trips off the road, slides and the fastest lap, marked on the replay's bar and played
   one after another (N for the next). The same list as the web's in 300 made-up runs
+- [x] **9.11** A stretch of the replay as a video with sound (the button beside Exit), drawn picture by picture without the
+  interface, up to 1080p at 60 a second, by Qt Multimedia's FFmpeg (H.264 and AAC in an MP4, else a WebM). Other than in the web
+  the sound is worked out beside the pictures, not recorded in a second pass; below 100 % render scale the video is enlarged
+  plainly, without FSR. A build without Qt Multimedia, as the Windows zip, has no such button
 
 9.5 is postponed by the user (2026-12-28).
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [ ] | **9.5** Telemetry over UDP for dashboards, SimHub and motion rigs (`telemetry-out.ts`), 60 a second in the web's format, sent by the program itself without a bridge; off until switched on, to this computer or one in the home network | S | The packets equal the web's for the same drive; a small listener gets them |
-| [ ] | **9.11** A clip of the replay as a video file with sound (`replay-clip/`). The web uses the browser's encoders; here it needs a library (FFmpeg, from system packages), also in the AppImage, the Windows zip and the Flatpak. *To decide: whether we want it* | L | A minute of replay plays in an ordinary player, picture and sound together |
 | [ ] | **9.12** The career's rules (`ladder.ts`, `career-state.ts`, `rivals.ts`, `score-v2.ts`, `round-tally.ts`, `adaptive-ai.ts`, `live-round.ts`): seasons, rivals, points, promotion, objectives, score, opponents who follow the player's pace, and the save | L | Made-up careers played to their end are the web's to the last bit; a save of the web's reads the same |
 | [ ] | **9.13** The career's own cars and circuits, without their files (decided 2026-12-30): the web's ladders, series and calendars as they are (`ladder.ts`, `released.ts`), each car and circuit known by its id. One that isn't installed is shown as such, and its round can't be driven yet; whether it is there is asked in one place, so that a download can be put behind it later. Tests drive rounds with stand-ins from `test-content/`. *Later, not a step yet:* fetching cars and circuits from a server on the web as they are needed (which server, what may be shared and how it is protected are open), and the physics that the hybrid, electric and moving-wing cars need | M | Every series and calendar is the web's; a career opens with nothing installed, says what is missing, and a round can be driven once its car and circuit are there |
 | [ ] | **9.14** The career's screens (`CareerScreen.tsx`, `CareerHub.tsx`, `CareerSeasonTab.tsx`, `CareerLadderView.tsx`, `CareerModals.tsx`): starting one, season, ladder, history, the score line by line. Without the online board | L | Side by side with the web's kit pages; with keys and pad |

@@ -632,6 +632,7 @@ bool RenderWindow::tryDrawFrame() {
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, shownCar(*car_),
                                                    shownCircuit(*track_),
                                                    shownCars(field_, ghostPaint_, ghost_.car.get()));
+        renderer_->onPicture = [this](std::span<const std::byte> rgba) { scene_.clip().take(rgba); };
     }
     finishLoading();
     finishLivery();
@@ -674,10 +675,19 @@ bool RenderWindow::tryDrawFrame() {
     force_.update(bound.axes);
     scene_.setWheelBusy(force_.running());
     sound_.update();
+    ClipModel& clip = scene_.clip();
+    clip.setShown(pixels.height());
+    if (clip.waits()) {
+        if (clip.drawnAll())
+            renderer_->finishPictures();
+        scene_.steer();
+        return false;
+    }
+    // A clip is drawn as fast as it can be
     pacer_.setCap(scene_.settings().fpsCap);
-    if (!pacer_.shouldDraw(
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch())
-                .count())) {
+    if (!clip.running() && !pacer_.shouldDraw(std::chrono::duration<double, std::milli>(
+                                                  std::chrono::steady_clock::now().time_since_epoch())
+                                                  .count())) {
         scene_.steer();
         return false;
     }
@@ -692,7 +702,15 @@ bool RenderWindow::tryDrawFrame() {
     scene.carHidden.insert(scene.carHidden.end(), car_->paint.hidden.begin(), car_->paint.hidden.end());
     for (const CarDash::Change& screen : scene_.takeScreens())
         renderer_->setCarPicture(screen.texture, paintScreen(screen));
-    return renderer_->drawFrame(scene);
+    if (const auto size = clip.wanted())
+        scene.keep = {static_cast<std::uint32_t>(size->width), static_cast<std::uint32_t>(size->height)};
+    const std::uint64_t before = renderer_->framesDrawn();
+    const bool shown = renderer_->drawFrame(scene);
+    if (renderer_->framesDrawn() != before)
+        scene_.keepClipSound();
+    else
+        clip.wasLost();
+    return shown;
 }
 
 void RenderWindow::drawFrame() {

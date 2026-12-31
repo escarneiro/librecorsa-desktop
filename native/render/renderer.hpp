@@ -25,6 +25,7 @@
 #include "render/overlay.hpp"
 #include "render/particles.hpp"
 #include "render/picture.hpp"
+#include "render/picture_taker.hpp"
 #include "render/racing_line.hpp"
 #include "render/road_surface.hpp"
 #include "render/sky.hpp"
@@ -160,6 +161,8 @@ struct SceneState {
     float darkening = 0.0F;
     /// How much brighter than outside, as in a closed cabin
     float exposure = 1.0F;
+    /// The picture is also wanted for a video, this large: it comes to `Renderer::onPicture` a little later
+    std::optional<VkExtent2D> keep;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
@@ -200,6 +203,12 @@ public:
     /// last changed
     /// @returns false when nothing was shown, as the window changed meanwhile. Start again with resize().
     bool drawFrame(const SceneState& scene);
+    /// Frames given to the card so far, also those that the window then didn't show
+    std::uint64_t framesDrawn() const { return framesDrawn_; }
+    /// Each picture that a frame was to keep, in their order, without the interface
+    PictureTaker::Give onPicture;
+    /// Waits for those that are still being drawn, and hands them on
+    void finishPictures();
 
     /// The panes of glass that the next frames show, until it is called again
     /// @param blur standard deviation of the blur behind them, in pixels
@@ -347,6 +356,9 @@ private:
     RingClock rings_;
     std::vector<GlassPane> panes_;
     float blur_ = 0.0F;
+    /// Made for the first video
+    std::unique_ptr<PictureTaker> pictures_;
+    std::uint64_t framesDrawn_ = 0;
     std::array<GpuTimer, kFramesInFlight> timers_;
     std::optional<double> gpuMs_;
     std::array<Frame, kFramesInFlight> frames_{};

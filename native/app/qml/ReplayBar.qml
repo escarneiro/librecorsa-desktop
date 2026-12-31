@@ -22,7 +22,7 @@ FocusScope {
     readonly property bool narrow: width < 760
     readonly property bool hudOn: settings["hud.replayHud"] !== false
     /// A list has the keys
-    readonly property bool picking: views.open
+    readonly property bool picking: views.open || clips.visible
     /// Only a small pill in the corner, so that the car is seen whole
     property bool small: false
 
@@ -77,7 +77,7 @@ FocusScope {
 
     FocusNav {
         root: page.small ? pill : bar
-        enabled: page.visible && page.opacity > 0
+        enabled: page.visible && page.opacity > 0 && !clips.visible
         // Esc pauses
         keyboardBack: false
         onBack: page.scene.closeReplay()
@@ -729,6 +729,16 @@ FocusScope {
                         prompt: "F"
                         onClicked: page.scene.flashback()
                     }
+                    Tool {
+                        id: clipButton
+
+                        objectName: "replayClip"
+                        visible: page.scene.clip.available && page.model.length >= 1
+                        icon: "download"
+                        label: "Export clip"
+                        anchors.verticalCenter: parent.verticalCenter
+                        onClicked: clips.open()
+                    }
                     Button {
                         objectName: "replayExit"
                         anchors.verticalCenter: parent.verticalCenter
@@ -741,6 +751,13 @@ FocusScope {
                 }
             }
         }
+    }
+
+    ClipDialog {
+        id: clips
+
+        objectName: "clipDialog"
+        film: page.scene.clip
     }
 
     PromptBar {

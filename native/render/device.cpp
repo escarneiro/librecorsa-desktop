@@ -151,12 +151,19 @@ Device::~Device() {
     vkDestroyDevice(device_, nullptr);
 }
 
-std::uint32_t Device::memoryType(std::uint32_t allowed, VkMemoryPropertyFlags properties) const {
+std::optional<std::uint32_t> Device::findMemoryType(std::uint32_t allowed,
+                                                    VkMemoryPropertyFlags properties) const {
     VkPhysicalDeviceMemoryProperties memory{};
     vkGetPhysicalDeviceMemoryProperties(physical_, &memory);
     for (std::uint32_t i = 0; i < memory.memoryTypeCount; i++)
         if ((allowed & (1U << i)) != 0 && (memory.memoryTypes[i].propertyFlags & properties) == properties)
             return i;
+    return std::nullopt;
+}
+
+std::uint32_t Device::memoryType(std::uint32_t allowed, VkMemoryPropertyFlags properties) const {
+    if (const auto found = findMemoryType(allowed, properties))
+        return *found;
     throw std::runtime_error("The graphics card has no memory of the kind needed");
 }
 

@@ -354,7 +354,7 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
 
 namespace {
 
-constexpr int kReplayStages = 7;
+constexpr int kReplayStages = 8;
 
 } // namespace
 
@@ -1190,7 +1190,74 @@ const char* SelfTest::replayStep(int k) {
         if (const char* problem = tryReplayBar())
             return problem;
         break;
-    case 3:
+    case 3: {
+        // The last second of it as a video, by its dialog and with the keys
+        ClipModel& clip = scene.clip();
+        if (player == nullptr)
+            return "the replay closed by itself";
+        if (!clip.available())
+            break;
+        // The dialog lies over the page
+        QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+        const auto shown = [root](const char* name) { return visibleItem(root, name) != nullptr; };
+        if (!clip.opened()) {
+            if (!shown("replayClip"))
+                return "the replay offers no video";
+            clip.useFolder(clipFolder_.path());
+            player->seek(player->start() + 1.6);
+            clipFrom_ = player->time();
+            QMetaObject::invokeMethod(visibleItem(root, "replayClip"), "clicked");
+            QCoreApplication::sendPostedEvents();
+            return clip.opened() ? nullptr : "the button didn't open the clip's dialog";
+        }
+        if (clip.stage() == "setup") {
+            const QQuickItem* start = visibleItem(root, "clipStart");
+            if (start == nullptr || !start->hasActiveFocus())
+                return nullptr;
+            if (clip.lengths().size() != 1 || scene.fliesCamera())
+                return "the clip's dialog doesn't offer the whole of a short replay";
+            if (!visibleItem(root, "clipQuality")->property("text").toString().endsWith(" · about 1 MB"))
+                return "the clip's dialog doesn't say how large it will be";
+            pressKey(Qt::Key_Comma);
+            if (player->time() != clipFrom_)
+                return "the replay's keys work behind the clip's dialog";
+            pressKey(Qt::Key_Return);
+            return clip.busy() ? nullptr : "Export didn't start the clip";
+        }
+        if (clip.busy()) {
+            clipSeen_ = clipSeen_ || shown("clipProgress");
+            // Its pictures are evenly apart, however long each takes
+            const double at = (player->time() - player->start()) * clip.fps();
+            if (clip.running() && std::abs(at - std::round(at)) > 1e-4)
+                return "the clip's pictures aren't evenly apart";
+            // The first one is given up on the way
+            if (!clipCancelled_ && clip.running() && clip.progress() > 0.3) {
+                clipCancelled_ = true;
+                pressKey(Qt::Key_Escape);
+                if (clip.opened() || clip.busy() || player->time() != clipFrom_ || player->playing())
+                    return "Esc didn't give the clip up, and put the replay back";
+            }
+            return nullptr;
+        }
+        const QFileInfo file(clip.folder() + '/' + clip.file());
+        if (clip.stage() != "ready" || file.size() < 20'000)
+            return "the clip wasn't written";
+        // An encoder may miss it by a lot in a second, but not by hundreds of times
+        if (static_cast<double>(file.size()) > 4.0 * clip.bytes(1.0))
+            return "the clip is far larger than was said";
+        if (!clipSeen_ || !shown("clipResult") || !shown("clipFolder"))
+            return "the clip's dialog doesn't say how far it is";
+        if (player->time() != clipFrom_ || player->playing())
+            return "the replay isn't where it was before the clip";
+        if (QDir(clipFolder_.path()).entryList(QDir::Files).size() != 1)
+            return "a clip that was given up is still there";
+        pressKey(Qt::Key_Escape);
+        if (visibleItem(root, "clipSheet") != nullptr || !file.exists())
+            return "Esc didn't close the clip's dialog";
+        player->seek(player->start());
+        break;
+    }
+    case 4:
         // Another car from its driver's eyes, for some frames
         if (player == nullptr)
             return "the replay closed by itself";
@@ -1202,11 +1269,11 @@ const char* SelfTest::replayStep(int k) {
             return "the replay's key didn't go back to the driver's own view";
         replayedFrom_ = scene.state().carPlace;
         break;
-    case 4:
+    case 5:
         if (hud == nullptr || scene.state().frozen || away(replayedFrom_) < 0.5)
             return nullptr;
         break;
-    case 5: {
+    case 6: {
         // Drives on from a moment of it
         if (scene.live() && scene.replayLength() < 2.0)
             return nullptr;
@@ -1226,7 +1293,7 @@ const char* SelfTest::replayStep(int k) {
         replayDrawn_ = 0;
         break;
     }
-    case 6:
+    case 7:
         // Until the drive has taken it, and a little more is recorded
         if (++replayDrawn_ < 6 || scene.liveState()->times.counts)
             return replayDrawn_ > 300 ? "a flashback's lap still counts" : nullptr;

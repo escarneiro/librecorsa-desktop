@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/browser_model.hpp"
+#include "app/clip_model.hpp"
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
 #include "app/ghost_car.hpp"
@@ -125,6 +126,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(bool canFlashback READ canFlashback NOTIFY replayingChanged)
     /// Its bar (ReplayModel)
     Q_PROPERTY(QObject* replay READ replayModel CONSTANT)
+    /// A stretch of it as a video (ClipModel)
+    Q_PROPERTY(QObject* clip READ clipModel CONSTANT)
     /// A list over the replay's bar has the keys
     Q_PROPERTY(bool replayPicks MEMBER replayPicks_ NOTIFY replayingChanged)
     /// The row under the cursor, of the panel's six
@@ -422,6 +425,10 @@ public:
     /// Does so, the player at the wheel and with the lap lost
     Q_INVOKABLE void flashback();
     QObject* replayModel() { return &replayModel_; }
+    QObject* clipModel() { return &clip_; }
+    ClipModel& clip() { return clip_; }
+    /// A picture of the clip that is being written was drawn
+    void keepClipSound();
     /// Whether it was one of the replay's keys
     bool replayKey(const QKeyEvent& press);
     /// The free camera is flown now, in the drive or its replay: the keys that fly it, the mouse and the
@@ -1078,6 +1085,7 @@ private:
     /// The open replay of its drive
     std::unique_ptr<Rerun> rerun_;
     ReplayModel replayModel_;
+    ClipModel clip_;
     /// The pause menu has it
     bool menuReplays_ = false;
     bool replayPicks_ = false;

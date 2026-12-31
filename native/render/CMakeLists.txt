@@ -87,6 +87,8 @@ add_library(lcd_render STATIC
     particles.hpp
     picture.cpp
     picture.hpp
+    picture_taker.cpp
+    picture_taker.hpp
     pipeline.cpp
     pipeline.hpp
     rain_look.cpp

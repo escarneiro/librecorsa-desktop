@@ -10,6 +10,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | :-- | :-- | :-- | :-- |
 | [Qt](https://www.qt.io) 6.5 or newer, with Qt Quick and its Controls | Window and interface | LGPL 3 | `qt6-gui-devel`, `qt6-quick-devel`, `qt6-quickcontrols2-devel` |
 | [SDL](https://libsdl.org) 3 | Wheels, gamepads, force feedback, sound | zlib | `SDL3-devel` |
+| Qt Multimedia, with its FFmpeg plugin | Saving a stretch of the replay as a video. Optional: without it the replay has no "Export clip" | LGPL 3 | `qt6-multimedia-devel` |
 | Vulkan headers and loader | 3D | Apache 2.0 | `vulkan-devel` |
 | `glslangValidator` | Compiling the shaders, only while building | Mostly BSD | `glslang-devel` |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Unpacking compressed 3D models, and plainer ones for cars far away | MIT | `meshoptimizer-devel` |
@@ -25,7 +26,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
 
 ```sh
-sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
+sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel qt6-multimedia-devel \
     SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
     meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
     libwebp-devel libzstd-devel zlib-devel
@@ -466,6 +467,11 @@ most (`sim/replay_highlights`). Highlights plays them one after another, N goes 
 
 Flashback (F) drives on from the moment shown, in practice and in a race that is on: every car, the race's clock and what was
 broken go back to it (`DriveThread::flashback`), and the lap no longer counts.
+
+Export clip saves what was shown up to the paused moment as a video, from the camera chosen, in the player's folder for videos
+(`app/clip_model`, `app/clip_writer`). The replay goes on by a sixtieth of a second for each picture, so the video is even however
+long they take. Qt 6.12 misleads the encoder about the time, which makes files many times too large: the first clip is
+preceded by a short trial that finds this out (`clip::RateTrial`).
 
 `--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
 

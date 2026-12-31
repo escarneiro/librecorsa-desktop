@@ -156,6 +156,11 @@ private:
     QString replaySeat_;
     std::array<double, 3> replayedFrom_{};
     bool flewBackWith_ = false;
+    /// Where the clip is written, and what was still to be put back after it
+    QTemporaryDir clipFolder_;
+    double clipFrom_ = 0.0;
+    bool clipSeen_ = false;
+    bool clipCancelled_ = false;
     /// The view before the graphics' step
     QString graphicsSeat_;
     bool contentDone_ = false;

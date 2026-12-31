@@ -22,7 +22,8 @@ strip "$DIR/usr/bin/librecorsa-desktop"
 # Qt's plugins and QML modules, which no program links to. linuxdeploy then brings the libraries of all of them
 mkdir -p "$DIR/usr/plugins" "$DIR/usr/qml/QtQuick" "$DIR/usr/qml/QtQml"
 for p in platforms platformthemes/libqxdgdesktopportal.so platforminputcontexts xcbglintegrations egldeviceintegrations \
-    wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client imageformats iconengines tls; do
+    wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client imageformats iconengines tls \
+    multimedia/libffmpegmediaplugin.so; do
     [ -e "$QT/plugins/$p" ] || { echo "no Qt plugin $p" >&2; continue; }
     mkdir -p "$DIR/usr/plugins/$(dirname "$p")"
     cp -r "$QT/plugins/$p" "$DIR/usr/plugins/$(dirname "$p")/"
