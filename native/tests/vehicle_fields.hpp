@@ -245,6 +245,8 @@ inline const Fields& fields() {
         add("vehicle.dynamicBrakeBias", [](S s) { return s.drive.brakeShare; });
         add("vehicle.iceMechanicalPowerW", [](S s) { return s.drive.enginePower; });
         add("vehicle.driveshaftPowerW", [](S s) { return s.drive.shaftPower; });
+        add("vehicle.powerCapOmegaStep", [](S s) { return s.drive.gained; });
+        add("vehicle.coolantTempC", [](S s) { return s.drive.coolant; });
         add("vehicle.pendingShift", [](S s) { return s.drive.waiting; });
         add("vehicle.wallContactNow", [](S s) { return s.walls.now; });
         add("vehicle.wallContactPeakMs", [](S s) { return s.walls.hardest; });

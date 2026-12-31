@@ -149,6 +149,8 @@ std::array<double, 2> contactFootprint(std::string_view vehicle) {
     // Those that drive here so far: another one needs its line
     if (vehicle == "nissan-r33-jgtc" || vehicle == "nissan-r32-jtcc")
         return {2.5, 5.3};
+    if (vehicle == "amg-gt3" || vehicle == "lc-gt3")
+        return {2.7, 5.6};
     return {2.5, 5.1};
 }
 

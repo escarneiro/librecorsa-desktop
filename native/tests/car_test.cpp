@@ -373,6 +373,27 @@ Values valuesOf(const lcd::CarData& car) {
     }
     using Slide = lcd::ElectronicsData::Slide;
     out.add("drySlide", {of(x.drySlide, &Slide::gain), of(x.drySlide, &Slide::from)});
+    out.add("ramAir", {e.ramAir});
+    out.curve("powerCap", e.powerCap);
+    out.size("gearSets", car.gearSets.size());
+    for (const lcd::GearSet& set : car.gearSets) {
+        std::vector<double> numbers{set.reverse, set.finalDrive};
+        numbers.insert(numbers.end(), set.ratios.begin(), set.ratios.end());
+        for (std::size_t i = 0; i < numbers.size(); i++)
+            out.add("gearSet." + std::to_string(i), {numbers[i]});
+    }
+    using Felt = lcd::AeroData::Sensitivity;
+    out.add("sensitivity", {of(a.sensitivity, &Felt::damageDrag), of(a.sensitivity, &Felt::front),
+                            of(a.sensitivity, &Felt::rear)});
+    using Cool = lcd::AeroData::Cooling;
+    out.add("cooling", {of(a.cooling, &Cool::frontDuctDrag), of(a.cooling, &Cool::frontDuctLift),
+                        of(a.cooling, &Cool::rearDuctDrag), of(a.cooling, &Cool::rearDuctLift),
+                        of(a.cooling, &Cool::radiatorDrag), of(a.cooling, &Cool::radiatorLift)});
+    const auto slide = [](const lcd::AidLevels& l) {
+        return l.slide ? std::optional(static_cast<double>(*l.slide)) : std::nullopt;
+    };
+    out.add("aids", {x.slideDial, x.enduranceAbs, x.loosestShare, slide(car.pro), slide(car.semiPro),
+                     slide(car.assisted)});
     for (std::size_t i = 0; i < lcd::kAeroPackages; i++)
         out.add("package." + std::string(lcd::kAeroPackageNames[i]), {car.aeroPackages[i][0], car.aeroPackages[i][1]});
     return out;
@@ -393,7 +414,8 @@ std::string changing(const char* place, const Json& value) {
 
 TEST_CASE("a mod's file changes a car as in the web version, and is refused for the same reasons") {
     std::map<std::string, Json> cars;
-    for (const std::string id : {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc"}) {
+    for (const std::string id :
+         {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-gt3"}) {
         cars[id] = Json::parse(contentsOf(kRepository / "native/content/cars" / (id + ".json")));
         cars[id].erase("tables");
     }
@@ -479,7 +501,7 @@ TEST_CASE("every value of a car is the web version's") {
         read++;
     }
     CHECK(read > 100);
-    CHECK(inFull == 15);
+    CHECK(inFull == 17);
 }
 
 TEST_CASE("a changed car's rev lights follow its own shift point") {
@@ -488,7 +510,7 @@ TEST_CASE("a changed car's rev lights follow its own shift point") {
         return lcd::changedCar(id, file.dump(), {}).revLights;
     };
     // As they are on a car with other parts, to the last bit
-    for (const char* id : {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc"})
+    for (const char* id : {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-gt3"})
         CHECK(lights(id, Json::object()) == lcd::ownCar(id).revLights);
     // The Scirocco's are 5800 and 7000 with its shift at 7000: an old V8 shifts at 4400 and has its limit at 5100
     const auto slow = lights("vw-scirocco-gtx", {{"upshift_rpm", 4400}, {"redline_rpm", 5100}});

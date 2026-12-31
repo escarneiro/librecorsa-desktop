@@ -22,8 +22,7 @@ struct AidDials {
 /// The player's own aids on a car that raced without them (none on its `pro` dials) are milder and slower
 /// than a race car's, so that driving well by hand stays the quicker way. The autopilot's are the car's own.
 ///
-/// For later, with the first car that has them: its own dial for slides, ABS maps of endurance cars, values
-/// of a car's own for the constants in the .cpp file, and cars that drive all four wheels.
+/// For later, with the first car that has them: values of a car's own for the constants in the .cpp file.
 class DriverAids {
 public:
     /// Forgets what it did. For when the car is placed.

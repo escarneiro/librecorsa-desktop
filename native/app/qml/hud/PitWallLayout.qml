@@ -889,6 +889,7 @@ HudLayout {
             Column {
                 Fact { width: 224; word: "TC"; value: carSheet.now.tc ?? ""; bright: carSheet.tc; tag: carSheet.tc ? "Active" : "" }
                 Fact { width: 224; word: "TC cut"; value: carSheet.now.tcCut ?? "" }
+                Fact { width: 224; visible: value !== ""; word: "TC slip angle"; value: carSheet.now.tcSlip ?? "" }
                 Fact { width: 224; word: "ABS"; value: carSheet.now.abs ?? ""; bright: carSheet.abs; tag: carSheet.abs ? "Active" : "" }
                 Fact { width: 224; word: "Brake bias"; value: carSheet.now.bias ?? ""; unit: "% front" }
                 Fact { width: 224; word: "Migration"; value: carSheet.now.migration ?? ""; unit: "%" }

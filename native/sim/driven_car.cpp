@@ -317,6 +317,9 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     live.wastegate = pctScale(s[F::TurboBoostPct]);
     live.frontDucts = js::max(0.3, 1.0 + s[F::BrakeDuctFront] * kBrakeDuctStep);
     live.rearDucts = js::max(0.3, 1.0 + s[F::BrakeDuctRear] * kBrakeDuctStep);
+    live.frontDuctSteps = s[F::BrakeDuctFront];
+    live.rearDuctSteps = s[F::BrakeDuctRear];
+    live.radiatorSteps = s[F::RadiatorTapeSteps];
     const double ratio = base_.garage.steeringRatio;
     live.lock = (base_.chassis.steeringLock * kRadians * ratio) / (ratio + s[F::SteerRatioDelta]);
     // The mean change lifts the whole body; the difference is rake
@@ -432,6 +435,8 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
         aids.traction = onPro && car.pro.traction <= 0 ? 0 : level(*value, 0, 12);
     if (const auto value = at(D::TractionCutLevel))
         aids.tractionCut = level(*value, 1, 12);
+    if (const auto value = at(D::TractionSlipAngleLevel))
+        aids.slide = level(*value, 0, 12);
     if (const auto value = at(D::AbsLevel))
         aids.abs = onPro && car.pro.abs <= 0 ? 0 : level(*value, 0, 12);
     const BrakeData& brakes = car.brakes;
@@ -462,6 +467,8 @@ GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetu
     const auto put = [&out](D dial, double value) { out[static_cast<std::size_t>(dial)] = value; };
     put(D::TractionLevel, aids.traction);
     put(D::TractionCutLevel, aids.tractionCut);
+    if (car.electronics.slideDial)
+        put(D::TractionSlipAngleLevel, aids.slide.value_or(aids.traction));
     put(D::AbsLevel, aids.abs);
     put(D::BrakeBiasPct, js::fixed(share * 100.0, 1));
     put(D::BrakeMigrationPct, js::fixed(setup.brakeMigration.value_or(brakes.migration.most) * 100.0, 1));

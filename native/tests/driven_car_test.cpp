@@ -74,11 +74,14 @@ const lcd::CarData& carOf(const std::string& name) {
         {"vw-scirocco-gtx", lcd::ownCar("vw-scirocco-gtx")},
         {"nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc")},
         {"nissan-r32-jtcc", lcd::ownCar("nissan-r32-jtcc")},
+        {"amg-gt3", lcd::ownCar("amg-gt3")},
+        {"lc-gt3", lcd::ownCar("lc-gt3")},
         {"odd", lcd::wholeCar(reference().at("cars").at("odd").dump())},
         {"bonneville",
-         withLightsOf("vw-scirocco-gtx", lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
-                                                                       "/bonneville-58/bonneville-58.glb")
-                                             .value())}};
+         withLightsOf("vw-scirocco-gtx",
+                      lcd::carOfModel(kRepository / "test-content/cars/pontiac-bonneville-1958/cars"
+                                                    "/bonneville-58/bonneville-58.glb")
+                          .value())}};
     return cars.at(name);
 }
 
@@ -357,7 +360,10 @@ void follow(const Json& drive) {
     if (drive.contains("aids"))
         car.aids = {.traction = drive["aids"]["traction"],
                     .tractionCut = drive["aids"]["tractionCut"],
-                    .abs = drive["aids"]["abs"]};
+                    .abs = drive["aids"]["abs"],
+                    .slide = drive["aids"].contains("slide")
+                                 ? std::optional(drive["aids"]["slide"].get<int>())
+                                 : car.aids.slide};
     if (drive.value("pro", false)) {
         car.aids = car.vehicle().car().pro;
         car.onPro = true;

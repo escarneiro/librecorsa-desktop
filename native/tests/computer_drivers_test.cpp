@@ -1665,7 +1665,7 @@ TEST_CASE("computer drivers: what they make of the cars around") {
 TEST_CASE("computer drivers: the laps that a race over a time is taken to have, and the stops it asks for") {
     std::map<std::string, Circuit> circuits;
     const Json& all = reference().at("stops");
-    REQUIRE(all.size() == 72);
+    REQUIRE(all.size() == 120);
     for (const Json& of : all) {
         CAPTURE(of.dump());
         const std::string where = of[1];

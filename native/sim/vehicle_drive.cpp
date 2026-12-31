@@ -27,6 +27,17 @@ constexpr double kLimiterBand = 0.003;
 /// The least that a wastegate may be set to
 constexpr double kLeastWastegate = 0.4;
 
+// The coolant: the share of the engine's power that heats it, how much more of the air each step of the
+// radiator lets through, how long it takes to warm up (s), and from where on the engine gives less (°C)
+constexpr double kCoolantHeat = 0.6;
+constexpr double kRadiatorStep = 0.12;
+constexpr double kCoolantTime = 85.0;
+constexpr double kCoolantHot = 112.0;
+
+/// How far ahead a power cap looks, in parts of a step: a whole one, but with the lighter physics too, as in
+/// the web
+constexpr double kPartsAhead = 4.0;
+
 /// Of a differential's ramp
 double cotangent(double degrees) {
     return 1.0 / js::tan(js::max(5.0, degrees) * kRadians);
@@ -108,6 +119,7 @@ int Vehicle::gearForSpeed(double speed) const {
 
 void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadTorque) {
     Drivetrain& out = state_.drive;
+    const double before = out.engineSpeed;
     const double rpm = engineRpm();
     const double speed = js::max(50.0, out.engineSpeed);
     const double idle = car_.engine.idle * kFromRpm;
@@ -150,6 +162,41 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
     brake(time, input, byEngine);
     lockByBrakes(engine.torque > 0.0);
     turnWheels(time, engine, clutch, input, roadTorque);
+    if (powerCap_)
+        out.gained = out.engineSpeed - before;
+}
+
+double Vehicle::capped(double torque, double rpm, double speed) const {
+    if (!powerCap_)
+        return torque;
+    // Where the engine will be at the end of the step, as it revs up with the wheels spinning
+    const double gained = js::max(0.0, state_.drive.gained);
+    const double ahead = (speed + gained * kPartsAhead) * kToRpm;
+    const double most = js::min(powerCap_->at(rpm), powerCap_->at(ahead)) * 1000.0;
+    const double cap = most / ((speed + gained) * car_.gearbox.efficiency);
+    return torque > cap ? js::max(js::min(torque, 0.0), cap) : torque;
+}
+
+/// Flat out at 80 m/s on a mild day the radiator as it is holds it 80 K above the air
+void Vehicle::warmCoolant(double time) {
+    if (!car_.aero.cooling)
+        return;
+    Drivetrain& out = state_.drive;
+    const double along = js::max(0.0, dot(state_.velocity, axes_.forward));
+    const double open = js::max(0.2, 1.0 + kRadiatorStep * setup.radiatorSteps);
+    const double usual = (kCoolantHeat * peakPower_) / (80.0 * 1.45);
+    const double sheds = usual * open * (0.25 + 0.75 * js::min(1.6, along / 50.0));
+    const double heat = kCoolantHeat * out.enginePower +
+                        0.04 * peakPower_ * (engineRpm() / js::max(1.0, car_.gearbox.limiter));
+    const double capacity = kCoolantTime * usual;
+    out.coolant += ((heat - sheds * (out.coolant - surroundings.air)) / capacity) * time;
+}
+
+double Vehicle::coolantShare() const {
+    const double hot = state_.drive.coolant;
+    if (!car_.aero.cooling || hot <= kCoolantHot)
+        return 1.0;
+    return js::max(0.82, 1.0 - 0.015 * (hot - kCoolantHot));
 }
 
 /// How far the clutch is closed, from 0 to 1
@@ -309,14 +356,20 @@ Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double
     const double air = data.airShare != 0.0
                            ? 1.0 + data.airShare * (surroundings.airDensity / car_.aero.airDensity - 1.0)
                            : 1.0;
+    double ram = 1.0;
+    if (data.ramAir != 0.0) {
+        const double ahead = js::max(0.0, dot(state_.velocity - surroundings.wind, axes_.forward));
+        ram = 1.0 + data.ramAir * ((0.5 * surroundings.airDensity * ahead * ahead) / 1000.0);
+    }
     const double forGear = torqueForGear_ && out.gear > 0 ? torqueForGear_->at(out.gear) : 1.0;
     const double map = kMapTorque[static_cast<std::size_t>(std::clamp(setup.engineMap, 1, 5)) - 1];
     const double dies = stallRpm(data.idle);
     const double labouring = stalled                     ? 0.0
                              : ownClutch() && rpm < dies ? std::clamp(rpm / dies, 0.0, 1.0)
                                                          : 1.0;
-    const double most =
-        (limiterShare(rpm) * labouring * forGear * power_.at(rpm) * map * air * 1000.0) / speed;
+    const double most = (limiterShare(rpm) * labouring * forGear * power_.at(rpm) * map * air * ram *
+                         coolantShare() * 1000.0) /
+                        speed;
     const double burning = plate * most * (1.0 - cut);
     const double stopping = stalled ? std::clamp(out.engineSpeed / 30.0, 0.0, 1.0) : 1.0;
     // Past the limiter nothing burns, whatever the throttle
@@ -338,7 +391,7 @@ Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double
             clutch = js::min(
                 clutch, out.sinceDown < from ? 0.0 : (out.sinceDown - from) / js::max(1e-6, until - from));
     }
-    return {.torque = torque, .speed = speed};
+    return {.torque = capped(torque, rpm, speed), .speed = speed};
 }
 
 void Vehicle::brake(double time, const DriverInput& input, double engineBraking) {

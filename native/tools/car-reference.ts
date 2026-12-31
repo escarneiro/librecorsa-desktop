@@ -14,6 +14,8 @@ import type { AidDials, CarSimProfile } from "../../src/lib/sim/f12026-car/F1202
 import { resolveAxleCompliance } from "../../src/lib/sim/f12026-car/suspension-compliance";
 import { BUMP_RUBBER_DEFAULTS, createTyreRuntime } from "../../src/lib/sim/f12026-car/VehiclePhysics";
 import type { LutPoints } from "../../src/lib/sim/lut";
+import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
 import { NISSAN_R32_SIM_PROFILE as SKYLINE_4 } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE as SKYLINE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE as SCIROCCO } from "../../src/lib/sim/road/VwSciroccoSim";
@@ -199,6 +201,14 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
     for (const lean of ["roll", "yaw"] as const) for (const [name, key] of [["lift", "Cl"], ["drag", "Cd"], ["balance", "Balance"]] as const) curve(`map.${lean}.${name}`, map[`${lean}${key}`]);
   }
   add("drySlide", x.tcDryRearSlide?.gain, x.tcDryRearSlide?.from);
+  add("ramAir", e.ramAirGainPerKPa ?? 0);
+  curve("powerCap", e.outputPowerCap?.curve);
+  add("gearSets", c.gearSets?.length ?? 0);
+  for (const set of c.gearSets ?? []) add("gearSet", set.reverse, set.finalDrive, ...set.ratios);
+  add("sensitivity", a.wakeSensitivity?.damageDragMult, a.wakeSensitivity?.frontLiftWakeMult, a.wakeSensitivity?.diffuserDraftLiftMult);
+  const cool = a.cooling;
+  add("cooling", cool?.brakeDuctFrontCdAPerStep, cool?.brakeDuctFrontClAPerStep, cool?.brakeDuctRearCdAPerStep, cool?.brakeDuctRearClAPerStep, cool?.radiatorCdAPerStep, cool?.radiatorClAPerStep);
+  add("aids", profile.tcSlipAngleDial ?? false, profile.enduranceAbsMaps ?? false, x.tc1PeakShare, ...(["pro", "semi_pro", "assisted"] as const).map((p) => profile.assistDials[p].tcSlipAngleLevel));
   for (const name of ["low_downforce", "balanced", "high_downforce"] as const) add(`package.${name}`, ...profile.aeroPackagesDeg[name]);
   return out;
 }
@@ -384,7 +394,7 @@ const additionsFor = (TYRE: Place): [Place, unknown[]][] => [
 ];
 const MISTAKES: unknown[] = [null, true, "word", [], {}, 0, -1, [1], [1, 2], [[1, 2], [0, 3]], [[1, 2], [3, 4]], { other: 1 }, [null], Array.from({ length: 4097 }, () => 1)];
 /** Where any number will do, for a car that is then read */
-const isPlain = (at: Place) => !["ers", "performanceModes", "assistDials", "hasErs", "hasDrs", "id"].some((n) => at.includes(n));
+const isPlain = (at: Place) => !["ers", "performanceModes", "assistDials", "autopilotTc", "autopilotAbs", "hasErs", "hasDrs", "id"].some((n) => at.includes(n));
 
 /** Another one of the same kind */
 function changed(value: unknown): unknown {
@@ -607,6 +617,11 @@ for (const [at, value] of [[AWD, SKYLINE_4.config.awd], [[...AWD, "centre", "max
   const profile = {};
   put(profile, at, value);
   run(`the Scirocco with ${at.join(".")}`, { format: 1, profile }, false, false);
+}
+// The two GT3 cars: a power cap, gear sets, coolant, a dial for slides and an endurance car's ABS
+for (const car of [AMG_GT3_SIM_PROFILE, LC_GT3_SIM_PROFILE]) {
+  run(`the ${car.id}`, { format: 1, profile: {} }, true, true, undefined, car);
+  makeUp(60, collect(car, []), additionsFor(["config", "tyreCompounds", Object.keys(car.config.tyreCompounds)[0]]), car);
 }
 // More mistakes than are told
 run("wrong everywhere", { format: 1, profile: { config: { engine: { powerCurve: Array.from({ length: 70 }, () => [1, "x"]) }, nothing: 1 } } }, false, false);

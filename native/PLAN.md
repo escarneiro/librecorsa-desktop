@@ -115,7 +115,7 @@ maintainer sets up. 42 cars and 31 circuits are converted and wait for it.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **C.4** The shipped cars on petrol alone: AMG GT3 Evo, LC-GT3 (and the M4 GT3, downloaded later), as packages with their sounds and credits. After 14.1 | M | Each laps the Nordschleife with the autopilot, and its figures are the web's |
+| [ ] | **C.4** The shipped cars on petrol alone: AMG GT3 Evo, LC-GT3 (and the M4 GT3, downloaded later), as packages with their sounds and credits. On V3 for now (the user, 2026-12-31). Done: the physics of the AMG and the LC-GT3; left: their packages, the M4 | M | Each laps the Nordschleife with the autopilot, and its figures are the web's |
 | [ ] | **C.5** Hybrid drive and moving wings: LC-LMDH, LC26, LC25; energy, drive modes, DRS and Straight Mode in the garage, the HUD and the in-car menu. Split when reached. After 14.1 | L | As C.4 |
 | [ ] | **C.6** Cars and circuits fetched from a server as they are wanted: a catalogue in the browsers, progress, checks, credits; the career finds what it needs there. Needs the server (Cloudflare R2) | L | A circuit chosen in the browser is there a minute later; a broken download says so |
 | [ ] | **C.7** A circuit's own meshes with levels (`attachCircuitTiles`): the Nordschleife draws them all at once now | M | Its frame costs less, and nothing is seen changing |

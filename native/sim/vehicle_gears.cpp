@@ -100,6 +100,7 @@ bool Vehicle::shiftTo(int gear) {
         drive.engineSpeed *= gearbox.ratios[static_cast<std::size_t>(gear) - 1] /
                              gearbox.ratios[static_cast<std::size_t>(drive.gear) - 1];
     drive.gear = gear;
+    drive.gained = 0.0;
     drive.shifting = down ? gearbox.downTime : gearbox.upTime;
     // The engine meets the new gear's speed
     if (!drive.stall.stalled && (rollingInNeutral || (down && !gearbox.down && held)))

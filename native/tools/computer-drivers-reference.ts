@@ -16,6 +16,8 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { Quaternion, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
 import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { type CarSimProfile, F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
@@ -50,8 +52,8 @@ import type { ControlInputs } from "../../src/types/f1";
 const CHUNK = 250;
 const PARTS = 10;
 const DT = 0.002;
-const CARS: Record<string, CarSimProfile> = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE };
-const [VW, R33, R32] = Object.keys(CARS);
+const CARS: Record<string, CarSimProfile> = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE, "amg-gt3": AMG_GT3_SIM_PROFILE, "lc-gt3": LC_GT3_SIM_PROFILE };
+const [VW, R33, R32, AMG, LC] = Object.keys(CARS);
 const EMPTY = { throttle: 0, brake: 0, analogSteer: 0, steerLeft: 0, steerRight: 0, clutch: 0, clutchBound: false } as unknown as ControlInputs;
 
 // As `Hash` in tests/computer_drivers_test.cpp
@@ -612,6 +614,10 @@ const ROOMS: Rooms[] = [
 ];
 
 const RACES: Race[] = [
+  // The GT3 cars, alone and against each other
+  { name: "gt3: two laps with fuel and hits", car: AMG, where: "padModel", seconds: 130, rate: 100, skill: 92, seed: 701, damage: "full", racers: [{ driver: 0 }, { driver: 1, car: LC }, { driver: 2 }, { driver: 3, car: LC }], player: { car: LC, drives: [[0, [0, 34]], [30, [-2, 38]], [60, null]] }, shoves: [[24, 1, 0, 0, 35], [40, 2, 2.5, -10, 0]], raced: { laps: 2, fuel: true, place: "middle" } },
+  { name: "gt3: a stop each", car: LC, where: "pits", seconds: 240, rate: 60, skill: 88, seed: 702, racers: [{ driver: 0 }, { driver: 4, car: AMG }, { driver: 6 }], raced: { laps: 4, stops: 1 } },
+  { name: "gt3: rolling, in heavy rain", car: LC, where: "pad", seconds: 60, skill: 80, seed: 703, weather: "heavy_rain", racers: [{ driver: 5 }, { driver: 1, car: AMG }, { driver: 7 }], player: { car: AMG, drives: [[0, null]] }, raced: { laps: 1, place: "back", start: { rolling: true } } },
   { name: "raced: two laps, nobody's", car: R33, where: "pad", seconds: 150, skill: 90, seed: 101, racers: grid([0, 1, 2, 3, 4]), raced: { laps: 2, order: "pace" } },
   { name: "raced: the player from the middle", car: R33, where: "pad", seconds: 170, rate: 100, skill: 85, seed: 102, racers: grid([0, 1, 2, 3, 4]), player: { car: R33, drives: [[0, [0, 30]], [30, [2, 26]], [60, [-1, 28]]] }, raced: { laps: 2, place: "middle", manners: "clean" } },
   { name: "raced: the player's autopilot from the front", car: R33, where: "padModel", seconds: 190, rate: 100, skill: 95, seed: 103, damage: "off", racers: grid([5, 6, 7, 8]), player: { car: R33, drives: [[0, null]] }, raced: { laps: 2, place: "front", manners: "hard" } },

@@ -20,8 +20,7 @@
 /// `content/car_file.hpp` fills it. Metres, kg, N, Nm and seconds; y is up, and forwards is positive. Engine
 /// speeds are rpm, as in the files.
 ///
-/// For later, with the first car that has it: hybrid and electric drive, DRS, a plank that wears, cooling that
-/// costs drag.
+/// For later, with the first car that has it: hybrid and electric drive, DRS, a plank that wears.
 namespace lcd {
 
 struct FuelTank {
@@ -208,6 +207,10 @@ struct EngineData {
     double limiterCut = 0.0;
     /// The share of a change in the air's density that its torque follows
     double airShare = 0.0;
+    /// The more torque for each kPa that the air ahead of the car presses into the intake with
+    double ramAir = 0.0;
+    /// The most power that the rules leave the driven shafts, by the engine's speed (rpm against kW)
+    std::optional<CurvePoints> powerCap = std::nullopt;
     /// How long the air takes to follow the throttle. Missing: it does at once.
     struct Response {
         double rise = 0.0;
@@ -260,6 +263,14 @@ struct GearboxData {
     std::optional<double> shiftDownBraking = std::nullopt;
     /// Up by the engine's speed while the wheels spin
     bool upWhileSpinning = false;
+};
+
+/// Gears that the garage may put in place of the gearbox's own
+struct GearSet {
+    std::string label;
+    std::vector<double> ratios;
+    double reverse = 0.0;
+    double finalDrive = 0.0;
 };
 
 struct ClutchData {
@@ -432,6 +443,24 @@ struct AeroData {
     std::optional<Plank> plank = std::nullopt;
     /// Times what another car's wake takes off the drag
     double tow = 1.0;
+    /// What is left of another car's wake and of damage: times how much each takes off, or adds to the drag
+    struct Sensitivity {
+        double damageDrag = 1.0;
+        double front = 1.0;
+        double rear = 1.0;
+    };
+    std::optional<Sensitivity> sensitivity = std::nullopt;
+    /// Coefficients times area (m²) that one more step of the garage's openings adds. With it, the engine's
+    /// coolant can get too hot
+    struct Cooling {
+        double frontDuctDrag = 0.0;
+        double frontDuctLift = 0.0;
+        double rearDuctDrag = 0.0;
+        double rearDuctLift = 0.0;
+        double radiatorDrag = 0.0;
+        double radiatorLift = 0.0;
+    };
+    std::optional<Cooling> cooling = std::nullopt;
     /// The air's that the engine's data is for (kg/m³)
     double airDensity = 0.0;
     // From the side, when the data has them: as in `SideAirData`
@@ -476,6 +505,12 @@ struct ElectronicsData {
         double from = 0.0;
     };
     std::optional<Slide> drySlide = std::nullopt;
+    /// The driver has a dial for that slide (`AidLevels::slide`)
+    bool slideDial = false;
+    /// What level 1 of the traction control is of the tyre's peak, on a car with its own
+    std::optional<double> loosestShare = std::nullopt;
+    /// ABS as endurance cars have it: each level also has its own way with the rear wheels
+    bool enduranceAbs = false;
     /// It closes the throttle, as road cars do, and doesn't cut the ignition
     bool roadTraction = false;
 };
@@ -486,6 +521,9 @@ struct AidLevels {
     /// How deep it cuts
     int tractionCut = 0;
     int abs = 0;
+    /// How early traction control heeds the driven wheels' slide, on a car with a dial for it. Missing: as
+    /// `traction`
+    std::optional<int> slide = std::nullopt;
 };
 
 /// What the car holds at each speed, measured on flat ground at sea level (the web's `GGV_TABLES`), in g
@@ -623,6 +661,8 @@ struct CarData {
     AxleData rear;
     EngineData engine;
     GearboxData gearbox;
+    /// To choose from in the garage, the first the gearbox's own. Empty: only the final drive changes
+    std::vector<GearSet> gearSets;
     ClutchData clutch;
     DifferentialData differential;
     /// Missing: two wheels are driven

@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as THREE from "three";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
 import { F12007_SIM_PROFILE } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { KA100_KART_SIM_PROFILE } from "../../src/lib/sim/kart/Ka100Sim";
 import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
@@ -138,8 +139,18 @@ Object.assign(CARS.threeInLaw.config.engine, { extraTurbos: [SMALL, { ...BIG, ma
 /** And a coupling that lets the engine brake all four wheels, in reverse too */
 CARS.braked = structuredClone(CARS.allround);
 Object.assign(CARS.braked.config.awd!.centre, { overrunTorqueNm: 450 });
+/** With all that `simpler` takes away: a power cap, ram air, coolant, and what is left of a wake and of damage */
+CARS.amg = JSON.parse(JSON.stringify(AMG_GT3_SIM_PROFILE)) as CarSimProfile;
+CARS.lc = JSON.parse(JSON.stringify(LC_GT3_SIM_PROFILE)) as CarSimProfile;
+/** The same on a car with a map of ride heights and a turbo, each of them larger than on any real one */
+CARS.mapped = structuredClone(CARS.r33);
+Object.assign(CARS.mapped.config.aero, {
+  wakeSensitivity: { damageDragMult: 0.4, frontLiftWakeMult: 0.7, diffuserDraftLiftMult: 1.2 },
+  cooling: { brakeDuctFrontCdAPerStep: 0.03, brakeDuctFrontClAPerStep: -0.02, brakeDuctRearCdAPerStep: 0.02, brakeDuctRearClAPerStep: -0.05, radiatorCdAPerStep: 0.05, radiatorClAPerStep: -0.04 },
+});
+Object.assign(CARS.mapped.config.engine, { ramAirGainPerKPa: 0.03, outputPowerCap: { curve: [[2000, 90], [5000, 210], [6500, 260], [7500, 180], [8500, 20]] } });
 /** Not for the drives by chance, which would all change with them */
-const LATER = ["loose", "three", "threeInLaw", "braked"];
+const LATER = ["amg", "lc", "mapped", "loose", "three", "threeInLaw", "braked"];
 /** In `test-content/`, so not in the file */
 const BONNEVILLE = JSON.parse(JSON.stringify(bonnevilleProfile())) as CarSimProfile;
 
@@ -151,6 +162,7 @@ type Slot = "soft" | "medium" | "hard" | "intermediate" | "wet";
 interface Setup {
   rideHeight?: number; frontToe?: number; rearToe?: number; brakeShareSteps?: number; frontDucts?: number; rearDucts?: number; engineBraking?: number;
   engineMap?: number; coastLock?: number; powerLock?: number; automaticClutch?: boolean; automaticGearbox?: boolean; blankets?: boolean; coldStart?: boolean; wastegate?: number;
+  frontDuctSteps?: number; rearDuctSteps?: number; radiatorSteps?: number;
 }
 type Point = [number, number, number];
 interface Layer {
@@ -534,6 +546,22 @@ function randomDrive(i: number): Drive {
 DRIVES.push(...Array.from({ length: 80 }, (_, i) => randomDrive(i)));
 // The web's kart, dropped from a metre with a full tank, falls apart until its numbers aren't numbers
 DRIVES.splice(DRIVES.findIndex((d) => d.name === "by chance, 59"), 1);
+// The cars above that came later: their own drives, and by chance again
+const HOT = { air: 48, road: 55 };
+DRIVES.push(
+  { name: "a power cap with the wheels spinning", car: "amg", seconds: 14, around: { grip: [0.5, 0.5, 0.45, 0.3] }, inputs: { throttle: [[0, 1], [9, 1], [9.05, 0.3], [11, 1]], steer: [[0, 0], [3, 0.2], [6, -0.3], [9, 0]] } },
+  { name: "a power cap off the line and through the gears", car: "lc", seconds: 24, inputs: { throttle: [[0, 1], [18, 1], [18.05, 0], [20, 0], [20.1, 1]], brake: [[0, 0], [18.1, 0], [18.3, 0.8], [19.9, 0.8], [20, 0]] } },
+  { name: "a power cap in reverse and out of gear", car: "lc", seconds: 9, setup: MANUAL, shifts: [[0.05, "reverse"], [4, "neutral"], [5, "first"], [7.5, "up"]], inputs: { clutch: [[0, 1], [0.4, 1], [1.2, 0], [3.9, 0], [4, 1], [5.2, 1], [6, 0]], throttle: [[0, 0.5], [1, 1], [3.8, 1], [3.9, 0], [4.2, 1], [4.8, 0.3], [5.5, 1]] } },
+  { name: "coolant boils with the radiator taped", car: "amg", seconds: 60, at: { speed: 60 }, setup: { radiatorSteps: -3, frontDuctSteps: 2, rearDuctSteps: -1 }, around: HOT, inputs: { throttle: [[0, 1], [30, 1], [30.1, 0.6], [35, 1]], steer: [[0, 0.02]] } },
+  { name: "coolant with hardly a radiator", car: "mapped", seconds: 30, at: { speed: 40 }, setup: { radiatorSteps: -8, frontDuctSteps: -2, rearDuctSteps: 3 }, around: { ...HOT, wind: [4, 0, -9] }, inputs: { throttle: [[0, 1]], steer: [[0, 0.03]] }, again: { at: 24, speed: 50, keepTyres: true } },
+  { name: "coolant cools on fresh tyres", car: "lc", seconds: 20, at: { speed: 55 }, setup: { radiatorSteps: 4 }, around: { air: 5, wind: [0, 0, 30] }, inputs: { throttle: [[0, 1], [12, 1], [12.1, 0]] }, again: { at: 14, speed: 20, keepTyres: false } },
+  { name: "damage apart from the tow", car: "amg", seconds: 12, at: { speed: 60 }, damage: { drag: 1.35, front: 0.5, rear: 0.7 }, around: { wakeDrag: 0.7, wakeFront: 0.8, wakeRear: 0.9 }, inputs: { throttle: [[0, 1], [7, 1], [7.1, 0]], brake: [[7, 0], [7.2, 0.7]], steer: [[0, 0], [2, 0.1], [5, -0.1]] } },
+  { name: "damage without a tow, on a map", car: "mapped", seconds: 10, at: { speed: 60 }, damage: { drag: 1.35, front: 0.5, rear: 0.7 }, inputs: { throttle: [[0, 1]], steer: [[0, 0], [2, 0.1], [5, -0.1]] } },
+  ...Array.from({ length: 24 }, (_, i): Drive => {
+    const d = randomDrive(200 + i);
+    return { ...d, car: (["amg", "lc", "mapped"] as const)[i % 3], setup: { ...d.setup, frontDuctSteps: from(-3, 4), rearDuctSteps: from(-3, 4), radiatorSteps: from(-9, 5) } };
+  }),
+);
 
 // ---- Driving them
 
@@ -583,7 +611,7 @@ const HASHED = new Set([
   "vehicle.clutchSlipNorm", "vehicle.lsdLockTorque", "vehicle.centreCouplingTorqueNm", "vehicle.coupledLockTorqueNm", "vehicle.shaftTwistMeanRad", "vehicle.shaftTwistHalfDiffRad", "vehicle.dynamicBrakeBias",
   "vehicle.iceMechanicalPowerW", "vehicle.driveshaftPowerW", "vehicle.shiftTimer", "vehicle.limiterTimer", "vehicle.sinceUpshiftS", "vehicle.sinceDownshiftS",
   "telemetry.lonG", "telemetry.latG", "telemetry.ffbTorqueNorm", "vehicle.totalMassKg", "vehicle.fuelKg", "vehicle.airDensity", "vehicle.ambientC", "vehicle.trackTempC",
-  "vehicle.turboBoost", "vehicle.turboBoostBar", "vehicle.pendingShift", "vehicle.wallContactNow", "vehicle.wallContactPeakMs",
+  "vehicle.turboBoost", "vehicle.turboBoostBar", "vehicle.pendingShift", "vehicle.powerCapOmegaStep", "vehicle.coolantTempC", "vehicle.wallContactNow", "vehicle.wallContactPeakMs",
 ]);
 const isHashed = (name: string) =>
   HASHED.has(name) || name.startsWith("extra.") || (name.startsWith("wheel.") && !/\.(groundRef.*|ground\.surface|name|nominalPeak.*)$/.test(name));
@@ -645,6 +673,7 @@ function run(d: Drive) {
   v.engineBrakingScale = s.engineBraking ?? 1;
   v.engineMap = s.engineMap ?? 1;
   v.turboWastegateScale = s.wastegate ?? 1;
+  v.coolingSteps = { brakeDuctFront: s.frontDuctSteps ?? 0, brakeDuctRear: s.rearDuctSteps ?? 0, radiator: s.radiatorSteps ?? 0 };
   if (s.coastLock !== undefined) v.diffEntryLevel = s.coastLock;
   if (s.powerLock !== undefined) v.diffExitLevel = s.powerLock;
   v.autoClutch = s.automaticClutch ?? true;

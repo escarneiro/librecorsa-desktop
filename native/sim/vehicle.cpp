@@ -162,6 +162,11 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
       inertia_{car_.chassis.pitchInertia, car_.chassis.yawInertia, car_.chassis.rollInertia} {
     if (car_.engine.torqueForGear)
         torqueForGear_.emplace(*car_.engine.torqueForGear);
+    if (car_.engine.powerCap)
+        powerCap_.emplace(*car_.engine.powerCap);
+    for (const CurvePoint& point : car_.engine.power)
+        peakPower_ = js::max(peakPower_, point.y);
+    peakPower_ *= 1000.0;
     if (car_.fourWheelDrive && car_.fourWheelDrive->mostByGear)
         couplingByGear_.emplace(*car_.fourWheelDrive->mostByGear);
     const auto maybeCurve = [](const std::optional<CurvePoints>& points) {
@@ -327,7 +332,10 @@ void Vehicle::clearMovement() {
     state_.bodyTwist = 0.0;
     state_.bodyTwistSpeed = 0.0;
     state_.push = {};
+    const double coolant = state_.drive.coolant;
     state_.drive = Drivetrain{};
+    if (std::isfinite(coolant))
+        state_.drive.coolant = coolant;
     state_.drive.engineSpeed = car_.engine.idle * kFromRpm;
     state_.drive.moreBoosts.resize(car_.engine.moreTurbos.size());
     state_.air = AirForces{};
@@ -529,6 +537,7 @@ void Vehicle::step(const DriverInput& given) {
     engineWork_ = 0.0;
     shaftWork_ = 0.0;
     parts_ = 0;
+    warmCoolant(kVehicleStep);
     drive.shifting = js::max(0.0, drive.shifting - kVehicleStep);
     drive.own.left = js::max(0.0, drive.own.left - kVehicleStep);
     drive.sinceUp += kVehicleStep;

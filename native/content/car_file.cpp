@@ -2,6 +2,8 @@
 
 #include "content/car_patch.hpp"
 #include "content/full_garage.hpp"
+#include "embedded/kAmgGt3.hpp"
+#include "embedded/kLcGt3.hpp"
 #include "embedded/kScirocco.hpp"
 #include "embedded/kSkylineR32.hpp"
 #include "embedded/kSkylineR33.hpp"
@@ -517,6 +519,8 @@ EngineData engine(Fields& from) {
     out.inertia = from.number("inertia");
     out.limiterCut = from.number("limiterCutS");
     out.airShare = from.number("airDensitySensitivity", out.airShare);
+    out.ramAir = from.number("ramAirGainPerKPa", out.ramAir);
+    out.powerCap = maybe(from, "outputPowerCap", [](Fields& cap) { return cap.curve("curve"); });
     out.response = maybe(from, "torqueResponseS", [](Fields& response) {
         return EngineData::Response{response.number("rise"), response.number("fall")};
     });
@@ -718,6 +722,16 @@ AeroData aero(Fields& from) {
         return AeroData::Plank{plank.number("y"), plank.number("frontZ"), plank.number("rearZ")};
     });
     out.tow = from.number("towDragMult", out.tow);
+    out.sensitivity = maybe(from, "wakeSensitivity", [](Fields& felt) {
+        return AeroData::Sensitivity{felt.number("damageDragMult"), felt.number("frontLiftWakeMult"),
+                                     felt.number("diffuserDraftLiftMult")};
+    });
+    out.cooling = maybe(from, "cooling", [](Fields& step) {
+        return AeroData::Cooling{
+            step.number("brakeDuctFrontCdAPerStep"), step.number("brakeDuctFrontClAPerStep"),
+            step.number("brakeDuctRearCdAPerStep"),  step.number("brakeDuctRearClAPerStep"),
+            step.number("radiatorCdAPerStep"),       step.number("radiatorClAPerStep")};
+    });
     out.airDensity = from.number("airDensity");
     out.sideArea = from.maybeNumber("sideForceSlopeArea");
     out.sideForwards = from.maybeNumber("sideForcePosZ");
@@ -742,6 +756,7 @@ ElectronicsData electronics(Fields& from) {
     });
     if (from.has("tcStyle"))
         out.roadTraction = from.word<bool>("tcStyle", {{"race", false}, {"road", true}});
+    out.loosestShare = from.maybeNumber("tc1PeakShare");
     // What the car's maker wrote down, which no car uses; and what `autopilot` reads
     from.leaveOut({"absDefault", "tcDefault", "tcMinSpeedKmh", "autopilotTcLevels"});
     return out;
@@ -756,7 +771,8 @@ int level(Fields& from, const char* name) {
 }
 
 AidLevels aidLevels(Fields& from) {
-    return {level(from, "tcLevel"), level(from, "tc2Level"), level(from, "absLevel")};
+    return {level(from, "tcLevel"), level(from, "tc2Level"), level(from, "absLevel"),
+            from.has("tcSlipAngleLevel") ? std::optional(level(from, "tcSlipAngleLevel")) : std::nullopt};
 }
 
 KeyboardSteer keyboardSteer(Fields& from) {
@@ -960,6 +976,13 @@ void tables(CarData& out, Fields& from) {
     out.autopilot.paceLimits = from.has("baseLimits") ? maybe(from, "baseLimits", measured) : out.autopilot.limits;
 }
 
+std::vector<GearSet> gearSets(Fields& from) {
+    return objects<GearSet>(from, "gearSets", [](Fields& one) {
+        return GearSet{one.text("label"), one.numbers("ratios"), one.number("reverse"),
+                       one.number("finalDrive")};
+    });
+}
+
 void tyres(CarData& out, Fields& from) {
     std::vector<std::string> names;
     for (const auto& [name, value] : from.at("tyreCompounds").items()) {
@@ -1001,6 +1024,8 @@ CarData car(const Json& profile) {
 
     out.engine = need(config, "engine", engine);
     out.gearbox = need(config, "gearbox", gearbox);
+    if (config.has("gearSets"))
+        out.gearSets = gearSets(config);
     out.clutch = need(config, "clutch", clutch);
     out.differential = need(config, "differential", differential);
     out.fourWheelDrive = maybe(config, "awd", fourWheelDrive);
@@ -1025,8 +1050,11 @@ CarData car(const Json& profile) {
     out.fuelOnRails = out.model == "vw-scirocco-gtx"   ? 1.08
                       : out.model == "nissan-r33-jgtc" ? 0.97
                       : out.model == "nissan-r32-jtcc" ? 1.02
-                                                        : 1.0;
+                      : out.model == "lc-gt3"          ? 1.05
+                                                       : 1.0;
     out.electronics = need(from, "electronics", electronics);
+    out.electronics.slideDial = from.flag("tcSlipAngleDial", false);
+    out.electronics.enduranceAbs = from.flag("enduranceAbsMaps", false);
     Fields dials = from.inside("assistDials");
     out.pro = need(dials, "pro", aidLevels);
     out.semiPro = need(dials, "semi_pro", aidLevels);
@@ -1147,7 +1175,8 @@ struct OwnCar {
     std::span<const unsigned char> file;
 };
 const std::array kOwnCars{OwnCar{"vw-scirocco-gtx", kScirocco}, OwnCar{"nissan-r33-jgtc", kSkylineR33},
-                          OwnCar{"nissan-r32-jtcc", kSkylineR32}};
+                          OwnCar{"nissan-r32-jtcc", kSkylineR32}, OwnCar{"amg-gt3", kAmgGt3},
+                          OwnCar{"lc-gt3", kLcGt3}};
 
 Json ownProfile(std::string_view id) {
     const auto found = std::ranges::find(kOwnCars, id, &OwnCar::id);

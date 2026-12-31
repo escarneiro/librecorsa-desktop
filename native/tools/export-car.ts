@@ -17,9 +17,17 @@ import { DEFAULT_CHASSIS_SETUP, startingFuelKg } from "../../src/lib/sim/car-set
 import { garageTables } from "./garage-tables";
 import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
+import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 
-const CARS = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE };
+const CARS = {
+  "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE,
+  "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE,
+  "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE,
+  "amg-gt3": AMG_GT3_SIM_PROFILE,
+  "lc-gt3": LC_GT3_SIM_PROFILE,
+};
 
 /** JSON has no word for some values, and would drop or change them without saying so */
 function check(value: unknown, where: string): void {

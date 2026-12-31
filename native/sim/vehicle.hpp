@@ -229,6 +229,10 @@ struct Drivetrain {
     /// W, as means over the step
     double enginePower = 0.0;
     double shaftPower = 0.0;
+    /// How much faster the engine got over the last part of a step (rad/s), on a car with a power cap
+    double gained = 0.0;
+    /// °C, on a car whose radiator the garage opens. It stays when the car is put elsewhere on its tyres
+    double coolant = 90.0;
 
     // Seconds left
     double shifting = 0.0;
@@ -329,6 +333,10 @@ struct VehicleSetup {
     // 1 as usual
     double frontDucts = 1.0;
     double rearDucts = 1.0;
+    // The garage's steps of the openings, for `AeroData::Cooling`
+    double frontDuctSteps = 0.0;
+    double rearDuctSteps = 0.0;
+    double radiatorSteps = 0.0;
     double engineBraking = 1.0;
     /// The most boost that the wastegate lets the turbos make, as a share of theirs: 0.4 at the least
     double wastegate = 1.0;
@@ -618,6 +626,11 @@ private:
     double torqueForBoost(double rpm, double plate) const;
     void spool(double time);
     double limiterShare(double rpm) const;
+    /// The engine's torque under the power that the rules leave the driven shafts
+    double capped(double torque, double rpm, double speed) const;
+    void warmCoolant(double time);
+    /// Of its torque, that the engine keeps when its coolant is hot
+    double coolantShare() const;
     bool shiftingDown() const;
     Engine runEngine(double time, const DriverInput& input, double rpm, double speed, double& clutch);
     void brake(double time, const DriverInput& input, double engineBraking);
@@ -638,6 +651,13 @@ private:
     /// The car's place in the air
     struct Air;
     double towShare() const;
+    /// What the garage's openings add, as `AeroData`'s own
+    struct Opened {
+        double drag = 0.0;
+        double front = 0.0;
+        double rear = 0.0;
+    };
+    Opened opened() const;
     Air airNow(double frontPoint, double rearPoint);
     void pushByWings(double time, const Air& air);
     void pushByMap(double time, const Air& air, const AeroMap& map);
@@ -678,6 +698,9 @@ private:
     Curve overrun_;
     Curve throttle_;
     std::optional<Curve> torqueForGear_;
+    std::optional<Curve> powerCap_;
+    /// W
+    double peakPower_ = 1.0;
     /// `FourWheelDrive::mostByGear`
     std::optional<Curve> couplingByGear_;
     struct Controls {

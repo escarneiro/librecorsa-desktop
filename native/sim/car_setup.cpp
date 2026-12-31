@@ -204,7 +204,16 @@ CarData withChassis(const CarData& base, const ChassisSetup& s, AeroPackage pack
     setUpAxle(car.rear, base.rear, s, false);
     car.brakes.most = base.brakes.most * pctScale(s[F::BrakePowerPct]);
     car.front.links = withCaster(base.front.links, s[F::CasterFrontDeg]);
-    car.gearbox.finalDrive = base.gearbox.finalDrive * pctScale(s[F::FinalDrivePct]);
+    if (base.gearSets.empty()) {
+        car.gearbox.finalDrive = base.gearbox.finalDrive * pctScale(s[F::FinalDrivePct]);
+    } else {
+        const double last = static_cast<double>(base.gearSets.size() - 1);
+        const GearSet& set =
+            base.gearSets[static_cast<std::size_t>(clamp(js::round(s[F::GearRatioSet]), 0.0, last))];
+        car.gearbox.ratios = set.ratios;
+        car.gearbox.reverse = set.reverse;
+        car.gearbox.finalDrive = set.finalDrive;
+    }
     if (car.chassis.twist)
         car.chassis.twist->scale = pctScale(s[F::ChassisTorsionPct]);
     car.differential.preload = js::max(0.0, base.differential.preload + s[F::DiffPreloadNm]);
