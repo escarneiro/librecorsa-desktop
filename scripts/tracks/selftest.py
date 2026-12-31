@@ -1909,6 +1909,46 @@ def test_cutout_alpha():
     assert pat.cutout_alpha(mat, {'t': b'?'}, 0.5) == 0.5 and pat.cutout_alpha(mat, {}, 0.45) == 0.45
 
 
+def test_faint_overlays_blend():
+    """A mod's blended skid marks, nowhere solid, blend; painted lines, fences and tested pictures stay cut-outs, and a
+    shipped circuit's materials are left as they were"""
+    import port_ac_track as pat
+    from PIL import Image
+
+    def picture(levels):
+        a = np.repeat(np.array(levels, np.uint8), 64).reshape(len(levels), 64)
+        buf = io.BytesIO()
+        Image.merge('RGBA', [Image.fromarray(np.full_like(a, 90))] * 3 + [Image.fromarray(a)]).save(buf, 'PNG')
+        return buf.getvalue()
+
+    pool = {'marks': picture([0] * 32 + [145] * 8), 'line': picture([0] * 32 + [128] * 4 + [255] * 28),
+            'edge': picture([128] * 38 + [255] * 2), 'edge_over': picture([128] * 37 + [255] * 3), 'gone': picture([0] * 8), 'bad': b'?'}
+
+    def mat(name, **more):
+        return {'name': name, 'shader': 'ksPerPixelAT', 'blend': 1, 'alpha_tested': False, 'props': {},
+                'maps': {'txDiffuse': name}, **more}
+
+    faint = {n: pat.faint_overlay(mat(n), pool) for n in (*pool, 'missing')}
+    assert faint == {'marks': True, 'line': False, 'edge': False, 'edge_over': False, 'gone': False, 'bad': False, 'missing': False}, faint
+    pool['edge'] = picture([128] * 96 + [255] * 4)
+    assert pat.faint_overlay(mat('edge'), pool)
+    for more in ({'alpha_tested': True}, {'blend': 0}, {'shader': 'ksPerPixel'}):
+        assert not pat.faint_overlay(mat('marks', **more), pool), more
+
+    pos = np.array([[0, 0, 0], [0, 0, 9], [9, 0, 0]], np.float32)
+    items = [{'name': f'g{i}', 'pos': pos, 'nrm': np.tile(np.float32([0, 1, 0]), (3, 1)), 'uv': pos[:, [0, 2]] / 9,
+              'idx': np.array([0, 1, 2], np.uint32), 'mat': i} for i in range(2)]
+    for cfg, mode in (({'_auto': {}}, 'BLEND'), ({}, 'MASK')):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, 'm.glb')
+            with contextlib.redirect_stdout(io.StringIO()):
+                pat.write_ac_glb(items, pool, [mat('marks'), mat('line')], {}, 1.0, np.zeros(3), [], out, cfg=cfg)
+            b = open(out, 'rb').read()
+        g = json.loads(b[20:20 + struct.unpack('<I', b[12:16])[0]])
+        got = {m['name']: (m['alphaMode'], m.get('doubleSided')) for m in g['materials']}
+        assert got == {'marks': (mode, True), 'line': ('MASK', True)}, (cfg, got)
+
+
 def test_wide_meshes_keep_their_shape():
     """compress-track-glb.mjs rounds a mesh's positions to 16 bits of its width: not where that is over 2 cm"""
     import port_ac_track as pat
@@ -1950,7 +1990,7 @@ TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, t
          test_only_the_road_beside_the_lap,
          test_crest_keeps_its_shape, test_banked_turn_eases,
          test_layered_ground_colour, test_layered_ground_in_a_mods_model, test_ground_coloured_by_its_detail,
-         test_cutout_alpha, test_wide_meshes_keep_their_shape]
+         test_cutout_alpha, test_faint_overlays_blend, test_wide_meshes_keep_their_shape]
 
 if __name__ == '__main__':
     failed = 0

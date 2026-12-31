@@ -292,7 +292,6 @@ None of it is a step yet; the last column says where it fits best.
 | What | From | When |
 | :-- | :-- | :-- |
 | The importer's guess at wipers names the Scirocco's rear one. In the web too | 7.13 | With the importer; the car must be imported again |
-| Laguna Seca's skid marks (`marks`) are thick black streaks from afar: the importer, in the web too | 7.4 | With the importer |
 | The other cars' headlights on the road at night (`opponent-beams.ts`) | 8.6 | With the race (8.10), if a night race shows that they are missed |
 | Automatic quality | 7.3 | If a weaker card asks for it |
 | The gear shift paddles don't move | | Any time |

@@ -3245,12 +3245,35 @@ def metres_per_uv(items):
 def ac_alpha_masked(mat, sh, cfg):
     """Whether an AC material draws as a cut-out (glTF MASK). An alpha-test shader (ksPerPixelAT…) is one, unless the
     track sets `blendedCutouts` and the material is set to blend without the alpha-test flag: Willow Springs lays its
-    faint skidmarks that way, and cut out at 0.5 they drew as black blotches from afar and vanished up close"""
+    faint skidmarks that way, and cut out at 0.5 they drew as black blotches from afar and vanished up close. In a mod
+    without that setting `faint_overlay` finds those materials (`faint`)"""
     if mat['alpha_tested'] or 'tree' in sh or 'grass' in sh:
         return True
     if 'perpixelat' in sh:
-        return not (cfg and cfg.get('blendedCutouts') and mat['blend'] in (1, 2))
+        return not mat.get('faint') and not (cfg and cfg.get('blendedCutouts') and mat['blend'] in (1, 2))
     return False
+
+
+# A picture with less of itself than this at full alpha has no solid parts, only soft edges and film
+FAINT_SOLID_SHARE = 0.05
+
+
+def faint_overlay(mat, tex_pool):
+    """Whether a mod's alpha-test material (ksPerPixelAT...) is a film to blend, not a cut-out: it is set to blend, not to
+    test alpha, and its picture is nowhere solid. Laguna Seca's skid marks (alpha 0.57 at most) are; its painted lines
+    and Monza's fences, set the same way, are solid inside their edges"""
+    if mat['alpha_tested'] or mat['blend'] not in (1, 2) or 'perpixelat' not in mat['shader'].lower():
+        return False
+    raw = tex_pool.get(mat['maps'].get('txDiffuse'))
+    if raw is None:
+        return False
+    try:
+        alpha = np.asarray(decode_rgba(raw).getchannel('A'), np.uint8)
+    except MemoryError:
+        raise
+    except Exception:
+        return False
+    return bool(np.count_nonzero(alpha >= 230) < FAINT_SOLID_SHARE * np.count_nonzero(alpha > 25))
 
 
 # A cut-out's solid parts have at least this much alpha: a mod's baked tree shadows (0.03) aren't any
@@ -3624,6 +3647,12 @@ def _pack_small_material_atlases(merged_nodes, special_nodes, materials, tex_poo
 def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_meshes, out_path, clip=4000.0,
                  double_sided_re=None, bake_masks=False, skip_bake=None, cfg=None):
     """Build a glTF 2.0 binary (GLB) directly from the AC visual meshes and generated physics colliders."""
+    if cfg and '_auto' in cfg and not cfg.get('blendedCutouts'):
+        for mat in materials:
+            mat['faint'] = faint_overlay(mat, tex_pool)
+        if faint := sorted({m['name'] for m in materials if m['faint']}):
+            log(f'  drawn blended, not cut out: {", ".join(faint)}')
+
     # Optional auto-opaque promotion for MASK materials whose txDiffuse has no real alpha cutouts (min_alpha >= 250)
     auto_opaque_mats = set()
     if cfg and cfg.get('autoOpaqueMasks'):
@@ -4058,7 +4087,7 @@ def write_ac_glb(visual_items, tex_pool, materials, grooves, scale, off, extra_m
             pbr['baseColorFactor'] = bcf
         if forced_decal or (single_sided_re and re.search(single_sided_re, m['name'], re.I)):
             pass
-        elif 'tree' in sh or 'grass' in sh or is_mask:
+        elif 'tree' in sh or 'grass' in sh or is_mask or m.get('faint'):
             gmat['doubleSided'] = True
         elif double_sided_re and re.search(double_sided_re, m['name'], re.I):
             gmat['doubleSided'] = True
