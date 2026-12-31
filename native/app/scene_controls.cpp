@@ -99,6 +99,19 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     connect(this, &SceneControls::contentChanged, this, &SceneControls::viewsChanged);
     connect(&replayModel_, &ReplayModel::carChanged, this, &SceneControls::viewsChanged);
     connect(&mods_, &ModsModel::done, this, &SceneControls::done);
+    connect(&careers_, &CareerModel::failed, this, [this](const QString& why) {
+        problem_ = why;
+        emit problemChanged();
+    });
+    connect(&careers_, &CareerModel::outAsked, this,
+            [this](const QString& inCar, const QString& on, bool race) {
+                if (inCar.toStdString() != carId_ || on.toStdString() != trackId_)
+                    emit loadAsked(inCar, on);
+                if (race)
+                    startRace();
+                else
+                    drive();
+            });
     connect(&mods_, &ModsModel::switchedOff, this, [this](const std::vector<std::string>& ids) {
         settings_.modsOff = ids;
         saveSettings();
@@ -212,6 +225,23 @@ void SceneControls::setGameContent(std::shared_ptr<const GameContent> content) {
     game_ = std::move(content);
     startDay();
     refreshBrowsers();
+    refreshCareers();
+}
+
+std::string SceneControls::refreshCareers() {
+    if (!game_)
+        return {};
+    career::Installed here(*game_);
+    std::string wrong;
+    if (!careerStandIns_.empty())
+        wrong = here.standIn(careerStandIns_, *game_);
+    careers_.setPages(here, game_.get(), settings_.driverCode);
+    return wrong;
+}
+
+std::string SceneControls::standInCareers(std::string text) {
+    careerStandIns_ = std::move(text);
+    return refreshCareers();
 }
 
 void SceneControls::refreshBrowsers() {
@@ -1542,6 +1572,7 @@ void SceneControls::useSettings(SettingsFile file) {
     hud_.setTemperatureUnit(fahrenheit() ? hud::TemperatureUnit::Fahrenheit : hud::TemperatureUnit::Celsius);
     hud_.setMessages(settings_.raceMessages == "penalties" ? hud::RaceMessages::Penalties
                                                            : hud::RaceMessages::All);
+    refreshCareers();
     emit speedUnitChanged();
     // The player's own aid levels are kept per assist preset
     loadSetup();

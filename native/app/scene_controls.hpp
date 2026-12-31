@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/browser_model.hpp"
+#include "app/career_model.hpp"
 #include "app/clip_model.hpp"
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
@@ -208,6 +209,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
     Q_PROPERTY(QObject* telemetry READ telemetry CONSTANT)
     Q_PROPERTY(QObject* mods READ modsPanel CONSTANT)
+    Q_PROPERTY(QObject* careers READ careersObject CONSTANT)
     Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
     /// What the ghost drives (`raceGhost`)
     Q_PROPERTY(QString ghostChoice READ ghostChoice NOTIFY ghostChanged)
@@ -549,6 +551,11 @@ public:
     void waitForLap();
     /// The player's races and totals are kept in this folder. Without a call, or without a folder: nowhere
     void useRecord(std::optional<DriverRecord> record);
+    CareerModel& careers() { return careers_; }
+    QObject* careersObject() { return &careers_; }
+    /// Other cars and circuits in the places of the career's own, for trials (`career::Installed::standIn`)
+    /// @return what can't be used of it, "" for nothing
+    std::string standInCareers(std::string text);
     const std::optional<DriverRecord>& record() const { return record_; }
     /// Those shown by the result: [{date, circuit, place, out, field, gained, moved, best}], the newest first
     QVariantList recentRaces() const;
@@ -899,6 +906,7 @@ private:
     void seatAsKept();
     /// The browsers' lists after a change of the content, the library, the loading or the units
     void refreshBrowsers();
+    std::string refreshCareers();
     /// The livery the car wears, into what the title and the Garage show
     void showWornLivery();
     /// Stars or unstars, and keeps it
@@ -1026,6 +1034,8 @@ private:
     /// Of this car on this circuit since they were loaded, the newest first
     std::vector<SessionLap> sessionLaps_;
     TelemetryModel telemetry_;
+    CareerModel careers_;
+    std::string careerStandIns_;
     ModsModel mods_;
     /// Takes in what has been written, if it has
     void followLaps();

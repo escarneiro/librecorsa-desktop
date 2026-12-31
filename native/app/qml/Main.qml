@@ -5,6 +5,7 @@ import "settings" as Settings
 import "garage" as Garage
 import "conditions" as Conditions
 import "race" as Race
+import "career" as Career
 
 // Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
 // (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
@@ -35,7 +36,7 @@ Item {
         racingLine: "racing line", headlights: "headlights"
     })
     /// A page lies over the drive
-    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || telemetryScreen.visible || raceSettingsScreen.visible
+    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || telemetryScreen.visible || raceSettingsScreen.visible || careerScreen.visible
     /// No settings were kept yet
     property bool firstRun: false
 
@@ -200,9 +201,10 @@ Item {
         content: root.content
         firstRun: root.firstRun
         visible: root.scene.title && !root.scene.forPictures
-        opacity: settingsScreen.visible || telemetryScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || telemetryScreen.visible || careerScreen.visible ? 0 : 1
         onSettingsAsked: settingsScreen.open()
         onTelemetryAsked: telemetryScreen.openLaps()
+        onCareerAsked: careerScreen.open()
     }
 
     Rectangle {
@@ -507,6 +509,27 @@ Item {
         scene: root.scene
         circuit: (root.content.circuit || {}).name || ""
     }
+
+    Career.CareerScreen {
+        id: careerScreen
+
+        objectName: "careerScreen"
+        careers: root.scene.careers
+        onWentBack: titleScreen.forceActiveFocus()
+    }
+    // A round to settle, or one just raced; the program may have started with it
+    Connections {
+        target: root.scene.careers
+
+        function onScreenAsked() {
+            Qt.callLater(() => careerScreen.open());
+        }
+        function onOutAsked() {
+            careerScreen.close();
+        }
+    }
+    Component.onCompleted: if (root.scene.careers.waiting)
+        Qt.callLater(() => careerScreen.open())
 
     Race.RaceSettingsScreen {
         id: raceSettingsScreen

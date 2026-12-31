@@ -9,6 +9,8 @@ add_library(lcd_career STATIC
     career_pace.hpp
     career_score.cpp
     career_score.hpp
+    career_view.cpp
+    career_view.hpp
     catalogue.cpp
     catalogue.hpp
     ladder.cpp

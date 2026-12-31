@@ -25,6 +25,7 @@ FocusScope {
 
     /// Settings, from the rail: the whole Settings screen over this one, as the web's title menu opens it
     signal telemetryAsked
+    signal careerAsked
     signal settingsAsked
     /// titleContent (title_content.hpp): circuit and car
     property var content: ({})
@@ -269,6 +270,8 @@ FocusScope {
 
                 objectName: "railRace"
                 width: (parent.width - parent.spacing) / 2
+                // As high as its neighbour, or Down stops at that one first
+                height: Math.max(implicitHeight, careerRow.implicitHeight)
                 size: "md"
                 alignTop: true
                 icon: "race"
@@ -281,15 +284,28 @@ FocusScope {
                 onClicked: title.openPanel("race")
             }
             RailRow {
-                objectName: "railTelemetry"
+                id: careerRow
+
+                objectName: "railCareer"
                 width: raceRow.width
+                height: raceRow.height
                 size: "md"
                 alignTop: true
-                icon: "lapTimes"
-                label: "Lap telemetry"
-                detail: title.scene.personalBest.time !== undefined ? "Best " + title.scene.personalBest.time : ""
-                onClicked: title.telemetryAsked()
+                icon: "challenge"
+                label: "Career"
+                detail: title.scene.careers.status
+                onClicked: title.careerAsked()
             }
+        }
+        RailRow {
+            objectName: "railTelemetry"
+            width: parent.width
+            size: "md"
+            alignTop: true
+            icon: "lapTimes"
+            label: "Lap telemetry"
+            detail: title.scene.personalBest.time !== undefined ? "Best " + title.scene.personalBest.time : ""
+            onClicked: title.telemetryAsked()
         }
 
         Column {

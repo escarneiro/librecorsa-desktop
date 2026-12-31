@@ -505,6 +505,175 @@ const char* SelfTest::graphicsStep(int k) {
     return nullptr;
 }
 
+const char* SelfTest::tryCareer() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    const auto item = [root](const QString& name) { return visibleItem(root, name); };
+    const auto settle = [&] {
+        for (int i = 0; i < 4; i++) {
+            QCoreApplication::sendPostedEvents();
+            window_.overlay()->polish();
+        }
+    };
+    const auto press = [&](int key) {
+        QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &down);
+        QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &up);
+        settle();
+    };
+    // Its cards come and go in a movement: wait for the focus
+    const auto on = [&](const QString& name) {
+        for (int i = 0; i < 200; i++) {
+            const QQuickItem* there = item(name);
+            if (there != nullptr && there->hasActiveFocus())
+                return true;
+            QThread::msleep(5);
+            settle();
+        }
+        return false;
+    };
+    const auto choose = [&](const QString& name) {
+        QQuickItem* there = item(name);
+        if (there == nullptr)
+            return false;
+        there->forceActiveFocus();
+        press(Qt::Key_Return);
+        return true;
+    };
+
+    QTemporaryDir folder;
+    careers.useFolder(folder.path().toStdString());
+    if (!choose("railCareer") || item("careerScreen") == nullptr)
+        return "Career on the title screen didn't open its screen";
+    if (!on("careerDiscipline0"))
+        return "the career's screen didn't put the cursor on its first discipline";
+    press(Qt::Key_Return);
+    if (!on("careerSeries0"))
+        return "a discipline doesn't ask for its first series";
+    press(Qt::Key_Return);
+    if (careers.save().careers.size() != 1 || careers.career().isEmpty())
+        return "a chosen series began no career";
+    if (!on("careerStart"))
+        return "a new career isn't before its first season";
+    const auto season = [&]() -> const career::Season& { return *careers.save().careers.front().season; };
+
+    // Its settings, and a calendar of the player's own
+    const std::vector<std::string> order = season().settings.circuits;
+    if (!choose("careerCircuits") || !on("careerPickApply"))
+        return "Pick circuits didn't open";
+    if (!choose("careerPick0"))
+        return "the calendar shows no circuits";
+    item("careerPickApply")->forceActiveFocus();
+    press(Qt::Key_Return);
+    if (item("careerPickApply") == nullptr)
+        return "a calendar with a round missing was taken";
+    if (!choose("careerPick0"))
+        return "a circuit can't be put back";
+    item("careerPickApply")->forceActiveFocus();
+    press(Qt::Key_Return);
+    if (!on("careerCircuits") || season().settings.circuits.size() != order.size() ||
+        season().settings.circuits.back() != order.front() || season().settings.circuits.front() != order[1])
+        return "the calendar wasn't kept, or the cursor didn't come back from it";
+
+    if (!choose("careerStart") || !on("careerStartConfirm"))
+        return "Start season didn't ask first";
+    if (season().started)
+        return "a season started before it was confirmed";
+    press(Qt::Key_Return);
+    if (!season().started || !on("careerObjectivesDone"))
+        return "a season's start doesn't tell its objectives";
+    press(Qt::Key_Return);
+    for (int i = 0; i < 100 && item("careerObjectivesDone") != nullptr; i++) {
+        QThread::msleep(5);
+        settle();
+    }
+    QQuickItem* race = item("careerRace");
+    if (race == nullptr)
+        return "a started season doesn't show its next race";
+    // Not one of the career's cars or circuits is here
+    if (race->property("reason").toString().isEmpty())
+        return "a round without its car and circuit can be raced";
+
+    const career::Length length = season().race.length;
+    if (!choose("careerRaceSettings"))
+        return "a started season has no race settings";
+    for (int i = 0; i < 100 && item("careerRaceSettings")->hasActiveFocus(); i++) {
+        QThread::msleep(5);
+        settle();
+    }
+    press(Qt::Key_Right);
+    if (season().race.length == length)
+        return "the race's length can't be changed between rounds";
+    press(Qt::Key_Escape);
+    if (!on("careerRaceSettings"))
+        return "Esc didn't close the race settings onto their button";
+
+    // Its pages, by the views' own keys and the tabs'
+    QQuickItem* views = item("careerViews");
+    views->forceActiveFocus();
+    press(Qt::Key_Right);
+    if (views->property("value") != "schedule" || item("careerRound0") == nullptr)
+        return "the season's schedule doesn't open";
+    press(Qt::Key_Right);
+    press(Qt::Key_Right);
+    if (views->property("value") != "scoring" || item("careerRound0") != nullptr)
+        return "the season's scoring doesn't open";
+    press(Qt::Key_E);
+    if (item("careerTabs")->property("value") != "ladder")
+        return "E didn't step to the career's ladder";
+    const QString series = QString::fromStdString(season().series);
+    if (!on("careerNode_" + series))
+        return "the ladder doesn't put the cursor on the series raced";
+    press(Qt::Key_Return);
+    for (int i = 0; i < 100 && item("careerNode_" + series)->hasActiveFocus(); i++) {
+        QThread::msleep(5);
+        settle();
+    }
+    if (item("careerNode_" + series)->hasActiveFocus())
+        return "a series of the ladder doesn't open";
+    if (item("careerTakeSeries") != nullptr)
+        return "the series raced can be chosen again";
+    press(Qt::Key_Escape);
+    if (!on("careerNode_" + series))
+        return "Esc didn't close the series onto its place on the ladder";
+    press(Qt::Key_E);
+    if (item("careerTabs")->property("value") != "history")
+        return "E didn't step to the career's history";
+
+    // Back to all of them, and out; it is there again once read anew
+    press(Qt::Key_Escape);
+    if (!on("careerContinue0"))
+        return "Esc didn't go back to all careers";
+    press(Qt::Key_Escape);
+    if (item("careerScreen") != nullptr || !on("railCareer"))
+        return "Esc didn't close the career's screen onto its entry";
+    if (careers.status().isEmpty())
+        return "the title screen says nothing of the career under way";
+    careers.useFolder(folder.path().toStdString());
+    if (careers.save().careers.size() != 1 || !season().started)
+        return "a career isn't kept";
+
+    if (!choose("railCareer") || item("careerRaceSettings") == nullptr)
+        return "the career's screen didn't open on the one open last";
+    press(Qt::Key_Escape);
+    if (!on("careerContinue0") || !choose("careerDelete0"))
+        return "the career can't be deleted";
+    auto* question = window_.overlay()->root()->findChild<QObject*>("careerDeleteCard");
+    if (question == nullptr || !question->property("visible").toBool() || careers.save().careers.empty())
+        return "a career was deleted without asking";
+    QMetaObject::invokeMethod(question, "finish", Q_ARG(QVariant, QStringLiteral("confirmed")));
+    settle();
+    if (!careers.save().careers.empty())
+        return "a confirmed delete left the career";
+    if (!on("careerDiscipline0"))
+        return "a delete lost the cursor";
+    press(Qt::Key_Escape);
+    careers.useFolder(std::nullopt);
+    return item("careerScreen") == nullptr ? nullptr : "Esc didn't close the empty career's screen";
+}
+
 const char* SelfTest::tryMods() {
     SceneControls& scene = window_.scene();
     ModsModel& mods = scene.mods();
@@ -2475,8 +2644,11 @@ const char* SelfTest::tryInput() {
         if (item("railRace") == nullptr || !item("railRace")->hasActiveFocus())
             return "Down from Drive didn't reach Race AI";
         press(Qt::Key_Down);
+        if (!item("railTelemetry")->hasActiveFocus())
+            return "Down from Race AI didn't reach Lap telemetry";
+        press(Qt::Key_Down);
         if (!item("railCircuit")->hasActiveFocus())
-            return "Down from Race AI didn't reach Circuit";
+            return "Down from Lap telemetry didn't reach Circuit";
         press(Qt::Key_Return);
         if (!panelArea->isVisible())
             return "Enter on Circuit didn't open its panel";
@@ -2496,6 +2668,8 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Escape);
         if (panelArea->isVisible())
             return "Esc didn't close Mods";
+        if (const char* problem = tryCareer())
+            return problem;
 
         // The menus' sounds, each apart from the last: none while they are off, then what each press did
         UiCues& cues = UiCues::instance();

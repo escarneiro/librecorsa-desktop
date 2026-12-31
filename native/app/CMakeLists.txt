@@ -71,6 +71,10 @@ add_executable(librecorsa-desktop
     rerun.cpp
     race_show.hpp
     rerun.hpp
+    career_model.cpp
+    career_model.hpp
+    career_pages.cpp
+    career_pages.hpp
     clip_model.cpp
     clip_model.hpp
     clip_writer.hpp
@@ -97,7 +101,7 @@ add_executable(librecorsa-desktop
     usage_monitor.cpp
     usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_career lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
 # Videos of the replay
 find_package(Qt6 QUIET OPTIONAL_COMPONENTS Multimedia)
 if(TARGET Qt6::Multimedia)
@@ -217,6 +221,44 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/title/ContentBrowser.qml
     qml/title/CreditsPanel.qml
     qml/title/Facts.qml
+    qml/career/Aims.qml
+    qml/career/Badges.qml
+    qml/career/Bar.qml
+    qml/career/CareerCar.qml
+    qml/career/CareerScreen.qml
+    qml/career/CircuitDialog.qml
+    qml/career/DriverChip.qml
+    qml/career/Figures.qml
+    qml/career/History.qml
+    qml/career/Hub.qml
+    qml/career/KeepRacing.qml
+    qml/career/KeepRacingStrip.qml
+    qml/career/Ladder.qml
+    qml/career/Medal.qml
+    qml/career/MissingNote.qml
+    qml/career/ModalSheet.qml
+    qml/career/NextRace.qml
+    qml/career/PastCareers.qml
+    qml/career/PlaceBadge.qml
+    qml/career/PreSeason.qml
+    qml/career/RaceDone.qml
+    qml/career/RaceFields.qml
+    qml/career/RoundDebrief.qml
+    qml/career/RoundScore.qml
+    qml/career/RowButton.qml
+    qml/career/Schedule.qml
+    qml/career/ScoreLines.qml
+    qml/career/Scoring.qml
+    qml/career/SeasonDialog.qml
+    qml/career/SeasonPage.qml
+    qml/career/SeasonTable.qml
+    qml/career/SeriesDialog.qml
+    qml/career/SeriesGrid.qml
+    qml/career/SeriesTile.qml
+    qml/career/Sketch.qml
+    qml/career/StandingsTable.qml
+    qml/career/StartDialogs.qml
+    qml/career/TestStrip.qml
     qml/conditions/ConditionsScreen.qml
     qml/conditions/ConditionsSheet.qml
     qml/garage/CompoundGlyph.qml

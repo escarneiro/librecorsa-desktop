@@ -336,6 +336,8 @@ TEST_CASE("flashback: a race goes back whole once it is on, and not before") {
     drive.askCrew([](PitCrew& crew) { crew.damage().hit({.left = 0.0, .forward = 2.7, .speed = 14.0}); });
     REQUIRE(until(drive, [&] { return drive.state().race->now > 12.0; }));
     CHECK(drive.state().damage);
+    // Held, or the race runs on between the two readings
+    drive.setPaused(true);
     const Replay before = recorded(drive);
     const double raced = drive.state().race->now;
     const double time = before.end() - 6.0;

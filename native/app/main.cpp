@@ -16,6 +16,7 @@
 #include "sim/weather.hpp"
 
 #include <QCommandLineParser>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQuickWindow>
@@ -141,6 +142,15 @@ int main(int argc, char** argv) {
     const QCommandLineOption usage("usage",
                                    "Show the processors' and the graphics card's use from the start (U shows and "
                                    "hides it).");
+    const QCommandLineOption careerStandIns(
+        "career-stand-ins",
+        "Other cars and circuits in the places of the career's own, which aren't here: a JSON file such as "
+        "{\"cars\": {\"liana\": \"mod:...\"}, \"circuits\": {\"rwanda_official\": \"test_pad\"}}.",
+        "file");
+    const QCommandLineOption careerState("career-state",
+                                         "For pictures: the career's screens in one of the states that "
+                                         "native/tools/career-states.ts writes. Nothing of it is kept.",
+                                         "file,state");
     const QCommandLineOption fullGarage(
         "full-garage", "Offer in the Garage what the web version left out in December 2026 too: springs, "
                        "dampers, brakes, differential and more on the Scirocco and cars made on it.");
@@ -205,12 +215,12 @@ int main(int argc, char** argv) {
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
-    options.addOptions({effects, weather,    time,      graphics,     validate,     shadows,    selfTest,
-                        timings, tone,       carFile,   trackFile,    modFolder,    view,       at,
-                        braking, dirt,       recording, drive,        autopilot,    player,     feedback,
-                        pits,    crash,      replay,    settingsFile, kit,          fullscreen, windowed,
-                        dev,     odometer,   usage,     fullGarage,   crowdFlashes, flags,      cloudSeed,
-                        field,   fieldApart, ghost});
+    options.addOptions({effects, weather,    time,      graphics,       validate,     shadows,    selfTest,
+                        timings, tone,       carFile,   trackFile,      modFolder,    view,       at,
+                        braking, dirt,       recording, drive,          autopilot,    player,     feedback,
+                        pits,    crash,      replay,    settingsFile,   kit,          fullscreen, windowed,
+                        dev,     odometer,   usage,     fullGarage,     crowdFlashes, flags,      cloudSeed,
+                        field,   fieldApart, ghost,     careerStandIns, careerState});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -533,6 +543,22 @@ int main(int argc, char** argv) {
             window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
             window.scene().useLaps(lcd::LapFiles(settings.parent_path() / "laps"));
             window.scene().useRecord(lcd::DriverRecord(settings.parent_path()));
+            window.scene().careers().useFolder(settings.parent_path());
+        }
+        if (options.isSet(careerStandIns)) {
+            QFile file(options.value(careerStandIns));
+            if (!file.open(QIODevice::ReadOnly))
+                return fail("--career-stand-ins: " + file.errorString());
+            if (const std::string wrong = window.scene().standInCareers(file.readAll().toStdString());
+                !wrong.empty())
+                return fail("--career-stand-ins: " + QString::fromStdString(wrong));
+        }
+        if (options.isSet(careerState)) {
+            const QStringList parts = options.value(careerState).split(',');
+            if (const QString wrong = window.scene().careers().showState(parts.first().toStdString(),
+                                                                         parts.value(1).toStdString());
+                !wrong.isEmpty())
+                return fail("--career-state: " + wrong);
         }
         window.scene().mods().setPlaces(places, *game, usualOwn);
         if (!options.isSet(selfTest))
