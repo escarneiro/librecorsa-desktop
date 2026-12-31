@@ -226,6 +226,7 @@ add_executable(lcd_net_tests
     car_packet_test.cpp
     main.cpp
     made_up_wire.hpp
+    remote_cars_test.cpp
     room_connection_test.cpp
     room_messages_test.cpp)
 target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
