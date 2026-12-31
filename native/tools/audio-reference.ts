@@ -16,7 +16,10 @@ import { chromium } from "playwright-core";
 
 /** A node: `noise` is a buffer of xorshift noise played by an AudioBufferSourceNode */
 type Node =
-  | { id: string; type: "gain"; gain?: number }
+  /** `mono`: its inputs mixed down to one channel */
+  | { id: string; type: "gain"; gain?: number; mono?: boolean }
+  /** At `at`, as loud as it gets within `full` metres; `head`: panned by HRTF */
+  | { id: string; type: "panner"; at: [number, number, number]; full: number; head?: boolean }
   | { id: string; type: "biquad"; filter: BiquadFilterType; frequency?: number; q?: number; gain?: number }
   /** `cosines` and `sines`: a wave of one's own, from its first partial on */
   | { id: string; type: "osc"; frequency?: number; shape?: "triangle"; cosines?: number[]; sines?: number[] }
@@ -42,6 +45,9 @@ type Node =
 type Event =
   | [string, string, "set", number, number]
   | [string, string, "target", number, number, number]
+  | [string, string, "linear" | "exponential", number, number]
+  /** A panner's model from then on */
+  | [string, "model", "head" | "loudness"]
   | [string, string, "cancel", number]
   | [string, string, "value", number];
 
@@ -524,6 +530,116 @@ function scenarios(): Scenario[] {
     stops: [],
   });
 
+  // Values brought to others: evenly and by the same share, from nothing, from a set value and from an approach, in
+  // time, between frames and overtaken
+  for (const kind of ["linear", "exponential"] as const)
+    list.push({
+      name: `a gain on ${kind} ramps`,
+      seconds: 0.3,
+      nodes: [noise("n", 5, { constant: 1 }), { id: "g", type: "gain", gain: 0.2 }],
+      connect: [["n", "g"], ["g", "out"]],
+      events: [
+        ["g", "gain", kind, 0.9, 0.0213],
+        ["g", "gain", kind, 0.31, 0.0222],
+        ["g", "gain", "set", 0.05, 0.04],
+        ["g", "gain", kind, 1.3, 0.0481],
+        ["g", "gain", "target", 0.4, 0.06, 0.02],
+        ["g", "gain", kind, 0.8, 0.0905],
+        ["g", "gain", "target", 0.1, 0.1003, 0.004],
+        ["g", "gain", "set", -0.5, 0.13],
+        ["g", "gain", kind, 0.5, 0.14],
+        ["g", "gain", kind, 0.7, 0.14],
+      ],
+      starts: [["n", 0, 0]],
+      stops: [],
+      late: [
+        [70, ["g", "gain", kind, 0.2, 0.2]],
+        [90, ["g", "gain", kind, 0.6, 0.1]],
+        [100, ["g", "gain", kind, 0.3, 0.28]],
+        [104, ["g", "gain", "cancel", 0.2]],
+      ],
+    });
+  list.push({
+    name: "a tone that falls, as a knock's",
+    seconds: 0.3,
+    nodes: [{ id: "o", type: "osc", frequency: 440 }, { id: "g", type: "gain", gain: 1 }],
+    connect: [["o", "g"], ["g", "out"]],
+    events: [
+      ["o", "frequency", "set", 95, 0.0101],
+      ["o", "frequency", "exponential", 45, 0.1301],
+      ["g", "gain", "set", 0, 0.0101],
+      ["g", "gain", "linear", 1.6, 0.0181],
+      ["g", "gain", "target", 0, 0.0401, 0.05],
+    ],
+    starts: [["o", 0.0101, 0]],
+    stops: [["o", 0.28]],
+  });
+  list.push({
+    name: "two channels into one",
+    seconds: 0.1,
+    nodes: [noise("n", 81, { channels: 2 }), noise("m", 82), { id: "g", type: "gain", mono: true, gain: 0.7 }],
+    connect: [["n", "g"], ["m", "g"], ["g", "out"]],
+    events: [],
+    starts: [["n", 0, 0]],
+    stops: [],
+  });
+
+  // Sounds from around the listener: by each side's loudness and as a head hears them
+  const places: [number, number, number][] = [
+    [0, 0, -9], [9, 0, 0], [-9, 0, 0], [0, 0, 20], [3, 1, -4], [-30, 6, 12], [0, 12, 0], [0.5, -8, 0.5], [0, 0, 0],
+    [120, -3, -300], [-4, 2.4, -4.1],
+  ];
+  for (const head of [false, true])
+    places.forEach((at, i) =>
+      list.push({
+        name: `${head ? "a head's hearing" : "loudness"} of a sound at ${at.join(" ")}`,
+        seconds: 0.06,
+        nodes: [noise("n", 90 + i, { channels: i % 4 === 3 ? 2 : 1 }), { id: "p", type: "panner", at, full: 7, head: head || undefined }],
+        connect: [["n", "p"], ["p", "out"]],
+        events: [],
+        starts: [["n", 0, 0]],
+        stops: [["n", 0.045]],
+      }),
+    );
+  // Cars going past, placed each frame of the game as the web places them
+  for (const [name, head, channels] of [["loudness", false, 1], ["loudness, in two channels", false, 2], ["a head's hearing", true, 1]] as const) {
+    const late: [number, Event][] = [];
+    for (let q = 6; q < 370; q += 6) {
+      const now = (q * 128) / SAMPLE_RATE;
+      const cut = q === 240;
+      const at = cut || q > 240 ? [20 - 30 * now, 0.5, 6] : [Math.sin(9 * now) * 12, 1.5 - 4 * now, -40 + 110 * now];
+      ["x", "y", "z"].forEach((axis, i) => {
+        if (cut) late.push([q, ["p", axis, "cancel", now]], [q, ["p", axis, "set", at[i], now]]);
+        else late.push([q, ["p", axis, "target", at[i], now, 0.015]]);
+      });
+    }
+    list.push({
+      name: `${name} of a car going past`,
+      seconds: 1.05,
+      nodes: [noise("n", 120, { channels }), { id: "p", type: "panner", at: [1, 1, -40], full: 7, head: head || undefined }],
+      connect: [["n", "p"], ["p", "out"]],
+      events: [],
+      starts: [["n", 0, 0]],
+      stops: [],
+      late,
+    });
+  }
+  list.push({
+    name: "a panner changed from one hearing to the other and back, its sound stopping",
+    seconds: 0.5,
+    nodes: [noise("n", 130), noise("m", 131), { id: "p", type: "panner", at: [5, 0, -5], full: 7 }],
+    connect: [["n", "p"], ["m", "p"], ["p", "out"]],
+    events: [],
+    starts: [["n", 0, 0], ["m", 0.2, 0]],
+    stops: [["n", 0.12]],
+    late: [
+      [12, ["p", "model", "head"]],
+      [90, ["p", "model", "loudness"]],
+      [101, ["p", "model", "head"]],
+      [120, ["p", "x", "target", -8, 0.32, 0.05]],
+    ],
+  });
+
   return list;
 }
 
@@ -544,7 +660,26 @@ async function render(scenario: Scenario, sampleRate: number): Promise<number[]>
     };
   };
   for (const node of scenario.nodes) {
-    if (node.type === "gain") made.set(node.id, new GainNode(ctx, { gain: node.gain ?? 1 }));
+    if (node.type === "gain") made.set(
+        node.id,
+        new GainNode(ctx, {
+          gain: node.gain ?? 1,
+          ...(node.mono ? { channelCount: 1, channelCountMode: "explicit" as const, channelInterpretation: "speakers" as const } : {}),
+        }),
+      );
+    else if (node.type === "panner") {
+      const panner = new PannerNode(ctx, {
+        panningModel: node.head ? "HRTF" : "equalpower",
+        distanceModel: "inverse",
+        refDistance: node.full,
+        rolloffFactor: 1,
+        maxDistance: 10000,
+      });
+      panner.positionX.value = node.at[0];
+      panner.positionY.value = node.at[1];
+      panner.positionZ.value = node.at[2];
+      made.set(node.id, panner);
+    }
     else if (node.type === "biquad")
       made.set(
         node.id,
@@ -589,9 +724,16 @@ async function render(scenario: Scenario, sampleRate: number): Promise<number[]>
     else made.get(from)!.connect(to === "out" ? ctx.destination : made.get(to)!);
   }
   const give = (event: Event) => {
-    const param = (made.get(event[0]) as unknown as Record<string, AudioParam>)[event[1] === "q" ? "Q" : event[1]];
+    if (event[1] === "model") {
+      (made.get(event[0]) as PannerNode).panningModel = event[2] === "head" ? "HRTF" : "equalpower";
+      return;
+    }
+    const names: Record<string, string> = { q: "Q", x: "positionX", y: "positionY", z: "positionZ" };
+    const param = (made.get(event[0]) as unknown as Record<string, AudioParam>)[names[event[1]] ?? event[1]];
     if (event[2] === "set") param.setValueAtTime(event[3], event[4]);
     else if (event[2] === "target") param.setTargetAtTime(event[3], event[4], event[5]);
+    else if (event[2] === "linear") param.linearRampToValueAtTime(event[3], event[4]);
+    else if (event[2] === "exponential") param.exponentialRampToValueAtTime(event[3], event[4]);
     else if (event[2] === "value") param.value = event[3];
     else param.cancelScheduledValues(event[3]);
   };
@@ -648,7 +790,7 @@ async function main() {
       `var __name = (f) => f; (${render.toString()})(${JSON.stringify(scenario)}, ${SAMPLE_RATE})`,
     );
     const both = samples as number[];
-    scenario.stereo = scenario.nodes.some((node) => (node.type === "noise" && node.channels === 2) || node.type === "stereo");
+    scenario.stereo = scenario.nodes.some((node) => (node.type === "noise" && node.channels === 2) || node.type === "stereo" || node.type === "panner");
     if (!scenario.stereo && both.some((v, i) => i % 2 === 0 && v !== both[i + 1]))
       throw new Error(`${scenario.name}: a mono graph whose channels differ`);
     parts.push(Float32Array.from(scenario.stereo ? both : both.filter((_, i) => i % 2 === 0)));

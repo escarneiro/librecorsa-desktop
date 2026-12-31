@@ -63,6 +63,25 @@ void Param::setTarget(float target, double time, double timeConstant) {
         insert({.kind = Kind::Target, .value = target, .time = time, .timeConstant = timeConstant});
 }
 
+void Param::rampTo(float value, double time) {
+    insertRamp(Kind::Ramp, value, time);
+}
+
+void Param::rampByShareTo(float value, double time) {
+    if (value != 0.0f)
+        insertRamp(Kind::RampByShare, value, time);
+}
+
+void Param::insertRamp(Kind kind, float value, double time) {
+    if (!std::isfinite(value) || !(time >= 0.0) || !std::isfinite(time))
+        return;
+    dropPast();
+    // With nothing before it, it starts from here
+    if (count_ == 0)
+        insert({.kind = Kind::Set, .value = intrinsic_, .time = clock_.now()});
+    insert({.kind = kind, .value = value, .time = std::max(time, clock_.now())});
+}
+
 void Param::cancelFrom(double time) {
     if (!(time >= 0.0))
         return;
@@ -96,18 +115,17 @@ bool Param::isCurrent(std::size_t index, std::int64_t frame) const {
     return events_[index].kind == Kind::Set && eventFrame <= current && current < eventFrame + 1.0;
 }
 
+void Param::dropPast() {
+    std::size_t skipped = 0;
+    while (skipped < count_ && !isCurrent(skipped, clock_.frame))
+        skipped++;
+    if (skipped > 0)
+        removeOld(skipped);
+}
+
 void Param::insert(const Event& event) {
     // Those in the past first go (InsertEvent)
-    if (count_ > 0) {
-        std::size_t skipped = 0;
-        for (std::size_t i = 0; i < count_; i++) {
-            if (isCurrent(i, clock_.frame))
-                break;
-            skipped++;
-        }
-        if (skipped > 0)
-            removeOld(skipped);
-    }
+    dropPast();
     if (count_ == kMostEvents)
         return;
     // After those at the same time
@@ -134,7 +152,7 @@ bool Param::changing() const {
     const double quantumEnd = static_cast<double>(clock_.frame + kQuantum) / sampleRate;
     const Event& first = events_[0];
     // Not started before the quantum ends
-    if (first.time > quantumEnd)
+    if (first.time > quantumEnd && !ramps(first.kind))
         return false;
     if (count_ >= 2)
         return true;
@@ -156,6 +174,62 @@ bool Param::allInThePast(double now, float& fallback, std::span<float> values) {
     std::fill(values.begin(), values.end(), fallback);
     removeOld(count_);
     return true;
+}
+
+float Param::ramp(std::span<float> values, const Event& from, const Event& to, std::int64_t frame,
+                  float value, float before) const {
+    // ProcessLinearRamp, four frames at once as Chromium does on x86
+    const double sampleRate = clock_.sampleRate;
+    const double length = to.time - from.time;
+    const float k = length <= static_cast<double>(FLT_MIN) ? 0.0f : static_cast<float>(1.0 / length);
+    const float delta = to.value - from.value;
+    const std::size_t whole = values.size() / 4 * 4;
+    if (!values.empty()) {
+        const auto frameTime = static_cast<float>(1.0 / sampleRate);
+        const auto since = static_cast<float>(static_cast<double>(frame) / sampleRate - from.time);
+        const auto step =
+            static_cast<float>(4.0 / sampleRate * static_cast<double>(k) * static_cast<double>(delta));
+        std::array<float, 4> four{};
+        for (std::size_t i = 0; i < 4; i++)
+            four[i] = (frameTime * static_cast<float>(i) + since) * (k * delta) + from.value;
+        for (std::size_t i = 0; i < whole; i += 4)
+            for (std::size_t j = 0; j < 4; j++) {
+                values[i + j] = four[j];
+                four[j] += step;
+            }
+        value = whole > 0 ? values[whole - 1] : before;
+    }
+    for (std::size_t i = whole; i < values.size(); i++) {
+        const double at = static_cast<double>(frame + static_cast<std::int64_t>(i)) / sampleRate - from.time;
+        const auto x = static_cast<float>(at * static_cast<double>(k));
+        value = from.value + x * delta;
+        values[i] = value;
+    }
+    return value;
+}
+
+float Param::rampByShare(std::span<float> values, const Event& from, const Event& to,
+                         std::int64_t frame) const {
+    // ProcessExponentialRamp
+    if (from.value * to.value <= 0.0f || from.time >= to.time) {
+        std::fill(values.begin(), values.end(), from.value);
+        return from.value;
+    }
+    const double sampleRate = clock_.sampleRate;
+    const double length = to.time - from.time;
+    const double step = js::pow(static_cast<double>(to.value / from.value), 1.0 / (length * sampleRate));
+    auto value = static_cast<float>(static_cast<double>(from.value) *
+                                    js::pow(static_cast<double>(to.value) / static_cast<double>(from.value),
+                                            (static_cast<double>(frame) / sampleRate - from.time) / length));
+    double exact = static_cast<double>(value);
+    for (float& v : values) {
+        value = static_cast<float>(exact);
+        v = value;
+        exact *= step;
+    }
+    if (static_cast<double>(frame) + static_cast<double>(values.size()) > to.time * sampleRate - 0.5)
+        value = to.value;
+    return value;
 }
 
 void Param::valuesImpl(std::int64_t start, std::int64_t end, float fallback, std::span<float> values,
@@ -206,7 +280,20 @@ void Param::valuesImpl(std::int64_t start, std::int64_t end, float fallback, std
             skipped++;
             continue;
         }
-        const Event& event = events_[i];
+        Event& event = events_[i];
+        const Kind next = i + 1 < count_ ? events_[i + 1].kind : Kind::Set;
+        if (event.kind == Kind::Target && ramps(next)) {
+            // ProcessSetTargetFollowedByRamp: the ramp starts from wherever the approach has come to
+            const auto current = static_cast<double>(currentFrame);
+            if (std::fabs(2.0 * sampleRate * event.time - 2.0 * current + 1.0) <= 1.0)
+                value = static_cast<float>(
+                    event.value + (value - event.value) *
+                                      js::exp(-(current / sampleRate - event.time) / event.timeConstant));
+            else
+                value += (event.value - value) *
+                         static_cast<float>(discreteTimeConstant(event.timeConstant, controlRate));
+            event = {.kind = Kind::Set, .value = value, .time = current / sampleRate, .fresh = false};
+        }
         const double time1 = event.time;
         const double time2 = i + 1 < count_ ? events_[i + 1].time : static_cast<double>(end) / sampleRate + 1.0;
         const std::int64_t fillEndFrame = static_cast<double>(end) > time2 * sampleRate
@@ -215,7 +302,16 @@ void Param::valuesImpl(std::int64_t start, std::int64_t end, float fallback, std
         const auto fillTo = std::min(static_cast<std::size_t>(fillEndFrame - start), size);
         if (fillTo < write)
             continue;
-        if (event.kind == Kind::Set) {
+        if (ramps(next)) {
+            const std::span<float> part = values.subspan(write, fillTo - write);
+            value = next == Kind::Ramp ? ramp(part, event, events_[i + 1], currentFrame, value,
+                                              write > 0 ? values[write - 1] : value)
+                                       : rampByShare(part, event, events_[i + 1], currentFrame);
+            currentFrame += static_cast<std::int64_t>(part.size());
+            write = fillTo;
+            continue;
+        }
+        if (event.kind != Kind::Target) {
             currentFrame = fillEndFrame;
             value = event.value;
             std::fill(values.begin() + static_cast<std::ptrdiff_t>(write),

@@ -3,7 +3,8 @@ third_party/blink/renderer/modules/webaudio/ and platform/audio/. Its files carr
 
 1. audio_param_handler.cc, audio_handler.cc, gain_handler.cc, biquad_filter_handler.cc, oscillator_handler.cc,
    audio_scheduled_source_handler.cc and audio_buffer_source_handler.cc (Copyright 2022 The Chromium Authors), and
-   periodic_wave_handler.cc (Copyright 2026 The Chromium Authors), under Chromium's LICENSE:
+   periodic_wave_handler.cc (Copyright 2026 The Chromium Authors), panner_handler.cc (Copyright 2022 The Chromium
+   Authors) and media/base/sinc_resampler.cc (Copyright 2012 The Chromium Authors), under Chromium's LICENSE:
 
 // Copyright 2015 The Chromium Authors
 //
@@ -33,7 +34,8 @@ third_party/blink/renderer/modules/webaudio/ and platform/audio/. Its files carr
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-2. biquad.cc (Copyright (C) 2010 Google Inc.), with the same notice as dynamics_compressor.cc
+2. biquad.cc, equal_power_panner.cc, distance_effect.cc, delay.cc, fft_convolver.cc, fft_frame.cc, hrtf_panner.cc,
+   hrtf_database.cc, hrtf_elevation.cc and hrtf_kernel.cc (Copyright (C) 2010 Google Inc.), with the same notice as dynamics_compressor.cc
    (Copyright (C) 2011 Google Inc.; in full at the top of compressor.cpp):
 
 /*
@@ -61,3 +63,7 @@ third_party/blink/renderer/modules/webaudio/ and platform/audio/. Its files carr
  * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
  * ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+
+3. head_responses.pcm is third_party/blink/renderer/platform/audio/resources/Composite.flac, unpacked to 16-bit
+   samples and otherwise unchanged: how a head hears from each side, averaged from measured heads (the files are named
+   IRC_Composite, after IRCAM's Listen database), as Chromium ships it under the LICENSE of 1.

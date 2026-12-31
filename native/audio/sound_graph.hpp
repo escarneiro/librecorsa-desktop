@@ -23,8 +23,8 @@ struct Bus {
     std::array<std::array<float, kQuantum>, 2> data{};
 
     void zero(int count);
-    /// Adds `from`, mixed up to this bus's channels as Web Audio's "speakers" rule does (mono to both). A silent
-    /// bus adds nothing.
+    /// Adds `from`, mixed to this bus's channels as Web Audio's "speakers" rule does (mono to both, half of
+    /// each to mono). A silent bus adds nothing.
     void add(const Bus& from);
 };
 
@@ -126,13 +126,16 @@ private:
 /// Its input times its gain, frame by frame (GainNode)
 class GainNode : public SoundNode {
 public:
-    GainNode(SoundGraph& graph, float initial = 1.0f);
+    /// @param mono takes its inputs mixed down to one channel (channelCount 1, "explicit")
+    explicit GainNode(SoundGraph& graph, float initial = 1.0f, bool mono = false);
     Param gain;
 
 private:
     void process() override;
     void processParamsOnly() override;
+    int mostChannels() const override { return mono_ ? 1 : 2; }
     std::array<float, kQuantum> values_{};
+    bool mono_;
 };
 
 } // namespace lcd

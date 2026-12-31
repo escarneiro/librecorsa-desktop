@@ -1,5 +1,6 @@
 #include "audio/compressor.hpp"
 #include "audio/nodes.hpp"
+#include "audio/panner.hpp"
 #include "audio/param.hpp"
 #include "audio/sound_file.hpp"
 #include "audio/sound_graph.hpp"
@@ -88,11 +89,12 @@ std::vector<float> render(const Json& scenario, double sampleRate) {
     std::map<std::string, lcd::SoundNode*> nodes;
     std::map<std::string, std::map<std::string, lcd::Param*>> params;
     std::map<std::string, lcd::ScheduledSource*> sources;
+    std::map<std::string, lcd::PannerNode*> panners;
     for (const Json& node : scenario.at("nodes")) {
         const std::string id = node.at("id");
         const std::string type = node.at("type");
         if (type == "gain") {
-            auto& made = graph.add<lcd::GainNode>(node.value("gain", 1.0f));
+            auto& made = graph.add<lcd::GainNode>(node.value("gain", 1.0f), node.value("mono", false));
             nodes[id] = &made;
             params[id]["gain"] = &made.gain;
         } else if (type == "biquad") {
@@ -112,6 +114,16 @@ std::vector<float> render(const Json& scenario, double sampleRate) {
             nodes[id] = &made;
             sources[id] = &made;
             params[id]["frequency"] = &made.frequency;
+        } else if (type == "panner") {
+            auto& made = graph.add<lcd::PannerNode>(node.at("full").get<double>());
+            made.x.set(node.at("at")[0]);
+            made.y.set(node.at("at")[1]);
+            made.z.set(node.at("at")[2]);
+            if (node.value("head", false))
+                made.setModel(lcd::PannerNode::Model::Head);
+            nodes[id] = &made;
+            panners[id] = &made;
+            params[id] = {{"x", &made.x}, {"y", &made.y}, {"z", &made.z}};
         } else if (type == "stereo") {
             auto& made = graph.add<lcd::StereoPannerNode>(node.value("pan", 0.0f));
             nodes[id] = &made;
@@ -154,12 +166,21 @@ std::vector<float> render(const Json& scenario, double sampleRate) {
         else
             nodes.at(pair[0])->connect(*nodes.at(to));
     const auto give = [&](const Json& event) {
+        if (event[1] == "model") {
+            using Model = lcd::PannerNode::Model;
+            panners.at(event[0])->setModel(event[2] == "head" ? Model::Head : Model::EqualPower);
+            return;
+        }
         lcd::Param& param = *params.at(event[0]).at(event[1]);
         const std::string kind = event[2];
         if (kind == "set")
             param.setAt(event[3], event[4]);
         else if (kind == "target")
             param.setTarget(event[3], event[4], event[5]);
+        else if (kind == "linear")
+            param.rampTo(event[3], event[4]);
+        else if (kind == "exponential")
+            param.rampByShareTo(event[3], event[4]);
         else if (kind == "value")
             param.set(event[3]);
         else

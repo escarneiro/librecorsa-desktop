@@ -31,10 +31,14 @@ add_library(lcd_audio STATIC
     contact_rig.cpp
     contact_rig.hpp
     gap_counter.hpp
+    head_responses.cpp
+    head_responses.hpp
     nodes.cpp
     nodes.hpp
     output.cpp
     output.hpp
+    panner.cpp
+    panner.hpp
     param.cpp
     param.hpp
     shaper.cpp
@@ -65,3 +69,5 @@ lcd_embed(lcd_audio ../../public/audio/f1_real_mid_bark.wav kLoopMid)
 lcd_embed(lcd_audio ../../public/audio/f1_real_high_roar.wav kLoopHigh)
 lcd_embed(lcd_audio ../../public/audio/f1_real_top_scream.wav kLoopTop)
 lcd_embed(lcd_audio ../../public/audio/f1_real_overrun.wav kLoopOverrun)
+# How a head hears from each side: Chromium's Composite.flac unpacked, 16 bits, two ears, 44.1 kHz (LICENSE.chromium)
+lcd_embed(lcd_audio head_responses.pcm kHeadResponses)

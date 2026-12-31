@@ -1,10 +1,10 @@
 #pragma once
 
-// A value that a sound node plays by, changed over time as a Web Audio AudioParam is: set at a moment, or eased
-// towards a target with a time constant. The timeline is Chromium's (third_party/blink/renderer/modules/webaudio/
-// audio_param_handler.cc) step for step, so the web version's car sound plays the same here: its rounding of times
-// to frames, its float shortcuts on x86, and its one value a quantum for k-rate reads. Ramps and curves are left
-// out: the car's sound has none.
+// A value that a sound node plays by, changed over time as a Web Audio AudioParam is: set at a moment, eased
+// towards a target with a time constant, or brought to one by a moment. The timeline is Chromium's
+// (third_party/blink/renderer/modules/webaudio/ audio_param_handler.cc) step for step, so the web version's
+// car sound plays the same here: its rounding of times to frames, its float shortcuts on x86, and its one
+// value a quantum for k-rate reads. Curves are left out: no sound here has one.
 
 #include <array>
 #include <cfloat>
@@ -44,6 +44,10 @@ public:
     void setAt(float value, double time);
     /// setTargetAtTime: from `time` on, towards `target`, by e to 1 every `timeConstant` seconds
     void setTarget(float target, double time, double timeConstant);
+    /// linearRampToValueAtTime: evenly from the event before, or from now, to `value` at `time`
+    void rampTo(float value, double time);
+    /// exponentialRampToValueAtTime: by the same share each moment. Neither end may be 0
+    void rampByShareTo(float value, double time);
     /// cancelScheduledValues: the events at `time` (or now, if later) and after are dropped
     void cancelFrom(double time);
     /// As a new param: `initial`, with no events
@@ -68,7 +72,7 @@ public:
 
 private:
     friend class SoundNode;
-    enum class Kind : std::uint8_t { Set, Target };
+    enum class Kind : std::uint8_t { Set, Target, Ramp, RampByShare };
     struct Event {
         Kind kind = Kind::Set;
         float value = 0.0f;
@@ -81,12 +85,20 @@ private:
     static constexpr std::size_t kMostEvents = 256;
 
     void insert(const Event& event);
+    void insertRamp(Kind kind, float value, double time);
+    static bool ramps(Kind kind) { return kind == Kind::Ramp || kind == Kind::RampByShare; }
     void removeOld(std::size_t count);
+    /// The events that no longer matter
+    void dropPast();
     bool isCurrent(std::size_t index, std::int64_t frame) const;
     /// ValuesForFrameRange: fills `values` for [start, end) from `fallback`, and gives the last value, clamped
     float valuesFor(std::int64_t start, std::int64_t end, float fallback, std::span<float> values, double controlRate);
     void valuesImpl(std::int64_t start, std::int64_t end, float fallback, std::span<float> values,
                     double controlRate);
+    /// Fills `values`, the first of them at `frame`, on the way between two events; gives the last value
+    float ramp(std::span<float> values, const Event& from, const Event& to, std::int64_t frame, float value,
+               float before) const;
+    float rampByShare(std::span<float> values, const Event& from, const Event& to, std::int64_t frame) const;
     /// The inputs' sound added to the first values, all in one channel, and kept in its limits
     void addInputs(std::span<float> values) const;
     bool allInThePast(double now, float& fallback, std::span<float> values);

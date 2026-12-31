@@ -532,9 +532,10 @@ void OscillatorNode::process() {
         readIndex = -span.startOffset * hz * rateScale;
 
     if (sampleAccurate) {
-        // ProcessARate
+        // ProcessARate. A sound that starts within the quantum still reads its pitch from the quantum's first
+        // frame on
         for (std::size_t k = 0; k < static_cast<std::size_t>(span.count); k++, at++) {
-            const float increment = increments_[at];
+            const float increment = increments_[k];
             const WaveTables::Pick pick = table.pick(1 / rateScale * increment);
             data[at] = interpolate(table, readIndex, std::fabs(increment), pick);
             readIndex += increment;

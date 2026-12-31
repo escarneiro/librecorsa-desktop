@@ -63,6 +63,14 @@ void Bus::zero(int count) {
 void Bus::add(const Bus& from) {
     if (from.silent)
         return;
+    if (channels == 1 && from.channels == 2) {
+        // One side after the other, as Chromium adds them
+        for (const auto& side : from.data)
+            for (std::size_t i = 0; i < static_cast<std::size_t>(kQuantum); i++)
+                data[0][i] += 0.5f * side[i];
+        silent = false;
+        return;
+    }
     for (int c = 0; c < channels; c++) {
         const auto& source = from.data[static_cast<std::size_t>(from.channels == 1 ? 0 : std::min(c, 1))];
         auto& target = data[static_cast<std::size_t>(c)];
@@ -186,7 +194,8 @@ void SoundGraph::render(std::span<float> stereo) noexcept {
     }
 }
 
-GainNode::GainNode(SoundGraph& graph, float initial) : SoundNode(graph), gain(graph.clock(), initial) {}
+GainNode::GainNode(SoundGraph& graph, float initial, bool mono)
+    : SoundNode(graph), gain(graph.clock(), initial), mono_(mono) {}
 
 void GainNode::process() {
     out_.channels = in_.channels;
