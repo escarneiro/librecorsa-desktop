@@ -1,6 +1,6 @@
 # librecorsa-desktop: native code
 
-The native port, in development. [PLAN.md](PLAN.md) has the design, the steps and what is done.
+The native port, in development. [PLAN.md](PLAN.md) has the design, what is done and the steps to come.
 
 ## Building
 

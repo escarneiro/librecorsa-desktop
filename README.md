@@ -153,7 +153,7 @@ compared with what the web version gives for the same inputs.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the
-G29, has not been tried on real hardware yet. The [plan](native/PLAN.md#7-the-steps) has every step, what it left out
+G29, has not been tried on real hardware yet. The [plan](native/PLAN.md) has what is done
 and what comes next.
 
 ## Building and running
