@@ -20,6 +20,7 @@ add_subdirectory(core)
 add_subdirectory(sim)
 add_subdirectory(content)
 add_subdirectory(career)
+add_subdirectory(net)
 add_subdirectory(hud)
 if(LCD_BUILD_APP)
     # Here, for audio/, input/ and their tests

@@ -519,13 +519,44 @@ librecorsa.org is fetched.
 | [x] | **10.7** Engines from recorded sweeps (a bank's `granular` part, `granular-engine.ts`): `audio/granular`, the player's car only, as on the web; the others, and a bank with a sweep missing, play its loops. No bank here has sweeps: tried with a made-up one | M | A made-up bank plays as in Chromium |
 | [x] | **10.8** The whole milestone's check: the sound thread's cost, gaps, memory, sanitizers. asan and tsan clean; at Spa with 20 cars, music and spotter the sound thread takes a tenth of a core (music and spotter: nothing measurable) and memory stays at 850 to 910 MB. `--timings` says the gaps too | S | No gaps with 20 cars, music and spotter |
 
+### Milestone 11: online
+
+The reference is still upstream at `0c8c1a1db`, which speaks version 7 of the wire format (this plan first said 5). What is
+arithmetic or a check on what comes in is compared with the web's own code to the last bit, as before. A room is for copies of this
+program of the same version: its physics isn't the web's of today.
+
+Everything is developed against the web's own server code on this computer (`cloudflare/`, run locally). **Nothing connects to
+librecorsa.org** (constraint 4), so no server is built in: its address is a setting, empty until there is one.
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [x] | **11.1** A car's state packet, about 90 bytes, several in one message, and the checks on one from outside (`net/car_packet`, `net/driver_code`; `state-codec.ts`, a part of `wire.ts`). JSON read and written as the browser does is shared now (`content/js_json`), and refuses what is nested without end. Nothing in the program uses it until 11.3 | M | 20,000 made-up packets, 10,000 damaged ones, each value at its limits and 40,000 names give what the web gives, refusals too |
+| [ ] | **11.2** The room's messages and the checks on them: hello, the lobby and its settings, start, result, race control, rejoin (`wire.ts`), the grid from qualifying | M | Made-up and damaged messages come out as on the web |
+| [ ] | **11.3** The connection: the room server by WebSocket, players directly by WebRTC (libdatachannel), codes and passwords, a room by hand without any server; the address in Settings | L | Two copies of the program on this computer find each other through a local room server and exchange states; losing it and coming back works |
+| [ ] | **11.4** The netcode (`multiplayer-sync.ts`): clocks, delay, where a car is drawn and predicted, silent cars | L | In the web's own bench of bad networks (delay, jitter, loss, stalls) each car is drawn where the web draws it |
+| [ ] | **11.5** The room: host and guests, ready, settings that hold for all, versions and classes refused, kicked, the host back after a break | L | The web's own room checks, played here |
+| [ ] | **11.6** The others on the road: seen, heard, in the mirrors and on the radar; touches as both see them, and fair play (`mp-contact`, `online-contacts`, `contact-guard.ts`) | L | Made-up touches equal the web's; two copies drive together |
+| [ ] | **11.7** A race in a room: the grid's half minute, lights on the host's clock, qualifying, laps, the official result, a car back after a crash of its program | L | Two copies and the autopilot race to the same result |
+| [ ] | **11.8** The screens: Multiplayer on the title screen and in the pause menu, host and join, the lobby, the player's own name, code and colour (used everywhere since), the connection's quality in the HUD | L | Side by side with the web's; with a pad |
+| [ ] | **11.9** Computer drivers in a room, run by its host | M | As the web's |
+| [ ] | **11.10** Race control in a room: the stewards, the race director's calls and flags, required stops | L | Made-up incidents are judged as on the web |
+| [ ] | **11.11** Big rooms through the server (over 8 cars), spectators and their delay | M | 20 made-up cars in a room |
+| [ ] | **11.12** The boards: switches, the driver's key, laps sent and kept back while there is no network, their ghosts (`board-client.ts`, `board-queue.ts`, `leaderboard.ts`) | L | A lap driven here stands on a local server's board, and its ghost comes back |
+| [ ] | **11.13** The board's screens and its row in the HUD, time trials and the weekly challenge, the career's board | L | Side by side with the web's |
+| [ ] | **11.14** Races at set times (`race-schedule.ts`, the race server), safety rating, splits | L | A race every two minutes on a local server, driven by two copies |
+| [ ] | **11.15** Accounts: signing in, names and the save on several computers. Last, as it is of use only with a public server | L | On a local server |
+| [ ] | **11.16** The whole milestone's check: cost, memory, hours in a room, sanitizers, made-up messages by the million; the packages with the new library | M | Clean |
+
+For the user to decide, none of it needed before 11.8: where a public room server and boards would run and who pays for it (the web's
+runs on Cloudflare, free for a small group), or whether the program only ever asks for an address; and whether rooms may use the public
+PeerJS broker, as copies of the web game without a server do. Left out: the web's public statistics, usage counter and live count.
+
 ### Later milestones
 
 Split into steps of the same size when we reach them.
 
 | Milestone | Contents | Needs |
 | :-- | :-- | :-- |
-| **11. Online** | Protocol 5 wire format, rooms over WebRTC, fair play in them (`contact-guard.ts`), boards (the HUD's lap board and the career's too), time trials and the weekly challenge, accounts | 8, constraint 4 |
 | **12. Hardware** | Triple screens, HDR output, DualShock 4 and DualSense extras (rumble, light bar, gyro steering, touchpad, DualSense triggers), other wheel brands, OpenXR | 7 |
 | **Packaging** | Linux Flatpak done (P.1, above); releases, Windows and macOS builds in CI so portability doesn't rot | 4, constraint 2 |
 

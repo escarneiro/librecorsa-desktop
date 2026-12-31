@@ -1,0 +1,11 @@
+# net: racing against other people. What goes over the wire and the checks on what comes in. No Qt, SDL or Vulkan here
+find_package(ICU REQUIRED COMPONENTS uc)
+add_library(lcd_net STATIC
+    car_packet.cpp
+    car_packet.hpp
+    driver_code.cpp
+    driver_code.hpp
+    packet_numbers.cpp
+    packet_numbers.hpp)
+target_include_directories(lcd_net PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(lcd_net PUBLIC lcd_content PRIVATE ICU::uc)

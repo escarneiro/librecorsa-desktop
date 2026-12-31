@@ -488,6 +488,9 @@ preceded by a short trial that finds this out (`clip::RateTrial`).
 
 "Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.
 
+Racing against other people is in `net/`, so far only what a car sends the others and the checks on what comes in, against the web's
+own code (`tools/car-packet-reference.ts`; with `WIDE=1` many more, read by `lcd_net_tests` with `LCD_CAR_PACKET_REFERENCE=FILE`).
+
 The career's rules are in `career/`, checked against the web's careers played step by step (`tools/career-reference.ts`; with
 `WIDE=1` many more, read by `lcd_career_tests` with `LCD_CAREER_REFERENCE=FILE`). Career on the title screen shows them; the
 save is `career.json` beside `settings.json`. The career's own cars and circuits aren't here, so its rounds can only be driven with others:
