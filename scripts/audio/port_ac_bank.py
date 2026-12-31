@@ -1828,6 +1828,12 @@ def port_engine_from_bank(
                     part = part if len(part) >= int((LOOP_S + XFADE_S + 0.05) * RATE) else raw_x
                     loop = make_seamless_loop(part, LOOP_S, XFADE_S, RATE)
                 native = rms(raw_x)
+                # `levelFx`: the tracks' chains of an automatic port, which leaves them out of its loops; the bank's other
+                # events are levelled against the engine as it sounds through them (many a mod's EQ lifts it by 5 dB)
+                rec["heard"] = 1.0
+                if rec.get("levelFx"):
+                    through = apply_track_effects(loop, rec["levelFx"], bake_rate(rec, float(cfg.get("idleRpm") or 0.0), limiter))
+                    rec["heard"] = rms(through) / max(1e-9, rms(loop))
                 if rec.get("fx"):
                     # `trackEffects`: the loop through its tracks' chains as heard at its typical rate; the recording's
                     # level taken through them too, so the mix keeps what the chains add
@@ -1861,7 +1867,8 @@ def port_engine_from_bank(
         # a bank whose class plays louder than the common level
         if spec.get("levelDb"):
             scale *= 10.0 ** (float(spec["levelDb"]) / 20.0)
-        scales[view] = scale
+        heard = [sum((native * rec.get("heard", 1.0) * _table_at(rec["gain"], r) * at) ** 2 for rec, native, at in full) for r in grid]
+        scales[view] = scale * float(np.sqrt(np.mean(power) / max(1e-18, np.mean(heard))))
         specs[view] = {}
         files: set[str] = set()
         for layer in ("on", "off"):
@@ -2662,14 +2669,24 @@ def port_events_from_bank(
     manifest["silentEvents"] = silent
 
 
+# What Assetto Corsa's own mixer takes from each kind of a car's events (dB: the volumes of the buses grp_transmission,
+# grp_gear_int... in content/sfx/common.bank, which every car's bank plays through). The engine's events come out 4 dB
+# louder than their buses say, by their second panner (measured with the game's own FMOD 1.8 on eight cars, 0.4 to 9 dB
+# with their equalisers and 4 in the middle; the gears' events as said, to 0.1 dB)
+AC_ENGINE_PAN_DB = 4.0
+AC_MIXER_DB = {"engine_int": -3.0 + AC_ENGINE_PAN_DB, "engine_ext": -4.0 + AC_ENGINE_PAN_DB, "transmission": -11.5, "gear_int": -9.0, "gear_ext": -10.0}
+
+
 def port_auto_events(cfg: dict[str, Any], out_dir: Path, bank: LazyBank, ffmpeg: str | None, manifest: dict[str, Any],
                      scales: dict[str, float], used_samples: set[str]) -> None:
     """An automatic port's transmission and gear changes (`autoEvents`), by port_events_from_bank: at their events' own
-    level against the engine, per view, and silent where the event is. An event that can't be followed is left out, and
+    level against the engine, per view and through the game's mixer (`AC_MIXER_DB`), and silent where the event is. An event that can't be followed is left out, and
     said"""
     tables = FmodEventTables(bank.bank_path)
     # (The GUIDs.txt beside a bank often lists events that it hasn't got)
     names = {path.rsplit("/", 1)[-1] for guid, path in tables.event_paths.items() if guid in tables.events}
+    # (The engine's event can have another name: its view's bus all the same)
+    mixer = {**AC_MIXER_DB, **{cfg["engineFromBank"][v]["event"]: AC_MIXER_DB[f"engine_{v}"] for v in ("int", "ext")}}
     specs: list[tuple[str, dict[str, Any]]] = []
     if "transmission" in names:
         specs.append(("transmission", {"transmission": {"event": "transmission", "auto": True}}))
@@ -2678,7 +2695,7 @@ def port_auto_events(cfg: dict[str, Any], out_dir: Path, bank: LazyBank, ffmpeg:
         specs.append(("gear changes", {"gear": gears, "distanceM": AUTO_HELD["Distance"], "anyGears": True}))
     for what, spec in specs:
         try:
-            port_events_from_bank({**cfg, "eventsFromBank": spec}, out_dir, bank, ffmpeg, manifest, scales, used_samples)
+            port_events_from_bank({**cfg, "eventsFromBank": {**spec, "spatialDb": mixer}}, out_dir, bank, ffmpeg, manifest, scales, used_samples)
         except (KeyError, ValueError, StopIteration) as err:
             print(f"  its {what} couldn't be followed ({type(err).__name__}: {err}): left out", file=sys.stderr)
     manifest.pop("silentEvents", None)
@@ -3976,7 +3993,10 @@ def auto_config_from_events(path: Path, samples: list[dict[str, Any]], limiter: 
     problems = []
     for view, ev in events.items():
         try:
-            mix = auto_engine_view(tables, ev)
+            mix = auto_engine_view(tables, ev, effects=True)
+            for layer in mix["layers"].values():
+                for rec in layer["recordings"]:
+                    rec["levelFx"] = rec.pop("fx", None)
         except ValueError as err:
             problems.append(f"{tables.event_paths.get(ev, view)}: {err}")
             continue
