@@ -96,6 +96,8 @@ add_library(lcd_content STATIC
     driver_record.hpp
     js_json.cpp
     js_json.hpp
+    driver_name.cpp
+    driver_name.hpp
     lap_file.cpp
     lap_file.hpp
     whole_file.cpp

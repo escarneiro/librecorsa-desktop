@@ -11,7 +11,9 @@ namespace lcd::online {
 /// The network, by libdatachannel. It works on threads of its own: what they have to say waits for `heard`
 class RtcWire final : public net::Wire {
 public:
-    RtcWire();
+    /// @param certificates who is trusted to vouch for a server ("wss:"), as PEM. Empty: those the library
+    /// finds by itself, which are none where it was built for another system than this one
+    explicit RtcWire(std::string certificates = {});
     ~RtcWire() override;
 
     void openSocket(const std::string& address) override;
@@ -43,6 +45,7 @@ private:
     Link* link(const std::string& peer) const;
     Link& begin(const std::string& peer, const std::vector<net::IceServer>& ice);
 
+    std::string certificates_;
     std::shared_ptr<Mail> mail_;
     std::unique_ptr<Socket> socket_;
     std::map<std::string, std::unique_ptr<Link>, std::less<>> links_;

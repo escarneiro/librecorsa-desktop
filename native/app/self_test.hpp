@@ -65,6 +65,7 @@ private:
     const char* tryPits();
     /// Other players on the road, over many frames
     /// @param done set at its end
+    const char* tryRoomPage();
     const char* tryOnline(bool& done);
     const char* tryDamage();
     /// The HUD's tyres, fuel and electronics against the car's own

@@ -19,6 +19,7 @@
 #include "app/race_show.hpp"
 #include "app/replay_model.hpp"
 #include "app/rerun.hpp"
+#include "app/room_model.hpp"
 #include "app/show_model.hpp"
 #include "app/soundtrack.hpp"
 #include "app/telemetry_model.hpp"
@@ -83,6 +84,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 
 class QEvent;
@@ -223,6 +225,7 @@ class SceneControls : public QObject {
     Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
     Q_PROPERTY(QObject* telemetry READ telemetry CONSTANT)
     Q_PROPERTY(QObject* mods READ modsPanel CONSTANT)
+    Q_PROPERTY(QObject* room READ roomObject CONSTANT)
     Q_PROPERTY(QObject* music READ musicObject CONSTANT)
     Q_PROPERTY(QObject* careers READ careersObject CONSTANT)
     Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
@@ -245,6 +248,7 @@ public:
         GridStart,
         Garage,
         Conditions,
+        Multiplayer,
         Settings,
         MainMenu,
         RaceSettings,
@@ -606,6 +610,11 @@ public:
     /// The Mods panel's
     ModsModel& mods() { return mods_; }
     QObject* modsPanel() { return &mods_; }
+    /// The Multiplayer page's
+    RoomModel& room() { return *room_; }
+    QObject* roomObject() { return room_.get(); }
+    /// A player without a name of their own gets one, which rooms ask about (the web's `randomDriverProfile`)
+    void makeUpName();
     Soundtrack& music() { return music_; }
     QObject* musicObject() { return &music_; }
     /// Each frame, in the menus as well
@@ -799,6 +808,8 @@ signals:
     void headlightsChanged();
     /// The pause menu's Main menu: the interface asks first, as this ends the drive (`toTitle`)
     void titleAsked();
+    /// Its Multiplayer: the room's page
+    void multiplayerAsked();
     /// The player asked to close the program
     void quitAsked();
     void programRestartAsked();
@@ -944,6 +955,8 @@ private:
     /// The hour a drive starts at
     double startHour() const;
     Weather startWeather() const;
+    /// The picture's own part of a new one
+    void newSky();
     std::optional<std::string> circuitsOwnTime() const;
     /// The hour a drive starts at on the live car, if there is one: the day begins again
     void startDay();
@@ -981,6 +994,12 @@ private:
     void followRoom(double seconds);
     /// What the room's race asks of this car, once it can be done
     void takeRoomOrders();
+    /// The room begins on another circuit than this one, which is here
+    void goToRoomsTrack();
+    /// The host's weather and hour: told, or followed
+    void shareWeather(Clock::time_point now);
+    /// The player's own, with the room's rule over the racing line (the web's room-racing-line.ts)
+    PlayerSettings lineSettings() const;
     void startRoomRace(const net::RaceDesk::Begins& begins);
     /// What every run begins with: nothing held, no page open
     void newRun();
@@ -1285,9 +1304,23 @@ private:
     OtherCars others_;
     std::unique_ptr<OnlineSession> online_;
     std::vector<bool> onlineTheirs_;
+    std::unique_ptr<RoomModel> room_;
     QTimer roomTimer_;
     /// It waits until this player drives
     std::optional<net::RaceDesk::Begins> roomStart_;
+    /// The host's: its drive's weather, as the drive's own thread tells it
+    struct ToldWeather {
+        std::mutex guard;
+        std::optional<Weather::Told> last;
+    };
+    std::shared_ptr<ToldWeather> toldWeather_ = std::make_shared<ToldWeather>();
+    Clock::time_point weatherTold_{};
+    /// A guest's: what the host's began as, and the last that was heard of it
+    std::optional<Weather::Told> roomWeather_;
+    /// The host's drive has the room's weather, not the player's own
+    bool hostedWeather_ = false;
+    /// The room's circuit was asked for
+    std::string trackAsked_;
     /// The room's qualifying is on the screen
     bool roomQualifies_ = false;
     /// For trials: the autopilot drives the room's races too

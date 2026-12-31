@@ -18,10 +18,20 @@ namespace lcd::test {
 /// each other
 class RoomServer {
 public:
-    explicit RoomServer(std::uint16_t port = 0) {
+    /// Its certificate and key, for "wss:"
+    struct Papers {
+        std::string certificate;
+        std::string key;
+    };
+    explicit RoomServer(std::uint16_t port = 0, const std::optional<Papers>& papers = std::nullopt) {
         rtc::WebSocketServer::Configuration how;
         how.port = port;
         how.bindAddress = "127.0.0.1";
+        if (papers) {
+            how.enableTls = true;
+            how.certificatePemFile = papers->certificate;
+            how.keyPemFile = papers->key;
+        }
         server_ = std::make_unique<rtc::WebSocketServer>(how);
         server_->onClient([this](std::shared_ptr<rtc::WebSocket> socket) { take(std::move(socket)); });
     }

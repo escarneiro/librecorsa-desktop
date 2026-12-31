@@ -8,9 +8,11 @@
 #include "sim/drive_thread.hpp"
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -28,14 +30,23 @@ public:
     /// What to go into
     struct Wish {
         /// Of a room server ("wss://.../api")
-        std::string server;
+        std::string server = {};
         /// Of the host's choice, or empty for a new one
-        std::string code;
-        std::string password;
+        std::string code = {};
+        std::string password = {};
         bool hosts = false;
+        /// Without a server: this player's offer is to be made (`hosts`), or the other's is this
+        bool byHand = false;
+        std::string offer = {};
+        /// The player's own, for networks that let nobody through
+        std::optional<net::IceServer> relay = {};
+        /// What the last room of one's own was like
+        std::optional<net::Room::Kept> kept = {};
     };
     /// Whether this program was built with what it takes
     static bool possible();
+    /// For the self-test: the next rooms are on these networks, not on the real one
+    static void setWires(std::function<std::unique_ptr<net::Wire>()> wires);
     /// @throws std::runtime_error when it wasn't
     explicit OnlineSession(const Wish& wish);
     /// For the self-test: no room, but these others on the road, for each picture anew (`pretend`)
@@ -54,6 +65,8 @@ public:
         std::size_t skin = 0;
     };
     void setRoad(const std::optional<Driven>& driven);
+    /// The package that the circuit driven comes from, once its hash is known
+    void setTrackMod(const std::optional<net::ModReference>& mod);
     void setDriver(const PlayerSettings& settings);
     /// Another livery
     void setSkin(std::size_t skin) { skin_ = skin; }
@@ -69,7 +82,13 @@ public:
     void advance(Clock::time_point now, const std::optional<Own>& own,
                  const net::SharedRoad::ModelOf& modelOf, Ground& ground);
 
+    net::Room& room() { return room_; }
     const net::Room& room() const { return room_; }
+    /// What `RoomModel` has to know
+    std::vector<net::RoomNews> news() { return std::exchange(news_, {}); }
+    /// The room begins something on another circuit than the one that is driven: it goes on from there once
+    /// that is the road. None for this one
+    const std::optional<std::string>& wantedTrack() const { return wantedTrack_; }
     /// A room's race and its qualifying
     net::RaceDesk& desk() { return desk_; }
     const net::RaceDesk& desk() const { return desk_; }
@@ -77,6 +96,8 @@ public:
     void restartRace() { room_.restart(std::nullopt); }
     /// The host's: no more qualifying
     void endQualifying() { room_.startRace(); }
+    /// Without a server
+    void takeAnswerByHand(std::string_view answer) { room_.takeAnswerByHand(answer); }
     /// For trials: a room without a server, of one's own
     void offerByHand() { room_.offerByHand(); }
     /// For trials: as the host, this race begins once so many are in the room
@@ -111,6 +132,8 @@ private:
     }
 
     void hear();
+    /// @returns whether it waits for its circuit
+    bool holds(const net::RoomNews& news);
     /// Once, in the log
     void tellResult();
     std::optional<Clock::time_point> momentOf(std::optional<double> ms) const {
@@ -133,6 +156,11 @@ private:
     std::shared_ptr<const RaceState> numbered_;
     std::shared_ptr<const RaceState> numberedFrom_;
     bool told_ = false;
+    std::vector<net::RoomNews> news_;
+    /// The room's start that waits for its circuit
+    std::optional<net::RoomNews> held_;
+    std::optional<std::string> wantedTrack_;
+    std::optional<net::ModReference> mod_;
     std::string trackId_;
     std::string carId_;
     std::string vehicle_;

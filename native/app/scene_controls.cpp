@@ -3,10 +3,12 @@
 #include "app/key_codes.hpp"
 #include "app/title_content.hpp"
 #include "app/ui_cues.hpp"
+#include "content/driver_name.hpp"
 #include "content/shadow_casters.hpp"
 #include "content/standing_car.hpp"
 #include "input/driving_settings.hpp"
 #include "input/free_look.hpp"
+#include "net/room_weather.hpp"
 #include "sim/setup_sheet.hpp"
 
 #include <QDateTime>
@@ -155,6 +157,29 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     connect(this, &SceneControls::contentChanged, this, &SceneControls::carForceChanged);
     connect(this, &SceneControls::liveChanged, this, &SceneControls::menuItemsChanged);
     connect(this, &SceneControls::seatChanged, this, &SceneControls::seatPanelChanged);
+    room_ = std::make_unique<RoomModel>(
+        RoomModel::Hooks{.enter =
+                             [this](const OnlineSession::Wish& wish) {
+                                 if (racing() || careerDrive_)
+                                     toTitle();
+                                 enterRoom(wish);
+                             },
+                         .leave = [this] { leaveRoom(); },
+                         .session = [this] { return online_.get(); },
+                         .settings = [this]() -> const PlayerSettings& { return settings_; },
+                         .change = [this](const PlayerSettings& next) { changeSettings(next); },
+                         .content = [this] { return game_.get(); },
+                         .car = [this] { return carId_; },
+                         .track = [this] { return trackId_; },
+                         .chooseCar = [this](const QString& id) { return chooseCar(id); },
+                         .chooseTrack = [this](const QString& id) { return chooseCircuit(id); },
+                         .newDay = [this] { startDay(); }});
+    connect(room_.get(), &RoomModel::statusChanged, this, &SceneControls::menuItemsChanged);
+    connect(room_.get(), &RoomModel::done, this, &SceneControls::done);
+    connect(room_.get(), &RoomModel::failed, this, [this](const QString& why) {
+        problem_ = why;
+        emit problemChanged();
+    });
     bindings_ = std::make_unique<ControlBindings>(
         ControlBindings::Hooks{.settings = [this]() -> const PlayerSettings& { return settings_; },
                                .change = [this](const PlayerSettings& next) { changeSettings(next); }});
@@ -688,8 +713,7 @@ void SceneControls::setLive(bool live) {
         hud_.forgetBest({.trackId = lapsOf.trackId,
                          .vehicle = lapsOf.vehicle,
                          .modCar = lapsOf.modCar,
-                         // The web's own until a player gives a name: there is nowhere to give one here yet
-                         .driverName = "Driver",
+                         .driverName = settings_.driverName,
                          .driverCode = settings_.driverCode,
                          .geometry = trackGeometryKey(*track_)});
         lapClass_.clear();
@@ -1395,6 +1419,9 @@ std::vector<SceneControls::MenuItem> SceneControls::menu() const {
         out = {Resume, GridStart, EndQualifying, Garage, Conditions, Telemetry, Settings, MainMenu};
     if (menuReplays_)
         out.insert(out.end() - 2, Replay);
+    // Not out of a race of one's own
+    if (OnlineSession::possible() && !careerDrive_ && (online_ || (!racing() && !qualifying())))
+        out.insert(out.end() - 2, Multiplayer);
     if (careerDrive_) {
         // On its own terms, and in its own weather
         std::erase(out, RaceSettings);
@@ -1412,6 +1439,9 @@ std::vector<SceneControls::MenuItem> SceneControls::menu() const {
     } else if (roomQualifies_ && online_->room().isHost()) {
         out.insert(out.begin() + 2, EndQualifying);
     }
+    // The room's, chosen on its page
+    if (online_ && online_->room().lobby())
+        std::erase(out, Conditions);
     return out;
 }
 
@@ -1445,6 +1475,9 @@ QStringList SceneControls::menuItems() const {
             break;
         case MenuItem::Replay:
             out.append(QStringLiteral("Watch replay"));
+            break;
+        case MenuItem::Multiplayer:
+            out.append(QStringLiteral("Multiplayer"));
             break;
         case MenuItem::Settings:
             out.append(QStringLiteral("Settings"));
@@ -1543,6 +1576,9 @@ void SceneControls::choose(int item) {
         else
             openReplay();
         break;
+    case MenuItem::Multiplayer:
+        emit multiplayerAsked();
+        break;
     case MenuItem::Settings:
         emit settingsAsked();
         break;
@@ -1593,6 +1629,12 @@ void SceneControls::setOthers(std::vector<OtherCars::Kind> kinds, std::size_t ca
 }
 
 void SceneControls::startRace() {
+    if (online_ && online_->room().lobby()) {
+        // Its seats are for the room's drivers
+        problem_ = QStringLiteral("Leave the room first to race the computer's drivers");
+        emit problemChanged();
+        return;
+    }
     if (!careerDrive_)
         carBrowser_->takePick();
     if (loading_) {
@@ -1654,6 +1696,11 @@ void SceneControls::toTitle() {
 }
 
 void SceneControls::askCareer(const std::string& id, CareerDrive::Mode mode) {
+    if (online_ && online_->room().lobby()) {
+        problem_ = QStringLiteral("Leave the room first to go on with your career");
+        emit problemChanged();
+        return;
+    }
     const career::Career* career = careers_.save().find(id);
     const std::optional<CareerDrive::Place> at =
         career != nullptr ? CareerDrive::placeOf(*career, mode) : std::nullopt;
@@ -1879,7 +1926,23 @@ RaceDrivers SceneControls::raceDrivers() const {
 }
 
 PlayerSettings SceneControls::daySettings() const {
-    return careerDrive_ ? careerDrive_->day(settings_) : settings_;
+    if (careerDrive_)
+        return careerDrive_->day(settings_);
+    PlayerSettings day = settings_;
+    if (online_ && online_->room().isHost()) {
+        // What the host has chosen for the room; the player's own stays as it is
+        const net::RoomSettings& room = online_->room().settings();
+        if (room.weather && *room.weather != day.weather) {
+            day.weather = *room.weather;
+            day.forecast.clear();
+        }
+        if (room.timeOfDay) {
+            day.timeOfDay = *room.timeOfDay;
+            day.timeOfDayChosen = true;
+        }
+        day.timeScale = room.timePace.value_or(day.timeScale);
+    }
+    return day;
 }
 
 std::optional<career::Championship> SceneControls::championship() {
@@ -2037,6 +2100,13 @@ void SceneControls::setSettings(const QVariantMap& changes) {
             next.wheel.typeChosen = true;
         }
         const QVariant& v = it.value();
+        // Given by the player: a made-up name takes its code with it, and either ends that
+        if (key == "profile.name") {
+            nameDriver(next, v.toString().toStdString());
+            continue;
+        }
+        if (key == "profile.code")
+            next.driverNameMadeUp = false;
         SettingValue value;
         if (v.typeId() == QMetaType::Bool)
             value = v.toBool();
@@ -2829,6 +2899,8 @@ void SceneControls::startIn(WeatherKind kind) {
 }
 
 Weather SceneControls::startWeather() const {
+    if (roomWeather_)
+        return {track_->length(), *roomWeather_};
     const PlayerSettings day = daySettings();
     return {track_->length(),
             {.kind = givenWeather_.value_or(weatherOf(day.weather).value_or(WeatherKind::Clear)),
@@ -2841,12 +2913,16 @@ Weather SceneControls::startWeather() const {
              .rubberPace = day.gripPace}};
 }
 
-void SceneControls::startDay() {
+void SceneControls::newSky() {
     skyAt_ = {};
     // No rain is left from the weather before
     glassWater_.clear();
     wiperSwitch_ = {};
     clouds_.reset();
+}
+
+void SceneControls::startDay() {
+    newSky();
     if (live_)
         live_->ask([weather = startWeather()](DrivenCar& car) { car.setWeather(weather); });
     emit conditionsChanged();
@@ -3504,7 +3580,7 @@ SceneState SceneControls::drawn() {
     throwUp(state.frozen ? 0.0 : seconds, car, state);
     state.spray = spray_.seen();
     if (live_ && !rerun_ && !preRace_.playing() && !show_.takesScreen()) {
-        lineGuide_.advance(state.frozen ? 0.0 : seconds, live_->state(), settings_,
+        lineGuide_.advance(state.frozen ? 0.0 : seconds, live_->state(), online_ ? lineSettings() : settings_,
                            hud_.gameModel().wantsCorner());
         hud_.gameModel().setCorner(lineGuide_.corner());
     } else
@@ -3717,8 +3793,13 @@ void SceneControls::leaveRoom() {
     roomTimer_.stop();
     disconnect(&roomTimer_, nullptr, this, nullptr);
     online_.reset();
+    roomStart_.reset();
+    const bool otherWeather = std::exchange(roomWeather_, std::nullopt).has_value() || hostedWeather_;
+    hostedWeather_ = false;
     if (live_)
         live_->setOnline({}, Clock::now());
+    if (otherWeather)
+        startDay();
     others_.setContent({}, 0, *track_);
     gatherSounds();
 }
@@ -3726,6 +3807,7 @@ void SceneControls::leaveRoom() {
 void SceneControls::joinRoad() {
     if (!online_)
         return;
+    trackAsked_.clear();
     onlineTheirs_.clear();
     if (!data_) {
         online_->setRoad(std::nullopt);
@@ -3786,6 +3868,14 @@ void SceneControls::followRoom(double seconds) {
         groundShown());
     if (live_ && online_->road() != nullptr)
         live_->setOnline(online_->road()->forDrive(), now);
+    shareWeather(now);
+    room_->follow(now);
+    if (room_->over()) {
+        leaveRoom();
+        room_->ended();
+        return;
+    }
+    goToRoomsTrack();
     takeRoomOrders();
     if (!live_)
         return;
@@ -3796,6 +3886,97 @@ void SceneControls::followRoom(double seconds) {
         live_->setQualifying(qualifies);
     if (std::exchange(roomQualifies_, qualifies.has_value()) != roomQualifies_)
         emit menuItemsChanged();
+}
+
+void SceneControls::shareWeather(Clock::time_point now) {
+    net::Room& room = online_->room();
+    if (!room.lobby())
+        return;
+    if (room.isHost()) {
+        const net::RoomSettings& chosen = room.settings();
+        hostedWeather_ = chosen.weather || chosen.timeOfDay || chosen.timePace;
+        // The lobby is told every other second
+        if (now - weatherTold_ < std::chrono::milliseconds(500))
+            return;
+        weatherTold_ = now;
+        std::optional<Weather::Told> told;
+        if (live_) {
+            live_->ask([slot = toldWeather_](DrivenCar& car) {
+                if (!car.weather())
+                    return;
+                Weather::Told is = car.weather()->told();
+                const std::scoped_lock lock(slot->guard);
+                slot->last = std::move(is);
+            });
+            const std::scoped_lock lock(toldWeather_->guard);
+            told = std::exchange(toldWeather_->last, std::nullopt);
+        } else {
+            told = startWeather().told();
+        }
+        if (told)
+            room.setWeather(net::roomWeather(*told));
+        return;
+    }
+    const std::optional<net::RoomWeather>& said = room.lobby()->weather;
+    if (!said || (roomWeather_ && now - weatherTold_ < std::chrono::milliseconds(1500)))
+        return;
+    Weather::Told told = net::weatherOf(*said);
+    // The same lobby again
+    if (roomWeather_ && told.passed == roomWeather_->passed && told.start == roomWeather_->start)
+        return;
+    weatherTold_ = now;
+    const bool other = !roomWeather_ || roomWeather_->start != told.start;
+    roomWeather_ = std::move(told);
+    if (live_)
+        live_->ask([is = *roomWeather_](DrivenCar& car) {
+            if (car.weather())
+                car.weather()->hear(is);
+        });
+    if (other) {
+        newSky();
+        emit conditionsChanged();
+    }
+}
+
+PlayerSettings SceneControls::lineSettings() const {
+    const net::Room& room = online_->room();
+    if (!room.lobby())
+        return settings_;
+    const std::optional<net::RoomRules>& rules =
+        room.race() && room.race()->rules ? room.race()->rules : room.lobbySettings().rules;
+    PlayerSettings out = settings_;
+    switch (rules ? rules->racingLine.value_or(net::LineRule::Player) : net::LineRule::Player) {
+    case net::LineRule::Off:
+        out.racingLine = false;
+        // Braking's colour on it would be the line
+        out.line.edgeColour = "white";
+        break;
+    case net::LineRule::Zones:
+        out.racingLine = true;
+        out.line.shows = "zones";
+        break;
+    case net::LineRule::Player:
+        break;
+    }
+    return out;
+}
+
+void SceneControls::goToRoomsTrack() {
+    const std::optional<std::string>& wanted = online_->wantedTrack();
+    if (!wanted || loading_ || !room_->hasTrack(online_->room().lobbySettings()) || wanted == trackAsked_)
+        return;
+    trackAsked_ = *wanted;
+    if (live_)
+        toTitle();
+    chooseCircuit(QString::fromStdString(*wanted));
+}
+
+void SceneControls::makeUpName() {
+    if (!settingsFile_ || !settingsFile_->nameless())
+        return;
+    makeUpDriver(settings_, [] { return QRandomGenerator::global()->generateDouble(); });
+    saveSettings();
+    emit settingsChanged();
 }
 
 void SceneControls::takeRoomOrders() {
@@ -4123,6 +4304,15 @@ void SceneControls::nameOthers(const CarPose& car, const SceneState& state) {
         about.radar = settings_.radar && (race == nullptr || race->phase != RaceState::Phase::Lights);
         about.names = settings_.carNames && picture_.width > 0.0 && picture_.height > 0.0;
     }
+    std::vector<int> connections;
+    if (roomRacing()) {
+        const std::vector<net::RoomRace::Driver> drivers = online_->desk().race()->drivers();
+        const std::vector<std::size_t> numbers = online_->numbers();
+        connections.assign(OnlineSession::kNumbers, -1);
+        for (std::size_t i = 1; i < drivers.size(); i++)
+            connections[numbers[i]] = room_->steps(drivers[i].peer).value_or(0);
+    }
+    hud_.gameModel().setConnections(std::move(connections));
     hud_.setAbout(about, race, raceDrivers());
 }
 

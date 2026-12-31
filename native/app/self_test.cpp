@@ -10,6 +10,7 @@
 #include "core/js_text.hpp"
 #include "net/car_sign.hpp"
 #include "sim/setup_sheet.hpp"
+#include "tests/made_up_wire.hpp"
 
 #include <QBuffer>
 #include <QClipboard>
@@ -29,6 +30,7 @@
 #include <QMouseEvent>
 #include <QQmlContext>
 #include <QQmlExpression>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QTemporaryDir>
 #include <QThread>
@@ -3300,6 +3302,19 @@ const char* SelfTest::tryInput() {
         // There if the car has been there for a second
         if (scene.menuChoice() == menuPlace("Watch replay"))
             press(Qt::Key_Down);
+        if (scene.menuChoice() == menuPlace("Multiplayer")) {
+            press(Qt::Key_Return);
+            QCoreApplication::processEvents();
+            auto* page = window_.overlay()->root()->findChild<QQuickItem*>("multiplayerScreen");
+            if (page == nullptr || !page->isVisible() || visibleItem(page, "roomHost") == nullptr)
+                return "the pause menu's Multiplayer didn't open its page";
+            press(Qt::Key_Escape);
+            if (page->isVisible() || !scene.paused() || scene.menuChoice() != menuPlace("Multiplayer"))
+                return "Esc didn't close Multiplayer onto the pause menu";
+            press(Qt::Key_Down);
+        } else if (scene.room().possible()) {
+            return "the pause menu has no Multiplayer";
+        }
         press(Qt::Key_Return);
         QCoreApplication::processEvents();
         const auto* settingsScreen = window_.overlay()->root()->findChild<QQuickItem*>("settingsScreen");
@@ -3396,11 +3411,11 @@ const char* SelfTest::tryInput() {
         if (item("railRace") == nullptr || !item("railRace")->hasActiveFocus())
             return "Down from Drive didn't reach Race AI";
         press(Qt::Key_Down);
-        if (!item("railTelemetry")->hasActiveFocus())
-            return "Down from Race AI didn't reach Lap telemetry";
+        if (!item("railMultiplayer")->hasActiveFocus())
+            return "Down from Race AI didn't reach Multiplayer";
         press(Qt::Key_Down);
         if (!item("railCircuit")->hasActiveFocus())
-            return "Down from Lap telemetry didn't reach Circuit";
+            return "Down from Multiplayer didn't reach Circuit";
         press(Qt::Key_Return);
         if (!panelArea->isVisible())
             return "Enter on Circuit didn't open its panel";
@@ -3420,6 +3435,8 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Escape);
         if (panelArea->isVisible())
             return "Esc didn't close Mods";
+        if (const char* problem = tryRoomPage())
+            return problem;
         if (const char* problem = tryMusic())
             return problem;
         if (const char* problem = tryCareer())
@@ -5514,6 +5531,217 @@ const char* SelfTest::tryCarsAbout() {
     if (hud->radarOpacity() != 1.0 || !hud->radar().right)
         return "the radar doesn't show a car beside";
     return nullptr;
+}
+
+const char* SelfTest::tryRoomPage() {
+    SceneControls& scene = window_.scene();
+    RoomModel& room = scene.room();
+    if (!room.possible())
+        return nullptr;
+    QQuickItem* root = window_.overlay()->root();
+    const PlayerSettings before = scene.settings();
+    const auto item = [root](const char* name) { return visibleItem(root, name); };
+    const auto text = [&](const char* name) {
+        const QQuickItem* there = item(name);
+        return there != nullptr ? there->property("text").toString() : QStringLiteral("(not there)");
+    };
+    const auto push = [&](const char* name) {
+        QQuickItem* there = item(name);
+        if (there == nullptr || !there->isEnabled())
+            return false;
+        there->forceActiveFocus();
+        pressKey(Qt::Key_Return);
+        return true;
+    };
+    const auto status = [&](const char* what) { return room.status()[what]; };
+    test::MadeUpWire* wire = nullptr;
+    OnlineSession::setWires([&wire] {
+        auto made = std::make_unique<test::MadeUpWire>();
+        wire = made.get();
+        return made;
+    });
+    // What was said is heard as a picture is made
+    const auto hear = [&] {
+        scene.state();
+        QCoreApplication::sendPostedEvents();
+    };
+    const auto end = [&](const char* problem) {
+        scene.leaveRoom();
+        OnlineSession::setWires({});
+        scene.changeSettings(before);
+        return problem;
+    };
+
+    PlayerSettings unnamed = before;
+    unnamed.driverName = "Apex Falcon 100";
+    unnamed.driverNameMadeUp = true;
+    unnamed.driverNameAsked = false;
+    unnamed.hideRoomCode = false;
+    scene.changeSettings(unnamed);
+    if (!push("railMultiplayer") || item("roomHost") == nullptr)
+        return end("Multiplayer on the title screen didn't open the room's page");
+    if (item("lobbySettings") != nullptr || item("roomCode") != nullptr)
+        return end("the room's page shows a room before there is one");
+    if (!push("roomHost") || !room.asksName() || scene.online() != nullptr)
+        return end("the first room doesn't ask for the player's name");
+    room.giveName(" Ana Lima ");
+    if (scene.settings().driverName != "Ana Lima" || !scene.settings().driverNameAsked ||
+        scene.online() == nullptr || wire == nullptr || wire->opened.size() != 1)
+        return end("the name that was given isn't kept, or no room is opened after it");
+    wire->server(R"({"t":"welcome","iceServers":[]})");
+    hear();
+    if (status("state") != "waiting" || text("roomCode").size() != 6 || item("roomStart") == nullptr ||
+        item("lobbySettings") == nullptr || item("roomHost") != nullptr)
+        return end("an open room isn't shown with its code and settings");
+
+    // Somebody comes
+    const auto come = [&](const std::string& id, const char* name, const char* peer) {
+        const std::string link = "room_guest_" + id;
+        wire->server(R"({"t":"signal","from":")" + id + R"(","data":{"sdp":{"type":"offer","sdp":"x"}}})");
+        hear();
+        wire->link(link);
+        hear();
+        net::Hello hello;
+        hello.name = name;
+        hello.code = "BOB";
+        hello.vehicle = "vw-scirocco-gtx";
+        hello.track = scene.trackId().toStdString();
+        hello.protocol = net::kProtocol;
+        hello.physics = 9;
+        hello.knowsTimedRaces = true;
+        wire->say(net::wire::PeerText{link, net::writeEnvelope({hello, peer, {}})});
+        hear();
+    };
+    come("0123456789ab", "Bob", "peer_bob");
+    if (room.players().size() != 2 || room.players()[1].toMap()["name"] != "Bob")
+        return end("a player who came isn't in the room");
+    if (item("roomKick1") == nullptr || item("roomKick0") != nullptr)
+        return end("a player who came isn't on the page");
+
+    // The host's choices, on the page and to the others
+    wire->messages.clear();
+    room.set("laps", "7");
+    room.set("weather", "heavy_rain");
+    room.set("timeOfDay", "night");
+    hear();
+    QQuickItem* laps = item("room-laps");
+    if (laps == nullptr || laps->property("value").toInt() != 7 ||
+        std::ranges::none_of(wire->messages, [](const auto& said) {
+            return said.second.find("\"laps\":7") != std::string::npos;
+        }))
+        return end("the host's laps aren't on the page, or the others aren't told");
+    if (!scene.raining() || scene.settings().weather != before.weather)
+        return end("the room's weather isn't over the host's circuit, or became the player's own");
+    room.set("carClass", "f1");
+    hear();
+    if (room.warnings()["car"].toString().isEmpty() || item("roomCarWarning") == nullptr)
+        return end("a car of another class isn't told that it is one");
+    // Greyed out with its reason, it can still be reached
+    if (item("roomStart")->property("reason").toString().isEmpty() || !push("roomStart") ||
+        scene.online()->room().starting())
+        return end("a car of another class may start the room's race");
+    room.set("carClass", "any");
+    hear();
+    if (!item("roomStart")->property("reason").toString().isEmpty())
+        return end("the race can't be started with a car that is let in");
+    scene.setSettings({{"desktop.hideRoomCode", true}});
+    hear();
+    if (text("roomCode").contains(QRegularExpression("[A-Z0-9]")))
+        return end("streamer mode shows the room's code");
+    scene.setSettings({{"desktop.hideRoomCode", false}});
+    // While the countdown runs nothing changes any more
+    if (!push("roomStart") || !scene.online()->room().starting())
+        return end("Start race doesn't start the countdown");
+    room.set("laps", "9");
+    hear();
+    if (scene.online()->room().settings().laps != 7)
+        return end("the race's laps change while it begins");
+    room.callOff();
+    hear();
+    // Out with somebody, once it was asked
+    if (!push("roomKick1") || room.players().size() != 2)
+        return end("Kick doesn't ask first");
+    if (auto* card = root->findChild<QObject*>("roomKickCard"))
+        QMetaObject::invokeMethod(card, "finish", Q_ARG(QVariant, QVariant("confirmed")));
+    hear();
+    if (room.players().size() != 1)
+        return end("a player who was kicked is still there");
+    come("0123456789ac", "Cara", "peer_cara");
+    if (room.players().size() != 2)
+        return end("nobody can come after somebody was kicked");
+    // Leaving somebody asks first
+    if (!push("roomLeave") || scene.online() == nullptr)
+        return end("closing a room with somebody in it doesn't ask");
+    if (auto* card = root->findChild<QObject*>("roomLeaveCard"))
+        QMetaObject::invokeMethod(card, "finish", Q_ARG(QVariant, QVariant("confirmed")));
+    hear();
+    if (scene.online() != nullptr || status("state") != "idle" || item("roomHost") == nullptr)
+        return end("the room isn't closed after its question");
+    if (scene.raining())
+        return end("the room's rain stays after it");
+
+    // Into somebody else's, on a circuit that isn't here
+    QQuickItem* code = item("roomJoinCode");
+    if (code == nullptr)
+        return end("there is nowhere to type a room's code");
+    code->setProperty("text", "abc");
+    if (!push("roomJoin") || wire->opened.size() != 1 || code->property("text") != "ABC")
+        return end("Join doesn't go into the room of that code");
+    wire->server(R"({"t":"password","wrong":false})");
+    hear();
+    if (item("roomJoinPassword") == nullptr || code->property("error").toString().isEmpty())
+        return end("a room's password isn't asked for");
+    item("roomJoinPassword")->setProperty("text", "pw");
+    if (!push("roomJoin"))
+        return end("a room can't be joined again with its password");
+    wire->server(R"({"t":"welcome","iceServers":[]})");
+    hear();
+    wire->server(R"({"t":"signal","data":{"sdp":{"type":"answer","sdp":"x"}}})");
+    wire->link("room_host");
+    hear();
+    net::Lobby lobby;
+    lobby.host = "peer_carl";
+    lobby.protocol = net::kProtocol;
+    lobby.physics = 9;
+    lobby.settings.track = "a-circuit-from-later";
+    lobby.settings.laps = 12;
+    lobby.players.resize(2);
+    lobby.players[0].peer = "peer_carl";
+    lobby.players[0].name = "Carl";
+    lobby.players[1].peer = scene.online()->room().peer();
+    lobby.players[1].name = "Ana Lima";
+    wire->say(net::wire::PeerText{"room_host", net::writeEnvelope({lobby, "peer_carl", {}})});
+    hear();
+    if (room.players().size() != 2 || item("roomReady") == nullptr || item("roomStart") != nullptr ||
+        item("room-laps") != nullptr)
+        return end("a guest doesn't see the host's room as such");
+    if (room.choices()["laps"] != "12" || item("roomReady")->isEnabled() ||
+        item("roomCircuitWarning") == nullptr || item("roomSwitchCircuit") != nullptr)
+        return end("a guest without the room's circuit isn't told, or may be ready");
+    lobby.settings.track = scene.trackId().toStdString();
+    wire->say(net::wire::PeerText{"room_host", net::writeEnvelope({lobby, "peer_carl", {}})});
+    hear();
+    if (item("roomCircuitWarning") != nullptr || !push("roomReady") ||
+        std::ranges::none_of(wire->messages,
+                             [](const auto& said) { return said.second.find("ready") != std::string::npos; }))
+        return end("a guest can't say that they are ready");
+    // Put out by the host: told why, until it is read
+    wire->say(net::wire::PeerText{
+        "room_host", net::writeEnvelope({net::Refused{net::Refused::Why::Kicked, {}, {}}, "peer_carl", {}})});
+    hear();
+    if (scene.online() != nullptr || room.left()["title"].toString().isEmpty() ||
+        item("roomJoinCode") == nullptr)
+        return end("a guest who was put out isn't told so");
+    room.dismissLeft();
+    if (auto* card = root->findChild<QObject*>("roomLeftCard"))
+        QMetaObject::invokeMethod(card, "close");
+    QCoreApplication::sendPostedEvents();
+    if (!room.left().isEmpty())
+        return end("what was read is told again");
+    pressKey(Qt::Key_Escape);
+    if (item("railMultiplayer") == nullptr)
+        return end("Esc didn't close the room's page");
+    return end(nullptr);
 }
 
 const char* SelfTest::tryOnline(bool& done) {

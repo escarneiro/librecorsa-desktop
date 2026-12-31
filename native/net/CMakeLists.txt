@@ -9,6 +9,8 @@ add_library(lcd_net STATIC
     checks.hpp
     driver_code.cpp
     driver_code.hpp
+    lobby_view.cpp
+    lobby_view.hpp
     messages.cpp
     messages.hpp
     packet_numbers.cpp
@@ -28,6 +30,8 @@ add_library(lcd_net STATIC
     room_connection.cpp
     room_connection.hpp
     room_race.cpp
+    room_weather.cpp
+    room_weather.hpp
     room_race.hpp
     shared_road.cpp
     shared_road.hpp

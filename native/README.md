@@ -491,7 +491,9 @@ preceded by a short trial that finds this out (`clip::RateTrial`).
 
 Racing against other people is in `net/` (what is said between the players, the checks on what comes in, the way into a room) and
 `online/` (the network, by libdatachannel, which the build fetches from GitHub at a fixed version; `-DLCD_ONLINE=OFF` builds without
-it). Nothing in the program uses it yet. The web's own code is the reference (`tools/car-packet-reference.ts`,
+it). Multiplayer, on the title screen and in the pause menu, opens a private room or joins one by its code, on the web version's own
+room server; Settings › Driver takes the address of another. Players of the web version itself can't be met: their cars drive by
+other physics. The web's own code is the reference (`tools/car-packet-reference.ts`,
 `room-messages-reference.ts`; with `WIDE=1` many more, read by `lcd_net_tests` with `LCD_CAR_PACKET_REFERENCE=FILE` and
 `LCD_ROOM_MESSAGES_REFERENCE=FILE`). `lcd_online_tests` meets over the real network of this computer; with
 `LCD_ROOM_SERVER=ws://127.0.0.1:8787/api` at the web's own server, run here by `wrangler dev` in `cloudflare/`.

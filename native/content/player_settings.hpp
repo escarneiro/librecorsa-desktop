@@ -324,6 +324,9 @@ struct TinyPedalSettings {
     bool operator==(const TinyPedalSettings&) const = default;
 };
 
+/// LibreCorsa's own room server
+inline constexpr const char* kRoomServer = "wss://librecorsa.org/api";
+
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
     /// reads as none), or none for the car's own
@@ -459,6 +462,20 @@ struct PlayerSettings {
     /// How many cars of a field are drawn, the nearest: "auto" (`usualMostCars`), "0" for all of them, "20",
     /// "12", "8" or "4" (`graphics.maxVisibleCars`, a number there)
     std::string mostCars = "auto";
+    /// What others see of the player (`profile.name`), whether the program made it up (`generated`), and
+    /// whether they were asked for one before a room (`desktop.nameAsked`)
+    std::string driverName = "Driver";
+    bool driverNameMadeUp = false;
+    bool driverNameAsked = false;
+    /// Where rooms are opened (`desktop.roomServer`): by default the web version's, with its owner's leave.
+    /// As typed (`net::socketBase`); "" for none
+    std::string roomServer = kRoomServer;
+    /// A relay of the player's own for networks that let nobody through (`desktop.relay`): "turn:..." or ""
+    std::string relay;
+    std::string relayUser;
+    std::string relayPassword;
+    /// A room's code isn't shown (`desktop.hideRoomCode`)
+    bool hideRoomCode = false;
     /// The driver in the race's tables (`profile`): three capitals, and "#RRGGBB"
     std::string driverCode = "DRV";
     std::string driverColour = "#E10600";
@@ -581,9 +598,12 @@ public:
     const std::filesystem::path& path() const { return path_; }
     /// What went wrong on the last load, if anything (to tell the player)
     const std::string& problem() const { return problem_; }
+    /// The player hasn't been given a name of their own yet, nor kept the usual one (`makeUpDriver`)
+    bool nameless() const { return nameless_; }
 
 private:
     std::filesystem::path path_;
+    bool nameless_ = false;
     std::string problem_;
 };
 

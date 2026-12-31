@@ -219,9 +219,10 @@ int main(int argc, char** argv) {
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
-    const QCommandLineOption roomServer(
-        "room-server",
-        "A room server's address, ws://127.0.0.1:8787/api say, for --room-host and --room-join.", "address");
+    const QCommandLineOption roomServer("room-server",
+                                        "A room server's address, ws://127.0.0.1:8787/api say, for "
+                                        "--room-host and --room-join; the settings' own without it.",
+                                        "address");
     const QCommandLineOption roomHost(
         "room-host",
         "With --player or --autopilot: opens a room of that code there, or of a new one for \"-\".", "code");
@@ -564,6 +565,8 @@ int main(int argc, char** argv) {
             window.scene().useLaps(lcd::LapFiles(settings.parent_path() / "laps"));
             window.scene().useRecord(lcd::DriverRecord(settings.parent_path()));
             window.scene().careers().useFolder(settings.parent_path());
+            window.scene().room().useFile(settings.parent_path() / "room.json");
+            window.scene().makeUpName();
         }
         if (options.isSet(careerStandIns)) {
             QFile file(options.value(careerStandIns));
@@ -630,13 +633,13 @@ int main(int argc, char** argv) {
             if (options.isSet(roomHost) || options.isSet(roomJoin)) {
                 const bool hosts = options.isSet(roomHost);
                 const QString code = options.value(hosts ? roomHost : roomJoin);
-                if (!options.isSet(roomServer))
-                    return fail("A room needs --room-server");
                 try {
-                    window.scene().enterRoom({.server = options.value(roomServer).toStdString(),
-                                              .code = code == "-" ? std::string() : code.toStdString(),
-                                              .password = {},
-                                              .hosts = hosts});
+                    lcd::OnlineSession::Wish wish;
+                    wish.server = options.isSet(roomServer) ? options.value(roomServer).toStdString()
+                                                            : window.scene().settings().roomServer;
+                    wish.code = code == "-" ? std::string() : code.toStdString();
+                    wish.hosts = hosts;
+                    window.scene().enterRoom(wish);
                 } catch (const std::exception& e) {
                     return fail(QString::fromUtf8(e.what()));
                 }

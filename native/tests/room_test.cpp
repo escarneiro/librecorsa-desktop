@@ -465,6 +465,34 @@ TEST_CASE("a guest that is let go is told why, and then its link is cut") {
     CHECK(host.wire.dropped == std::vector<std::string>{host.link});
 }
 
+TEST_CASE("a room's settings are its host's, also for a guest") {
+    net::RoomSettings own;
+    own.track = "test_pad";
+    own.laps = 33;
+    own.collisions = net::Collisions::On;
+    Seat guest(false, "peer_1");
+    guest.room.settle(own);
+    net::Lobby lobby;
+    lobby.host = "peer_0";
+    lobby.protocol = net::kProtocol;
+    lobby.physics = 5;
+    lobby.settings.track = "monza";
+    lobby.settings.laps = 12;
+    lobby.settings.collisions = net::Collisions::Off;
+    lobby.players.resize(2);
+    lobby.players[0].peer = "peer_0";
+    lobby.players[1].peer = "peer_1";
+    guest.hears(lobby, "peer_0");
+    REQUIRE(guest.room.lobby());
+    CHECK(guest.room.lobbySettings().track == "monza");
+    CHECK(guest.room.lobbySettings().laps == 12);
+    CHECK(guest.room.lobbySettings().collisions == net::Collisions::Off);
+    Seat host(true, "peer_0");
+    host.room.settle(own);
+    CHECK(host.room.lobbySettings().laps == 33);
+    CHECK(host.room.lobbySettings().track == "test_pad");
+}
+
 TEST_CASE("a guest told to go is out of the room, and knows it") {
     Seat guest(false, "peer_1");
     guest.hears(net::Refused{net::Refused::Why::Kicked, {}, {}}, "peer_0");

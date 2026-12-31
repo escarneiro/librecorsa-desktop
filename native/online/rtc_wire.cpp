@@ -117,7 +117,8 @@ struct RtcWire::Link {
     void failed() const { mail->put(number, wire::LinkState{wire::LinkState::State::Failed, peer}); }
 };
 
-RtcWire::RtcWire() : mail_(std::make_shared<Mail>()) {
+RtcWire::RtcWire(std::string certificates)
+    : certificates_(std::move(certificates)), mail_(std::make_shared<Mail>()) {
     // It says what went wrong through its callbacks: nothing on the terminal but what must not happen
     rtc::InitLogger(rtc::LogLevel::Fatal);
 }
@@ -131,6 +132,8 @@ void RtcWire::openSocket(const std::string& address) {
     const std::uint64_t number = ++made_;
     rtc::WebSocket::Configuration how;
     how.connectionTimeout = 10s;
+    if (!certificates_.empty())
+        how.caCertificatePemFile = certificates_;
     try {
         auto made = std::make_unique<Socket>();
         made->number = number;

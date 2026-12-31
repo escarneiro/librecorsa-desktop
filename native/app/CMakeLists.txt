@@ -65,6 +65,8 @@ add_executable(librecorsa-desktop
     soundtrack.hpp
     online_session.cpp
     online_session.hpp
+    package_hashes.cpp
+    package_hashes.hpp
     program_restart.cpp
     program_restart.hpp
     qml_overlay.cpp
@@ -96,6 +98,8 @@ add_executable(librecorsa-desktop
     replay_trace_item.hpp
     render_window.cpp
     render_window.hpp
+    room_model.cpp
+    room_model.hpp
     scene_controls.cpp
     scene_controls.hpp
     screen_painter.cpp
@@ -208,6 +212,13 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/race/PodiumBoard.qml
     qml/race/PodiumNames.qml
     qml/race/QualifyingGrid.qml
+    qml/online/DriversCard.qml
+    qml/online/LobbyRow.qml
+    qml/online/LobbySettings.qml
+    qml/online/MoreWays.qml
+    qml/online/MultiplayerScreen.qml
+    qml/online/RoomCard.qml
+    qml/online/RoomPage.qml
     qml/race/RacePanel.qml
     qml/race/Broadcast.qml
     qml/race/ControlNotice.qml

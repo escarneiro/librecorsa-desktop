@@ -235,6 +235,8 @@ add_executable(lcd_net_tests
     room_messages_test.cpp
     room_race_test.cpp
     room_test.cpp
+    lobby_view_test.cpp
+    room_weather_test.cpp
     shared_road_test.cpp)
 target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 target_link_libraries(lcd_net_tests PRIVATE lcd_net nlohmann_json::nlohmann_json)

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 /// A session's weather and what it does to the road (the web's `sim/weather.ts`): the hour, clouds, rain,
 /// wind, the air's and the road's temperatures, and the water on the road, which rain brings and which runs
@@ -53,12 +54,34 @@ public:
         /// On the road at the start, and how fast that changes (`RoadRubber`)
         double rubber = kUsualRubber;
         double rubberPace = 1.0;
+
+        bool operator==(const Start&) const = default;
+    };
+    /// How it is somewhere, for another computer to follow (the web's `WeatherSyncState`)
+    struct Told {
+        Start start{};
+        double hour = 14.0;
+        double passed = 0.0;
+        double cloud = 0.0;
+        double rain = 0.0;
+        double water = 0.0;
+        double road = 0.0;
+        /// Of `water`, on the racing line; empty if not said
+        std::vector<double> onLine{};
     };
     /// @param length the lap's, in metres
     Weather(double length, const Start& start);
 
     /// The rubber on the road, which the cars change
     RoadRubber rubber;
+
+    Told told() const;
+    /// As it is told
+    Weather(double length, const Told& told);
+    /// The same weather elsewhere (`applySync`). Another start restarts this one there; otherwise it goes
+    /// half the way, so that nothing jumps
+    /// @returns whether it restarted
+    bool hear(const Told& other);
 
     /// As it began
     void restart();
@@ -88,6 +111,7 @@ public:
 
 private:
     std::size_t part(double s) const;
+    void near(const Told& other, double share);
     void follow(const ForecastNow& now);
 
     double length_;

@@ -4,9 +4,14 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <random>
 #include <string>
@@ -31,8 +36,10 @@ double nowMs() {
 
 /// Somebody with the program open
 struct Player {
-    explicit Player(const std::string& server, RoomConnection::Tokens secrets = RoomConnection::newTokens())
-        : room(wire, std::move(secrets), server, [this] { return chance(random); }) {}
+    explicit Player(const std::string& server, RoomConnection::Tokens secrets = RoomConnection::newTokens(),
+                    std::string certificates = {})
+        : wire(std::move(certificates)),
+          room(wire, std::move(secrets), server, [this] { return chance(random); }) {}
 
     void step() {
         for (lcd::net::ConnectionNews& one : room.step(nowMs())) {
@@ -237,4 +244,46 @@ TEST_CASE("two players connect by hand, without any server") {
     host.room.takeAnswerByHand(third.tokens[0]);
     CHECK(until({&host, &guest, &third}, [&] { return host.room.status().links == 2; }));
     CHECK(guest.room.status().links == 1);
+}
+
+TEST_CASE("a server is spoken to in secret, if somebody trusted vouches for it") {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / ("lcd-papers-" + std::to_string(std::random_device()()));
+    std::filesystem::create_directories(folder);
+    const auto papers = [&folder](const std::string& name) {
+        const std::string base = (folder / name).string();
+        const std::string make =
+            "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes "
+            "-days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout \"" +
+            base + ".key\" -out \"" + base + ".pem\" 2>&1";
+        std::string said;
+        if (FILE* const run = popen(make.c_str(), "r")) {
+            std::array<char, 256> line{};
+            while (std::fgets(line.data(), static_cast<int>(line.size()), run) != nullptr)
+                said += line.data();
+            if (pclose(run) == 0)
+                return true;
+        }
+        MESSAGE("no certificate could be made: " << said);
+        return false;
+    };
+    const auto read = [&folder](const char* name) {
+        std::ifstream in(folder / name);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    if (papers("ours") && papers("theirs")) {
+        lcd::test::RoomServer server(
+            0, lcd::test::RoomServer::Papers{.certificate = read("ours.pem"), .key = read("ours.key")});
+        const std::string address = "wss://localhost:" + std::to_string(server.port());
+        // Among others, as on any computer
+        Player trusts(address, RoomConnection::newTokens(), read("theirs.pem") + read("ours.pem"));
+        trusts.room.host("SECRET", "");
+        CHECK(until({&trusts}, [&] { return trusts.room.status().words == Words::Open; }));
+        Player doubts(address, RoomConnection::newTokens(), read("theirs.pem"));
+        doubts.room.host("DOUBTS", "");
+        CHECK(
+            until({&doubts}, [&] { return doubts.room.status().state == ConnectionStatus::State::Failed; }));
+        CHECK(doubts.room.status().words == Words::Unreachable);
+    }
+    std::filesystem::remove_all(folder);
 }

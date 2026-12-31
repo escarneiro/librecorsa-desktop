@@ -190,6 +190,7 @@ Controls.Popup {
                     Button {
                         id: cancel
 
+                        visible: dialog.cancelLabel !== ""
                         variant: dialog.info ? "ghost" : "secondary"
                         text: dialog.cancelLabel
                         Nav.entry: !dialog.info

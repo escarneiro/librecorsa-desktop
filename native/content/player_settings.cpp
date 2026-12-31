@@ -1,5 +1,6 @@
 #include "content/player_settings.hpp"
 
+#include "content/driver_name.hpp"
 #include "content/json_numbers.hpp"
 #include "content/locale_text.hpp"
 #include "content/mod_manifest.hpp"
@@ -101,6 +102,29 @@ constexpr std::initializer_list<const char*> kHudLayouts{
 /// `rounded` to a whole one too, `whole` takes only whole ones in the range, `boolean` takes true or false,
 /// `choice` one of its words, `oneOf` one of its numbers, `autoOr` "auto" or one of its numbers (kept as a
 /// word); anything else, or nothing, leaves the default. `text` is whatever its function makes of a text
+std::string plainText(std::string_view text) {
+    // Not through the middle of a character, which a file can't keep
+    std::size_t end = std::min<std::size_t>(text.size(), 256);
+    while (end > 0 && end < text.size() && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80)
+        end--;
+    std::string out(text.substr(0, end));
+    std::erase_if(out, [](char c) { return static_cast<unsigned char>(c) < ' ' || c == 0x7f; });
+    return out;
+}
+
+/// The web version's for none
+std::string serverOf(std::string_view text) {
+    std::string out = plainText(text);
+    std::erase(out, ' ');
+    return out.empty() ? kRoomServer : out;
+}
+
+/// "turn:" or "turns:" and an address, else nothing
+std::string relayOf(std::string_view text) {
+    const std::string kept = plainText(text);
+    return kept.starts_with("turn:") || kept.starts_with("turns:") ? kept : std::string();
+}
+
 template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.wholeOrNone({"cockpitFovDeg"}, s.cockpitFieldOfView, kNarrowestView, kWidestView);
     visit.seats({"cameraNudges"}, s.seats);
@@ -323,6 +347,14 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.byPreset({"graphics", "carMirrors"}, s.carMirrors, s.quality != "low");
     visit.boolean({"graphics", "roadDetailBlur"}, s.roadBlur);
     visit.autoOr({"graphics", "maxVisibleCars"}, s.mostCars, {0, 20, 12, 8, 4});
+    visit.text({"profile", "name"}, s.driverName, driverNameOf);
+    visit.boolean({"profile", "generated"}, s.driverNameMadeUp);
+    visit.boolean({"desktop", "nameAsked"}, s.driverNameAsked);
+    visit.text({"desktop", "roomServer"}, s.roomServer, serverOf);
+    visit.text({"desktop", "relay"}, s.relay, relayOf);
+    visit.text({"desktop", "relayUser"}, s.relayUser, plainText);
+    visit.text({"desktop", "relayPassword"}, s.relayPassword, plainText);
+    visit.boolean({"desktop", "hideRoomCode"}, s.hideRoomCode);
     visit.text({"profile", "code"}, s.driverCode, driverCodeOf);
     visit.text({"profile", "color"}, s.driverColour, driverColourOf);
     visit.number({"cameraFeel", "speedFov"}, s.cameraFeel.widening, 0.0, 1.0);
@@ -1376,7 +1408,11 @@ WheelSettings withWheelType(const WheelSettings& wheel, const std::string& type)
 
 PlayerSettings SettingsFile::load() {
     problem_.clear();
-    return parsed(read(path_, problem_));
+    const Json doc = read(path_, problem_);
+    PlayerSettings out = parsed(doc);
+    const Json* const said = at(doc, {"profile", "generated"});
+    nameless_ = out.driverName == PlayerSettings{}.driverName && (said == nullptr || !said->is_boolean());
+    return out;
 }
 
 void SettingsFile::save(const PlayerSettings& settings) {

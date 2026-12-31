@@ -1,5 +1,7 @@
 #include "app/online_session.hpp"
 
+#include "net/room_code.hpp"
+
 #include "content/player_settings.hpp"
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
@@ -8,6 +10,8 @@
 #include "online/rtc_wire.hpp"
 #endif
 
+#include <QSslCertificate>
+#include <QSslConfiguration>
 #include <algorithm>
 #include <cstdio>
 #include <random>
@@ -29,12 +33,42 @@ std::function<double()> chance() {
     };
 }
 
+std::function<std::unique_ptr<net::Wire>()>& madeUpWires() {
+    static std::function<std::unique_ptr<net::Wire>()> none;
+    return none;
+}
+
+/// Those this computer trusts to vouch for a server. Qt knows where each system keeps them
+const std::string& trusted() {
+    static const std::string all = [] {
+        std::string out;
+        for (const QSslCertificate& one : QSslConfiguration::systemCaCertificates())
+            out += one.toPem().toStdString();
+        if (out.empty())
+            std::fprintf(stderr, "Room: this computer's certificates weren't found\n");
+        return out;
+    }();
+    return all;
+}
+
 std::unique_ptr<net::Wire> openWire() {
+    if (madeUpWires())
+        return madeUpWires()();
 #ifdef LCD_ONLINE
-    return std::make_unique<online::RtcWire>();
+    return std::make_unique<online::RtcWire>(trusted());
 #else
     throw std::runtime_error("This program was built without racing online");
 #endif
+}
+
+/// This computer's player, for as long as the program runs: back in a room it is the same one
+struct Identity {
+    std::string peer = net::Room::newPeer(chance());
+    net::RoomConnection::Tokens tokens = net::RoomConnection::newTokens();
+};
+const Identity& identity() {
+    static const Identity one;
+    return one;
 }
 
 /// Nobody is at its other end
@@ -68,10 +102,20 @@ bool OnlineSession::possible() {
 #endif
 }
 
+void OnlineSession::setWires(std::function<std::unique_ptr<net::Wire>()> wires) {
+    madeUpWires() = std::move(wires);
+}
+
 OnlineSession::OnlineSession(const Wish& wish)
-    : wire_(openWire()), connection_(*wire_, net::RoomConnection::newTokens(), wish.server, chance()),
-      room_(*wire_, connection_, net::Room::newPeer(chance()), kPhysics, chance()) {
-    if (wish.hosts)
+    : wire_(openWire()), connection_(*wire_, identity().tokens, net::socketBase(wish.server), chance()),
+      room_(*wire_, connection_, identity().peer, kPhysics, chance()) {
+    connection_.setOwnRelay(wish.relay);
+    room_.setKept(wish.kept);
+    if (wish.byHand && wish.hosts)
+        room_.offerByHand();
+    else if (wish.byHand)
+        room_.answerByHand(wish.offer);
+    else if (wish.hosts)
         std::fprintf(stderr, "The room's code is %s\n", room_.host(wish.code, wish.password).c_str());
     else
         room_.join(wish.code, wish.password);
@@ -96,22 +140,66 @@ void OnlineSession::setRoad(const std::optional<Driven>& driven) {
     skin_ = driven->skin;
     vehicle_ = driven->car.model;
     road_ = std::make_unique<net::SharedRoad>(driven->track, driven->car, trackId_);
+    mod_.reset();
     room_.setDriver(driver_, vehicle_, trackId_, std::nullopt);
+    if (wantedTrack_ == trackId_) {
+        desk_.take(*held_);
+        held_.reset();
+        wantedTrack_.reset();
+    }
+}
+
+void OnlineSession::setTrackMod(const std::optional<net::ModReference>& mod) {
+    mod_ = mod;
+    if (road_)
+        room_.setDriver(driver_, vehicle_, trackId_, mod_);
+    // It takes the package only with another circuit
+    if (room_.isHost() && room_.settings().track == trackId_ &&
+        room_.settings().trackMod.has_value() != mod_.has_value()) {
+        net::RoomSettings settings = room_.settings();
+        settings.trackMod = mod_;
+        room_.settle(settings);
+    }
+}
+
+bool OnlineSession::holds(const net::RoomNews& news) {
+    if (std::holds_alternative<net::said::RaceEnded>(news) ||
+        std::holds_alternative<net::said::QualifyingEnded>(news)) {
+        held_.reset();
+        wantedTrack_.reset();
+        return false;
+    }
+    std::string track;
+    if (const auto* race = std::get_if<net::said::RaceStarted>(&news))
+        track = race->start.track;
+    else if (std::holds_alternative<net::said::QualifyingStarted>(news))
+        track = room_.lobbySettings().track;
+    else
+        return false;
+    held_.reset();
+    wantedTrack_.reset();
+    if (track == trackId_ && road_)
+        return false;
+    held_ = news;
+    wantedTrack_ = track;
+    return true;
 }
 
 void OnlineSession::setDriver(const PlayerSettings& settings) {
     net::Room::Driver driver{
-        .name = driver_.name, .code = settings.driverCode, .colour = settings.driverColour};
+        .name = settings.driverName, .code = settings.driverCode, .colour = settings.driverColour};
     if (driver == driver_)
         return;
     driver_ = std::move(driver);
     if (road_)
-        room_.setDriver(driver_, vehicle_, trackId_, std::nullopt);
+        room_.setDriver(driver_, vehicle_, trackId_, mod_);
 }
 
 void OnlineSession::hear() {
     for (const net::RoomNews& news : room_.news()) {
-        desk_.take(news);
+        if (!holds(news))
+            desk_.take(news);
+        news_.push_back(news);
         if (std::holds_alternative<net::said::StatusChanged>(news))
             std::fprintf(stderr, "Room: %s\n", net::wordsOf(room_.status()).c_str());
     }
@@ -153,7 +241,7 @@ void OnlineSession::advance(Clock::time_point moment, const std::optional<Own>& 
                                     .parked = own->parked,
                                     .heldOnGrid = desk_.heldOnGrid()};
     const net::Collisions touches = desk_.drives()  ? desk_.race()->start().collisions
-                                    : room_.lobby() ? room_.settings().collisions
+                                    : room_.lobby() ? room_.lobbySettings().collisions
                                                     : net::Collisions::On;
     road_->setRules({.collisions = touches, .race = desk_.rules()});
     net::CarPacket packet = road_->tell(mine);

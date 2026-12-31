@@ -98,7 +98,11 @@ FocusScope {
             { id: "keyboard", label: "Keyboard", icon: "keyboard", detail: "Keys only; a controller still works the menus" },
             { id: "controller", label: "Controller", icon: "controller", detail: "Even with a wheel plugged in, which then gets no force" },
             { id: "wheel", label: "Wheel", icon: "wheel", detail: "The controller takes over only while no wheel is plugged in" }] },
-        // The web's profile card, but for the name, which only the online game shows
+        driverName: { id: "driverName", kind: "text", key: "profile.name", label: "Driver name", longest: 16,
+                      hint: "What the others see in a room, up to 16 characters", def: "Driver" },
+        roomServer: { id: "roomServer", kind: "text", key: "desktop.roomServer", label: "Room server", longest: 256, wide: true,
+                      hint: "Where rooms are opened and found; everyone in a room needs the same one", def: "wss://librecorsa.org/api" },
+        // The web's profile card
         driverCode: { id: "driverCode", kind: "text", key: "profile.code", label: texts.profile.code,
                       hint: "Three letters, in the order, the results and on the circuit map", def: "DRV" },
         driverColour: { id: "driverColour", kind: "colour", key: "profile.color", label: texts.profile.colour, def: "#E10600",
@@ -299,7 +303,8 @@ FocusScope {
             ] }
         ] },
         { id: "profile", label: texts.screen.tabs.profile.driver, icon: "profile", tabs: [
-            { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverCode", "driverColour"] },
+            { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverName", "driverCode", "driverColour"] },
+                { title: "Online", shown: () => scene.room.possible, rows: ["roomServer"] },
                 { title: "Your stats", description: () => "Combined totals across all sessions. Visible only to you.", bindings: "totals", rows: [] }] }
         ] }
     ])
@@ -1316,16 +1321,23 @@ FocusScope {
             TextField {
                 id: written
 
-                /// Letters without their accents, which the settings would leave out
+                /// Letters without their accents, which the settings would leave out; other rows' as they are
                 function keep() {
+                    if (r.row.longest !== undefined) {
+                        if (text !== r.saved)
+                            screen.write(r.row, text.trim());
+                        text = r.saved;
+                        return;
+                    }
                     const plain = text.normalize("NFD").toUpperCase().replace(/[^A-Z]/g, "");
                     if (plain !== r.saved)
                         screen.write(r.row, plain);
                     text = r.saved;
                 }
 
-                width: 120
-                maximumLength: 8
+                objectName: "written-" + r.row.id
+                width: r.row.wide ? 280 : r.row.longest !== undefined ? 200 : 120
+                maximumLength: r.row.longest ?? 8
                 onAccepted: keep()
                 onCursorChanged: if (!cursor)
                     keep()

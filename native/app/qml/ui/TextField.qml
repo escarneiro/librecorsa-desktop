@@ -16,6 +16,12 @@ Column {
     property bool forceCursor: false
     property int rows: 1
     property int maximumLength: 32767
+    /// Shows dots: a password, or a code that isn't to be seen
+    property bool secret: false
+    /// To be read and copied only
+    property bool readOnly: false
+    /// Inside, at its right end: a button
+    property alias trailing: tail.data
 
     /// Enter in a one-line field
     signal accepted
@@ -81,9 +87,11 @@ Column {
 
             onAccepted: field.accepted()
             x: icon.visible ? 14 + 16 + 10 : 14
-            width: parent.width - x - 14
+            width: parent.width - x - (tail.children.length > 0 ? tail.width + 14 : 14)
             height: parent.height
             visible: !field.multiline
+            echoMode: field.secret ? TextInput.Password : TextInput.Normal
+            readOnly: field.readOnly
             enabled: !field.disabled
             // Tab and the menu cursor reach it, as a browser's field
             activeFocusOnTab: true
@@ -107,6 +115,15 @@ Column {
                 text: field.placeholder
                 visible: input.text === "" && !field.multiline
             }
+        }
+        Item {
+            id: tail
+
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            width: childrenRect.width
+            height: childrenRect.height
         }
         TextEdit {
             id: editor

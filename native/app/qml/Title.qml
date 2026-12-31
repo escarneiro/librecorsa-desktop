@@ -8,6 +8,7 @@ import "ui"
 import "title"
 import "conditions"
 import "race"
+import "online"
 import "hud/layouts.js" as Layouts
 
 // The title screen over the live scene (the web's TitleMenu): the logo and the input in use at the top; bottom left the
@@ -27,6 +28,8 @@ FocusScope {
     signal telemetryAsked
     signal careerAsked
     signal settingsAsked
+    /// Settings, on the player's name
+    signal profileAsked
     /// titleContent (title_content.hpp): circuit and car
     property var content: ({})
     /// No settings were kept yet: Drive says it is the quick setup, as the web's first visit does
@@ -52,16 +55,18 @@ FocusScope {
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
-    readonly property var panels: ["race", "circuit", "garage", "conditions", "credits", "mods"]
-    readonly property var panelTitles: ({ race: "Race", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", mods: "Mods", car: "Car" })
-    readonly property var panelWidths: ({ race: 1000, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, mods: 1000, car: 1480 })
+    readonly property var panels: ["race", "multiplayer", "circuit", "garage", "conditions", "credits", "mods"]
+    readonly property var panelTitles: ({ race: "Race", multiplayer: "Multiplayer", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", mods: "Mods", car: "Car" })
+    readonly property var panelWidths: ({ race: 1000, multiplayer: title.scene.room.status.inLobby ? 1160 : 640, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, mods: 1000, car: 1480 })
     /// The car browser came back to the garage: the cursor goes to Change car
     property bool backToChangeCar: false
+    /// The circuit browser was opened from the room's page, and goes back there
+    property bool backToRoom: false
     readonly property real slimWidth: 240
 
     function railEntry(id, slim) {
         // The car browser is the garage's
-        return ({ race: slim ? slimRace : raceRow, circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
+        return ({ race: slim ? slimRace : raceRow, multiplayer: slim ? slimMultiplayer : multiplayerRow, circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
                   car: slim ? slimGarage : garageRow,
                   conditions: slim ? slimConditions : conditionsRow, credits: slim ? slimCredits : creditsRow,
                   mods: slim ? slimMods : modsRow })[id];
@@ -78,6 +83,7 @@ FocusScope {
             entry.forceActiveFocus();
     }
     function openPanel(id) {
+        backToRoom = false;
         panel = id;
         focusEntry(id);
     }
@@ -297,15 +303,37 @@ FocusScope {
                 onClicked: title.careerAsked()
             }
         }
-        RailRow {
-            objectName: "railTelemetry"
+        Row {
             width: parent.width
-            size: "md"
-            alignTop: true
-            icon: "lapTimes"
-            label: "Lap telemetry"
-            detail: title.scene.personalBest.time !== undefined ? "Best " + title.scene.personalBest.time : ""
-            onClicked: title.telemetryAsked()
+            spacing: 4
+
+            RailRow {
+                id: multiplayerRow
+
+                objectName: "railMultiplayer"
+                width: raceRow.width
+                height: Math.max(implicitHeight, telemetryRow.implicitHeight)
+                size: "md"
+                alignTop: true
+                icon: "multiplayer"
+                label: "Multiplayer"
+                detail: title.scene.room.status.inLobby ? "Room " + title.scene.room.status.code : "Private rooms"
+                badge: title.scene.room.players.length > 1 ? title.scene.room.players.length + " in lobby" : ""
+                onClicked: title.openPanel("multiplayer")
+            }
+            RailRow {
+                id: telemetryRow
+
+                objectName: "railTelemetry"
+                width: raceRow.width
+                height: multiplayerRow.height
+                size: "md"
+                alignTop: true
+                icon: "lapTimes"
+                label: "Lap telemetry"
+                detail: title.scene.personalBest.time !== undefined ? "Best " + title.scene.personalBest.time : ""
+                onClicked: title.telemetryAsked()
+            }
         }
 
         Column {
@@ -662,6 +690,13 @@ FocusScope {
             icon: "race"
         }
         SlimRow {
+            id: slimMultiplayer
+
+            objectName: "slimMultiplayer"
+            panelId: "multiplayer"
+            icon: "multiplayer"
+        }
+        SlimRow {
             id: slimCircuit
 
             objectName: "slimCircuit"
@@ -742,7 +777,7 @@ FocusScope {
                 id: panelLoader
 
                 width: parent.width
-                sourceComponent: ({ race: racePanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel, mods: modsPanel,
+                sourceComponent: ({ race: racePanel, multiplayer: multiplayerPanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel, mods: modsPanel,
                                     car: carPanel })[title.panel] || null
             }
         }
@@ -761,11 +796,36 @@ FocusScope {
         }
     }
     Component {
+        id: multiplayerPanel
+
+        RoomPage {
+            width: parent ? parent.width : 0
+            scene: title.scene
+            picksCircuit: true
+            onCircuitAsked: {
+                title.openPanel("circuit");
+                title.backToRoom = true;
+            }
+            onProfileAsked: title.profileAsked()
+        }
+    }
+    Component {
         id: circuitPanel
 
         ContentBrowser {
             objectName: "circuitBrowser"
+            id: circuits
+
             model: title.scene.circuitBrowser
+
+            // Chosen for the room: back to it
+            Connections {
+                target: title.scene.circuitBrowser
+                function onRan() {
+                    if (title.backToRoom)
+                        title.openPanel("multiplayer");
+                }
+            }
             label: "Circuits"
             searchPlaceholder: "Circuits, countries, layouts"
             room: panelFrame.bodyRoom

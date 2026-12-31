@@ -1582,4 +1582,9 @@ std::vector<Room::Quality> Room::quality() const {
     return out;
 }
 
+std::optional<double> Room::trip(const std::string& peer) const {
+    const auto found = trips_.find(peer);
+    return found != trips_.end() ? std::optional(found->second) : std::nullopt;
+}
+
 } // namespace lcd::net

@@ -210,7 +210,10 @@ public:
     bool isDirector() const;
     const ConnectionStatus& status() const { return connection_.status(); }
     const std::optional<Lobby>& lobby() const { return lobby_; }
+    /// Those of a room of one's own. In somebody else's they say nothing (`lobbySettings`)
     const RoomSettings& settings() const { return settings_; }
+    /// The host's, whoever that is
+    const RoomSettings& lobbySettings() const { return hosting_ || !lobby_ ? settings_ : lobby_->settings; }
     const std::optional<RaceStart>& race() const { return race_; }
     const std::optional<RoomSession>& qualifying() const { return qualifying_; }
     /// The host's clock, which every race goes by
@@ -234,6 +237,9 @@ public:
         bool relayed = false;
     };
     std::vector<Quality> quality() const;
+    /// There and back to a player (ms), whether or not they drive; none for one without a link, or not known
+    /// yet
+    std::optional<double> trip(const std::string& peer) const;
 
 private:
     static constexpr double kNever = -std::numeric_limits<double>::infinity();

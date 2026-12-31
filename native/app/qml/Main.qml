@@ -7,6 +7,7 @@ import "conditions" as Conditions
 import "race" as Race
 import "show" as Show
 import "career" as Career
+import "online" as Online
 
 // Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
 // (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
@@ -37,7 +38,7 @@ Item {
         racingLine: "racing line", headlights: "headlights"
     })
     /// A page lies over the drive
-    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || telemetryScreen.visible || raceSettingsScreen.visible || careerScreen.visible
+    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || telemetryScreen.visible || raceSettingsScreen.visible || careerScreen.visible || multiplayerScreen.visible
     /// No settings were kept yet
     property bool firstRun: false
 
@@ -229,6 +230,7 @@ Item {
         onSettingsAsked: settingsScreen.open()
         onTelemetryAsked: telemetryScreen.openLaps()
         onCareerAsked: careerScreen.open()
+        onProfileAsked: settingsScreen.open("profile")
     }
 
     Rectangle {
@@ -567,6 +569,14 @@ Item {
         onRestartAsked: restartCard.open()
     }
 
+    Online.MultiplayerScreen {
+        id: multiplayerScreen
+
+        objectName: "multiplayerScreen"
+        scene: root.scene
+        onProfileAsked: settingsScreen.open("profile")
+    }
+
     // Over the title screen, the pause menu or the Garage
     Settings.SettingsScreen {
         id: settingsScreen
@@ -629,6 +639,30 @@ Item {
             root.scene.restartRace();
         }
     }
+    // Why the player is out of a room, until they have read it
+    Ui.ConfirmDialog {
+        id: leftCard
+
+        objectName: "roomLeftCard"
+        tone: "info"
+        icon: "warning"
+        title: root.scene.room.left.title ?? ""
+        text: (root.scene.room.left.body ?? "") + "\n\n" + (root.scene.room.left.todo ?? "")
+        confirmLabel: "OK"
+        cancelLabel: ""
+        onConfirmed: root.scene.room.dismissLeft()
+        onCancelled: root.scene.room.dismissLeft()
+    }
+    Connections {
+        target: root.scene.room
+        function onLeftChanged() {
+            // Read before it was up: nothing to tell any more
+            Qt.callLater(() => {
+                if (root.scene.room.left.title !== undefined)
+                    leftCard.open();
+            });
+        }
+    }
     // The race's result works its buttons, and leaves the other keys to the drive
     Binding {
         target: root.scene
@@ -639,7 +673,7 @@ Item {
     Binding {
         target: root.scene
         property: "settingsOpen"
-        value: root.pageOpen || hudEditor.visible || quitCard.visible || restartCard.visible
+        value: root.pageOpen || hudEditor.visible || quitCard.visible || restartCard.visible || leftCard.visible
     }
     Connections {
         target: root.scene
@@ -660,6 +694,9 @@ Item {
         }
         function onRaceSettingsAsked() {
             Qt.callLater(() => raceSettingsScreen.open());
+        }
+        function onMultiplayerAsked() {
+            Qt.callLater(() => multiplayerScreen.open());
         }
         function onRestartAsked() {
             Qt.callLater(() => restartCard.open());
