@@ -18,10 +18,11 @@ void RaceShow::update(const std::optional<Frame>& frame, const PlayerSettings& s
     if (frame) {
         drivers_ = frame->drivers;
         career_ = frame->career;
+        round_ = frame->round;
     }
     const double seconds = frame ? frame->seconds : 0.0;
     const bool grid = race_ != nullptr && race_->phase == RaceState::Phase::Lights && !race_->formation;
-    startShare_ = start_.update({.wanted = settings.startCamera,
+    startShare_ = start_.update({.wanted = settings.startCamera && !(frame && frame->preRace),
                                  .atLights = grid,
                                  .lights = grid ? race_->lights : 0,
                                  .toLights = grid ? race_->gridFor : std::nullopt,
@@ -111,7 +112,8 @@ void RaceShow::showBoard() {
         shownBoard_ = {{"podium", rows(board_.podium)},
                        {"rest", rows(board_.rest)},
                        {"apart", board_.playerApart},
-                       {"laps", race_->laps.value_or(0)}};
+                       {"laps", race_->laps.value_or(0)},
+                       {"round", round_}};
         if (board_.fastest) {
             QVariantMap fastest = drivers_.driver(board_.fastest->car);
             fastest["lap"] = QString::fromStdString(board_.fastest->lap);

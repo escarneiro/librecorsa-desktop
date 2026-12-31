@@ -1804,6 +1804,107 @@ const char* SelfTest::askForRound() {
     return nullptr;
 }
 
+const char* SelfTest::tryPreRace() {
+    SceneControls& scene = window_.scene();
+    ShowModel& show = *scene.preRaceShow();
+    QQuickItem* root = window_.overlay()->root();
+    const auto scenes = [&](const char* name) { return soon([&] { return show.scene() == name; }); };
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto pad = [&](std::initializer_list<std::size_t> buttons) {
+        PadReading reading;
+        for (const std::size_t button : buttons)
+            reading.buttons[button] = true;
+        scene.setGamepad(reading);
+        scene.state();
+    };
+    if (!scenes("title") || !soon([&] { return !text("showTitle").isEmpty(); }))
+        return "a round has no show before it";
+    const career::Season& season = *scene.careers().save().careers.front().season;
+    if (!show.roundLine().endsWith(QStringLiteral("Round 1 of %1").arg(season.rounds.size())) ||
+        show.card().value("ribbon") != show.roundLine())
+        return "the show doesn't say which round it is";
+    // The drive waits under it, and nothing of it shows
+    const std::uint64_t steps = scene.liveState()->steps;
+    if (!soon([frames = 0]() mutable { return ++frames > 20; }) || scene.liveState()->steps != steps)
+        return "the drive goes on under the show";
+    const double stood = scene.liveState()->place.s;
+    const int lit = scene.liveState()->race->lights;
+    if (visibleItem(root, "hudRaceLap") != nullptr || visibleItem(root, "startLights") != nullptr ||
+        scene.canReplay() || !scene.takesKeys())
+        return "the HUD stays under the show, or its keys are another's";
+    // Only its own keys do anything
+    pressKey(Qt::Key_W);
+    pressKey(Qt::Key_C);
+    if (show.scene() != "title" || scene.paused())
+        return "a key of the car's goes on with the show";
+    pressKey(Qt::Key_Escape);
+    const double stands = show.time();
+    if (!scene.paused() || visibleItem(root, "showTitle") != nullptr ||
+        !soon([&, frames = 0]() mutable { return ++frames > 20; }) || show.time() != stands)
+        return "the show doesn't stand still in a pause";
+    pressKey(Qt::Key_Escape);
+    if (scene.paused() || !soon([&] { return show.time() > stands; }))
+        return "the show doesn't go on after a pause";
+    pressKey(Qt::Key_Space);
+    if (!scenes("circuit") || !soon([&] { return visibleItem(root, "circuitStage") != nullptr; }) ||
+        !soon([&] { return !text("showSpec").isEmpty(); }))
+        return "the show doesn't draw the circuit";
+    show.next();
+    if (!scenes("aerial") || !soon([&] { return !text("showFact").isEmpty(); }))
+        return "the show doesn't fly over the circuit";
+    const Vec3 above = scene.state().camera.position;
+    if (above[1] < scene.state().car.front()[13] + 5.0F)
+        return "the show's flight isn't from the air";
+    if (show.card().value("items").toList().size() != 6 || !show.card().value("standings").toList().isEmpty())
+        return "the show's weather isn't whole, or the first round has a championship already";
+    show.next();
+    if (!scenes("tyres") || !soon([&] { return visibleItem(root, "showFitted") != nullptr; }))
+        return "the show doesn't have the tyres";
+    show.next();
+    if (!scenes("gridIntro"))
+        return "the show doesn't come to the grid";
+    show.next();
+    if (!scenes("gridPair") || !soon([&] { return visibleItem(root, "showGridName") != nullptr; }))
+        return "the show doesn't go down the grid";
+    // From its end, where the player stands, by the careers' names
+    const QVariantList cards = show.card().value("cards").toList();
+    if (cards.isEmpty() || !cards.last().toMap().value("player").toBool() ||
+        cards.last().toMap().value("place").toInt() != season.race.grid ||
+        text("showGridName") != cards.first().toMap().value("last").toString() ||
+        (cards.size() > 1 && cards.first().toMap().value("first").toString().isEmpty()))
+        return "the show's grid isn't the race's";
+    // A gamepad: its menu pauses, two presses soon after each other pass over the rest, and one there starts
+    scene.setGamepad(PadReading{});
+    scene.state();
+    pad({9});
+    if (!scene.paused())
+        return "the gamepad's menu doesn't pause the show";
+    pad({});
+    pad({9});
+    pad({});
+    if (scene.paused())
+        return "the gamepad's menu doesn't let the show go on";
+    pad({2});
+    pad({});
+    pad({2});
+    pad({});
+    if (!scenes("ready") || !soon([&] { return visibleItem(root, "showGo") != nullptr; }))
+        return "two presses don't pass over the show";
+    if (std::abs(scene.liveState()->place.s - stood) > 0.01 || scene.liveState()->race->lights != lit)
+        return "the race went on under the show";
+    scene.setGamepad(std::nullopt);
+    pressKey(Qt::Key_Return);
+    if (show.playing() || !soon([&] { return visibleItem(root, "hudRaceLap") != nullptr; }) ||
+        visibleItem(root, "showGo") != nullptr)
+        return "Enter doesn't start the race from the show";
+    if (scene.paused())
+        return "the drive still waits after the show";
+    return nullptr;
+}
+
 const char* SelfTest::tryRound() {
     SceneControls& scene = window_.scene();
     CareerModel& careers = scene.careers();
@@ -1815,6 +1916,8 @@ const char* SelfTest::tryRound() {
         return "a round under way isn't kept as such";
     if (!soon([&] { return visibleItem(root, "careerScreen") == nullptr; }))
         return "the career's screen stayed over its round";
+    if (const char* problem = tryPreRace())
+        return problem;
     if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights > 0; }))
         return "a round's lights didn't come on";
     const RaceState& race = *scene.liveState()->race;
@@ -1861,6 +1964,8 @@ const char* SelfTest::tryRound() {
         return "a round raced again took no mulligan";
     if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights > 0; }))
         return "a round didn't start again";
+    if (scene.preRaceShow()->playing())
+        return "a round raced again has its show again";
 
     // Left half way: it has to be settled, here with another mulligan
     scene.toTitle();
@@ -1882,6 +1987,12 @@ const char* SelfTest::tryRoundsEnd() {
     QQuickItem* root = window_.overlay()->root()->window()->contentItem();
     const auto season = [&]() -> const career::Season& { return *careers.save().careers.front().season; };
     const int round = season().nextRound().value_or(-1);
+    // Whoever doesn't want the show has none; it isn't there later, either
+    scene.setSettings({{"hud.preRaceShow", false}});
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights > 0; }) ||
+        scene.preRaceShow()->playing())
+        return "a round has its show though it is switched off";
+    scene.setSettings({{"hud.preRaceShow", true}});
     if (!driveUntil(30.0, [](const DriveState& car) {
             return car.race && car.race->phase == RaceState::Phase::Racing;
         }))
@@ -1937,6 +2048,14 @@ const char* SelfTest::tryRoundsEnd() {
         return "a round's podium doesn't show the championship";
     if (show->board().value("championship").toMap().value("scored") != "+18 pts")
         return "a round's podium doesn't say what it scored";
+    // Who they are, by their own names
+    const QQuickItem* named = nullptr;
+    if (!soon([&] { return (named = visibleItem(root, "podiumBug")) != nullptr; }) ||
+        named->property("text").toString() != scene.preRaceShow()->roundLine())
+        return "a round's podium doesn't say which round it is";
+    if (!soon([&] { return visibleItem(root, "podiumNumber") != nullptr; }) ||
+        show->board().value("podium").toList().first().toMap().value("first").toString().isEmpty())
+        return "a round's podium doesn't name its drivers";
     QQuickItem* go = nullptr;
     if (!soon([&] { return (go = visibleItem(root, "podiumContinue")) != nullptr; }))
         return "a round's podium has no button to go on";
@@ -1962,7 +2081,28 @@ const char* SelfTest::tryTestDay() {
     if (scene.racing() || scene.carId() != kCopiedCar || !scene.careerRound().value("driven").toBool() ||
         scene.careerRound().contains("title"))
         return "a test day isn't alone in the season's car";
-    if (!soon([&] { return visibleItem(root, "calibrationChip") != nullptr; }))
+    ShowModel& before = *scene.preRaceShow();
+    if (!soon([&] { return before.scene() == "title" && visibleItem(root, "showTitle") != nullptr; }) ||
+        before.card().value("heading") != "Test day")
+        return "a test day has no show before it";
+    for (const char* scenes : {"circuit", "aerial", "tyres", "car"}) {
+        before.next();
+        if (before.scene() != scenes)
+            return "a test day's show isn't about its car";
+    }
+    if (!soon([&] { return visibleItem(root, "showCar") != nullptr; }) ||
+        before.card().value("specs").toList().size() != 4)
+        return "a test day's show doesn't say what its car is";
+    // It is worked out meanwhile
+    if (!driveUntil(60.0, [](const DriveState& car) { return car.usualLap.has_value(); }) ||
+        !soon([&] { return before.card().value("target").toString().startsWith("Target "); }))
+        return "a test day's show doesn't say which lap to beat";
+    before.skip();
+    QQuickItem* go = nullptr;
+    if (!soon([&] { return (go = visibleItem(root, "showGo")) != nullptr; }))
+        return "a test day's show has no button to start";
+    QMetaObject::invokeMethod(go, "clicked");
+    if (before.playing() || !soon([&] { return visibleItem(root, "calibrationChip") != nullptr; }))
         return "a test day doesn't say how far it is";
     if (!driveUntil(60.0, [](const DriveState& car) { return car.usualLap.has_value(); }))
         return "a test day never knew its lap to beat";

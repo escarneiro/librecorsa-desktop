@@ -5,6 +5,7 @@ import "settings" as Settings
 import "garage" as Garage
 import "conditions" as Conditions
 import "race" as Race
+import "show" as Show
 import "career" as Career
 
 // Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
@@ -74,7 +75,7 @@ Item {
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
         // The editor opens on all of it
         visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
-                                                       && !raceBoard.podiumShown && !raceBoard.resultsShown))
+                                                       && !root.scene.preRaceShow.playing && !raceBoard.podiumShown && !raceBoard.resultsShown))
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
         opacity: root.pageOpen ? 0 : 1
@@ -103,7 +104,7 @@ Item {
         onMenuAsked: root.scene.toTitle()
         career: root.scene.careerRound
         onPauseAsked: root.scene.paused = true
-        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
+        visible: root.scene.racing && !root.scene.preRaceShow.playing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
                  && (!root.scene.paused || (hudEditor.visible && root.scene.race.phase === "lights"))
     }
 
@@ -151,6 +152,17 @@ Item {
         }
     }
 
+    // Before a career's round
+    Loader {
+        objectName: "preRaceShow"
+        anchors.fill: parent
+        active: root.scene.preRaceShow.playing && !root.scene.forPictures
+        visible: !root.scene.paused && !root.pageOpen
+        sourceComponent: Show.PreRaceShow {
+            show: root.scene.preRaceShow
+        }
+    }
+
     // Under the notices of a drive alone
     CalibrationChip {
         objectName: "calibrationChip"
@@ -167,7 +179,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: 20
         recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.paused
-                    && !raceBoard.podiumShown
+                    && !raceBoard.podiumShown && !root.scene.preRaceShow.playing
                   ? root.scene.hud.recovery : ({})
         bindings: root.scene.bindings
         onTowAsked: root.scene.askTow()

@@ -94,16 +94,19 @@ std::optional<CareerDrive::Place> CareerDrive::placeOf(const Career& career, Mod
                 : std::nullopt;
 }
 
-CareerDrive::CareerDrive(CareerModel& careers, std::string id, Mode mode, const std::string& playerCode)
+CareerDrive::CareerDrive(CareerModel& careers, std::string id, Mode mode, const PlayerSettings& player)
     : careers_(careers), id_(std::move(id)), mode_(mode) {
     const Career& of = *career();
     before_ = *of.season;
+    // There is nowhere yet for a player to give a name
+    const ShowDriver me = showPlayer({}, player.driverCode, player.driverColour);
     if (races()) {
-        plan_ = racePlan(of, lapLengthOf, playerCode);
+        plan_ = racePlan(of, lapLengthOf, player.driverCode);
         if (!plan_)
             return;
         drivers_ = driversOf(of, *plan_);
         conditions_ = conditionsOf(of, before_, plan_->round);
+        show_ = showOf(of, *plan_, conditions_, me);
         return;
     }
     const std::optional<TestPlace> at = testPlace(before_);
@@ -112,6 +115,7 @@ CareerDrive::CareerDrive(CareerModel& careers, std::string id, Mode mode, const 
     // Dry, as the lap to beat is
     conditions_ = conditionsOf(of, before_, at->round);
     conditions_.weather = WeatherKind::Clear;
+    show_ = showOfTestDay(before_, at->round, conditions_, me);
     test_ = {.track = at->track, .car = before_.settings.car};
     if (const TestDay* earlier = testOf(before_, test_.track, test_.car))
         test_.lap = earlier->aim;

@@ -3,6 +3,7 @@
 #include "career/career.hpp"
 #include "career/driven_round.hpp"
 #include "career/round_tally.hpp"
+#include "career/show_context.hpp"
 
 #include <QVariantMap>
 
@@ -33,7 +34,7 @@ public:
 
     /// @param careers has to live as long
     /// @param id of one that `placeOf` has a place for
-    CareerDrive(CareerModel& careers, std::string id, Mode mode, const std::string& playerCode);
+    CareerDrive(CareerModel& careers, std::string id, Mode mode, const PlayerSettings& player);
 
     bool races() const { return mode_ == Mode::Race; }
     const std::optional<career::RacePlan>& plan() const { return plan_; }
@@ -42,6 +43,10 @@ public:
     RaceSetup setup(const PlayerSettings& own, std::string_view carClass) const;
     /// The player's settings with the round's weather and time over them; a test day's is dry
     PlayerSettings day(PlayerSettings own) const;
+    /// What the show before it tells
+    const career::ShowContext& show() const { return show_; }
+    /// A test day's lap to beat (ms), once it is known
+    std::optional<double> aim() const { return test_.lap; }
 
     /// The round is under way, and kept as such
     void begin(std::string_view realism);
@@ -97,6 +102,7 @@ private:
     std::optional<career::RacePlan> plan_;
     std::vector<DriverProfile> drivers_;
     career::Conditions conditions_{};
+    career::ShowContext show_;
     /// Before the round
     career::Season before_;
     Test test_;

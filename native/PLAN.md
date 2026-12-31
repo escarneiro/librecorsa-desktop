@@ -486,12 +486,18 @@ as before.
   settled. The championship line equals the web's for 300 made-up results. Other than in the web, the restart key asks first, and
   "Back to career" stands in the pause menu too. Tried with stand-ins on the Test Pad only, as no career car is here
 
+- [x] **9.16** The show before a round or a test day: title, the circuit drawn in 3D, a flight over it with the weather and the
+  championship, the tyres, the grid two by two (or the entry list before qualifying, or the car on a test day), and the start's card.
+  Space, a click or a button goes on, twice passes over all of it, Enter starts; Settings has a row for it. Its scenes, times,
+  presses, cameras and the drawn circuit equal the web's to the last bit, and what it says of drivers and championship too. The drive
+  waits under it. The podium and the race's cards have the drivers' names, numbers and dots, and the round. Silent until
+  milestone 10; the player's own name waits for a setting of it. Other than in the web, long facts take a second line
+
 9.5 is postponed by the user (2026-12-28).
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [ ] | **9.5** Telemetry over UDP for dashboards, SimHub and motion rigs (`telemetry-out.ts`), 60 a second in the web's format, sent by the program itself without a bridge; off until switched on, to this computer or one in the home network | S | The packets equal the web's for the same drive; a small listener gets them |
-| [ ] | **9.16** The show before a round (`pre-race/`, `show-timeline.ts`, `circuit-stage.ts`): title, circuit drawn in 3D, flight, tyres, grid, and its row; silent until the music comes (milestone 10). Then the whole milestone's check: cost, memory, sanitizers | L | The scenes come at the web's times, and a press moves on; a career round from the show to the podium, by a person |
 
 Left to milestone 11, as they need the online boards: time trials and the weekly challenge (`time-trial.ts`), the lap board and
 its row in the HUD, other drivers' laps as ghosts, the career's board, replays of online races.

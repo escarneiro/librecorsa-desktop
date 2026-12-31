@@ -106,6 +106,8 @@ private:
     const char* askForRound();
     /// Its race: on its own terms, again for a mulligan, and left before the flag
     const char* tryRound();
+    /// The show before a round that has no qualifying, to its start
+    const char* tryPreRace();
     /// The same to its flag, and what comes of it
     const char* tryRoundsEnd();
     const char* tryTestDay();

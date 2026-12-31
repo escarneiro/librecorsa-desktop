@@ -482,7 +482,8 @@ The career's rules are in `career/`, checked against the web's careers played st
 save is `career.json` beside `settings.json`. The career's own cars and circuits aren't here, so its rounds can only be driven with others:
 `--career-stand-ins FILE` puts those in their places (`{"cars": {"liana": "mod:..."}, "circuits": {"rwanda_official":
 "test_pad"}}`). `--career-state native/tests/career_states.json,hub` shows the screens in one of the states written by
-`tools/career-states.ts`, for pictures.
+`tools/career-states.ts`, for pictures. Before a round comes its show (a row under Race presentation in Settings switches it off): the space bar or
+any button goes on, two presses soon after each other pass over it, Enter starts.
 
 What the player has driven is kept beside `settings.json`: best laps in `laps/`, the last 50 races in `races.json` and the
 totals shown in Settings › Driver in `driver.json` (`content/driver_record`), each in the web version's own form.

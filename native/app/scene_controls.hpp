@@ -17,6 +17,7 @@
 #include "app/race_show.hpp"
 #include "app/replay_model.hpp"
 #include "app/rerun.hpp"
+#include "app/show_model.hpp"
 #include "app/telemetry_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
@@ -210,6 +211,8 @@ class SceneControls : public QObject {
     Q_PROPERTY(QObject* race READ race CONSTANT)
     /// RaceShow
     Q_PROPERTY(QObject* raceShow READ raceShow CONSTANT)
+    /// ShowModel: before a career's round
+    Q_PROPERTY(QObject* preRaceShow READ preRaceShow CONSTANT)
     Q_PROPERTY(QVariantList raceGrid READ raceGrid NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList recentRaces READ recentRaces NOTIFY recordChanged)
     Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
@@ -324,6 +327,7 @@ public:
     bool qualifying() const { return live_ != nullptr && qualifying_; }
     QObject* race() { return &raceModel_; }
     QObject* raceShow() { return &show_; }
+    ShowModel* preRaceShow() { return &preRace_; }
     QVariantList raceGrid() const { return RaceModel::grid(settings_); }
     QString loadProblem() const { return loadProblem_; }
     /// The window's loading: under way, or over, with why it failed if it did
@@ -396,7 +400,9 @@ public:
     /// Every key, as it goes down and up, whoever gets it then: what is held as a menu closes drives at once
     void noteKey(const QKeyEvent& event);
     /// The player drives, so the keys go straight to the car, past the interface
-    bool takesKeys() const { return live() && !waiting() && !settingsOpen_ && !resultsOpen_; }
+    bool takesKeys() const {
+        return live() && (!waiting() || preRaceOn()) && !settingsOpen_ && !resultsOpen_;
+    }
     /// The wheel pulls as the car does while the player drives the live car with it. Kept in the settings.
     bool forceFeedback() const { return forceFeedback_; }
     void setForceFeedback(bool on);
@@ -803,7 +809,18 @@ private:
     void resumeByKey();
     /// The car stands still for the pause menu or the seat's panel
     std::vector<MenuItem> menu() const;
-    bool waiting() const { return livePaused_ || seatPanel_ || rerun_; }
+    bool stopped() const { return livePaused_ || seatPanel_ || rerun_; }
+    /// Or for the show before a career's round
+    bool waiting() const { return stopped() || preRace_.playing(); }
+    /// That show runs, and has the keys and buttons
+    bool preRaceOn() const { return preRace_.playing() && !stopped(); }
+    /// Tells it what there is of the career's round or test day
+    void armPreRace();
+    void followPreRace(double seconds);
+    /// What films it, where the cars stand
+    void aimPreRace(const CarPose& car, const CarShape& shape, SceneState& state);
+    /// A key or a button of it, or its end
+    void leavePreRace();
     /// The live car, or in a replay the player's own then
     const DriveState& shownCar();
     /// The one that the picture and the sound follow: in a replay perhaps another
@@ -869,7 +886,8 @@ private:
     Seat keptSeat(const std::string& view) const;
     /// The view that the picture is from: from outside while the show films
     Seat shownSeat() const {
-        return show_.films() || (followedOther() && !hasView(seat_)) ? Seat::Chase : seat_;
+        return show_.films() || preRace_.playing() || (followedOther() && !hasView(seat_)) ? Seat::Chase
+                                                                                           : seat_;
     }
     /// The same for the player's own car: from outside while another is followed
     Seat ownSeat() const { return followedOther() ? Seat::Around : shownSeat(); }
@@ -1023,6 +1041,9 @@ private:
     std::optional<RunningRace> again_;
     RaceModel raceModel_;
     RaceShow show_;
+    ShowModel preRace_;
+    /// The test day's, as the show was told
+    std::optional<double> shownAim_;
     std::shared_ptr<const RaceState> pretended_;
     std::optional<ForceReading> pretendedForce_;
     /// The race's result is on the screen, under a menu too

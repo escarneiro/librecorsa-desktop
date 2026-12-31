@@ -26,6 +26,8 @@ add_library(lcd_career STATIC
     round_record.cpp
     round_record.hpp
     round_tally.cpp
+    show_context.cpp
+    show_context.hpp
     round_tally.hpp)
 lcd_embed(lcd_career catalogue.json kCareerCatalogue)
 target_include_directories(lcd_career PUBLIC ${PROJECT_SOURCE_DIR})

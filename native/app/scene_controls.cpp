@@ -352,6 +352,13 @@ void SceneControls::setContent(Content content) {
     seating_ = TyreSeating(rig_->seatedWheels(wheels_.tyres()));
     drawnGround_.emplace(*track_);
     show_.setCircuit(*track_, groundShown());
+    const ContentTrack* listed = game_ ? game_->track(trackId_) : nullptr;
+    const auto words = [](const std::string& of) { return QString::fromStdString(of); };
+    preRace_.setCircuit(
+        listed != nullptr
+            ? ShowModel::Place{track_, words(listed->name), words(listed->layout), words(listed->city),
+                               words(listed->country)}
+            : ShowModel::Place{track_, words(track_->data().name), {}, words(track_->data().city), {}});
     screens_.clear();
     others_.setContent(std::move(content.others), content.otherCars, *track_, content.othersApart);
     ghost_.setBody(content.ghost);
@@ -718,7 +725,7 @@ void SceneControls::setPaused(bool paused) {
     }
     livePaused_ = paused;
     // Under an open replay it still waits
-    live_->setPaused(paused || rerun_);
+    live_->setPaused(waiting());
     followStint();
     // The button that chose Resume or Grid start is still down
     if (!paused)
@@ -783,6 +790,9 @@ void SceneControls::startRun(bool flying) {
     leaveCamera();
     runId_++;
     show_.restart();
+    // Whoever restarts under the show wants to drive
+    preRace_.start();
+    leavePreRace();
     autopilot_ = false;
     // The grid of qualifying stays for its race's next starts, unless there is to be none
     if (race_ && qualifyingWanted() == 0.0)
@@ -915,7 +925,7 @@ void SceneControls::closeSeatPanel() {
     if (!seatPanel_)
         return;
     seatPanel_ = false;
-    live_->setPaused(false);
+    live_->setPaused(waiting());
     // The button that closed it is still down
     holdButtons();
     emit seatPanelChanged();
@@ -936,7 +946,7 @@ const DriveState& SceneControls::shownCar() {
 
 bool SceneControls::canReplay() const {
     // From the race's result, but not from the other shows
-    return hasReplay() && !show_.takesScreen() && (!show_.films() || resultShown_);
+    return hasReplay() && !preRace_.playing() && !show_.takesScreen() && (!show_.films() || resultShown_);
 }
 
 bool SceneControls::openReplay(bool fromStart, bool plays) {
@@ -965,7 +975,7 @@ void SceneControls::closeReplay() {
         return;
     dropReplay();
     cutReplay();
-    live_->setPaused(livePaused_);
+    live_->setPaused(waiting());
     followStint();
     // What closed it is still down
     holdButtons();
@@ -1510,6 +1520,8 @@ void SceneControls::raceReady() {
     const std::optional<RunningRace> again = std::exchange(again_, std::nullopt);
     race_ = {raceWanted(), again && again->qualified ? again->seed : std::random_device{}(),
              again ? again->qualified : std::nullopt};
+    // The show goes down the grid itself
+    race_->setup.gridShown = careerDrive_ && settings_.preRaceShow;
     qualifying_ = !again && qualifyingWanted() > 0.0;
     if (careerDrive_) {
         careers_.drives();
@@ -1583,7 +1595,8 @@ void SceneControls::beginCareer() {
                                                           : loadProblem_);
         return;
     }
-    careerDrive_ = std::make_unique<CareerDrive>(careers_, asked.career, asked.mode, settings_.driverCode);
+    careerDrive_ = std::make_unique<CareerDrive>(careers_, asked.career, asked.mode, settings_);
+    armPreRace();
     if (careerDrive_->races()) {
         startRace();
         return;
@@ -1597,6 +1610,7 @@ void SceneControls::dropCareer() {
     if (!careerDrive_)
         return;
     careerDrive_.reset();
+    preRace_.arm(std::nullopt);
     careers_.setLoading(false,
                         loadProblem_.isEmpty() ? QStringLiteral("It couldn't be started.") : loadProblem_);
 }
@@ -1611,6 +1625,7 @@ void SceneControls::leaveCareer() {
     const std::shared_ptr<const RaceState> race = raceNow();
     careerDrive_->leave(race.get(), raceDrivers().codes);
     careerDrive_.reset();
+    preRace_.arm(std::nullopt);
     careerBack_ = true;
     calibration_.clear();
     emit calibrationChanged();
@@ -1624,6 +1639,8 @@ void SceneControls::followCareer() {
     careerDrive_->see(raceNow(), raceDrivers().codes, settings_.realism);
     if (!careerDrive_->races() && now.usualLap)
         careerDrive_->usualLap(*now.usualLap);
+    if (careerDrive_->aim() != shownAim_)
+        armPreRace();
     // Without a restart now
     if (recorded != careerDrive_->recorded())
         emit menuItemsChanged();
@@ -1632,6 +1649,97 @@ void SceneControls::followCareer() {
         calibration_ = std::move(calibration);
         emit calibrationChanged();
     }
+}
+
+void SceneControls::armPreRace() {
+    shownAim_ = careerDrive_->aim();
+    std::optional<ShowModel::Car> car;
+    if (!careerDrive_->races() && data_) {
+        const ContentCar* listed = game_ ? game_->car(carId_) : nullptr;
+        car = {.title = QString::fromStdString(listed != nullptr ? listed->title : data_->name),
+               .classId = QString::fromStdString(carClass_),
+               .year = listed != nullptr ? static_cast<int>(listed->year) : 0,
+               .mass = data_->chassis.mass,
+               .front = data_->chassis.frontWeight,
+               .allWheels = data_->fourWheelDrive.has_value(),
+               .frontWheels = data_->frontWheelDrive,
+               .limiter = data_->gearbox.limiter,
+               .aim = shownAim_};
+    }
+    preRace_.arm(careerDrive_->show(), std::move(car));
+}
+
+void SceneControls::followPreRace(double seconds) {
+    if (!careerDrive_)
+        return;
+    const DriveState& now = live_->state();
+    const std::shared_ptr<const RaceState> race = raceNow();
+    PreRaceShow::Frame frame{.seconds = stopped() ? 0.0 : seconds,
+                             .allowed = !rerun_,
+                             .suppressed = !settings_.preRaceShow,
+                             // Only as it begins
+                             .qualifying =
+                                 now.qualifying && now.qualifying->left > qualifyingWanted() * 60.0 - 1.0,
+                             .atLights = race != nullptr && race->phase == RaceState::Phase::Lights,
+                             .playerS = now.place.s};
+    if (!race_)
+        frame.practice = std::abs(now.place.forwards) * 3.6 < 3.0 ? PreRaceShow::Frame::Practice::Standing
+                                                                  : PreRaceShow::Frame::Practice::Moving;
+    if (frame.atLights && !preRace_.playing() && preRace_.wantsGrid())
+        for (const RaceState::Standing& it : race->order) {
+            const auto lap = std::ranges::find(race->qualifiers, it.car, &RaceState::Qualifier::car);
+            frame.grid.push_back({.car = it.car,
+                                  .player = it.player,
+                                  .lap = lap != race->qualifiers.end() ? lap->lap : std::nullopt});
+        }
+    const bool was = preRace_.playing();
+    preRace_.update(frame,
+                    {.air = now.air,
+                     .road = now.road,
+                     .rain = js::round(weather_.rain * 20.0) / 20.0,
+                     .humidity = startWeather().humidity(),
+                     .water = weather_.lineWater,
+                     .wind = weather_.wind,
+                     .compound = now.compound,
+                     .oneTyre = !data_->garage.onlyTyre.empty(),
+                     .speedUnit = settings_.speedUnit == "mph" ? hud::SpeedUnit::Mph : hud::SpeedUnit::Kmh,
+                     .temperatureUnit = settings_.temperatureUnit == "f" ? hud::TemperatureUnit::Fahrenheit
+                                                                         : hud::TemperatureUnit::Celsius});
+    if (!was && preRace_.playing())
+        live_->setPaused(true);
+    leavePreRace();
+}
+
+void SceneControls::leavePreRace() {
+    if (!preRace_.takeEnd() || !live_)
+        return;
+    live_->setPaused(waiting());
+    camera_.reset();
+    // What ended it is still down
+    holdButtons();
+}
+
+void SceneControls::aimPreRace(const CarPose& car, const CarShape& shape, SceneState& state) {
+    const auto place = [](const Matrix& of) { return Vector3{of[12], of[13], of[14]}; };
+    const std::vector<OtherCars::Seen> others = others_.seen();
+    const std::optional<std::size_t> wheel = rig_->wheel(kLeftFront);
+    PreRaceShow::Cars cars{
+        .player = PreRaceShow::Cars::Car{column(CarRig::axes(car, shape), 3), car.orientation},
+        .placeOf = [&](std::size_t of) -> std::optional<Vector3> {
+            if (of == others_.count())
+                return column(CarRig::axes(car, shape), 3);
+            const auto found = std::ranges::find(others, of, &OtherCars::Seen::car);
+            return found != others.end() ? std::optional(found->pose->position) : std::nullopt;
+        },
+        .haze = skyLight(sky_).light.haze[3]};
+    if (wheel)
+        cars.frontWheel = place(rig_->pose(car, shape)[*wheel]);
+    const std::optional<ShowView> view = preRace_.view(picture_.width / std::max(picture_.height, 1.0), cars);
+    if (!view)
+        return;
+    state.camera = cameraAt(single(view->position), single(view->lookAt), {0.0F, 1.0F, 0.0F},
+                            static_cast<float>(view->fieldOfViewDeg * kPerDegree));
+    state.carPlace = {view->lookAt.x, view->lookAt.y, view->lookAt.z};
 }
 
 RaceSetup SceneControls::raceWanted() const {
@@ -1645,8 +1753,11 @@ double SceneControls::qualifyingWanted() const {
 }
 
 RaceDrivers SceneControls::raceDrivers() const {
-    return careerDrive_ && careerDrive_->races() ? RaceDrivers::of(settings_, careerDrive_->drivers())
-                                                 : RaceDrivers::of(settings_, others_.count() + 1);
+    if (!careerDrive_ || !careerDrive_->races())
+        return RaceDrivers::of(settings_, others_.count() + 1);
+    RaceDrivers out = RaceDrivers::of(settings_, careerDrive_->drivers());
+    out.named = careerDrive_->show().drivers;
+    return out;
 }
 
 PlayerSettings SceneControls::daySettings() const {
@@ -3087,6 +3198,7 @@ SceneState SceneControls::drawn() {
         if (qualifying_ && live_->state().race != nullptr)
             raceBegins(*live_->state().race);
         followCareer();
+        followPreRace(seconds);
         const double nowMs = std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
         // Not by the race's own list: each `state()` may be a newer one, in which the race has only just begun
         const RaceDrivers drivers = raceDrivers();
@@ -3116,12 +3228,15 @@ SceneState SceneControls::drawn() {
             sound_->play(asked ? *asked : tone.value_or(RaceCue::Shift));
         if (!waiting())
             resultShown_ = resultsOpen_;
-        show_.update(RaceShow::Frame{.race = raceNow(),
-                                     .drivers = drivers,
-                                     .career = championship(),
-                                     .result = resultShown_ && !rerun_,
-                                     .seconds = waiting() ? 0.0 : seconds},
-                     settings_);
+        show_.update(
+            RaceShow::Frame{.race = raceNow(),
+                            .drivers = drivers,
+                            .career = championship(),
+                            .round = preRace_.roundLine(),
+                            .result = resultShown_ && !rerun_,
+                            .preRace = preRace_.playing() || (settings_.preRaceShow && preRace_.wantsGrid()),
+                            .seconds = waiting() ? 0.0 : seconds},
+            settings_);
         keepRace(raceNow().get());
         takeFitted(live_->state());
         // A wreck starts anew by itself, once: the car says so for a moment longer
@@ -3181,7 +3296,7 @@ SceneState SceneControls::drawn() {
     moveOthers(state.frozen ? 0.0 : seconds, followedOther() ? watchedCar().pose : onLap);
     throwUp(state.frozen ? 0.0 : seconds, car, state);
     state.spray = spray_.seen();
-    if (live_ && !rerun_ && !show_.takesScreen()) {
+    if (live_ && !rerun_ && !preRace_.playing() && !show_.takesScreen()) {
         lineGuide_.advance(state.frozen ? 0.0 : seconds, live_->state(), settings_,
                            hud_.gameModel().wantsCorner());
         hud_.gameModel().setCorner(lineGuide_.corner());
@@ -3524,6 +3639,10 @@ void SceneControls::aimCamera(double seconds, const CarPose& car, const CarShape
         state.camera.shiftX = static_cast<float>(view.frameX);
         return;
     }
+    if (preRace_.playing()) {
+        aimPreRace(car, shape, state);
+        return;
+    }
     if (show_.films()) {
         const ShowView view =
             show_.view(column(CarRig::axes(car, shape), 3), car.orientation,
@@ -3580,7 +3699,7 @@ void SceneControls::nameOthers(const CarPose& car, const SceneState& state) {
     HudModel::About about;
     const RaceState* race = live_ ? live_->state().race.get() : nullptr;
     // Nobody is named on the podium
-    if (live_ && !rerun_ && show_.cars() == nullptr) {
+    if (live_ && !rerun_ && !preRace_.playing() && show_.cars() == nullptr) {
         const auto wide = [](const Vec3& v) { return Vector3{v[0], v[1], v[2]}; };
         for (const OtherCars::Seen& other : others_.seen())
             about.cars.push_back({.car = other.car,
@@ -3609,8 +3728,8 @@ void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, doub
     const bool driven = driving_ || live_;
     const ViewTraits& view = traitsOf(driven ? ownSeat() : Seat::Around);
     // The driver's own; from behind the car they are small, and only worth it on High
-    const bool wanted = mirrors_ != nullptr && mirrors_->live() && view.seesMirrors && !titled() &&
-                        (!view.chases || picture_.quality == GraphicsChoice::Quality::High);
+    const bool wanted = mirrors_ != nullptr && !preRace_.playing() && mirrors_->live() && view.seesMirrors &&
+                        !titled() && (!view.chases || picture_.quality == GraphicsChoice::Quality::High);
     const Matrix body = rig_->body(car, shape);
     const auto wide = [](const Vec3& v) { return Vector3{v[0], v[1], v[2]}; };
     const Camera& camera = state.camera;
@@ -3633,7 +3752,7 @@ void SceneControls::placeMirrors(const CarPose& car, const CarShape& shape, doub
     const hud::MirrorChoice choice = settings_.virtualMirror == "always" ? hud::MirrorChoice::Always
                                      : settings_.virtualMirror == "off"  ? hud::MirrorChoice::Off
                                                                          : hud::MirrorChoice::Auto;
-    const bool shown = driven && place && !rerun_ && !show_.films() &&
+    const bool shown = driven && place && !rerun_ && !show_.films() && !preRace_.playing() &&
                        hud::mirrorWanted({.view = view.hudMirror,
                                           .choice = choice,
                                           .carMirrorsCoverSides = framed && mirrors_->coverSides(),
@@ -3721,6 +3840,19 @@ void SceneControls::handle(QEvent* event) {
         // The title screen's keys are its own, and the Settings screen's; the scene behind is only to look at
         if ((title_ && !live_) || settingsOpen_)
             break;
+        // Before a round Enter starts, and the space bar goes on
+        if (preRaceOn() && press->key() != Qt::Key_Escape) {
+            const int key = press->key();
+            const Qt::KeyboardModifiers held = press->modifiers();
+            if (press->isAutoRepeat() ||
+                held.testAnyFlags(Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+                break;
+            if (key == Qt::Key_Return || key == Qt::Key_Enter)
+                preRace_.start();
+            else if (key == Qt::Key_Space || key == Qt::Key_Backspace)
+                preRace_.press(std::chrono::duration<double>(Clock::now().time_since_epoch()).count());
+            break;
+        }
         // Any key goes on from the podium, and does nothing else
         if (show_.takesScreen() && !waiting()) {
             if (!press->isAutoRepeat())
@@ -4028,6 +4160,20 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
     const auto pressed = [&](MenuButton button) {
         return down(button) && !menuBefore_[static_cast<std::size_t>(button)];
     };
+    // Before a round any button but the menu's goes on
+    if (preRaceOn() && !settingsOpen_) {
+        ActionSet does = actions.pressed;
+        does.reset(static_cast<std::size_t>(PadAction::Pause));
+        bool any = does.any();
+        for (std::size_t i = 0; i < now.size(); i++)
+            any = any || (i != static_cast<std::size_t>(MenuButton::Start) && now[i] && !menuBefore_[i]);
+        if (has(actions.pressed, PadAction::Pause) || pressed(MenuButton::Start))
+            setPaused(true);
+        else if (any)
+            preRace_.press(std::chrono::duration<double>(Clock::now().time_since_epoch()).count());
+        menuBefore_ = now;
+        return;
+    }
     // Any button goes on from the podium, and does nothing else
     if (show_.takesScreen() && !waiting() && !settingsOpen_) {
         const auto newly = [&](std::size_t i) { return now[i] && !menuBefore_[i]; };

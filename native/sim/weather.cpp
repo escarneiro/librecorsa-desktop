@@ -129,6 +129,7 @@ Weather::Weather(double length, const Start& start)
     rain_ = sky.rain;
     water_ = sky.water;
     onLine_.fill(sky.onLine);
+    humidity_ = usualForecast(start.kind, start.hour, start.seed).front().humidity;
     air_ = airTemperature(hour_, cloud_, rain_);
     road_ = roadTemperature(hour_, cloud_, rain_, wetness(water_));
     const double bearing = sky.from * 45.0 * kDegree;
@@ -139,6 +140,7 @@ void Weather::follow(const ForecastNow& now) {
     cloud_ = now.cloud;
     rain_ = now.rain;
     air_ = now.air;
+    humidity_ = now.humidity;
     wind_ = now.wind;
     drying_ = (1.35 - 0.7 * (now.humidity / 100.0)) * (0.85 + 0.012 * now.windSpeed);
 }

@@ -118,15 +118,19 @@ QString regionName(std::string_view region) {
                                 : QStringLiteral("Asia-Pacific");
 }
 
-QString seriesName(const Series& series) {
+QString seriesTitle(const Series& series) {
     const QString family = familyName(series.family);
     return series.region.empty() ? family : family + ' ' + regionName(series.region);
 }
 
-QString seriesName(const std::string& id) {
+} // namespace
+
+QString seriesTitle(const std::string& id) {
     const Series* series = seriesOf(id);
-    return series != nullptr ? seriesName(*series) : text(id);
+    return series != nullptr ? seriesTitle(*series) : text(id);
 }
+
+namespace {
 
 /// "A", "A or B", "A, B or C"
 QString either(const QStringList& names) {
@@ -138,27 +142,36 @@ QString either(const QStringList& names) {
 QString either(const SeriesList& list) {
     QStringList names;
     for (const Series* s : list)
-        names.append(seriesName(*s));
+        names.append(seriesTitle(*s));
     return either(names);
 }
 
-QString weatherName(WeatherKind kind) {
+} // namespace
+
+QString weatherTitle(WeatherKind kind) {
     constexpr std::array<const char*, 6> kNames{"Clear",      "Overcast", "Light rain",
                                                 "Heavy rain", "Drying",   "Dynamic"};
     return QString::fromLatin1(kNames.at(at(kind)));
 }
+
+namespace {
+
 const char* weatherIcon(WeatherKind kind) {
     constexpr std::array<const char*, 6> kIcons{"weatherClear", "weatherCloud",  "weatherDrizzle",
                                                 "weatherRain",  "weatherDrying", "weatherStorm"};
     return kIcons.at(at(kind));
 }
 
-QString timeName(std::string_view time) {
+} // namespace
+
+QString timeTitle(std::string_view time) {
     QString out = text(time).replace('_', ' ');
     if (!out.isEmpty())
         out[0] = out[0].toUpper();
     return out;
 }
+
+namespace {
 
 /// `gap` points inside or outside the places that are promoted; "" before the first round
 QString gapText(bool inside, std::optional<int> gap, int places) {
@@ -404,7 +417,7 @@ QVariantMap CareerPages::seriesTile(const Series& series) const {
         }
     return {
         {"id", text(series.id)},
-        {"title", seriesName(series)},
+        {"title", seriesTitle(series)},
         {"region", regionName(series.region)},
         {"places", QStringLiteral("Top %1").arg(series.promoteTop)},
         {"cars", counted(series.grid, "car", "cars")},
@@ -438,7 +451,7 @@ QVariantMap CareerPages::hub(const CareerSave& save) const {
     QVariantList past;
     for (const Career& c : save.careers) {
         const Progress p = progressOf(c);
-        const QString title = p.series != nullptr ? seriesName(*p.series) : disciplineName(c.discipline);
+        const QString title = p.series != nullptr ? seriesTitle(*p.series) : disciplineName(c.discipline);
         QVariantMap card{{"id", text(c.id)},
                          {"title", title},
                          {"discipline", disciplineName(c.discipline)},
@@ -472,7 +485,7 @@ QVariantMap CareerPages::hub(const CareerSave& save) const {
             const SeasonRecord& record = c.history[i];
             seasons.append(QVariantMap{{"tag", QStringLiteral("S%1").arg(i + 1)},
                                        {"place", record.place},
-                                       {"title", seriesName(record.series)},
+                                       {"title", seriesTitle(record.series)},
                                        {"outcome", outcomeBadge(outcomeOf(record))["text"]},
                                        {"score", whole(record.score)}});
         }
@@ -614,9 +627,9 @@ QVariantMap CareerPages::path(const Career& career, const Season& season) const 
     const Path path = pathOf(career, current, wholeContent());
     QStringList done;
     for (const Series* s : path.done)
-        done.append(seriesName(*s));
+        done.append(seriesTitle(*s));
     return {{"done", done},
-            {"current", seriesName(current)},
+            {"current", seriesTitle(current)},
             {"next", either(path.next)},
             {"between", path.between > 0 ? QStringLiteral("%1 more").arg(path.between) : QString()},
             {"top", either(path.top)}};
@@ -652,7 +665,7 @@ QVariantMap CareerPages::season(const Career& career, const Season& season) cons
     const auto rounds = static_cast<double>(season.settings.circuits.size());
     const int stops = series.stops.at(at(season.race.length));
     return {
-        {"series", seriesName(series)},
+        {"series", seriesTitle(series)},
         {"started", season.started},
         {"number", QStringLiteral("Season %1").arg(career.history.size() + 1)},
         {"attempt", season.attempt > 1 ? attemptText(season.attempt) : QString()},
@@ -693,8 +706,8 @@ QVariantMap CareerPages::nextRace(const Career& career, const Season& season) co
     const QVariantMap where = circuit(brief->track);
     QVariantList badges{
         badge(QStringLiteral("Round %1 of %2").arg(brief->round + 1).arg(brief->rounds), "info"),
-        badge(weatherName(brief->conditions.weather), "neutral", weatherIcon(brief->conditions.weather)),
-        badge(timeName(brief->conditions.time), "neutral",
+        badge(weatherTitle(brief->conditions.weather), "neutral", weatherIcon(brief->conditions.weather)),
+        badge(timeTitle(brief->conditions.time), "neutral",
               brief->conditions.time == "night" ? "night" : "time")};
     if (season.settings.mulligans > 0) {
         const int left = std::max(0, season.settings.mulligans - season.mulligansUsed);
@@ -772,7 +785,7 @@ QVariantList CareerPages::schedule(const Career& career, const Season& season) c
             row["points"] = QStringLiteral("+%1 pts").arg(result->points);
         } else {
             const Conditions c = conditionsOf(career, season, i);
-            row["line"] = weatherName(c.weather) + QStringLiteral(" · ") + timeName(c.time);
+            row["line"] = weatherTitle(c.weather) + QStringLiteral(" · ") + timeTitle(c.time);
         }
         out.append(row);
     }
@@ -857,7 +870,7 @@ QVariantMap CareerPages::history(const Career& career) const {
             {"season", static_cast<int>(i)},
             {"place", r.place},
             {"car", by},
-            {"title", seriesName(r.series)},
+            {"title", seriesTitle(r.series)},
             {"badge", outcomeBadge(outcomeOf(r))},
             {"line", QStringLiteral("Season %1 · ").arg(i + 1) +
                          (r.attempt > 1 ? attemptText(r.attempt) + QStringLiteral(" · ") : QString()) +
@@ -1109,7 +1122,7 @@ QVariantMap CareerPages::round(const Career& career, const Season& season, int r
     QVariantMap championship = tile("Championship", QStringLiteral("P%1").arg(place), cut);
     championship["move"] = was - place;
     return {{"title", where["name"]},
-            {"series", seriesName(series)},
+            {"series", seriesTitle(series)},
             {"layout", where["layout"]},
             {"badges", badges},
             {"figures",
@@ -1147,7 +1160,7 @@ QVariantMap CareerPages::pastSeason(const Career& career, int index, bool now) c
     const Series* series = seriesOf(r.series);
     const SeasonEnd::Outcome outcome = outcomeOf(r);
     const QVariantMap badged = outcomeBadge(outcome);
-    const QString name = seriesName(r.series);
+    const QString name = seriesTitle(r.series);
     const QString finished = QStringLiteral("Finished P%1 in %2: ").arg(r.place).arg(name);
     // Where a promotion led: to a choice, or to what was raced next
     QString next;
@@ -1158,9 +1171,9 @@ QVariantMap CareerPages::pastSeason(const Career& career, int index, bool now) c
                 choices.push_back(s);
         next = either(choices);
     } else if (index + 1 < std::ssize(career.history)) {
-        next = seriesName(career.history[static_cast<std::size_t>(index) + 1].series);
+        next = seriesTitle(career.history[static_cast<std::size_t>(index) + 1].series);
     } else if (career.season) {
-        next = seriesName(career.season->series);
+        next = seriesTitle(career.season->series);
     }
     QString hero;
     switch (outcome) {
@@ -1250,7 +1263,7 @@ QVariantMap CareerPages::series(const Career& career, const std::string& id) con
     const bool before = !career.season || !career.season->started;
     const bool choice = std::ranges::find(career.choices, id) != career.choices.end();
     QVariantMap out{{"id", text(id)},
-                    {"title", seriesName(s)},
+                    {"title", seriesTitle(s)},
                     {"discipline", disciplineName(s.discipline)},
                     {"tier", QStringLiteral("Tier %1").arg(s.tier + 1)},
                     {"button", !before || !choice || season != nullptr ? QString()
@@ -1330,7 +1343,7 @@ QVariantMap CareerPages::series(const Career& career, const std::string& id) con
     out["stops"] = stops;
     QStringList next;
     for (const std::string& to : s.next)
-        next.append(seriesName(to));
+        next.append(seriesTitle(to));
     out["next"] = s.last ? QStringList() : next;
     return out;
 }
@@ -1343,7 +1356,7 @@ QString CareerPages::status(const CareerSave& save) const {
     if (shown == nullptr)
         return QStringLiteral("Climb from club racing to Grand Prix");
     const Progress p = progressOf(*shown);
-    const QString series = p.series != nullptr ? seriesName(*p.series) : disciplineName(shown->discipline);
+    const QString series = p.series != nullptr ? seriesTitle(*p.series) : disciplineName(shown->discipline);
     if (p.phase == Progress::Phase::Racing)
         return series + QStringLiteral(" · round %1 of %2").arg(p.raced + 1).arg(p.rounds);
     return p.phase == Progress::Phase::BeforeSeason ? series + QStringLiteral(" · pre-season") : series;

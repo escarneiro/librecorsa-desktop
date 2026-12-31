@@ -17,6 +17,8 @@ constexpr double kMostAtOnce = 0.25;
 constexpr double kFarthestCarried = 0.05;
 /// Between looks at whether to go on
 constexpr auto kPausedWait = std::chrono::milliseconds(4);
+/// At a time, for a lap measured meanwhile
+constexpr auto kPausedWork = std::chrono::milliseconds(6);
 
 /// The newest input, with the gear changes of the one before, which no step has made yet
 PlayerInput following(const PlayerInput& before, PlayerInput now) {
@@ -537,6 +539,9 @@ void DriveThread::run() {
             // Also for what was asked of a waiting car
             publish(now, true);
             waits = true;
+            // There is time for it now
+            while (measured_ && !measured_->done() && Clock::now() < now + kPausedWork)
+                measured_->drive(4);
             std::this_thread::sleep_for(kPausedWait);
             continue;
         }

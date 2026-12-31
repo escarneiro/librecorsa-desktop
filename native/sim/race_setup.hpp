@@ -42,6 +42,8 @@ struct RaceSetup {
     bool twoCompounds = false;
     /// The cars burn fuel, and start with what the race takes
     bool fuel = false;
+    /// The grid that qualifying made is shown otherwise: it doesn't stand to be read before the lights
+    bool gridShown = false;
 
     static constexpr int kMostLaps = 50;
     static constexpr int kMostOpponents = 11;

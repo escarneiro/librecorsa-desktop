@@ -18,6 +18,10 @@ struct GameContent;
 /// With so many decimals at the most
 QString figure(double n, int most);
 QString objectiveTitle(const career::Objective& objective);
+/// By its id
+QString seriesTitle(const std::string& id);
+QString weatherTitle(WeatherKind kind);
+QString timeTitle(std::string_view time);
 
 /// The career's screens in words, for QML (the web's `src/components/career`, in English). Cars and circuits
 /// that aren't here keep their names and are marked `missing`.

@@ -128,6 +128,11 @@ TEST_CASE("each kind of weather is foretold as in the web") {
             CHECK(ours[i].wind == web[4].get<double>());
             CHECK(ours[i].windFrom == web[5].get<int>());
         }
+        // What the show before a round says of it
+        const lcd::Weather weather(4000.0, {.kind = lcd::weatherOf(of["weather"].get<std::string>()).value(),
+                                            .hour = lcd::hourOf(of["timeOfDay"].get<std::string>()).value(),
+                                            .seed = of["seed"]});
+        CHECK(weather.humidity() == of["nodes"][0][3].get<double>());
     }
     CHECK(!lcd::skyCoverOf("snow"));
     for (const Json& of : reference().at("nearest"))

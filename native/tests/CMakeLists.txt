@@ -148,6 +148,7 @@ add_executable(lcd_content_tests
     pit_road_test.cpp
     pit_run_test.cpp
     podium_test.cpp
+    pre_race_show_test.cpp
     qualifying_test.cpp
     pit_stop_test.cpp
     flying_start_test.cpp
@@ -208,6 +209,7 @@ add_executable(lcd_career_tests
     career_test.cpp
     career_file_test.cpp
     career_view_test.cpp
+    show_context_test.cpp
     driven_round_test.cpp
     main.cpp
     round_tally_test.cpp)

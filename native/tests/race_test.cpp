@@ -330,6 +330,13 @@ TEST_CASE("qualifying on the drive's thread: alone, then the race on the grid th
         CHECK(drive.state().race->qualifiers[i].car == race.qualifiers[i].car);
         CHECK(drive.state().race->qualifiers[i].lap == race.qualifiers[i].lap);
     }
+    // Shown before it by other means, it doesn't wait to be read
+    setup.gridShown = true;
+    const std::uint64_t before = drive.state().steps;
+    drive.startRace(5, setup, race.qualified);
+    REQUIRE(until(drive, {}, [](const auto& car) { return car.race && car.race->lights == 1; }));
+    CHECK(static_cast<double>(drive.state().steps - before) * lcd::kVehicleStep < 4.0);
+    CHECK(drive.state().race->qualifiers.size() == 4);
 }
 
 TEST_CASE("a car's usual lap measured beside a drive") {
@@ -340,6 +347,13 @@ TEST_CASE("a car's usual lap measured beside a drive") {
     // As qualifying has it
     CHECK(*drive.state().usualLap == 63918.0);
     CHECK(drive.state().place.forwards > 1.0);
+    // While the drive waits, too: a show may be before it
+    lcd::DriveThread waits(scirocco(), testPad());
+    waits.setPaused(true);
+    waits.measureUsualLap();
+    REQUIRE(until(waits, {}, [](const auto& car) { return car.usualLap.has_value(); }));
+    CHECK(*waits.state().usualLap == 63918.0);
+    CHECK(waits.state().steps == 0);
 }
 
 TEST_CASE("others than the regular drivers, as a career has them") {

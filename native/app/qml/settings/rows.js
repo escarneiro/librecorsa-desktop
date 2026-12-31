@@ -4702,6 +4702,15 @@ var rows = {
    }
   ]
  },
+ "preRaceShow": {
+  "id": "preRaceShow",
+  "kind": "toggle",
+  "label": "Career pre-race show",
+  "hint": "Pre-race intro before each career round showing the circuit, weather, tyres and grid. Press Space to skip or Enter to start.",
+  "advanced": false,
+  "key": "hud.preRaceShow",
+  "def": true
+ },
  "fullPodium": {
   "id": "fullPodium",
   "kind": "toggle",

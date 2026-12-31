@@ -5,8 +5,7 @@ import "../ui"
 import "../garage"
 
 // What happens in a race, as television shows it (the web's RaceBroadcast.tsx): the battle for a place with its
-// forecast, and a card for a driver who wins, leads, stops, retires or sets the fastest lap. For later: the card's
-// halftone and the names and numbers of a career's drivers.
+// forecast, and a card for a driver who wins, leads, stops, retires or sets the fastest lap.
 Column {
     id: broadcast
 
@@ -122,7 +121,7 @@ Column {
 
                 ink: who.player ? Theme.volt : Theme.chalk
                 dot: who.colour ?? ""
-                text: who.code ?? ""
+                text: who.last ?? ""
             }
             Cell {
                 ink: Theme.fog
@@ -133,7 +132,7 @@ Column {
 
                 ink: who.player ? Theme.volt : Theme.chalk
                 dot: who.colour ?? ""
-                text: who.code ?? ""
+                text: who.last ?? ""
             }
             Cell {
                 objectName: "raceForecast"
@@ -162,6 +161,7 @@ Column {
         property real risen: 1
         property real slid: 1
         property real barred: 1
+        property real shone: 0
         property real gone: 0
 
         visible: which > 0
@@ -201,6 +201,18 @@ Column {
                 Ease { target: plate; property: "slid"; to: 1; duration: 420 }
             }
             SequentialAnimation {
+                PropertyAction { target: plate; property: "shone"; value: 0 }
+                PauseAnimation { duration: 760 }
+                NumberAnimation {
+                    target: plate
+                    property: "shone"
+                    to: 1
+                    duration: 640
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0, 0.18, 1, 1, 1]
+                }
+            }
+            SequentialAnimation {
                 PropertyAction { target: plate; property: "barred"; value: 0 }
                 PauseAnimation { duration: 680 }
                 Ease { target: plate; property: "barred"; to: 1; duration: 440 }
@@ -225,6 +237,16 @@ Column {
                 GradientStop { position: 0; color: plate.colour }
                 GradientStop { position: 1; color: broadcast.mixed(plate.colour, 0.3) }
             }
+
+            Print {
+                anchors.fill: parent
+                dotted: true
+                ink: Theme.alpha(Theme.void_, 0.45)
+            }
+            Print {
+                anchors.fill: parent
+                ink: Theme.alpha(Theme.chalk, 0.025)
+            }
         }
         Rectangle {
             x: 104
@@ -238,15 +260,47 @@ Column {
                 height: 3
                 color: plate.mine ? Theme.volt : plate.colour
             }
-            UiText {
+            Row {
                 x: 14 + 36 * (1 - plate.slid)
                 anchors.verticalCenter: parent.verticalCenter
-                role: "disp"
-                size: 26
-                lineHeightFactor: 1.02
+                spacing: 12
                 opacity: plate.slid
-                color: plate.mine ? Theme.volt : Theme.chalk
-                text: broadcast.card.code ?? ""
+
+                UiText {
+                    id: number
+
+                    objectName: "raceCardNumber"
+                    visible: text !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "disp"
+                    size: 34
+                    lineHeightFactor: 1
+                    text: broadcast.card.number ?? ""
+                }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 248 - (number.visible ? number.width + 12 : 0) - (plate.mine ? 56 : 0)
+
+                    UiText {
+                        visible: text !== ""
+                        width: parent.width
+                        elide: Text.ElideRight
+                        role: "rowLabel"
+                        size: 13
+                        color: Theme.fog
+                        text: broadcast.card.first ?? ""
+                    }
+                    UiText {
+                        objectName: "raceCardName"
+                        width: parent.width
+                        elide: Text.ElideRight
+                        role: "disp"
+                        size: 26
+                        lineHeightFactor: 1.02
+                        color: plate.mine ? Theme.volt : Theme.chalk
+                        text: broadcast.card.last ?? ""
+                    }
+                }
             }
             Badge {
                 visible: plate.mine
@@ -268,6 +322,31 @@ Column {
             width: implicitWidth
             opacity: plate.risen
             colour: plate.colour
+        }
+        // A shine crosses it once
+        Item {
+            y: 24
+            width: 104
+            height: 96
+            clip: true
+            visible: plate.shone > 0 && plate.shone < 1
+
+            Rectangle {
+                width: 62
+                height: 116
+                x: 21 + 62 * 1.3 * (2 * plate.shone - 1)
+                y: -10
+                opacity: plate.shone < 0.2 ? plate.shone / 0.2 : (1 - plate.shone) / 0.8
+                transform: Matrix4x4 {
+                    matrix: Qt.matrix4x4(1, -0.325, 0, 19, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+                }
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Theme.alpha(Theme.chalk, 0) }
+                    GradientStop { position: 0.5; color: Theme.alpha(Theme.chalk, 0.42) }
+                    GradientStop { position: 1; color: Theme.alpha(Theme.chalk, 0) }
+                }
+            }
         }
         // It opens in the driver's colour, in from the left and out to the right
         Rectangle {

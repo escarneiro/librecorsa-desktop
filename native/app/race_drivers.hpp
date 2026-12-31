@@ -1,5 +1,7 @@
 #pragma once
 
+#include "career/show_context.hpp"
+
 #include <QString>
 #include <QVariantMap>
 
@@ -22,6 +24,8 @@ struct RaceDrivers {
     /// The computer's own (0xRRGGBB); the regulars' without any
     std::vector<std::uint32_t> colours{};
     std::string playerColour;
+    /// The player's too, in a career's round; elsewhere there are only codes
+    std::vector<career::ShowDriver> named{};
 
     /// @param cars with the player's
     static RaceDrivers of(const PlayerSettings& settings, std::size_t cars);
@@ -32,7 +36,8 @@ struct RaceDrivers {
     QString code(std::size_t car) const;
     /// "#rrggbb"
     QString colour(std::size_t car) const;
-    /// {code, colour, player}
+    /// {code, colour, player, first, last, number}: the names as the show has them, "" and the code where
+    /// there is none. A number only where there is one
     QVariantMap driver(std::size_t car) const;
 
     bool operator==(const RaceDrivers&) const = default;

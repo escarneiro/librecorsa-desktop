@@ -69,6 +69,8 @@ public:
     double cloud() const { return cloud_; }
     double rain() const { return rain_; }
     double air() const { return air_; }
+    /// %
+    double humidity() const { return humidity_; }
     /// Follows the hour and the weather slowly
     double road() const { return road_; }
     /// m/s, in the world
@@ -97,6 +99,7 @@ private:
     /// Times how fast the road dries
     double drying_ = 1.0;
     double air_ = 0.0;
+    double humidity_ = 0.0;
     double road_ = 0.0;
     Vector3 wind_;
     double water_ = 0.0;

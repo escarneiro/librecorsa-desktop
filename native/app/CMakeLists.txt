@@ -68,6 +68,10 @@ add_executable(librecorsa-desktop
     race_model.cpp
     race_model.hpp
     race_show.cpp
+    show_model.cpp
+    show_model.hpp
+    circuit_stage_item.cpp
+    circuit_stage_item.hpp
     rerun.cpp
     race_show.hpp
     rerun.hpp
@@ -179,6 +183,18 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/hud/WeatherPlate.qml
     qml/hud/layouts.js
     qml/race/QualifyingClock.qml
+    qml/show/CardEdge.qml
+    qml/show/DriverName.qml
+    qml/show/Entrance.qml
+    qml/show/GridCard.qml
+    qml/show/InfoBar.qml
+    qml/show/Pill.qml
+    qml/show/PreRaceShow.qml
+    qml/show/SceneBug.qml
+    qml/show/ShowItem.qml
+    qml/show/ShowSheet.qml
+    qml/show/Slam.qml
+    qml/show/TyreArt.qml
     qml/race/PodiumBoard.qml
     qml/race/PodiumNames.qml
     qml/race/QualifyingGrid.qml
@@ -322,6 +338,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/StatusDot.qml
     qml/ui/Stepper.qml
     qml/ui/Tabs.qml
+    qml/ui/Print.qml
     qml/ui/TextField.qml
     qml/ui/Toast.qml
     qml/ui/ToastRegion.qml
@@ -332,7 +349,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/UiText.qml
     qml/ui/Well.qml)
 # Shaders of the QML parts, as .qsb files beside them
-qt_add_shaders(librecorsa-desktop qml-shaders PREFIX / FILES qml/ui/shaders/box_shadow.frag qml/kit/kit_scene.frag)
+qt_add_shaders(librecorsa-desktop qml-shaders PREFIX / FILES qml/ui/shaders/box_shadow.frag qml/ui/shaders/print.frag qml/kit/kit_scene.frag)
 # The HUD's faces, the web version's own (SIL OFL 1.1, licences beside them): Geist Mono, Chakra Petch
 set(LCD_FONTS ${PROJECT_SOURCE_DIR}/../src/app/fonts)
 set(LCD_FONT_FILES)

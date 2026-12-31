@@ -46,6 +46,8 @@ public:
     /// The figure in the seat, if the model has one
     const std::optional<CarDriver>& driver() const { return driver_; }
     const CarLamps& lamps() const { return lamps_; }
+    /// Its node
+    std::optional<std::size_t> wheel(std::size_t which) const { return corners_[which].wheel; }
     /// What comes out of its exhausts, before any drive
     const CarFumes& fumes() const { return fumes_; }
     /// Its wheels that have a tyre, for TyreSeating

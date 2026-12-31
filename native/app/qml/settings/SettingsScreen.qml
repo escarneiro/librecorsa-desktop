@@ -280,7 +280,7 @@ FocusScope {
             ] },
             { id: "messages", label: "Race messages", cards: [
                 { title: "Race messages", rows: ["noticeSize", "raceMessages", "raceEventCards"] },
-                { title: "Race presentation", rows: ["gtLike.startCamera", "fullPodium"] }
+                { title: "Race presentation", rows: ["preRaceShow", "gtLike.startCamera", "fullPodium"] }
             ] }
         ] },
         { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [

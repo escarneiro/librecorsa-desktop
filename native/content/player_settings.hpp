@@ -397,6 +397,8 @@ struct PlayerSettings {
     std::string raceMessages = "all";
     /// A card for each of a race's events: a stop, a new leader, the fastest lap (`hud.raceEventCards`)
     bool raceCards = true;
+    /// The show before a career's round (`hud.preRaceShow`)
+    bool preRaceShow = true;
     /// The podium over the whole screen after a race (`hud.fullPodium`)
     bool fullPodium = true;
     /// A camera round the car while the grid waits for the lights (`hud.gtLike.startCamera`: the web has it

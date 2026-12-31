@@ -136,6 +136,12 @@ add_library(lcd_sim STATIC
     corner_learning.cpp
     corner_learning.hpp
     podium.cpp
+    pre_race_show.cpp
+    pre_race_show.hpp
+    show_timeline.cpp
+    show_timeline.hpp
+    circuit_stage.cpp
+    circuit_stage.hpp
     podium.hpp
     show_cameras.cpp
     sight_lines.cpp

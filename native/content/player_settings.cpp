@@ -235,6 +235,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"hud", "towerGaps"}, s.towerGaps, {"interval", "leader"});
     visit.choice({"hud", "raceMessages"}, s.raceMessages, {"all", "penalties"});
     visit.boolean({"hud", "raceEventCards"}, s.raceCards);
+    visit.boolean({"hud", "preRaceShow"}, s.preRaceShow);
     visit.boolean({"hud", "fullPodium"}, s.fullPodium);
     visit.boolean({"hud", "gtLike", "startCamera"}, s.startCamera);
     visit.boolean({"hud", "gtLike", "order"}, s.gtLike.order);

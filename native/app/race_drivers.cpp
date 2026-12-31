@@ -36,7 +36,19 @@ QString RaceDrivers::colour(std::size_t car) const {
 }
 
 QVariantMap RaceDrivers::driver(std::size_t car) const {
-    return {{"code", code(car)}, {"colour", colour(car)}, {"player", isPlayer(car)}};
+    QVariantMap out{{"code", code(car)},
+                    {"colour", colour(car)},
+                    {"player", isPlayer(car)},
+                    {"first", QString()},
+                    {"last", code(car)}};
+    if (car >= named.size())
+        return out;
+    const career::ShownName name = career::ShownName::of(named[car]);
+    out["first"] = QString::fromStdString(name.first);
+    out["last"] = QString::fromStdString(name.last);
+    if (named[car].number)
+        out["number"] = *named[car].number;
+    return out;
 }
 
 } // namespace lcd

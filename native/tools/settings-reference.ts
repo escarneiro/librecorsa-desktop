@@ -170,6 +170,7 @@ const FIELDS: Field[] = [
   [["hud", "mfdAutoCollapse"], "boolean"],
   [["hud", "towerGaps"], "choice", ["interval", "leader"]],
   [["hud", "raceEventCards"], "boolean"],
+  [["hud", "preRaceShow"], "boolean"],
   [["hud", "fullPodium"], "boolean"],
   [["hud", "gtLike", "startCamera"], "boolean"],
   [["hud", "gtLike", "order"], "boolean"],

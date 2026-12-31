@@ -34,6 +34,7 @@ import {
   lapSummary,
   engineeringTelemetry,
   playerNames,
+  preRaceShow,
   radar,
   hudAdvanced,
   hudSize,
@@ -352,6 +353,7 @@ add(shiftBeep);
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
 add(raceMessages);
+add(preRaceShow);
 add(fullPodium);
 for (const row of gtLikeRows) add(row);
 for (const row of GT_SIM_ROWS) add(row);

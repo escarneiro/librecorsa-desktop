@@ -151,7 +151,7 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     playerSplits_.clear();
     phase_ = rolling ? RaceState::Phase::Racing : RaceState::Phase::Lights;
     lightsFor_ = 0.0;
-    gridFor_ = !rolling && !qualifiers_.empty() ? kGridStands : 0.0;
+    gridFor_ = !rolling && !qualifiers_.empty() && !setup_.gridShown ? kGridStands : 0.0;
     hold_ = kLeastHold + dice_() * kMoreHold;
     pedals = {};
     jumpWaits_ = false;
