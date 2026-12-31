@@ -26,6 +26,11 @@ class ReplayModel : public QObject {
     /// Only the last so many of the run are there; 0 for all of it
     Q_PROPERTY(int minutes READ minutes NOTIFY opened)
     Q_PROPERTY(int cars READ cars NOTIFY opened)
+    /// What is worth watching again: {time, kind, car, other}, the kinds as the web's, the cars by their
+    /// codes
+    Q_PROPERTY(QVariantList highlights READ highlights NOTIFY opened)
+    /// Which of them is played, while they are one after another; else -1
+    Q_PROPERTY(int highlight READ highlight NOTIFY changed)
     /// The followed one: {code, colour, player}
     Q_PROPERTY(QVariantMap car READ car NOTIFY carChanged)
     /// {kmh, gear, throttle, brake, steering, position, of, pit, offTrack}; the position is 0 outside a race.
@@ -51,11 +56,15 @@ public:
     QVariantList laps() const;
     int minutes() const;
     int cars() const { return static_cast<int>(cars_.size()); }
+    QVariantList highlights() const;
+    int highlight() const { return now_.highlight; }
     QVariantMap car() const;
     QVariantMap view() const;
     std::vector<Replay::Inputs> inputs() const {
         return rerun_ ? rerun_->inputs(kTrace) : std::vector<Replay::Inputs>{};
     }
+
+    void pretendHighlights(std::vector<ReplayHighlight> list);
 
     Q_INVOKABLE void toggle();
     /// To a time as `time`, or on from it
@@ -65,6 +74,9 @@ public:
     Q_INVOKABLE void step(int by);
     /// The next one, or with -1 the one before
     Q_INVOKABLE void nextCar(int by);
+    Q_INVOKABLE void playHighlights();
+    Q_INVOKABLE void skipHighlight();
+    Q_INVOKABLE void leaveHighlights();
 
 signals:
     void opened();
@@ -87,6 +99,7 @@ private:
         bool playing = false;
         double speed = 1.0;
         int car = ReplayCar::kPlayer;
+        int highlight = -1;
         std::optional<ReplayView> view{};
 
         bool operator==(const Now&) const = default;

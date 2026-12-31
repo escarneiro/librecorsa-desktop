@@ -7,8 +7,8 @@ import "hud" as Hud
 import "settings/rows.js" as Defs
 
 // The replay's controls (the web's ReplayBar.tsx), under the picture between two black bands: play and step, the
-// timeline with the laps, the speed, whose car is followed and from where, and the way out. Its keys (Space, the
-// arrows, comma, period, Tab) are SceneControls::replayKey's; the pad moves the focus along the buttons.
+// timeline with the laps and the highlights, the speed, whose car is followed and from where, and the way out. Its keys (Space, the
+// arrows, comma, period, Tab, N) are SceneControls::replayKey's; the pad moves the focus along the buttons.
 FocusScope {
     id: page
 
@@ -32,6 +32,33 @@ FocusScope {
         .filter(o => scene.views.includes(o.id))
     property string freeKey: ""
     readonly property bool flown: scene.seat === "free"
+
+    readonly property bool reeling: model.highlight >= 0
+    readonly property var kindInks: ({ contact: Theme.loss, wall: Theme.caution, overtake: Theme.gain, offTrack: Theme.chalk,
+        slide: Theme.cyan, fastestLap: Theme.best })
+    /// Who does what in the highlight that is played
+    readonly property string caption: {
+        const h = reeling ? model.highlights[model.highlight] : undefined;
+        if (!h)
+            return "";
+        const what = {
+            contact: h.other !== "" ? `${h.car} and ${h.other} touch` : `${h.car} makes contact`,
+            wall: `${h.car} hits the wall`,
+            overtake: `${h.car} passes ${h.other}`,
+            offTrack: `${h.car} runs off track`,
+            slide: `${h.car} slides`,
+            fastestLap: `Fastest lap: ${h.car}`
+        };
+        return `${model.highlight + 1}/${model.highlights.length} · ${what[h.kind]}`;
+    }
+
+    // The button that was pressed gives way to others
+    onReelingChanged: if (visible && !small) {
+        if (reeling && highlightsButton.activeFocus)
+            skipButton.forceActiveFocus();
+        else if (!reeling && (skipButton.activeFocus || stopButton.activeFocus))
+            highlightsButton.forceActiveFocus();
+    }
 
     function clock(seconds) {
         const s = Math.max(0, seconds);
@@ -377,12 +404,17 @@ FocusScope {
                             text: page.clock(page.model.time)
                         }
                         Tag {
-                            visible: page.model.minutes > 0
+                            visible: page.model.minutes > 0 && !page.reeling
                             text: `Last ${page.model.minutes} min`
+                        }
+                        Tag {
+                            objectName: "replayCaption"
+                            visible: page.reeling
+                            text: page.caption
                         }
                     }
                     Row {
-                        visible: !page.narrow && page.model.laps.length > 1
+                        visible: !page.narrow && !page.reeling && page.model.laps.length > 1
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 4
 
@@ -420,6 +452,8 @@ FocusScope {
                         text: page.clock(page.model.length)
                     }
                     Slider {
+                        id: timeline
+
                         objectName: "replayTimeline"
                         y: 12
                         width: parent.width
@@ -433,6 +467,35 @@ FocusScope {
                         bigStep: 5
                         value: page.model.time
                         onMoved: value => page.model.seek(value)
+                    }
+                    Repeater {
+                        model: page.model.highlights
+
+                        Rectangle {
+                            id: mark
+
+                            required property var modelData
+                            required property int index
+                            readonly property bool on: page.model.highlight === index
+
+                            objectName: `replayMark${index}`
+                            visible: modelData.time >= 0 && modelData.time <= page.model.length
+                            x: times.width * modelData.time / Math.max(0.001, page.model.length) - width / 2
+                            anchors.verticalCenter: timeline.verticalCenter
+                            width: 4
+                            height: on ? 24 : 16
+                            radius: 2
+                            color: page.kindInks[modelData.kind]
+                            border.width: 0
+
+                            Rectangle {
+                                z: -1
+                                anchors.fill: parent
+                                anchors.margins: -1
+                                radius: 3
+                                color: Theme.alpha(Theme.void_, 0.8)
+                            }
+                        }
                     }
                 }
 
@@ -619,6 +682,41 @@ FocusScope {
                         options: page.viewOptions
                         value: page.scene.seat
                         onChosen: id => page.scene.seat = id
+                    }
+                    Button {
+                        id: skipButton
+
+                        objectName: "replaySkip"
+                        visible: page.reeling
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: "sm"
+                        variant: "primary"
+                        icon: "skip"
+                        text: "Skip"
+                        prompt: "N"
+                        onClicked: page.model.skipHighlight()
+                    }
+                    Button {
+                        id: stopButton
+
+                        objectName: "replayStop"
+                        visible: page.reeling
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: "sm"
+                        icon: "close"
+                        text: "Stop"
+                        onClicked: page.model.leaveHighlights()
+                    }
+                    Button {
+                        id: highlightsButton
+
+                        objectName: "replayHighlights"
+                        visible: !page.reeling && page.model.highlights.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: "sm"
+                        icon: "flyingLap"
+                        text: "Highlights"
+                        onClicked: page.model.playHighlights()
                     }
                     Button {
                         objectName: "replayExit"

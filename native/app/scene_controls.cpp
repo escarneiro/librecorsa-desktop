@@ -958,6 +958,12 @@ bool SceneControls::replayKey(const QKeyEvent& press) {
     case Qt::Key_Backtab:
         replayModel_.nextCar(-1);
         return true;
+    case Qt::Key_N:
+        if (replayModel_.highlight() < 0 || fliesCamera())
+            return false;
+        if (!press.isAutoRepeat())
+            replayModel_.skipHighlight();
+        return true;
     default:
         return false;
     }
@@ -985,9 +991,11 @@ void SceneControls::followReplay(double seconds) {
                              .middle = live_->shape().middle - rig_->axlesAhead(),
                              .lock = data_->chassis.steeringLock * kPerDegree};
     // It stands under the pause menu
-    rerun_->advance(
+    const bool cut = rerun_->advance(
         livePaused_ ? 0.0 : seconds, mine, [this](std::size_t car) { return others_.model(car); },
         groundShown());
+    if (cut)
+        cutReplay();
     replayModel_.update();
 }
 

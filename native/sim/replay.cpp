@@ -269,6 +269,44 @@ Replay::Between Replay::around(double time) const {
     return out;
 }
 
+std::optional<ReplayCar> Replay::read(std::size_t i, std::size_t column) const {
+    const float* car = find(begin_ + i, column);
+    if (car == nullptr)
+        return std::nullopt;
+    const auto known = [car](Field field) -> std::optional<double> {
+        return std::isnan(car[field]) ? std::nullopt : std::optional<double>(car[field]);
+    };
+    ReplayCar out;
+    out.id = columns_[column].car;
+    out.position = {car[kX], car[kY], car[kZ]};
+    out.orientation = {car[kQx], car[kQy], car[kQz], car[kQw]};
+    out.speedKmh = car[kSpeed];
+    out.steering = car[kSteering];
+    out.throttle = car[kThrottle];
+    out.brake = car[kBrake];
+    out.gear = static_cast<int>(js::round(car[kGear]));
+    out.rpm = car[kRpm];
+    out.s = known(kS);
+    if (const auto lap = known(kLap)) {
+        out.outLap = *lap < 0.0;
+        out.lap = out.outLap ? 0 : static_cast<int>(js::round(*lap));
+    }
+    out.distance = known(kDistance);
+    const int flags = static_cast<int>(car[kFlags]);
+    out.pit = (flags & kInPit) != 0;
+    out.offTrack = (flags & kOffTrack) != 0;
+    return out;
+}
+
+std::optional<ReplayCar> Replay::recorded(std::size_t i, int car) const {
+    const auto column = columnOf(car);
+    return column ? read(i, *column) : std::nullopt;
+}
+
+std::size_t Replay::indexAt(double time) const {
+    return time >= end() ? size() - 1 : around(time).before;
+}
+
 std::vector<ReplayCar> Replay::at(double time) const {
     if (size() == 0 || std::isnan(time))
         return {};
@@ -277,34 +315,6 @@ std::vector<ReplayCar> Replay::at(double time) const {
     const double from = timeAt(before);
     const double span = timeAt(after) - from;
     const double f = span > 0.0 ? js::min(js::max((time - from) / span, 0.0), 1.0) : 0.0;
-    const auto read = [&](std::size_t i, std::size_t column) -> std::optional<ReplayCar> {
-        const float* car = find(begin_ + i, column);
-        if (car == nullptr)
-            return std::nullopt;
-        const auto known = [car](Field field) -> std::optional<double> {
-            return std::isnan(car[field]) ? std::nullopt : std::optional<double>(car[field]);
-        };
-        ReplayCar out;
-        out.id = columns_[column].car;
-        out.position = {car[kX], car[kY], car[kZ]};
-        out.orientation = {car[kQx], car[kQy], car[kQz], car[kQw]};
-        out.speedKmh = car[kSpeed];
-        out.steering = car[kSteering];
-        out.throttle = car[kThrottle];
-        out.brake = car[kBrake];
-        out.gear = static_cast<int>(js::round(car[kGear]));
-        out.rpm = car[kRpm];
-        out.s = known(kS);
-        if (const auto lap = known(kLap)) {
-            out.outLap = *lap < 0.0;
-            out.lap = out.outLap ? 0 : static_cast<int>(js::round(*lap));
-        }
-        out.distance = known(kDistance);
-        const int flags = static_cast<int>(car[kFlags]);
-        out.pit = (flags & kInPit) != 0;
-        out.offTrack = (flags & kOffTrack) != 0;
-        return out;
-    };
     std::vector<ReplayCar> out;
     for (std::size_t column = 0; column < columns_.size(); column++) {
         const std::optional<ReplayCar> a = f < 1.0 ? read(before, column) : std::nullopt;
@@ -322,7 +332,7 @@ std::vector<Replay::Inputs> Replay::inputs(int car, double time, double seconds,
     const auto column = columnOf(car);
     if (!column || size() == 0 || std::isnan(time))
         return {};
-    const std::size_t last = time >= end() ? size() - 1 : time <= start() ? 0 : around(time).before;
+    const std::size_t last = indexAt(time);
     std::size_t first = last;
     while (first > 0 && last - first + 1 < most && timeAt(first - 1) > time - seconds)
         first--;

@@ -1,13 +1,14 @@
 /**
  * What the web version's replay keeps and plays: made-up runs of cars that come and go, recorded, looked at, cut off
  * and recorded on (`ReplayBuffer`), the moments noticed in them (`ReplayMomentWatch`)
- * and what is said of the car that is followed (`replayCarView`, `inputTrace`), as fingerprints for
+ * what is said of the car that is followed (`replayCarView`, `inputTrace`) and the highlights, as fingerprints for
  * `tests/replay_test.cpp`. From the repository's root:
  *
  *   npx tsx native/tools/replay-reference.ts > native/tests/replay_reference.inc
  */
 import { ReplayBuffer, type ReplayEvent } from "../../src/lib/sim/replay-buffer";
 import { ReplayMomentWatch, nearestCarId } from "../../src/lib/sim/replay-record";
+import { findHighlights, highlightWindows, nextReelIndex, type ReplayHighlight } from "../../src/lib/sim/replay-highlights";
 import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView } from "../../src/lib/sim/replay-view";
 import type { ReplayCarState } from "../../src/lib/sim/lap-types";
 import type { PlayerDamageStatus } from "../../src/types/f1";
@@ -174,4 +175,48 @@ function followed(): number[] {
   return out;
 }
 
-printFingerprints("replay-reference.ts", 300, { recording, moments, followed });
+const HIGHLIGHTS: ReplayHighlight["kind"][] = ["contact", "wall", "overtake", "offTrack", "slide", "fastestLap"];
+
+/** Cars that drive close together, slide, leave the road and pass one another */
+function highlights(): number[] {
+  const hz = chance(0.7) ? 20 : 3;
+  const b = new ReplayBuffer({ maxSeconds: chance(0.3) ? within(5, 40) : 1000, hz });
+  const cars = Array.from({ length: 1 + pick(6) }, (_, i) => ({
+    id: idOf(i), heading: within(-3, 3), speed: within(5, 60), slip: 0, x: within(-50, 50), z: within(-50, 50), dist: within(0, 30), pit: false, off: false,
+  }));
+  let t = within(0, 3);
+  const n = pick(1500);
+  for (let k = 0; k < n; k++) {
+    const now: ReplayCarState[] = [];
+    for (const c of cars) {
+      c.heading += within(-0.05, 0.05);
+      c.speed += within(-1, 1);
+      if (chance(0.02)) c.slip = chance(0.6) ? 0 : within(-1, 1);
+      if (chance(0.003)) c.pit = !c.pit;
+      if (chance(0.02)) c.off = !c.off;
+      c.x += (Math.sin(c.heading + c.slip) * c.speed) / hz;
+      c.z += (Math.cos(c.heading + c.slip) * c.speed) / hz;
+      c.dist += c.speed / hz + within(-0.5, 0.5);
+      if (chance(0.001)) c.dist += 100;
+      const car: ReplayCarState = { id: c.id, x: c.x, y: 0, z: c.z, qx: 0, qy: Math.sin(c.heading / 2), qz: 0, qw: Math.cos(c.heading / 2), speedKmh: c.speed * 3.6, steer: 0, throttle: 0, brake: 0, gear: 1, rpm: 0 };
+      if (chance(0.998)) car.distM = c.dist;
+      if (c.pit) car.pit = true;
+      if (c.off) car.offTrack = true;
+      if (chance(0.999)) now.push(car);
+    }
+    b.push(t, now);
+    if (chance(0.005)) b.pushEvent(t, KINDS[pick(3)] as ReplayEvent["kind"], idOf(pick(4)), chance(0.6) ? idOf(pick(4)) : undefined, within(-1, 20));
+    t += chance(0.002) ? within(0, 3) : 1 / hz;
+  }
+  const out: number[] = [];
+  for (const most of [30, 5, pick(3)]) {
+    const list = findHighlights(b, most);
+    out.push(list.length, ...list.flatMap((h) => [h.tS, HIGHLIGHTS.indexOf(h.kind), numberOf(h.carId), numberOf(h.otherId), h.score]));
+    const windows = highlightWindows(list, b.startS, b.endS);
+    out.push(...windows.flatMap((w) => [w.fromS, w.toS]));
+    for (let i = nextReelIndex(windows, 0); i >= 0; i = nextReelIndex(windows, i + 1)) out.push(i);
+  }
+  return out;
+}
+
+printFingerprints("replay-reference.ts", 300, { recording, moments, followed, highlights });

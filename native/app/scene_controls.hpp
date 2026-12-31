@@ -412,6 +412,8 @@ public:
     bool canReplay() const;
     /// Whether enough is recorded for one
     Q_INVOKABLE bool hasReplay() const { return live_ && Rerun::canOpen(*live_); }
+    /// How much of it is recorded (s)
+    double replayLength() const { return live_ ? Rerun::recorded(*live_) : 0.0; }
     /// Back to the car, which drives on, or to the pause menu over it. The view is the driver's again
     Q_INVOKABLE void closeReplay();
     QObject* replayModel() { return &replayModel_; }

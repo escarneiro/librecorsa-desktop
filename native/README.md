@@ -461,6 +461,9 @@ drive, in the view it had. On a pad the D-pad moves along the bar and ✕ (A) pr
 (`qml/ReplayBar.qml`) and the followed car's panel (`qml/ReplayHud.qml`) show, `sim/replay_view` what is said of that car. The
 others are heard with the sound of the player's car, as only that one is loaded.
 
+The bar marks what is worth another look: contacts, walls, overtakes, trips off the road, slides and the fastest lap, the 30 best at
+most (`sim/replay_highlights`). Highlights plays them one after another, N goes on to the next and Stop leaves them.
+
 `--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
 
 "Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.

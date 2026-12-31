@@ -74,6 +74,8 @@ private:
     QTemporaryDir ghostFolder_;
     QTemporaryDir converterFolder_;
     int converterStage_ = 0;
+    /// Frames until the converted circuit is listed
+    int listWaits_ = 0;
     int converterFrom_ = -1;
     int ghostFrom_ = -1;
     int ghostStage_ = 0;
@@ -116,6 +118,7 @@ private:
     const char* replayStep(int k);
     /// Its controls and keys; it stands at its start, and ends on another car, from its cockpit
     const char* tryReplayBar();
+    const char* tryHighlights();
     /// The Mods panel, open: a package switched, one imported through the shelf, updated and removed
     const char* tryMods();
     /// Its folder changed for another in `from`, and back

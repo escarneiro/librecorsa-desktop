@@ -106,6 +106,7 @@ add_library(lcd_sim STATIC
     lap_delta.cpp
     lap_ghost.cpp
     replay.cpp
+    replay_highlights.cpp
     replay_player.cpp
     replay_view.cpp
     lap_recorder.cpp
@@ -119,6 +120,7 @@ add_library(lcd_sim STATIC
     lap_delta.hpp
     lap_ghost.hpp
     replay.hpp
+    replay_highlights.hpp
     replay_player.hpp
     replay_view.hpp
     flags.cpp

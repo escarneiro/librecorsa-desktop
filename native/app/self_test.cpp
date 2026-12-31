@@ -859,8 +859,9 @@ const char* SelfTest::converterStep(int k) {
             good["credit"] != "Self-test, licence: CC0 1.0" ||
             good["warnings"].toStringList().value(0) != "it has no sound")
             return "the converter doesn't say what it made";
+        // The folder is read again beside the frames
         if (!lists())
-            return "a converted circuit isn't installed";
+            return ++listWaits_ < 200 ? nullptr : "a converted circuit isn't installed";
         QFile made(mods.folder() + "/lcd.converted/mod.json");
         if (!made.open(QIODevice::ReadOnly) || !made.readAll().contains("--no-line-opt"))
             return "the converter wasn't told how long to look for racing lines";
@@ -1022,6 +1023,8 @@ const char* SelfTest::tryReplayBar() {
     if (visibleItem(root, "replayControls") != nullptr || visibleItem(root, "replaySmall") == nullptr)
         return "the replay's controls can't be hidden";
     QMetaObject::invokeMethod(visibleItem(root, "replayShow"), "press");
+    if (const char* problem = tryHighlights())
+        return problem;
     // Paused as it plays it stands, and goes on from there, while the car still waits
     const auto drivenFor = [&] { return scene.liveState()->times.now; };
     const double waits = drivenFor();
@@ -1053,6 +1056,89 @@ const char* SelfTest::tryReplayBar() {
     return nullptr;
 }
 
+const char* SelfTest::tryHighlights() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    ReplayPlayer& player = *scene.replay();
+    auto* model = static_cast<ReplayModel*>(scene.replayModel());
+    const auto draw = [&] {
+        scene.state();
+        QCoreApplication::sendPostedEvents();
+    };
+    model->pretendHighlights({});
+    if (visibleItem(root, "replayHighlights") != nullptr)
+        return "a replay without highlights has a button for them";
+    // One of another car, over 1.1 s after the start, and one of the player's in the rest
+    using Kind = ReplayHighlight::Kind;
+    model->pretendHighlights(
+        {{.time = player.start() - 1.9, .kind = Kind::Overtake, .car = 1, .other = ReplayCar::kPlayer},
+         {.time = player.end(), .kind = Kind::Slide, .car = ReplayCar::kPlayer}});
+    const QVariantList list = model->highlights();
+    const auto says = [&](qsizetype i, const QString& what) {
+        const QQuickItem* caption = visibleItem(root, "replayCaption");
+        return caption != nullptr &&
+               caption->property("text").toString() ==
+                   QString("%1/2 · ").arg(i + 1) + list[i].toMap()["car"].toString() + what;
+    };
+    QQuickItem* button = visibleItem(root, "replayHighlights");
+    if (list.size() != 2 || button == nullptr || visibleItem(root, "replayMark1") == nullptr)
+        return "the highlights aren't marked on the replay's bar, or can't be played";
+    // The second is at the very end of the bar
+    const QQuickItem* mark = visibleItem(root, "replayMark1");
+    if (std::abs(mark->x() + mark->width() / 2.0 - visibleItem(root, "replayTimeline")->width()) > 1.0)
+        return "a highlight's mark isn't at its place on the replay's bar";
+    player.seek(player.end());
+    button->forceActiveFocus();
+    pressKey(Qt::Key_Return);
+    if (model->highlight() != 0 || !player.playing() || player.speed() != 1.0 ||
+        player.time() > player.start() + 0.3)
+        return "the highlights didn't play from before the first one";
+    draw();
+    if (!says(0, " passes " + list[1].toMap()["car"].toString()))
+        return "the replay's bar doesn't say what the highlight is";
+    if (visibleItem(root, "replaySkip") == nullptr || !visibleItem(root, "replaySkip")->hasActiveFocus())
+        return "the highlights' button left the focus nowhere";
+    if (model->car()["code"] != list[0].toMap()["car"])
+        return "the highlight's car isn't followed";
+    // By itself from one to the next, from where the last one stopped, and to the end
+    const double next = player.start() + 1.1;
+    player.seek(next - 0.001);
+    QThread::msleep(20);
+    draw();
+    draw();
+    if (model->highlight() != 1 || std::abs(player.time() - next) > 0.2 || !player.playing() ||
+        !says(1, " slides") || model->car()["code"] != list[1].toMap()["car"])
+        return "the next highlight didn't come after the first";
+    player.seek(player.end() - 0.001);
+    QThread::msleep(20);
+    draw();
+    if (model->highlight() >= 0 || player.playing())
+        return "the highlights didn't stop after the last one";
+    if (!visibleItem(root, "replayHighlights")->hasActiveFocus())
+        return "the highlights' end left the focus nowhere";
+    pressKey(Qt::Key_N);
+    if (model->highlight() >= 0 || player.playing())
+        return "N does something without the highlights";
+    model->playHighlights();
+    pressKey(Qt::Key_N);
+    if (model->highlight() != 1)
+        return "N didn't go on to the next highlight";
+    pressKey(Qt::Key_N);
+    if (model->highlight() >= 0 || player.playing())
+        return "N didn't end the highlights";
+    model->playHighlights();
+    pressKey(Qt::Key_Right);
+    if (model->highlight() >= 0)
+        return "looking for another place didn't leave the highlights";
+    model->playHighlights();
+    QMetaObject::invokeMethod(visibleItem(root, "replayStop"), "clicked");
+    if (model->highlight() >= 0 || !player.playing())
+        return "the highlights couldn't be left while they play on";
+    player.stop();
+    draw();
+    return nullptr;
+}
+
 const char* SelfTest::replayStep(int k) {
     SceneControls& scene = window_.scene();
     QQuickItem* hud = visibleItem(window_.overlay()->root(), "hud");
@@ -1065,7 +1151,9 @@ const char* SelfTest::replayStep(int k) {
         return "the replay didn't go on";
     switch (replayStage_) {
     case 0:
-        // Until there is a second of it
+        // Until there is enough of it for two highlights
+        if (scene.live() && scene.replayLength() < 2.4)
+            return nullptr;
         if (!scene.openReplay(true))
             return nullptr;
         if (scene.openReplay(true, true) || !scene.replaying() ||

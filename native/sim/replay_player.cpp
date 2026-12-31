@@ -32,6 +32,14 @@ void ReplayPlayer::seek(double time) {
     time_ = std::clamp(time, start_, end_);
 }
 
+void ReplayPlayer::playFrom(double time) {
+    seek(time);
+    before_ = time_;
+    moved_ = 0.0;
+    speed_ = 1.0;
+    playing_ = true;
+}
+
 void ReplayPlayer::setSpeed(double speed) {
     speed_ = speed;
     if ((speed < 0.0 && time_ > start_ + kThere) || (speed > 0.0 && time_ < end_ - kThere))

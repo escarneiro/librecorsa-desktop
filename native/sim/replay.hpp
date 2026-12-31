@@ -89,6 +89,10 @@ public:
     std::size_t bytes() const;
     /// Of a recorded moment, 0 for the oldest
     double timeAt(std::size_t i) const;
+    /// The last moment that isn't after a time; the first for one before them all. Not while it is empty
+    std::size_t indexAt(double time) const;
+    /// A car as it was recorded at a moment
+    std::optional<ReplayCar> recorded(std::size_t i, int car) const;
 
     /// Those in it, the player's first
     std::vector<int> cars() const;
@@ -160,6 +164,7 @@ private:
     static constexpr std::size_t kNever = std::numeric_limits<std::size_t>::max();
 
     const float* find(std::size_t moment, std::size_t column) const;
+    std::optional<ReplayCar> read(std::size_t i, std::size_t column) const;
     std::optional<std::size_t> columnOf(int car) const;
     void take(int car, std::size_t moment);
     struct Between {
