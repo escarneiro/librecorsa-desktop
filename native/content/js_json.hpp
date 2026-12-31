@@ -74,7 +74,15 @@ public:
     void number(std::string_view name, double x);
     void text(std::string_view name, std::u16string_view value);
     void null(std::string_view name);
+    void flag(std::string_view name, bool value);
     void inside(std::string_view name);
+    /// A list, and what goes in it: objects (then `close`), numbers, texts and nulls
+    void list(std::string_view name);
+    void endList();
+    void item();
+    void item(double x);
+    void item(std::u16string_view value);
+    void nullItem();
     std::u16string done() { return std::move(out_); }
 
 private:
@@ -84,6 +92,7 @@ private:
     std::u16string out_;
 
     void line();
+    void next();
 };
 
 } // namespace js

@@ -35,6 +35,9 @@ double puddleShare(double s, double lateral, double banking, double slope, doubl
 
 class Weather {
 public:
+    /// The line dries by itself in each part of the lap
+    static constexpr std::size_t kParts = 64;
+
     struct Start {
         WeatherKind kind = WeatherKind::Clear;
         double hour = 14.0;
@@ -84,8 +87,6 @@ public:
     double waterAt(double s, double lateral, double line) const;
 
 private:
-    /// The line dries by itself in each part of the lap
-    static constexpr std::size_t kParts = 64;
     std::size_t part(double s) const;
     void follow(const ForecastNow& now);
 

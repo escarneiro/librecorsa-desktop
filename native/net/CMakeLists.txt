@@ -3,9 +3,15 @@ find_package(ICU REQUIRED COMPONENTS uc)
 add_library(lcd_net STATIC
     car_packet.cpp
     car_packet.hpp
+    checks.cpp
+    checks.hpp
     driver_code.cpp
     driver_code.hpp
+    messages.cpp
+    messages.hpp
     packet_numbers.cpp
-    packet_numbers.hpp)
+    packet_numbers.hpp
+    race_grid.cpp
+    race_grid.hpp)
 target_include_directories(lcd_net PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_net PUBLIC lcd_content PRIVATE ICU::uc)

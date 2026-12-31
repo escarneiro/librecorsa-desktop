@@ -523,6 +523,53 @@ void Writer::line() {
     out_.append(static_cast<std::size_t>(depth_ * indent_), u' ');
 }
 
+void Writer::flag(std::string_view name, bool value) {
+    key(name);
+    out_ += value ? u"true" : u"false";
+}
+
+void Writer::next() {
+    if (!first_)
+        out_ += u',';
+    line();
+    first_ = false;
+}
+
+void Writer::list(std::string_view name) {
+    key(name);
+    out_ += u'[';
+    depth_++;
+    first_ = true;
+}
+
+void Writer::endList() {
+    depth_--;
+    if (!first_)
+        line();
+    out_ += u']';
+    first_ = false;
+}
+
+void Writer::item() {
+    next();
+    open();
+}
+
+void Writer::item(double x) {
+    next();
+    out_ += ascii(std::isfinite(x) ? js::text(x) : "null");
+}
+
+void Writer::item(std::u16string_view value) {
+    next();
+    quote(out_, value);
+}
+
+void Writer::nullItem() {
+    next();
+    out_ += u"null";
+}
+
 void Writer::null(std::string_view name) {
     key(name);
     out_ += u"null";
