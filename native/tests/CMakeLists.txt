@@ -184,6 +184,7 @@ add_executable(lcd_content_tests
     lap_recording_test.cpp
     main.cpp
     model_test.cpp
+    scenery_test.cpp
     mod_manifest_test.cpp
     converter_test.cpp
     mod_store_test.cpp

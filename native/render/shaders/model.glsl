@@ -87,12 +87,13 @@ struct Material {
     // The average colour of a ground's closer picture, which lies in the emissive one's place, and how wide it is; 0 for
     // none
     vec4 closer;
-    // A car's (CarFinish): nothing, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
+    // A car's (CarFinish), and 1 for leaves on cards that thin out edge-on: that, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
     // dirty, 3 for glass
     vec4 finish;
     // The nap's colour, and 1 if it has one
     vec4 nap;
-    // How much of what is around it reflects; whether the picture says how rough and how metallic it is, 0 or 1
+    // How much of what is around it reflects; whether the picture says how rough and how metallic it is, 0 or 1; and what
+    // each halving of its picture adds to a leaf's alpha, in a circuit's scenery
     vec4 shows;
     // Where three of its pictures lie: rows of (across, up) for each, then what is added: `plus` for the first two
     vec4 metalRoughAt;
@@ -110,7 +111,43 @@ layout(set = 0, binding = 1, std430) readonly buffer Materials {
 
 const uint kNoBones = 0xFFFFFFFFu;
 const uint kNoTyre = 0xFFFFFFFFu;
-#ifndef FIELD
+#ifdef COPIES
+// For a circuit's scenery (scenery_view.cpp), whose copies stand still. The shader says before this which of `seen` it is
+// at, THIS_COPY.
+layout(push_constant) uniform Part {
+    // Where the scene is seen from, and what a distance from there is multiplied by to compare it with a range
+    vec4 view;
+    uint material;
+    uint cascade;
+    int toColours;
+};
+struct Copy {
+    // From the mesh to the world, row by row
+    vec4 rows[3];
+    vec4 colour;
+};
+layout(set = 2, binding = 0, std430) readonly buffer CopiesOfAll { Copy copies[]; };
+// From where to where a copy comes in, and goes (m)
+layout(set = 2, binding = 1, std430) readonly buffer Ranges { vec4 ranges[]; };
+// The copies in a picture, by instance, and which range each has
+layout(set = 2, binding = 2, std430) readonly buffer SeenCopies { uvec2 seen[]; };
+
+mat4 placeOfPart() {
+    Copy c = copies[seen[THIS_COPY].x];
+    return transpose(mat4(c.rows[0], c.rows[1], c.rows[2], vec4(0.0, 0.0, 0.0, 1.0)));
+}
+uint tyreOfPart() { return kNoTyre; }
+TyreShape shapeOfTyre() { return tyres[0]; }
+vec4 lookOfTyre() { return vec4(0.0); }
+vec4 fitOfTyre() { return vec4(0.0); }
+float shareOfPart() { return 1.0; }
+uint glowsOfPart() { return 0; }
+vec3 glowOfPart() { return vec3(0.0); }
+vec4 grimeOfCar() { return vec4(0.0); }
+vec4 groundUnderCar() { return vec4(0.0); }
+float ghostOfCar() { return 0.0; }
+bool keptDry(vec3 place) { return false; }
+#elif !defined(FIELD)
 layout(push_constant) uniform Part {
     mat4 world;
     uint material;

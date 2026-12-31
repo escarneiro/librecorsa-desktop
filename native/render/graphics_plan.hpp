@@ -56,6 +56,10 @@ struct GraphicsPlan {
     GlassWaterDetail glassWater = GlassWaterDetail::High;
     /// Of the people in the stands (drive-session.ts's `crowdTier`)
     CrowdDetail crowd = CrowdDetail::High;
+    /// How many of a circuit's trees there are (scenery-instances.ts's DENSITY), and how much further out
+    /// than its file says they change to plainer ones, where they do so one by one (BLEND_REACH_HIGH)
+    double trees = 1.0;
+    double treesReach = 1.25;
     /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
     bool physicalSky = true;
     /// With clouds that have depth (`cloudsQualityFor`)

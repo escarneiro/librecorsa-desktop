@@ -191,8 +191,27 @@ TracksideStations stationsOf(const Track& track, const Model& scenery) {
 
 } // namespace
 
+namespace {
+
+/// Those of its package that can be read: without one the circuit stays as it is
+std::vector<Scenery> sceneriesOf(const TrackMesh& mesh, const std::filesystem::path& package) {
+    std::vector<Scenery> out;
+    for (const std::string& name : mesh.scenery) {
+        try {
+            if (!isSafeModPath(name))
+                throw std::runtime_error("that isn't a path in the package");
+            out.push_back(loadScenery(package / name));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "%s: this scenery is left out (%s)\n", name.c_str(), e.what());
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, const std::filesystem::path& package) {
-    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}, {}, {}, {}};
+    LoadedTrack out{data, std::move(id), Track(loadTrack(data)), {}, {}, {}, {}, {}, {}, {}};
     out.road = {paintRubberLine(out.track), roadTiles(out.track.samples())};
     if (const std::optional<TrackMesh>& mesh = out.track.data().mesh; mesh && !mesh->url.empty()) {
         try {
@@ -226,6 +245,9 @@ LoadedTrack loadTrackScene(const std::filesystem::path& data, std::string id, co
             out.crowd = placeCrowd(model, out.track, out.ground.get(), crowdSeed(out.id));
             out.startLamps = StartLamps(out.track, &model);
             out.flagPanels = FlagPanels(placeFlagPosts(model, out.track, out.ground.get()));
+            out.beside = sceneriesOf(*mesh, package.empty() ? data.parent_path() : package);
+            for (const Scenery& scenery : out.beside)
+                hideReplaced(model, scenery);
             out.stations = stationsOf(out.track, model);
             out.scenery = std::move(model);
             out.model = file;

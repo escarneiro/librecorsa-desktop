@@ -152,8 +152,8 @@ bool liesFlat(const MeshPart& part, const std::vector<float>& w) {
     return all > 0 && flat >= kFlatShare * all;
 }
 
-/// The strips drawn as one surface: its normals, picture places and colours carried on from its triangle to the strip's
-/// corners, positions in its `Track_Model`'s space
+/// The strips drawn as one surface: its normals, picture places and colours carried on from its triangle to
+/// the strip's corners, positions in its `Track_Model`'s space
 class StripBuilder {
 public:
     StripBuilder(const ThreeTree& tree, const Surface& host, std::size_t model, const std::vector<float>& world)

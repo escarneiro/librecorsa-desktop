@@ -4,6 +4,10 @@
 layout(location = 5) flat in uint thisCar;
 #define THIS_CAR thisCar
 #endif
+#ifdef COPIES
+// Its place is the vertices' matter
+#define THIS_COPY 0
+#endif
 #include "model.glsl"
 #include "tyre_look.glsl"
 #include "sun_shadow.glsl"
@@ -40,6 +44,9 @@ layout(location = 4) in vec3 atPart; // In the part's own space, but in metres
 #ifdef COLOURS
 layout(location = 6) in vec4 tint;
 #endif
+#ifdef COPIES
+layout(location = 7) in float shown; // How much of it its level draws
+#endif
 layout(location = 0) out vec4 outColour;
 
 const float PI = 3.141592653589793;
@@ -74,6 +81,17 @@ float halvings() {
     vec2 stepY = dFdy(uv) * texels;
     return 0.5 * log2(max(max(dot(stepX, stepX), dot(stepY, stepY)), 1e-8));
 }
+
+#ifdef COPIES
+/// How much of a card is left as it turns its edge to the eye: its leaves would smear into long strokes (EDGE_FADE)
+float turnedToEye() {
+    vec2 texels = vec2(textureSize(baseColour, 0));
+    vec2 stepX = dFdx(uv) * texels;
+    vec2 stepY = dFdy(uv) * texels;
+    float facing = abs(stepX.x * stepY.y - stepX.y * stepY.x) / max(max(dot(stepX, stepX), dot(stepY, stepY)), 1e-8);
+    return smoothstep(0.12, 0.42, facing);
+}
+#endif
 
 /// The same on metal brushed along `t`
 vec3 brushedHighlight(vec3 n, vec3 t, vec3 b, vec3 toEye, vec3 toSun, vec3 f0, float f90, float roughness) {
@@ -250,8 +268,13 @@ void main() {
     vec3 coatX = FINISHES ? dFdx(coatNormal - surface) : vec3(0.0);
     vec3 coatY = FINISHES ? dFdy(coatNormal - surface) : vec3(0.0);
 
+#ifdef COPIES
+    if (m.leaf > 0.0)
+        colour.a *= (1.0 + m.shows.w * max(0.0, halvings())) * (m.finish.x > 0.0 ? turnedToEye() : 1.0);
+#else
     if (m.leaf > 0.0)
         colour.a *= 1.0 + LEAF_ALPHA * max(0.0, halvings());
+#endif
     float covered = 1.0;
     float veil = 1.0;
     if (several.x == 0.0) {
@@ -266,6 +289,17 @@ void main() {
     } else if (colour.a < m.alphaCutoff) {
         discard;
     }
+
+#ifdef COPIES
+    if (shown < 1.0) {
+        // A pattern over the screen decides which pixels, or which of two counts of a pixel's samples
+        float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (several.x > 0.0 && m.coverage > 0.0)
+            covered *= clamp(shown + (dither - 0.5) * 0.25, 0.0, 1.0);
+        else if (dither >= shown)
+            discard;
+    }
+#endif
 
     vec3 toEye = normalize(eye.xyz - place);
     vec3 toSun = daylight.toSun.xyz;

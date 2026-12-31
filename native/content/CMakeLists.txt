@@ -64,6 +64,8 @@ add_library(lcd_content STATIC
     convertible.cpp
     convertible.hpp
     crowd.cpp
+    scenery.cpp
+    scenery.hpp
     crowd.hpp
     flag_posts.cpp
     flag_posts.hpp

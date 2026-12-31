@@ -167,11 +167,13 @@ MaterialConstants constantsOf(const Material& m) {
         out.finish = {0.0F, static_cast<float>(car.peel), 0.0F, car.dirties ? 2.0F : 1.0F};
     else if (car.surface == CarSurface::Glass)
         out.finish = {0.0F, 0.0F, 0.0F, 3.0F};
+    if (m.leafEdges)
+        out.finish[0] = 1.0F;
     out.finish[2] = car.brushed ? 1.0F : 0.0F;
     if (car.nap)
         out.nap = four(*car.nap, 1.0);
     out.shows = {static_cast<float>(car.reflection), m.roughnessFromTexture ? 1.0F : 0.0F,
-                 m.metalnessFromTexture ? 1.0F : 0.0F, 0.0F};
+                 m.metalnessFromTexture ? 1.0F : 0.0F, static_cast<float>(m.leafAlpha)};
     out.metalRoughAt = turnOf(m.metallicRoughnessPlace);
     out.specularAt = turnOf(m.specularPlace);
     out.coatAt = turnOf(m.clearcoatPlace);

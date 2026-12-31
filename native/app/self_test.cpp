@@ -11,18 +11,20 @@
 #include "net/car_sign.hpp"
 #include "sim/setup_sheet.hpp"
 
+#include <QBuffer>
 #include <QClipboard>
 #include <QDataStream>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
-#include <QtEndian>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QtEndian>
 
 #include <QMouseEvent>
 #include <QQmlContext>
@@ -175,11 +177,33 @@ const char* SelfTest::windowModeStep(int k) {
 
 namespace {
 
-/// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road drawn as
-/// a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`) around the lap's start, which the fit lays
-/// on the collider; coloured terrain beside it `kCopiedTerrainBelow` m under the collider, a gap the seams are filled over; and
-/// a wall collider along the first grid place at `kCopiedWallZ`, through the car's right side; and a marshal's light as
-/// large as that wall, 9 m from it
+/// A GLB of that description and data
+QByteArray packed(const QJsonObject& gltf, const QByteArray& binary) {
+    QByteArray text = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
+    while (text.size() % 4 != 0)
+        text.append(' ');
+    const auto word = [](QByteArray& to, std::uint32_t value) {
+        for (int i = 0; i < 4; i++)
+            to.append(static_cast<char>((value >> (8 * i)) & 0xffu));
+    };
+    QByteArray out;
+    word(out, 0x46546c67u);
+    word(out, 2);
+    word(out, static_cast<std::uint32_t>(12 + 8 + text.size() + 8 + binary.size()));
+    word(out, static_cast<std::uint32_t>(text.size()));
+    word(out, 0x4e4f534au);
+    out.append(text);
+    word(out, static_cast<std::uint32_t>(binary.size()));
+    word(out, 0x004e4942u);
+    out.append(binary);
+    return out;
+}
+
+/// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road
+/// drawn as a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`) around the lap's start,
+/// which the fit lays on the collider; coloured terrain beside it `kCopiedTerrainBelow` m under the collider,
+/// a gap the seams are filled over; and a wall collider along the first grid place at `kCopiedWallZ`, through
+/// the car's right side; and a marshal's light as large as that wall, 9 m from it
 QByteArray colliderModel(double lift) {
     constexpr float kLow = -600.0f;
     constexpr float kHigh = 700.0f;
@@ -208,38 +232,47 @@ QByteArray colliderModel(double lift) {
         binary.append(static_cast<const char*>(data), bytes);
         return views.size() - 1;
     };
-    const QJsonArray accessors{
-        QJsonObject{{"bufferView", add(positions.data(), sizeof positions)}, {"componentType", 5126}, {"count", 4},
-                    {"type", "VEC3"}, {"min", QJsonArray{kLow, y, kLow}}, {"max", QJsonArray{kHigh, y, kHigh}}},
-        QJsonObject{{"bufferView", add(normals.data(), sizeof normals)}, {"componentType", 5126}, {"count", 4},
-                    {"type", "VEC3"}},
-        QJsonObject{{"bufferView", add(uvs.data(), sizeof uvs)}, {"componentType", 5126}, {"count", 4},
-                    {"type", "VEC2"}},
-        QJsonObject{{"bufferView", add(indices.data(), sizeof indices)}, {"componentType", 5125}, {"count", 6},
-                    {"type", "SCALAR"}},
-        QJsonObject{{"bufferView", add(inside.data(), sizeof inside)},
-                    {"componentType", 5126},
-                    {"count", 4},
-                    {"type", "VEC3"},
-                    {"min", QJsonArray{-kRoad, y, -kRoad}},
-                    {"max", QJsonArray{kRoad, y, kRoad}}},
-        QJsonObject{{"bufferView", add(terrain.data(), sizeof terrain)},
-                    {"componentType", 5126},
-                    {"count", 4},
-                    {"type", "VEC3"},
-                    {"min", QJsonArray{-kTerrain, low, -kTerrain}},
-                    {"max", QJsonArray{kTerrain, low, kTerrain}}},
-        QJsonObject{{"bufferView", add(wall.data(), sizeof wall)},
-                    {"componentType", 5126},
-                    {"count", 4},
-                    {"type", "VEC3"},
-                    {"min", QJsonArray{-15.0f, y - 0.5f, wallZ}},
-                    {"max", QJsonArray{5.0f, y + 1.5f, wallZ}}},
-        QJsonObject{{"bufferView", add(green.data(), sizeof green)},
-                    {"componentType", 5121},
-                    {"normalized", true},
-                    {"count", 4},
-                    {"type", "VEC4"}}};
+    const QJsonArray accessors{QJsonObject{{"bufferView", add(positions.data(), sizeof positions)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"},
+                                           {"min", QJsonArray{kLow, y, kLow}},
+                                           {"max", QJsonArray{kHigh, y, kHigh}}},
+                               QJsonObject{{"bufferView", add(normals.data(), sizeof normals)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"}},
+                               QJsonObject{{"bufferView", add(uvs.data(), sizeof uvs)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC2"}},
+                               QJsonObject{{"bufferView", add(indices.data(), sizeof indices)},
+                                           {"componentType", 5125},
+                                           {"count", 6},
+                                           {"type", "SCALAR"}},
+                               QJsonObject{{"bufferView", add(inside.data(), sizeof inside)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"},
+                                           {"min", QJsonArray{-kRoad, y, -kRoad}},
+                                           {"max", QJsonArray{kRoad, y, kRoad}}},
+                               QJsonObject{{"bufferView", add(terrain.data(), sizeof terrain)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"},
+                                           {"min", QJsonArray{-kTerrain, low, -kTerrain}},
+                                           {"max", QJsonArray{kTerrain, low, kTerrain}}},
+                               QJsonObject{{"bufferView", add(wall.data(), sizeof wall)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"},
+                                           {"min", QJsonArray{-15.0f, y - 0.5f, wallZ}},
+                                           {"max", QJsonArray{5.0f, y + 1.5f, wallZ}}},
+                               QJsonObject{{"bufferView", add(green.data(), sizeof green)},
+                                           {"componentType", 5121},
+                                           {"normalized", true},
+                                           {"count", 4},
+                                           {"type", "VEC4"}}};
     const QJsonObject primitive{{"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                                 {"indices", 3}};
     const QJsonObject drawn{{"attributes", QJsonObject{{"POSITION", 4}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
@@ -250,9 +283,10 @@ QByteArray colliderModel(double lift) {
     const QJsonObject light{{"attributes", QJsonObject{{"POSITION", 6}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                             {"indices", 3},
                             {"material", 2}};
-    const QJsonObject ground{{"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}, {"COLOR_0", 7}}},
-                             {"indices", 3},
-                             {"material", 1}};
+    const QJsonObject ground{
+        {"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}, {"COLOR_0", 7}}},
+        {"indices", 3},
+        {"material", 1}};
     const QJsonObject gltf{
         {"asset", QJsonObject{{"version", "2.0"}}},
         {"materials", QJsonArray{QJsonObject{{"name", SelfTest::kCopiedRoadMaterial}}, QJsonObject{{"name", "terrain"}},
@@ -281,24 +315,93 @@ QByteArray colliderModel(double lift) {
         {"bufferViews", views},
         {"accessors", accessors},
         {"buffers", QJsonArray{QJsonObject{{"byteLength", binary.size()}}}}};
-    QByteArray text = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
-    while (text.size() % 4 != 0)
-        text.append(' ');
-    const auto word = [](QByteArray& to, std::uint32_t value) {
-        for (int i = 0; i < 4; i++)
-            to.append(static_cast<char>((value >> (8 * i)) & 0xffu));
+    return packed(gltf, binary);
+}
+
+/// What stands beside that circuit: upright cards of leaves, 6 m wide and high, in a row beside the lap's
+/// start. In one tile that blends, a level near and a plainer one from 30 m on; and in one that doesn't.
+QByteArray sceneryModel(double lift) {
+    const auto y = static_cast<float>(lift);
+    const std::array<float, 12> card{-3, 0, 0, 3, 0, 0, 3, 6, 0, -3, 6, 0};
+    const std::array<float, 12> normals{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
+    const std::array<float, 8> uvs{0, 1, 1, 1, 1, 0, 0, 0};
+    const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
+    constexpr int kTrees = 12;
+    std::array<float, std::size_t{3} * kTrees> places{};
+    std::array<float, std::size_t{3} * kTrees> tints{};
+    for (std::size_t i = 0; i < kTrees; i++) {
+        places[3 * i] = -40.0f + 12.0f * static_cast<float>(i);
+        places[3 * i + 1] = y;
+        places[3 * i + 2] = -14.0f;
+        tints[3 * i] = 1.0f;
+        tints[3 * i + 1] = 0.5f + 0.04f * static_cast<float>(i);
+        tints[3 * i + 2] = 0.6f;
+    }
+    // Leaves with gaps between them
+    QImage leaves(16, 16, QImage::Format_RGBA8888);
+    for (int v = 0; v < 16; v++)
+        for (int u = 0; u < 16; u++)
+            leaves.setPixelColor(u, v, QColor(60, 120, 40, (u / 3 + v / 3) % 2 == 0 ? 255 : 0));
+    QByteArray png;
+    QBuffer file(&png);
+    if (!file.open(QIODevice::WriteOnly) || !leaves.save(&file, "PNG"))
+        throw std::runtime_error("The made-up leaves can't be written");
+    png.append(QByteArray((4 - png.size() % 4) % 4, '\0'));
+    QByteArray binary;
+    QJsonArray views;
+    const auto view = [&](const void* data, qsizetype bytes) {
+        views.append(QJsonObject{{"buffer", 0}, {"byteOffset", binary.size()}, {"byteLength", bytes}});
+        binary.append(static_cast<const char*>(data), bytes);
+        return views.size() - 1;
     };
-    QByteArray out;
-    word(out, 0x46546c67u);
-    word(out, 2);
-    word(out, static_cast<std::uint32_t>(12 + 8 + text.size() + 8 + binary.size()));
-    word(out, static_cast<std::uint32_t>(text.size()));
-    word(out, 0x4e4f534au);
-    out.append(text);
-    word(out, static_cast<std::uint32_t>(binary.size()));
-    word(out, 0x004e4942u);
-    out.append(binary);
-    return out;
+    const auto numbers = [&](const auto& of, int type, const char* shape, int count) {
+        return QJsonObject{{"bufferView", view(of.data(), sizeof of)},
+                           {"componentType", type},
+                           {"count", count},
+                           {"type", shape}};
+    };
+    const QJsonArray accessors{numbers(card, 5126, "VEC3", 4),        numbers(normals, 5126, "VEC3", 4),
+                               numbers(uvs, 5126, "VEC2", 4),         numbers(indices, 5125, "SCALAR", 6),
+                               numbers(places, 5126, "VEC3", kTrees), numbers(tints, 5126, "VEC3", kTrees)};
+    const auto picture = view(png.constData(), png.size());
+    const auto mesh = [](int material) {
+        return QJsonObject{
+            {"primitives", QJsonArray{QJsonObject{
+                               {"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
+                               {"indices", 3},
+                               {"material", material}}}}};
+    };
+    const auto node = [](int of, const char* tile, int level, double from, bool fade) {
+        QJsonObject extras{{"tile", tile}, {"level", level}, {"from", from}, {"fade", fade}};
+        if (level == 0)
+            extras["until"] = 30.0;
+        return QJsonObject{
+            {"mesh", of},
+            {"extras", extras},
+            {"extensions",
+             QJsonObject{{"EXT_mesh_gpu_instancing",
+                          QJsonObject{{"attributes", QJsonObject{{"TRANSLATION", 4}, {"_COLOR_0", 5}}}}}}}};
+    };
+    const QJsonArray needs{"EXT_mesh_gpu_instancing"};
+    const QJsonObject gltf{
+        {"asset", QJsonObject{{"version", "2.0"}}},
+        {"extensionsUsed", needs},
+        {"extensionsRequired", needs},
+        {"images", QJsonArray{QJsonObject{{"bufferView", picture}, {"mimeType", "image/png"}}}},
+        {"textures", QJsonArray{QJsonObject{{"source", 0}}}},
+        {"materials", QJsonArray{QJsonObject{{"alphaMode", "MASK"},
+                                             {"extras", QJsonObject{{"edgeFade", true}}},
+                                             {"pbrMetallicRoughness",
+                                              QJsonObject{{"baseColorTexture", QJsonObject{{"index", 0}}}}}},
+                                 QJsonObject{{"name", "bark"}}}},
+        {"meshes", QJsonArray{mesh(0), mesh(1)}},
+        {"nodes", QJsonArray{node(0, "blends", 0, 0.0, true), node(1, "blends", 1, 30.0, true),
+                             node(1, "changes", 0, 0.0, false), node(0, "changes", 1, 30.0, false)}},
+        {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0, 1, 2, 3}}}}},
+        {"bufferViews", views},
+        {"accessors", accessors},
+        {"buffers", QJsonArray{QJsonObject{{"byteLength", binary.size()}}}}};
+    return packed(gltf, binary);
 }
 
 /// Gives a model's first part colours at its vertices: its normals, for want of any others
@@ -350,6 +453,7 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     metadata["mesh"] = QJsonObject{{"url", kCopiedModel},
                                    {"cutMaterials", QJsonArray{"nothing"}},
                                    {"conformSurfaces", true},
+                                   {"scenery", QJsonArray{kCopiedScenery}},
                                    {"roadMaterials", QJsonArray{kCopiedRoadMaterial}}};
     track["metadata"] = metadata;
     // A pit lane down the start straight past the drawn road, `kCopiedPitZ` m off the lap: the pit road is laid on
@@ -364,6 +468,9 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     QFile model(QString::fromStdString((to / kCopiedModel).string()));
     if (!model.open(QIODevice::WriteOnly) || model.write(colliderModel(kCopiedRoadLift)) < 0)
         throw std::runtime_error("The self-test's circuit model can't be written");
+    QFile scenery(QString::fromStdString((to / kCopiedScenery).string()));
+    if (!scenery.open(QIODevice::WriteOnly) || scenery.write(sceneryModel(kCopiedRoadLift)) < 0)
+        throw std::runtime_error("The copied circuit's scenery can't be written");
     QFile file(QString::fromStdString((from / "mod.json").string()));
     if (!file.open(QIODevice::ReadOnly))
         throw std::runtime_error("The built-in car's mod.json can't be read");
@@ -1851,10 +1958,16 @@ const char* SelfTest::contentStep(int k) {
                 VertexColour wanted{};
                 std::ranges::transform(kCopiedTerrainColour, wanted.begin(),
                                        [](std::uint8_t v) { return static_cast<std::uint16_t>(v * 257); });
-                if (part.colours.size() != part.vertices.size() || std::ranges::count(part.colours, wanted) !=
-                                                                       std::ssize(part.colours))
+                if (part.colours.size() != part.vertices.size() ||
+                    std::ranges::count(part.colours, wanted) != std::ssize(part.colours))
                     return "the circuit's terrain or its strip lost its vertices' colours";
             }
+        // Beside it stand the trees of its scenery's file, in both tiles, and throw shadows
+        if (window_.loadedTrack().beside.size() != 1 ||
+            window_.loadedTrack().beside.front().tiles.size() != 2)
+            return "the copied circuit's scenery wasn't read";
+        if (const auto [shown, casting] = window_.renderer()->sceneryShown(); shown < 12 || casting < 12)
+            return "the copied circuit's trees weren't drawn, or without shadows";
         if (pitFrames_ == 0) {
             if (const char* problem = tryDamage())
                 return problem;

@@ -21,6 +21,8 @@ add_library(lcd_render STATIC
     camera.cpp
     camera.hpp
     car_field.cpp
+    scenery_view.cpp
+    scenery_view.hpp
     car_field.hpp
     car_reflections.cpp
     car_reflections.hpp
@@ -228,6 +230,11 @@ lcd_add_shader_variant(lcd_render field.vert shaders/model.vert FIELD)
 lcd_add_shader_variant(lcd_render field.frag shaders/model.frag FIELD)
 lcd_add_shader_variant(lcd_render field_shadow.vert shaders/shadow.vert FIELD)
 lcd_add_shader_variant(lcd_render field_shadow.frag shaders/shadow.frag FIELD)
+# For a circuit's scenery (scenery_view.cpp)
+lcd_add_shader_variant(lcd_render copies.vert shaders/model.vert COPIES COLOURS)
+lcd_add_shader_variant(lcd_render copies.frag shaders/model.frag COPIES COLOURS)
+lcd_add_shader_variant(lcd_render copies_shadow.vert shaders/shadow.vert COPIES)
+lcd_add_shader_variant(lcd_render copies_shadow.frag shaders/shadow.frag COPIES)
 # What air scatters, from tools/atmosphere-reference.ts
 lcd_embed(lcd_render atmosphere.bin kAtmosphere)
 # What clouds are made of, from tools/cloud-march-reference.ts

@@ -180,7 +180,8 @@ TEST_CASE("a filled model is drawn with its strips: each a mesh under its Track_
 TEST_CASE("a strip has its surface's colours carried on") {
     lcd::Model model = lcd::loadModel(kRepository / "native/tests/seam_models.glb");
     const std::vector<lcd::Matrix> before = model.worldMatrices();
-    // Even over the world, a colour of its own along each axis: a strip within the surface's reach goes on the same
+    // Even over the world, a colour of its own along each axis: a strip within the surface's reach goes on
+    // the same
     const auto colourAt = [](const lcd::Matrix& world, const lcd::Vertex& v) {
         const lcd::Vector3 p = lcd::transformed({v.position[0], v.position[1], v.position[2]}, world);
         return std::array{0.5 + p.x / 4000.0, 0.5 - p.z / 4000.0, 0.25, 0.75};

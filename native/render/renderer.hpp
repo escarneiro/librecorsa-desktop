@@ -28,6 +28,7 @@
 #include "render/picture_taker.hpp"
 #include "render/racing_line.hpp"
 #include "render/road_surface.hpp"
+#include "render/scenery_view.hpp"
 #include "render/sky.hpp"
 #include "render/spray.hpp"
 #include "render/sun_glare.hpp"
@@ -76,6 +77,7 @@ struct ShownCircuit {
     const Model& model;
     const RoadPlan& road;
     const Crowd& crowd;
+    std::span<const Scenery> sceneries{};
 };
 
 /// The cars besides the player's: of each model once
@@ -234,6 +236,15 @@ public:
     std::size_t othersBeamsShown() const { return othersBeamsShown_; }
     /// People in the stands in the last frame
     std::size_t crowdShown() const { return crowd_->shown(); }
+    /// Of a circuit's scenery in the last frame: how many trees the picture had, and how many the sun's maps
+    std::pair<std::size_t, std::size_t> sceneryShown() const {
+        std::pair<std::size_t, std::size_t> out;
+        for (const auto& scenery : sceneries_) {
+            out.first += scenery->shown();
+            out.second += scenery->casting();
+        }
+        return out;
+    }
     /// The scene's
     VkExtent2D sceneExtent() const { return scene_.extent(); }
     /// How long the card took for the latest frame it has finished, if it can tell
@@ -259,6 +270,8 @@ private:
         return std::make_shared<ModelParts>(device_, surfaces_, model, levels);
     }
     /// @returns null without any
+    std::vector<std::unique_ptr<SceneryView>>
+    sceneriesOf(std::span<const Scenery> sceneries, const ModelView& circuit, const RoadSurface& road) const;
     std::unique_ptr<CarField> fieldOf(std::span<const ShownFieldCar> field, const ModelView& car,
                                       const ModelView& circuit, const RoadSurface& road) const;
     void createFrame(Frame& frame) const;
@@ -334,6 +347,7 @@ private:
     std::unique_ptr<ModelView> track_;
     /// None while there are no others; it reads what track_ has on the card
     std::unique_ptr<CarField> field_;
+    std::vector<std::unique_ptr<SceneryView>> sceneries_;
     std::unique_ptr<CrowdView> crowd_;
     /// Of the circuit's nodes, what stands for people
     std::vector<std::size_t> crowdStandIns_;

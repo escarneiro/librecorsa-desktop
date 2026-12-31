@@ -53,7 +53,7 @@ ShownCar shownCar(const LoadedCar& car) {
 }
 
 ShownCircuit shownCircuit(const LoadedTrack& track) {
-    return {track.scenery, track.road, track.crowd};
+    return {track.scenery, track.road, track.crowd, track.beside};
 }
 
 /// As the model itself is painted, which takes no room on the card besides

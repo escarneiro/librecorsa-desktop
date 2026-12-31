@@ -263,8 +263,9 @@ TEST_CASE("the colours at a model's vertices are read, however the file keeps th
         return lcd::parseModel(glb(R"({"asset": {"version": "2.0"}, "buffers": [{"byteLength": )" + bytes +
                                        R"(}], "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0,
             "byteOffset": 36, "byteLength": )" +
-                                       std::to_string(colours.size() * 4) + R"(}], "accessors": [)" + kAccessor +
-                                       ", " + accessor + R"(], "meshes": [{"primitives": [{"attributes": {"POSITION": 0,
+                                       std::to_string(colours.size() * 4) + R"(}], "accessors": [)" +
+                                       kAccessor + ", " + accessor +
+                                       R"(], "meshes": [{"primitives": [{"attributes": {"POSITION": 0,
             "NORMAL": 0, "COLOR_0": 1}}]}]})",
                                    data))
             .meshes[0]
@@ -285,11 +286,13 @@ TEST_CASE("the colours at a model's vertices are read, however the file keeps th
         std::memcpy(out.data(), numbers.data(), sizeof numbers);
         return out;
     };
-    CHECK(coloured(R"({"bufferView": 1, "componentType": 5121, "normalized": true, "count": 3, "type": "VEC4"})",
-                   packed(std::array<std::uint8_t, 12>{0, 1, 2, 3, 128, 254, 255, 0, 7, 8, 9, 10})) ==
+    CHECK(coloured(
+              R"({"bufferView": 1, "componentType": 5121, "normalized": true, "count": 3, "type": "VEC4"})",
+              packed(std::array<std::uint8_t, 12>{0, 1, 2, 3, 128, 254, 255, 0, 7, 8, 9, 10})) ==
           Colours{{0, 257, 514, 771}, {32896, 65278, 65535, 0}, {1799, 2056, 2313, 2570}});
-    CHECK(coloured(R"({"bufferView": 1, "componentType": 5123, "normalized": true, "count": 3, "type": "VEC4"})",
-                   packed(std::array<std::uint16_t, 12>{0, 1, 2, 3, 40000, 65534, 65535, 0, 7, 8, 9, 10})) ==
+    CHECK(coloured(
+              R"({"bufferView": 1, "componentType": 5123, "normalized": true, "count": 3, "type": "VEC4"})",
+              packed(std::array<std::uint16_t, 12>{0, 1, 2, 3, 40000, 65534, 65535, 0, 7, 8, 9, 10})) ==
           Colours{{0, 1, 2, 3}, {40000, 65534, 65535, 0}, {7, 8, 9, 10}});
     CHECK_THROWS_AS(coloured(R"({"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3"})",
                              std::vector<float>(9, 1.0F)),

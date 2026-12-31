@@ -32,6 +32,7 @@ public:
     static constexpr const char* kCopiedTrack = "mod:lcd.self-test/pad-copy";
     /// The copied circuit's own model, in its package
     static constexpr const char* kCopiedModel = "tracks/pad-copy/model.glb";
+    static constexpr const char* kCopiedScenery = "tracks/pad-copy/trees.glb";
     /// m: the road collider in the copied circuit's model lies this much above the samples' ground
     static constexpr double kCopiedRoadLift = 0.4;
     /// How far above the collider the copy's road is drawn, and in which material, before the fit lays it on it

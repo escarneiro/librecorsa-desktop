@@ -3,6 +3,9 @@
 #ifdef FIELD
 #define THIS_CAR seen[gl_InstanceIndex]
 #endif
+#ifdef COPIES
+#define THIS_COPY gl_InstanceIndex
+#endif
 #include "model.glsl"
 #include "skin.glsl"
 #ifdef COLOURS
@@ -24,6 +27,9 @@ layout(location = 3) out float outThere;
 layout(location = 4) out vec3 outAtPart;
 #ifdef FIELD
 layout(location = 5) flat out uint outCar;
+#endif
+#ifdef COPIES
+layout(location = 7) out float outShown;
 #endif
 
 void main() {
@@ -49,6 +55,13 @@ void main() {
     }
 #endif
     mat4 now = placeNow();
+#ifdef COPIES
+    outTint *= vec4(copies[seen[THIS_COPY].x].colour.rgb, 1.0);
+    // How much of it its level draws (the web's lod-fade.ts): the scene's distance, in the mirrors too
+    vec4 range = ranges[seen[THIS_COPY].y];
+    float away = distance(now[3].xyz, view.xyz) * view.w;
+    outShown = min(smoothstep(range.x, range.y, away), 1.0 - smoothstep(range.z, range.w, away));
+#endif
     vec3 at = position;
     vec3 facing = normal;
     if (tyreOfPart() != kNoTyre) {

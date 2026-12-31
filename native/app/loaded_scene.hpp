@@ -16,6 +16,7 @@
 #include "content/game_content.hpp"
 #include "content/headlamps.hpp"
 #include "content/model.hpp"
+#include "content/scenery.hpp"
 #include "content/stand_in_driver.hpp"
 #include "content/windscreen.hpp"
 #include "net/shared_road.hpp"
@@ -135,6 +136,8 @@ struct LoadedTrack {
     Track track;
     /// What is drawn of it
     Model scenery;
+    /// What stands beside it in files of its own: forests
+    std::vector<Scenery> beside{};
     /// The rubber on its road, and where cars leave more
     RoadPlan road;
     /// The circuit's own model, which `scenery` is; empty when it is made of the samples

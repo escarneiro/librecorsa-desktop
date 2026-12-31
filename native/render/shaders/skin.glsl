@@ -1,4 +1,7 @@
 // Where a vertex of model.vert or shadow.vert is, after model.glsl
+#ifdef COPIES
+mat4 placeNow() { return placeOfPart(); }
+#else
 // A vertex that follows bones: up to four, by how much
 struct Skinned {
     uvec4 joints;
@@ -24,3 +27,4 @@ mat4 placeNow() {
     return boneNow(firstBone + s.joints.x) * s.weights.x + boneNow(firstBone + s.joints.y) * s.weights.y +
            boneNow(firstBone + s.joints.z) * s.weights.z + boneNow(firstBone + s.joints.w) * s.weights.w;
 }
+#endif

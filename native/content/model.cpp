@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <numeric>
 #include <ranges>
 #include <stdexcept>
@@ -30,6 +31,8 @@ using glb::place;
 constexpr std::array<const char*, 7> kKnownExtensions{
     "EXT_meshopt_compression", "KHR_mesh_quantization", "KHR_materials_clearcoat", "KHR_materials_specular",
     "EXT_texture_webp",        "KHR_texture_basisu",    "KHR_texture_transform"};
+
+constexpr const char* kCopied = "EXT_mesh_gpu_instancing";
 
 /// Those that make Three.js's loader give a MeshPhysicalMaterial
 constexpr std::array<const char*, 9> kPhysicalExtensions{
@@ -105,8 +108,9 @@ Matrix localMatrix(const Json& node) {
 
 class Reader {
 public:
-    explicit Reader(std::span<const std::byte> file)
-        : chunks_(split(file)), buffers_(chunks_.document, chunks_.binary) {}
+    /// @param copied whether it knows kCopied
+    Reader(std::span<const std::byte> file, bool copied)
+        : chunks_(split(file)), buffers_(chunks_.document, chunks_.binary), copied_(copied) {}
 
     Model read() {
         readExtensions();
@@ -129,8 +133,9 @@ private:
     const Json& document() const { return chunks_.document; }
 
     void readExtensions() {
-        const auto unknown = [](const std::string& name) {
-            return std::ranges::find(kKnownExtensions, name) == kKnownExtensions.end();
+        const auto unknown = [this](const std::string& name) {
+            return !(copied_ && name == kCopied) &&
+                   std::ranges::find(kKnownExtensions, name) == kKnownExtensions.end();
         };
         for (const Json& name : list(document(), "extensionsRequired"))
             if (unknown(name.get<std::string>()))
@@ -377,7 +382,8 @@ private:
         const auto colour = place(attributes, "COLOR_0", list(document(), "accessors").size());
         if (!colour)
             return;
-        const std::size_t each = list(document(), "accessors").at(*colour).value("type", "") == "VEC3" ? 3 : 4;
+        const std::size_t each =
+            list(document(), "accessors").at(*colour).value("type", "") == "VEC3" ? 3 : 4;
         const std::vector<float> all = buffers_.floats(*colour, each);
         if (all.size() != count * each)
             fail("a mesh whose lists don't match");
@@ -453,6 +459,53 @@ private:
         return out;
     }
 
+    std::optional<std::size_t> readCopies(const Json& from) {
+        const Json& attributes = child(from, "attributes");
+        if (attributes.empty())
+            return std::nullopt;
+        const std::size_t accessors = list(document(), "accessors").size();
+        const auto translation = place(attributes, "TRANSLATION", accessors);
+        const auto rotation = place(attributes, "ROTATION", accessors);
+        const auto scale = place(attributes, "SCALE", accessors);
+        const auto colour = place(attributes, "_COLOR_0", accessors);
+        const std::array key{translation, rotation, scale, colour};
+        if (const auto known = copiesRead_.find(key); known != copiesRead_.end())
+            return known->second;
+        const auto any = translation ? translation : rotation ? rotation : scale;
+        if (!any)
+            fail("copies without places");
+        const std::size_t count = need(list(document(), "accessors").at(*any), "count");
+        const auto numbersOf = [&](const std::optional<std::size_t>& accessor, std::size_t each) {
+            std::vector<float> all;
+            if (accessor && (all = buffers_.floats(*accessor, each)).size() != count * each)
+                fail("copies whose lists don't match");
+            return all;
+        };
+        const std::vector<float> at = numbersOf(translation, 3);
+        const std::vector<float> turn = numbersOf(rotation, 4);
+        const std::vector<float> size = numbersOf(scale, 3);
+        const bool four =
+            colour && list(document(), "accessors").at(*colour).value("type", std::string()) == "VEC4";
+        const std::vector<float> tint = numbersOf(colour, four ? 4 : 3);
+        Copies made;
+        for (std::size_t i = 0; i < count; i++) {
+            Vector3 position;
+            Quaternion turned;
+            Vector3 scaled{1.0, 1.0, 1.0};
+            if (!at.empty())
+                position = {at[3 * i], at[3 * i + 1], at[3 * i + 2]};
+            if (!turn.empty())
+                turned = {turn[4 * i], turn[4 * i + 1], turn[4 * i + 2], turn[4 * i + 3]};
+            if (!size.empty())
+                scaled = {size[3 * i], size[3 * i + 1], size[3 * i + 2]};
+            made.places.push_back(placement(position, turned, scaled));
+            if (const std::size_t each = four ? 4 : 3; !tint.empty())
+                made.colours.push_back({tint[each * i], tint[each * i + 1], tint[each * i + 2]});
+        }
+        model_.copies.push_back(std::move(made));
+        return copiesRead_[key] = model_.copies.size() - 1;
+    }
+
     void readNodes() {
         const Json& nodes = list(document(), "nodes");
         for (const Json& from : nodes) {
@@ -462,6 +515,8 @@ private:
             node.mesh = place(from, "mesh", model_.meshes.size());
             if (from.contains("extras"))
                 node.extras = from["extras"].dump();
+            if (copied_)
+                node.copies = readCopies(child(child(from, "extensions"), kCopied));
             model_.nodes.push_back(std::move(node));
         }
         for (std::size_t i = 0; i < nodes.size(); i++)
@@ -508,6 +563,9 @@ private:
 
     Chunks chunks_;
     Buffers buffers_;
+    bool copied_;
+    /// By their accessors
+    std::map<std::array<std::optional<std::size_t>, 4>, std::size_t> copiesRead_;
     Model model_;
 };
 
@@ -535,15 +593,17 @@ std::vector<Matrix> Model::worldMatrices() const {
     return world;
 }
 
-Model parseModel(std::span<const std::byte> glb) {
+namespace {
+
+Model parsed(std::span<const std::byte> glb, bool copied) {
     try {
-        return Reader(glb).read();
+        return Reader(glb, copied).read();
     } catch (const Json::exception& e) {
         fail(e.what());
     }
 }
 
-Model loadModel(const std::filesystem::path& file) {
+std::vector<std::byte> bytesOf(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary | std::ios::ate);
     const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
     if (size < 0)
@@ -552,7 +612,25 @@ Model loadModel(const std::filesystem::path& file) {
     in.seekg(0);
     if (!in.read(reinterpret_cast<char*>(bytes.data()), size))
         throw std::runtime_error("Can't read " + file.string());
-    return parseModel(bytes);
+    return bytes;
+}
+
+} // namespace
+
+Model parseModel(std::span<const std::byte> glb) {
+    return parsed(glb, false);
+}
+
+Model loadModel(const std::filesystem::path& file) {
+    return parsed(bytesOf(file), false);
+}
+
+Model parseCopiedModel(std::span<const std::byte> glb) {
+    return parsed(glb, true);
+}
+
+Model loadCopiedModel(const std::filesystem::path& file) {
+    return parsed(bytesOf(file), true);
 }
 
 } // namespace lcd

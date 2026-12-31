@@ -118,6 +118,7 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& ca
     if (device_.blendsThrough())
         airHaze_.emplace(device_, atmosphere_);
     field_ = fieldOf(field, *car_, *track_, *road_);
+    sceneries_ = sceneriesOf(circuit.sceneries, *track_, *road_);
     setGraphics(plan_);
     try {
         for (Frame& f : frames_)
@@ -150,6 +151,16 @@ std::unique_ptr<CarField> Renderer::fieldOf(std::span<const ShownFieldCar> field
                                       plan_.multisampled);
 }
 
+std::vector<std::unique_ptr<SceneryView>> Renderer::sceneriesOf(std::span<const Scenery> sceneries,
+                                                                const ModelView& circuit,
+                                                                const RoadSurface& road) const {
+    std::vector<std::unique_ptr<SceneryView>> out;
+    for (const Scenery& scenery : sceneries)
+        out.push_back(std::make_unique<SceneryView>(device_, around(road), partsOf(scenery.model), scenery,
+                                                    circuit, kFramesInFlight, plan_.multisampled));
+    return out;
+}
+
 void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit, std::span<const ShownFieldCar> field) {
     auto nextRoad = std::make_unique<RoadSurface>(device_, circuit.road, kFramesInFlight);
     const auto view = [&](std::shared_ptr<ModelParts> parts, bool aside) {
@@ -160,6 +171,7 @@ void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit, std::
     nextCar->setPaint(car.paint);
     auto nextTrack = view(partsOf(circuit.model), true);
     auto nextField = fieldOf(field, *nextCar, *nextTrack, *nextRoad);
+    auto nextSceneries = sceneriesOf(circuit.sceneries, *nextTrack, *nextRoad);
     auto nextCrowd = std::make_unique<CrowdView>(device_, circuit.crowd, kFramesInFlight,
                                                  sceneSamples(plan_.multisampled), nextTrack->frameLayout());
     auto nextGlass = car.mirrors.live() ? std::make_unique<MirrorGlass>(device_, car.mirrors,
@@ -169,6 +181,7 @@ void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit, std::
     device_.waitIdle();
     glassWater_.setGlass(car.glass, car.wipers);
     field_ = std::move(nextField);
+    sceneries_ = std::move(nextSceneries);
     car_ = std::move(nextCar);
     crowd_ = std::move(nextCrowd);
     crowdStandIns_ = circuit.crowd.standIns;
@@ -274,6 +287,8 @@ void Renderer::remakeScene() {
         track_->setMultisampled(plan_.multisampled);
         if (field_)
             field_->setMultisampled(plan_.multisampled);
+        for (const auto& scenery : sceneries_)
+            scenery->setMultisampled(plan_.multisampled);
         crowd_->setSamples(samples, track_->frameLayout());
         if (mirrorGlass_)
             mirrorGlass_->setSamples(samples);
@@ -492,6 +507,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     track_->prepare(frame_, circuit, drawn);
     if (field_)
         field_->prepare(frame_, scene.others, drawn, plan_.farCarPixels, reflects);
+    for (const auto& scenery : sceneries_)
+        scenery->prepare(frame_, drawn, plan_.trees, plan_.treesReach);
     crowd_->prepare(
         frame_,
         {.seconds = scene.frozen ? 0.0 : scene.seconds,
@@ -513,6 +530,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
         if (field_)
             field_->drawShadow(commands, i);
         track_->drawShadow(commands, frame_, cascades[i], i);
+        for (const auto& scenery : sceneries_)
+            scenery->drawShadow(commands, i);
     }
     shadow_.end(commands);
     drawReflections(commands, scene, drawn);
@@ -563,6 +582,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (field_)
         field_->drawSolid(commands);
     track_->drawSolid(commands, frame_);
+    for (const auto& scenery : sceneries_)
+        scenery->draw(commands);
     crowd_->draw(commands, track_->frameSet(frame_));
     const Particles::View particlesSeen{scene.camera, aspect, daylight_.light, moment_};
     particles_.drawChunks(commands, Particles::Into::Scene, particlesSeen);
@@ -643,10 +664,14 @@ void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene
         track_->prepareAside(frame_, side, seen);
         if (field_)
             field_->prepareAside(side, seen);
+        for (const auto& scenery : sceneries_)
+            scenery->prepareAside(side, seen);
         reflections_.beginSide(commands, side);
         if (field_)
             field_->drawAsideSolid(commands, side);
         track_->drawAsideSolid(commands, frame_, side);
+        for (const auto& scenery : sceneries_)
+            scenery->drawAside(commands, side);
         sky_.drawReflected(commands, camera);
         track_->drawAsideSeeThrough(commands, frame_, side);
         if (field_)
@@ -689,10 +714,14 @@ void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const 
     track_->prepareAside(frame_, picture, seen);
     if (field_)
         field_->prepareAside(picture, seen);
+    for (const auto& scenery : sceneries_)
+        scenery->prepareAside(picture, seen);
     view.begin(commands);
     if (field_)
         field_->drawAsideSolid(commands, picture);
     track_->drawAsideSolid(commands, frame_, picture);
+    for (const auto& scenery : sceneries_)
+        scenery->drawAside(commands, picture);
     const Particles::View particlesSeen{from.camera, from.aspect, daylight_.light, moment_};
     particles_.drawChunks(commands, Particles::Into::Mirror, particlesSeen);
     sky_.drawBehind(commands, from.camera, from.aspect);

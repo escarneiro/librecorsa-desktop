@@ -311,7 +311,13 @@ drawing that converted ones never did, tried on the Nordschleife (github.com/lib
 
 - [x] **C.1** Colours at a model's vertices (`COLOR_0`): its ground has no other and was white. Models without them are drawn
   by the same shaders as before
-- [ ] **C.2** The scenery files beside a circuit's model (`mesh.scenery`): forests of trees drawn many at once
+- [x] **C.2** The scenery files beside a circuit's model (`mesh.scenery`): forests, each tree's mesh drawn once for all that
+  are in the picture (`content/scenery`, `render/scenery_view`, after the web's `scenery-instances.ts`, `lod-fade.ts` and
+  `leaf-shading.ts` of `bac648e5e`): plainer trees further out, changed one by one or by tiles, shadows, mirrors, fewer on
+  Medium and Low. A file that can't be read is left out with a message. Left out: cities, light through the leaves, the
+  crowns' own ambient light, trackside cameras moved out from behind the trees, the detail of plain meshes in such files
+- [ ] Not begun: a circuit's own meshes with levels (`attachCircuitTiles`; the Nordschleife draws both at once now),
+  `mesh.ownGround`
 
 ### Milestone 8: racing
 

@@ -4,6 +4,9 @@
 // Asks nothing about the car
 #define THIS_CAR 0u
 #endif
+#ifdef COPIES
+#define THIS_COPY 0
+#endif
 #include "model.glsl"
 
 // Leaves holes in the shadow of what has holes: leaves, fences, nets

@@ -191,6 +191,10 @@ struct Material {
     /// ...or leaves and the like on cards: lit alike from both sides, matte, and kept whole far away
     /// (`leafShading`)
     bool leaf = false;
+    /// A leaf's alpha grows by this much with each halving of its picture, and cards seen nearly edge-on thin
+    /// out: read for a circuit's scenery alone (content/scenery)
+    double leafAlpha = 0.6;
+    bool leafEdges = false;
     /// Its detail from nearby
     SurfaceKind surface = SurfaceKind::None;
     /// The road the cars race on, with the rubber they lay and the marks they leave (asphalt-sheen.ts). It
@@ -234,6 +238,15 @@ struct Node {
     std::vector<bool> onGround{};
     /// ...and which throw a shadow (content/shadow_casters)
     std::vector<bool> casts{};
+    /// In Model::copies: its mesh is there once for each of those (EXT_mesh_gpu_instancing)
+    std::optional<std::size_t> copies{};
+};
+
+/// Where a mesh stands many times over: from each one's space to its node's, and the colour it is tinted with
+struct Copies {
+    std::vector<Matrix> places;
+    /// As many, or none
+    std::vector<std::array<float, 3>> colours;
 };
 
 /// Bones that a mesh bends with
@@ -288,6 +301,8 @@ struct Model {
     std::vector<Skin> skins;
     /// Without what we don't move: morph targets, and curves between keys
     std::vector<Animation> animations;
+    /// Nodes may share one
+    std::vector<Copies> copies{};
     /// glTF extensions the file would like but can do without, and which we don't know
     std::vector<std::string> ignoredExtensions;
 
@@ -300,5 +315,9 @@ struct Model {
 /// @throws std::runtime_error when it can't be read, or needs something we don't have
 Model parseModel(std::span<const std::byte> glb);
 Model loadModel(const std::filesystem::path& file);
+/// The same with Node::copies, which files that need them are refused without: cars and circuits are drawn
+/// once
+Model parseCopiedModel(std::span<const std::byte> glb);
+Model loadCopiedModel(const std::filesystem::path& file);
 
 } // namespace lcd
