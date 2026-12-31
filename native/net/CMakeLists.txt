@@ -15,6 +15,8 @@ add_library(lcd_net STATIC
     race_grid.hpp
     remote_cars.cpp
     remote_cars.hpp
+    room.cpp
+    room.hpp
     room_code.cpp
     room_code.hpp
     room_connection.cpp

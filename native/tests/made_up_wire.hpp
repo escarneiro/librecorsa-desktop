@@ -11,7 +11,7 @@
 namespace lcd::test {
 
 /// A network that does nothing by itself: it keeps what it was asked to do, and says what the test has it say
-class MadeUpWire final : public net::Wire {
+class MadeUpWire : public net::Wire {
 public:
     void openSocket(const std::string& address) override {
         opened.push_back(address);

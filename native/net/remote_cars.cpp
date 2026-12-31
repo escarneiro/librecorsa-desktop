@@ -271,7 +271,7 @@ double RemoteCars::silence(const Car& car, double now) const {
     return stalled > 0.0 ? silent - stalled : silent;
 }
 
-const std::vector<const RemoteCar*>& RemoteCars::frame(double now) {
+void RemoteCars::admit(double now, const std::function<void(const CarPacket&, double)>& each) {
     if (lastFrame_ > kNever && now - lastFrame_ > kStall) {
         stallFrom_ = lastFrame_;
         stallTo_ = now;
@@ -280,8 +280,15 @@ const std::vector<const RemoteCar*>& RemoteCars::frame(double now) {
                 car->overStall = true;
     }
     lastFrame_ = now;
-    for (const Waiting& one : std::exchange(waiting_, {}))
+    for (const Waiting& one : std::exchange(waiting_, {})) {
+        if (each)
+            each(one.packet, one.at);
         take(one.packet, one.at, one.merged);
+    }
+}
+
+const std::vector<const RemoteCar*>& RemoteCars::frame(double now) {
+    admit(now, {});
     std::erase_if(cars_, [&](const auto& car) { return silence(*car, now) > kGone; });
     drawn_.clear();
     for (const auto& car : cars_) {
@@ -426,6 +433,10 @@ void RemoteCars::draw(Car& car, double now) const {
         before != nullptr && age <= kCarryOn && !out.silent && !out.faltering && now >= car.untouchableUntil;
 }
 
+void RemoteCars::forgetComputers() {
+    std::erase_if(cars_, [](const auto& car) { return car->drawn.computer; });
+}
+
 void RemoteCars::forget(std::string_view peer) {
     std::erase_if(cars_, [&](const auto& car) { return car->drawn.peer == peer; });
     std::erase_if(waiting_, [&](const Waiting& one) { return one.packet.peer == peer; });
@@ -447,6 +458,13 @@ std::optional<RemoteCars::Quality> RemoteCars::quality(std::string_view peer) co
 const RemoteCar* RemoteCars::car(std::string_view peer) const {
     const Car* const found = find(peer);
     return found != nullptr ? &found->drawn : nullptr;
+}
+
+std::vector<const RemoteCar*> RemoteCars::all() const {
+    std::vector<const RemoteCar*> out;
+    for (const auto& car : cars_)
+        out.push_back(&car->drawn);
+    return out;
 }
 
 } // namespace lcd::net

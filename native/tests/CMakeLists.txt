@@ -228,7 +228,8 @@ add_executable(lcd_net_tests
     made_up_wire.hpp
     remote_cars_test.cpp
     room_connection_test.cpp
-    room_messages_test.cpp)
+    room_messages_test.cpp
+    room_test.cpp)
 target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 target_link_libraries(lcd_net_tests PRIVATE lcd_net nlohmann_json::nlohmann_json)
 target_compile_definitions(lcd_net_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")

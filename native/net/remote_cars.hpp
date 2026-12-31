@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -74,7 +75,13 @@ public:
     /// The cars to draw now, in the order they came. Good until the next call of anything here
     const std::vector<const RemoteCar*>& frame(double now);
 
+    /// Takes in what came by a server, each time saying which (`frame` does it too)
+    void admit(double now, const std::function<void(const CarPacket&, double at)>& each);
+
     void forget(std::string_view peer);
+    void forgetComputers();
+    /// The server is left: what it brought last doesn't matter any more
+    void forgetWaiting() { waiting_.clear(); }
     void clear();
 
     struct Quality {
@@ -86,6 +93,9 @@ public:
     std::optional<Quality> quality(std::string_view peer) const;
     /// The last word of a car's on its race
     const RemoteCar* car(std::string_view peer) const;
+    bool empty() const { return cars_.empty(); }
+    /// Drawn or not
+    std::vector<const RemoteCar*> all() const;
 
 private:
     static constexpr double kNever = -std::numeric_limits<double>::infinity();
