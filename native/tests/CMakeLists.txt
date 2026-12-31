@@ -203,3 +203,13 @@ find_package(ZLIB REQUIRED)
 target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB)
 target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME content COMMAND lcd_content_tests)
+
+add_executable(lcd_career_tests
+    career_test.cpp
+    career_file_test.cpp
+    main.cpp
+    round_tally_test.cpp)
+target_include_directories(lcd_career_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_career_tests PRIVATE lcd_career nlohmann_json::nlohmann_json)
+target_compile_definitions(lcd_career_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+add_test(NAME career COMMAND lcd_career_tests)

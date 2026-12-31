@@ -468,13 +468,15 @@ as before.
   interface, up to 1080p at 60 a second, by Qt Multimedia's FFmpeg (H.264 and AAC in an MP4, else a WebM). Other than in the web
   the sound is worked out beside the pictures, not recorded in a second pass; below 100 % render scale the video is enlarged
   plainly, without FSR. A build without Qt Multimedia, as the Windows zip, has no such button
+- [x] **9.12** The career's rules, in `career/`: the ladders, seasons, rivals, objectives, both scorings, opponents who follow the
+  player's pace, a round's tally, its result and another try at it, and the save (`career.json`, the web's own form). 160 made-up
+  careers played to their end equal the web's at every step. Other than in the web, a damaged career is kept aside, not dropped
 
 9.5 is postponed by the user (2026-12-28).
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [ ] | **9.5** Telemetry over UDP for dashboards, SimHub and motion rigs (`telemetry-out.ts`), 60 a second in the web's format, sent by the program itself without a bridge; off until switched on, to this computer or one in the home network | S | The packets equal the web's for the same drive; a small listener gets them |
-| [ ] | **9.12** The career's rules (`ladder.ts`, `career-state.ts`, `rivals.ts`, `score-v2.ts`, `round-tally.ts`, `adaptive-ai.ts`, `live-round.ts`): seasons, rivals, points, promotion, objectives, score, opponents who follow the player's pace, and the save | L | Made-up careers played to their end are the web's to the last bit; a save of the web's reads the same |
 | [ ] | **9.13** The career's own cars and circuits, without their files (decided 2026-12-30): the web's ladders, series and calendars as they are (`ladder.ts`, `released.ts`), each car and circuit known by its id. One that isn't installed is shown as such, and its round can't be driven yet; whether it is there is asked in one place, so that a download can be put behind it later. Tests drive rounds with stand-ins from `test-content/`. *Later, not a step yet:* fetching cars and circuits from a server on the web as they are needed (which server, what may be shared and how it is protected are open), and the physics that the hybrid, electric and moving-wing cars need | M | Every series and calendar is the web's; a career opens with nothing installed, says what is missing, and a round can be driven once its car and circuit are there |
 | [ ] | **9.14** The career's screens (`CareerScreen.tsx`, `CareerHub.tsx`, `CareerSeasonTab.tsx`, `CareerLadderView.tsx`, `CareerModals.tsx`): starting one, season, ladder, history, the score line by line. Without the online board | L | Side by side with the web's kit pages; with keys and pad |
 | [ ] | **9.15** A round driven (`useCareerDrive.ts`): test day, qualifying and race on the round's own terms, the pause menu's panel, the championship on the podium, the debrief, retries and a round left half way | L | A season from its first round to its promotion |

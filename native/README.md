@@ -477,6 +477,9 @@ preceded by a short trial that finds this out (`clip::RateTrial`).
 
 "Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.
 
+The career's rules are in `career/`, checked against the web's careers played step by step (`tools/career-reference.ts`; with
+`WIDE=1` many more, read by `lcd_career_tests` with `LCD_CAREER_REFERENCE=FILE`). No screen shows them yet.
+
 What the player has driven is kept beside `settings.json`: best laps in `laps/`, the last 50 races in `races.json` and the
 totals shown in Settings › Driver in `driver.json` (`content/driver_record`), each in the web version's own form.
 
