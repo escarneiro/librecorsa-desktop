@@ -152,7 +152,7 @@ struct LimitsReading {
 /// once it is back: who gained by it has some seconds to give that back, or gets points. A barrier costs the
 /// lap, and in a race a point. A cut course costs more time than it saved.
 ///
-/// Left out: the web's rules of online races, its flashback, and its frames that take too long.
+/// Left out: the web's rules of online races, and its frames that take too long.
 class TrackLimits {
 public:
     /// Time from one place of the lap forwards to another on a lap to compare with (s), if there is one
@@ -176,6 +176,17 @@ public:
     /// The car was put elsewhere since the last `watch`, as by a tow: that is no short cut. (The web forgets
     /// this on a circuit without a pit lane, and may add 10 s to the tow.)
     void moved() { lastS_.reset(); }
+    /// The car goes back to an earlier moment (the web's `noteFlashback`). Its lap is gone, which the caller
+    /// sees to: this says so. Outside a race the next lap goes too, or a lap could begin with what it had
+    /// gained
+    struct Back {
+        double seconds = 0.0;
+        /// Over the line, to an earlier lap or to before the first
+        bool overLine = false;
+        /// To past the last corner
+        bool lastCorner = false;
+    };
+    void goBack(const Back& back);
     /// After the car's own step
     std::optional<Verdict> watch(const LimitsFrame& frame);
 
@@ -192,6 +203,8 @@ private:
     enum class Reason { Overtook, Cut, DidNotLift, Wall, Gained };
     /// Off the track, until that is decided
     struct Away {
+        /// When it left
+        double began = 0.0;
         int lap = 1;
         double off = 0.0;
         double back = 0.0;
@@ -215,7 +228,9 @@ private:
         double throttle = 0.0;
         bool braked = false;
         double bends = 0.0;
-        double lastS = 0.0;
+        /// None after it was put back to an earlier moment, and then its way isn't measured any more
+        std::optional<double> lastS{};
+        bool followed = true;
         double leftAt = 0.0;
         double backAt = 0.0;
         /// The road's inside edge and the car's own way since it left the track (m)
@@ -270,6 +285,8 @@ private:
     /// The next lap doesn't count either, for a barrier
     bool nextLap_ = false;
     bool nextForWall_ = false;
+    /// When that was decided
+    double nextLapAt_ = 0.0;
     std::optional<int> lap_;
     double lapTime_ = 0.0;
 
@@ -278,6 +295,8 @@ private:
     std::optional<Spot> onRoad_;
     /// Where the car left the road for a cut that isn't paid yet
     std::optional<Spot> cutFrom_;
+    /// And when that was noticed
+    double cutAt_ = 0.0;
     bool afterCut_ = false;
 
     std::optional<double> wall_;

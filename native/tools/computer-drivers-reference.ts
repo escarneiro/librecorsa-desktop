@@ -33,6 +33,7 @@ import { blueFlagYieldTarget } from "../../src/lib/sim/blue-flags";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 import { FUEL_LOAD } from "../../src/lib/sim/car-setup";
 import { leadInLaps, raceFuelLaps, raceFuelNeedKg, raceStartFuel } from "../../src/lib/sim/race-fuel";
+import { poseFromReplayCar } from "../../src/lib/sim/replay-buffer";
 import { roadFacing } from "../../src/lib/sim/track-colliders";
 import type { WeatherPresetId } from "../../src/lib/sim/weather";
 import { getActiveSurfaceTable, getActiveTrackData, type RawTrackJson, setActiveTrack } from "../../src/lib/track-data";
@@ -520,6 +521,8 @@ interface Race {
   player?: Player;
   /** At (s), which racer (the player last), turned (rad/s), and pushed along the road and across it to the right (m/s) */
   shoves?: [number, number, number, number, number][];
+  /** At (s) everybody goes back by so many seconds */
+  back?: [number, number][];
   /** A whole race, from the lights: over laps, or minutes. Otherwise nobody counts them */
   raced?: { /** Burning fuel, and what the player's garage adds to it (kg) */ fuel?: boolean; ownFuel?: number; laps?: number; minutes?: number; place?: PlayerGridSlot; order?: AiGridOrder; manners?: RaceAggression; /** The player's car can't go on, from then (s) */ out?: number; start?: Start; /** Required, and on two compounds */ stops?: number; two?: boolean; /** At (s) which tyres are worn by how much more */ worn?: [number, number, number][]; /** From when (s) it starts anew */ again?: number; /** After a qualifying: the player's best lap and the others' usual one (ms) */ qualified?: [number | null, number | null] };
 }
@@ -542,6 +545,19 @@ const RACES: Race[] = [
   { name: "raced: the player from the back, soon lapped", car: R32, where: "pad", seconds: 250, rate: 60, skill: 100, seed: 104, racers: grid([0, 1, 2]), player: { car: VW, drives: [[0, [0, 12]]] }, raced: { laps: 4, place: "back", order: "reversed" } },
   { name: "raced: the player goes out", car: VW, where: "pad", seconds: 130, rate: 60, skill: 60, seed: 105, racers: grid([9, 1, 4]), player: { car: VW, drives: [[0, [1, 25]]] }, raced: { laps: 1, place: "random", out: 25 } },
   { name: "raced: hard, with wrecks", car: R32, where: "padModel", seconds: 240, skill: 80, seed: 106, damage: "full", racers: grid([10, 3, 5, 7, 2, 0]), shoves: [[30, 0, 0, 0, 40], [55, 3, 0, 0, -40], [70, 1, 2.5, 0, 0]], raced: { laps: 2, manners: "hard" } },
+  // A flashback: over the line, on the way to a rolling start's green flag and after it, out of the pits, before a wreck and after it
+  { name: "back: over the line", car: R33, where: "pad", seconds: 140, rate: 100, skill: 85, seed: 901, racers: grid([0, 1, 2, 3, 4]), player: { car: R33, drives: [[0, [0, 30]], [30, [2, 26]], [70, null]] }, raced: { laps: 3, place: "middle" }, back: [[62, 12], [80, 6.5], [81, 0.5]] },
+  { name: "back: before wrecks and after them", car: R32, where: "padModel", seconds: 130, skill: 80, seed: 902, damage: "full", racers: grid([10, 3, 5, 7, 2, 0]), player: { car: VW, breaks: true, drives: [[0, [0, 26]]] }, shoves: [[30, 0, 0, 0, 40], [55, 3, 0, 0, -36], [70, 1, 2.5, 0, 0], [96, 4, 0, 0, 38]], raced: { laps: 2, manners: "hard" }, back: [[36, 8], [66, 9], [92, 40]] },
+  { name: "back: out of the pits", car: R33, where: "pits", seconds: 240, skill: 90, seed: 903, racers: grid([0, 1, 2, 3, 4]), player: { car: R33, drives: [[0, null]] }, raced: { laps: 5, stops: 1, worn: [[10, 0, 400], [40, 2, 400]] }, back: [[58, 3], [66, 5], [75, 14], [120, 40], [160, 10]] },
+  { name: "back: as the weather changes", car: VW, where: "padModelPits", seconds: 330, rate: 30, skill: 85, seed: 904, weather: "dynamic", weatherSeed: 32, racers: grid([1, 6, 4]), raced: { laps: 9, stops: 1, two: true }, back: [[90, 20], [180, 60], [250, 30]] },
+  { name: "back: before a rolling start's green flag", car: R33, where: "pad", seconds: 45, rate: 100, skill: 80, seed: 905, racers: grid([5, 1, 2, 3]), player: { car: VW, drives: [[0, [0, 18]], [16, null]] }, raced: { laps: 1, start: { rolling: true } }, back: [[4, 2], [18, 15], [35, 8]] },
+  { name: "back: before the time was up", car: R33, where: "pad", seconds: 400, rate: 30, skill: 95, seed: 906, racers: grid([1, 8]), player: { car: R32, drives: [[0, [0, 30]]] }, raced: { minutes: 5, place: "front" }, back: [[310, 30], [330, 10]] },
+  ...[911, 912, 913, 914].map((seed): Race => ({
+    name: `back: under flags ${seed}`, car: [VW, R33, R32][seed % 3], where: seed % 2 ? "pad" : "padModel", seconds: 90, rate: 100, skill: 60 + ((seed * 7) % 40), seed, damage: "full", racers: grid([5, 6, 7, 1, 2, 3].slice(0, 5 + (seed % 2))),
+    player: { car: [R33, R32, VW][seed % 3], drives: [[0, [0, 30]], [18, [((seed * 3) % 7) - 3, 28]], [40, [((seed * 5) % 7) - 3, 34]], [62, [2, 26]]] },
+    shoves: [[24 + (seed % 3), seed % 5, 0, 0, seed % 2 ? 45 : -45], [30, (seed + 2) % 5, 2.8, -10, 0], [33, (seed + 3) % 5, -2.8, -12, 2], [58, (seed + 1) % 5, 3, -15, 0]],
+    raced: { laps: 3, place: (["back", "middle", "front"] as const)[seed % 3], manners: "hard" }, back: [[37, 2 + (seed % 3)], [47, 7], [66, 12]],
+  })),
   // Through the pits: for the stops a race asks for, for its tyres, its damage and the weather
   { name: "stops: one each, right of the lap", car: R33, where: "pits", seconds: 260, skill: 90, seed: 501, racers: grid([0, 1, 2, 3, 4]), raced: { laps: 5, stops: 1 } },
   { name: "stops: two each on two compounds, left of the lap", car: VW, where: "padModelPits", seconds: 340, skill: 80, seed: 502, damage: "off", racers: grid([5, 6, 7]), player: { car: VW, drives: [[0, [0, 27]], [90, null]] }, raced: { laps: 5, stops: 2, two: true, place: "middle" } },
@@ -792,10 +808,39 @@ function race(r: Race) {
   let changes = "";
   const worn = [...(r.raced?.worn ?? [])];
   let again = r.raced?.again ?? Infinity;
+  // Where everybody was after each frame, for a flashback
+  type Was = Parameters<typeof field.restoreField>[0][number] & { lapCount?: number; outLap?: boolean };
+  const back = [...(r.back ?? [])];
+  const frames: Was[][] = [];
+  const remember = () => {
+    const was: Was[] = [];
+    for (const [i, sim] of sims.entries()) {
+      const car = inside.cars[i] as unknown as { id: string; removed: boolean; pitRun: unknown; clock: { distM: number } };
+      if (car.removed) continue;
+      const { x, y, z } = sim.worldPosition;
+      const q = sim.worldQuaternion;
+      const mine = sim === first;
+      const pit = mine ? sim.telemetry.pitLane : car.pitRun !== null;
+      const pose = poseFromReplayCar({ id: "", x, y, z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, speedKmh: sim.telemetry.speedKmh, s: sim.sMeters, pit, ...(mine ? { lap: sim.telemetry.lapCount, outLap: sim.telemetry.outLap } : {}) } as never);
+      was.push({ id: mine ? "player" : car.id, y, qx: 0, qy: 0, qz: 0, qw: 1, distM: car.clock.distM, ...pose } as Was);
+    }
+    frames.push(was);
+  };
   for (let k = 0; k * dt < r.seconds; k++) {
     if (again <= k * dt) {
       again = Infinity;
       field.startRace(standing);
+    }
+    while (back.length && back[0][0] <= k * dt) {
+      const by = Math.round(back.shift()![1] / dt);
+      const was = frames[frames.length - 1 - by];
+      const me = was.find((c) => c.id === "player");
+      if (me) {
+        first.restorePose(me);
+        lastLateral = first.lateralOffsetM;
+      }
+      field.restoreField(was, by * dt);
+      frames.length -= by;
     }
     while (worn.length && worn[0][0] <= k * dt) {
       const [, i, by] = worn.shift()!;
@@ -847,6 +892,7 @@ function race(r: Race) {
     }
     hits.length = 0;
     field.update(dt);
+    if (r.back) remember();
     if (how && r.player) {
       const lit = inside.phase === "lights";
       const add = (seconds: number) => {
@@ -889,15 +935,19 @@ function race(r: Race) {
 
 void (async () => {
   const bytes = readFileSync("native/tests/pad_model.glb");
-  const root = (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, "")).scene;
-  root.name = "CircuitTrack";
-  root.updateMatrixWorld(true);
+  // Each ground from its own copy: making one shifts the model's surfaces a little for the next
+  const load = async () => {
+    const root = (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, "")).scene;
+    root.name = "CircuitTrack";
+    root.updateMatrixWorld(true);
+    return root;
+  };
   // (the walls are of the last, without a pit lane)
   for (const where of ["padModelPits", "padModel", "tallKerbs"] as const) {
     circuit(where);
-    grounds[where] = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: true })!;
+    grounds[where] = TrackColliderQuery.fromTrackRoot(await load(), getActiveSurfaceTable(), { conformSurfaces: true })!;
   }
-  padWalls = TrackWallQuery.fromTrackRoot(root, PAD_BARRIERS, roadFacing, pitLaneWallExcluder(getActiveTrackData(1200).pitLane));
+  padWalls = TrackWallQuery.fromTrackRoot(await load(), PAD_BARRIERS, roadFacing, pitLaneWallExcluder(getActiveTrackData(1200).pitLane));
   const only = new RegExp(process.env.ONLY ?? "");
   const races = RACES.filter((d) => only.test(d.name));
   type Raced = [number, ReturnType<typeof race>][];

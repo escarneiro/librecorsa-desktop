@@ -15,6 +15,7 @@
 #include "sim/traffic_plan.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <map>
 #include <memory>
@@ -131,6 +132,22 @@ public:
     /// @param held whose wheel and pedals a startled driver holds on to
     /// @returns what that broke, as `CarDamage::Report::severity`
     std::optional<double> touched(const CarTouch::Side& how, double speed, const ComputerDriver& held);
+    /// What became of it so far
+    struct Fate {
+        CarDamage::Parts damage;
+        std::optional<double> retiredAt{};
+        bool removed = false;
+
+        bool operator==(const Fate&) const = default;
+    };
+    Fate fate() const { return {damage_.parts(), retiredAt_, removed_}; }
+    /// Back to an earlier moment
+    /// @param was of then
+    /// @param to where it was; none for a car that wasn't on the circuit
+    /// @param distance as `LapClock::distance` was
+    /// @param now that moment (seconds since the start)
+    void goBack(const Fate& was, const std::optional<DrivenCar::Before>& to, std::optional<double> distance,
+                double now);
     /// It stands about: goes on, or waits for the marshals
     /// @returns whether they are to move it (`moved`)
     bool stuck(double seconds);
@@ -315,6 +332,8 @@ public:
     /// Everybody rolls up to the start at this speed (m/s), in the order of the grid: no racing yet
     /// @param grid each car's place, the player's last
     void roll(double pace, std::vector<std::size_t> grid);
+    /// Put back so near to the line that there is no more of that
+    void stopRolling();
     /// And is let go
     /// @param now of the race (s)
     /// @param atOnce somebody was put elsewhere, so there is no start to speak of
@@ -322,6 +341,16 @@ public:
     /// Instead of `drive`, while everybody waits for the start: the player's autopilot, if that is to drive,
     /// stays in its lane
     void hold();
+    /// Where a car was at an earlier moment
+    struct Before {
+        DrivenCar::Before place;
+        /// As `LapClock::distance`
+        std::optional<double> distance{};
+    };
+    /// Everybody back to an earlier moment of the race, and it goes on from there. The player's car is there
+    /// already; what is broken on it is put back here
+    /// @param cars as they were, the player's last; none for one that wasn't on the circuit
+    void goBack(double seconds, std::span<const std::optional<Before>> cars);
     /// Otherwise its autopilot, if that drives, only keeps off the cars ahead: the player's race is over
     bool playerRaces = true;
     /// The player's car is out of the race
@@ -389,6 +418,15 @@ private:
     YellowPasses passes_;
     BlueFlags blue_;
     std::vector<RaceCall> calls_;
+
+    /// What had become of everybody, whenever that changed, for `goBack`
+    struct Fates {
+        double at = 0.0;
+        std::vector<ComputerDriver::Fate> drivers;
+        CarDamage::Parts player;
+    };
+    void remember();
+    std::deque<Fates> fates_;
 
     double now_ = 0.0;
     int races_ = 0;

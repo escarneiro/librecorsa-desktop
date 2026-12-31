@@ -153,6 +153,7 @@ std::optional<TrackLimits::Verdict> TrackLimits::watch(const LimitsFrame& f) {
             inRace() ? "Time penalty applied once back on track" : "Left the course");
         if (inRace())
             cutFrom_ = onRoad_.value_or(Spot{f.s, now_});
+        cutAt_ = now_;
         afterCut_ = f.offTrack;
         if (inRace() && !f.offTrack)
             return cutPenalty(f);
@@ -183,7 +184,8 @@ std::optional<TrackLimits::Verdict> TrackLimits::watch(const LimitsFrame& f) {
     }
     if (!away_) {
         if (f.offTrack)
-            away_ = Away{.lap = f.lap,
+            away_ = Away{.began = now_,
+                         .lap = f.lap,
                          .behindBest = f.behindBest,
                          .position = position_ ? position_ : f.position,
                          .leastThrottle = f.throttle,
@@ -199,10 +201,12 @@ std::optional<TrackLimits::Verdict> TrackLimits::watch(const LimitsFrame& f) {
     }
 
     Away& away = *away_;
-    moved_ = wrapHalf(f.s - away.lastS, length_);
+    moved_ = wrapHalf(f.s - away.lastS.value_or(f.s), length_);
     away.lastS = f.s;
-    away.inner += moved_ * js::max(0.0, 1.0 - std::abs(f.curvature) * f.halfWidth);
-    away.driven += js::hypot(f.x - away.x, f.z - away.z);
+    if (away.followed) {
+        away.inner += moved_ * js::max(0.0, 1.0 - std::abs(f.curvature) * f.halfWidth);
+        away.driven += js::hypot(f.x - away.x, f.z - away.z);
+    }
     away.x = f.x;
     away.z = f.z;
     if (away.stage == Stage::Off)
@@ -237,6 +241,38 @@ bool TrackLimits::touchesWall(const LimitsFrame& f) {
     if (touches_.empty())
         onWall_ = false;
     return false;
+}
+
+void TrackLimits::goBack(const Back& back) {
+    now_ = js::max(0.0, now_ - js::max(0.0, back.seconds));
+    if (away_ && away_->began > now_) {
+        away_.reset();
+    } else if (away_) {
+        away_->lastS.reset();
+        away_->followed = false;
+        away_->inner = away_->driven = 0.0;
+    }
+    if (cutFrom_ && cutAt_ > now_) {
+        cutFrom_.reset();
+        afterCut_ = false;
+    }
+    if (nextLap_ && nextLapAt_ > now_)
+        nextLap_ = nextForWall_ = false;
+    const bool nextToo = !inRace() && (back.overLine || back.lastCorner);
+    if (nextToo && !nextLap_) {
+        nextLap_ = true;
+        nextLapAt_ = now_;
+    }
+    lap_.reset();
+    wasOff_ = false;
+    lastS_.reset();
+    cuts_.reset();
+    onRoad_.reset();
+    wall_.reset();
+    touches_.clear();
+    onWall_ = touchesNow_ = false;
+    say(LimitsCall::Kind::LapDeleted, "Flashback · lap deleted",
+        nextToo ? "Current & next lap invalidated" : "Current lap invalidated");
 }
 
 bool TrackLimits::lapStarts(const LimitsFrame& f) {
@@ -303,12 +339,15 @@ std::optional<TrackLimits::Verdict> TrackLimits::outsideRace(const LimitsFrame& 
         if (f.lastCorner) {
             nextLap_ = true;
             nextForWall_ = false;
+            nextLapAt_ = now_;
         }
     }
     const bool nextToo =
         f.wallRule == LimitsFrame::WallRule::Lap && onWall_ && touchesNow_ && f.lastCorner && !nextLap_;
-    if (nextToo)
+    if (nextToo) {
         nextLap_ = nextForWall_ = true;
+        nextLapAt_ = now_;
+    }
     if ((touched || nextToo) && !deleted) {
         deleted = true;
         say(Kind::LapDeleted, "Wall contact · lap deleted", nextToo ? "Next lap too" : "Touched a barrier",
@@ -336,8 +375,10 @@ std::optional<TrackLimits::Verdict> TrackLimits::wallInRace(const LimitsFrame& f
             true);
         return deleted;
     }
-    if (f.wallRule == LimitsFrame::WallRule::Lap && onWall_ && touchesNow_ && f.lastCorner)
+    if (f.wallRule == LimitsFrame::WallRule::Lap && onWall_ && touchesNow_ && f.lastCorner && !nextForWall_) {
         nextLap_ = nextForWall_ = true;
+        nextLapAt_ = now_;
+    }
     if (!touched)
         return {};
     if (rules_->scoring == LimitsRules::Scoring::Off) {

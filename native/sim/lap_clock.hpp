@@ -27,6 +27,14 @@ public:
     /// The same where nobody counts them
     bool update(double s, double now) { return update(s, now, Finish{}); }
 
+    /// The lap being driven is never the best
+    void spoil() { spoilt_ = true; }
+    /// Back to an earlier moment: laps completed since then never were
+    /// @param s where the car was
+    /// @param now that moment, seconds since the start
+    /// @param distance as `distance()` was then, if that is known; it is put right by `s`
+    void goBack(double s, double now, std::optional<double> distance);
+
     /// Metres since the line at the start
     double distance() const { return distance_; }
     double startedAt() const { return startedAt_; }
@@ -57,8 +65,13 @@ private:
     struct Crossing {
         int laps;
         double at;
+        /// ms
+        double lap;
+        bool counts;
     };
+    void note(const Crossing& crossing);
     std::vector<Crossing> crossings_;
+    bool spoilt_ = false;
 };
 
 } // namespace lcd

@@ -911,6 +911,25 @@ void SceneControls::closeReplay() {
     emit replayingChanged();
 }
 
+bool SceneControls::canFlashback() const {
+    if (!rerun_)
+        return false;
+    const DriveState& now = live_->state();
+    return !now.qualifying && (!now.race || now.race->phase == RaceState::Phase::Racing);
+}
+
+void SceneControls::flashback() {
+    if (!canFlashback())
+        return;
+    // Before it drives on
+    live_->flashback(rerun_->player.time());
+    // Nothing held for the replay is a pedal now
+    controls_.reset();
+    if (std::exchange(autopilot_, false))
+        emit autopilotChanged();
+    closeReplay();
+}
+
 void SceneControls::dropReplay() {
     rerun_.reset();
     replayModel_.close();
@@ -957,6 +976,12 @@ bool SceneControls::replayKey(const QKeyEvent& press) {
         return true;
     case Qt::Key_Backtab:
         replayModel_.nextCar(-1);
+        return true;
+    case Qt::Key_F:
+        if (!canFlashback() || fliesCamera())
+            return false;
+        if (!press.isAutoRepeat())
+            flashback();
         return true;
     case Qt::Key_N:
         if (replayModel_.highlight() < 0 || fliesCamera())

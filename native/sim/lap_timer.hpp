@@ -61,11 +61,14 @@ public:
     /// The car was put back where it might have driven, as in its pit box: this lap doesn't count, but an out-lap
     /// stays one
     void putBack();
+    /// The same, back at an earlier moment
+    /// @param lap, outLap as they were then, where that is known
+    void goBack(std::optional<int> lap, std::optional<bool> outLap);
     /// This lap doesn't count
     void spoil() { times_.counts = false; }
     /// While it is so, a lap that ends doesn't count: whether the car left the track is still open
     void setUndecided(bool undecided) { undecided_ = undecided; }
-    /// And where it is now. After `start`, `moved` and `putBack`
+    /// And where it is now. After `start`, `moved`, `putBack` and `goBack`
     void standAt(double s);
 
     /// @param speed forwards (m/s)

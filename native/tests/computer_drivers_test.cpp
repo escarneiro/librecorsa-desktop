@@ -8,6 +8,7 @@
 #include "sim/cool_down.hpp"
 #include "sim/day_clock.hpp"
 #include "sim/dice.hpp"
+#include "sim/drive_thread.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
@@ -285,6 +286,9 @@ public:
             car.drive(step, other.value_or(input));
     }
 
+    /// Back at an earlier moment
+    void placed() { last_ = car.place().lateral; }
+
     lcd::DrivenCar car;
 
 private:
@@ -513,6 +517,28 @@ void race(const Json& r, const Circuit& circuit) {
     const bool pits = hasPits(r.at("where"));
     const Json worn = raced ? r["raced"].value("worn", Json::array()) : Json::array();
     std::size_t wornSoFar = 0;
+    using Frame = std::vector<std::optional<lcd::DriverField::Before>>;
+    const Json back = r.value("back", Json::array());
+    std::size_t wentBack = 0;
+    std::vector<Frame> frames;
+    const auto remember = [&] {
+        Frame& was = frames.emplace_back();
+        for (const auto& driver : field.drivers()) {
+            auto& car = was.emplace_back();
+            if (driver->removed())
+                continue;
+            lcd::ReplayCar seen = lcd::replayCarOf(1, driver->car());
+            seen.pit = driver->inPits();
+            car = {.place = lcd::placeOf(seen), .distance = driver->clock().distance()};
+        }
+        if (!player)
+            return;
+        lcd::ReplayCar seen = lcd::replayCarOf(lcd::ReplayCar::kPlayer, player->car);
+        seen.lap = player->car.times().lap;
+        seen.outLap = player->car.times().outLap;
+        was.push_back(lcd::DriverField::Before{.place = lcd::placeOf(seen),
+                                               .distance = field.playerClock().distance()});
+    };
     bool again = raced && r["raced"].contains("again");
     Hash hash;
     for (std::size_t k = 0; static_cast<double>(k) * step < r.at("seconds").get<double>(); k++) {
@@ -520,6 +546,16 @@ void race(const Json& r, const Circuit& circuit) {
         if (again && r["raced"]["again"] <= now) {
             again = false;
             raced->start(setupOf(r), r.at("seed").get<std::uint32_t>(), weather.get(), nullptr);
+        }
+        for (; wentBack < back.size() && back[wentBack][0] <= now; wentBack++) {
+            const auto by = static_cast<std::size_t>(std::lround(back[wentBack][1].get<double>() / step));
+            const Frame was = frames.at(frames.size() - 1 - by);
+            if (player) {
+                player->car.goBackTo(was.back()->place);
+                player->placed();
+            }
+            raced->goBack(static_cast<double>(by) * step, was);
+            frames.resize(frames.size() - by);
         }
         for (; wornSoFar < worn.size() && worn[wornSoFar][0] <= now; wornSoFar++)
             for (lcd::VehicleWheel& wheel :
@@ -566,6 +602,8 @@ void race(const Json& r, const Circuit& circuit) {
             raced->drive(step, weather.get());
         else
             field.drive(step, weather.get());
+        if (!back.empty())
+            remember();
         if (out)
             raced->playerOut(lcd::OutReason::Damage);
         for (const auto& driver : field.drivers()) {

@@ -464,6 +464,9 @@ others are heard with the sound of the player's car, as only that one is loaded.
 The bar marks what is worth another look: contacts, walls, overtakes, trips off the road, slides and the fastest lap, the 30 best at
 most (`sim/replay_highlights`). Highlights plays them one after another, N goes on to the next and Stop leaves them.
 
+Flashback (F) drives on from the moment shown, in practice and in a race that is on: every car, the race's clock and what was
+broken go back to it (`DriveThread::flashback`), and the lap no longer counts.
+
 `--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
 
 "Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.

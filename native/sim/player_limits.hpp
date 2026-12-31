@@ -27,6 +27,9 @@ public:
     void newRun(std::optional<LimitsRules> rules = {});
     /// The car was put elsewhere
     void moved() { limits_.moved(); }
+    /// The car is back at an earlier moment. After it was put there
+    /// @param before its lap times until then
+    void goBack(double seconds, const LapTimes& before);
     /// After its step, and the others'. A lap that breaks the rules doesn't count
     /// @param race that it is in: it gets the penalties
     void judge(double seconds, Race* race = nullptr);

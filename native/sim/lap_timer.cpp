@@ -3,6 +3,7 @@
 #include "core/jsmath.hpp"
 #include "sim/lap_ring.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace lcd {
@@ -82,6 +83,13 @@ void LapTimer::putBack() {
     shortStart_ = false;
     restingAtStart_ = false;
     times_.counts = false;
+}
+
+void LapTimer::goBack(std::optional<int> lap, std::optional<bool> outLap) {
+    putBack();
+    lineStarts_ = outLap.value_or(lineStarts_);
+    times_.outLap = lineStarts_;
+    times_.lap = std::max(0, lap.value_or(times_.lap));
 }
 
 void LapTimer::standAt(double s) {

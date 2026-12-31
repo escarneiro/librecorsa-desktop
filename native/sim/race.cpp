@@ -163,6 +163,8 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     limitsPenalty_ = 0.0;
     disqualified_ = false;
     formation_.reset();
+    rolled_.reset();
+    greenAt_.reset();
     if (rolling)
         formUp(weather);
 }
@@ -265,6 +267,7 @@ void Race::formUp(const Weather* weather) {
         Formation{.stage = formationStage(toLine, leader.place().forwards, pace, Formation::Stage::Rolling),
                   .pace = pace,
                   .toLine = toLine};
+    rolled_ = pace;
     stalled_ = 0.0;
     formsFor_ = js::max(kLeastWait, toLine / js::max(kMoves, pace) + kLate);
     field_.roll(pace, grid_);
@@ -276,7 +279,37 @@ std::optional<double> Race::formationPace() const {
 
 void Race::green(bool atOnce) {
     formation_.reset();
+    greenAt_ = now_;
     field_.green(now_, atOnce);
+}
+
+void Race::goBack(double seconds, std::span<const std::optional<DriverField::Before>> cars) {
+    // Nearer to the line it isn't worth it (m)
+    constexpr double kNear = 5.0;
+    if (phase_ != RaceState::Phase::Racing)
+        return;
+    now_ = js::max(0.0, now_ - js::max(0.0, seconds));
+    if (const std::optional<double> limit = setup_.timeLimit(); limit && now_ < *limit)
+        lastLap_.reset();
+    gaps_.clear();
+    splits_.start(grid_.size());
+    field_.goBack(seconds, cars);
+    if (!rolled_)
+        return;
+    const bool rolls = formation_ || (greenAt_ && now_ < *greenAt_);
+    const auto first = static_cast<std::size_t>(std::ranges::find(grid_, std::size_t{0}) - grid_.begin());
+    const double toLine = -distanceOf(first);
+    stalled_ = 0.0;
+    formation_.reset();
+    if (!rolls || toLine <= kNear) {
+        field_.stopRolling();
+        return;
+    }
+    formation_ = Formation{
+        .stage = formationStage(toLine, carOf(first).place().forwards, *rolled_, Formation::Stage::Rolling),
+        .pace = *rolled_,
+        .toLine = toLine};
+    field_.roll(*rolled_, grid_);
 }
 
 void Race::watchFormation(double seconds) {

@@ -130,6 +130,9 @@ public:
     /// Let go as after a stop, though it was none
     void endTow();
 
+    /// The car is back at an earlier moment: no stop goes on, and no tow. Those that were made stay made
+    void goBack();
+
     /// A new run: stops, calls and limiter start again. Of the orders only whether to repair stays
     /// @param compound on the car now
     void reset(CompoundSlot compound);

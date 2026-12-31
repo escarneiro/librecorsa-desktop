@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -146,6 +147,9 @@ public:
     LaunchPedals pedals;
     /// One step for all but the player, whose car has made its own
     void drive(double seconds, Weather* weather = nullptr);
+    /// Everybody back to an earlier moment while the player races, and the race goes on from there:
+    /// `DriverField::goBack`. Race control's penalties stay
+    void goBack(double seconds, std::span<const std::optional<DriverField::Before>> cars);
     /// The player's car can't go on
     void playerOut(OutReason why);
     /// The player's track limits so far: s to add to its race, and whether that is over for them
@@ -226,6 +230,9 @@ private:
     /// By the car's own name: a restart measures nothing again
     std::map<std::string, std::optional<FuelLap>> fuelLaps_;
     std::optional<Formation> formation_;
+    /// Of a rolling start: how fast everybody rolled (m/s), and when the flag was green
+    std::optional<double> rolled_;
+    std::optional<double> greenAt_;
     /// The first car hardly moves, for so long (s), and the longest that this may take
     double stalled_ = 0.0;
     double formsFor_ = 0.0;

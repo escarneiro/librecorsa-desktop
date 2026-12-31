@@ -155,6 +155,7 @@ private:
     /// The view that the drive has
     QString replaySeat_;
     std::array<double, 3> replayedFrom_{};
+    bool flewBackWith_ = false;
     /// The view before the graphics' step
     QString graphicsSeat_;
     bool contentDone_ = false;

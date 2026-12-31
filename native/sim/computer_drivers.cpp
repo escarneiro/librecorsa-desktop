@@ -572,6 +572,32 @@ std::optional<double> ComputerDriver::touched(const CarTouch::Side& how, double 
     return std::nullopt;
 }
 
+void ComputerDriver::goBack(const Fate& was, const std::optional<DrivenCar::Before>& to,
+                            std::optional<double> distance, double now) {
+    damage_.putBack(was.damage);
+    car_.vehicle().damage = damage_.effects();
+    retiredAt_ = was.retiredAt;
+    removed_ = was.removed;
+    if (stops_.run) {
+        // On its way out it has stopped; before that it still wants to
+        if (stops_.run->phase() != PitRun::Phase::Out)
+            stops_.wanted = stops_.run->order;
+        stops_.run.reset();
+    }
+    if (!removed_ && to) {
+        car_.goBackTo(*to);
+        noteWake();
+        hands_.reset();
+        stuck_ = 0.0;
+        touched_ = false;
+        wallHits_ = car_.wallImpacts();
+    }
+    if (retired())
+        hands_.retire();
+    clock_.goBack(car_.place().s, now, distance);
+    rolling_.reset();
+}
+
 void ComputerDriver::moved(double lateral) {
     const double line = lineHere();
     // On the tyres it had
@@ -703,6 +729,7 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
         playerClock_.start(player->place().s);
     }
     plan_.start(paces_.size(), !standing);
+    fates_.clear();
     // Off the start in its own lane
     for (std::size_t i = 0; i < drivers_.size(); i++)
         plan_.holdLane(i, drivers_[i]->car().place().lateral);
@@ -717,12 +744,18 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
     for (const auto& driver : drivers_)
         driver->newLap();
     stirAir();
+    remember();
 }
 
 void DriverField::roll(double pace, std::vector<std::size_t> grid) {
     rolling_ = pace;
     grid_ = std::move(grid);
     plan_.roll(rolling_);
+}
+
+void DriverField::stopRolling() {
+    rolling_.reset();
+    plan_.roll({});
 }
 
 void DriverField::green(double now, bool atOnce) {
@@ -739,6 +772,54 @@ void DriverField::green(double now, bool atOnce) {
         drivers_[i]->green(now, *rolling_, grid_[i]);
     }
     rolling_.reset();
+}
+
+void DriverField::remember() {
+    // As long as a replay is (s)
+    constexpr double kLongest = 1260.0;
+    Fates now{.at = now_,
+              .drivers = {},
+              .player = playerDamage != nullptr ? playerDamage->parts() : CarDamage::Parts{}};
+    for (const auto& driver : drivers_)
+        now.drivers.push_back(driver->fate());
+    if (!fates_.empty() && fates_.back().drivers == now.drivers && fates_.back().player == now.player)
+        return;
+    fates_.push_back(std::move(now));
+    while (fates_.size() > 2 && fates_[1].at < now_ - kLongest)
+        fates_.pop_front();
+}
+
+void DriverField::goBack(double seconds, std::span<const std::optional<Before>> cars) {
+    now_ = js::max(0.0, now_ - js::max(0.0, seconds));
+    passes_.goBack(js::max(0.0, seconds));
+    if (stops) {
+        stops->calls.goBack(now_);
+        stops->nextLook = now_;
+    }
+    blue_.clear();
+    safetyCar_ = {};
+    while (fates_.size() > 1 && fates_.back().at > now_)
+        fates_.pop_back();
+    const auto before = [&](std::size_t i) { return i < cars.size() ? cars[i] : std::nullopt; };
+    for (std::size_t i = 0; i < drivers_.size(); i++) {
+        const std::optional<Before> to = before(i);
+        drivers_[i]->goBack(fates_.empty() ? drivers_[i]->fate() : fates_.back().drivers[i],
+                            to ? std::optional(to->place) : std::nullopt, to ? to->distance : std::nullopt,
+                            now_);
+        if (to)
+            plan_.forget(i);
+    }
+    plan_.forgetSlow();
+    playerHits_.clear();
+    incidents_.clear();
+    playerWall.reset();
+    if (player_ == nullptr)
+        return;
+    if (playerDamage != nullptr && !fates_.empty())
+        playerDamage->putBack(fates_.back().player);
+    const std::optional<Before> me = before(drivers_.size());
+    playerClock_.spoil();
+    playerClock_.goBack(player_->place().s, now_, me ? me->distance : std::nullopt);
 }
 
 void DriverField::stirAir() {
@@ -1074,9 +1155,9 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
     incidents_.clear();
     calls_.clear();
     if (weather != nullptr)
+        // Also one that was taken away: it may come back (`goBack`)
         for (const CompoundSlot called = calledFor(weather->lineWater()); const auto& driver : drivers_)
-            if (!driver->removed())
-                driver->feel(*weather, called, seconds);
+            driver->feel(*weather, called, seconds);
     if (weather != nullptr && player_ != nullptr && !player_->weather())
         player_->dry(*weather, seconds);
     stirAir();
@@ -1162,6 +1243,7 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
     }
     if (player_ != nullptr)
         playerClock_.update(player_->place().s, now_, {.laps = laps, .flag = flagIsOut()});
+    remember();
 }
 
 } // namespace lcd

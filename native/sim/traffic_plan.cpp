@@ -320,6 +320,11 @@ void TrafficPlan::raiseYellows(double seconds, double now) {
     yellows_.update(seconds, dangers, track_.length());
 }
 
+void TrafficPlan::forgetSlow() {
+    std::ranges::fill(slowFor_, 0.0);
+    slow_.assign(cars_.size(), false);
+}
+
 bool TrafficPlan::isTooSlow(std::size_t i, double now) const {
     // Of what it should do here, and so much with a car that has lost grip
     constexpr double kShare = 0.7;
@@ -363,8 +368,7 @@ void TrafficPlan::findSlow(double seconds, double now) {
     // It has to last, and to be over, for so long (s)
     constexpr double kLasts = 3.0;
     if (rolling_ || !(held_ || !yellows_.zones().empty())) {
-        std::ranges::fill(slowFor_, 0.0);
-        slow_.assign(cars_.size(), false);
+        forgetSlow();
         return;
     }
     std::vector<bool> is(cars_.size());

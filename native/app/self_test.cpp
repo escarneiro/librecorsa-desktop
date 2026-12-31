@@ -354,7 +354,7 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
 
 namespace {
 
-constexpr int kReplayStages = 5;
+constexpr int kReplayStages = 7;
 
 } // namespace
 
@@ -1205,6 +1205,36 @@ const char* SelfTest::replayStep(int k) {
     case 4:
         if (hud == nullptr || scene.state().frozen || away(replayedFrom_) < 0.5)
             return nullptr;
+        break;
+    case 5: {
+        // Drives on from a moment of it
+        if (scene.live() && scene.replayLength() < 2.0)
+            return nullptr;
+        flewBackWith_ = scene.autopilot();
+        scene.setAutopilot(true);
+        if (!scene.openReplay(true))
+            return nullptr;
+        ReplayPlayer& at = *scene.replay();
+        at.seek(at.start() + 0.8);
+        replayedFrom_ = scene.state().carPlace;
+        QCoreApplication::sendPostedEvents();
+        if (!scene.canFlashback() || visibleItem(window_.overlay()->root(), "replayFlashback") == nullptr)
+            return "the replay of a practice drive offers no flashback";
+        pressKey(Qt::Key_F);
+        if (scene.replaying() || scene.autopilot())
+            return "F didn't take the player back to the wheel at the replay's moment";
+        replayDrawn_ = 0;
+        break;
+    }
+    case 6:
+        // Until the drive has taken it, and a little more is recorded
+        if (++replayDrawn_ < 6 || scene.liveState()->times.counts)
+            return replayDrawn_ > 300 ? "a flashback's lap still counts" : nullptr;
+        if (away(replayedFrom_) > 30.0 || scene.liveState()->autopilot)
+            return "the car didn't go back to the replay's moment";
+        if (scene.replayLength() > 2.0)
+            return "the replay kept what came after the flashback";
+        scene.setAutopilot(flewBackWith_);
         break;
     default:
         break;

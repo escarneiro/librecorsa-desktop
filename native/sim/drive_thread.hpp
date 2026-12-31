@@ -16,9 +16,16 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace lcd {
+
+/// A car as a replay keeps it, without its lap and its race
+/// @param id as `ReplayCar::id`
+ReplayCar replayCarOf(int id, const DrivenCar& car);
+/// Where it was then, for a flashback
+DrivenCar::Before placeOf(const ReplayCar& car);
 
 /// How well the simulation keeps time
 struct DriveStats {
@@ -89,6 +96,11 @@ public:
     /// The control that calls the tow is held, until told otherwise
     void setTowHeld(bool held) { towHeld_ = held; }
     void setPaused(bool paused);
+    /// Back to a moment of the replay, with everybody else, and the drive goes on from there: the player's to
+    /// take over, on a lap that doesn't count. What came after it is gone from the replay. In one order with
+    /// `ask`; nothing in qualifying, or in a race that isn't on
+    /// @param time as `Replay::record`'s
+    void flashback(double time);
 
     /// The newest. Stays as it is until the next call of this, `pose` or `others`.
     const DriveState& state();
@@ -151,6 +163,7 @@ private:
     /// After each step, for the replay
     void record();
     void forgetReplay();
+    void goBackTo(double time);
     /// From the state to a moment (s)
     double later(const Published& than, Clock::time_point moment) const;
 
@@ -190,6 +203,8 @@ private:
     /// Of one recording
     std::vector<ReplayCar> recordedCars_;
     std::vector<std::optional<double>> bests_;
+    /// What was broken on the player's car outside a race, whenever that changed, by the replay's time
+    std::vector<std::pair<double, CarDamage::Parts>> brokenSince_;
     /// Steps since the recording began
     std::uint64_t recorded_ = 0;
 

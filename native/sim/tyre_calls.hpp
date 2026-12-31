@@ -72,6 +72,8 @@ public:
     /// It might not. The next time round it may, but for right beside another
     void turnedAway(std::string_view code, double now);
     void entered(std::string_view code, double now);
+    /// Back at an earlier moment: what came after it never was
+    void goBack(double now);
 
 private:
     static constexpr double kNever = -std::numeric_limits<double>::infinity();

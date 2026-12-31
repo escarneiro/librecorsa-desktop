@@ -78,4 +78,11 @@ void Traffic::drive(double seconds, std::optional<double> wall) {
         field_.drive(seconds, player_->weather() ? &*player_->weather() : nullptr);
 }
 
+void Traffic::goBack(double seconds, std::span<const std::optional<DriverField::Before>> cars) {
+    if (race_)
+        race_->goBack(seconds, cars);
+    else if (player_ != nullptr)
+        field_.goBack(seconds, cars);
+}
+
 } // namespace lcd

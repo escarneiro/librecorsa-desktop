@@ -122,6 +122,7 @@ class SceneControls : public QObject {
     /// The pause menu's highlighted item (`kMenu`)
     Q_PROPERTY(bool seatPanel READ seatPanel NOTIFY seatPanelChanged)
     Q_PROPERTY(bool replaying READ replaying NOTIFY replayingChanged)
+    Q_PROPERTY(bool canFlashback READ canFlashback NOTIFY replayingChanged)
     /// Its bar (ReplayModel)
     Q_PROPERTY(QObject* replay READ replayModel CONSTANT)
     /// A list over the replay's bar has the keys
@@ -416,6 +417,10 @@ public:
     double replayLength() const { return live_ ? Rerun::recorded(*live_) : 0.0; }
     /// Back to the car, which drives on, or to the pause menu over it. The view is the driver's again
     Q_INVOKABLE void closeReplay();
+    /// Whether the player may drive on from the replay's moment: in practice, and in a race while it is on
+    bool canFlashback() const;
+    /// Does so, the player at the wheel and with the lap lost
+    Q_INVOKABLE void flashback();
     QObject* replayModel() { return &replayModel_; }
     /// Whether it was one of the replay's keys
     bool replayKey(const QKeyEvent& press);

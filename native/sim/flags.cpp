@@ -238,6 +238,16 @@ std::vector<YellowPasses::Call> YellowPasses::update(double seconds, double dist
     return calls;
 }
 
+void YellowPasses::goBack(double seconds) {
+    std::erase_if(owed_, [seconds](const Owed& of) { return of.since <= seconds; });
+    for (Owed& of : owed_) {
+        of.since -= seconds;
+        of.behind = 0.0;
+    }
+    ahead_.clear();
+    knows_ = false;
+}
+
 bool YellowPasses::owes(std::size_t car) const {
     return found(owed_, car) != owed_.end();
 }

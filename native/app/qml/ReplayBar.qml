@@ -8,7 +8,7 @@ import "settings/rows.js" as Defs
 
 // The replay's controls (the web's ReplayBar.tsx), under the picture between two black bands: play and step, the
 // timeline with the laps and the highlights, the speed, whose car is followed and from where, and the way out. Its keys (Space, the
-// arrows, comma, period, Tab, N) are SceneControls::replayKey's; the pad moves the focus along the buttons.
+// arrows, comma, period, Tab, F, N) are SceneControls::replayKey's; the pad moves the focus along the buttons.
 FocusScope {
     id: page
 
@@ -719,6 +719,17 @@ FocusScope {
                         onClicked: page.model.playHighlights()
                     }
                     Button {
+                        objectName: "replayFlashback"
+                        visible: page.scene.canFlashback
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: "sm"
+                        variant: "primary"
+                        icon: "restart"
+                        text: "Flashback"
+                        prompt: "F"
+                        onClicked: page.scene.flashback()
+                    }
+                    Button {
                         objectName: "replayExit"
                         anchors.verticalCenter: parent.verticalCenter
                         size: "sm"
@@ -746,6 +757,7 @@ FocusScope {
             { key: "← →", label: "Seek 5 s" },
             { key: ", .", label: "Step" },
             ...(page.model.cars > 1 ? [{ key: "Tab", label: "Switch car" }] : []),
+            ...(page.scene.canFlashback ? [{ key: "F", label: "Flashback" }] : []),
             ...(page.freeKey !== "" ? [{ key: page.freeKey, label: "Free cam" }] : [])
         ]
     }

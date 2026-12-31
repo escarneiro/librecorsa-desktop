@@ -132,4 +132,15 @@ void TyreCalls::entered(std::string_view code, double now) {
         waiting_.erase(found);
 }
 
+void TyreCalls::goBack(double now) {
+    if (lastEntry_ > now)
+        lastEntry_ = kNever;
+    for (auto& [code, driver] : drivers_) {
+        if (driver.stopAt > now)
+            driver.stopAt = driver.stopLaps = kNever;
+        driver.since = js::min(driver.since, now);
+    }
+    std::erase_if(waiting_, [now](const auto& turned) { return turned.second > now; });
+}
+
 } // namespace lcd

@@ -1,12 +1,15 @@
 #include "content/track_file.hpp"
 #include "sim/dice.hpp"
+#include "sim/lap_clock.hpp"
 #include "sim/pit_run.hpp"
 #include "sim/track.hpp"
 #include "sim/tyre_calls.hpp"
 
 #include <doctest/doctest.h>
+
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -154,4 +157,91 @@ TEST_CASE("the computer's drivers call for tyres as the web's do while the weath
         }
     }
     CHECK(went > 20);
+}
+
+TEST_CASE("a lap clock goes back: laps since then never were, nor the flag") {
+    lcd::LapClock clock(1000.0);
+    clock.start(900.0);
+    double now = 0.0;
+    const auto driveTo = [&](double distance, double speed, lcd::LapClock::Finish finish) {
+        while (clock.distance() < distance) {
+            now += 0.1;
+            clock.update(std::fmod(clock.distance() + speed * 0.1 + 1000.0, 1000.0), now, finish);
+        }
+    };
+    driveTo(1500.0, 50.0, {.laps = 3.0});
+    const double first = clock.last().value();
+    driveTo(2500.0, 60.0, {.laps = 3.0});
+    const double second = clock.best().value();
+    CHECK(second < first);
+    const double then = now;
+    driveTo(3500.0, 80.0, {.laps = 3.0});
+    REQUIRE(clock.finishedAt());
+    REQUIRE(clock.best().value() < second);
+    clock.goBack(500.0, then, 2499.0);
+    CHECK(clock.distance() == doctest::Approx(2500.0));
+    CHECK(clock.laps() == 2);
+    CHECK(!clock.finishedAt());
+    CHECK(clock.finishLaps() == 0);
+    CHECK(clock.last() == second);
+    CHECK(clock.best() == second);
+    // The distance isn't known: from the last place
+    clock.goBack(200.0, then - 5.0, std::nullopt);
+    CHECK(clock.distance() == doctest::Approx(2200.0));
+    CHECK(clock.lapsBy(1e9) == 2);
+    // Behind the first line
+    clock.goBack(950.0, 0.5, -50.0);
+    CHECK(clock.laps() == 0);
+    CHECK(!clock.last());
+    CHECK(!clock.best());
+    now = 0.5;
+    driveTo(1010.0, 50.0, {});
+    CHECK(clock.last() == 21500.0);
+    // A flag before the moment stays
+    lcd::LapClock over(1000.0);
+    over.start(990.0);
+    over.update(20.0, 1.0, {});
+    over.update(500.0, 11.0, {});
+    over.update(900.0, 25.0, {});
+    over.update(10.0, 30.0, {.flag = true});
+    REQUIRE(over.finishedAt());
+    over.goBack(100.0, 31.0, 1100.0);
+    CHECK(over.finishedAt() == 30.0);
+}
+
+TEST_CASE("tyre calls go back: who stopped, entered or was turned away since never did") {
+    using lcd::CompoundSlot;
+    lcd::TyreCalls calls;
+    calls.reset(3);
+    const auto due = [&](double now, double water) {
+        const lcd::TyreCalls::Car car{
+            .code = "ABC", .tyres = CompoundSlot::Soft, .rank = 3, .lapsDone = 5, .lapsLeft = 20};
+        return calls.update(now, water, car).due;
+    };
+    due(1.0, 0.0);
+    calls.entered("ABC", 100.0);
+    calls.turnedAway("DEF", 101.0);
+    CHECK(!calls.mayEnter("DEF", 101.5, false));
+    calls.goBack(90.0);
+    CHECK(calls.mayEnter("DEF", 90.0, false));
+    // Entered before it: that stays
+    calls.entered("ABC", 80.0);
+    calls.goBack(80.5);
+    CHECK(!calls.mayEnter("DEF", 80.5, false));
+    // A stop since then is no reason to stay out for long
+    lcd::TyreCalls same = calls;
+    calls.stopped("ABC", 95.0, 5, CompoundSlot::Soft);
+    calls.goBack(90.0);
+    int late = 0;
+    int asked = 0;
+    for (double now = 90.0; now < 160.0; now += 0.5) {
+        const bool here = due(now, 3.0);
+        const lcd::TyreCalls::Car car{
+            .code = "ABC", .tyres = CompoundSlot::Soft, .rank = 3, .lapsDone = 5, .lapsLeft = 20};
+        const bool there = same.update(now, 3.0, car).due;
+        late += here != there ? 1 : 0;
+        asked += there ? 1 : 0;
+    }
+    CHECK(asked > 0);
+    CHECK(late == 0);
 }

@@ -217,6 +217,43 @@ TEST_CASE("a place owed says how long there is") {
     CHECK(passes.shown()->share == doctest::Approx(0.66));
 }
 
+TEST_CASE("a flashback takes back the passes made since, and starts the others' way back anew") {
+    using Kind = YellowPasses::Call::Kind;
+    YellowPasses passes;
+    const auto step = [&](double third, double fourth, Yellow flag = Yellow::None) {
+        return passes.update(kStep, 1000.0,
+                             std::vector{YellowPasses::Rival{.car = 3, .distance = third},
+                                         YellowPasses::Rival{.car = 4, .distance = fourth}},
+                             flag, true);
+    };
+    step(1005.0, 1005.0);
+    step(995.0, 1005.0, Yellow::Single);
+    for (int i = 0; i < 50; i++)
+        step(995.0, 1005.0);
+    step(995.0, 995.0, Yellow::Single);
+    // Nearly back before the first, for a moment
+    for (int i = 0; i < 4; i++)
+        step(1003.0, 995.0);
+    REQUIRE(passes.owes(3));
+    REQUIRE(passes.owes(4));
+    const double before = passes.shown()->left;
+    passes.goBack(2.0);
+    CHECK(passes.owes(3));
+    CHECK(!passes.owes(4));
+    CHECK(passes.shown()->left == doctest::Approx(before + 2.0).epsilon(0.001));
+    // Who was ahead isn't known: no pass yet
+    CHECK(step(1003.0, 995.0, Yellow::Single).empty());
+    CHECK(!passes.owes(4));
+    for (int i = 0; i < 3; i++)
+        CHECK(step(1003.0, 995.0).empty());
+    CHECK(passes.owes(3));
+    bool returned = false;
+    for (int i = 0; i < 5; i++)
+        for (const auto& call : step(1003.0, 995.0))
+            returned = returned || call.kind == Kind::Returned;
+    CHECK(returned);
+}
+
 TEST_CASE("the blue flag is out for a car about to lap the player, warns, and then costs time") {
     CHECK(BlueFlags::shows(80.0, 70.0));
     CHECK(!BlueFlags::shows(80.0, 60.0)); // over 1.2 s behind

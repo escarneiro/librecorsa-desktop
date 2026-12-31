@@ -143,13 +143,14 @@ TEST_CASE("a stretch takes as long as in the web") {
     CHECK(checked == 300);
 }
 
-TEST_CASE("race control judges the player's driving as the web's does") {
+/// The web's judgement of made-up drives
+static void judge(const char* drives, int count) {
     constexpr double kLength = 1500.0;
     const auto speeds = reference()["speeds"].get<std::vector<double>>();
     int events = 0;
     int readings = 0;
     int number = 0;
-    for (const Json& made : reference()["drives"]) {
+    for (const Json& made : reference()[drives]) {
         CAPTURE(number);
         number++;
         TrackLimits::Compare compare;
@@ -173,6 +174,9 @@ TEST_CASE("race control judges the player's driving as the web's does") {
         std::size_t event = 0;
         std::size_t reading = 0;
         bool alike = true;
+        const Json backs = made.value("backs", Json::array());
+        std::size_t wentBack = 0;
+        int piece = 0;
         for (const Json& p : made["pieces"]) {
             const int steps = p[0].get<int>();
             f.seconds = p[1].get<double>();
@@ -243,13 +247,30 @@ TEST_CASE("race control judges the player's driving as the web's does") {
                     CHECK(now.call->detail == it[7][2].get<std::string>());
                 }
             }
+            if (wentBack < backs.size() && backs[wentBack][0].get<int>() == piece) {
+                const Json& to = backs[wentBack++];
+                f.lap -= to[2].get<bool>() ? 1 : 0;
+                f.s = to[4].get<double>();
+                limits.goBack({.seconds = to[1].get<double>(),
+                               .overLine = to[2].get<bool>(),
+                               .lastCorner = to[3].get<bool>()});
+            }
+            piece++;
         }
         CHECK(event == made["events"].size());
         CHECK(reading == made["readings"].size());
     }
-    CHECK(number == 260);
+    CHECK(number == count);
     CHECK(events > 1000);
     CHECK(readings > 3000);
+}
+
+TEST_CASE("race control judges the player's driving as the web's does") {
+    judge("drives", 260);
+}
+
+TEST_CASE("race control judges a car put back to an earlier moment as the web's does") {
+    judge("back", 200);
 }
 
 TEST_CASE("a race's rules go by the car, unless the player picks them") {

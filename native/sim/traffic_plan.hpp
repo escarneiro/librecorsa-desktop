@@ -134,6 +134,8 @@ public:
     void freeLane(std::size_t car) { memories_[car].startLane.reset(); }
     /// What it was about to do
     void forget(std::size_t car);
+    /// Nobody counts as slow any more
+    void forgetSlow();
 
     /// From now on, how fast they roll up to the start (m/s): each keeps its place in two lines, as `formUp`
     /// has it. None once the flag is green

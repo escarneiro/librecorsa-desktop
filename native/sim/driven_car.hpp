@@ -125,8 +125,24 @@ public:
     void carryInPits(GroundPoint where, double heading, double speed, double laneM, double offset);
     /// Back on the road there, and driving
     void leavePits(GroundPoint where, double heading, double speed);
+    /// Forwards (m/s), or how fast it is carried through the pits
+    double pace() const { return carried_.value_or(place_.forwards); }
     /// At a standstill at the back of the grid, on the tyres it has. Spoils the lap
     void toBackOfGrid();
+    /// As it was at an earlier moment, on the tyres and with the fuel it has now
+    struct Before {
+        GroundPoint where;
+        double heading = 0.0;
+        /// Along the lap (m), if it is known
+        std::optional<double> s{};
+        double speed = 0.0;
+        bool inPits = false;
+        // Of the lap, if they are known
+        std::optional<int> lap{};
+        std::optional<bool> outLap{};
+    };
+    /// Drives on from there. Spoils the lap
+    void goBackTo(const Before& then);
     /// The circuit's, if it has one
     const PitLane* pitLane() const { return pitLane_ ? &*pitLane_ : nullptr; }
 
@@ -327,7 +343,8 @@ private:
     /// Just put down in the pit lane
     bool placedInPits_ = false;
     /// Moved down the pit lane by `carryInPits`
-    bool carried_ = false;
+    /// How fast through the pits (m/s)
+    std::optional<double> carried_;
     bool outside_ = false;
     /// It has been in the pit lane, and not back on the track yet: on the pit road it is on its way out
     bool pitVisit_ = false;

@@ -93,6 +93,12 @@ void PitStops::endTow() {
     }
 }
 
+void PitStops::goBack() {
+    tow_.reset();
+    phase_ = PitPhase::Track;
+    left_ = releaseLeft_ = 0.0;
+}
+
 void PitStops::reset(CompoundSlot compound) {
     PitStops fresh(lane_, compound, std::move(chance_));
     fresh.orders_.repair = orders_.repair;

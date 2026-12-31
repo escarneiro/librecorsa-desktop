@@ -283,15 +283,13 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
     }
 }
 
-namespace {
-
 ReplayCar replayCarOf(int id, const DrivenCar& car) {
     const CarPlace& place = car.place();
     const Vehicle& vehicle = car.vehicle();
     return {.id = id,
             .position = place.position,
             .orientation = vehicle.state().orientation,
-            .speedKmh = js::max(0.0, place.forwards * 3.6),
+            .speedKmh = js::max(0.0, car.pace() * 3.6),
             .steering = car.steering(),
             .throttle = vehicle.lastInput().throttle,
             .brake = vehicle.lastInput().brake,
@@ -302,7 +300,80 @@ ReplayCar replayCarOf(int id, const DrivenCar& car) {
             .offTrack = place.offTrack};
 }
 
-} // namespace
+DrivenCar::Before placeOf(const ReplayCar& car) {
+    const Quaternion& q = car.orientation;
+    const double length = js::hypot(q.x, q.y, q.z, q.w);
+    const double size = length > 0.0 ? length : 1.0;
+    const double x = q.x / size;
+    const double y = q.y / size;
+    const double z = q.z / size;
+    const double w = q.w / size;
+    DrivenCar::Before out{.where = {car.position.x, car.position.z},
+                          .heading = js::atan2(2.0 * (x * z + w * y), 1.0 - 2.0 * (x * x + y * y)),
+                          .s = car.s,
+                          .speed = js::max(0.0, car.speedKmh / 3.6),
+                          .inPits = car.pit};
+    if (car.lap) {
+        out.lap = car.lap;
+        out.outLap = car.outLap;
+    }
+    return out;
+}
+
+void DriveThread::flashback(double time) {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this, time] { goBackTo(time); });
+}
+
+void DriveThread::goBackTo(double time) {
+    const Race* const race = others_.race();
+    if (session_ || recorded_ == 0 || (race != nullptr && race->phase() != RaceState::Phase::Racing))
+        return;
+    std::vector<ReplayCar> cars;
+    std::vector<Replay::Lap> laps;
+    {
+        const std::lock_guard lock(replayLock_);
+        cars = replay_.at(time);
+        laps = replay_.laps();
+    }
+    const auto mine = std::ranges::find(cars, ReplayCar::kPlayer, &ReplayCar::id);
+    if (mine == cars.end())
+        return;
+    const double seconds = js::max(0.0, static_cast<double>(recorded_ - 1) * kVehicleStep - time);
+    const LapTimes before = car_.times();
+    std::vector<std::optional<DriverField::Before>> were(others_.drivers().size() + 1);
+    for (const ReplayCar& car : cars) {
+        const auto i = car.id == ReplayCar::kPlayer ? were.size() - 1 : static_cast<std::size_t>(car.id - 1);
+        if (i < were.size())
+            were[i] = {.place = placeOf(car), .distance = car.distance};
+    }
+    DrivenCar::Before me = were.back()->place;
+    // Its number isn't in the replay: that of the lap which came after it
+    if (mine->outLap)
+        me.lap = laps.empty() ? before.lap : laps.front().lap;
+    car_.autopilotDrives = false;
+    car_.goBackTo(me);
+    if (othersOut_)
+        others_.goBack(seconds, were);
+    if (race == nullptr) {
+        while (!brokenSince_.empty() && brokenSince_.back().first > time)
+            brokenSince_.pop_back();
+        crew_.goBack(brokenSince_.empty() ? CarDamage::Parts{} : brokenSince_.back().second);
+    } else {
+        // The field has put it back
+        crew_.goBack(CarDamage::Parts(crew_.damage().parts()));
+    }
+    limits_.goBack(seconds, before);
+    race_.reset();
+    clearShifts(input_);
+    moments_.reset();
+    recorded_ = static_cast<std::uint64_t>(std::llround(time / kVehicleStep)) + 1;
+    {
+        const std::lock_guard lock(replayLock_);
+        replay_.forgetAfter(time);
+    }
+    feel(std::nullopt);
+}
 
 void DriveThread::record() {
     // Slower than that nobody feels another car (m/s)
@@ -326,6 +397,9 @@ void DriveThread::record() {
                 }
             }
         }
+    if (others_.race() == nullptr &&
+        (brokenSince_.empty() || brokenSince_.back().second != crew_.damage().parts()))
+        brokenSince_.emplace_back(static_cast<double>(recorded_) * kVehicleStep, crew_.damage().parts());
     if (recorded_++ % kEvery != 0)
         return;
     const auto standing = [this](std::size_t car) -> const RaceState::Standing* {
@@ -370,6 +444,7 @@ void DriveThread::record() {
 void DriveThread::forgetReplay() {
     moments_.reset();
     recorded_ = 0;
+    brokenSince_.clear();
     const std::lock_guard lock(replayLock_);
     replay_.clear();
 }

@@ -150,6 +150,8 @@ public:
     /// @param judged the player drives and races. Otherwise it only looks who is ahead
     std::vector<Call> update(double seconds, double distance, std::span<const Rival> rivals, Yellow flag,
                              bool judged);
+    /// Back by so many seconds: what was asked for since then never was
+    void goBack(double seconds);
     bool owes(std::size_t car) const;
     bool owesAny() const { return !owed_.empty(); }
 

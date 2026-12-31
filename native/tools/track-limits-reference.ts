@@ -136,7 +136,8 @@ const stretches = Array.from({ length: 300 }, () => {
   return { from, to, seconds: stretchTimeS(speeds, LENGTH, from, to) };
 });
 
-const drives = Array.from({ length: 260 }, (_, n) => {
+/** @param goesBack after some of the pieces the car is put back to an earlier moment: `backs` */
+const driven = (goesBack: boolean) => (_: unknown, n: number) => {
   const race = n % 4 !== 0;
   const preset = pick(["open_wheel", "endurance_sprint"] as const);
   const limits = race && chance(0.12) ? "off" : "auto";
@@ -159,7 +160,9 @@ const drives = Array.from({ length: 260 }, (_, n) => {
   const events: unknown[] = [];
   const readings: unknown[] = [];
   let shown = "";
-  for (const p of pieces) {
+  /** After which piece, by how many seconds, over the line, and to past the last corner */
+  const backs: [number, number, boolean, boolean][] = [];
+  for (const [piece, p] of pieces.entries()) {
     s += p.jump;
     if (s < 0) s += LENGTH;
     let behind = p.behind;
@@ -222,6 +225,17 @@ const drives = Array.from({ length: 260 }, (_, n) => {
       }
       step++;
     }
+    if (goesBack && chance(0.3)) {
+      const by = chance(0.1) ? 1000 : round(chance(0.5) ? within(0, 2) : within(0, 25), 3);
+      const crossedLine = lap > 1 && chance(0.3);
+      const inLastSector = chance(0.3);
+      backs.push([piece, by, crossedLine, inLastSector]);
+      if (crossedLine) lap--;
+      s = round(inLastSector ? within(cornerFrom, LENGTH - 1) : within(0, cornerFrom - 1), 1);
+      clock = Math.max(0, clock - by);
+      monitor.noteFlashback(clock * 1000, by, { crossedLine, inLastSector });
+      backs[backs.length - 1].push(s as never);
+    }
   }
   return {
     race,
@@ -235,8 +249,10 @@ const drives = Array.from({ length: 260 }, (_, n) => {
     pieces: pieces.map((p) => Object.values(p)),
     events,
     readings,
+    ...(goesBack ? { backs } : {}),
   };
-});
+};
+const drives = Array.from({ length: 260 }, driven(false));
 
 /** Races of made-up incidents between six cars, the last one the player's */
 const CARS = ["AAA", "BBB", "CCC", "DDD", "EEE", "YOU"];
@@ -305,4 +321,5 @@ const races = Array.from({ length: 90 }, () => {
   return steps;
 });
 
-process.stdout.write(JSON.stringify({ points, corners, speeds, stretches, drives, races }) + "\n");
+const back = Array.from({ length: 200 }, driven(true));
+process.stdout.write(JSON.stringify({ points, corners, speeds, stretches, drives, races, back }) + "\n");

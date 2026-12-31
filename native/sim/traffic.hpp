@@ -49,6 +49,8 @@ public:
     /// After the player's own step, in the weather that its car has
     /// @param wall what a barrier broke on the player's car in it (`PitCrew::wallBroke`)
     void drive(double seconds, std::optional<double> wall = {});
+    /// Everybody back to an earlier moment: `Race::goBack`, in one. The player's car is there already
+    void goBack(double seconds, std::span<const std::optional<DriverField::Before>> cars);
     /// What their touch did to the player's car in the last step
     std::span<const CarDamage::Hit> playerHits() const { return field_.playerHits(); }
 

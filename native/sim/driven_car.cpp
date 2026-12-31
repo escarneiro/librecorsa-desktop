@@ -247,10 +247,17 @@ void DrivenCar::putBack(GroundPoint where, double heading, double s, double spee
     settle(inPits);
 }
 
+void DrivenCar::goBackTo(const Before& then) {
+    timer_.goBack(then.lap, then.outLap);
+    const double s = track_.project(then.where.x, then.where.z, then.s.value_or(place_.s)).s;
+    put(then.where, then.heading, s, js::max(0.0, then.speed), true);
+    settle(then.inPits);
+}
+
 void DrivenCar::carryInPits(GroundPoint where, double heading, double speed, double laneM, double offset) {
     if (!pitTracker_)
         return;
-    carried_ = true;
+    carried_ = js::max(0.0, speed);
     pitTracker_->place(laneM, offset);
     vehicle_.carry(where, heading, speed);
     findPlace();
@@ -471,7 +478,7 @@ void DrivenCar::putAt(double s, double lateral, double speed, bool keepTyres) {
 }
 
 void DrivenCar::put(GroundPoint where, double heading, double s, double speed, bool keepTyres) {
-    carried_ = false;
+    carried_.reset();
     vehicle_.endCarry();
     near_ = s;
     vehicle_.place(where, heading, speed, keepTyres);

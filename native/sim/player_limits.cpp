@@ -35,6 +35,14 @@ void PlayerLimits::newRun(std::optional<LimitsRules> rules) {
         laps_.reset();
 }
 
+void PlayerLimits::goBack(double seconds, const LapTimes& before) {
+    const LapTimes& now = car_.times();
+    limits_.goBack({.seconds = seconds,
+                    .overLine = now.lap < before.lap || (now.outLap && !before.outLap),
+                    .lastCorner = !track_.data().pointToPoint && car_.place().s >= lastCorner_});
+    car_.undecided = limits_.undecided();
+}
+
 void PlayerLimits::judge(double seconds, Race* race) {
     const CarPlace& at = car_.place();
     const LapTimes& times = car_.times();
