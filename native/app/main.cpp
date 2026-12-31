@@ -60,6 +60,10 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     lcd::startOnWindows();
 #endif
+    // A clip is encoded by the processor, as the graphics card's encoder failed on one computer with
+    // Qt 6.12.1 and its Mesa: no video at all. Empty is no device to Qt; a player's own choice stands
+    if (!qEnvironmentVariableIsSet("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES"))
+        qputenv("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES", "");
     QGuiApplication app(argc, argv);
     // Qt has taken the system's locale, where C functions may write and expect "0,5". Our files and output
     // have "0.5".
