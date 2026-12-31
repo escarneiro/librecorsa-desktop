@@ -304,6 +304,15 @@ None of it is a step yet; the last column says where it fits best.
 | The circuits' own lights, and rain in them; three circuits' colour looks | 7.10, 7.11, 7.13 | With LibreCorsa's own circuits, if their owner allows it |
 | Ultra: finer shadow maps, particles and drops moved by the graphics card, wakes and splashes in puddles, sheets of water, dirt and insects on the glass with tear-offs, shafts of light and swirls in the clouds | 7.1 to 7.15 | Only if wanted: the port follows High |
 
+### LibreCorsa's own circuits
+
+Asked for by the user (2026-12-31): the web's own circuits and cars become the game's default ones. What they need of the
+drawing that converted ones never did, tried on the Nordschleife (github.com/librecorsa/nordschleife):
+
+- [x] **C.1** Colours at a model's vertices (`COLOR_0`): its ground has no other and was white. Models without them are drawn
+  by the same shaders as before
+- [ ] **C.2** The scenery files beside a circuit's model (`mesh.scenery`): forests of trees drawn many at once
+
 ### Milestone 8: racing
 
 A race runs on the simulation's thread and is compared with the web's field run in Node (`AiOpponentField`). The web's own

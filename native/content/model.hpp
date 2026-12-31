@@ -29,11 +29,16 @@ struct SkinnedVertex {
     std::array<float, 4> weights;
 };
 
+/// What a vertex multiplies its material's colour by, and how much of it is there last: 65535 for 1
+using VertexColour = std::array<std::uint16_t, 4>;
+
 /// Triangles of one material
 struct MeshPart {
     std::vector<Vertex> vertices;
     /// For each vertex, or empty where the file has none
     std::vector<SkinnedVertex> skinned;
+    /// The same
+    std::vector<VertexColour> colours;
     /// Three for each triangle, all within `vertices`
     std::vector<std::uint32_t> indices;
     /// In Model::materials; nothing for glTF's plain white

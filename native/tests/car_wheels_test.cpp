@@ -1,5 +1,6 @@
 #include "content/car_wheels.hpp"
 #include "content/model.hpp"
+#include "content/stored_number.hpp"
 #include "tests/base64.hpp"
 
 #include <doctest/doctest.h>
@@ -58,6 +59,15 @@ TEST_CASE("a car's wheels are made ready and blurred as the web version does") {
         const Json& theirs = models[c];
         const lcd::Model before = lcd::parseModel(decoded(theirs["glb"].get<std::string>()));
         lcd::Model model = before;
+        // By where it is in the picture, which straightening leaves and which halves with an edge
+        const auto colourOf = [](const lcd::Vertex& v) {
+            const std::uint16_t x = lcd::storedShare(0.5 + v.uv[0] / 8.0);
+            return lcd::VertexColour{x, static_cast<std::uint16_t>(65535 - x), 1000, 65535};
+        };
+        for (lcd::Mesh& mesh : model.meshes)
+            for (lcd::MeshPart& part : mesh.parts)
+                for (const lcd::Vertex& v : part.vertices)
+                    part.colours.push_back(colourOf(v));
         lcd::CarWheels wheels(model);
 
         const std::vector<lcd::Matrix> world = model.worldMatrices();
@@ -69,6 +79,11 @@ TEST_CASE("a car's wheels are made ready and blurred as the web version does") {
             const lcd::MeshPart& was = before.meshes[*before.nodes[node].mesh].parts.at(piece);
             REQUIRE(ours.indices.size() == part["indices"].get<std::size_t>());
             refined += ours.indices.size() != was.indices.size() ? 1U : 0U;
+            REQUIRE(ours.colours.size() == ours.vertices.size());
+            if (ours.indices.size() != was.indices.size())
+                for (std::size_t i = 0; i < ours.vertices.size(); i++)
+                    for (std::size_t k = 0; k < 4; k++)
+                        CHECK(std::abs(ours.colours[i][k] - colourOf(ours.vertices[i])[k]) <= 2);
             straightened += before.nodes[node].parent != model.nodes[node].parent ||
                                     before.nodes[node].local != model.nodes[node].local
                                 ? 1U

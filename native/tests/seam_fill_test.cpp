@@ -12,6 +12,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -173,4 +175,67 @@ TEST_CASE("a filled model is drawn with its strips: each a mesh under its Track_
     lcd::Model plain = lcd::loadModel(kRepository / "native/tests/seam_models.glb");
     CHECK(lcd::fillRoadSeams(plain, {}) == 0);
     CHECK(plain.nodes.size() == nodes);
+}
+
+TEST_CASE("a strip has its surface's colours carried on") {
+    lcd::Model model = lcd::loadModel(kRepository / "native/tests/seam_models.glb");
+    const std::vector<lcd::Matrix> before = model.worldMatrices();
+    // Even over the world, a colour of its own along each axis: a strip within the surface's reach goes on the same
+    const auto colourAt = [](const lcd::Matrix& world, const lcd::Vertex& v) {
+        const lcd::Vector3 p = lcd::transformed({v.position[0], v.position[1], v.position[2]}, world);
+        return std::array{0.5 + p.x / 4000.0, 0.5 - p.z / 4000.0, 0.25, 0.75};
+    };
+    std::size_t plain = 0;
+    // A mesh in several places can't fit them all
+    std::vector<std::size_t> uses(model.meshes.size());
+    for (const lcd::Node& node : model.nodes)
+        if (node.mesh)
+            uses[*node.mesh]++;
+    std::vector<std::string> shared;
+    for (const lcd::Node& node : model.nodes)
+        if (node.mesh && uses[*node.mesh] > 1)
+            shared.push_back(node.name + "_seam_fill");
+    for (std::size_t n = 0; n < model.nodes.size(); n++)
+        if (const auto& mesh = model.nodes[n].mesh)
+            for (lcd::MeshPart& part : model.meshes[*mesh].parts) {
+                // One stays without
+                if (model.nodes[n].name.starts_with("Terrain_Left")) {
+                    plain++;
+                    continue;
+                }
+                part.colours.clear();
+                for (const lcd::Vertex& v : part.vertices) {
+                    lcd::VertexColour& made = part.colours.emplace_back();
+                    std::ranges::transform(colourAt(before[n], v), made.begin(), lcd::storedShare);
+                }
+            }
+    REQUIRE(plain > 0);
+    const std::size_t nodes = model.nodes.size();
+    REQUIRE(lcd::fillRoadSeams(model, {"asph", "asph2"}) > 0);
+    const std::vector<lcd::Matrix> world = model.worldMatrices();
+    std::size_t coloured = 0;
+    std::size_t without = 0;
+    std::size_t apart = 0;
+    for (std::size_t n = nodes; n < model.nodes.size(); n++) {
+        const lcd::MeshPart& part = model.meshes[*model.nodes[n].mesh].parts.front();
+        if (model.nodes[n].name.starts_with("Terrain_Left")) {
+            without += part.colours.empty() ? 1 : 0;
+            continue;
+        }
+        REQUIRE(part.colours.size() == part.vertices.size());
+        if (std::ranges::find(shared, model.nodes[n].name) != shared.end())
+            continue;
+        for (std::size_t i = 0; i < part.vertices.size(); i++) {
+            const auto wanted = colourAt(world[n], part.vertices[i]);
+            coloured++;
+            for (std::size_t c = 0; c < 4; c++)
+                if (std::abs(part.colours[i][c] / 65535.0 - wanted[c]) > 1e-4) {
+                    apart++;
+                    break;
+                }
+        }
+    }
+    CHECK(without > 0);
+    CHECK(coloured > 100);
+    CHECK(apart == 0);
 }

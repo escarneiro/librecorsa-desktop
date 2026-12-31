@@ -15,6 +15,8 @@ namespace lcd {
 
 namespace {
 
+#include "shaders/coloured.frag.h"
+#include "shaders/coloured.vert.h"
 #include "shaders/model.frag.h"
 #include "shaders/model.vert.h"
 #include "shaders/shadow.frag.h"
@@ -95,6 +97,7 @@ struct PartConstants {
     std::uint32_t cascade;
     float share;
     std::uint32_t tyre;
+    std::int32_t toColours;
 };
 static_assert(offsetof(PartConstants, glow) == 80 && sizeof(PartConstants) <= 128, "as model.glsl's, and what every card takes");
 
@@ -171,7 +174,8 @@ VkDescriptorSetLayout ModelView::makeFrameLayout(Descriptors& descriptors) {
         VkDescriptorSetLayoutBinding{7, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{8, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{9, texture, 1, fragment, nullptr},
-        VkDescriptorSetLayoutBinding{10, texture, 1, fragment, nullptr}};
+        VkDescriptorSetLayoutBinding{10, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{11, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
     return descriptors.layout(bindings);
 }
 
@@ -190,11 +194,12 @@ void ModelView::writeFrameSet(const Descriptors& descriptors, VkDescriptorSet se
     for (std::uint32_t binding = 7; const VkDescriptorImageInfo& picture : around.road.descriptors())
         descriptors.write(set, binding++, texture, picture);
     descriptors.write(set, 10, texture, around.environment.surroundings());
+    descriptors.write(set, 11, storage, whole(model.colours().handle()));
 }
 
 std::vector<VkDescriptorPoolSize> ModelView::frameSetSizes(std::uint32_t sets) {
     return {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets},
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets * 3},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets * 4},
             {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 7}};
 }
 
@@ -239,8 +244,9 @@ void ModelView::setPaint(const LiveryPaint& paint) {
 void ModelView::createPipelines(Target& target) const {
     const std::array layouts{frameLayout_, model_->textureLayout()};
     PipelineOptions options;
-    options.vertex = model_vert;
-    options.fragment = model_frag;
+    // Shaders of their own for coloured vertices, so that the others' pixels pay nothing for them
+    options.vertex = model_->coloured() ? std::span<const std::uint32_t>(coloured_vert) : model_vert;
+    options.fragment = model_->coloured() ? std::span<const std::uint32_t>(coloured_frag) : model_frag;
     options.colourFormat = kSceneFormat;
     options.samples = sceneSamples(target.multisampled);
     options.vertexBytes = sizeof(Vertex);
@@ -513,7 +519,8 @@ void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const Su
                                       {},
                                       static_cast<std::uint32_t>(cascade),
                                       1.0F,
-                                      tyreOf(part)};
+                                      tyreOf(part),
+                                      part.toColours};
         vkCmdPushConstants(commands, pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                            &constants);
@@ -564,7 +571,8 @@ void ModelView::draw(VkCommandBuffer commands, const Target& target, std::size_t
                                 {},
                                 0,
                                 share,
-                                tyreOf(part)};
+                                tyreOf(part),
+                                part.toColours};
         if (const auto lit = glow_.find({part.node, part.piece}); lit != glow_.end()) {
             constants.glows = glowsThrough(lit->second.through);
             std::ranges::transform(lit->second.light, constants.glow.begin(),

@@ -5,6 +5,14 @@
 #endif
 #include "model.glsl"
 #include "skin.glsl"
+#ifdef COLOURS
+// For models with coloured vertices (ModelParts::coloured), two numbers in each
+layout(set = 0, binding = 11, std430) readonly buffer Colours {
+    uvec2 colours[];
+};
+const int NO_COLOURS = -2147483647 - 1;
+layout(location = 6) out vec4 outTint;
+#endif
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -26,8 +34,18 @@ void main() {
         outNormal = outPlace = outAtPart = vec3(0.0);
         outUv = vec2(0.0);
         outThere = 0.0;
+#ifdef COLOURS
+        outTint = vec4(0.0);
+#endif
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
+    }
+#endif
+#ifdef COLOURS
+    outTint = vec4(1.0);
+    if (toColours != NO_COLOURS) {
+        uvec2 c = colours[gl_VertexIndex + toColours];
+        outTint = vec4(unpackUnorm2x16(c.x), unpackUnorm2x16(c.y));
     }
 #endif
     mat4 now = placeNow();

@@ -70,6 +70,7 @@ constexpr double kCoverageCut = 0.7;
 constexpr float kCoverageShadowCut = 0.5F;
 
 static_assert(sizeof(SkinnedVertex) == 32, "as model.vert's Skinned");
+static_assert(sizeof(VertexColour) == 8, "as model.vert's colours");
 
 constexpr VkBufferUsageFlags kFilled = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
@@ -241,6 +242,7 @@ void ModelParts::loadGeometry(Upload& upload, const Model& model, const CarLevel
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<SkinnedVertex> skinned;
+    std::vector<VertexColour> colours;
     std::vector<std::vector<Part>> meshes;
     for (std::size_t m = 0; m < model.meshes.size(); m++) {
         const Mesh& mesh = model.meshes[m];
@@ -272,6 +274,10 @@ void ModelParts::loadGeometry(Upload& upload, const Model& model, const CarLevel
                 part.skin = 0;
                 skinned.insert(skinned.end(), from.skinned.begin(), from.skinned.end());
             }
+            if (!from.colours.empty()) {
+                part.toColours = static_cast<std::int32_t>(colours.size()) - part.firstVertex;
+                colours.insert(colours.end(), from.colours.begin(), from.colours.end());
+            }
             vertices.insert(vertices.end(), from.vertices.begin(), from.vertices.end());
             parts.push_back(part);
         }
@@ -292,6 +298,11 @@ void ModelParts::loadGeometry(Upload& upload, const Model& model, const CarLevel
     skinned_.emplace(device_, std::span(skinned).size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | kFilled,
                      Buffer::Memory::Card);
     upload.fill(*skinned_, std::as_bytes(std::span(skinned)));
+    coloured_ = !colours.empty();
+    colours.resize(std::max<std::size_t>(colours.size(), 1));
+    colours_.emplace(device_, std::span(colours).size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | kFilled,
+                     Buffer::Memory::Card);
+    upload.fill(*colours_, std::as_bytes(std::span(colours)));
     std::uint32_t bones = 0;
     for (const Skin& skin : model.skins) {
         Bones& made = skins_.emplace_back(Bones{bones, skin.joints, {}});

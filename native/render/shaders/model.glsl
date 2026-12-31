@@ -128,6 +128,10 @@ layout(push_constant) uniform Part {
     float share;
     // Which of `tyres` it is, or kNoTyre
     uint tyre;
+#ifdef COLOURS
+    // From a vertex's number to its place in `colours`, or NO_COLOURS
+    int toColours;
+#endif
 };
 
 mat4 placeOfPart() { return world; }
@@ -156,6 +160,9 @@ layout(push_constant) uniform Part {
     uint firstBone;
     int toSkinned;
     uint cascade;
+#ifdef COLOURS
+    int toColours;
+#endif
 };
 struct OtherCar {
     // As carGrime and carGround

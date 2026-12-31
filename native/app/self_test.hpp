@@ -38,6 +38,8 @@ public:
     static constexpr double kCopiedRoadDrawn = 0.1;
     /// How far under the road collider the copied circuit's terrain lies: a gap at the drawn road's edges
     static constexpr double kCopiedTerrainBelow = 0.05;
+    /// What its vertices are coloured
+    static constexpr std::array<std::uint8_t, 4> kCopiedTerrainColour{60, 110, 30, 255};
     /// Where a wall collider runs along the copied circuit's first grid place (at z 2.8), through a car's right side
     static constexpr double kCopiedWallZ = 3.3;
     /// How far off the start straight the copied circuit's pit lane runs (x 30 to 190 m), on its left

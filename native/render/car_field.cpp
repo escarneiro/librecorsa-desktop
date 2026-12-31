@@ -17,6 +17,8 @@ namespace lcd {
 
 namespace {
 
+#include "shaders/coloured_field.frag.h"
+#include "shaders/coloured_field.vert.h"
 #include "shaders/field.frag.h"
 #include "shaders/field.vert.h"
 #include "shaders/field_shadow.frag.h"
@@ -30,6 +32,7 @@ struct PartConstants {
     std::uint32_t firstBone;
     std::int32_t toSkinned;
     std::uint32_t cascade;
+    std::int32_t toColours;
 };
 struct CarConstants {
     std::array<float, 4> grime;
@@ -158,8 +161,10 @@ void CarField::createSets(const ModelView& circuit, std::size_t framesInFlight) 
 void CarField::createPipelines(Both& made, bool multisampled) const {
     const std::array layouts{frameLayout_, models_.front().kind.model->textureLayout(), fieldLayout_};
     PipelineOptions options;
-    options.vertex = field_vert;
-    options.fragment = field_frag;
+    const bool coloured =
+        std::ranges::any_of(models_, [](const Model& model) { return model.kind.model->coloured(); });
+    options.vertex = coloured ? std::span<const std::uint32_t>(coloured_field_vert) : field_vert;
+    options.fragment = coloured ? std::span<const std::uint32_t>(coloured_field_frag) : field_frag;
     options.colourFormat = kSceneFormat;
     options.samples = sceneSamples(multisampled);
     options.vertexBytes = sizeof(Vertex);
@@ -395,7 +400,8 @@ void CarField::drawShadow(VkCommandBuffer commands, std::size_t cascade) const {
             const PartConstants constants{
                 part.material,  static_cast<std::uint32_t>(part.node),
                 part.index,     part.skin ? parts.skins()[*part.skin].first : kNoBones,
-                part.toSkinned, static_cast<std::uint32_t>(cascade)};
+                part.toSkinned, static_cast<std::uint32_t>(cascade),
+                part.toColours};
             vkCmdPushConstants(commands, pipeline.layout(), kBothStages, 0, sizeof constants, &constants);
             for (const Group& group : picture.groups[m]) {
                 const ModelParts::Part::Triangles& triangles = part.levels[group.level];
@@ -448,7 +454,8 @@ void CarField::setPart(VkCommandBuffer commands, const Pipeline& pipeline, const
     vkCmdSetDepthWriteEnable(commands, look.depthWrite ? VK_TRUE : VK_FALSE);
     const PartConstants constants{part.material,  static_cast<std::uint32_t>(part.node),
                                   part.index,     part.skin ? parts.skins()[*part.skin].first : kNoBones,
-                                  part.toSkinned, 0};
+                                  part.toSkinned, 0,
+                                  part.toColours};
     vkCmdPushConstants(commands, pipeline.layout(), kBothStages, 0, sizeof constants, &constants);
 }
 

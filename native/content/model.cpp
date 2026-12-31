@@ -1,6 +1,7 @@
 #include "content/model.hpp"
 
 #include "content/model_buffers.hpp"
+#include "content/stored_number.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -330,6 +331,7 @@ private:
                                 {normals[3 * i], normals[3 * i + 1], normals[3 * i + 2]},
                                 {uvs[2 * i], uvs[2 * i + 1]}};
         readSkinned(attributes, count, part);
+        readColours(attributes, count, part);
         if (const auto indices = place(from, "indices", accessors)) {
             part.indices = buffers_.indices(*indices);
         } else {
@@ -369,6 +371,20 @@ private:
                 v.weights[c] = std::isfinite(scale) ? static_cast<float>(much[4 * i + c] * scale) : c == 0 ? 1.0F : 0.0F;
             }
         }
+    }
+
+    void readColours(const Json& attributes, std::size_t count, MeshPart& part) {
+        const auto colour = place(attributes, "COLOR_0", list(document(), "accessors").size());
+        if (!colour)
+            return;
+        const std::size_t each = list(document(), "accessors").at(*colour).value("type", "") == "VEC3" ? 3 : 4;
+        const std::vector<float> all = buffers_.floats(*colour, each);
+        if (all.size() != count * each)
+            fail("a mesh whose lists don't match");
+        part.colours.resize(count);
+        for (std::size_t i = 0; i < count; i++)
+            for (std::size_t c = 0; c < 4; c++)
+                part.colours[i][c] = c < each ? storedShare(all[each * i + c]) : 65535;
     }
 
     void readSkins() {

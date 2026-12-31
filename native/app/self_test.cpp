@@ -17,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QtEndian>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -176,7 +177,7 @@ namespace {
 
 /// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road drawn as
 /// a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`) around the lap's start, which the fit lays
-/// on the collider; terrain beside it `kCopiedTerrainBelow` m under the collider, a gap the seams are filled over; and
+/// on the collider; coloured terrain beside it `kCopiedTerrainBelow` m under the collider, a gap the seams are filled over; and
 /// a wall collider along the first grid place at `kCopiedWallZ`, through the car's right side; and a marshal's light as
 /// large as that wall, 9 m from it
 QByteArray colliderModel(double lift) {
@@ -197,6 +198,8 @@ QByteArray colliderModel(double lift) {
                                      5.0f,   y + 1.5f, wallZ, 5.0f,   y - 0.5f, wallZ};
     const std::array<float, 12> normals{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
     const std::array<float, 8> uvs{0, 0, 0, 1, 1, 1, 1, 0};
+    std::array<std::array<std::uint8_t, 4>, 4> green{};
+    green.fill(SelfTest::kCopiedTerrainColour);
     const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
     QByteArray binary;
     QJsonArray views;
@@ -231,7 +234,12 @@ QByteArray colliderModel(double lift) {
                     {"count", 4},
                     {"type", "VEC3"},
                     {"min", QJsonArray{-15.0f, y - 0.5f, wallZ}},
-                    {"max", QJsonArray{5.0f, y + 1.5f, wallZ}}}};
+                    {"max", QJsonArray{5.0f, y + 1.5f, wallZ}}},
+        QJsonObject{{"bufferView", add(green.data(), sizeof green)},
+                    {"componentType", 5121},
+                    {"normalized", true},
+                    {"count", 4},
+                    {"type", "VEC4"}}};
     const QJsonObject primitive{{"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                                 {"indices", 3}};
     const QJsonObject drawn{{"attributes", QJsonObject{{"POSITION", 4}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
@@ -242,7 +250,7 @@ QByteArray colliderModel(double lift) {
     const QJsonObject light{{"attributes", QJsonObject{{"POSITION", 6}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                             {"indices", 3},
                             {"material", 2}};
-    const QJsonObject ground{{"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
+    const QJsonObject ground{{"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}, {"COLOR_0", 7}}},
                              {"indices", 3},
                              {"material", 1}};
     const QJsonObject gltf{
@@ -293,6 +301,37 @@ QByteArray colliderModel(double lift) {
     return out;
 }
 
+/// Gives a model's first part colours at its vertices: its normals, for want of any others
+void colourPart(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        throw std::runtime_error("The copied car's model can't be read");
+    const QByteArray old = file.readAll();
+    file.close();
+    const auto length = qFromLittleEndian<quint32>(old.constData() + 12);
+    QJsonObject gltf = QJsonDocument::fromJson(old.mid(20, length)).object();
+    QJsonArray meshes = gltf["meshes"].toArray();
+    QJsonObject mesh = meshes.at(0).toObject();
+    QJsonArray parts = mesh["primitives"].toArray();
+    QJsonObject part = parts.at(0).toObject();
+    QJsonObject attributes = part["attributes"].toObject();
+    const QJsonValue normals = attributes.value("NORMAL");
+    attributes.insert("COLOR_0", normals);
+    part["attributes"] = attributes;
+    parts[0] = part;
+    mesh["primitives"] = parts;
+    meshes[0] = mesh;
+    gltf["meshes"] = meshes;
+    QByteArray text = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
+    while (text.size() % 4 != 0)
+        text.append(' ');
+    QByteArray out = old.first(20) + text + old.mid(20 + length);
+    qToLittleEndian(static_cast<quint32>(out.size()), out.data() + 8);
+    qToLittleEndian(static_cast<quint32>(text.size()), out.data() + 12);
+    if (!file.open(QIODevice::WriteOnly) || file.write(out) < 0)
+        throw std::runtime_error("The copied car's model can't be written");
+}
+
 } // namespace
 
 void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::filesystem::path& into) {
@@ -301,6 +340,7 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     const fs::path to = into / "self-test";
     fs::create_directories(to / "tracks/pad-copy");
     fs::copy(from / "cars", to / "cars", fs::copy_options::recursive);
+    colourPart(QString::fromStdString((to / "cars/bonneville-58/bonneville-58.glb").string()));
     // The copy is drawn from a model of its own, as a mod circuit is, and driven on its road collider
     QFile data(QString::fromStdString((builtIn / "tracks/test_pad/track_data.json").string()));
     if (!data.open(QIODevice::ReadOnly))
@@ -1804,6 +1844,17 @@ const char* SelfTest::contentStep(int k) {
                        });
             }))
             return "the seam between the circuit's drawn road and its terrain wasn't filled";
+        // In the terrain's own colours
+        for (const Mesh& mesh : window_.loadedTrack().scenery.meshes)
+            if (mesh.name.starts_with("Terrain")) {
+                const MeshPart& part = mesh.parts.front();
+                VertexColour wanted{};
+                std::ranges::transform(kCopiedTerrainColour, wanted.begin(),
+                                       [](std::uint8_t v) { return static_cast<std::uint16_t>(v * 257); });
+                if (part.colours.size() != part.vertices.size() || std::ranges::count(part.colours, wanted) !=
+                                                                       std::ssize(part.colours))
+                    return "the circuit's terrain or its strip lost its vertices' colours";
+            }
         if (pitFrames_ == 0) {
             if (const char* problem = tryDamage())
                 return problem;

@@ -37,6 +37,9 @@ layout(location = 1) in vec2 uv;
 layout(location = 2) in vec3 place;
 layout(location = 3) in float there; // Less than 1 for a cable drawn wider than it is
 layout(location = 4) in vec3 atPart; // In the part's own space, but in metres
+#ifdef COLOURS
+layout(location = 6) in vec4 tint;
+#endif
 layout(location = 0) out vec4 outColour;
 
 const float PI = 3.141592653589793;
@@ -104,6 +107,9 @@ void main() {
     vec4 colour = texture(baseColour, uv);
     float painted = colour.a;
     colour *= m.baseColour;
+#ifdef COLOURS
+    colour *= tint;
+#endif
     colour.a *= there;
     vec3 metalRough = texture(metallicRoughness, FINISHES ? laid(m.metalRoughAt, m.plus.xy) : uv).rgb;
     if (FINISHES)

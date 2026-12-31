@@ -220,6 +220,10 @@ lcd_add_shaders(lcd_render
     shaders/visor_water.frag
     shaders/windscreen_water.frag)
 # For many cars at once (car_field.cpp)
+lcd_add_shader_variant(lcd_render coloured.vert shaders/model.vert COLOURS)
+lcd_add_shader_variant(lcd_render coloured.frag shaders/model.frag COLOURS)
+lcd_add_shader_variant(lcd_render coloured_field.vert shaders/model.vert FIELD COLOURS)
+lcd_add_shader_variant(lcd_render coloured_field.frag shaders/model.frag FIELD COLOURS)
 lcd_add_shader_variant(lcd_render field.vert shaders/model.vert FIELD)
 lcd_add_shader_variant(lcd_render field.frag shaders/model.frag FIELD)
 lcd_add_shader_variant(lcd_render field_shadow.vert shaders/shadow.vert FIELD)
