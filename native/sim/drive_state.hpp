@@ -110,6 +110,8 @@ struct DriveState {
     double steeringLock = 0.0;
     /// The front brakes' share as the player set it (percent, to 1 place)
     double brakeBias = 56.0;
+    /// The engine map that the player chose, 1 to 5
+    int engineMap = 1;
     /// Of the steering wheel's force, while the player feels it
     std::optional<ForceReading> force;
     bool stalled = false;

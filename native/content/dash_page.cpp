@@ -2,6 +2,7 @@
 
 #include "content/extfx_values.hpp"
 #include "core/js_text.hpp"
+#include "sim/race.hpp"
 #include "sim/rev_range.hpp"
 
 #include <algorithm>
@@ -346,6 +347,19 @@ DashReadings dashReadingsOf(const DriveState& car, std::optional<double> deltaS)
     for (std::size_t i = 0; i < kWheels; i++)
         out.tyres[i] = car.tyres[i].temp;
     out.tyreWindow = car.tyreWindow;
+    out.abs = car.aids.abs;
+    out.engineMap = car.engineMap;
+    out.brakeBias = car.brakeBias;
+    out.tractionWorks = car.traction < 0.98;
+    out.absWorks = car.brakes < 0.98;
+    if (car.race) {
+        out.raceLap = car.race->lap;
+        if (car.race->position > 0)
+            out.position = car.race->position;
+        out.yellow = car.race->yellow != Yellow::None;
+    }
+    out.damage = car.damage;
+    out.call = car.limits.call;
     return out;
 }
 

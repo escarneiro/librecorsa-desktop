@@ -29,6 +29,23 @@ constexpr double kFullTank = 60.0;
 /// How often a text is looked at (ms)
 constexpr double kTextsEvery = 1000.0 / 15.0;
 constexpr double kWheelEvery = 1000.0 / 30.0;
+constexpr double kDashEvery = 1000.0 / 20.0;
+constexpr double kDashLight = 1.5;
+/// The strip's lenses, lit; and further apart than this across it they are separate lights (m)
+constexpr double kLens = 3.0;
+constexpr double kLensGap = 0.003;
+constexpr double kLensFlash = 1000.0 / 16.0;
+constexpr const char* kAmgScreen = "MI_Mercedes_AMG_GT3_Evo_Cockpit_Screen";
+constexpr const char* kAmgLights = "MI_Mercedes_AMG_GT3_Evo_Interactive_Lights";
+constexpr const char* kLcGt3Screen = "dash_lcd_page";
+/// The M4's photo of a page is in a picture with much else: which part of it, in which part of the car, and
+/// the eye that it faces
+constexpr const char* kBmwScreen = "BMWMAT_Details_INT1";
+constexpr std::array<double, 4> kBmwPicture{0.028, 0.78, 0.32, 0.985};
+constexpr Vector3 kBmwLow{0.19, 0.74, 0.33};
+constexpr Vector3 kBmwHigh{0.43, 0.9, 0.4};
+constexpr Vector3 kBmwEye{0.311, 0.96, -0.39};
+constexpr double kBmwLift = 0.0015;
 /// A text floats this far off its screen (m)
 constexpr double kLift = 0.0006;
 
@@ -191,6 +208,49 @@ bool laidOver(MeshPart& part) {
         v.uv = {static_cast<float>((kWheelPageLeft + across * kWheelPageWidth) / kWheelScreen[0]), static_cast<float>(1.0 - up)};
     }
     return true;
+}
+
+Vector3 placeOf(const Vertex& v) {
+    return {v.position[0], v.position[1], v.position[2]};
+}
+
+/// Lays a page's picture over a flat screen: its left to where `right` is least, its upper edge to where `up`
+/// is most
+/// @returns false for one without width or height
+bool laidAlong(MeshPart& part, const Vector3& right, const Vector3& up) {
+    constexpr double kNone = std::numeric_limits<double>::infinity();
+    double left = kNone, most = -kNone, bottom = kNone, top = -kNone;
+    for (const std::uint32_t i : part.indices) {
+        const Vector3 p = placeOf(part.vertices[i]);
+        left = std::min(left, dot(p, right));
+        most = std::max(most, dot(p, right));
+        bottom = std::min(bottom, dot(p, up));
+        top = std::max(top, dot(p, up));
+    }
+    if (!(most > left) || !(top > bottom))
+        return false;
+    for (Vertex& v : part.vertices) {
+        const Vector3 p = placeOf(v);
+        v.uv = {static_cast<float>((dot(p, right) - left) / (most - left)),
+                static_cast<float>(1.0 - (dot(p, up) - bottom) / (top - bottom))};
+    }
+    return true;
+}
+
+/// The same for a screen turned towards the driver, who looks along +Z
+bool laidFacing(MeshPart& part) {
+    if (part.indices.size() < 3)
+        return false;
+    const Vector3 a = placeOf(part.vertices[part.indices[0]]);
+    const Vector3 b = placeOf(part.vertices[part.indices[1]]);
+    const Vector3 c = placeOf(part.vertices[part.indices[2]]);
+    Vector3 facing = normalized(cross(b - a, c - a));
+    if (facing.z > 0.0)
+        facing = facing * -1.0;
+    const Vector3 right = cross({0.0, 1.0, 0.0}, facing);
+    if (!(dot(right, right) >= 1e-8))
+        return false;
+    return laidAlong(part, normalized(right), normalized(cross(facing, normalized(right))));
 }
 
 } // namespace
@@ -362,10 +422,140 @@ CarDash::CarDash(Model& model, const std::array<double, 2>& revLights)
         });
         return found == onBody.end() ? std::nullopt : std::optional(found->object);
     };
+    const std::optional<std::size_t> body = topOf("BODY");
+    const auto firstOf = [&](const char* material) -> std::optional<Place> {
+        for (const OnBody& at : onBody)
+            if (const std::optional<Place> place = partOf(at.object);
+                place && pieceOf(*place).material &&
+                model.materials[*pieceOf(*place).material].name == material)
+                return place;
+        return std::nullopt;
+    };
+    // Dark glass, lit by its page
+    const auto screenOf = [&](Material glass, DashLayout layout) {
+        const std::array<int, 2> pixels = sheetOf(layout).pixels;
+        const std::size_t texture = addTexture(blank(pixels[0], pixels[1]), false);
+        glass.baseColorTexture.reset();
+        glass.baseColor = {0.02, 0.02, 0.025, 1.0};
+        glass.emissiveTexture = texture;
+        glass.emissive = {1.0, 1.0, 1.0};
+        glass.roughness = 0.18;
+        glass.metallic = 0.0;
+        return std::pair{texture, addMaterial(std::move(glass))};
+    };
+    for (const char* name : {kAmgScreen, kLcGt3Screen}) {
+        const std::optional<Place> place = dash_ ? std::nullopt : firstOf(name);
+        if (!place || model.materials[*pieceOf(*place).material].unlit)
+            continue;
+        MeshPart laid = pieceOf(*place);
+        if (!(name == kAmgScreen ? laidAlong(laid, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}) : laidFacing(laid)))
+            continue;
+        const auto [texture, material] = screenOf(model.materials[*laid.material], DashLayout::Ddu);
+        laid.material = material;
+        laid.geometry.clear();
+        changed(*place) = std::move(laid);
+        dash_ = DashScreen{DashLayout::Ddu, texture, *place};
+    }
+    if (body && !dash_ && firstOf(kBmwScreen)) {
+        // A copy of the photo's triangles, a little before them
+        const Matrix toBody = inverted(tree.objects[*body].world);
+        MeshPart page;
+        for (const OnBody& at : onBody) {
+            const std::optional<Place> place = at.top == *body ? partOf(at.object) : std::nullopt;
+            if (!place || !pieceOf(*place).material ||
+                model.materials[*pieceOf(*place).material].name != kBmwScreen)
+                continue;
+            const MeshPart& from = pieceOf(*place);
+            const Matrix there = multiply(toBody, tree.objects[at.object].world);
+            for (std::size_t i = 0; i + 2 < from.indices.size(); i += 3) {
+                std::array<Vector3, 3> corners;
+                bool inPhoto = true;
+                for (std::size_t k = 0; k < 3; k++) {
+                    const Vertex& v = from.vertices[from.indices[i + k]];
+                    inPhoto = inPhoto && v.uv[0] >= kBmwPicture[0] && v.uv[0] <= kBmwPicture[2] &&
+                              v.uv[1] >= kBmwPicture[1] && v.uv[1] <= kBmwPicture[3];
+                    corners[k] = transformed(placeOf(v), there);
+                }
+                const Vector3 middle = (corners[0] + corners[1] + corners[2]) * (1.0 / 3.0);
+                if (!inPhoto || middle.x < kBmwLow.x || middle.y < kBmwLow.y || middle.z < kBmwLow.z ||
+                    middle.x > kBmwHigh.x || middle.y > kBmwHigh.y || middle.z > kBmwHigh.z)
+                    continue;
+                Vector3 facing = normalized(cross(corners[1] - corners[0], corners[2] - corners[0]));
+                if (dot(facing, kBmwEye - middle) < 0.0) {
+                    facing = facing * -1.0;
+                    std::swap(corners[1], corners[2]);
+                }
+                for (const Vector3& corner : corners) {
+                    const Vector3 p = corner + facing * kBmwLift;
+                    page.indices.push_back(static_cast<std::uint32_t>(page.vertices.size()));
+                    page.vertices.push_back(
+                        {{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)},
+                         {static_cast<float>(facing.x), static_cast<float>(facing.y),
+                          static_cast<float>(facing.z)},
+                         {}});
+                }
+            }
+        }
+        if (!page.indices.empty() && laidAlong(page, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0})) {
+            const auto [texture, material] = screenOf({}, DashLayout::Bmw);
+            page.material = material;
+            model.meshes.push_back({"LIVE_DASH_SCREEN", {}, {std::move(page)}});
+            const std::size_t host = *tree.objects[*body].node;
+            Node node;
+            node.name = "LIVE_DASH_SCREEN";
+            node.local = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            node.parent = host;
+            node.mesh = model.meshes.size() - 1;
+            model.nodes.push_back(std::move(node));
+            model.nodes[host].children.push_back(model.nodes.size() - 1);
+            dash_ = DashScreen{DashLayout::Bmw, texture, {model.nodes.size() - 1, 0}};
+        }
+    }
+    if (const std::optional<Place> strip = firstOf(kAmgLights)) {
+        // One mesh: each lens becomes a part of its own, cut where the corners leave a gap across the strip
+        MeshPart all = pieceOf(*strip);
+        std::vector<double> across;
+        for (const Vertex& v : all.vertices)
+            across.push_back(v.position[0]);
+        std::ranges::sort(across, std::greater{});
+        std::vector<double> starts;
+        for (std::size_t i = 0; i < across.size(); i++)
+            if (i == 0 || across[i - 1] - across[i] > kLensGap)
+                starts.push_back(across[i]);
+        Mesh& mesh = [&]() -> Mesh& {
+            changed(*strip);
+            return model.meshes[*model.nodes[strip->node].mesh];
+        }();
+        for (std::size_t lens = 0; lens < starts.size(); lens++) {
+            MeshPart part = all;
+            part.geometry.clear();
+            part.indices.clear();
+            for (std::size_t i = 0; i + 2 < all.indices.size(); i += 3) {
+                const double x = all.vertices[all.indices[i]].position[0];
+                if (x <= starts[lens] + 1e-6 && (lens + 1 == starts.size() || x > starts[lens + 1] + 1e-6))
+                    part.indices.insert(part.indices.end(),
+                                        all.indices.begin() + static_cast<std::ptrdiff_t>(i),
+                                        all.indices.begin() + static_cast<std::ptrdiff_t>(i) + 3);
+            }
+            Material glass;
+            glass.name = kAmgLights;
+            glass.unlit = true;
+            glass.doubleSided = true;
+            glass.baseColor = {0.0, 0.0, 0.0, 1.0};
+            part.material = addMaterial(std::move(glass));
+            if (lens == 0) {
+                mesh.parts[strip->part] = std::move(part);
+                lenses_.push_back(*strip);
+            } else {
+                mesh.parts.push_back(std::move(part));
+                lenses_.push_back({strip->node, mesh.parts.size() - 1});
+            }
+        }
+    }
+
     const std::optional<std::size_t> wheel = topOf("STEER");
     if (!wheel)
         return;
-    const std::optional<std::size_t> body = topOf("BODY");
     std::vector<std::size_t> onWheel;
     for (const OnBody& at : onBody)
         if (at.top == *wheel)
@@ -551,7 +741,12 @@ CarDash::Frame CarDash::update(Memory& memory, const DashReadings& now, const Ca
         if (memory.driven[i] == said)
             continue;
         memory.driven[i] = said;
-        out.screens.push_back({dial.texture, dial.picture.width, dial.picture.height, std::move(page), &dial.picture});
+        out.screens.push_back({dial.texture,
+                               dial.picture.width,
+                               dial.picture.height,
+                               {dial.picture.width, dial.picture.height},
+                               std::move(page),
+                               &dial.picture});
     }
 
     if (wheel_) {
@@ -562,7 +757,23 @@ CarDash::Frame CarDash::update(Memory& memory, const DashReadings& now, const Ca
             Page page = wheelPage(now, revLights_, ms);
             if (memory.wheel != page) {
                 memory.wheel = page;
-                out.screens.push_back({wheel_->texture, kWheelScreen[0], kWheelScreen[1], std::move(page), nullptr});
+                out.screens.push_back({wheel_->texture, kWheelScreen[0], kWheelScreen[1], kWheelScreen,
+                                       std::move(page), nullptr});
+            }
+        }
+    }
+    if (dash_) {
+        memory.dashSaw.look(now, ms);
+        const double light = kDashLight * backlight;
+        put(dash_->place, {light, light, light}, PartGlow::Through::Emissive);
+        if (!memory.dashAt || ms - *memory.dashAt >= kDashEvery) {
+            memory.dashAt = ms;
+            Page page = dashPage(dash_->layout, now, revLights_, ms, memory.dashSaw);
+            if (memory.dash != page) {
+                memory.dash = page;
+                const auto [units, pixels] = sheetOf(dash_->layout);
+                out.screens.push_back(
+                    {dash_->texture, pixels[0], pixels[1], units, std::move(page), nullptr});
             }
         }
     }
@@ -578,11 +789,22 @@ CarDash::Frame CarDash::update(Memory& memory, const DashReadings& now, const Ca
         if (memory.said[i] == said || (!memory.said[i] && said.empty()))
             continue;
         const std::array<int, 2> pixels = text.text.pixels();
-        out.screens.push_back({text.texture, pixels[0], pixels[1], text.text.page(said), nullptr});
+        out.screens.push_back({text.texture, pixels[0], pixels[1], pixels, text.text.page(said), nullptr});
         memory.said[i] = std::move(said);
     }
     const double rpm = std::isfinite(now.car.rpm) ? now.car.rpm : 0.0;
     const bool off = rpm >= blinkRpm_ && std::fmod(std::floor(ms / 1000.0 * blinkHz_ * 2.0), 2.0) == 1.0;
+    const int lenses = static_cast<int>(lenses_.size());
+    const LightRow row = lightRow(rpm, revLights_, lenses, ms, kLensFlash);
+    for (int i = 0; i < lenses; i++) {
+        const double along = inRow(i, lenses);
+        const Three light = std::min(i, lenses - 1 - i) >= row.lit ? Three{0.03, 0.03, 0.035}
+                            : row.shift                            ? times({0.15, 0.4, 1.0}, kLens)
+                            : along < 0.4                          ? times({0.1, 1.0, 0.25}, kLens)
+                            : along < 0.7                          ? times({1.0, 0.75, 0.05}, kLens)
+                                                                   : times({1.0, 0.08, 0.06}, kLens);
+        put(lenses_[static_cast<std::size_t>(i)], times(light, backlight), PartGlow::Through::Nothing);
+    }
     for (const ShiftLight& light : shiftLights_)
         for (const Place& place : light.places)
             put(place, rpm >= light.rpm && !off ? times(light.colour, kShiftLight * backlight) : Three{}, PartGlow::Through::Nothing);

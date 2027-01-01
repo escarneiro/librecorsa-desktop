@@ -79,6 +79,8 @@ add_library(lcd_content STATIC
     marshal_stations.hpp
     dash_page.cpp
     dash_page.hpp
+    gt3_dash.cpp
+    gt3_dash.hpp
     extfx_values.cpp
     extfx_values.hpp
     game_content.cpp

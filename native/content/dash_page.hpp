@@ -1,11 +1,14 @@
 #pragma once
 
 #include "content/car_signals.hpp"
+#include "sim/car_damage.hpp"
+#include "sim/track_limits.hpp"
 
 #include <nlohmann/json_fwd.hpp>
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,6 +40,9 @@ struct Stroke {
     double widest = 0.0;
     /// Light letters, not bold
     bool light = false;
+    /// On a black plate as high as the letters, and this much wider than the words, up to `widest`; 0 for
+    /// none
+    double plate = 0.0;
 
     bool operator==(const Stroke&) const = default;
 };
@@ -58,6 +64,20 @@ struct DashReadings {
     std::array<double, 4> tyres{};
     /// The tyres' best temperatures, low and high
     std::optional<std::array<double, 2>> tyreWindow;
+    std::optional<int> abs;
+    std::optional<double> engineMap;
+    /// The front's share (percent)
+    std::optional<double> brakeBias;
+    // They are cutting in
+    bool tractionWorks = false;
+    bool absWorks = false;
+    // In a race
+    std::optional<int> raceLap;
+    std::optional<std::size_t> position;
+    bool yellow = false;
+    std::optional<DamageReading> damage;
+    /// What race control says of the track's limits
+    std::shared_ptr<const LimitsCall> call;
 };
 
 /// @param deltaS to the best lap, + slower
