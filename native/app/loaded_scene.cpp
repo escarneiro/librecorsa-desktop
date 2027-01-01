@@ -40,6 +40,7 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.model = loadModel(model);
     finishCar(out.model);
     hideDistantDriver(out.model);
+    keepCabinPaint(out.model);
     out.liverySlots = liverySlotsOf(out.model);
     out.skin = worn.id;
     out.paint = readLivery(out.liverySlots, worn.livery);

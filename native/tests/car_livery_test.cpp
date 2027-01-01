@@ -296,6 +296,60 @@ TEST_CASE("liveries: the paint of LibreCorsa's own cars, laid on the body or on 
     CHECK(projectedPaint("glass") == nullptr);
 }
 
+TEST_CASE("liveries: the M4 GT3's roll cage and cabin keep their own paint") {
+    Model car;
+    car.materials.resize(2);
+    car.materials[0].name = "BMWMAT_GT3_EVO_car_paint1";
+    car.materials[0].roughness = 0.37F;
+    car.materials[1].name = "BMWMAT_Details_INT1";
+    const auto add = [&](const char* name, std::size_t material) {
+        Node node;
+        node.name = name;
+        node.mesh = car.meshes.size();
+        MeshPart part;
+        part.material = material;
+        car.meshes.push_back({name, {}, {part}});
+        car.nodes.push_back(node);
+    };
+    add("BMW:D_Body_14", 0);
+    add("BMW:SM_Hood_0000", 0);
+    add("BMW:SM_Interior_0000", 0);
+    add("BMW:SM_Root_M4", 0);
+    add("BMW:SM_Interior_0001", 1);
+    add("D_Body_1", 0);
+    keepCabinPaint(car);
+    REQUIRE(car.materials.size() == 3);
+    CHECK(car.materials[2].roughness == 0.37F);
+    const auto worn = [&](std::size_t node) { return car.meshes[*car.nodes[node].mesh].parts[0].material; };
+    CHECK(worn(0) == 2);
+    CHECK(worn(1) == 0);
+    CHECK(worn(2) == 2);
+    CHECK(worn(3) == 2);
+    CHECK(worn(4) == 1);
+    CHECK(worn(5) == 0);
+    const LiverySlots slots = liverySlotsOf(car);
+    CHECK(slots.projected == std::vector<std::size_t>{0});
+    REQUIRE(slots.projection != nullptr);
+    // GT3_BODY_PROFILES["bmw-m4-gt3"]
+    CHECK(slots.projection->low == std::array{-1.025, 0.05, -2.495});
+    CHECK(slots.projection->high == std::array{1.025, 1.30, 2.445});
+    CHECK(slots.projection->wingRearZ == -2.02);
+    CHECK(slots.projection->hoodStartZ == 0.78);
+    CHECK_FALSE(slots.projection->wingPanel);
+
+    // Any other car stays as it is
+    Model other;
+    other.materials.resize(1);
+    other.materials[0].name = "paint_primary";
+    other.nodes.resize(1);
+    other.nodes[0].name = "BMW:D_Body_1";
+    other.nodes[0].mesh = 0;
+    other.meshes.push_back({"body", {}, {car.meshes[0].parts[0]}});
+    other.meshes[0].parts[0].material = 0;
+    keepCabinPaint(other);
+    CHECK(other.materials.size() == 1);
+}
+
 TEST_CASE("liveries: the choices kept are read as the web reads its own") {
     int taken = 0;
     for (const Json& c : reference()["kept"]) {

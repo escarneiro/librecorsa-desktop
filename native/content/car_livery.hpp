@@ -123,6 +123,9 @@ struct LiverySlots {
 };
 
 LiverySlots liverySlotsOf(const Model& model);
+/// Gives the cabin of a car whose body shares its paint (the M4 GT3) a material of its own, which no livery
+/// paints: before `liverySlotsOf`
+void keepCabinPaint(Model& model);
 
 /// A livery read from its files, ready to go on the model
 struct LiveryPaint {

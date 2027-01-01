@@ -2,7 +2,7 @@
  * The liveries that the web version paints while it runs, as pictures: each car's atlas, 2048 px square, which the game
  * lays on the body as the web does. Run by pack.py:
  *
- *   npx tsx native/packaging/content/bake-liveries.ts amg-gt3|lc-lmdh FOLDER
+ *   npx tsx native/packaging/content/bake-liveries.ts amg-gt3|bmw-m4-gt3|lc-lmdh FOLDER
  *
  * Writes FOLDER/ID.webp for each, and FOLDER/liveries.json with their finish and how much of their carbon shows. WEB is
  * the folder of the web version to take them from (this repository without it). Needs /usr/bin/chromium (or CHROMIUM).
@@ -18,6 +18,9 @@ const PAINTERS: Record<string, string> = {
   "amg-gt3": `
     import { GT3_LIVERIES as all, renderGt3LiveryToContext as paint } from "@/lib/render/gt3-livery-painter";
     export { paint }; export const liveries = all.filter((l) => l.car === "amg-gt3");`,
+  "bmw-m4-gt3": `
+    import { GT3_LIVERIES as all, renderGt3LiveryToContext as paint } from "@/lib/render/gt3-livery-painter";
+    export { paint }; export const liveries = all.filter((l) => l.car === "bmw-m4-gt3");`,
   "lc-lmdh": `
     import { LMDH_LIVERIES as all, renderLmdhLiveryToContext as paint } from "@/lib/render/lmdh-livery-painter";
     export { paint }; export const liveries = all;`,
@@ -25,7 +28,7 @@ const PAINTERS: Record<string, string> = {
 
 (async () => {
   const [car, folder] = process.argv.slice(2);
-  if (!PAINTERS[car] || !folder) throw new Error("Usage: bake-liveries.ts amg-gt3|lc-lmdh FOLDER");
+  if (!PAINTERS[car] || !folder) throw new Error("Usage: bake-liveries.ts amg-gt3|bmw-m4-gt3|lc-lmdh FOLDER");
   mkdirSync(folder, { recursive: true });
   const bundle = await build({
     stdin: { contents: PAINTERS[car], resolveDir: WEB, loader: "ts" },

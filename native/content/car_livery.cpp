@@ -39,6 +39,10 @@ const PaintFinish kPictured{.roughness = 1.0,
 /// The material that wears a paint map (PAINT_MAP_MATERIALS)
 constexpr const char* kPaintMapMaterial = "body_paint_primary";
 
+/// The M4 GT3's paint, which its roll cage and cabin have too (BMW_INTERIOR_PAINT_MESH_RE)
+constexpr const char* kBmwPaint = "BMWMAT_GT3_EVO_car_paint1";
+constexpr std::array kBmwInside{"BMW:D_Body_", "BMW:SM_Interior_", "BMW:SM_Root_"};
+
 } // namespace
 
 PaintFinish paintFinish(const std::string& name) {
@@ -65,6 +69,14 @@ const ProjectedPaint* projectedPaint(const std::string& material) {
         .splitterMinZ = 2.02,
         .wingPanel = std::array{24.0 / 2048.0, 846.0 / 2048.0, 840.0 / 2048.0, 124.0 / 2048.0},
     };
+    static const ProjectedPaint bmw{
+        .low = {-1.025, 0.05, -2.495},
+        .high = {1.025, 1.30, 2.445},
+        .wingRearZ = -2.02,
+        .wingMinY = 1.00,
+        .hoodStartZ = 0.78,
+        .hoodMinY = 0.50,
+    };
     static const ProjectedPaint lmdh{
         .low = {-1.01, 0.20, -2.41},
         .high = {1.01, 1.16, 2.69},
@@ -76,6 +88,7 @@ const ProjectedPaint* projectedPaint(const std::string& material) {
     };
     static const std::map<std::string, const ProjectedPaint*> known{
         {"MI_Mercedes_AMG_GT3_Evo_Livery", &amg},
+        {kBmwPaint, &bmw},
         {"paint_primary", &lmdh},
         {"paint_accent", &lmdh},
         {"paint_secondary", &lmdh},
@@ -126,6 +139,26 @@ std::optional<Livery> liveryOf(const ContentCar& car, const ManifestSkin& skin) 
     if (out.mapped && skin.finishPicture)
         out.mapped->finish = car.package / *skin.finishPicture;
     return out;
+}
+
+void keepCabinPaint(Model& model) {
+    std::optional<std::size_t> inside;
+    for (const Node& node : model.nodes) {
+        if (!node.mesh ||
+            std::ranges::none_of(kBmwInside, [&](const char* start) { return node.name.starts_with(start); }))
+            continue;
+        for (MeshPart& part : model.meshes[*node.mesh].parts) {
+            if (!part.material || model.materials[*part.material].name != kBmwPaint)
+                continue;
+            if (!inside) {
+                Material own = model.materials[*part.material];
+                own.name += "_inside";
+                inside = model.materials.size();
+                model.materials.push_back(std::move(own));
+            }
+            part.material = inside;
+        }
+    }
 }
 
 LiverySlots liverySlotsOf(const Model& model) {

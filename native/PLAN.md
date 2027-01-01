@@ -115,8 +115,14 @@ maintainer sets up. 42 cars and 31 circuits are converted and wait for it.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **C.4** The shipped cars on petrol alone: AMG GT3 Evo, LC-GT3 (and the M4 GT3, downloaded later), as packages with their sounds and credits. On V3 for now (the user, 2026-12-31). Done: the AMG and the LC-GT3 whole, as packages (`packaging/content/pack.py`), with their live dashes, and the M4's page; left: the M4 itself | M | Each laps the Nordschleife with the autopilot, and its figures are the web's |
-| [ ] | **C.5** Hybrid drive and moving wings: LC-LMDH, LC26, LC25; energy, drive modes, DRS and Straight Mode in the garage, the HUD and the in-car menu. Split when reached. After 14.1 | L | As C.4 |
+| [x] | **C.4** The cars on petrol alone: AMG GT3 Evo, LC-GT3, and the M4 GT3 (not in the releases: `def-content/converted/`, to be downloaded), as packages with liveries, sounds, live dashes and credits (`packaging/content/pack.py`). On V3 for now (the user, 2026-12-31) | M | Each laps the Nordschleife with the autopilot, and its figures are the web's |
+| [ ] | **C.5** Hybrid drive and moving wings, in the six steps below. On V3, as C.4 | L | As C.4 |
+| [ ] | **C.5.1** LC-LMDH's physics: the motor on the gearbox, its battery and performance modes, the power cap at the driveshafts, the plank that wears, fuel by the engine's work, its driver aids | L | Drives equal to the web's |
+| [ ] | **C.5.2** LC-LMDH whole: package, painted liveries, dash page, lamps, the hybrid's sound; battery and mode in the HUD, the in-car menu and the garage | M | Pictures and sound beside the web's |
+| [ ] | **C.5.3** LC25's physics: the motor on the turbo, the 2025 energy rules, the rear wing's flap (DRS) with its zones and its one-second rule in a race | L | As C.5.1 |
+| [ ] | **C.5.4** LC26's physics: the 2026 energy rules by circuit, Straight Mode and its zones, Overtake and Boost; the computer drivers' use of all this, for the LC25 too | L | As C.5.1 |
+| [ ] | **C.5.5** LC25 and LC26 whole: packages, Formula 1 liveries, flaps that move, wheel displays, halo views, sounds | L | As C.5.2 |
+| [ ] | **C.5.6** Their energy, DRS and modes on the HUD's layouts, in the in-car menu, the garage and the keys; then the five cars in one race | M | The web's HUD beside ours; a race of each class |
 | [ ] | **C.6** Cars and circuits fetched from a server as they are wanted: a catalogue in the browsers, progress, checks, credits; the career finds what it needs there. Needs the server (Cloudflare R2) | L | A circuit chosen in the browser is there a minute later; a broken download says so |
 | [ ] | **C.7** A circuit's own meshes with levels (`attachCircuitTiles`): the Nordschleife draws them all at once now | M | Its frame costs less, and nothing is seen changing |
 

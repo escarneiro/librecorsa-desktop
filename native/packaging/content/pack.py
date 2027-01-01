@@ -4,8 +4,8 @@
     uv run --with pillow python native/packaging/content/pack.py [ID...]
 
 Writes def-content/shipped/<package>/, which the AppImage and the Windows zip take in (their build.sh runs
-this with --copy FOLDER). Each package's `credit` is what
-the game's Credits screen shows, so nothing is written without one. def-content/{alp,open-circuits}/SOURCES.md say
+this with --copy FOLDER); a car that doesn't ship goes to def-content/converted/. Each package's `credit` is what
+the game's Credits screen shows, so nothing is written without one. def-content/{alp,open-circuits,open-cars}/SOURCES.md say
 where the files come from.
 """
 import io
@@ -18,6 +18,7 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..'))
 FROM = os.path.join(ROOT, 'def-content')
 TO = os.path.join(FROM, 'shipped')
+DOWNLOADS = os.path.join(FROM, 'converted')
 SITE = 'open-circuits/site/tracks'
 CC = 'https://creativecommons.org/licenses/'
 OSM = '© OpenStreetMap contributors (ODbL)'
@@ -87,6 +88,7 @@ GT3_POPS = {
 }
 AMG = 'alp/site/cars/amg-gt3'
 LC_GT3 = 'alp/site/cars/lc-gt3-r3'
+M4 = 'open-cars/site/cars/bmw-m4-gt3'
 
 
 def lc_gt3(skin, name, swatch, picture):
@@ -166,6 +168,43 @@ CARS = {
             'licenseUrl': 'https://github.com/librecorsa/lc-gt3/blob/main/LICENSE',
             'note': 'LC-GT3 by LibreCorsa, © 2026 Alp Yalay, unchanged. Its source: github.com/librecorsa/lc-gt3. '
                     'Engine sound mixed from recordings by Pessio Garage and iballobar13.',
+        },
+    },
+    'ddiaz-design.bmw-m4-gt3-evo': {
+        # Not in the releases: one of those to be downloaded, so it goes to them, into def-content/converted/
+        'shipped': False,
+        'id': 'bmw-m4-gt3', 'title': 'BMW M4 GT3 Evo', 'sub': 'G82 GT3 Evo · AMG GT3 physics · ABS / TC',
+        'badge': 'M4 GT3', 'classId': 'gt3', 'year': 2025, 'physics': 'amg-gt3',
+        'model': f'{M4}/model/bmw-m4-gt3.glb', 'pictures': M4, 'baked': 'bmw-m4-gt3',
+        'sound': f'{M4}/audio', 'limiterRpm': 7000,
+        # 28 cm longer than the AMG's, its tail 18 cm further back
+        'bodyPlan': [[0.0, 2.32], [0.61, 2.24], [0.94, 2.01], [1.02, 1.84], [1.02, 0.8], [1.02, -1.83], [0.87, -2.27],
+                     [0.61, -2.46], [0.48, -2.52], [0.0, -2.52]],
+        'look': {
+            'lamps': {'halfWidth': 0.70, 'height': 0.50, 'frontAt': 2.18, 'flare': 0.30, 'rearFlare': 0.19,
+                      'rear': [[0.48, 0.77, -2.36, 0.18], [0.66, 0.76, -2.32, 0.19]],
+                      # Two light guides and the LEDs beside them, then the lenses, dimmer
+                      'islands': [[0.0804, 0.7266], [0.0417, 0.0986, 0.8], [0.4176, 0.3503, 0.35]]},
+            'overWheel': {'fromEye': [0, 0.02, 0.62], 'pitchDeg': -7, 'fov': 58}, 'cockpitForward': 0.1,
+        },
+        'skins': [
+            {'id': 'verstappen_33', 'thumb': 'bmw_verstappen_33', 'name': '#33 Verstappen Racing', 'swatch': ['#0d1c45', '#dc143c', '#f6c915']},
+            {'id': 'wrt_32', 'thumb': 'bmw_wrt_32', 'name': '#32 Team WRT Works', 'swatch': ['#f3f6fa', '#009fe3', '#e11d2e']},
+            {'id': 'wrt_46', 'thumb': 'bmw_wrt_46', 'name': '#46 WRT "Il Dottore"', 'swatch': ['#0b2363', '#d8ec00', '#f4f7fb']},
+            {'id': 'rowe_98', 'thumb': 'bmw_rowe_98', 'name': '#98 ROWE Racing', 'swatch': ['#13161d', '#f2f5f9', '#f2cf00']},
+            {'id': 'schubert_11', 'thumb': 'bmw_schubert_11', 'name': '#11 Schubert Motorsport', 'swatch': ['#f5f7fa', '#008f36', '#13171f']},
+            {'id': 'paul_miller_1', 'thumb': 'bmw_paul_miller_1', 'name': '#1 Paul Miller Racing', 'swatch': ['#f6f8fb', '#008e42', '#004da8']},
+            {'id': 'turner_96', 'thumb': 'bmw_turner_96', 'name': '#96 Turner Motorsport', 'swatch': ['#ebb800', '#003fa8', '#f8fafc']},
+            # The model's own paint
+            {'id': 'stealth_25', 'thumb': 'bmw_stealth_25', 'name': '#25 Factory Carbon Stealth', 'swatch': ['#14171d', '#2c333f', '#009fe3'],
+             'own': True},
+        ],
+        'credit': {
+            'author': 'Ddiaz Design',
+            'url': 'https://sketchfab.com/3d-models/2025-bmw-m4-gt3-evo-g82-113f83dd87064697a5ec2511d280b9d5',
+            'license': 'CC BY-NC-SA 4.0', 'licenseUrl': CC + 'by-nc-sa/4.0/',
+            'note': '"2025 BMW M4 GT3 EVO G82", changed by Alp Yalay for LibreCorsa. Liveries by LibreCorsa. Engine '
+                    'sound: corsamode. No car maker, team or sponsor has a part in this game.',
         },
     },
 }
@@ -255,7 +294,7 @@ def pack(package, c):
 
 def pack_car(package, c):
     car = c['id']
-    made = os.path.join(TO, package + '.making')
+    made = os.path.join(TO if c.get('shipped', True) else DOWNLOADS, package + '.making')
     shutil.rmtree(made, ignore_errors=True)
     home = os.path.join(made, car)
     os.makedirs(home)
@@ -285,7 +324,9 @@ def pack_car(package, c):
         thumb = source(f'{c["pictures"]}/thumbs/{skin.get("thumb", skin["id"])}.webp')
         shutil.copyfile(thumb, os.path.join(made, at, 'thumb.webp'))
         out = {key: skin[key] for key in ('id', 'name', 'swatch') if key in skin}
-        if 'paint' in skin:
+        if skin.get('own'):
+            pass
+        elif 'paint' in skin:
             for name, file in zip(('picture', 'finish'), skin['paint']):
                 shutil.copyfile(source(file), os.path.join(made, at, name + '.webp'))
             out['paint'] = {'picture': f'{at}/picture.webp', 'finishPicture': f'{at}/finish.webp'}
@@ -303,7 +344,7 @@ def pack_car(package, c):
         'credit': c['credit'],
         'cars': [{
             **{key: c[key] for key in ('id', 'title', 'sub', 'badge', 'classId', 'year', 'physics')},
-            'model': f'{car}/{car}.glb', 'skins': skins, **({'look': c['look']} if 'look' in c else {}),
+            'model': f'{car}/{car}.glb', 'skins': skins, **{key: c[key] for key in ('look', 'bodyPlan') if key in c},
             'sound': {'dir': f'{car}/audio', 'limiterRpm': c['limiterRpm']},
         }],
     }
@@ -314,7 +355,7 @@ def pack_car(package, c):
 
 def copy(to):
     """All of them for a release's build: one that is missing stops it"""
-    every = (*CARS, *CIRCUITS, *READY)
+    every = (*(p for p in CARS if CARS[p].get('shipped', True)), *CIRCUITS, *READY)
     missing = [p for p in every if not os.path.isfile(os.path.join(TO, p, 'mod.json'))]
     if missing:
         sys.exit(f'Not in {TO}: {", ".join(missing)}. Make them first (see the top of {__file__})')
@@ -342,7 +383,7 @@ def main():
             made = pack_car(package, CARS[package])
         else:
             made = pack(package, CIRCUITS[package])
-        done = os.path.join(TO, package)
+        done = made.removesuffix('.making')
         shutil.rmtree(done, ignore_errors=True)
         os.rename(made, done)
         size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(done) for f in fs)
