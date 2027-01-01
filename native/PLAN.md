@@ -15,10 +15,10 @@ commit message.
 
 | Order | Step | Why there |
 | --: | :-- | :-- |
-| **1** | Publish `native-0.3.0` (P.4) | Built and tried (1 January 2027); waits for the user's word |
-| 2 | **14.5** and on: physics V4 (decided 1 January) | The web's players and boards are on it; the shipped cars are done once, on it |
-| 3 | **C.6** Downloads | Needs the server |
-| 4 | **11.12** to **11.15**: 11.12.1 once V4 drives (14.7); 11.12.2, the local parts of 11.13, and 11.15 need no V4; 11.12.3, the real boards and 11.14 wait for the owner (11.14 also for 14.8) | The web's boards take only V4 laps since 25 December |
+| **1** | **14.8.5** to **14.8.8**: the rest of V4's world (the computer's driver, pit lane and flashback, the program on it, the room's computer drivers) | Asked for on 1 January, in order; upstream drives every car through it, and races on V4 as the web's need it |
+| 2 | **11.12.1** Laps, ghosts and careers carry the physics number | V4 drives in the program since 14.7, but its laps aren't kept until this; part of the same request |
+| 3 | The next release: the Windows zip links again (MinGW has no `roundeven`, which CORE-MATH calls since 14.2), a new version number | `native-0.3.0` has no downloads (C.6) and no V4 |
+| 4 | **11.12.2**, the local parts of **11.13**, and **11.15** need no V4; **11.12.3**, the real boards and **11.14** wait for the owner (11.14 also for 14.8) | The web's boards take only V4 laps since 25 December |
 | 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.3, 13.7, 15.3 |
 
 ## 2. Done
