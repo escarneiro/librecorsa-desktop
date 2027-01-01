@@ -19,7 +19,7 @@ commit message.
 | 2 | **14.5** and on: physics V4 (decided 1 January) | The web's players and boards are on it; the shipped cars are done once, on it |
 | 3 | **C.6** Downloads | Needs the server |
 | 4 | **11.12** to **11.15**: 11.12.1 once V4 drives (14.7); 11.12.2, the local parts of 11.13, and 11.15 need no V4; 11.12.3, the real boards and 11.14 wait for the owner (11.14 also for 14.8) | The web's boards take only V4 laps since 25 December |
-| 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
+| 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.3, 13.7, 15.3 |
 
 ## 2. Done
 
@@ -143,20 +143,19 @@ Everything put off earlier, in no fixed order. The number in brackets is the ste
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [x] | **13.1** Telemetry over UDP for dashboards, SimHub and motion rigs (9.5; `telemetry-out.ts`), 60 a second in the web's format, sent by the program itself; off until switched on. With upstream's later additions: real pitch and roll, rev limiter, shift point, number of gears. Done 2027-01-01: `input/telemetry_out` (upstream `bac648e5e`'s packet, in `tools/telemetry-out-bac648e5e.ts`), `app/telemetry_sender` (to 127.0.0.1 only), Settings › Driver › Telemetry (`wheel.telemetryOut`, `wheel.telemetryPort`, 20790; a saved 20777 moves to it, as in the web). Compared with the web on V3 (every drive of `driven_car_reference.json`); on V4 the same packet is sent, with the force as the last step left it rather than the frame's mean, not compared | S | The packets equal the web's for the same drive; a small listener gets them |
 | [ ] | **13.2** Translations (5.8): the web's own `src/i18n/messages`, 14 languages with Japanese; texts of our own need translating too | M | Every text has its key, and the language changes live |
 | [ ] | **13.3** Discord presence: circuit, car, session, lap and place on the player's profile, by Discord's local socket without a library (after upstream's `presence.rs`); no name is sent, and a switch turns it off. Needs a Discord application of our own | S | It shows, changes and goes away with the game; nothing is felt without Discord |
-| [ ] | **13.4** An imported car's tyres heat by its own data (A.6): the importer drops Assetto Corsa's eight heating values, so the Porsche still has 52 to 63 °C after ten minutes and 2 to 5 % less grip. First a reference of Assetto Corsa's own warm-up. V4 has another heat model: after 14.1 | M | Porsche, SLS and Exige get to their best temperature as there, and can overheat |
-| [ ] | **13.5** The tyre's own name ("Hypercar road") in the garage, the HUD and the lists, in place of "Soft" (A.7) | S | Seen in every layout |
-| [ ] | **13.6** Every tyre the data has: Street beside Semislicks on the SLS and the Exige (A.8) | M | Both can be chosen and drive differently |
+| [ ] | **13.4** An imported car's tyres heat by its own data (A.6): the importer drops Assetto Corsa's eight heating values, so the Porsche still has 52 to 63 °C after ten minutes and 2 to 5 % less grip. First a reference of Assetto Corsa's own warm-up. On V4's heat model (`v4/tyre_heat`, `ThermalV4Params`), not V3's, since V4 is to drive every car (14.1): after 14.8, when mod cars drive on V4 in the program | M | Porsche, SLS and Exige get to their best temperature as there, and can overheat |
+| [ ] | **13.5** Every tyre the data has, each by its own name: Street beside Semislicks on the SLS and the Exige (A.8), and the tyre's own name ("Hypercar road") in the garage, the HUD and the lists in place of "Soft" (A.7; was 13.5 and 13.6, one cause: the importer drops AC's tyre list). On V4 through the registration's tyre choice (14.6.1) | M | Both can be chosen, drive differently and are named in every layout |
+| [-] | **13.6** Merged into 13.5 (1 January 2027) | | |
 | [ ] | **13.7** Gear shift paddles that move (7) | S | They move with each shift |
-| [ ] | **13.8** Automatic quality (7.3) | M | A weak card holds its rate |
-| [ ] | **13.9** The circuits' own lights, and rain in them; three circuits' colour looks (7.10 to 7.13); Town13's street lamps, lit windows and traffic lights (C.3) | L | Side by side with the web's at night |
-| [ ] | **13.10** The visor's coloured film, a screen in place of a mirror, sparks off a car's floor (7.8, 7.9, 7.12), with the first car that has them (C.5) | M | Side by side with the web's |
+| [-] | **13.8** Automatic quality moved to 15.3 (1 January 2027): upstream's Settings have it now, with a lowest resolution | | |
+| [ ] | **13.9** The circuits' own lights, and rain in them; three circuits' colour looks (7.10 to 7.13); Town13's street lamps, lit windows and traffic lights (C.3). Before 15.4, whose dark nights want the floodlights; Town13's lamps are needed by 15.12 too | L | Side by side with the web's at night |
+| [ ] | **13.10** The visor's coloured film, a screen in place of a mirror, sparks off a car's floor (7.8, 7.9, 7.12). Due now for the sparks: the LC26 and LC25, which ship, have `floorSparks` in upstream's `vehicle-models.ts`; the film and the screen with the first car that has them | M | Side by side with the web's |
 | [ ] | **13.11** Ultra (7.1 to 7.15): finer shadow maps, particles and drops moved by the graphics card, wakes and sheets of water, dirt and insects on the glass, shafts of light. Only if wanted | L | Side by side with the web's |
 | [ ] | **13.12** The Grand Prix layout round an open car's halo, in the camera over the driver (`grand-prix-halo.tsx`; C.5.6) | M | Side by side with the web's |
-| [ ] | **13.12** The importers' leftovers: the Scirocco's rear wiper isn't found (7.13); the test course's tunnel and banking, two jolts on Monza 1966's bridge (6.9); textures painted white for a low `ksDiffuse` (Sebring, perhaps Laguna Seca) | M | Each imported anew and driven |
-| [ ] | **13.13** The garage's missing rows, for the first car that needs them (6.7): wing steps, gear sets, cooling, bars that come off, `rebaseSavedFuel`; factory setups (5.6) | M | The sheets are the web's |
+| [ ] | **13.13** The garage's missing rows, for the first car that needs them (6.7): wing steps, cooling, bars that come off, `rebaseSavedFuel`; factory setups (5.6). Gear sets came with C.4 (`gearSets`, the setup's `GearRatioSet`). Look first at what V4's garage tables (14.6.1, 14.7) already give | M | The sheets are the web's |
+| [ ] | **13.14** The importers' leftovers (was the second 13.12): the Scirocco's rear wiper isn't found (7.13); the test course's tunnel and banking, two jolts on Monza 1966's bridge (6.9); textures painted white for a low `ksDiffuse` (Sebring, perhaps Laguna Seca). Could share a batch with 15.5 | M | Each imported anew and driven |
 
 ### Milestone 14: physics V4
 
@@ -211,8 +210,8 @@ What came between `0c8c1a1db` and `bac648e5e` and suits this program. Compare wi
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
 | [ ] | **15.2** Practice and race: the 3, 2, 1 before a flying lap, driven by the autopilot up to GO (`lead-in.ts`); "Corners" starts on the straight before; a tow in a race keeps fuel and tyres; retiring; the setup locked while a race is on; no lap lost by turning into the pits | M | The rules equal the web's; seen in a drive |
-| [ ] | **15.3** Graphics: Very Low, a Custom tile, a frame limit of one's own, the performance overlay's levels; a shadow under every car on Low | M | Each has its row, and Very Low costs clearly less than Low |
-| [ ] | **15.4** The picture: nights really dark without floodlights, barriers lit better by the headlights, haze on the horizon and a glow round the sun, warmer low sun, brighter rain by day | M | Side by side with the web's |
+| [ ] | **15.3** Graphics: Very Low, a Custom tile, a frame limit of one's own, the performance overlay's levels; a shadow under every car on Low; automatic quality, which steps down on frame drops, never above the preset chosen, with a lowest resolution (was 13.8; 7.3) | M | Each has its row, Very Low costs clearly less than Low, and a weak card holds its rate |
+| [ ] | **15.4** The picture (after 13.9's floodlights): nights really dark without floodlights, barriers lit better by the headlights, haze on the horizon and a glow round the sun, warmer low sun, brighter rain by day | M | Side by side with the web's |
 | [ ] | **15.5** The converter's news: Check first (a trial drive before converting), choices of base, class and sound, faults in a car's data mended and listed, Convert again, brake discs of the car's own size, a pack that goes on past a failure, Repair tools. Single-seaters' DRS with C.5 | L | The user's cars converted anew, each change named |
 | [ ] | **15.6** Pads and wheels: what a pad vibrates for, a warning before a wheel locks, help in catching a slide, a pedal on a whole stick, mouse steering, force that comes in gently after a reset, more wheels recognised | M | On the DualShock 4 and the G29 |
 | [ ] | **15.7** Replays as on TV, 1: each circuit's own trackside cameras that turn, zoom and focus, CamTool's files, a desk to place one's own (`replay/camtool/`, GPL-3.0); the race heard from where the camera stands; smoke and spray in the replay | L | A CamTool file films the same as on the web |
