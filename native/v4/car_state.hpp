@@ -535,6 +535,11 @@ double wallSweep(const WallQuery& walls, std::span<const int> ids, double ax, do
 
 /// `a` unless it is 0 or NaN (the JS `a || b` on numbers)
 double orJs(double a, double b);
+/// The compound in `slot`, the soft's for a slot the car leaves empty (`compoundForSlot`)
+PhysicsTyreCompound compoundForSlot(const CarPhysicsConfig& config, CompoundSlot slot);
+/// The dry slot a car starts on when V4 drives it (`v4StartCompoundSlot`): the medium on a car whose medium
+/// is a GT3 or prototype compound other than its softest, else its softest
+CompoundSlot v4StartSlot(const CarPhysicsConfig& config);
 /// thermal_v4's `ThermalV4Params::from_runtime`: a corner's heat laws from its tyre's runtime
 TyreHeatParams tyreHeatParamsOf(const TyreRuntime& rt, double coldPsi, BrakeCompoundKind compound);
 

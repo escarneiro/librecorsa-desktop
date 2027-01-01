@@ -4,16 +4,21 @@
 // Rust keeps goes into a row of numbers, and every ten steps their running hash must be the Rust's, to the
 // bit.
 //
-// LCD_V4_TRACE=FILE (a `trace CARS CAR DRIVE plain` of the tool, every step's row) with LCD_V4_CAR, the car
-// names the first number that differs instead.
+// The same drives of the car as the world spawns it (calibration, garage, soft tyres) against
+// tests/v4_drives_reference.json. LCD_V4_TRACE=FILE (a `trace CARS CAR DRIVE [plain]` of the tool, every
+// step's row) with LCD_V4_CAR, the car, names the first number that differs instead; LCD_V4_SPAWNED=1 for a
+// spawned car's.
 #include "core/exact_math.hpp"
 #include "tests/v4_reference.hpp"
 #include "v4/car_config.hpp"
 #include "v4/car_state.hpp"
+#include "v4/spawn.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <initializer_list>
+#include <limits>
 #include <numbers>
 #include <string>
 
@@ -253,10 +258,39 @@ std::string placeOf(std::size_t at) {
     return "wheel " + std::to_string((at - kBody) / kWheel) + ", " + std::to_string((at - kBody) % kWheel);
 }
 
-v4::VehiclePhysicsOptions optionsOf(const Json& config) {
+/// The world's flat ground (lc-track's `FlatGroundQuery`): level road at 0, in no layer
+class WorldFlat : public Ground {
+public:
+    bool at(GroundPoint /*place*/, double from, GroundHit& hit) override {
+        if (0.0 > from) {
+            return false;
+        }
+        hit.height = 0.0;
+        hit.normal = {0.0, 1.0, 0.0};
+        hit.surface = Surface::Road;
+        hit.traits = kUsualSurfaces[Surface::Road];
+        hit.grip = hit.traits.grip;
+        hit.layer = kLayerNone;
+        return true;
+    }
+    bool smooth() const override { return true; }
+};
+
+/// The bare car: `VehiclePhysics::new` on the car's own data
+v4::VehiclePhysics bareCar(const Json& envelope) {
     v4::VehiclePhysicsOptions o;
-    o.config = v4::readCarConfig(config);
-    return o;
+    o.config = v4::readCarConfig(envelope["config"]);
+    return v4::VehiclePhysics(std::move(o));
+}
+
+/// The car as the Rust tool's world spawns it: registered from its envelope, on soft tyres, at the origin of
+/// flat ground
+v4::VehiclePhysics spawnedCar(const Json& envelope) {
+    v4::SpawnInputs inputs;
+    inputs.car = v4::readRegisteredCar(envelope);
+    inputs.tyres.compound = v4::CompoundSlot::Soft;
+    WorldFlat flat;
+    return v4::spawnCar(inputs, flat).vehicle;
 }
 
 struct DriveRun {
@@ -264,7 +298,8 @@ struct DriveRun {
     MadeRoad road;
     const Drive& drive;
 
-    DriveRun(const Json& config, const Json& reference, const Drive& d) : car(optionsOf(config)), drive(d) {
+    DriveRun(v4::VehiclePhysics made, const Json& reference, const Drive& d)
+        : car(std::move(made)), drive(d) {
         car.autoShift = true;
         car.autoClutch = true;
         car.ambientC = 20.0;
@@ -297,12 +332,11 @@ const Drive& driveNamed(const std::string& name) {
     return drives()[0];
 }
 
-} // namespace
-
-TEST_CASE("physics V4: the bare car drives as the Rust's, to the last bit") {
+/// Every drive of `file` against the Rust's, on cars made by `make`
+void driveAll(const char* file, bool plain, v4::VehiclePhysics (*make)(const Json&)) {
     const Json cars = readReference("v4_cars_reference.json");
-    const Json reference = readReference("v4_plain_drives_reference.json");
-    REQUIRE(reference["plain"].get<bool>());
+    const Json reference = readReference(file);
+    REQUIRE(reference["plain"].get<bool>() == plain);
     REQUIRE(reference["body"].get<std::size_t>() == kBody);
     REQUIRE(reference["wheel"].get<std::size_t>() == kWheel);
     std::size_t n = 0;
@@ -312,7 +346,7 @@ TEST_CASE("physics V4: the bare car drives as the Rust's, to the last bit") {
         const std::string name = d["name"].get<std::string>();
         CAPTURE(car);
         CAPTURE(name);
-        DriveRun run(cars["cars"][car]["config"], d, driveNamed(name));
+        DriveRun run(make(cars["cars"][car]), d, driveNamed(name));
         std::vector<double> now = run.row();
         std::uint64_t hash = fold(0xcbf2'9ce4'8422'2325ULL, now);
         std::size_t at = 0;
@@ -346,15 +380,26 @@ TEST_CASE("physics V4: the bare car drives as the Rust's, to the last bit") {
     CHECK(n == 32);
 }
 
-TEST_CASE("physics V4: trace of one bare drive against the Rust's" *
-          doctest::skip(!std::getenv("LCD_V4_TRACE"))) {
+} // namespace
+
+TEST_CASE("physics V4: the bare car drives as the Rust's, to the last bit") {
+    driveAll("v4_plain_drives_reference.json", true, bareCar);
+}
+
+TEST_CASE("physics V4: the car spawned by the world drives as the Rust's, to the last bit") {
+    driveAll("v4_drives_reference.json", false, spawnedCar);
+}
+
+TEST_CASE("physics V4: trace of one drive against the Rust's" * doctest::skip(!std::getenv("LCD_V4_TRACE"))) {
     std::ifstream in(std::getenv("LCD_V4_TRACE"));
     REQUIRE(in);
     const Json trace = Json::parse(in);
     const Json cars = readReference("v4_cars_reference.json");
     const char* car = std::getenv("LCD_V4_CAR");
     REQUIRE(car != nullptr);
-    DriveRun run(cars["cars"][car]["config"], trace, driveNamed(trace["name"].get<std::string>()));
+    const bool plain = std::getenv("LCD_V4_SPAWNED") == nullptr;
+    DriveRun run(plain ? bareCar(cars["cars"][car]) : spawnedCar(cars["cars"][car]), trace,
+                 driveNamed(trace["name"].get<std::string>()));
     std::vector<double> now = run.row();
     for (const Json& r : trace["rows"]) {
         const std::uint64_t step = r["step"].get<std::uint64_t>();
@@ -367,4 +412,53 @@ TEST_CASE("physics V4: trace of one bare drive against the Rust's" *
                          << full(at < now.size() ? now[at] : 0.0));
         }
     }
+}
+
+TEST_CASE("physics V4: the garage's setup wire, as upstream's own tests of it") {
+    using namespace lcd::v4;
+    CHECK(setupWireFieldsHash() == 0xdfae'2231U);
+    CHECK(kSetupWireBytes == 260);
+    CHECK(std::string(kSetupWireFields[6]) == "arbFrontPct");
+    CHECK(std::string(kSetupWireFields[7]) == "arbRearPct");
+    // JS's Math.round: halves up
+    for (const auto& [y, want] :
+         std::initializer_list<std::pair<double, double>>{{2.5, 3.0},
+                                                          {-2.5, -2.0},
+                                                          {0.499'999'999'999'999'94, 0.0},
+                                                          {-0.5, 0.0},
+                                                          {-1.5, -1.0},
+                                                          {1e300, 1e300}}) {
+        CAPTURE(y);
+        CHECK(jsRound(y) == want);
+    }
+    CHECK(jsRound(std::numeric_limits<double>::infinity()) == std::numeric_limits<double>::infinity());
+    // toFixed(3) ties away from 0 on the exact value
+    CHECK(jsToFixed3(1.0005) == 1.0);
+    CHECK(jsToFixed3(0.000'5) == 0.001);
+    CHECK(jsToFixed3(0.062'5) == 0.063);
+    CHECK(jsToFixed3(-0.062'5) == -0.063);
+    CHECK(jsToFixed3(-0.000'5) == -0.001);
+    CHECK_FALSE(std::signbit(jsToFixed3(-0.0)));
+    CHECK(jsToFixed3(0.1 * 3.0) == 0.3);
+    // A bar taken off stays off; the rest is held to its step and range
+    CHECK(clampField(6, -130.0) == kArbDetachedPct);
+    CHECK(clampField(0, 30.0) == 25.0);
+    CHECK(clampField(16, std::numeric_limits<double>::quiet_NaN()) == 0.0);
+    // There and back
+    ChassisSetup s;
+    s.arbFrontPct = -100.0;
+    s.toeRearDeg = 0.12;
+    s.fuelDeltaKg = 12.0;
+    std::array<std::uint8_t, kSetupWireBytes> wire{};
+    REQUIRE(encodeChassisSetupWire(s, wire));
+    ChassisSetup want = s;
+    want.toeRearDeg = static_cast<double>(0.12f);
+    const auto back = decodeChassisSetupWire(wire);
+    REQUIRE(back);
+    CHECK(*back == clampChassisSetup(want));
+    std::array<std::uint8_t, 259> shortWire{};
+    CHECK_FALSE(encodeChassisSetupWire(s, shortWire));
+    std::string why;
+    CHECK_FALSE(decodeChassisSetupWire(std::span<const std::uint8_t>(wire).first(100), &why));
+    CHECK(why == "setup wire: 100 bytes, want 260");
 }

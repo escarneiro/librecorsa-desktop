@@ -118,6 +118,37 @@ double orJs(double a, double b) {
     return a != 0.0 && !std::isnan(a) ? a : b;
 }
 
+PhysicsTyreCompound compoundForSlot(const CarPhysicsConfig& config, CompoundSlot slot) {
+    const CompoundSlots& s = config.compoundSlots;
+    switch (slot) {
+    case CompoundSlot::Supersoft:
+        return s.supersoft.value_or(s.soft);
+    case CompoundSlot::Soft:
+        return s.soft;
+    case CompoundSlot::Medium:
+        return s.medium;
+    case CompoundSlot::Hard:
+        return s.hard;
+    case CompoundSlot::Intermediate:
+        return s.intermediate;
+    case CompoundSlot::Wet:
+        return s.wet;
+    }
+    return s.soft;
+}
+
+CompoundSlot v4StartSlot(const CarPhysicsConfig& config) {
+    using C = PhysicsTyreCompound;
+    const CompoundSlots& s = config.compoundSlots;
+    const CompoundSlot softest = s.supersoft ? CompoundSlot::Supersoft : CompoundSlot::Soft;
+    const C m = s.medium;
+    const bool gtOrProto = m == C::Gt3Soft || m == C::Gt3Medium || m == C::Gt3Hard ||
+                           m == C::Gt3Intermediate || m == C::Gt3Wet || m == C::ProtoSoft ||
+                           m == C::ProtoMedium || m == C::ProtoHard || m == C::ProtoIntermediate ||
+                           m == C::ProtoWet;
+    return gtOrProto && s.medium != compoundForSlot(config, softest) ? CompoundSlot::Medium : softest;
+}
+
 void VehiclePhysics::substep(double h, const VehicleInputs& inp, bool queryGround, double probeDt,
                              bool firstOfStep, Ground& ground, const WallQuery* walls,
                              const std::function<double(double)>& ersBrakeAheadAt) {

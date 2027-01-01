@@ -20,6 +20,9 @@ add_library(lcd_v4 STATIC
     car_contact.cpp
     car_controls.cpp
     car_drivetrain.cpp
+    calibration.cpp
+    setup_wire.cpp
+    spawn.cpp
     car_methods.inc
     car_reset.cpp
     car_state.cpp
@@ -37,6 +40,9 @@ add_library(lcd_v4 STATIC
     ers2026.hpp
     enveloping.cpp
     enveloping.hpp
+    calibration.hpp
+    setup_wire.hpp
+    spawn.hpp
     driveline.cpp
     driveline.hpp
     drive_laws.hpp
