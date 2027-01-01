@@ -187,9 +187,16 @@ void VehiclePhysics::applyMapAero(double h) {
     double front = q * (clA * balance + dClAFront * open + cool.clAFront);
     double rear = q * (clA * (1.0 - balance) + dClARear * open + cool.clARear);
     double cdA = map.cdA * cdMult + dCdA * open + cool.cdA;
+    // The port's own, not upstream's: the garage's wing clicks and aero package turn the wings of a car with
+    // a map of ride heights too, as on physics V3 (upstream's trim only reaches a 4D map). Untrimmed, the
+    // Rust's sum, bit for bit
+    const std::array<double, 2> trim = v4Aero.trimDeg();
     for (const auto& wing : wings) {
         const auto& s = wing.spec;
-        const double aoa = s.angleDeg + pitchDelta;
+        const double turn = s.name == WingName::FrontWing  ? trim[0]
+                            : s.name == WingName::RearWing ? trim[1]
+                                                           : 0.0;
+        const double aoa = turn != 0.0 ? s.angleDeg + turn + pitchDelta : s.angleDeg + pitchDelta;
         const double fd = q * wing.aoaCl.evaluate(aoa) * s.area;
         const double share = clampTs((s.positionZ + b) / l, 0.0, 1.0);
         front += fd * share;

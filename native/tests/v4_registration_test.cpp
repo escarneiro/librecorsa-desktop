@@ -6,10 +6,12 @@
 // Each is then spawned on V4 and driven a little.
 #include "content/car_file.hpp"
 #include "tests/v4_reference.hpp"
+#include "v4/own_controls.hpp"
 #include "v4/spawn.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -62,6 +64,22 @@ void drives(const std::string& registration) {
     CHECK(std::hypot(car.position.x, car.position.z) > 20.0);
 }
 
+/// Upstream's envelope with what the port adds from the physics file's `desktop` part: its toe in the garage,
+/// its stability control's brakes in the differential, and the plates' preload 0 under a lock of its own
+Json withOwnParts(Json envelope, const Json& file) {
+    const auto own = file.find("desktop");
+    if (own == file.end())
+        return envelope;
+    if (own->contains("toeDeg"))
+        envelope["garage"]["static_toe_deg"] =
+            Json::array({own->at("toeDeg").at("front"), own->at("toeDeg").at("rear")});
+    if (own->contains("brakeLock"))
+        envelope["config"]["differential"]["brakeLock"] = own->at("brakeLock");
+    if (own->contains("diffLockNm"))
+        envelope["config"]["differential"]["settings"]["preload"] = 0.0;
+    return envelope;
+}
+
 } // namespace
 
 TEST_CASE("physics V4: the models are registered by upstream's envelopes") {
@@ -92,12 +110,13 @@ TEST_CASE("physics V4: a changed car is registered as upstream registers it") {
             changedCar(entry.at("base").get<std::string>(), entry.at("physics").get<std::string>());
         REQUIRE(car.v4Registration != nullptr);
         const Json ours = Json::parse(*car.v4Registration);
-        CHECK(ours.at("garage") == entry.at("envelope").at("garage"));
-        CHECK(ours.at("fuel") == entry.at("envelope").at("fuel"));
-        CHECK(ours.value("tyreConstruction", Json()) ==
-              entry.at("envelope").value("tyreConstruction", Json()));
+        const Json want =
+            withOwnParts(entry.at("envelope"), Json::parse(entry.at("physics").get<std::string>()));
+        CHECK(ours.at("garage") == want.at("garage"));
+        CHECK(ours.at("fuel") == want.at("fuel"));
+        CHECK(ours.value("tyreConstruction", Json()) == want.value("tyreConstruction", Json()));
         CHECK_FALSE(ours.contains("carId"));
-        CHECK(Json::diff(ours.at("config"), entry.at("envelope").at("config")).dump() == "[]");
+        CHECK(Json::diff(ours.at("config"), want.at("config")).dump() == "[]");
         drives(*car.v4Registration);
     }
 }
@@ -117,4 +136,81 @@ TEST_CASE("physics V4: a changed car keeps its model's toe and differential in i
         CHECK(ours.value("tyreConstruction", Json()) ==
               (std::string(model) == "lc25" ? Json("f1Slick") : Json()));
     }
+}
+
+namespace {
+
+/// The car spawned on level road with `setup`, after 6 s at full throttle
+v4::VehiclePhysics pushed(const CarData& data, const v4::ChassisSetup& setup,
+                          v4::OwnControls* own = nullptr) {
+    LevelRoad road;
+    v4::SpawnInputs inputs;
+    inputs.car = v4::readRegisteredCar(Json::parse(*data.v4Registration));
+    inputs.tyres.compound = v4::CompoundSlot::Soft;
+    inputs.setup = setup;
+    v4::VehiclePhysics car = v4::spawnCar(inputs, road).vehicle;
+    car.autoShift = true;
+    car.autoClutch = true;
+    for (int i = 0; i < 3000; ++i) {
+        v4::VehicleInputs hands;
+        hands.throttle = 1.0;
+        if (own != nullptr)
+            own->step(car, hands, 0.002);
+        car.step(0.002, hands, v4::VehicleEnv::onGround(road));
+        car.ffbSubframeLen = 0;
+    }
+    return car;
+}
+
+} // namespace
+
+TEST_CASE("physics V4: the garage's wing clicks turn the wings of a car with a map of ride heights") {
+    // The port's own: upstream's V4 trims only a 4D map, so the R33's wings stood still
+    const CarData r33 = ownCar("nissan-r33-jgtc");
+    v4::ChassisSetup more;
+    more.frontWingClicks = 4.0;
+    more.rearWingClicks = 4.0;
+    const v4::VehiclePhysics plain = pushed(r33, {});
+    const v4::VehiclePhysics steeper = pushed(r33, more);
+    CAPTURE(plain.telemetry.downforceN);
+    CAPTURE(steeper.telemetry.downforceN);
+    CHECK(steeper.telemetry.downforceN > plain.telemetry.downforceN * 1.02);
+    CHECK(steeper.telemetry.speedKmh < plain.telemetry.speedKmh);
+}
+
+TEST_CASE("physics V4: a converted car's own differential lock and brake share") {
+    const std::string physics = R"({"format": 1, "profile": {}, "desktop": {
+        "diffLockNm": [{"input": "gear", "combine": "add", "lut": [[1, 100], [2, 200], [3, 300]], "min": 0,
+                        "max": 10000, "filterS": 0.0}],
+        "frontBrakeShare": [{"input": "speedKmh", "combine": "add", "lut": [[0, 0.6], [100, 0.8]], "min": 0, "max": 1,
+                             "filterS": 0.0}],
+        "brakeLock": {"power": {"torqueNm": 250, "deadZone": 0.02, "fullSpin": 0.15},
+                      "coast": {"torqueNm": 300, "deadZone": 0.05, "fullSpin": 0.2}},
+        "toeDeg": {"front": -0.05, "rear": 0.2}}})";
+    REQUIRE(physicsFileProblems("vw-scirocco-gtx", physics).empty());
+    const CarData car = changedCar("vw-scirocco-gtx", physics);
+    REQUIRE(car.v4Registration != nullptr);
+    const Json registered = Json::parse(*car.v4Registration);
+    CHECK(registered.at("garage").at("static_toe_deg") == Json::array({-0.05, 0.2}));
+    CHECK(registered.at("config").at("differential").at("brakeLock").at("coast").at("torqueNm") == 300);
+    CHECK(registered.at("config").at("differential").at("settings").at("preload") == 0.0);
+    v4::OwnControls own(car.controls, car.chassis.steeringRatio);
+    REQUIRE(own.any());
+    CHECK(own.missing().empty());
+    const v4::VehiclePhysics driven = pushed(car, {}, &own);
+    CAPTURE(driven.gear);
+    REQUIRE(driven.gear >= 2);
+    const double gear = static_cast<double>(std::min(driven.gear, 3));
+    CHECK(driven.config.differential.settings.preload == doctest::Approx(100.0 * gear));
+    const double speed = driven.velocity.length() * 3.6;
+    CHECK(driven.brakeBias() ==
+          doctest::Approx(std::clamp(0.6 + 0.2 * speed / 100.0, 0.0, 0.8)).epsilon(0.01));
+    // Rear steering and one wheel braked to turn: V4 can't
+    const std::string more =
+        R"({"format": 1, "profile": {}, "desktop": {"rearSteerDeg": [{"input": "speedKmh", "combine": "add",
+           "lut": [[0, 1], [100, 0]], "min": -5, "max": 5, "filterS": 0.0}]}})";
+    const CarData steered = changedCar("vw-scirocco-gtx", more);
+    const v4::OwnControls without(steered.controls, steered.chassis.steeringRatio);
+    CHECK_FALSE(without.any());
+    CHECK(without.missing() == std::vector<std::string>{"rearSteerDeg"});
 }

@@ -1463,7 +1463,19 @@ std::shared_ptr<const std::string> v4ChangedRegistration(std::string_view model,
     for (const char* name : {"fuelLPerS1000Rpm", "fuelFlowCurveKgS", "fuelFlowKgS", "fuelFromEngineWork"})
         if (changed.contains(name) && !changed.at(name).is_null())
             fuel[name] = changed.at(name);
-    Json out{{"config", changed.at("config")}, {"garage", std::move(garage)}, {"fuel", std::move(fuel)}};
+    Json config = changed.at("config");
+    // The `desktop` part (A.2) that V4 has a place for: the toe in the garage's tables, the stability
+    // control's brakes in the differential (V4 has them as upstream's own config). Its lock by a table
+    // (`v4::OwnControls`) goes in the plates' preload, which is then 0 as on V3
+    if (const auto parts = file.find("desktop"); parts != file.end() && parts->is_object()) {
+        if (const auto toeDeg = parts->find("toeDeg"); toeDeg != parts->end())
+            garage["static_toe_deg"] = Json::array({toeDeg->value("front", 0.0), toeDeg->value("rear", 0.0)});
+        if (const auto lock = parts->find("brakeLock"); lock != parts->end())
+            config["differential"]["brakeLock"] = *lock;
+        if (parts->contains("diffLockNm"))
+            config["differential"]["settings"]["preload"] = 0.0;
+    }
+    Json out{{"config", std::move(config)}, {"garage", std::move(garage)}, {"fuel", std::move(fuel)}};
     if (const char* construction = v4TyreConstructionOf(model))
         out["tyreConstruction"] = construction;
     return std::make_shared<const std::string>(out.dump());
