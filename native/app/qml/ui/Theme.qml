@@ -92,7 +92,7 @@ QtObject {
                 edge: line, dot: slate, inkDot: chalk
             };
         }
-        const palette = { crimson: crimson, amber: amber, lemon: lemon, green: green, cyan: cyan, purple: purple, pink: pink,
+        const palette = { crimson: crimson, amber: amber, azure: azure, lemon: lemon, green: green, cyan: cyan, purple: purple, pink: pink,
                           chalk: chalk, slate: slate };
         const hue = tones[name] !== undefined ? tones[name] : palette[name];
         const lighter = inks[name] !== undefined ? inks[name] : hue;

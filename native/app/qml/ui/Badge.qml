@@ -8,7 +8,7 @@ Item {
     property string text
     /// neutral, player, info, good, best, warn or bad
     property string tone: "neutral"
-    /// One of the data palette instead of a tone: crimson, amber, lemon, green, cyan, purple, pink, chalk, slate
+    /// One of the data palette instead of a tone: crimson, amber, azure, lemon, green, cyan, purple, pink, chalk, slate
     property string colour
     /// solid, soft or outline
     property string variant: "soft"
