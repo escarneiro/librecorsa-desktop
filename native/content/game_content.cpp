@@ -303,7 +303,7 @@ std::vector<ShippedCredit> shippedCredits(const fs::path& shipped) {
     std::vector<ShippedCredit> out;
     for (const ContentPackage& p : readGameContent(places).packages)
         if (p.manifest)
-            out.push_back({p.name, p.manifest->credit});
+            out.push_back({p.name, p.manifest->credit, p.manifest->cars && !p.manifest->cars->empty()});
     std::ranges::sort(out, [](const ShippedCredit& a, const ShippedCredit& b) { return compareText(a.name, b.name) < 0; });
     return out;
 }

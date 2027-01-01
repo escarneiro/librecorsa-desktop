@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The circuits that ship with the game, as packages, from the files in def-content/ (which never go into git).
+"""The cars and circuits that ship with the game, as packages, from the files in def-content/ (which never go into git).
 
     uv run --with pillow python native/packaging/content/pack.py [ID...]
 
@@ -75,6 +75,97 @@ CIRCUITS = {
             'author': 'CARLA Team (CVC, UAB)', 'url': 'https://carla.org',
             'license': 'CC BY 4.0', 'licenseUrl': CC + 'by/4.0/',
             'note': 'A part of Town13, changed by LibreCorsa. CARLA has no part in this game and does not endorse it.',
+        },
+    },
+}
+# The web's AMG_GT3_POP_TUNING, which the LC-GT3 has too
+GT3_POPS = {
+    'downshiftGain': 0.19, 'liftGain': 0.2, 'crackleGain': 0.14, 'gainJitter': [0.76, 1.12],
+    'pitchRange': [0.91, 1.09], 'downshiftChance': 0.35, 'downshiftDelayRangeS': [0.035, 0.105],
+    'cooldownRangeS': [0.24, 0.44], 'liftCooldownS': 0.38, 'maxLiftBurstCount': 2,
+    'liftBurstGapRangeS': [0.11, 0.24], 'crackleRatePerS': 1.4, 'liftTimerOnDownshiftS': 0.4,
+}
+AMG = 'alp/site/cars/amg-gt3'
+LC_GT3 = 'alp/site/cars/lc-gt3-r3'
+
+
+def lc_gt3(skin, name, swatch, picture):
+    return {'id': skin, 'thumb': 'lc_gt3_' + skin, 'name': name, 'swatch': swatch, 'paint': [f'{LC_GT3}/liveries/{picture}.webp',
+                                                                f'{LC_GT3}/liveries/{picture}_finish.webp']}
+
+
+# `look` is what the web has in its code by a car's id: car-headlights.ts and onboard-views.ts.
+# `physics` is the game's own car that it drives as. A livery has an `atlas` (laid on the body), one `painted` by the
+# web's own code (bake-liveries.ts), or a `paint` on the body's own map: its colours and its finish
+CARS = {
+    'vecarz.mercedes-amg-gt3-evo': {
+        'id': 'amg-gt3-evo', 'title': 'Mercedes-AMG GT3 Evo', 'sub': 'GT3 Evo · 6.2 L V8 · multi-stage ABS and TC',
+        'badge': 'GT3 EVO', 'classId': 'gt3', 'year': 2020, 'physics': 'amg-gt3',
+        'model': f'{AMG}-evo/model/amg-gt3-evo.glb', 'pictures': f'{AMG}-evo', 'baked': 'amg-gt3',
+        'sound': 'alp/site/gt3/audio', 'limiterRpm': 7450, 'pops': GT3_POPS,
+        'look': {
+            'lamps': {'halfWidth': 0.74, 'height': 0.50, 'frontAt': 1.98, 'flare': 0.30, 'rearFlare': 0.19,
+                      'rear': [[0.52, 0.695, -2.20, 0.19], [0.66, 0.695, -2.14, 0.18]],
+                      # The light guide over the lamp and its lip, then its reflectors and pods, ever dimmer
+                      'islands': [[0.9481, 0.2062], [0.0447, 0.9094], [0.2159, 0.8186], [0.1321, 0.1097],
+                                  [0.2519, 0.9122, 0.8], [0.617, 0.8189, 0.8], [0.7857, 0.7456, 0.45],
+                                  [0.97, 0.9092, 0.45], [0.2095, 0.6918, 0.45], [0.6757, 0.0183, 0.35],
+                                  [0.9616, 0.5852, 0.15], [0.965, 0.1071, 0.15], [0.3569, 0.9124, 0.15],
+                                  [0.4858, 0.9115, 0.15]]},
+            'overWheel': {'fromEye': [0, 0.02, 0.56], 'pitchDeg': -4, 'fov': 58}, 'cockpitForward': 0.1,
+        },
+        'skins': [
+            {'id': 'daytona_3', 'thumb': 'amg_verstappen_daytona', 'name': '#03 Verstappen Racing Daytona',
+             'swatch': ['#c8ccd2', '#1e3a8a', '#dc143c'], 'atlas': f'{AMG}/skins/amg_verstappen_daytona/atlas.webp'},
+            {'id': 'verstappen_3', 'name': '#3 Verstappen Racing 24HN', 'swatch': ['#0d1c45', '#dc143c', '#f6c915'],
+             'atlas': f'{AMG}/skins/verstappen_3/atlas.webp', 'wingPanel': True},
+            {'id': 'mamba_48', 'thumb': 'amg_mamba_48', 'name': '#48 Mamba Racing', 'swatch': ['#e8cc00', '#007c36', '#111318']},
+            {'id': 'iron_lynx_61', 'thumb': 'amg_iron_lynx_61', 'name': '#61 Iron Lynx (WEC)', 'swatch': ['#11141a', '#b0ea00', '#eef3f8']},
+            {'id': 'iron_lynx_79', 'thumb': 'amg_iron_lynx_79', 'name': '#79 Iron Lynx Cobalt', 'swatch': ['#0042b0', '#10141d', '#29ccf5']},
+            {'id': 'getspeed_17', 'thumb': 'amg_getspeed_17', 'name': '#17 GetSpeed Performance', 'swatch': ['#f2f5f9', '#131720', '#e11d2e']},
+            {'id': 'gruppem_99', 'thumb': 'amg_gruppem_99', 'name': '#99 GruppeM Racing', 'swatch': ['#dde4ec', '#d60024', '#0d2042']},
+            {'id': 'express_75', 'thumb': 'amg_express_75', 'name': '#75 75 Express', 'swatch': ['#ff5a00', '#0e1117', '#f5c542']},
+            {'id': 'silver_arrow_00', 'thumb': 'amg_silver_arrow_00', 'name': '#00 Affalterbach Works', 'swatch': ['#c7d0da', '#10141a', '#00d4be']},
+        ],
+        'credit': {
+            'author': 'Vecarz',
+            'url': 'https://sketchfab.com/3d-models/mercedes-amg-gt3-wwwvecarzcom-6a3f7e3455064721b74b7f0b66427a07',
+            'license': 'CC BY-NC-SA 4.0', 'licenseUrl': CC + 'by-nc-sa/4.0/',
+            'note': "From toddeppe's and VTX's versions of it; changed by Alp Yalay for LibreCorsa. Liveries: Verstappen "
+                    'Racing Daytona by overwu after a design by Road Rhym, 24HN by Simon Getz, the others by '
+                    'LibreCorsa. Engine sound: TRR. No car maker, team or sponsor has a part in this game.',
+        },
+    },
+    'librecorsa.lc-gt3': {
+        'id': 'lc-gt3', 'title': 'LC-GT3', 'sub': 'GT3 · 5.4 L V8 · front engine, rear-wheel drive',
+        'badge': 'LC-GT3', 'classId': 'gt3', 'year': 2026, 'physics': 'lc-gt3',
+        'model': 'alp/lc-gt3-release/lc-gt3-web.glb', 'pictures': LC_GT3,
+        'sound': f'{LC_GT3}/audio', 'limiterRpm': 8000, 'pops': GT3_POPS,
+        'look': {
+            'lamps': {'halfWidth': 0.77, 'height': 0.52, 'frontAt': 1.96, 'flare': 0.16, 'rearFlare': 0.14,
+                      'rear': [[0.8, 0.56, -1.91, 0.14], [0.45, 0.75, -1.93, 0.12], [0, 0.44, -1.94, 0.1]]},
+            'overWheel': {'fromEye': [0, -0.03, 0.56], 'pitchDeg': -5, 'fov': 58},
+        },
+        # Its licence goes with it
+        'texts': {'LICENSE.txt': 'alp/lc-gt3/LICENSE', 'ADDITIONAL-TERMS.md': 'alp/lc-gt3/ADDITIONAL-TERMS.md'},
+        'skins': [
+            lc_gt3('factory', '#3 LibreCorsa Factory', ['#f5f7fa', '#ccff00', '#08090d'], 'handover'),
+            lc_gt3('works_alt', '#4 LibreCorsa Crest', ['#f1f3f4', '#007f8c', '#00414b'], 'crest'),
+            lc_gt3('echo', '#5 LibreCorsa Echo', ['#f1f3f4', '#007f8c', '#3aadb5'], 'echo'),
+            lc_gt3('alp', '#24 Alp Yalay', ['#2ecc71', '#0a0e0c', '#f0f0ec'], 'alp_green'),
+            lc_gt3('alp_dark', '#24 Alp Yalay Dark', ['#0d1712', '#2ecc71', '#f0f0ec'], 'alp_dark'),
+            lc_gt3('nord_cobalt', '#17 Svalbrik Racing', ['#0044a2', '#f1f3f4', '#ffc91f'], 'svalbrik'),
+            lc_gt3('vermilion', '#28 Roscorvo GT', ['#b00f16', '#f2e8d2', '#f0b545'], 'roscorvo'),
+            lc_gt3('halvorn_dusk', '#44 Halvorn Endurance', ['#e05319', '#131b2e', '#f1eee6'], 'halvorn'),
+            lc_gt3('pine_heritage', '#62 Keldberg GT', ['#15452b', '#e9dabb', '#c87d42'], 'keldberg'),
+            lc_gt3('obsidian_volt', '#88 Dornvek Carbon', ['#141820', '#b34dff', '#8d98a8'], 'dornvek_violet'),
+        ],
+        'credit': {
+            'author': 'LibreCorsa', 'url': 'https://librecorsa.org',
+            'license': 'AGPL-3.0 or later, with additional terms',
+            'licenseUrl': 'https://github.com/librecorsa/lc-gt3/blob/main/LICENSE',
+            'note': 'LC-GT3 by LibreCorsa, © 2026 Alp Yalay, unchanged. Its source: github.com/librecorsa/lc-gt3. '
+                    'Engine sound mixed from recordings by Pessio Garage and iballobar13.',
         },
     },
 }
@@ -162,20 +253,80 @@ def pack(package, c):
     return made
 
 
+def pack_car(package, c):
+    car = c['id']
+    made = os.path.join(TO, package + '.making')
+    shutil.rmtree(made, ignore_errors=True)
+    home = os.path.join(made, car)
+    os.makedirs(home)
+    source = lambda file: os.path.join(FROM, file)  # noqa: E731
+    shutil.copyfile(source(c['model']), os.path.join(home, car + '.glb'))
+    shutil.copyfile(source(c['pictures'] + '/thumb.webp'), os.path.join(home, 'thumb.webp'))
+    for name, file in c.get('texts', {}).items():
+        shutil.copyfile(source(file), os.path.join(made, name))
+    shutil.copytree(source(c['sound']), os.path.join(home, 'audio'))
+    if 'pops' in c:
+        file = os.path.join(home, 'audio/manifest.json')
+        with open(file, encoding='utf-8') as f:
+            bank = json.load(f)
+        with open(file, 'w', encoding='utf-8') as f:
+            json.dump({**bank, 'popTuning': c['pops']}, f, ensure_ascii=False)
+    baked = {}
+    if 'baked' in c:
+        folder = os.path.join(made, 'baked')
+        subprocess.run(['npx', 'tsx', os.path.join(ROOT, 'native/packaging/content/bake-liveries.ts'), c['baked'], folder],
+                       check=True, cwd=ROOT)
+        with open(os.path.join(folder, 'liveries.json'), encoding='utf-8') as f:
+            baked = {skin['id']: skin for skin in json.load(f)}
+    skins = []
+    for skin in c['skins']:
+        at = f'{car}/skins/{skin["id"]}'
+        os.makedirs(os.path.join(made, at))
+        thumb = source(f'{c["pictures"]}/thumbs/{skin.get("thumb", skin["id"])}.webp')
+        shutil.copyfile(thumb, os.path.join(made, at, 'thumb.webp'))
+        out = {key: skin[key] for key in ('id', 'name', 'swatch') if key in skin}
+        if 'paint' in skin:
+            for name, file in zip(('picture', 'finish'), skin['paint']):
+                shutil.copyfile(source(file), os.path.join(made, at, name + '.webp'))
+            out['paint'] = {'picture': f'{at}/picture.webp', 'finishPicture': f'{at}/finish.webp'}
+        else:
+            web = skin.get('thumb', skin['id'])
+            painted = baked.get(web)
+            shutil.copyfile(os.path.join(made, 'baked', web + '.webp') if painted else source(skin['atlas']),
+                            os.path.join(made, at, 'atlas.webp'))
+            out['paint'] = {'atlas': f'{at}/atlas.webp', **({'wingPanel': True} if skin.get('wingPanel') else {}),
+                            **({key: painted[key] for key in ('finish', 'carbon')} if painted else {})}
+        skins.append(out)
+    shutil.rmtree(os.path.join(made, 'baked'), ignore_errors=True)
+    manifest = {
+        'format': 1, 'id': package, 'name': c['title'], 'version': '1.0.0', 'description': c['sub'],
+        'credit': c['credit'],
+        'cars': [{
+            **{key: c[key] for key in ('id', 'title', 'sub', 'badge', 'classId', 'year', 'physics')},
+            'model': f'{car}/{car}.glb', 'skins': skins, **({'look': c['look']} if 'look' in c else {}),
+            'sound': {'dir': f'{car}/audio', 'limiterRpm': c['limiterRpm']},
+        }],
+    }
+    with open(os.path.join(made, 'mod.json'), 'w', encoding='utf-8') as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    return made
+
+
 def copy(to):
     """All of them for a release's build: one that is missing stops it"""
-    missing = [p for p in (*CIRCUITS, *READY) if not os.path.isfile(os.path.join(TO, p, 'mod.json'))]
+    every = (*CARS, *CIRCUITS, *READY)
+    missing = [p for p in every if not os.path.isfile(os.path.join(TO, p, 'mod.json'))]
     if missing:
         sys.exit(f'Not in {TO}: {", ".join(missing)}. Make them first (see the top of {__file__})')
     shutil.rmtree(to, ignore_errors=True)
-    for package in (*CIRCUITS, *READY):
+    for package in every:
         shutil.copytree(os.path.join(TO, package), os.path.join(to, package))
 
 
 def main():
     if sys.argv[1:2] == ['--copy'] and len(sys.argv) == 3:
         return copy(sys.argv[2])
-    wanted = sys.argv[1:] or [*CIRCUITS, *READY]
+    wanted = sys.argv[1:] or [*CARS, *CIRCUITS, *READY]
     for package in wanted:
         if package in READY:
             made = os.path.join(TO, package + '.making')
@@ -187,6 +338,8 @@ def main():
             manifest['credit']['note'] = READY[package]['note']
             with open(file, 'w', encoding='utf-8') as f:
                 json.dump(manifest, f, ensure_ascii=False, indent=2)
+        elif package in CARS:
+            made = pack_car(package, CARS[package])
         else:
             made = pack(package, CIRCUITS[package])
         done = os.path.join(TO, package)

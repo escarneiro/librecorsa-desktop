@@ -1386,6 +1386,8 @@ std::optional<ModCar> modCarOf(const std::filesystem::path& model) {
         for (const Json& skin : entry.value("skins", Json::array()))
             car.skins.push_back({skin.at("name").get<std::string>(),
                                  skin.value("swatch", std::vector<std::string>{})});
+        if (entry.contains("look"))
+            car.look = carLookOf(entry.at("look").dump());
         return car;
     });
 }

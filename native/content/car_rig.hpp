@@ -4,6 +4,7 @@
 #include "content/car_driver.hpp"
 #include "content/car_fumes.hpp"
 #include "content/car_lamps.hpp"
+#include "content/car_look.hpp"
 #include "content/model.hpp"
 #include "content/tyre_seating.hpp"
 #include "sim/car_pose.hpp"
@@ -25,8 +26,9 @@ public:
     /// @param seat how the body, and all on it but the wheels, stands against the model's
     /// @param wheelLock how far the steering wheel turns lock to lock (degrees), as CarData::wheelLock
     /// @param middle CarShape::middle
+    /// @param look where its views are, if it says so
     explicit CarRig(const Model& model, const BodySeat& seat = {}, double wheelLock = 360.0,
-                    double middle = 0.0);
+                    double middle = 0.0, const CarLook& look = {});
 
     /// From each node's space to the world
     /// @param shape has the place of the axles
@@ -68,7 +70,7 @@ public:
     }
 
 private:
-    void placeEyes(const Model& model);
+    void placeEyes(const Model& model, const CarLook& look);
 
     struct Corner {
         std::optional<std::size_t> wheel;

@@ -78,7 +78,8 @@ namespace {
 
 std::unique_ptr<CarRig> rigOf(const LoadedCar& car) {
     const CarData data = car.data.value_or(CarData{});
-    return std::make_unique<CarRig>(car.model, car.seat, data.wheelLock, shapeOf(data).middle);
+    return std::make_unique<CarRig>(car.model, car.seat, data.wheelLock, shapeOf(data).middle,
+                                    car.mod ? car.mod->look : CarLook{});
 }
 
 std::vector<std::unique_ptr<CarRig>> rigsOf(const std::vector<LoadedFieldCar>& field) {

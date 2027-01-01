@@ -274,6 +274,27 @@ struct SoundBankManifest {
     std::optional<double> popMinRpm;
     std::optional<double> crackleMinRpm;
     std::optional<double> downshiftPopChance;
+    /// `popTuning`, this game's own: the web has it in its code for a car of its own (SoundBankPopTuning),
+    /// and these for all others
+    struct Pops {
+        double downshiftGain = 0.42;
+        double liftGain = 0.4;
+        double crackleGain = 0.28;
+        /// By chance between the two, for each
+        std::array<double, 2> gainJitter{0.88, 1.08};
+        std::array<double, 2> pitchRange{0.95, 1.05};
+        /// (s)
+        std::array<double, 2> downshiftDelay{0.04, 0.08};
+        std::array<double, 2> cooldown{0.12, 0.18};
+        double liftCooldown = 0.25;
+        double maxLiftBurst = 3.0;
+        std::array<double, 2> liftBurstGap{0.06, 0.15};
+        double cracklePerSecond = 3.5;
+        double liftTimerOnDownshift = 0.65;
+        /// In place of `downshiftPopChance`
+        std::optional<double> downshiftChance;
+    };
+    Pops pops;
     /// What it has that plays otherwise here than in the web version, one line each (none for the banks at hand)
     std::vector<std::string> notes;
 

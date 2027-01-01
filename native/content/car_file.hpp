@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/car_look.hpp"
 #include "sim/car_data.hpp"
 
 #include <filesystem>
@@ -58,6 +59,8 @@ struct ModCar {
     };
     /// Its liveries, the first the one it wears
     std::vector<Skin> skins;
+    /// Only a car of LibreCorsa's own says it
+    CarLook look;
 };
 
 /// What the menus show of the car a model in a mod's folder belongs to; none for a model outside a mod

@@ -125,7 +125,7 @@ public:
     /// @param frame which of the frames in flight this is; the card has finished its last one
     void renewPictures(VkCommandBuffer commands, std::size_t frame);
 
-    /// One of its liveries on the card: other colour textures for some materials
+    /// One of its liveries on the card: other colour textures for some materials, and another finish
     class Paint {
     public:
         /// @param of has to last as long as this
@@ -136,6 +136,8 @@ public:
 
     private:
         std::vector<std::unique_ptr<TextureImage>> images_;
+        /// Of those with a finish of their own
+        std::vector<std::unique_ptr<Buffer>> coats_;
         std::optional<Descriptors> descriptors_;
         /// As ModelParts::looks()
         std::vector<VkDescriptorSet> sets_;
@@ -145,9 +147,17 @@ private:
     void loadGeometry(Upload& upload, const Model& model, const CarLevels* levels);
     void loadMaterials(Upload& upload, const Model& model);
     void createLooks(const Model& model);
-    /// @param colour in place of the model's own colour texture; none to keep it
+    /// In place of a material's own pictures
+    struct Repaint {
+        /// None to keep it
+        const TextureImage* colour = nullptr;
+        /// How rough, how metallic and how lacquered it is
+        const TextureImage* finish = nullptr;
+        /// Its Coat, if it isn't the material's own
+        const Buffer* coat = nullptr;
+    };
     void writeTextures(const Descriptors& descriptors, VkDescriptorSet set, std::size_t material,
-                       const TextureImage* colour) const;
+                       const Repaint& repaint) const;
 
     const Device& device_;
     const SurfaceMaps& surfaces_;
@@ -163,6 +173,8 @@ private:
     std::vector<std::unique_ptr<TextureImage>> dataTextures_;
     /// For materials without a texture: changes nothing
     std::optional<TextureImage> white_;
+    /// The Coat that says a material keeps its own
+    std::optional<Buffer> bare_;
     /// To be put on the card, by texture, and for each frame in flight what it reads them from
     std::map<std::size_t, Image> renewed_;
     std::map<std::size_t, std::vector<std::unique_ptr<Buffer>>> staged_;

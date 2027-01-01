@@ -164,6 +164,8 @@ GameContent readGameContent(const ContentPlaces& places);
 struct ShippedCredit {
     std::string name;
     ManifestCredit credit;
+    /// A car, not a circuit
+    bool car = false;
 };
 /// By name. Read from the folder itself: a player's own copy of one takes nobody's credit away.
 /// @param shipped as in ContentPlaces

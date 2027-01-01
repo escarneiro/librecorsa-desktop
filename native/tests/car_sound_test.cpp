@@ -312,6 +312,31 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     CHECK(read.viewTone[lcd::kInside]->shelfDb == -6.0);
     CHECK(read.limiterRetrigger == 0.7);
     CHECK(read.notes.empty());
+    // Pops as the web has them, unless the bank tunes them
+    CHECK(read.pops.downshiftGain == 0.42);
+    CHECK(!read.pops.downshiftChance);
+    const lcd::SoundBankManifest::Pops pops = lcd::readBankManifest("{" + engine + R"(, "popTuning": {
+        "downshiftGain": 0.19, "liftGain": 0.2, "crackleGain": 0.14, "gainJitter": [0.76, 1.12], "pitchRange": [0.91, 1.09],
+        "downshiftChance": 0.35, "downshiftDelayRangeS": [0.035, 0.105], "cooldownRangeS": [0.24, 0.44], "liftCooldownS": 0.38,
+        "maxLiftBurstCount": 2, "liftBurstGapRangeS": [0.11, 0.24], "crackleRatePerS": 1.4, "liftTimerOnDownshiftS": 0.4}})")
+                                                  .pops;
+    CHECK(pops.downshiftGain == 0.19);
+    CHECK(pops.liftGain == 0.2);
+    CHECK(pops.crackleGain == 0.14);
+    CHECK(pops.gainJitter == std::array<double, 2>{0.76, 1.12});
+    CHECK(pops.pitchRange == std::array<double, 2>{0.91, 1.09});
+    CHECK(pops.downshiftChance == 0.35);
+    CHECK(pops.downshiftDelay == std::array<double, 2>{0.035, 0.105});
+    CHECK(pops.cooldown == std::array<double, 2>{0.24, 0.44});
+    CHECK(pops.liftCooldown == 0.38);
+    CHECK(pops.maxLiftBurst == 2.0);
+    CHECK(pops.liftBurstGap == std::array<double, 2>{0.11, 0.24});
+    CHECK(pops.cracklePerSecond == 1.4);
+    CHECK(pops.liftTimerOnDownshift == 0.4);
+    CHECK(refusal("{" + engine + R"(, "popTuning": {"gainJitter": 1, "loud": 2}})") ==
+          "Sound bank: manifest.json can't be played:\n  popTuning.loud: not a part of it\n  "
+          "popTuning.gainJitter: not two "
+          "numbers");
     // Sweeps without one are none
     CHECK(!read.granular);
     CHECK(read.files() ==

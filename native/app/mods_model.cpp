@@ -181,7 +181,7 @@ QVariantMap creditRow(const ShippedCredit& c) {
                    linked(c.credit.license, c.credit.licenseUrl) + ".";
     if (c.credit.note)
         lead += " " + QString::fromStdString(*c.credit.note).toHtmlEscaped();
-    return {{"title", QString::fromStdString(c.name)}, {"lead", lead}};
+    return {{"title", QString::fromStdString(c.name)}, {"lead", lead}, {"car", c.car}};
 }
 
 bool comesWithGame(const ContentPackage& p) {

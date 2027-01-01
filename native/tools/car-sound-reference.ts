@@ -26,7 +26,7 @@
  * marked `stereo`, the right channel's. In the others the right is the same (checked here).
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
@@ -932,9 +932,11 @@ function drives(): Drive[] {
     own.folder = path.resolve(process.env.BANK);
     // (Its files' names, to wait for those there to be decoded)
     const manifest = JSON.parse(readFileSync(`${own.folder}/manifest.json`, "utf8"));
+    // Loops in stereo
+    if (/"channels":2/.test(JSON.stringify(manifest))) own.stereo = true;
     own.bank = {
       manifest,
-      files: filesOf(manifest).map((name) => ({ name, frames: 0, channels: 1, tone: 0, seed: 0, present: existsSync(`${own.folder}/${name}`) })),
+      files: filesOf(manifest).map((name) => ({ name, frames: 0, channels: 1, tone: 0, seed: 0, present: existsSync(`${own.folder}/${name}`), bytes: existsSync(`${own.folder}/${name}`) ? statSync(`${own.folder}/${name}`).size : 0 })),
     };
     if (!process.env.OUT) throw new Error("BANK wants OUT: a bank of one's own is never stored with the others");
     list.push(own);
@@ -1013,8 +1015,10 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
   // Files decoded so far: a made-up bank is loaded once every file it has is
   let decodes = 0;
   const decode = ctx.decodeAudioData.bind(ctx);
-  ctx.decodeAudioData = ((data: ArrayBuffer) =>
+  const bytesOf = new Map<AudioBuffer, number>();
+  ctx.decodeAudioData = ((data: ArrayBuffer, bytes = data.byteLength) =>
     decode(data).then((b) => {
+      bytesOf.set(b, bytes);
       decodes++;
       return b;
     })) as typeof ctx.decodeAudioData;
@@ -1024,12 +1028,20 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
     assetDir: d.car === "madeup" || d.car === "local" ? "/bank/" : "/none/",
     limiterRpm: d.limiterRpm,
     physicsLimiterRpm: d.physicsLimiterRpm,
+    // The game's own cars have it in their bank here
+    popTuning: (d.bank?.manifest as { popTuning?: object } | undefined)?.popTuning,
   });
   engine.init();
   // Until every file is decoded: the bank (both views) or the WAV loops
+  let seen = 0;
+  let since = 0;
   const loaded = () => {
     if (d.car === "madeup" || d.car === "local") {
-      return engine.engineVoice === "bank" && engine.lc26 && decodes === d.bank!.files.filter((f) => f.present).length;
+      const wanted = d.bank!.files.filter((f) => f.present).length;
+      if (d.car === "madeup") return engine.engineVoice === "bank" && engine.lc26 && decodes === wanted;
+      // (One of one's own may use a file twice: until no more come)
+      if (decodes !== seen) [seen, since] = [decodes, performance.now()];
+      return engine.engineVoice === "bank" && engine.lc26 && decodes >= wanted && performance.now() - since > 1000;
     }
     if (d.car === "synth") return engine.engineVoice === "synth" && !engine.isLoadingSamples;
     return engine.engineVoice === "samples";
@@ -1041,6 +1053,11 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
   if (d.car === "madeup") {
     const order = new Map(d.bank!.files.map((f) => [f.frames, (d.bank!.manifest.oneshots as { file: string }[]).findIndex((o) => o.file === f.name)]));
     for (const list of engine.lc26.oneshots.values()) list.sort((a: AudioBuffer, b: AudioBuffer) => order.get(a.length)! - order.get(b.length)!);
+  }
+  // (One of one's own: by their files' sizes)
+  if (d.car === "local") {
+    const order = new Map((d.bank!.files as (BankFile & { bytes?: number })[]).map((f) => [f.bytes, (d.bank!.manifest.oneshots as { file: string }[]).findIndex((o) => o.file === f.name)]));
+    for (const list of engine.lc26.oneshots.values()) list.sort((a: AudioBuffer, b: AudioBuffer) => order.get(bytesOf.get(a))! - order.get(bytesOf.get(b))!);
   }
   const frame = (k: number) => {
     const f = d.frames[k];
@@ -1140,7 +1157,7 @@ async function main() {
         const again = Float32Array.from(await once());
         for (let i = 0; i < samples.length; i++) {
           const off = Math.abs(again[i] - samples[i]);
-          const step = Math.floor(i / KEPT);
+          const step = Math.floor(i / KEPT) % d.frames.length;
           if (off > (spread[step] ?? 0)) spread[step] = off;
         }
       }

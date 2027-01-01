@@ -26,7 +26,63 @@ Image readImage(const std::filesystem::path& file) {
     return decodeImage(std::as_bytes(std::span(bytes)));
 }
 
+const PaintFinish kGloss{};
+
+/// The lacquer over a paint map's picture, which has no channel left for it (LACQUER_ROUGHNESS)
+const PaintFinish kPictured{.roughness = 1.0,
+                            .metallic = 1.0,
+                            .clearcoat = 1.0,
+                            .clearcoatRoughness = 0.05,
+                            .specular = 1.0,
+                            .bumps = 1.0};
+
+/// The material that wears a paint map (PAINT_MAP_MATERIALS)
+constexpr const char* kPaintMapMaterial = "body_paint_primary";
+
 } // namespace
+
+PaintFinish paintFinish(const std::string& name) {
+    static const std::map<std::string, PaintFinish> known{
+        {"gloss", kGloss},
+        {"satin", {0.34, 0.18, 0.32, 0.18, 0.24, 0.85}},
+        {"matte", {0.62, 0.08, 0.06, 0.48, 0.14, 0.35}},
+        {"metallic", {0.24, 0.62, 0.68, 0.11, 0.48, 0.85}},
+        {"chrome", {0.18, 0.76, 0.84, 0.07, 0.56, 0.85}},
+    };
+    const auto found = known.find(name);
+    return found == known.end() ? kGloss : found->second;
+}
+
+const ProjectedPaint* projectedPaint(const std::string& material) {
+    static const ProjectedPaint amg{
+        .low = {-1.03, 0.07, -2.28},
+        .high = {1.03, 1.25, 2.38},
+        .wingRearZ = -1.80,
+        .wingMinY = 1.00,
+        .hoodStartZ = 0.55,
+        .hoodMinY = 0.50,
+        .splitterMaxY = 0.185,
+        .splitterMinZ = 2.02,
+        .wingPanel = std::array{24.0 / 2048.0, 846.0 / 2048.0, 840.0 / 2048.0, 124.0 / 2048.0},
+    };
+    static const ProjectedPaint lmdh{
+        .low = {-1.01, 0.20, -2.41},
+        .high = {1.01, 1.16, 2.69},
+        .wingRearZ = -1.94,
+        .wingMinY = 0.85,
+        .hoodStartZ = 1.25,
+        .hoodMinY = 0.40,
+        .flips = true,
+    };
+    static const std::map<std::string, const ProjectedPaint*> known{
+        {"MI_Mercedes_AMG_GT3_Evo_Livery", &amg},
+        {"paint_primary", &lmdh},
+        {"paint_accent", &lmdh},
+        {"paint_secondary", &lmdh},
+    };
+    const auto found = known.find(material);
+    return found == known.end() ? nullptr : found->second;
+}
 
 std::string skinId(const ContentCar& car, const ManifestSkin& skin) {
     return "mod:" + car.mod.packageId + "/" + skin.id;
@@ -57,9 +113,19 @@ std::filesystem::path skinPicture(const ContentCar& car, const ManifestSkin& ski
 }
 
 std::optional<Livery> liveryOf(const ContentCar& car, const ManifestSkin& skin) {
-    if (car.skins.empty() || car.skins.front().id == skin.id)
+    if (car.skins.empty() || (car.skins.front().id == skin.id && !skin.laidOn && !skin.picture))
         return std::nullopt;
-    return Livery{skinFolder(car, skin), skin.files, skin.variant.value_or("base")};
+    Livery out{
+        .folder = skinFolder(car, skin), .files = skin.files, .variant = skin.variant.value_or("base")};
+    if (skin.laidOn)
+        out.atlas =
+            Livery::Atlas{car.package / *skin.laidOn, paintFinish(skin.laidOnFinish.value_or("gloss")),
+                          skin.wingPanel, skin.carbon.value_or(0.7)};
+    if (skin.picture)
+        out.mapped = Livery::Mapped{car.package / *skin.picture, std::nullopt};
+    if (out.mapped && skin.finishPicture)
+        out.mapped->finish = car.package / *skin.finishPicture;
+    return out;
 }
 
 LiverySlots liverySlotsOf(const Model& model) {
@@ -67,6 +133,18 @@ LiverySlots liverySlotsOf(const Model& model) {
     const ThreeTree tree = threeTree(model, "");
     const Json extras = carNotes(model, tree);
 
+    for (std::size_t m = 0; m < model.materials.size(); m++) {
+        const Material& material = model.materials[m];
+        if (material.unlit)
+            continue;
+        if (material.name == kPaintMapMaterial)
+            out.mapped.push_back(m);
+        const ProjectedPaint* projection = projectedPaint(material.name);
+        if (projection == nullptr || (out.projection != nullptr && out.projection != projection))
+            continue;
+        out.projection = projection;
+        out.projected.push_back(m);
+    }
     if (const auto maps = extras.find("skinMaps"); maps != extras.end() && maps->is_object()) {
         std::vector<bool> used(model.materials.size(), false);
         for (const Node& node : model.nodes)
@@ -134,7 +212,43 @@ LiveryPaint readLivery(const LiverySlots& of, const std::optional<Livery>& liver
             }
         }
         if (at->second)
-            out.coats.push_back({slot.material, *at->second});
+            out.coats.push_back({.material = slot.material,
+                                 .image = *at->second,
+                                 .finishImage = std::nullopt,
+                                 .finish = std::nullopt});
+    }
+    const auto picture = [&](const std::filesystem::path& file) -> std::optional<std::size_t> {
+        try {
+            out.images.push_back(readImage(file));
+            return out.images.size() - 1;
+        } catch (const std::exception& e) {
+            out.notes.push_back("Livery picture " + file.string() + ": " + e.what() +
+                                "; the model's own paint stays");
+            return std::nullopt;
+        }
+    };
+    if (livery->atlas && !of.projected.empty()) {
+        if (const auto image = picture(livery->atlas->file))
+            for (const std::size_t m : of.projected)
+                out.coats.push_back({.material = m,
+                                     .image = *image,
+                                     .finishImage = std::nullopt,
+                                     .finish = livery->atlas->finish,
+                                     .projection = of.projection,
+                                     .wingPanel = livery->atlas->wingPanel && of.projection->wingPanel,
+                                     .carbon = livery->atlas->carbon});
+    }
+    if (livery->mapped && !of.mapped.empty()) {
+        if (const auto image = picture(livery->mapped->picture)) {
+            const auto finish = livery->mapped->finish ? picture(*livery->mapped->finish) : std::nullopt;
+            PaintFinish plain = kGloss;
+            plain.bumps = 1.0;
+            for (const std::size_t m : of.mapped)
+                out.coats.push_back({.material = m,
+                                     .image = *image,
+                                     .finishImage = finish,
+                                     .finish = finish ? kPictured : plain});
+        }
     }
     return out;
 }

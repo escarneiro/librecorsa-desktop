@@ -53,16 +53,17 @@ struct MaterialConstants {
     std::array<float, 4> nap;
     /// How much of what is around it reflects, and whether its picture says how rough and how metallic it is
     std::array<float, 4> shows;
-    /// Where three of its pictures lie: PicturePlace's rows for each, and what is added after them
+    /// Where four of its pictures lie: PicturePlace's rows for each, and what is added after them
     std::array<float, 4> metalRoughAt;
     std::array<float, 4> specularAt;
     std::array<float, 4> coatAt;
     std::array<float, 4> plus;
+    std::array<float, 4> bumpAt;
     std::array<float, 4> coatPlus;
     /// WetLook
     std::array<float, 4> wet;
 };
-static_assert(sizeof(MaterialConstants) == 288, "as model.glsl's Material, whose vec4 rounds its size up");
+static_assert(sizeof(MaterialConstants) == 304, "as model.glsl's Material, whose vec4 rounds its size up");
 /// A cut-out's cut where its edges cover some of the samples, against its own: a pixel right at the cut would
 /// be left out else, and fences and crowns come out thinner (alpha-coverage.ts)
 constexpr double kCoverageCut = 0.7;
@@ -84,6 +85,41 @@ std::array<std::optional<std::size_t>, kTextures> texturesOf(const Material& m) 
 
 /// And its surface's detail after them
 constexpr std::uint32_t kDetailBinding = kTextures;
+
+/// And a livery's coat
+constexpr std::uint32_t kCoatBinding = kDetailBinding + 1;
+
+/// As model.frag's Coat
+struct CoatConstants {
+    std::array<float, 4> low;
+    std::array<float, 4> high;
+    std::array<float, 4> zones;
+    std::array<float, 4> front;
+    std::array<float, 4> wingPanel;
+    std::array<float, 4> finish;
+    std::array<float, 4> kind;
+};
+
+CoatConstants coatOf(const LiveryPaint::Coat& coat) {
+    const auto all = [](double a, double b, double c, double d) {
+        return std::array{static_cast<float>(a), static_cast<float>(b), static_cast<float>(c),
+                          static_cast<float>(d)};
+    };
+    CoatConstants out{};
+    if (const ProjectedPaint* p = coat.projection) {
+        out.low = all(p->low[0], p->low[1], p->low[2], coat.wingPanel ? 1.0 : 0.0);
+        out.high = all(p->high[0], p->high[1], p->high[2], coat.carbon);
+        out.zones = all(p->wingRearZ, p->wingMinY, p->hoodStartZ, p->hoodMinY);
+        out.front = all(p->splitterMaxY, p->splitterMinZ, p->flips ? 1.0 : 0.0, 0.0);
+        if (p->wingPanel)
+            out.wingPanel =
+                all((*p->wingPanel)[0], (*p->wingPanel)[1], (*p->wingPanel)[2], (*p->wingPanel)[3]);
+    }
+    const PaintFinish& f = *coat.finish;
+    out.finish = all(f.roughness, f.metallic, f.clearcoat, f.clearcoatRoughness);
+    out.kind = all(coat.projection != nullptr ? 1.0 : 2.0, f.specular, f.bumps, 0.0);
+    return out;
+}
 
 /// Whether each of them is a picture or numbers
 constexpr std::array<TextureImage::Holds, kTextures> kHolds{
@@ -177,12 +213,14 @@ MaterialConstants constantsOf(const Material& m) {
     out.metalRoughAt = turnOf(m.metallicRoughnessPlace);
     out.specularAt = turnOf(m.specularPlace);
     out.coatAt = turnOf(m.clearcoatPlace);
+    out.bumpAt = turnOf(m.normalPlace);
     const auto offset = [](const PicturePlace& place, std::size_t i) {
         return static_cast<float>(place.offset[i]);
     };
     out.plus = {offset(m.metallicRoughnessPlace, 0), offset(m.metallicRoughnessPlace, 1),
                 offset(m.specularPlace, 0), offset(m.specularPlace, 1)};
-    out.coatPlus = {offset(m.clearcoatPlace, 0), offset(m.clearcoatPlace, 1), 0.0F, 0.0F};
+    out.coatPlus = {offset(m.clearcoatPlace, 0), offset(m.clearcoatPlace, 1), offset(m.normalPlace, 0),
+                    offset(m.normalPlace, 1)};
     out.wet = soaked(m.wet);
     if (m.groundDetail) {
         out.closer = four(m.groundDetail->mean, m.groundDetail->tile);
@@ -198,7 +236,8 @@ bool hasFinishes(const Material& m) {
     const PicturePlace& place = m.metallicRoughnessPlace;
     return m.finish.surface != CarSurface::None || m.finish.nap || m.finish.brushed ||
            m.finish.reflection != 1.0 || !m.metalnessFromTexture || !m.roughnessFromTexture ||
-           m.specularTexture || m.clearcoatTexture || place.rows() != PicturePlace{}.rows();
+           m.specularTexture || m.clearcoatTexture || place.rows() != PicturePlace{}.rows() ||
+           m.normalPlace.rows() != PicturePlace{}.rows();
 }
 
 struct Ball {
@@ -369,6 +408,9 @@ void ModelParts::loadMaterials(Upload& upload, const Model& model) {
     materials_.emplace(device_, std::span(constants).size_bytes(),
                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | kFilled, Buffer::Memory::Card);
     upload.fill(*materials_, std::as_bytes(std::span(constants)));
+    bare_.emplace(device_, sizeof(CoatConstants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Buffer::Memory::Shared);
+    const CoatConstants none{};
+    bare_->write(std::as_bytes(std::span(&none, 1)));
     white_.emplace(device_, upload, Image{1, 1, {255, 255, 255, 255}}, Texture{},
                    TextureImage::Holds::Colour);
 }
@@ -376,12 +418,13 @@ void ModelParts::loadMaterials(Upload& upload, const Model& model) {
 void ModelParts::createLooks(const Model& model) {
     constexpr VkDescriptorType texture = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     const auto looks = static_cast<std::uint32_t>(model.materials.size() + 1);
-    const std::array sizes{
-        VkDescriptorPoolSize{texture, looks * (static_cast<std::uint32_t>(kTextures) + 1)}};
+    const std::array sizes{VkDescriptorPoolSize{texture, looks * (static_cast<std::uint32_t>(kTextures) + 1)},
+                           VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, looks}};
     descriptors_.emplace(device_, looks, sizes);
-    std::array<VkDescriptorSetLayoutBinding, kTextures + 1> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, kTextures + 2> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); i++)
-        bindings[i] = {i, texture, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        bindings[i] = {i, i == kCoatBinding ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : texture, 1,
+                       VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     textureLayout_ = descriptors_->layout(bindings);
     for (std::size_t i = 0; i <= model.materials.size(); i++) {
         const Material m = i < model.materials.size() ? model.materials[i] : Material{};
@@ -396,18 +439,24 @@ void ModelParts::createLooks(const Model& model) {
         looks_.push_back({set, m.doubleSided, static_cast<float>(m.depthBias), m.depthWrite,
                           m.alphaMode == AlphaMode::Mask, m.coverage, m.coverage && m.sparse,
                           m.alphaMode == AlphaMode::Blend, i < model.materials.size() ? m.drawOrder : 0});
-        writeTextures(*descriptors_, set, i, nullptr);
+        writeTextures(*descriptors_, set, i, {});
     }
 }
 
 void ModelParts::writeTextures(const Descriptors& descriptors, VkDescriptorSet set, std::size_t material,
-                               const TextureImage* colour) const {
+                               const Repaint& repaint) const {
     constexpr VkDescriptorType texture = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    const Pictures& pictures = pictures_[material];
+    std::array<const TextureImage*, kTextures> textures = pictures_[material].textures;
+    if (repaint.colour != nullptr)
+        textures[0] = repaint.colour;
+    if (repaint.finish != nullptr)
+        textures[1] = textures[6] = repaint.finish;
     for (std::uint32_t t = 0; t < kTextures; t++)
-        descriptors.write(set, t, texture,
-                          (t == 0 && colour != nullptr ? colour : pictures.textures[t])->descriptor());
-    descriptors.write(set, kDetailBinding, texture, surfaces_.descriptor(pictures.detail));
+        descriptors.write(set, t, texture, textures[t]->descriptor());
+    descriptors.write(set, kCoatBinding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                      VkDescriptorBufferInfo{(repaint.coat != nullptr ? *repaint.coat : *bare_).handle(), 0,
+                                             VK_WHOLE_SIZE});
+    descriptors.write(set, kDetailBinding, texture, surfaces_.descriptor(pictures_[material].detail));
 }
 
 void ModelParts::bind(VkCommandBuffer commands) const {
@@ -420,25 +469,43 @@ void ModelParts::bind(VkCommandBuffer commands) const {
 ModelParts::Paint::Paint(const Device& device, const ModelParts& of, const LiveryPaint& paint) {
     for (const Look& look : of.looks_)
         sets_.push_back(look.textures);
-    std::map<std::size_t, std::size_t> coats;
-    for (const LiveryPaint::Coat& coat : paint.coats)
-        coats.insert_or_assign(coat.material, coat.image);
+    std::map<std::size_t, const LiveryPaint::Coat*> coats;
+    std::set<std::size_t> numbers;
+    for (const LiveryPaint::Coat& coat : paint.coats) {
+        coats.insert_or_assign(coat.material, &coat);
+        if (coat.finishImage)
+            numbers.insert(*coat.finishImage);
+    }
     if (coats.empty())
         return;
     Upload upload(device);
-    // As the web's: repeating, smooth, with smaller copies
-    for (const Image& image : paint.images)
-        images_.push_back(
-            std::make_unique<TextureImage>(device, upload, image, Texture{}, TextureImage::Holds::Colour));
+    // As the web's: repeating, smooth, with smaller copies. (An atlas is never read past its edges.)
+    for (std::size_t i = 0; i < paint.images.size(); i++)
+        images_.push_back(std::make_unique<TextureImage>(device, upload, paint.images[i], Texture{},
+                                                         numbers.contains(i) ? TextureImage::Holds::Data
+                                                                             : TextureImage::Holds::Colour));
     upload.finish();
     const auto count = static_cast<std::uint32_t>(coats.size());
     const std::array sizes{VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                                count * (static_cast<std::uint32_t>(kTextures) + 1)}};
+                                                count * (static_cast<std::uint32_t>(kTextures) + 1)},
+                           VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count}};
     descriptors_.emplace(device, count, sizes);
-    for (const auto& [material, image] : coats) {
+    for (const auto& [material, coat] : coats) {
+        Repaint repaint{.colour = images_.at(coat->image).get()};
+        if (coat->finish) {
+            const Buffer& made = *coats_.emplace_back(std::make_unique<Buffer>(
+                device, sizeof(CoatConstants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Buffer::Memory::Shared));
+            const CoatConstants constants = coatOf(*coat);
+            coats_.back()->write(std::as_bytes(std::span(&constants, 1)));
+            repaint.coat = &made;
+            // A paint map's finish takes the place of the material's own; without a picture it is the same
+            // all over
+            if (coat->projection == nullptr)
+                repaint.finish = coat->finishImage ? images_.at(*coat->finishImage).get() : &*of.white_;
+        }
         VkDescriptorSet& set = sets_.at(material);
         set = descriptors_->allocate(of.textureLayout_);
-        of.writeTextures(*descriptors_, set, material, images_.at(image).get());
+        of.writeTextures(*descriptors_, set, material, repaint);
     }
 }
 

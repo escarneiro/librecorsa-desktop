@@ -79,7 +79,7 @@ std::optional<CarEye> eyeOf(const Model& model, const char* name) {
 
 /// The models' anchors, and those the web places from the driver's eye (ported-car-model.ts,
 /// onboard-views.ts)
-void CarRig::placeEyes(const Model& model) {
+void CarRig::placeEyes(const Model& model, const CarLook& look) {
     const auto at = [&](DrivingView view) -> std::optional<CarEye>& {
         return eyes_[static_cast<std::size_t>(view)];
     };
@@ -87,8 +87,12 @@ void CarRig::placeEyes(const Model& model) {
     at(DrivingView::Pod) = eyeOf(model, "tcam");
     if (const std::optional<CarEye> eye = eyeOf(model, "cockpit")) {
         at(DrivingView::Cockpit) = eye;
+        at(DrivingView::Cockpit)->position.z += look.cockpitForward;
         // Over the steering wheel's rim. The models' own "dash" leaves the dash out of the picture
         at(DrivingView::Dash) = CarEye{eye->position + Vector3{0.0, -0.05, 0.25}, -8.0 * kPerDegree, 58.0};
+        if (const std::optional<CarLook::OverWheel>& own = look.overWheel)
+            at(DrivingView::Dash) =
+                CarEye{eye->position + own->fromEye, own->pitchDeg * kPerDegree, own->fieldOfViewDeg};
         if (const std::optional<Vector3> place = hoodPlace(model, eye->position))
             at(DrivingView::Hood) = CarEye{*place, kHoodPitch, kHoodFieldOfView};
         std::optional<CarEye>& shoulder = at(DrivingView::Shoulder);
@@ -111,7 +115,7 @@ void CarRig::placeEyes(const Model& model) {
 }
 
 // The steering wheel on the screen turns like the player's own, as far as the car's turns
-CarRig::CarRig(const Model& model, const BodySeat& seat, double wheelLock, double middle)
+CarRig::CarRig(const Model& model, const BodySeat& seat, double wheelLock, double middle, const CarLook& look)
     : driver_(CarDriver::in(model)), lamps_(model, middle),
       fumes_(effectsIn(carNotes(model, threeTree(model, "")))), seat_(seat), bodyPlace_(seat.place()),
       steeringLock_(wheelLock / 2.0 * kPerDegree) {
@@ -131,7 +135,7 @@ CarRig::CarRig(const Model& model, const BodySeat& seat, double wheelLock, doubl
     if (corners_[0].wheel && corners_[2].wheel)
         axlesAhead_ = (corners_[0].centre.z + corners_[2].centre.z) / 2.0;
     steeringWheel_ = find(model, "STEER");
-    placeEyes(model);
+    placeEyes(model, look);
     for (std::size_t i = 0; i < model.nodes.size(); i++) {
         std::optional<std::size_t> at = i;
         while (at &&

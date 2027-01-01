@@ -242,12 +242,16 @@ private:
         m.doubleSided = from.value("doubleSided", m.doubleSided);
         m.baseColorTexture = textureIn(pbr, "baseColorTexture");
         m.metallicRoughnessTexture = textureIn(pbr, "metallicRoughnessTexture");
-        m.normalTexture = textureIn(from, "normalTexture");
+        // Bumps that lie by a second set of coordinates are left out: only a few lamps and carbon weaves have
+        // such
+        if (number(child(from, "normalTexture"), "texCoord").value_or(0) == 0)
+            m.normalTexture = textureIn(from, "normalTexture");
         m.occlusionTexture = textureIn(from, "occlusionTexture");
         m.emissiveTexture = textureIn(from, "emissiveTexture");
         m.specularTexture = textureIn(specular, "specularTexture");
         m.clearcoatTexture = textureIn(clearcoat, "clearcoatTexture");
         m.metallicRoughnessPlace = placeOf(pbr, "metallicRoughnessTexture");
+        m.normalPlace = placeOf(from, "normalTexture");
         m.specularPlace = placeOf(specular, "specularTexture");
         m.clearcoatPlace = placeOf(clearcoat, "clearcoatTexture");
         if (from.contains("extras"))

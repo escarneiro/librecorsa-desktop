@@ -164,6 +164,7 @@ struct Material {
     std::optional<std::size_t> metallicRoughnessTexture;
     PicturePlace metallicRoughnessPlace;
     std::optional<std::size_t> normalTexture;
+    PicturePlace normalPlace;
     std::optional<std::size_t> occlusionTexture;
     std::optional<std::size_t> emissiveTexture;
     /// How much of `specular` is there (its alpha) and of the clearcoat (its red)

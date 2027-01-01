@@ -100,6 +100,8 @@ struct Material {
     vec4 specularAt;
     vec4 coatAt;
     vec4 plus;
+    // Its bumps' rows, whose place is moved by coatPlus.zw
+    vec4 bumpAt;
     vec4 coatPlus;
     // Beside the road (WetKind): its colour once soaked against dry, 0 for what stays dry; its roughness then; and 2 for
     // grass and soil, 1 for what may be, by its colour

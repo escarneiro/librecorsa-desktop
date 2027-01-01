@@ -1,4 +1,5 @@
 // The liveries of mod cars, against the web's own code (tools/livery-reference.ts)
+#include "content/car_file.hpp"
 #include "content/car_livery.hpp"
 #include "content/game_content.hpp"
 #include "content/player_settings.hpp"
@@ -206,6 +207,93 @@ TEST_CASE("liveries: a file that can't be read leaves the model's paint and says
     CHECK(paint.notes[0].find("broken.png") != std::string::npos);
     CHECK(paint.notes[1].find("none.png: no such file") != std::string::npos);
     CHECK(paint.notes[2].find("not a path in the livery's folder") != std::string::npos);
+}
+
+TEST_CASE("liveries: the paint of LibreCorsa's own cars, laid on the body or on its own map") {
+    const Folder folder;
+    const fs::path home = folder.path / "ann.car";
+    for (const char* file : {"ann.car/a.png", "ann.car/b.png", "ann.car/c.png"})
+        folder.write(file, pixel());
+    folder.write("ann.car/car.glb", "glTF");
+    folder.write(
+        "ann.car/mod.json",
+        R"({"format":1,"id":"ann.car","name":"Car","version":"1.0.0","credit":{"author":"Ann","license":"CC BY 4.0"},
+        "cars":[{"id":"car","title":"Car","sub":"A car","badge":"GT","classId":"gt3","year":2020,"model":"car.glb","physics":"amg-gt3","sound":{"car":"amg-gt3"},"look":{"cockpitForward":0.25},"skins":[
+        {"id":"laid","name":"Laid","swatch":["#111111","#222222"],"paint":{"atlas":"a.png","finish":"chrome","wingPanel":true,"carbon":0.3}},
+        {"id":"plain","name":"Plain","swatch":["#111111","#222222"],"paint":{"atlas":"a.png"}},
+        {"id":"mapped","name":"Mapped","swatch":["#111111","#222222"],"paint":{"picture":"b.png","finishPicture":"c.png"}},
+        {"id":"glossy","name":"Glossy","swatch":["#111111","#222222"],"paint":{"picture":"b.png"}}]}]})");
+    ContentPlaces places;
+    places.own = folder.path;
+    const GameContent content = readGameContent(places);
+    REQUIRE(content.packages.size() == 1);
+    INFO((content.packages[0].errors.empty() ? "" : content.packages[0].errors[0]));
+    REQUIRE(content.cars.size() == 1);
+    const ContentCar& car = content.cars[0];
+    REQUIRE(car.skins.size() == 4);
+    const std::optional<ModCar> mod = modCarOf(car.model);
+    REQUIRE(mod);
+    CHECK(mod->look.cockpitForward == 0.25);
+
+    Model body;
+    for (const char* name :
+         {"glass", "MI_Mercedes_AMG_GT3_Evo_Livery", "body_paint_primary", "paint_accent"}) {
+        Material& m = body.materials.emplace_back();
+        m.name = name;
+    }
+    const LiverySlots slots = liverySlotsOf(body);
+    // One way of laying it on, the first's
+    CHECK(slots.projected == std::vector<std::size_t>{1});
+    CHECK(slots.projection == projectedPaint("MI_Mercedes_AMG_GT3_Evo_Livery"));
+    CHECK(slots.mapped == std::vector<std::size_t>{2});
+
+    // The first one's too: the model has no paint of its own
+    const LiveryPaint laid = readLivery(slots, liveryOf(car, car.skins[0]));
+    CHECK(laid.notes.empty());
+    REQUIRE(laid.coats.size() == 1);
+    CHECK(laid.coats[0].material == 1);
+    CHECK(laid.coats[0].projection == slots.projection);
+    CHECK(laid.coats[0].wingPanel);
+    CHECK(laid.coats[0].carbon == 0.3);
+    REQUIRE(laid.coats[0].finish);
+    CHECK(laid.coats[0].finish->metallic == 0.76);
+    CHECK(laid.coats[0].finish->clearcoatRoughness == 0.07);
+
+    const LiveryPaint plain = readLivery(slots, liveryOf(car, car.skins[1]));
+    REQUIRE(plain.coats.size() == 1);
+    CHECK_FALSE(plain.coats[0].wingPanel);
+    CHECK(plain.coats[0].carbon == 0.7);
+    CHECK(plain.coats[0].finish->roughness == paintFinish("gloss").roughness);
+
+    const LiveryPaint mapped = readLivery(slots, liveryOf(car, car.skins[2]));
+    REQUIRE(mapped.coats.size() == 1);
+    CHECK(mapped.coats[0].material == 2);
+    CHECK(mapped.coats[0].projection == nullptr);
+    CHECK(mapped.coats[0].finishImage == 1);
+    CHECK(mapped.images.size() == 2);
+    // The picture says how rough and how metallic
+    CHECK(mapped.coats[0].finish->roughness == 1.0);
+    CHECK(mapped.coats[0].finish->clearcoat == 1.0);
+    const LiveryPaint glossy = readLivery(slots, liveryOf(car, car.skins[3]));
+    REQUIRE(glossy.coats.size() == 1);
+    CHECK_FALSE(glossy.coats[0].finishImage);
+    CHECK(glossy.coats[0].finish->roughness == paintFinish("gloss").roughness);
+    CHECK(glossy.coats[0].finish->bumps == 1.0);
+
+    fs::remove(home / "a.png");
+    const LiveryPaint gone = readLivery(slots, liveryOf(car, car.skins[0]));
+    CHECK(gone.coats.empty());
+    REQUIRE(gone.notes.size() == 1);
+    CHECK(gone.notes[0].find("a.png") != std::string::npos);
+
+    // Each finish is another, and a name nobody knows is the usual one
+    std::set<double> rough;
+    for (const char* name : {"gloss", "satin", "matte", "metallic", "chrome"})
+        rough.insert(paintFinish(name).roughness);
+    CHECK(rough.size() == 5);
+    CHECK(paintFinish("velvet").roughness == paintFinish("gloss").roughness);
+    CHECK(projectedPaint("paint_accent")->flips);
+    CHECK(projectedPaint("glass") == nullptr);
 }
 
 TEST_CASE("liveries: the choices kept are read as the web reads its own") {

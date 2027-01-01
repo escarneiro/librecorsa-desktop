@@ -8,7 +8,7 @@ import "../ui"
 Column {
     id: credits
 
-    /// [{title, lead}]
+    /// [{title, lead, car}]
     property var shipped: []
 
     readonly property bool twoColumns: width >= 2 * 320 + 32
@@ -81,20 +81,36 @@ Column {
         visible: credits.shipped.length > 0
         spacing: 12
 
-        UiText {
-            width: parent.width
-            role: "title"
-            text: "The circuits"
-        }
-        Grid {
-            width: parent.width
-            columns: credits.twoColumns ? 2 : 1
-            columnSpacing: 32
+        Repeater {
+            model: [
+                { heading: "The cars", rows: credits.shipped.filter(c => c.car) },
+                { heading: "The circuits", rows: credits.shipped.filter(c => !c.car) }
+            ]
+            delegate: Column {
+                id: kind
 
-            Repeater {
-                model: credits.shipped
-                delegate: CreditRow {
-                    width: credits.columnWidth
+                required property var modelData
+
+                width: parent.width
+                visible: modelData.rows.length > 0
+                spacing: 12
+
+                UiText {
+                    width: parent.width
+                    role: "title"
+                    text: kind.modelData.heading
+                }
+                Grid {
+                    width: parent.width
+                    columns: credits.twoColumns ? 2 : 1
+                    columnSpacing: 32
+
+                    Repeater {
+                        model: kind.modelData.rows
+                        delegate: CreditRow {
+                            width: credits.columnWidth
+                        }
+                    }
                 }
             }
         }

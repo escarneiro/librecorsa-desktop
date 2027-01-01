@@ -87,6 +87,7 @@ constexpr double kGlassLow = 4.5;
 constexpr double kGlassHigh = 10.0;
 constexpr double kGlassLit = 3.0;
 constexpr double kGlassPictured = 6.0;
+constexpr double kGlassParts = 8.0;
 
 // How a wet road mirrors the tail lamps, and the brake lamps
 constexpr double kTailInRoad = 0.35;
@@ -198,8 +199,15 @@ void Headlamps::placeRear(const std::vector<Place>& lamps) {
 }
 
 Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::string& classId, double middle,
-                     const BodySeat& seat) {
-    const Usual& usual = usualOf(classId);
+                     const BodySeat& seat, const LampPlan* plan) {
+    Usual usual = usualOf(classId);
+    if (plan) {
+        usual.halfWidth = plan->halfWidth;
+        usual.height = plan->height;
+        usual.frontAt = plan->frontAt;
+        usual.flare = plan->flare;
+        usual.rearFlare = plan->rearFlare;
+    }
     any_ = usual.front;
     colour_ = linearOf(usual.colour);
     intensity_ = usual.intensity;
@@ -221,6 +229,15 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
                    {{-usual.rearHalfWidth, rearHeight, usual.rearAt}}});
     else
         placeRear({{{0.0, rearHeight, usual.rearAt}}});
+    if (plan && !plan->rear.empty()) {
+        std::vector<Place> rear;
+        for (const auto& [x, y, z, size] : plan->rear) {
+            rear.push_back({{x, y, z}, size});
+            if (x > 0.01)
+                rear.push_back({{-x, y, z}, size});
+        }
+        placeRear(rear);
+    }
 
     const ThreeTree tree = threeTree(model, "");
     const Json notes = carNotes(model, tree);
@@ -263,7 +280,7 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             to.push_back({at, size});
         }
     }
-    bool measured = false;
+    bool measured = plan != nullptr;
     if (any_ && frontLight) {
         placeFront(frontLights);
         colour_ = hueOf(*frontLight).value_or(colour_);
@@ -440,6 +457,45 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             flare.at.z -= toChassis.z;
 }
 
+void Headlamps::lightParts(Model& model, std::span<const LampIsland> islands) {
+    if (islands.empty())
+        return;
+    // Those of one material together, as they share its picture
+    std::map<std::size_t, std::vector<Glass*>> byMaterial;
+    for (Glass& glass : glass_) {
+        const std::optional<std::size_t>& mesh = model.nodes[glass.node].mesh;
+        if (mesh && model.meshes[*mesh].parts[glass.part].material)
+            byMaterial[*model.meshes[*mesh].parts[glass.part].material].push_back(&glass);
+    }
+    for (const auto& [index, all] : byMaterial) {
+        std::vector<std::array<float, 2>> places;
+        for (const Glass* glass : all) {
+            const MeshPart& part = model.meshes[*model.nodes[glass->node].mesh].parts[glass->part];
+            for (const std::uint32_t corner : part.indices)
+                places.push_back(part.vertices[corner].uv);
+        }
+        // The tail lamps may have the same one
+        Material lit = model.materials[index];
+        const std::optional<std::size_t> own = lit.baseColorTexture;
+        const int size = own ? std::clamp(model.images[model.textures[*own].image].width, 64, 1024) : 512;
+        std::optional<Image> mask = islandMask(places, islands, size);
+        if (!mask)
+            continue;
+        Texture texture = own ? model.textures[*own] : Texture{};
+        texture.image = model.images.size();
+        model.images.push_back(std::move(*mask));
+        lit.emissiveTexture = model.textures.size();
+        lit.emissive = {};
+        model.textures.push_back(texture);
+        for (Glass* glass : all) {
+            model.meshes[*model.nodes[glass->node].mesh].parts[glass->part].material = model.materials.size();
+            glass->parts = true;
+            glass->pictured = false;
+        }
+        model.materials.push_back(std::move(lit));
+    }
+}
+
 Vector3 Headlamps::lifted(const Vector3& lamp) {
     return lamp + Vector3{0.0, kBeamLift, 0.0};
 }
@@ -547,6 +603,7 @@ std::vector<PartGlow> Headlamps::glass(Beam beam, bool lit) const {
         return out;
     for (const Glass& glass : glass_) {
         const double strength = beam == Beam::High  ? kGlassHigh
+                                : glass.parts       ? kGlassParts
                                 : glass.pictured    ? kGlassPictured
                                 : beam == Beam::Low ? kGlassLow
                                                     : kGlassLit;

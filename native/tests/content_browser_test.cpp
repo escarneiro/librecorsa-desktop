@@ -459,6 +459,17 @@ TEST_CASE("what comes with the game: listed after the player's own, never switch
     CHECK(credits[1].name == "Zolder");
     CHECK(credits[0].credit.author == "Ann");
     CHECK(credits[0].credit.note == "Changed.");
+    CHECK_FALSE(credits[0].car);
+    const fs::path car = folder / "shipped" / "bea.coupe";
+    fs::create_directories(car);
+    std::ofstream(car / "coupe.glb") << "glTF";
+    std::ofstream(car / "mod.json")
+        << R"({"format":1,"id":"bea.coupe","name":"Coupe","version":"1.0.0","credit":{"author":"Bea","license":"CC BY 4.0"},)"
+        << R"("cars":[{"id":"coupe","title":"Coupe","sub":"A car","badge":"GT","classId":"gt3","year":2020,"model":"coupe.glb","physics":"amg-gt3","sound":{"car":"amg-gt3"}}]})";
+    const std::vector<ShippedCredit> both = shippedCredits(*places.shipped);
+    REQUIRE(both.size() == 3);
+    CHECK(both[0].name == "Coupe");
+    CHECK(both[0].car);
     CHECK(shippedCredits(folder / "nowhere").empty());
     fs::remove_all(folder);
 }

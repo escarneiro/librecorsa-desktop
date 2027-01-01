@@ -55,6 +55,7 @@ const float PI = 3.141592653589793;
 #include "lighting.glsl"
 #include "road.glsl"
 #include "wet.glsl"
+#include "livery.glsl"
 
 /// A non-metal's reflection seen squarely, as glass and lacquer have it
 const float PLAIN_REFLECTION = 0.04;
@@ -129,10 +130,20 @@ void main() {
     colour *= tint;
 #endif
     colour.a *= there;
-    vec3 metalRough = texture(metallicRoughness, FINISHES ? laid(m.metalRoughAt, m.plus.xy) : uv).rgb;
-    if (FINISHES)
+    bool projected = FINISHES && coat.kind.x == 1.0;
+    bool mapped = FINISHES && coat.kind.x == 2.0;
+    vec3 inCar = vec3(0.0);
+    float carbon = 0.0;
+    if (projected) {
+        inCar = normalize(transpose(mat3(placeOfPart())) * normal);
+        vec4 paint = laidOn(baseColour, atPart, inCar);
+        colour.rgb = paint.rgb;
+        carbon = paint.a;
+    }
+    vec3 metalRough = texture(metallicRoughness, FINISHES && !mapped ? laid(m.metalRoughAt, m.plus.xy) : uv).rgb;
+    if (FINISHES && !mapped)
         metalRough.gb = mix(vec2(1.0), metalRough.gb, m.shows.yz);
-    vec3 bump = texture(normalMap, uv).xyz * 2.0 - 1.0;
+    vec3 bump = texture(normalMap, FINISHES ? laid(m.bumpAt, m.coatPlus.zw) : uv).xyz * 2.0 - 1.0;
     float occlusion = 1.0 + m.occlusionStrength * (texture(occlusionMap, uv).r - 1.0);
     uint glows = glowsOfPart();
     vec3 glowing = glows == 0 ? m.emissive.rgb : glowOfPart();
@@ -153,15 +164,21 @@ void main() {
     vec3 acrossX = cross(surface, placeX);
     vec3 tangent = acrossY * uvX.x + acrossX * uvY.x;
     vec3 bitangent = acrossY * uvX.y + acrossX * uvY.y;
+    float bumps = projected || mapped ? coat.kind.z : 1.0;
     float longest = max(dot(tangent, tangent), dot(bitangent, bitangent));
-    float scale = longest == 0.0 ? 0.0 : up.w * face * m.normalScale * inversesqrt(longest);
+    float scale = longest == 0.0 ? 0.0 : up.w * face * m.normalScale * bumps * inversesqrt(longest);
     vec3 n = surface;
     if (m.normalScale != 0.0)
         n = normalize((tangent * bump.x - bitangent * bump.y) * scale + surface * bump.z);
 
-    float roughness = m.roughness * metalRough.g;
-    float metallic = m.metallic * metalRough.b;
+    float roughness = (projected || mapped ? coat.finish.x : m.roughness) * metalRough.g;
+    float metallic = (projected || mapped ? coat.finish.y : m.metallic) * metalRough.b;
     float distant = length(eye.xyz - place);
+    if (projected) {
+        float twill = weave(atPart, inCar, distant) * carbon;
+        roughness = mix(roughness, 0.36, carbon * 0.72) + 0.055 * twill;
+        colour.rgb *= 1.0 + 0.14 * twill;
+    }
     vec2 blur = several.zw;
     bool detailed = several.y > 0.0;
     if (m.closer.w > 0.0)
@@ -223,9 +240,9 @@ void main() {
     // A car's finishes
     vec4 grime = grimeOfCar();
     bool finished = FINISHES && grime.w > 0.0;
-    float clearcoat = m.clearcoat;
+    float clearcoat = projected || mapped ? coat.finish.z : m.clearcoat;
     if (FINISHES && clearcoat > 0.0)
-        clearcoat *= texture(clearcoatMap, laid(m.coatAt, m.coatPlus.xy)).r;
+        clearcoat *= texture(clearcoatMap, mapped ? uv : laid(m.coatAt, m.coatPlus.xy)).r;
     vec3 coatNormal = surface;
     float dirt = finished && m.finish.w == 2.0 && grime.x > 1e-3 ? dirtOnCar(atPart, place) : 0.0;
     if (dirt > 0.0) {
@@ -304,7 +321,7 @@ void main() {
     vec3 toEye = normalize(eye.xyz - place);
     vec3 toSun = daylight.toSun.xyz;
     roughness = smoothed(roughness, turn, bumpsX, bumpsY);
-    float mirrors = m.specular.a;
+    float mirrors = projected || mapped ? coat.kind.y : m.specular.a;
     if (FINISHES)
         mirrors *= texture(specularMap, laid(m.specularAt, m.plus.zw)).a;
     vec3 plain = min(PLAIN_REFLECTION * m.specular.rgb, vec3(1.0)) * mirrors;
@@ -347,7 +364,7 @@ void main() {
     vec3 direct = vec3(0.0);
     vec3 overNap = vec3(0.0);
     // On the lacquer, which lies smooth over the bumps, but for its own
-    float roughnessC = clearcoat > 0.0 ? smoothed(m.clearcoatRoughness, turn, coatX, coatY) : 1.0;
+    float roughnessC = clearcoat > 0.0 ? smoothed(projected || mapped ? coat.finish.w : m.clearcoatRoughness, turn, coatX, coatY) : 1.0;
     vec3 onCoat = vec3(0.0);
     float into = dot(back.xyz, eye.xyz - place);
     // The sun, where it lands and nothing stands before it, and then the headlamps
